@@ -98,7 +98,7 @@ from pydelity.extracting.validators import (
 from pydelity.review import CheckFailure, ExtractionCheckName, ReviewIssue
 from pydelity.schema_versions import PAGE_SCHEMA_VERSION
 from pydelity.styles import parse_fill, runs_from_pieces
-from pydelity.surveying.schemas import Angle, Facts, PdfSurvey, TextFacts
+from pydelity.surveying.schemas import Angle, Facts, ItemRole, PdfSurvey, TextFacts
 from pydelity.surveying.validators import covering_range
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import (
@@ -536,6 +536,8 @@ def _item(
     return Item(
         bbox=_points_box(item.box, context=context),
         caption_of=captioned or None,
+        # Only a caption names a table or figure on a neighboring page.
+        caption_of_page=item.caption_of_page if item.role == ItemRole.CAPTION else None,
         container=None if item.container is None else container_ids.get(item.container),
         entries=entries,
         field=None if item.field is None else _field(item.field),

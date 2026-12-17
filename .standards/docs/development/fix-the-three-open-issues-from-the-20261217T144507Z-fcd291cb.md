@@ -103,7 +103,7 @@ this step's changes to `src/pydelity/extracting/prompts.py` and
 
 ### DEV-002 — Page extraction flags a caption whose table or figure is on the page before or after
 
-`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`: `AC-005`
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`: `AC-005`
 
 **Goal**
 
@@ -119,7 +119,7 @@ and page extraction's checks accept that (Decision 2, page extraction part).
   `Captions.` paragraph say when to set it, and that such a caption leaves
   `caption_of` null or lists only the items it also names on its own page.
 - `src/pydelity/extracting/extraction.py`: `_item` copies the value to the page
-  file, kept on a caption only, as `caption_of` is.
+  file, on a caption only.
 - `src/pydelity/extracting/validators.py`: `check_captions` and
   `_caption_problems`. A non-caption that sets `caption_of_page` is a strict
   failure. A caption with neither `caption_of` items nor `caption_of_page` is
@@ -146,6 +146,62 @@ full test suite, where tests that use the canned page answers or build answers
 and page files by hand fail until Tester gives them the new field, and the same
 suite in a scratch copy of `tests/` whose canned page answers set
 `caption_of_page` to null; the reference page generator in a scratch copy.
+
+Evidence (2026-12-17, working directory the repository root, on `3df7b89`
+(DEV-001) plus this step's changes).
+
+- Changes: `extracting/schemas.py`: `caption_of_page`
+  (`Literal["before", "after"] | None`, required, no default) on `AnswerItem`
+  and `Item`, after `caption_of`, and `AnswerItem.caption_of`'s docstring says
+  it lists items on this page and is null for a caption that names only a table
+  or figure on the page before or after. `extracting/prompts.py`: the caption
+  role reads "the caption of a specific item next to it, or of a table or figure
+  on the page before or after", and the `Captions.` paragraph says when to set
+  `caption_of_page`, with a title that ends the page and names the chart that
+  starts the next and a source line that starts the page and names the table
+  that ends the previous one as examples (reading order, no direction).
+  `extracting/extraction.py`: `_item` copies the flag for a caption and gives
+  `None` to any other item, so a kept answer whose body item sets it keeps no
+  flag in the page file. `extracting/validators.py`: `check_captions` gives a
+  strict failure for each of `caption_of` and `caption_of_page` that a
+  non-caption sets; `_caption_problems` passes a caption with no `caption_of`
+  and a flag, and the non-strict message for a caption with neither names both
+  fields. A doctest covers the flagged caption.
+- Scratch run (`dev002_caption_of_page.py` in the session scratchpad, the
+  stand-in with the fixture answers for `irs_form_1040a_1965_scan.pdf`, every
+  item given `caption_of_page` null, a `Caption` label added to the survey and a
+  caption `c1` at the end of page 0 that names the table opening page 1,
+  `check_retries` 0, no spending): on `openai:gpt-6.2-astra`,
+  `anthropic:claude-opus-5-5` and `google:gemini-4-neon`, page 0's `p0000-021`
+  has role `caption`, `caption_of` `None`, `caption_of_page` `after`, and
+  `captions` passes on both pages. With `c1` given role body: one strict failure
+  "item 'c1' sets caption_of_page but its role is body; only captions set it",
+  and the page file's item has `caption_of_page` `None`. With neither field: one
+  non-strict failure naming both fields.
+- Request sizes on the stand-in (Anthropic, fixture profile, no spelling guide):
+  extractor 19,991 characters (allowance 24,000), verifier 23,710 without the
+  extraction it reviews (allowance 28,000). Allowances unchanged.
+- `ruff check`, `ruff format --check`, `ty check` over
+  `examples scripts src tests`, `interrogate src` (100%): passed. Doctests: 124
+  passed, 1 skipped.
+- Full suite
+  (`pytest -q --numprocesses auto -p no:cacheprovider -p no:randomly`): 240
+  passed, 379 failed. Each failure is an answer or page file without
+  `caption_of_page`: the canned page answers the stand-in serves, which every
+  run through page extraction uses, and answers and page files built by hand.
+- Scratch copy of `tests/` (`make_scratch_tests.py` in the session scratchpad:
+  the canned page answers and each `"caption_of"` key or `caption_of=` keyword
+  in the test helpers get `caption_of_page` null): 616 passed, 3 failed.
+  `test_captions_check_needs_each_caption_to_name_a_non_caption_item` expects
+  the old message for a caption that names nothing, which now names both fields.
+  `test_report_draws_extracted_items_numbered_with_links_from_their_issues` and
+  `test_a_header_cell_spanning_into_the_body_keeps_each_body_cell_in_its_column`
+  write page answers on one line, which the scratch rewrite misses, so they
+  still lack the field.
+- Reference pages regenerated in a scratch copy: `page-json.md` lists
+  `caption_of_page` on the answer item and the page file item, with its new
+  `caption_of` description, and `extraction-checks.md` gives the new `captions`
+  rule. No other page changes beyond Prettier's wrapping.
 
 ---
 

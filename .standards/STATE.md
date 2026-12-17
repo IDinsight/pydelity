@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/fix-the-three-open-issues-from-the-20261217T144507Z-fcd291cb.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-002 (page extraction flags a caption whose item is on the page before or after)?`
+`Continue with DEV-003 (page-break verdicts link a caption to its table or figure across the break)?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
