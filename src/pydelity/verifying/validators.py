@@ -4,11 +4,12 @@ Pydantic checks only the verdict's shape. The checks test the verdict against th
 page files of the two pages. Every item, entry and container it names is on the page
 it names, ``continues`` agrees with the pieces, no item ends or starts two pieces,
 each join fits the kinds of the items it joins and sets only the fields it uses, no
-text carries on into a list entry with its own marker, no piece ends or starts in
-page furniture, repeated header rows, repeated items and continuation markers match
-text printed on the pages, and each caption link joins a caption on one page to
-tables or figures on the other. While retries remain, a verdict that fails a check
-is sent back to the model.
+text carries on into a list entry with its own marker, a new list entry's level
+change fits the entry before it, no piece ends or starts in page furniture, repeated
+header rows, repeated items and continuation markers match text printed on the
+pages, and each caption link joins a caption on one page to tables or figures on the
+other. While retries remain, a verdict that fails a check is sent back to the
+model.
 
 The hint compares the verdict with the survey's start markers, text that marks where
 a new unit of content starts. A piece whose start on the later page begins with one
@@ -94,7 +95,7 @@ _JOIN_FIELDS: dict[Join, frozenset[str]] = {
     "merge_split_row": frozenset(
         {"cell_joins", "continuing_cells", "repeated_header_rows"}
     ),
-    "new_entry": frozenset(),
+    "new_entry": frozenset({"level_change"}),
 }
 
 # The piece fields that only some joins use.
@@ -103,6 +104,7 @@ _JOIN_ONLY_FIELDS = (
     "continuing_cells",
     "earlier_entry",
     "later_entry",
+    "level_change",
     "repeated_header_rows",
     "text_join",
 )
@@ -154,6 +156,7 @@ type _VerdictField = Literal[
     "continuing_cells",
     "end",
     "join",
+    "level_change",
     "piece",
     "repeated_header_rows",
     "start",
@@ -2233,15 +2236,6 @@ def _merge_split_row_problems(piece: _Piece) -> list[CheckFailure]:
     return failures + _cell_join_problems(piece, cells=rows[count], row=count)
 
 
-# The checks of the joins that need more than the checks every join gets.
-_JOIN_RULES: dict[Join, _JoinRule] = {
-    "append_rows": _append_rows_problems,
-    "continue_entry": _continue_entry_problems,
-    "continue_text": _continue_text_problems,
-    "merge_split_row": _merge_split_row_problems,
-}
-
-
 def _mismatched_box_problems(
     verdict: BreakVerdict, *, earlier: PageFile, later: PageFile
 ) -> list[CheckFailure]:
@@ -2356,6 +2350,77 @@ def _named_twice_problems(
     return failures
 
 
+def _new_entry_problems(piece: _Piece) -> list[CheckFailure]:
+    """Check the ``level_change`` of ``new_entry`` against the entry it ends in.
+
+    An entry sits at most one level below the entry before it, and goes back out at
+    most as many levels as the entry the piece ends in sits deep on its page, which
+    is the level of its list's last entry, or 0 for a text item. That second limit
+    does not hold when the item the piece ends in is the first item of its page that
+    is not page furniture, since its list may itself carry on from the page before.
+
+    Parameters
+    ----------
+    piece
+        The piece.
+
+    Returns
+    -------
+    list[CheckFailure]
+        A strict ``joins`` failure when ``level_change`` is above 1, and one that is
+        not strict when it goes back out further than the entry the piece ends in
+        sits deep. Nothing when ``level_change`` is null, which
+        `_join_field_problems` reports.
+    """
+
+    change = piece.piece.level_change
+    end = piece.end
+    if change is None:
+        return []
+    if change > 1:
+        return [
+            _failure(
+                "joins",
+                f"{piece.name} has level_change {change}, but an entry sits at most "
+                "one level below the entry before it, so level_change is at most 1",
+                details={"item": piece.piece.later_item},
+                page=piece.later,
+            )
+        ]
+    if end is None:
+        return []
+    depth = end.entries[-1].level if end.entries else 0
+    first = next(
+        (item.id for item in piece.earlier.items if item.role != ItemRole.ARTIFACT),
+        None,
+    )
+    if change >= -depth or end.id == first:
+        return []
+    return [
+        _failure(
+            "joins",
+            f"{piece.name} has level_change {change}, but the entry it ends in, in "
+            f"{end.id}, is at level {depth} on its page, so the entry after the break "
+            f"goes back out at most {depth} level{'' if depth == 1 else 's'} and "
+            f"level_change is at least {-depth}. Keep it only when the pages show "
+            "the list goes back out further",
+            details={"item": end.id},
+            page=piece.earlier,
+            strict=False,
+        )
+    ]
+
+
+# The checks of the joins that need more than the checks every join gets.
+_JOIN_RULES: dict[Join, _JoinRule] = {
+    "append_rows": _append_rows_problems,
+    "continue_entry": _continue_entry_problems,
+    "continue_text": _continue_text_problems,
+    "merge_split_row": _merge_split_row_problems,
+    "new_entry": _new_entry_problems,
+}
+
+
 def _page_ids(page: PageFile) -> frozenset[str]:
     """Collect the IDs of a page's items and containers.
 
@@ -2403,9 +2468,9 @@ def _pair_differences(
     """Compare two paired pieces field by field.
 
     The end, the start and the join are compared first. When the joins are the
-    same, the text join, the cell joins, the continuing cells and the number of
-    repeated header rows are compared too. When they differ, the other fields follow
-    from the join and are not compared.
+    same, the text join, the cell joins, the continuing cells, the number of
+    repeated header rows and the level change are compared too. When they differ,
+    the other fields follow from the join and are not compared.
 
     Parameters
     ----------
@@ -2461,6 +2526,14 @@ def _pair_differences(
                 kept=kept.repeated_header_rows,
                 label="the number of repeated header rows",
                 verifier=verifier.repeated_header_rows,
+            )
+        )
+        compared.append(
+            _Compared(
+                field="level_change",
+                kept=kept.level_change,
+                label="the level change",
+                verifier=verifier.level_change,
             )
         )
     return [
@@ -3385,8 +3458,10 @@ def check_joins(
     entry. The table joins keep ``repeated_header_rows`` and ``cell_joins`` within
     the later table.
     ``new_entry`` starts in a list, and ends in a list or in a text item, for a list
-    whose part on the earlier page was extracted as text. ``repeat`` joins only
-    cells, and ``newline`` joins code and cells.
+    whose part on the earlier page was extracted as text. Its ``level_change`` is at
+    most 1, and goes back out no further than the entry it ends in sits deep on its
+    page, unless that item opens its page. ``repeat`` joins only cells, and
+    ``newline`` joins code and cells.
 
     Each continuing cell of a table join names a cell of the earlier table whose
     rows reach that table's last row, and a later cell, if any, in the later table's
@@ -3394,8 +3469,9 @@ def check_joins(
     later cell, and no earlier or later cell is named twice. In ``merge_split_row``,
     a named later cell's value in ``cell_joins`` is null.
 
-    The failure for a ``continue_entry`` piece that starts in an entry with its own
-    marker is not strict. The others are strict.
+    The failures for a ``continue_entry`` piece that starts in an entry with its own
+    marker, and for a ``level_change`` that goes back out too far, are not strict.
+    The others are strict.
 
     Parameters
     ----------

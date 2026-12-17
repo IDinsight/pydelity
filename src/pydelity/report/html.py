@@ -545,6 +545,7 @@ def _break_labels(
     ...             join="continue_text",
     ...             later_entry=None,
     ...             later_item="p0001-002",
+    ...             level_change=None,
     ...             markers=[],
     ...             repeated_header_rows=None,
     ...             repeated_items=["p0001-001"],

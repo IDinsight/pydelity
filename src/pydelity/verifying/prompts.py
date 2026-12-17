@@ -94,7 +94,11 @@ text_join, and the entry at each end that is a list.
 - new_entry: a list carries on with a new entry, which starts in a list on the page \
 after the break. It ends in the list on the page before the break, or in a text item \
 when that page's part of the list was extracted as text, such as its first entry. \
-Set earlier_entry and later_entry to null.
+Set earlier_entry and later_entry to null. Set level_change to how many levels deeper \
+the first entry on the page after the break sits than the entry the piece ends in, \
+counting a text item the piece ends in as level 0: 1 when it starts a sub-list under \
+that entry, 0 when it is the next entry of the same list, and -1 or less when it goes \
+back out to a list further out.
 - append_rows: a table carries on with new rows. Set repeated_header_rows and \
 continuing_cells.
 - merge_split_row: a table carries on, and the break cuts its last row on the page \
@@ -138,6 +142,16 @@ on into an entry with its own number or bullet. An entry that is complete on the
 before the break, followed by an entry with its own new number, is a new entry: use \
 new_entry, not continue_entry. A lead-in that introduces a list, even one that ends \
 with a colon, does not carry on into a first entry with its own number or bullet.
+
+Nested lists. Each page numbers its entries' levels by itself, from 0 for its \
+outermost entries, so a list that opens the page after the break can be at level 0 \
+there even when its parent entry is on the page before the break. A list that opens \
+the page after the break, under an entry that ends the page before the break with a \
+lead-in to it, is a sub-list of that entry: use new_entry with level_change 1. \
+Entries after the break that carry on a nested list keep the depth of the list they \
+carry on, whatever level their own page gives them, and level_change says that \
+depth. For continue_entry, the entry on the page after the break is the same entry \
+as the one it carries on, so it keeps that entry's depth.
 
 Tables. A table on the page after the break is the same table when its columns \
 match, nothing outside the grid announces a new table between the start of the page \

@@ -39,7 +39,8 @@ from pydelity.surveying.schemas import StartMarker
 # ``continue_text`` joins a text item to a text item, or a code item to a code item.
 # ``continue_entry`` joins text where at least one end is a list entry. ``new_entry``
 # continues a list with a new entry, from the list on the earlier page, or from a text
-# item when page extraction read the list's part on that page as text.
+# item when page extraction read the list's part on that page as text, and its
+# ``level_change`` says how deep the new entry sits.
 # ``append_rows`` continues a table with new rows. ``merge_split_row`` merges the row
 # the break cuts with the later page's first row after any repeated header rows.
 type Join = Literal[
@@ -271,6 +272,13 @@ class ContinuingPiece(_Output):
 
     later_item: str
     """The ID of the item where the piece starts on the later page."""
+
+    level_change: int | None
+    """For ``new_entry``, how many levels deeper the later page's first entry sits
+    than the entry the piece ends in on the earlier page, counting a text item the
+    piece ends in as level 0. It is 1 for a sub-list under that entry, 0 for the next
+    entry of the same list, and -1 or less for an entry that goes back out to a list
+    further out. Null for every other join."""
 
     markers: list[ContinuationMarker]
     """Words or symbols on the continued unit on the later page that say it

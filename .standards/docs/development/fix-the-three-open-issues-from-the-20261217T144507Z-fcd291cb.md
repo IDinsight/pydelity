@@ -324,8 +324,7 @@ Evidence (2026-12-17, working directory the repository root, on `5d0a2f2`
 
 ### DEV-004 — Page-break verdicts give the depth change of a new list entry
 
-`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`: `AC-014`, `AC-030`,
-`AC-031`
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`: `AC-014`, `AC-030`, `AC-031`
 
 **Goal**
 
@@ -366,6 +365,66 @@ scratch break answer holding a `new_entry` piece; `ruff`, `ty`, `interrogate`,
 the doctests in `src`; the full test suite and the scratch copy of `tests/` with
 the canned break answers also given `level_change`; the reference page generator
 in a scratch copy.
+
+**Evidence**
+
+Evidence (2026-12-17, working directory the repository root, on `5d0a2f2`
+(DEV-002) plus DEV-003's and this step's changes, none committed).
+
+- Changes: `verifying/schemas.py`: `ContinuingPiece.level_change` (`int | None`,
+  required, no bounds), after `later_item`, and the `Join` comment.
+  `verifying/prompts.py`: the `new_entry` bullet says to set `level_change` (1
+  for a sub-list, 0 for the next entry, -1 or less going back out, a text item
+  counted as level 0); a `Nested lists.` paragraph after `When text carries on.`
+  (page-local levels from 0, a list that opens the later page under an entry
+  ending with a lead-in to it is `new_entry` with level change 1, entries
+  carrying on a nested list keep its depth, `continue_entry` keeps the entry's
+  depth); the existing lead-in sentence is unchanged. `verifying/validators.py`:
+  `level_change` in `_JOIN_ONLY_FIELDS` and `_JOIN_FIELDS["new_entry"]`;
+  `_new_entry_problems` in `_JOIN_RULES` (moved after it, since the rule sorts
+  after `_merge_split_row_problems`): above 1 strict, below minus the earlier
+  end's depth non-strict unless the earlier item is the first non-furniture item
+  of its page; `_pair_differences` compares it as `level_change` when the joins
+  match; `_VerdictField`, the module, `check_joins` and `_pair_differences`
+  docstrings updated. `report/html.py`: the doctest's piece gets
+  `level_change=None`.
+- Request sizes: since DEV-002 the rules have grown 1,753 characters and the
+  verdict format 1,295 (this step 1,042 and 489), so the largest real-survey
+  instructions measure 21,101: `_INSTRUCTIONS_ALLOWANCE_CHARS` goes from 20,000
+  to 22,000. Item lines do not change, so `_PAGE_ALLOWANCE_CHARS` stays.
+- Scratch run (`dev004_level_change.py` in the session scratchpad: the stand-in,
+  `irs_form_1040a_1965_scan.pdf`, page answers with a list ending page 0 in the
+  lead-in "Deductions are claimed under these headings:" (`p0000-021`) and a
+  list of four level-0 entries opening page 1 (`p0001-001`), a `List` label in
+  the survey; no spending):
+  - On `openai:gpt-6.2-astra`, `anthropic:claude-opus-5-5` and
+    `google:gemini-4-neon`, the verdict's `new_entry` piece keeps `level_change`
+    1, `joins` passes, and the judge request holds the `Nested lists.` paragraph
+    and the `new_entry` sentence.
+  - On those page files: `level_change` 1 passes every check; null on
+    `new_entry` gives "uses new_entry, so level_change must be set" (strict); 0
+    on `continue_entry` gives "uses continue_entry, so level_change must be
+    null" (strict, with the existing non-strict marked-entry failure); 2 gives
+    the strict at-most-1 failure; -3 after an entry at level 1 gives the
+    non-strict failure naming level 1 and a bound of -1; -1 there passes; -3
+    passes when that list opens its page.
+  - Comparison of two verdicts differing only in `level_change` (1 and 0): one
+    `verdicts_differ` difference, "in piece 1 (p0000-021 to p0001-001), the
+    level change is 1 in the kept verdict and 0 in the verifier's", with `field`
+    `level_change`.
+- `ruff check` and `ruff format --check` over `src tests`, `ty check src`,
+  `interrogate src` (100%): passed. Doctests: 125 passed, 1 skipped.
+- Full suite
+  (`pytest -q --numprocesses auto -p no:cacheprovider -p no:randomly`): 231
+  passed, 388 failed, the same tests as after DEV-003; the hand-built pieces
+  without `level_change` sit in tests that already fail on the earlier fields.
+- Scratch copy of `tests/` (`make_scratch_tests.py` now also gives each piece in
+  the canned break answers and each dict with a `"later_item"` key
+  `level_change`, 0 for `new_entry` and null otherwise): 616 passed, 3 failed,
+  the same three as DEV-002.
+- Reference pages regenerated in a scratch copy: `page-break-json.md` and
+  `document-json.md` give `level_change`, and `page-break-checks.md` gives the
+  new `joins` rules and the non-strict depth failure.
 
 ---
 
