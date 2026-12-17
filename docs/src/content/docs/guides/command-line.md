@@ -30,6 +30,13 @@ pydelity document.pdf --no-pause
 # Use an OpenAI model. It needs OPENAI_API_KEY.
 pydelity document.pdf --model openai:gpt-6.2-astra
 
+# Use a Gemini model. It needs GOOGLE_API_KEY.
+pydelity document.pdf --model google:gemini-4-neon
+
+# Keep the text's bold, italics, underline, strikethrough and color, and the
+# colors behind table cells and boxes.
+pydelity document.pdf --styles
+
 # Have a verifier check each step's answer, at extra cost.
 pydelity document.pdf --verify
 

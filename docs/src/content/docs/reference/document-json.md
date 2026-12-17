@@ -64,6 +64,8 @@ A bordered or shaded box in the document, which can span pages.
 
 - `container` (string or null; required): The ID of the document container this
   one sits inside, or `None`.
+- `fill` (string or null; required): The color printed behind its first page
+  container as `#rrggbb`, or `None` when it is the page's background.
 - `id` (string; required): The container's ID: `c-` and the ID of its first page
   container, such as `c-p0003-c01`.
 - `label` (string; required): The label of its first page container.
@@ -142,11 +144,11 @@ A problem a person should review.
   `box_forms_differ` or one of `labels`, `content`, `languages`, `boxes`,
   `containers`, `captions` or one of `reading_order`, `artifacts`,
   `form_fields`, `text_dropped`, `text_added`, `text_outside_box`,
-  `images_dropped` or `no_matching_label` or one of `shape`, `places`,
-  `citations`, `verbatim` or one of `values_differ`, `domain_invalid`,
-  `window_uncited`, `section_uncited` or one of `keywords`, `keys`,
-  `printed_keys`, `verbatim`, `enums`, `other_text`, `sections`, `parts`,
-  `paths`, `reach` or `section_left_out` or one of `labels`, `regions`,
+  `images_dropped`, `styles_differ`, `fills_differ` or `no_matching_label` or
+  one of `shape`, `places`, `citations`, `verbatim` or one of `values_differ`,
+  `domain_invalid`, `window_uncited`, `section_uncited` or one of `keywords`,
+  `keys`, `printed_keys`, `verbatim`, `enums`, `other_text`, `sections`,
+  `parts`, `paths`, `reach` or `section_left_out` or one of `labels`, `regions`,
   `rotation`, `page_numbering`, `artifacts`, `writing_direction`, `languages`,
   `artifact_label` or one of `rotation_differs`, `page_number_differs` or
   `pages_as_text` or one of `translations`, `plain_versions` or `verifier`;
@@ -314,6 +316,8 @@ What `document.json` depends on, which its fingerprint covers.
   required): How the page images were made.
 - `settings` (object ([`assembly.inputs.settings`](#assemblyinputssettings));
   required): The assembly settings used.
+- `styles` (boolean; required): Whether the page files hold styles and fills and
+  the plain-version requests ask for styles, from the `styles` setting.
 
 ## `containers[].pieces[]`
 
@@ -438,11 +442,23 @@ A string of the document's words, with its plain version and translation.
   from the item it was copied from; `None` when page extraction gave none.
 - `plain` (string or null; required): The text without the marks and notation
   that annotate it; `None` when no plain version is held.
+- `plain_styles` (list of objects
+  ([`furniture[].text.plain_styles[]`](#furnituretextplain_styles)); required):
+  The runs of `plain`; empty when it is `None` or has no style.
+- `styles` (list of objects
+  ([`furniture[].text.plain_styles[]`](#furnituretextplain_styles)); required):
+  The runs of `text`; empty when it has no style.
 - `text` (string; required): The text as printed.
 - `translation` (string or null; required): The text translated into
   `translation.language`; `None` when no translation is held.
 - `translation_plain` (string or null; required): The translation's plain
   version; `None` when none is held.
+- `translation_plain_styles` (list of objects
+  ([`furniture[].text.plain_styles[]`](#furnituretextplain_styles)); required):
+  The runs of `translation_plain`; empty when it is `None` or has no style.
+- `translation_styles` (list of objects
+  ([`furniture[].text.plain_styles[]`](#furnituretextplain_styles)); required):
+  The runs of `translation`; empty when it is `None` or has no style.
 
 ## `outline.left_out[]`
 
@@ -483,6 +499,8 @@ What the translations depend on, which their fingerprint covers.
 - `settings` (object
   ([`translation.inputs.settings`](#translationinputssettings)); required): The
   translation settings used.
+- `styles` (boolean; required): Whether the translation requests sent the texts'
+  styles and asked for the translations' styles, from the `styles` setting.
 - `translate_to` (string; required): The language translated into, as a BCP-47
   tag.
 
@@ -754,12 +772,30 @@ One cell of a table unit. A cell covered by another cell's span is left out.
 - `figures` (list of strings; required): The IDs of the figure units shown in
   the cell: those the chain's answer gives, then those page extraction placed in
   the page cells it holds, in reading order.
+- `fill` (string or null; required): The color printed behind its first source
+  cell as `#rrggbb`, or `None` when it is the page's background or its first
+  source is not a table cell.
 - `row_span` (integer; required): How many rows the cell spans: 1 for one row.
 - `sources` (list of objects
   ([`furniture[].entries[].sources[]`](#furnitureentriessources)); required):
   The page cells its text was copied from, in order.
 - `text` (object ([`furniture[].text`](#furnituretext)) or null; required): The
   cell's text; `None` when the cell is empty.
+
+## `furniture[].text.plain_styles[]`
+
+A stretch of a text printed in one style, by its place in the text.
+
+- `bold` (boolean; required): Whether the stretch is bold.
+- `color` (string or null; required): The stretch's text color as `#rrggbb`, or
+  `None` when it is the page's ordinary text color.
+- `end` (integer; required): Where the stretch ends: the index of the first
+  character after it, counted in Unicode code points from 0.
+- `italic` (boolean; required): Whether the stretch is italic.
+- `start` (integer; required): Where the stretch starts: the index of its first
+  character, counted in Unicode code points from 0.
+- `strikethrough` (boolean; required): Whether the stretch is struck through.
+- `underline` (boolean; required): Whether the stretch is underlined.
 
 ## `translation.inputs.settings`
 

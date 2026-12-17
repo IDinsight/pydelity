@@ -103,9 +103,13 @@ what pydelity adds to it:
   "text": {
     "language": "en",
     "plain": "Digraphs that make the f sound (e.g. 'ph' as in elephant, 'gh' as in laugh) come next.",
+    "plain_styles": [],
+    "styles": [],
     "text": "Digraphs that make the /f/ sound (e.g. 'ph' as in elephant, 'gh' as in laugh) come next.",
     "translation": null,
-    "translation_plain": null
+    "translation_plain": null,
+    "translation_plain_styles": [],
+    "translation_styles": []
   }
 }
 ```
@@ -116,6 +120,19 @@ translation and the translation's plain version. A figure's description has the
 language page extraction gave the description, and the text printed inside the
 figure has the figure item's language, so the two can differ. See
 [Plain versions](#plain-versions) and [Translate the document](../translation/).
+
+With the `styles` setting on, `styles` holds the runs of the printed text, in
+the same form as in the page files, and `plain_styles`, `translation_styles` and
+`translation_plain_styles` the runs of the other three. A table cell and a
+container also have their `fill`, the color behind them as `#rrggbb`, or `null`.
+With `styles` off, as in this example, the four lists are empty and every `fill`
+is `null`. See [Styles and fills](../page-extraction/#styles-and-fills).
+
+A unit joined from pieces on several pages keeps each piece's runs on the same
+characters, also where the join drops whitespace, adds a space or line break, or
+removes a hyphen at a line's end. A space or line break added between two pieces
+takes their style when both have the same one, and no style otherwise. The same
+holds for table cells joined across a page break.
 
 Beside the units, `document.json` holds:
 
@@ -448,14 +465,22 @@ model's answer must give each text one plain version. Nothing in code checks
 what a plain version says, so read some in the report. A text the model misses
 has no plain version (`null`) and goes on the review list.
 
+With the `styles` setting on, each text goes with its styled stretches, and the
+model gives the plain version's styles on the words that match the text's styled
+words, as pieces that join to give the plain version. A plain version whose
+pieces don't join fails the `plain_versions` check and goes back to the model. A
+text and its plain version are sent again when the text's styles change, even
+when its characters don't.
+
 You steer the plain versions with `advanced.assembly.instructions`, for example
 to name a notation your PDF uses or marks to keep. To turn plain versions off,
 use `--no-plain-text` (`-npt`), `plain_text: false` in a config file or
 `plain_text=False` in Python. Assembly then sends no plain-version request. The
-plain versions that `document.json` already holds stay for each text that has
-not changed, unless `overwrite` is on. Turning plain versions on again reuses
-the plain versions saved in `assembly/` while assembly's model, settings and
-instructions are unchanged, and sends only the other texts.
+plain versions that `document.json` already holds stay for each text whose
+characters, styles and language have not changed, unless `overwrite` is on.
+Turning plain versions on again reuses the plain versions saved in `assembly/`
+while assembly's model, settings and instructions are unchanged, and sends only
+the other texts.
 
 ## How an answer is checked
 

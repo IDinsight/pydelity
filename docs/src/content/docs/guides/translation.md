@@ -50,11 +50,23 @@ For example:
 {
   "language": "en",
   "plain": "Digraphs that make the f sound (e.g. 'ph' as in elephant, 'gh' as in laugh) come next.",
+  "plain_styles": [],
+  "styles": [],
   "text": "Digraphs that make the /f/ sound (e.g. 'ph' as in elephant, 'gh' as in laugh) come next.",
   "translation": "Les digrammes qui font le son /f/ (par ex. « ph » comme dans éléphant, « gh » comme dans laugh) viennent ensuite.",
-  "translation_plain": "Les digrammes qui font le son f (par ex. « ph » comme dans éléphant, « gh » comme dans laugh) viennent ensuite."
+  "translation_plain": "Les digrammes qui font le son f (par ex. « ph » comme dans éléphant, « gh » comme dans laugh) viennent ensuite.",
+  "translation_plain_styles": [],
+  "translation_styles": []
 }
 ```
+
+With the `styles` setting on, `translation_styles` and
+`translation_plain_styles` hold the runs of the translation and its plain
+version, on the words that match the styled words of the text they come from, as
+the model gives them. Each run lies inside its text, with `start` and `end`
+counted in Unicode code points from 0. With `styles` off, as in this example,
+both lists are empty. See
+[Styles and fills](../page-extraction/#styles-and-fills).
 
 `translation` at the top of `document.json` records the language, when the
 translations were made, what they were made from and each model answer with its
@@ -63,11 +75,11 @@ look up a heading's translation in its unit. See the
 [document.json reference](../../reference/document-json/#translation).
 
 A text already in the language you ask for is not sent for translation. Its
-translation is a copy of the text. While `plain_text` is on, that copy still
-goes out for its plain version, as every translation does. pydelity compares the
-text's language, from page extraction, with `translate_to` by language and
-script, so `fr-CA` text counts as `fr`, and Serbian in Cyrillic doesn't count as
-`sr-Latn`. A text with no language is always sent.
+translation is a copy of the text, with the text's runs. While `plain_text` is
+on, that copy still goes out for its plain version, as every translation does.
+pydelity compares the text's language, from page extraction, with `translate_to`
+by language and script, so `fr-CA` text counts as `fr`, and Serbian in Cyrillic
+doesn't count as `sr-Latn`. A text with no language is always sent.
 
 Each text is compared on its own language. A figure's description has the
 language page extraction gave the description, which can differ from the
@@ -140,12 +152,16 @@ pydelity sends the texts in reading order, in batches of up to 200 texts and
 12,000 characters, so each text comes with its neighbors as context. A longer
 text goes in a request by itself. Each text and language is sent once, however
 often it appears. Each line of a request holds a text's ID, its language and the
-text. The request carries no image, no PDF and no other step's instructions.
+text, and with `styles` on, the text's styled stretches. The request carries no
+image, no PDF and no other step's instructions. With `styles` on, the model
+gives each translation's styles as pieces that join to give the translation, and
+a translation whose pieces don't join fails the check. A text is translated
+again when its styles change, even when its characters don't.
 
 The answer gives each text its translation by ID. While `plain_text` is on, the
 translations then go out in batches for their plain versions, with the same
 request assembly uses for the printed text and translation's model, settings and
-instructions.
+instructions. With `styles` on, each translation goes with its styled stretches.
 
 ## How an answer is checked
 

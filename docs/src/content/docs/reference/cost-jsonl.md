@@ -36,7 +36,8 @@ One model request that returned a response, as a line of `cost.jsonl`.
 - `price_source` (string or null; required): Where the price came from:
   `genai-prices <version>`, `config` (prices set in `advanced.models`), or
   `None` when unpriced.
-- `provider` (string; required): The provider, `anthropic` or `openai`.
+- `provider` (string; required): The provider, `anthropic`, `google` or
+  `openai`.
 - `request` (integer; required): The request's number, from 1, among this run's
   requests by the same step, page, agent and target.
 - `response_model` (string or null; required): The model name the provider
@@ -129,9 +130,11 @@ The figures the cost estimate and the `max_cost` checks use.
   model gave 200 to 1,480 tokens an outline.
 - `TYPICAL_OUTPUT_TOKENS` = `8000`: The output tokens of a typical survey
   answer, thinking included, for the estimate.
-- `TYPICAL_PACK_CHARS_PER_PAGE` = `1200`: The characters each page adds to the
-  domain schema's evidence pack beyond its text layer, for unit IDs and
-  structure, when the pack is sized before `document.json` exists.
+- `TYPICAL_PACK_CHARS_PER_PAGE` = `5000`: The characters each page adds to the
+  domain schema's evidence pack beyond its text layer, for unit IDs, structure,
+  styled stretches and fills, when the pack is sized before `document.json`
+  exists. Stretches and fills add a few hundred to a few thousand characters on
+  a typical page.
 - `TYPICAL_PAGE_OUTPUT_TOKENS` = `4000`: The output tokens of a typical page
   extraction, thinking included, before the page's text is counted, for the
   estimate.
@@ -166,5 +169,7 @@ The figures the cost estimate and the `max_cost` checks use.
 
 - `anthropic`: 4,784 image and 3,000 text input tokens per PDF page; uploads
   kept 1 to 2,160 hours.
+- `google`: 1,120 image and 0 text input tokens per PDF page; uploads kept 48 to
+  48 hours.
 - `openai`: 3,000 image and 3,000 text input tokens per PDF page; uploads kept 1
   to 720 hours.

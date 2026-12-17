@@ -136,6 +136,9 @@ What a mapping of the document to a given domain schema depends on.
   prompts.
 - `settings` (object ([`inputs.settings`](#inputssettings)); required): The
   domain schema settings the answer depends on.
+- `styles` (boolean; required): Whether the evidence pack gave styles and fills
+  and the instructions spoke of them, as `document.json` records the `styles`
+  setting.
 - `schema_sha256` (string; required): `sha256:` and the hex digest of the
   schema's JSON with its keys sorted, no spaces, and characters outside ASCII
   kept.
@@ -157,6 +160,9 @@ What a proposed domain schema depends on, which its fingerprint covers.
   prompts.
 - `settings` (object ([`inputs.settings`](#inputssettings)); required): The
   domain schema settings the answer depends on.
+- `styles` (boolean; required): Whether the evidence pack gave styles and fills
+  and the instructions spoke of them, as `document.json` records the `styles`
+  setting.
 
 ## `issues[]`
 
@@ -170,11 +176,11 @@ A problem a person should review.
   `box_forms_differ` or one of `labels`, `content`, `languages`, `boxes`,
   `containers`, `captions` or one of `reading_order`, `artifacts`,
   `form_fields`, `text_dropped`, `text_added`, `text_outside_box`,
-  `images_dropped` or `no_matching_label` or one of `shape`, `places`,
-  `citations`, `verbatim` or one of `values_differ`, `domain_invalid`,
-  `window_uncited`, `section_uncited` or one of `keywords`, `keys`,
-  `printed_keys`, `verbatim`, `enums`, `other_text`, `sections`, `parts`,
-  `paths`, `reach` or `section_left_out` or one of `labels`, `regions`,
+  `images_dropped`, `styles_differ`, `fills_differ` or `no_matching_label` or
+  one of `shape`, `places`, `citations`, `verbatim` or one of `values_differ`,
+  `domain_invalid`, `window_uncited`, `section_uncited` or one of `keywords`,
+  `keys`, `printed_keys`, `verbatim`, `enums`, `other_text`, `sections`,
+  `parts`, `paths`, `reach` or `section_left_out` or one of `labels`, `regions`,
   `rotation`, `page_numbering`, `artifacts`, `writing_direction`, `languages`,
   `artifact_label` or one of `rotation_differs`, `page_number_differs` or
   `pages_as_text` or one of `translations`, `plain_versions` or `verifier`;

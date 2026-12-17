@@ -48,11 +48,13 @@ items are listed for review as `no_matching_label` instead.
 
 Check that refs are unique and each item holds the content its kind needs.
 
-A figure shown in a table cell names a table item on the page and a cell that
-table has. A table of two or more columns fails when a row is one cell across
-every column that holds a heading line followed directly by at least two lines
-that start with list markers, since a box whose content runs down the page as
-headings and lists is a container.
+Each text's style pieces join to the text, a null text has no pieces, a field
+has one `option_styles` entry per option, and every style color and cell fill is
+`#rrggbb`. A figure shown in a table cell names a table item on the page and a
+cell that table has. A table of two or more columns fails when a row is one cell
+across every column that holds a heading line followed directly by at least two
+lines that start with list markers, since a box whose content runs down the page
+as headings and lists is a container.
 
 The failures for a table with no text in any cell and for such a row are not
 strict. The others are strict.
@@ -74,8 +76,8 @@ The failure for items with the same box is not strict. The others are strict.
 
 Check that containers exist, do not nest in a loop, and hold what names them.
 
-The failure for an item or container outside its container's box is not strict.
-The others are strict.
+A container's fill is `#rrggbb` or null. The failure for an item or container
+outside its container's box is not strict. The others are strict.
 
 ### `captions`
 
@@ -154,6 +156,43 @@ This is a hint. An image counts for a table when its center lies inside the
 table's box and its box does not hold the whole table's box, as a scanned page
 or a background does. It is covered when its center lies inside a figure item's
 box. Boxes compare within 20 grid units.
+
+### `styles_differ`
+
+Find stretches of the answer's text styled otherwise than in the text layer.
+
+This is a hint. It runs only on a page whose styles and fills were measured,
+which leaves out a scan with an OCR text layer, and when the page file's
+`text_comparison` is `compared`. Each stored line is matched with one answer
+text at most. That text holds the largest share of the line's runs of three
+characters, at least half, and of the texts with that share, its item's box lies
+nearest the line. A line that two or more texts hold equally well, with equally
+near boxes, is not compared. Where the line and its text agree, the bold,
+italic, underline, strikethrough and color of each letter, mark and digit are
+compared. Spaces and punctuation are not compared. Two colors differ when only
+one side has a color or the two are not alike. A stored character counts as
+underlined or struck through only when a drawn line under it or through it ends
+near the ends of the text it runs along, and either PyMuPDF marks the character
+so or nothing else is drawn at the drawn line's ends.
+
+### `fills_differ`
+
+Find table cells and boxes whose fill differs from the page's drawn fills.
+
+This is a hint. It runs only on a page whose styles and fills were measured,
+which leaves out a scan with an OCR text layer, and when the page file's
+`text_comparison` is `compared`. Each stored line is matched with one answer
+text at most, as `styles_differ` matches lines, so a line printed in several
+cells of one table is matched with none of them. A table cell is compared with
+the fill drawn behind the lines matched with it inside the table, the smallest
+filled shape that holds each line's center. A cell whose lines sit on a fill
+behind the whole table is not compared, since that fill belongs to the table or
+its box. A box is compared with the smallest filled shape that covers at least
+half of it. White, the page's background and shapes that cover nearly the whole
+page are never fills, in the answer or on the page. A white shape still hides
+what is drawn behind it, so a white box drawn on a grey box has no fill. A cell
+or box differs when only one side has a fill, or when the two colors are not
+alike.
 
 ## How text is compared
 

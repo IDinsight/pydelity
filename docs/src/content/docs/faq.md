@@ -271,11 +271,13 @@ what pydelity measured goes on the review list. See
 
 ### Which models can I use?
 
-Anthropic and OpenAI models that read PDFs and images and support the `effort`
-setting. The default for every step is `anthropic:claude-opus-5-5`. To use
-another model, give its ID with the provider in front, such as
-`openai:gpt-6.2-astra`. pydelity keeps no list of models, so any model ID your
-provider accepts works. See
+Anthropic, Google Gemini and OpenAI models that read PDFs and images and support
+the `effort` setting. The default for every step is `anthropic:claude-opus-5-5`.
+To use another model, give its ID with the provider in front, such as
+`openai:gpt-6.2-astra` or `google:gemini-4-neon`. pydelity keeps no list of
+models, so any model ID your provider accepts works. The Gemini models known to
+work are `gemini-4-neon`, `gemini-4-carbon` and `gemini-4-hydrogen`, with your
+key in `GOOGLE_API_KEY`. See
 [Choose a model](../guides/models-and-providers/#choose-a-model).
 
 ### What does pydelity send to the provider?
@@ -309,8 +311,11 @@ top-level section of the outline, with the headings above it and the page
 furniture printed on its pages, and your `advanced.projection.instructions` if
 you set them. When a request with the whole PDF is too long for the model, the
 survey sends the PDF in page ranges, and the outline and the domain schema send
-the document's text in its place. Only send a PDF that you're allowed to share
-with your provider. See
+the document's text in its place. With the `styles` setting on, page
+extraction's instructions also ask for the text's styles and the colors behind
+table cells and boxes, and the requests for plain versions and translations, the
+domain schema and projection show the styles and colors found. Only send a PDF
+that you're allowed to share with your provider. See
 [What is sent to the provider](../guides/models-and-providers/#what-is-sent-to-the-provider).
 
 ### What if my PDF is too long for the model?
@@ -346,9 +351,10 @@ pydelity uploads the PDF to your provider account's file storage for the survey,
 and for assembly's outline and the domain schema when they use another provider.
 When the survey reads the PDF in page ranges, it uploads a PDF of each range's
 pages too. By default Anthropic keeps an upload for 90 days and OpenAI for 30
-days. Set `advanced.uploads.expiry_hours` to keep it for less time. Page
-extraction, page-break verification and assembly's other requests send page
-images inside each request, and translation and projection send only text. See
+days. Set `advanced.uploads.expiry_hours` to keep it for less time. Google keeps
+an upload for 48 hours, and that can't be changed. Page extraction, page-break
+verification and assembly's other requests send page images inside each request,
+and translation and projection send only text. See
 [How long the provider keeps your PDF](../guides/models-and-providers/#how-long-the-provider-keeps-your-pdf).
 
 ### Can I use pydelity without an API key?

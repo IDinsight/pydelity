@@ -1,10 +1,12 @@
 # pydelity: decisions and backlog
 
-This file holds the rules and decisions the user set that still apply, the work
-moved to later cycles, and the next cycle's work: issue 15 and Gemini models. It
-replaces `artifacts/design_brief.md`, `artifacts/next_cycle_inputs.md` and
-`artifacts/issues_to_fix.md`, which are in git history at `5a484b5` (the 0.8.0
-cycle's sign-off) for anyone who needs the evidence behind an entry.
+This file holds the rules and decisions the user set that still apply and the
+work moved to later cycles. It replaces `artifacts/design_brief.md`,
+`artifacts/next_cycle_inputs.md` and `artifacts/issues_to_fix.md`, which are in
+git history at `5a484b5` (the 0.8.0 cycle's sign-off) for anyone who needs the
+evidence behind an entry. The scoping notes for issue 15 and Gemini models,
+which this file listed as the next cycle's work until that cycle was built, are
+in git history at `91769e4`.
 
 Add to **Postponed work** whenever work moves out of a cycle.
 
@@ -299,6 +301,71 @@ The user's choices for 0.8.0, from 2026-12-13 to 2026-12-15:
   whole outline varies by run, with both outlines fine.
 - Release 0.8.0, a `feat:` that is not marked breaking.
 
+### Styles and fills
+
+The user's choices from 2026-12-15 to 2026-12-16, for issue 15:
+
+- pydelity keeps bold, italic, underline, strikethrough and text color, and the
+  fill behind table cells and boxes. Fonts, font sizes, highlighting behind
+  words and fills behind anything else are left out. Text a model writes on its
+  own, such as figure descriptions and reasons, has no styles. Plain versions
+  and translations are the exception.
+- The page model decides a page's styles and fills from what it sees, on scanned
+  and born-digital pages alike. Code's measurements of the text layer and the
+  drawn fills are hints (`styles_differ` and `fills_differ`) that go on the
+  review list and never send an answer back. The user weighed a non-strict check
+  the model could overrule on retry, and kept hints: each retry costs a full
+  page request, and a wrong measurement can talk the model into a wrong answer.
+- Styles are runs with offsets, in Unicode code points, into the text they
+  style. Text stays as printed, and no style is written as Markdown or another
+  mark, since PDFs print literal asterisks. The model writes a styled text's
+  styles as pieces that join to give the text, and code works out the offsets.
+  Approximate offsets were rejected, since a short repeated stretch can land on
+  the wrong copy. Plain versions and translations take their runs from the model
+  the same way.
+- Colors are `#rrggbb` hex, not names. A run's color is null for the page's
+  ordinary text color, and a fill is null for white or no fill (white as no fill
+  is a design choice, since code cannot tell a scanned page's background).
+- Styles reach `domain.json` in two ways: the domain schema's evidence pack and
+  projection's windows show them, so a schema can hold a field for what a style
+  or fill means, and each copied string carries its own runs and fill.
+- One setting, `styles` (CLI `--styles`, `-st`), turns styles and fills on for
+  every step, and it is off by default. There is no separate switch for fills or
+  for one step. With it off, the style and fill fields stay in the output files,
+  empty. Changing it extracts every page again, and every later step runs again.
+- A span PyMuPDF marks as underlined or struck through counts in the hints only
+  when a thin drawn line under or through it ends within 2 points of the text's
+  ends, since the mark alone fell on table rules, box edges and dashed leaders.
+- The style and fill hints run only on pages pydelity can measure: a readable
+  text layer on which more than half the characters are drawn, so OCR'd scans
+  get none. Two colors are alike when no channel differs by more than 32, or
+  when both are near-black, with no channel above 48 (design choices, after the
+  implementation review).
+- The HTML report does not show styles (see **Postponed work**).
+
+### Gemini models
+
+The user's choices from 2026-12-15 to 2026-12-16:
+
+- Google is the third provider. Model strings use the `google:` prefix, and the
+  key is `GOOGLE_API_KEY`. `GEMINI_API_KEY` is not read, and pydelity reaches
+  Gemini only through the Gemini API, not Vertex AI.
+- The models shown working are `gemini-4-neon`, `gemini-4-carbon` and
+  `gemini-4-hydrogen`. Other Gemini IDs are sent as given, and `gemini-4-argon`
+  (deprecated) and the Gemini 3.x models were not shown working. Gemini 3.x
+  models give at most 65,536 output tokens, so they need `max_output_tokens`
+  lowered.
+- Gemini answers as prompted output (see **Design rules**). `effort` is sent as
+  Gemini's thinking level of the same name, and pydelity never sends `MINIMAL`
+  (a design choice).
+- Google deletes an upload after 48 hours, with no setting, so
+  `advanced.uploads.expiry_hours` must be 48 or unset when the survey's model is
+  Google's. pydelity waits for Google to process an upload for up to the step's
+  `request_timeout_seconds`, then sends the PDF inside the request (a design
+  choice). Gemini 4 offers no explicit context caching, so pydelity uses none.
+- Google's profile states no image limit, so page images keep the size Anthropic
+  and OpenAI both accept.
+
 ### Acceptance and reviews
 
 - Each step was accepted on the user's review of real runs on PDFs of their
@@ -309,6 +376,13 @@ The user's choices for 0.8.0, from 2026-12-13 to 2026-12-15:
   the later steps on Anthropic runs only, with mocked tests showing that every
   request works with OpenAI. Ask the user which providers a new cycle's runs
   use.
+- The cycle that adds styles and Gemini rests its acceptance on mocked tests of
+  every request on `gemini-4-neon`, `gemini-4-carbon` and `gemini-4-hydrogen`,
+  and on the user's real runs: IMNCI's pages 8 and 27 with styles on, on
+  Anthropic, OpenAI and `gemini-4-neon`, and every step on all 94 pages of IMNCI
+  on `gemini-4-neon` (`imnci_gemini`). That whole run predates the last two
+  build steps and stands as made (the user's choice, 2026-12-16). Its release is
+  one minor `feat:` that is not marked breaking.
 - For 0.8.0, acceptance needed no request to a provider: tests mock every model
   call, and after implementation review the user ran each issue's check on the
   real PDFs and looked for regressions. Those runs were not acceptance
@@ -317,8 +391,8 @@ The user's choices for 0.8.0, from 2026-12-13 to 2026-12-15:
   make the delivered output wrong, lose money, fail a run, or break a function
   the acceptance review relies on. Smaller problems are recorded as limitations.
   The reviews from page extraction to the domain schema kept this bar (confirmed
-  for the domain schema on 2026-12-03). Ask the user whether a new cycle's
-  reviews keep it.
+  for the domain schema on 2026-12-03), and so did the styles and Gemini cycle
+  (2026-12-15). Ask the user whether a new cycle's reviews keep it.
 
 ### Design rules
 
@@ -365,10 +439,12 @@ The user's choices for 0.8.0, from 2026-12-13 to 2026-12-15:
   every check. Page-break verification's verifier judges each break again
   without seeing the first verdict, and code compares the two.
 - One structured-output mode per model for every request: prompted output on
-  Anthropic, and native output on OpenAI for models that support it (prompted
-  otherwise). Anthropic compiles native output into a grammar whose limits page
-  extraction's answer exceeded, and those limits can change, so no step depends
-  on them.
+  Anthropic and Google, and native output on OpenAI for models that support it
+  (prompted otherwise). Anthropic compiles native output into a grammar whose
+  limits page extraction's answer exceeded, and those limits can change, so no
+  step depends on them. Google does not document its schema limits, and native
+  output would need a real request per schema to show it works, so the user
+  chose prompted output for Gemini (2026-12-16).
 - pydelity keeps no per-model limits and checks none before a model call. The
   provider enforces its own, the CLI shows its error, and Python raises
   `ProviderError`. Each provider's documented image limits, which size page
@@ -627,121 +703,36 @@ The 0.8.0 cycle fixed issues 1–14 and 16–28 and left these parts out.
   provider, as Anthropic already does. 0.8.0 sends OpenAI's native output with
   `strict: false` instead.
 - **Providers that take the answer schema natively (projection, issue 27).**
-  Only Anthropic and OpenAI are checked. Any provider added later that takes the
-  schema natively, such as Gemini in the next cycle, needs the same check that
-  projection's free-form `WindowAnswer.value` is accepted.
+  Only OpenAI takes it natively today, and it is checked. Gemini answers as
+  prompted output, so it needs no check. Any provider added later that takes the
+  schema natively needs the same check that projection's free-form
+  `WindowAnswer.value` is accepted.
 
-### From issue 15's scoping
+### From the styles and Gemini cycle
 
 - **Styles and fills in the HTML report (report).** Page items, units, table
   cells and boxes in the report could show bold, italic, underline,
   strikethrough, text color and fills. The user left it out of the cycle that
   adds styles (2026-12-15), so the report shows plain text while the page files,
   `document.json` and `domain.json` hold the styles.
-
-## Next cycle
-
-### Issue 15: extraction keeps no formatting, so meaning carried by color or bold is lost
-
-- **Seen:** IMNCI's classification charts color each row by urgency: pink for
-  urgent referral, yellow for specific treatment, green for home care. The fills
-  are drawn on page indexes 5–13 and 24–37. Twelve chart pages, such as page
-  files 0005–0009, print "(Urgent pre-referral treatments are in bold print)",
-  and page index 7 prints "Give first dose IM Ampicillin and Gentamicin" and
-  "URGENTLY to hospital" in bold. `domain.json` keeps the note but neither the
-  colors nor the bold.
-- **Scope:** every test PDF's text layer has bold text except the 1965 scan, the
-  Japanese gazette and the Chinese Pub 1. Italics are common in GPF math (3,273
-  spans), Pulaar (4,302), GPF reading (1,077) and CAPS English (822). Whether
-  the style carries meaning in those PDFs has not been checked.
-- **Cause:** no step records style. The extraction prompt has no rule for bold,
-  italic, underline or color (`extracting/prompts.py`), and items, entries and
-  cells have no field for them (`extracting/schemas.py`). Projection works from
-  text only, so a schema cannot ask for them either.
-- **Fix (needs a design decision):**
-  - What to keep: bold, italic, underline and strikethrough, text color, and the
-    fill color of table cells and boxes.
-  - How to hold it: style runs with offsets into the text, not Markdown marks,
-    since the PDFs print literal asterisks, such as IMNCI's footnote marks and
-    Afrikaans math's "EAT\*".
-  - Where it comes from: on a born-digital page, the text layer gives each
-    span's font flags and color, and the page's drawings give fill colors, so
-    code can fill or check them. A scanned page needs the model to read them
-    from the image.
-  - What follows: text hints, verbatim checks and assembly's comparisons ignore
-    styles. Plain versions and translations keep each run on the matching words.
-    Projection needs a way to carry styles, such as a styled copy or a schema
-    field for a fill color.
-- **Workaround:** none. No setting can keep a style, since no step has a place
-  for it.
-- **Cost:** changing the extraction schema and prompt means every page is
-  extracted again, and every later step runs again.
-- **Tests:** a table cell with a pink fill and a bold line comes back with its
-  fill color and a bold run over that line. A line with a literal asterisk keeps
-  the asterisk as text.
-- **Check:** rerun IMNCI's extraction with `--pages 8,27` and confirm each
-  classification row's fill color and the bold pre-referral treatments come
-  back.
-- **Decided at scoping (2026-12-15):**
-  - The page model decides a page's styles and fills from what it sees, on
-    scanned and born-digital pages alike. On born-digital pages, code's
-    measurements of span styles, text colors and drawn fills are hints that go
-    on the review list and never send an answer back.
-  - Styles reach `domain.json` in two ways: the domain schema's evidence pack
-    and projection's windows show them, so a schema can hold a field for what a
-    style means, and each copied string carries its own runs and fill.
-  - The HTML report does not show styles this cycle (see **Postponed work**).
-  - Acceptance includes real runs: IMNCI's extraction with `--pages 8,27` on
-    Anthropic, OpenAI and `gemini-4-neon`, each with the user's go-ahead.
-- **Decided during development (2026-12-16):**
-  - The style hint counts a span that PyMuPDF flags as underlined or struck
-    through only when a drawn line under or through it ends within a few points
-    of the text's ends. In the test PDFs the flags alone mostly mark table
-    rules, box borders and dash leaders.
-  - Style and fill differences stay hints and never send an answer back. The
-    user weighed a non-strict check that the model could overrule on retry, and
-    kept hints: each retry costs a full page request, and a wrong measurement
-    can talk the model into a wrong answer.
-
-### Gemini models
-
-Add Google's Gemini models as a third provider beside Anthropic and OpenAI, so
-`model` and `advanced.<step>.model` can name a Gemini model for any step.
-
-- **Which models:** to settle at scoping. The user named Gemini 4 Neon as an
-  example; its exact model ID, and which Gemini models to support, need checking
-  against Google's docs and the pydantic-ai release in use.
-- **Where providers are wired in today:**
-  - `ProviderName` in `providers/profiles.py` is `"anthropic"` or `"openai"`,
-    and each provider has a profile there: image size limits, estimated tokens
-    per PDF page, upload expiry, effort settings and output mode.
-  - `providers/factory.py` builds each provider's SDK client and pydantic-ai
-    model. pyproject's `pydantic-ai-slim` extras are `anthropic` and `openai`.
-  - `config/loading.py` maps each provider to its API key variable
-    (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`). `.template.env` already has an
-    empty `GOOGLE_API_KEY=` line.
-  - `providers/uploads.py` uploads the PDF through each provider's file API and
-    reuses it while `uploads.json` says it is usable.
-  - Prices come from `genai-prices`, and `advanced.models` covers a model it
-    does not know yet.
-- **Decisions to make:**
-  - Gemini's structured-output mode (native or prompted), under the rule of one
-    mode per model for every request. With native output, check that Gemini
-    accepts projection's free-form `WindowAnswer.value` and the domain schema's
-    free-form proposal (see issue 27 under **Postponed work**).
-  - How effort maps to Gemini's thinking settings.
-  - Gemini's image limits, PDF page token estimates and upload expiry for its
-    profile, from Google's docs.
-  - Whether acceptance needs real Gemini runs, or mocked tests showing that
-    every request works with Gemini, as for OpenAI.
-  - New names for the user to approve, such as the provider prefix in model
-    strings and the API key variable.
-- **Decided at scoping (2026-12-15):**
-  - Gemini 4 Neon exists as `gemini-4-neon`. The cycle shows `gemini-4-neon`,
-    `gemini-4-carbon` and `gemini-4-hydrogen` working. Other Gemini IDs are
-    still accepted, and Vertex AI is left out.
-  - Acceptance uses mocked tests for every request on all three models, plus a
-    real run of every step on `gemini-4-neon` on a PDF the user chooses, and a
-    real request showing that Gemini accepts any answer schema sent natively.
-    Each real run needs the user's go-ahead.
-  - Reviews keep the bar of raising only major issues.
+- **Fewer false style and fill hints (page extraction).** The hints list some
+  correct answers, which costs review time but never changes an answer:
+  - A line printed in several cells, such as `DEHYDRATION` in three rows of
+    IMNCI's page 27, counts for none of them, and the matcher gave false hints
+    on IMNCI's pages 27 and 53.
+  - The page's main text color is the color of most of its characters, counted
+    by exact color. On a page whose main color is not black, black text counts
+    as colored: 52 pages and 29,096 characters of the user's PDFs, mostly
+    gpf_math and the Pulaar guide. Two near-blacks also split their count.
+  - Dark greys above the near-black bound, such as `#404040` in mobayes, count
+    as colored beside black text.
+  - A short drawn line whose ends meet a text's ends, with nothing beside it,
+    can count as an underline. None was found on the four PDFs tried.
+  - A page that mixes drawn and OCR'd text, or a scan with its OCR text drawn
+    under the page image, is measured as born-digital. Neither is among the
+    user's PDFs.
+- **Upload errors from aiohttp (providers).** google-genai sends async requests
+  through aiohttp when it can be imported. An aiohttp connection error, or a
+  `ValueError` or `KeyError` from a malformed upload response, would escape the
+  upload's fallback in `providers/uploads.py`. aiohttp is not in `uv.lock`, and
+  no real Google response is known to do this.

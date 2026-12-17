@@ -223,12 +223,12 @@ For assembly, translation, the domain schema and projection:
 Which issues go on the review list depends on whether a verifier ran and what it
 decided. For the survey and page extraction:
 
-| Issue                                                                                                                                                 | No verifier | Passed, or correction kept | Problems, correction not kept |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | -------------------------- | ----------------------------- |
-| A check that the kept answer still fails, in the survey or on a page                                                                                  | Listed      | Listed                     | Listed                        |
-| The survey's differences from the measured facts (`rotation_differs`, `page_number_differs`)                                                          | Listed      | Not listed                 | Listed                        |
-| A page's differences from its hints (`reading_order`, `artifacts`, `form_fields`, `text_dropped`, `text_added`, `text_outside_box`, `images_dropped`) | Listed      | Not listed                 | Listed                        |
-| Each problem the verifier found (`verifier`)                                                                                                          | —           | Not listed                 | Listed                        |
+| Issue                                                                                                                                                                                  | No verifier | Passed, or correction kept | Problems, correction not kept |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | -------------------------- | ----------------------------- |
+| A check that the kept answer still fails, in the survey or on a page                                                                                                                   | Listed      | Listed                     | Listed                        |
+| The survey's differences from the measured facts (`rotation_differs`, `page_number_differs`)                                                                                           | Listed      | Not listed                 | Listed                        |
+| A page's differences from its hints (`reading_order`, `artifacts`, `form_fields`, `text_dropped`, `text_added`, `text_outside_box`, `images_dropped`, `styles_differ`, `fills_differ`) | Listed      | Not listed                 | Listed                        |
+| Each problem the verifier found (`verifier`)                                                                                                                                           | —           | Not listed                 | Listed                        |
 
 For page-break verification:
 

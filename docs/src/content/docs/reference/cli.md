@@ -24,8 +24,8 @@ pydelity [OPTIONS] [pdf]
 - `--output-dir`, `-d` `DIR`: The output folder. Default:
   `pydelity-output/<PDF name>`.
 - `--model`, `-m` `MODEL`: The model for every step, as
-  &lt;provider&gt;:&lt;model-id&gt; with provider anthropic or openai. If unset,
-  the survey uses anthropic:claude-opus-5-5, page extraction uses
+  &lt;provider&gt;:&lt;model-id&gt; with provider anthropic, google or openai.
+  If unset, the survey uses anthropic:claude-opus-5-5, page extraction uses
   anthropic:claude-opus-5-5, page-break verification uses
   anthropic:claude-opus-5-5, assembly uses anthropic:claude-opus-5-5,
   translation uses anthropic:claude-opus-5-5, the domain schema uses
@@ -40,6 +40,8 @@ pydelity [OPTIONS] [pdf]
   new output.
 - `--verify`, `-vf`: Have a verifier check each step's answer, at extra cost.
   Page breaks are judged a second time and the two verdicts compared.
+- `--styles`, `-st`: Keep the styles printed in the text and the colors behind
+  table cells and boxes. Changing it extracts the pages again.
 - `--translate-to`, `-t` `TAG`: Translate the text in document.json into this
   language, as a BCP-47 tag such as fr; no translation if unset.
 - `--no-plain-text`, `-npt`: Give the text in document.json no new plain

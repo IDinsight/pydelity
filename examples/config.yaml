@@ -259,7 +259,8 @@ languages: []
 # null.
 max_cost: null
 
-# The model for every step, as <provider>:<model-id>; provider anthropic or openai.
+# The model for every step, as <provider>:<model-id>; provider anthropic, google or
+# openai.
 # If null, each step uses its default, anthropic:claude-opus-5-5.
 model: null
 

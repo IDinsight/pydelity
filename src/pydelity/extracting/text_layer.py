@@ -15,12 +15,17 @@ compares boxes rather than text. Read with it, the page's image placements show 
 its pictures sit, so a hint can list a picture inside a table that no figure item
 holds. A hint difference never sends an answer back.
 
+Text is compared as overlapping runs of three characters, after Unicode NFKC
+normalization and case folding, keeping only letters, marks and digits. Spaces,
+punctuation and line breaks drop out, so scripts written without spaces between words
+compare the same way as others, and no word list or tokenizer is needed.
+
 On a page whose text layer is readable, the text layer is read a second time for its
 styles, so two more hints can compare them with the answer's. They are compared only
 when most of the page's characters are drawn on the page. OCR tools write a scan's
 text invisibly over the page image, with no styles, and a scan has no drawn fills, so
 an OCR'd page gets neither hint. A line's characters are bold or italic as their font
-is, and colored when their color is not alike the page's main text color. PyMuPDF
+is, and colored when their color is not like the page's main text color. PyMuPDF
 also marks characters it finds a drawn line under or through, but table rules, box
 edges and dashed leaders get those marks too, and some underlines, such as thin
 filled rectangles, get none. A character counts as underlined or struck through only
@@ -30,11 +35,6 @@ drawn at the line's ends. The page's drawings also give its fills, from the fill
 shapes that do not cover nearly the whole page. A shape that is white or the color of
 the page's background is no fill, but it still hides what is drawn behind it, so a
 white box drawn on a grey box has no fill.
-
-Text is compared as overlapping runs of three characters, after Unicode NFKC
-normalization and case folding, keeping only letters, marks and digits. Spaces,
-punctuation and line breaks drop out, so scripts written without spaces between words
-compare the same way as others, and no word list or tokenizer is needed.
 """
 
 # Standard Library
@@ -132,7 +132,7 @@ class _Style(NamedTuple):
     """Whether the character's font is bold."""
 
     color: str | None
-    """The character's color as ``#rrggbb`` when it is not alike the page's main text
+    """The character's color as ``#rrggbb`` when it is not like the page's main text
     color, else ``None``."""
 
     italic: bool

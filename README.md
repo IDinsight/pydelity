@@ -3,9 +3,9 @@
 [![Test coverage](https://raw.githubusercontent.com/IDinsight/pydelity/main/coverage_badge.svg)](https://coverage.readthedocs.io/)
 [![Docstring coverage](https://raw.githubusercontent.com/IDinsight/pydelity/main/interrogate_badge.svg)](https://interrogate.readthedocs.io/)
 
-pydelity reads a PDF with Anthropic or OpenAI models and turns it into one
-structured JSON document in reading order, a JSON Schema for its content, and
-that schema filled with the content. It works in steps:
+pydelity reads a PDF with Anthropic, Google Gemini or OpenAI models and turns it
+into one structured JSON document in reading order, a JSON Schema for its
+content, and that schema filled with the content. It works in steps:
 
 - **The survey** records how the PDF's pages are laid out: page numbers,
   rotation, writing direction, languages and the lines that repeat on many
@@ -73,8 +73,8 @@ Artifex. Check that this fits how you plan to use and share your own code.
 ## Set an API key
 
 pydelity reads the API key from an environment variable: `ANTHROPIC_API_KEY` for
-Anthropic models (the default) or `OPENAI_API_KEY` for OpenAI models. It does
-not read `.env` files.
+Anthropic models (the default), `GOOGLE_API_KEY` for Google Gemini models or
+`OPENAI_API_KEY` for OpenAI models. It does not read `.env` files.
 
 ```sh
 # macOS and Linux

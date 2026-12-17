@@ -9,7 +9,7 @@ sidebar:
 
 <!-- Generated from pydelity's code by scripts/generate_reference_docs.py. Run `just docs-reference` instead of editing this file. -->
 
-A domain schema uses a small part of JSON Schema that both providers accept, so
+A domain schema uses a small part of JSON Schema that every provider accepts, so
 code checks every keyword's value itself. Its schema nodes are the JSON objects
 at the root, at each value of `properties` and of the root's `$defs`, at
 `items`, and at each member of `anyOf`. Each node is named by its JSON Pointer

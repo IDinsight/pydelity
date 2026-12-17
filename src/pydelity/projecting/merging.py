@@ -9,6 +9,20 @@ Code merges the answers in window order and decides no content:
   object given for a verbatim string that is neither a copy nor a quote, resolve to
   ``null``. Places that are not in ``document.json`` are dropped from citations.
   Each record remembers the windows whose answers gave it.
+- Each verbatim string keeps the styles of the characters it copies, as runs. A copy's
+  runs are its place's texts' runs, moved to where each text starts in the copy, and
+  each line break between two texts takes their style when both have the same one. A
+  quote's characters other than whitespace are matched with the printed lines of its
+  places, in reading order, as the ``verbatim`` check compares them without whitespace,
+  and each takes the style of the character it matches (`pydelity.styles.quote_runs`).
+  Whitespace in the quote takes the style of the characters on both sides of it when the
+  two have the same style. A quote that matches nothing there, such as one kept after
+  failing the check, has no runs. A string's fill is the fill of the innermost table
+  cell or box that holds every place it cites, or ``None`` when that holder has none or
+  no box holds them all. A string that copies a whole text also gets the runs of that
+  text's plain version, translation and translation's plain version. When
+  ``document.json`` was made with the ``styles`` setting off, every string has no runs
+  and no fill.
 - Objects at the same location merge property by property.
 - Two arrays at one location merge item by item when either holds a record,
   whatever schema node describes the items. An item that is not a record stays an
@@ -70,21 +84,6 @@ Code merges the answers in window order and decides no content:
   contents printed in two columns or the cells of one table row, keep the order the
   model gave, and an item never moves for a heading it copies from the context or
   for a page tab its window does not hold.
-
-Each verbatim string keeps the styles of the characters it copies, as runs. A copy's
-runs are its place's texts' runs, moved to where each text starts in the copy, and
-each line break between two texts takes their style when both have the same one. A
-quote's characters other than whitespace are matched with the printed lines of its
-places, in reading order, as the ``verbatim`` check compares them without
-whitespace, and each takes the style of the character it matches
-(`pydelity.styles.quote_runs`). Whitespace in the quote takes the style of the
-characters on both sides of it when the two have the same style. A quote that
-matches nothing there, such as one kept after failing the check, has no runs. A
-string's fill is the fill of the innermost table cell or box that holds every place
-it cites, or ``None`` when that holder has none or no box holds them all. A string
-that copies a whole text also gets the runs of that text's plain version,
-translation and translation's plain version. When ``document.json`` was made with the
-``styles`` setting off, every string has no runs and no fill.
 
 Each object's ID is its key path as JSON with sorted keys and no spaces: each
 property name from the root, and for an array item, its key fields in key form,

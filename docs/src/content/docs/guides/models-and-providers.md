@@ -1,27 +1,29 @@
 ---
 title: Models and providers
 description:
-  Choose an Anthropic or OpenAI model for each step, and learn what pydelity
-  sends, how long the provider keeps your PDF and what happens when a request
-  fails.
+  Choose an Anthropic, Google Gemini or OpenAI model for each step, and learn
+  what pydelity sends, how long the provider keeps your PDF and what happens
+  when a request fails.
 ---
 
-pydelity works with models from Anthropic and OpenAI. You pick one with the
-`model` setting, written as `<provider>:<model-id>`.
+pydelity works with models from Anthropic, Google (Gemini) and OpenAI. You pick
+one with the `model` setting, written as `<provider>:<model-id>`.
 
 ## Choose a model
 
 Every step uses `anthropic:claude-opus-5-5` by default. To use an OpenAI model,
-name it with the `openai:` prefix:
+name it with the `openai:` prefix. To use a Gemini model, name it with the
+`google:` prefix:
 
 ```sh
 pydelity document.pdf --model openai:gpt-6.2-astra
+pydelity document.pdf --model google:gemini-4-neon
 ```
 
 ```python
 import pydelity
 
-result = await pydelity.arun("document.pdf", model="openai:gpt-6.2-astra")
+result = await pydelity.arun("document.pdf", model="google:gemini-4-neon")
 ```
 
 `model` sets the model for every step. To use a different model for page
@@ -49,9 +51,32 @@ Translation and projection send only text. Every step's model must support the
 `advanced.projection.effort`). An older model that doesn't fails with the
 provider's error.
 
-Each provider needs its own API key: `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. A
-run that uses both providers needs both keys. See
-[Set your API key](../../start/install/#set-your-api-key).
+Each provider needs its own API key: `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY` or
+`OPENAI_API_KEY`. A run that uses more than one provider needs each one's key.
+See [Set your API key](../../start/install/#set-your-api-key).
+
+### Gemini models
+
+The Gemini models known to work with every step are `gemini-4-neon`,
+`gemini-4-carbon` and `gemini-4-hydrogen`:
+
+```yaml
+model: google:gemini-4-neon
+advanced:
+  translation:
+    model: google:gemini-4-hydrogen
+```
+
+pydelity reaches Gemini models through Google's Gemini API, with the key in
+`GOOGLE_API_KEY`. It doesn't read `GEMINI_API_KEY`, and it doesn't use Vertex
+AI. A Gemini model always thinks before it answers, and pydelity sends each
+step's `effort` as Gemini's thinking level of the same name: `low`, `medium` or
+`high`.
+
+Other Gemini model IDs are sent as given too. Most steps allow 128,000 output
+tokens by default. A model that gives fewer in one answer, such as a Gemini 3
+model, needs each of those steps' `max_output_tokens` lowered to that model's
+maximum.
 
 ## What is sent to the provider
 
@@ -155,6 +180,16 @@ PDF. With projection's verifier on, a second request sends the same text again,
 with the answer and the checks it still fails. See
 [What is sent](../projection/#what-is-sent).
 
+With the `styles` setting on, page extraction's instructions also ask for the
+styles printed in the page's text and the colors printed behind its table cells
+and boxes, and the verifier's request lists how the answer's styles and colors
+differ from what pydelity measured on the page. The requests for plain versions
+and translations, the domain schema's evidence pack and projection's windows
+show each styled stretch of text with its styles, and the color behind each
+table cell and box. No other request carries styles or colors. With `styles`
+off, the default, no request mentions them. See
+[Styles and fills](../page-extraction/#styles-and-fills).
+
 No request asks a model to change its answer to match a hint. Run with
 `--verbose` to see the text sent with the survey.
 
@@ -179,6 +214,7 @@ By default the provider keeps the PDF for as long as it allows:
 | Provider  | Kept by default       | `expiry_hours` can be |
 | --------- | --------------------- | --------------------- |
 | Anthropic | 2,160 hours (90 days) | 1 to 2,160            |
+| Google    | 48 hours (2 days)     | 48 only               |
 | OpenAI    | 720 hours (30 days)   | 1 to 720              |
 
 To keep it for less time, set `advanced.uploads.expiry_hours` in a config file:
@@ -190,15 +226,23 @@ advanced:
     expiry_hours: 24
 ```
 
-A shorter time means later runs upload the PDF again more often. To remove an
-upload sooner, delete it in your provider's console or through its files API,
-using the `file_id` in `uploads.json`. Uploads count toward your organization's
+A shorter time means later runs upload the PDF again more often. pydelity checks
+`expiry_hours` against the survey's provider, and a value outside the range
+above stops the run before anything is sent, with an error that names
+`advanced.uploads.expiry_hours`. Google deletes every upload after 48 hours and
+takes no other time, so an upload to Google is kept 48 hours whatever
+`expiry_hours` says. To remove an upload sooner, delete it in your provider's
+console or through its files API, using the `file_id` in `uploads.json`. For
+Google, `file_id` is the file's URI. Uploads count toward your organization's
 file storage with the provider.
 
-If the upload fails, pydelity warns you and sends the PDF inside each request of
-that step instead. Two upload errors stop the run, because the request would
-fail the same way: an invalid API key, and a PDF the provider rejects as too
-large.
+Google prepares each uploaded file before a request can use it. pydelity waits
+for that, for up to the step's `request_timeout_seconds`.
+
+If the upload fails, or Google can't prepare the file in that time, pydelity
+warns you and sends the PDF inside each request of that step instead. Two upload
+errors stop the run, because the request would fail the same way: an invalid API
+key, and a PDF the provider rejects as too large.
 
 ## Large PDFs
 
@@ -294,12 +338,13 @@ Some runs still stop with an error, and the command exits with code 1:
   and projection, and their verifiers. Page extraction sends up to three page
   images in each request, or up to five with
   `advanced.extraction.neighbor_pages` set to 2, and page-break verification
-  sends two. Each image is sized to fit both providers' image limits. Projection
-  sends text only, and cuts a top-level section with more printed characters
-  than half of `advanced.projection.max_output_tokens` into several windows, one
-  request each. If a provider rejects one of these requests as too long, the run
-  stops with a `ProviderError`. Choose a model with a larger context window for
-  that step, with its own setting, such as `advanced.translation.model`.
+  sends two. Each image is sized to fit Anthropic's and OpenAI's image limits.
+  Google states no limit on an image's size. Projection sends text only, and
+  cuts a top-level section with more printed characters than half of
+  `advanced.projection.max_output_tokens` into several windows, one request
+  each. If a provider rejects one of these requests as too long, the run stops
+  with a `ProviderError`. Choose a model with a larger context window for that
+  step, with its own setting, such as `advanced.translation.model`.
 - pydelity sends a request in parts or as text only when the provider says that
   it is longer than the model's context window. A PDF the provider rejects for
   its file size or its page count stops the run with a `ProviderError`, with the
@@ -323,31 +368,24 @@ timeout, a rate limit or a server error, the provider's SDK tries it again.
 `advanced.provider_retries` sets how many times, from 0 to 10. The default is 2.
 After the last retry, the run fails with a `ProviderError`.
 
-Assembly's, the domain schema's and projection's requests stream, so the
-provider sends each answer in parts as the model writes it. A streamed request
-that fails after its answer has started is not tried again. The run stops with a
+Every step's requests stream except page-break verification's, so the provider
+sends each answer in parts as the model writes it. A streamed request that fails
+after its answer has started is not tried again. The run stops with a
 `ProviderError` that says the answer stopped part way, and the next run asks for
 that answer again.
 
-How long pydelity waits for one request is set per step:
-`advanced.survey.request_timeout_seconds` (900 seconds by default, which leaves
-room for a long PDF), `advanced.extraction.request_timeout_seconds` (600 seconds
-by default, for one page), `advanced.page_breaks.request_timeout_seconds` (600
-seconds by default, for one break), `advanced.assembly.request_timeout_seconds`
-(3,600 seconds by default), `advanced.translation.request_timeout_seconds` (600
-seconds by default, for one batch of texts),
-`advanced.schema.request_timeout_seconds` (3,600 seconds by default) and
-`advanced.projection.request_timeout_seconds` (3,600 seconds by default).
+How long pydelity waits for one request is set per step, with each step's
+`request_timeout_seconds`, such as
+`advanced.extraction.request_timeout_seconds`. The default is 3,600 seconds for
+every step except page-break verification, whose default is 600 seconds, for one
+break.
 
-For assembly's, the domain schema's and projection's streamed requests, the
-timeout limits each wait for the provider to connect, take the request or send
-the next part of the answer, not the time the whole answer takes. The model
-sends nothing while it thinks, so one wait can last as long as its thinking. The
-default is the time Anthropic's SDK expects an answer of 128,000 tokens to take.
-If a slower model times out while it thinks, raise
-`advanced.assembly.request_timeout_seconds`,
-`advanced.schema.request_timeout_seconds` or
-`advanced.projection.request_timeout_seconds`.
+For a streamed request, the timeout limits each wait for the provider to
+connect, take the request or send the next part of the answer, not the time the
+whole answer takes. The model sends nothing while it thinks, so one wait can
+last as long as its thinking. The default of 3,600 seconds is the time
+Anthropic's SDK expects an answer of 128,000 tokens to take. If a slower model
+times out while it thinks, raise that step's `request_timeout_seconds`.
 
 Page extraction sends up to 8 pages' requests at the same time
 (`advanced.extraction.concurrent_pages`), page-break verification up to 8
@@ -364,10 +402,9 @@ A request that times out on pydelity's side may still finish at the provider,
 and the provider may still bill it. pydelity never sees what such a request
 used, so it is missing from `cost.jsonl`. With retries, each timed-out attempt
 can add cost of this kind. The same goes for requests still in flight when a run
-stops. An assembly, domain schema or projection request that stops after its
-answer has started is recorded in `cost.jsonl` with the tokens the provider
-reported until then, and the provider may bill more. If you see timeouts, check
-your provider's usage page.
+stops. A streamed request that stops after its answer has started is recorded in
+`cost.jsonl` with the tokens the provider reported until then, and the provider
+may bill more. If you see timeouts, check your provider's usage page.
 
 ## When an answer fails a check
 
@@ -450,8 +487,9 @@ its own answer. See
 The survey itself can fail even when every request succeeds:
 
 - The model refuses to answer.
-- The answer runs out of output tokens. Raising
-  `advanced.survey.max_output_tokens` can help.
+- The answer runs out of output tokens. Lower `advanced.survey.effort` so that
+  the model thinks less. With the default model,
+  `advanced.survey.max_output_tokens` is already the most it gives.
 - The model never gives an answer in the form pydelity expects.
 
 The same goes for the survey's verifier, when it is on. These raise a
@@ -467,9 +505,10 @@ the measured facts is never sent back and never fails the survey.
 ## When page extraction fails
 
 A page fails in the same three ways: the model refuses, its answer runs out of
-output tokens (raise `advanced.extraction.max_output_tokens`, which includes the
-model's thinking), or it never gives an answer in the form pydelity expects. A
-provider error that lasts through the retries fails the page too.
+output tokens (lower `advanced.extraction.effort`, since
+`advanced.extraction.max_output_tokens` is already the most the default model
+gives), or it never gives an answer in the form pydelity expects. A provider
+error that lasts through the retries fails the page too.
 
 When a page fails, the run stops: pages still in progress are canceled and no
 new page starts. The command shows the error, which names the page, and exits
@@ -544,10 +583,11 @@ leave out, add or repeat a piece of a page file. The error names those pieces.
 
 A translation request fails in the same ways, and the run stops with a
 `ProviderError` or a `TranslationError`. A `TranslationError` names the
-request's role (`translator`, `simplifier` or `verifier`) and its batch. Raise
-`advanced.translation.max_output_tokens` if a batch runs out of output tokens.
-`document.json` keeps what assembly wrote, and the answers already saved in
-`translation/` stay for the next run. A batch that fails the
+request's role (`translator`, `simplifier` or `verifier`) and its batch. If a
+batch runs out of output tokens, lower `advanced.translation.effort`. With the
+default model, `advanced.translation.max_output_tokens` is already the most it
+gives. `document.json` keeps what assembly wrote, and the answers already saved
+in `translation/` stay for the next run. A batch that fails the
 [translation checks](../../reference/translation-checks/) is sent back up to
 `advanced.translation.check_retries` times, then used with what is still wrong
 on the review list. Every translation failure is strict.
