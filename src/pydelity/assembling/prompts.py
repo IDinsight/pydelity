@@ -199,8 +199,10 @@ item.
 
 Slots. A slot lists in sources the references whose text it joins, in reading order. \
 A unit's text takes text and code items and list entries. A list entry and a table \
-cell also take table cells. A list entry's first source gives its nesting level and \
-marker. A cell with no sources is an empty cell.
+cell also take table cells. A list entry's first source gives its marker, and the \
+program sets its nesting level from that source's level and the pieces' \
+level_change, so a list keeps its depth across the breaks. A cell with no sources is \
+an empty cell.
 
 Joins. A program copies the text of each source and joins neighboring sources. It \
 joins two neighbors as the verdicts say when a piece joins them: the two ends of a \
@@ -334,6 +336,7 @@ def _break_text(context: ChainContext, *, earlier_page_index: int) -> str:
                 if piece.continuing_cells is not None
                 else None,
                 "repeated_header_rows": piece.repeated_header_rows,
+                "level_change": piece.level_change,
             }
         )
         for index, _, piece in context.pieces

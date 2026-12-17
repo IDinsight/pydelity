@@ -100,6 +100,7 @@ from pydelity.assembling.chains import (
     find_chains,
     in_reading_order,
     item_units,
+    level_shifts,
     link_captions,
     map_texts,
     merge_containers,
@@ -2198,10 +2199,11 @@ def _plan_chains(  # noqa: PLR0913 - the verdicts, the pages and the saved answe
                 later=pages[index + 1],
             )
         )
+    shifts, links = level_shifts(links, pages=pages)
     containers = merge_containers(links=links, pages=pages)
     planned = []
     for chain in find_chains(containers=containers, links=links, pages=pages):
-        context = chain_context(chain, links=links, pages=pages)
+        context = chain_context(chain, links=links, pages=pages, shifts=shifts)
         inputs = _chain_inputs(
             context, config=config, hashes=hashes, pdf_sha256=pdf_sha256
         )

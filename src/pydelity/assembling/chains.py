@@ -35,7 +35,7 @@ import re
 
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import Literal, NamedTuple
 
@@ -301,8 +301,8 @@ def _answer_entry(slot: Slot, *, context: "ChainContext", entry_id: str) -> Unit
     Returns
     -------
     UnitEntry
-        The entry, with the nesting level and marker of its first source when that
-        is a list entry, and 0 and ``None`` otherwise.
+        The entry, with the marker of its first source and its level plus the shift
+        of its item when that source is a list entry, and ``None`` and 0 otherwise.
     """
 
     references = [context.reference(source) for source in slot.sources]
@@ -310,7 +310,8 @@ def _answer_entry(slot: Slot, *, context: "ChainContext", entry_id: str) -> Unit
     level, marker = 0, None
     if first.entry is not None:
         entry = context.entry(first)
-        level, marker = entry.level, entry.marker
+        level = entry.level + context.shifts.get(first.item, 0)
+        marker = entry.marker
     text = _joined_text(slot.sources, context=context, separator=slot.separator)
     return UnitEntry(
         id=entry_id,
@@ -1690,6 +1691,43 @@ def _piece_problem(
     return None
 
 
+def _piece_shift(
+    piece: ContinuingPiece, *, end: Item, end_shift: int, start: Item
+) -> int:
+    """Work out how far a piece moves the levels of the list item it starts in.
+
+    Parameters
+    ----------
+    piece
+        A piece that applies.
+    end
+        The item it ends in.
+    end_shift
+        That item's own shift.
+    start
+        The item it starts in.
+
+    Returns
+    -------
+    int
+        For ``new_entry``, the depth of its end, which is the level of the end's
+        last entry plus the end's shift, or 0 for a text item, plus its
+        ``level_change``, less the level of the start's first entry. For
+        ``continue_entry`` between two list entries, the level of the earlier entry
+        plus the end's shift, less the level of the later entry. 0 for every other
+        piece, and for a ``new_entry`` with no ``level_change``.
+    """
+
+    if piece.join == "new_entry" and piece.level_change is not None and start.entries:
+        depth = end.entries[-1].level + end_shift if end.entries else 0
+        return depth + piece.level_change - start.entries[0].level
+    if piece.join == "continue_entry" and piece.earlier_entry and piece.later_entry:
+        earlier = next(e for e in end.entries or [] if e.id == piece.earlier_entry)
+        later = next(e for e in start.entries or [] if e.id == piece.later_entry)
+        return earlier.level + end_shift - later.level
+    return 0
+
+
 def _placed_cells(page: PageFile) -> dict[str, tuple[str, int, int]]:
     """Find the figures page extraction placed in a table cell of one page.
 
@@ -1929,6 +1967,60 @@ def _rows(item: Item) -> list[list[TableCell]]:
     """
 
     return item.table.rows if item.table is not None else []
+
+
+def _shift_problem(
+    piece: ContinuingPiece,
+    *,
+    pages: _BreakPages,
+    position: int,
+    shift: int,
+    start: Item,
+) -> ReviewIssue | None:
+    """Find why assembly cannot move a list item's levels as a piece says, if it cannot.
+
+    Parameters
+    ----------
+    piece
+        A piece that applies.
+    pages
+        The break's pages.
+    position
+        Its position in the verdict's ``pieces``, from 0.
+    shift
+        How far the piece would move the levels of the item it starts in.
+    start
+        The item it starts in.
+
+    Returns
+    -------
+    ReviewIssue | None
+        The issue when ``new_entry`` has a ``level_change`` above 1, since an entry
+        sits at most one level below the entry before it, or when the shift would
+        put an entry below level 0, and otherwise ``None``.
+    """
+
+    name = f"pieces[{position}]"
+    details: dict[str, object] = {"field": f"{name}.level_change", "item": start.id}
+    change = piece.level_change
+    if piece.join == "new_entry" and change is not None and change > 1:
+        return pages.skip(
+            f"{name} has level_change {change}, but an entry sits at most one level "
+            f"below the entry before it, so assembly keeps the levels of {start.id} "
+            "as its page gives them",
+            details=details,
+            item=start.id,
+        )
+    lowest = min((entry.level for entry in start.entries or []), default=0)
+    if lowest + shift < 0:
+        return pages.skip(
+            f"{name} would put entries of {start.id} at level {lowest + shift}, "
+            f"below level 0, so assembly keeps the levels of {start.id} as its page "
+            "gives them",
+            details={"field": name, "item": start.id},
+            item=start.id,
+        )
+    return None
 
 
 def _source(reference: "Reference") -> Source:
@@ -2397,6 +2489,9 @@ class ChainContext:
         The IDs of the figures offered to the chain, in reading order.
     pages
         The page files of the chain's pages, in page order.
+    shifts
+        How far the levels of each of the chain's list items move, by ID, for the
+        items whose levels move, from `level_shifts`.
     """
 
     chain: Chain
@@ -2405,6 +2500,7 @@ class ChainContext:
     markers: list[MarkerRecord]
     offered: list[str]
     pages: list[PageFile]
+    shifts: dict[str, int]
 
     @cached_property
     def _repeated_cells(self) -> dict[Reference, Reference]:
@@ -3000,6 +3096,11 @@ class WindowContext:
             markers=[marker for marker in context.markers if marker.page_index <= last],
             offered=[figure for figure in context.offered if figure in on_pages],
             pages=pages,
+            shifts={
+                item: shift
+                for item, shift in context.shifts.items()
+                if item in on_pages
+            },
         )
 
 
@@ -3133,7 +3234,11 @@ def apply_verdict(
 
 
 def chain_context(
-    chain: Chain, *, links: Sequence[BreakLinks], pages: Sequence[PageFile]
+    chain: Chain,
+    *,
+    links: Sequence[BreakLinks],
+    pages: Sequence[PageFile],
+    shifts: Mapping[str, int],
 ) -> ChainContext:
     """Collect what a chain's request shows and its answer is checked against.
 
@@ -3145,12 +3250,15 @@ def chain_context(
         Each break's values that apply, in break order, from `apply_verdict`.
     pages
         Every page's page file, in page order.
+    shifts
+        How far each list item's levels move, from `level_shifts`.
 
     Returns
     -------
     ChainContext
         The chain's pages, the links of the breaks it crosses, its content the
-        verdicts leave out, its markers and the figures offered to it.
+        verdicts leave out, its markers, the figures offered to it and the shifts
+        of its items.
     """
 
     members = set(chain.items)
@@ -3178,6 +3286,7 @@ def chain_context(
             for figure in _offered_figures(members, page=page)
         ],
         pages=chain_pages,
+        shifts={item: shift for item, shift in shifts.items() if item in members},
     )
 
 
@@ -3370,6 +3479,78 @@ def item_units(
             for item in page.items
         ]
     return units
+
+
+def level_shifts(
+    links: Sequence[BreakLinks], *, pages: Sequence[PageFile]
+) -> tuple[dict[str, int], list[BreakLinks]]:
+    """Work out how far each list item's levels move to keep a list's depth.
+
+    Each page numbers its entries' levels by itself, so a list that carries on
+    across a break can start again at level 0. A list item's levels move by its
+    shift, which is 0 unless a piece that applies starts in it. The breaks are
+    taken in order, so the shift of the item a piece ends in is known. A
+    ``new_entry`` piece gives the item it starts in the shift that puts its first
+    entry ``level_change`` levels below the entry the piece ends in, and a
+    ``continue_entry`` piece between two list entries the shift that keeps the
+    entry's level. When an item starts more than one piece, the first counts. A
+    ``level_change`` above 1, or a shift that would put an entry below level 0,
+    does not apply: the item keeps shift 0 and the piece is listed as a
+    ``verdict_not_applied`` issue on its break.
+
+    Parameters
+    ----------
+    links
+        Each break's values that apply, in break order, from `apply_verdict`.
+    pages
+        Every page's page file, in page order.
+
+    Returns
+    -------
+    tuple[dict[str, int], list[BreakLinks]]
+        The shift of each list item whose levels move, by ID, and the links, each
+        with an issue added for each piece whose levels cannot apply.
+    """
+
+    shifts: dict[str, int] = {}
+    started: set[str] = set()
+    updated = []
+    for link in links:
+        index = link.earlier_page_index
+        earlier, later = pages[index], pages[index + 1]
+        break_pages = _BreakPages(
+            decided=link.decided,
+            earlier=earlier,
+            earlier_items={item.id: item for item in earlier.items},
+            later=later,
+            later_items={item.id: item for item in later.items},
+        )
+        issues = []
+        for piece in link.pieces:
+            if piece.later_item in started:
+                continue
+            started.add(piece.later_item)
+            start = break_pages.later_items[piece.later_item]
+            shift = _piece_shift(
+                piece,
+                end=break_pages.earlier_items[piece.earlier_item],
+                end_shift=shifts.get(piece.earlier_item, 0),
+                start=start,
+            )
+            position = next(
+                number
+                for number, given in enumerate(link.verdict.pieces)
+                if given is piece
+            )
+            problem = _shift_problem(
+                piece, pages=break_pages, position=position, shift=shift, start=start
+            )
+            if problem is not None:
+                issues.append(problem)
+            elif shift != 0:
+                shifts[piece.later_item] = shift
+        updated.append(replace(link, issues=[*link.issues, *issues]))
+    return shifts, updated
 
 
 def link_captions(

@@ -1243,7 +1243,9 @@ class UnitEntry(_Output):
     ``u-p0003-007.2``."""
 
     level: int
-    """How deeply the entry is nested: 0 for the top level."""
+    """How deeply the entry is nested: 0 for the top level. In a list joined across
+    pages, it is its first source's level on its page, moved by the depth changes the
+    page-break verdicts give, so that the list keeps its depth across the breaks."""
 
     marker: str | None
     """The entry's bullet or number as printed, from its first source, or ``None``."""

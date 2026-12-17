@@ -517,7 +517,7 @@ Evidence (2026-12-17, working directory the repository root, on `5d0a2f2`
 
 ### DEV-006 — Assembly keeps a nested list's depth across page breaks
 
-`Status`: `PENDING` `Depends On`: `DEV-004` `Acceptance`: `AC-011`, `AC-027`,
+`Status`: `DONE` `Depends On`: `DEV-004` `Acceptance`: `AC-011`, `AC-027`,
 `AC-028`, `AC-029`, `AC-013`, `AC-031`
 
 **Goal**
@@ -558,6 +558,60 @@ issues. No spending.
 The scratch runs above; `ruff`, `ty`, `interrogate`, the doctests in `src`; the
 full test suite and the scratch copy of `tests/`; the reference page generator
 in a scratch copy.
+
+**Evidence**
+
+Evidence (2026-12-17, working directory the repository root, on `5d0a2f2`
+(DEV-002) plus DEV-003's to DEV-005's and this step's changes, none committed).
+
+- Changes: `assembling/chains.py`: `level_shifts(links, *, pages)` returns each
+  list item's shift (only the items whose levels move) and the links with a
+  `verdict_not_applied` issue added per piece whose depth cannot apply; it takes
+  the breaks in order, uses the first piece that starts in an item, and works
+  each shift out in `_piece_shift` (the formulas of Decision 3; 0 for other
+  joins, a `continue_entry` from a text item, and a `new_entry` with no
+  `level_change`) and checks it in `_shift_problem` (a `level_change` above 1,
+  or an entry below level 0). `ChainContext.shifts` (also cut down in a window's
+  `through` context); `chain_context` takes `shifts`; `_answer_entry` gives an
+  entry its first source's level plus its item's shift, and the marker and text
+  as before. `assembling/assembly.py`: `_plan_chains` runs `level_shifts` after
+  every `apply_verdict` and before `merge_containers` and `chain_context`, and
+  keeps the links it returns, so the new issues reach `document.json`.
+  `assembling/prompts.py`: `_break_text` gives each piece's `level_change`; the
+  `Slots.` sentence says the program sets an entry's level from its first
+  source's level and the pieces' `level_change`. `assembling/schemas.py`: the
+  `UnitEntry.level` docstring.
+- Scratch run (`dev006_list_depth.py` in the session scratchpad: a blank
+  three-page PDF written in a temporary folder, one list item per page,
+  `pydelity.assemble` on the stand-in with `openai:gpt-6.2-astra`, one chain
+  answer giving one slot per entry; no spending):
+  - nested (page 0 "9." and the lead-in "10. ... as follows:" at level 0; page 1
+    "i." to "iv." at level 0; page 2 "v." at level 1 and "11." at level 0;
+    `new_entry` with `level_change` 1, then 0): one list unit with 9 and 10 at
+    level 0, i. to v. at level 1, 11 at level 0, each marker and text as its
+    page gives it.
+  - runs_on (page 2 gives only "v." and "vi.", at level 0): v. and vi. at
+    level 1.
+  - split_entry (iv. cut by the break, its rest opening page 2 at level 1 there,
+    `continue_entry`): the joined entry "loans taken before the start of the
+    year" at level 1, then 11 at level 0.
+  - flat (11. to 13. at level 0 after 9 and 10, `level_change` 0): every entry
+    at level 0, as the pages give them.
+  - too_deep (`level_change` 2 at break 0): i. to iv. keep level 0, with "pages
+    1 and 2: verdict_not_applied: in the kept verdict, pieces[0] has
+    level_change 2, but an entry sits at most one level below the entry before
+    it, so assembly keeps the levels of p0001-001 as its page gives them". The
+    next break's shift (-1) would then put 11 below level 0, so it is skipped
+    with a second issue and page 2 keeps its levels too.
+  - Each chain request shows the pieces' `level_change` values.
+- `ruff check` and `ruff format --check` over `src tests`, `ty check src`,
+  `interrogate src` (100%): passed. Doctests: 125 passed, 1 skipped.
+- Full suite
+  (`pytest -q --numprocesses auto -p no:cacheprovider -p no:randomly`): 231
+  passed, 388 failed, the same tests as after DEV-003.
+- Scratch copy of `tests/`: 616 passed, 3 failed, the same three as DEV-002.
+- Reference pages regenerated in a scratch copy: `document-json.md` gives the
+  new `UnitEntry.level` description.
 
 ---
 

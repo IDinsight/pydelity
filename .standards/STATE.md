@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/fix-the-three-open-issues-from-the-20261217T144507Z-fcd291cb.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-006 (assembly keeps a nested list's depth across page breaks)?`
+`Continue with DEV-007 (report.html shows cross-page caption flags, caption links and depth changes)?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
