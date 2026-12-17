@@ -1625,7 +1625,8 @@ def _piece_problem(
     """Find why assembly cannot apply a continuing piece, if it cannot.
 
     A piece applies when each end is an item on its page, each entry it names is an
-    entry of its item, and neither end is page furniture.
+    entry of its item, neither end is page furniture, and both ends have the same
+    role.
 
     Parameters
     ----------
@@ -1688,6 +1689,19 @@ def _piece_problem(
                 details={"field": f"{name}.{side}_item", "item": item_id},
                 item=item_id,
             )
+
+    # A unit takes one role, so joining two roles would give part of it the wrong
+    # one, such as a heading that becomes the first entry of a list.
+    end = pages.earlier_items[piece.earlier_item]
+    start = pages.later_items[piece.later_item]
+    if end.role != start.role:
+        return pages.skip(
+            f"{name} ends in {end.id}, a {end.role} item, and starts in {start.id}, a "
+            f"{start.role} item, but a piece joins items of one role, so assembly "
+            "skips the piece",
+            details={"field": name, "item": end.id},
+            item=end.id,
+        )
     return None
 
 
@@ -3147,7 +3161,10 @@ def apply_verdict(
 
     A value is skipped, and listed as a ``verdict_not_applied`` issue, when it names
     an item, list entry or container its page does not have, or a link to page
-    furniture. A piece that is skipped takes its repeated items and markers with it.
+    furniture. A piece is also skipped when its two ends have different roles, so
+    each end stays in a unit of its own role and a skipped ``new_entry`` shifts no
+    list's levels. A piece that is skipped takes its repeated items and markers with
+    it.
     A repeated item that is also where a piece starts is kept as content. A box in
     two forms that names two tables is skipped, and one that names two containers
     links them as continuing containers. When a table has fewer rows than a piece's

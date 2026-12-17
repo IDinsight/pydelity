@@ -3,13 +3,13 @@
 Pydantic checks only the verdict's shape. The checks test the verdict against the
 page files of the two pages. Every item, entry and container it names is on the page
 it names, ``continues`` agrees with the pieces, no item ends or starts two pieces,
-each join fits the kinds of the items it joins and sets only the fields it uses, no
-text carries on into a list entry with its own marker, a new list entry's level
-change fits the entry before it, no piece ends or starts in page furniture, repeated
-header rows, repeated items and continuation markers match text printed on the
-pages, and each caption link joins a caption on one page to tables or figures on the
-other. While retries remain, a verdict that fails a check is sent back to the
-model.
+each join fits the kinds of the items it joins and sets only the fields it uses, each
+piece joins items of one role, no text carries on into a list entry with its own
+marker, a new list entry's level change fits the entry before it, no piece ends or
+starts in page furniture, repeated header rows, repeated items and continuation
+markers match text printed on the pages, and each caption link joins a caption on one
+page to tables or figures on the other. While retries remain, a verdict that fails a
+check is sent back to the model.
 
 The hint compares the verdict with the survey's start markers, text that marks where
 a new unit of content starts. A piece whose start on the later page begins with one
@@ -1781,6 +1781,46 @@ def _join_kind_problems(piece: _Piece) -> list[CheckFailure]:
     ]
 
 
+def _join_role_problems(piece: _Piece) -> list[CheckFailure]:
+    """Check that a piece's two ends are items of the same role.
+
+    A unit takes one role, so assembly cannot join items of two roles without giving
+    part of the unit the wrong role, such as a heading that becomes a list entry.
+
+    Parameters
+    ----------
+    piece
+        The piece.
+
+    Returns
+    -------
+    list[CheckFailure]
+        A ``joins`` failure when the two ends have different roles. A missing end
+        is left to the ``ids`` check, and an end in page furniture to the
+        ``furniture`` check.
+    """
+
+    end, start = piece.end, piece.start
+    if (
+        end is None
+        or start is None
+        or ItemRole.ARTIFACT in (end.role, start.role)
+        or end.role == start.role
+    ):
+        return []
+    return [
+        _failure(
+            "joins",
+            f"{piece.name} ends in {end.id}, a {end.role} item, and starts in "
+            f"{start.id}, a {start.role} item, but a piece joins items of one role. "
+            "Content that opens the later page under an item of another role does "
+            "not carry on from it",
+            details={"item": end.id},
+            page=None,
+        )
+    ]
+
+
 def _later_cell_problems(
     cell: ContinuingCell,
     *,
@@ -3452,11 +3492,13 @@ def check_joins(
     """Check each piece against the rules of its join.
 
     Each join ends and starts in items of the kinds it joins, sets the fields it
-    uses and leaves the others null. ``continue_text`` joins two items of one kind,
-    ``continue_entry`` joins the last or first entry of a list and never starts in
-    an entry with its own marker, since a printed number or bullet starts a new
-    entry. The table joins keep ``repeated_header_rows`` and ``cell_joins`` within
-    the later table.
+    uses and leaves the others null. Both ends of every piece have the same role, so
+    a heading carries on only into a heading and is never a list entry. An end in
+    page furniture is left to the ``furniture`` check. ``continue_text`` joins two
+    items of one kind, ``continue_entry`` joins the last or first entry of a list
+    and never starts in an entry with its own marker, since a printed number or
+    bullet starts a new entry. The table joins keep ``repeated_header_rows`` and
+    ``cell_joins`` within the later table.
     ``new_entry`` starts in a list, and ends in a list or in a text item, for a list
     whose part on the earlier page was extracted as text. Its ``level_change`` is at
     most 1, and goes back out no further than the entry it ends in sits deep on its
@@ -3492,6 +3534,7 @@ def check_joins(
     for piece in _pieces(verdict, earlier=earlier, later=later):
         failures += _join_field_problems(piece)
         failures += _join_kind_problems(piece)
+        failures += _join_role_problems(piece)
         rule = _JOIN_RULES.get(piece.piece.join)
         if rule is not None:
             failures += rule(piece)

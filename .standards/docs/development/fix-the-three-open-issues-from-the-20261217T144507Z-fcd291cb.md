@@ -697,6 +697,152 @@ Evidence (2026-12-17, working directory the repository root, on `09a8b83`
 
 ---
 
+### DEV-008 — A page-break piece joins only items of one role
+
+`Status`: `DONE` `Depends On`: `DEV-004`, `DEV-006` `Acceptance`: `AC-014`,
+`AC-030`, `AC-031`, `AC-024`
+
+**Goal**
+
+Every model that decides a verdict is told that a piece joins two items of the
+same role, `joins` fails a piece between two roles strictly, and assembly skips
+such a piece, so a heading that ends a page stays a heading and the list that
+opens the next page stays in its section (Decision 4, build step 6).
+
+**Affected Area**
+
+- `src/pydelity/verifying/prompts.py`: a `Roles.` paragraph in `VERDICT_RULES`
+  after the `Joins.` list. It says a piece's two ends have the same role; a
+  heading carries on only into a heading, by `continue_text`, and is never a
+  list entry, even when numbered or lettered like one; content that opens the
+  page after the break under an item of another role, such as a list under a
+  heading, gets no piece and follows that item in reading order; caption links
+  are not pieces. It names no document type, language or printed word. The
+  judge, the verifier and the decision model (`arbiter_instructions`) all get it
+  through `VERDICT_RULES`.
+- `src/pydelity/verifying/validators.py`: `check_joins` adds a role rule for
+  every piece (a private helper beside `_join_kind_problems`): when both ends
+  are items, neither is page furniture and their roles differ, one strict
+  `joins` failure naming both items and roles. Page furniture stays with
+  `furniture`, so it fails once. Docstrings of `check_joins` and the module.
+- `src/pydelity/assembling/chains.py`: `_piece_problem` skips a piece whose ends
+  have different roles, after its per-end checks, as `verdict_not_applied`, so a
+  skipped `new_entry` gives no level shift. Docstrings of `_piece_problem` and
+  `apply_verdict`. A helper keeps McCabe complexity at 10 or less if needed.
+- `src/pydelity/verifying/verification.py`: `_INSTRUCTIONS_ALLOWANCE_CHARS` only
+  if the measured instructions pass it (largest measured 21,101, allowance
+  22,000).
+
+**Expected Outcome**
+
+On scratch page files shaped like Machakos break 74-75 (a heading "i) ..." ends
+page 0, a list of bullets at level 0 opens page 1): a `new_entry` piece from the
+heading to the list, `level_change` 1, gives one strict `joins` failure naming
+both roles; `continue_text` between two headings passes; a `continue_text` from
+a footnote to body text fails; a piece with an end in page furniture fails only
+`furniture`; a caption link from a caption to a table on the other page still
+passes. Through assembly on the stand-in with that piece kept (`check_retries`
+0): `document.json` lists the piece as `verdict_not_applied`, the heading is a
+unit of its own with role `heading`, and the list is a separate unit with its
+page levels and the heading's unit in its `section_path` when the outline makes
+the heading a node. Run: a scratch script that runs these checks and page-break
+verification and assembly on the stand-in with the fixture PDF
+`tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf` and scratch answers, on
+`openai:gpt-6.2-astra`, `anthropic:claude-opus-5-5` and `google:gemini-4-neon`,
+and prints the failures, the judge request's `Roles.` paragraph, the issues and
+the units. No spending.
+
+**Self-Check**
+
+The scratch run above; the instructions sizes against the allowance on the local
+runs' surveys; `ruff check`, `ruff format --check`, `ty check`, `interrogate`
+and the doctests in `src` on Python 3.13 and 3.14; the full test suite, where a
+test whose canned or hand-built verdict joins two roles would now fail and is
+named for Tester; the reference page generator in a scratch copy
+(`page-break-checks.md` gives the role rule).
+
+**Evidence**
+
+Evidence (2026-12-17, working directory the repository root, on `e364e22` plus
+this step's changes, not committed).
+
+- Changes: `verifying/prompts.py`: a `Roles.` paragraph in `VERDICT_RULES` after
+  the `Joins.` list (663 characters). It says both ends of a piece have the same
+  role; a heading carries on only into a heading, by `continue_text`, and is
+  never a list entry, even when numbered or lettered like one; content that
+  opens the page after the break under an item of another role gets no piece and
+  follows that item in reading order; a caption carries on only into a caption
+  and a footnote only into a footnote; caption links are not pieces. Role names
+  come from `ItemRole`. `verifying/validators.py`: `_join_role_problems`, called
+  by `check_joins` after `_join_kind_problems`, gives one strict `joins` failure
+  when both ends are items, neither is page furniture, and their roles differ;
+  module and `check_joins` docstrings. `assembling/chains.py`: `_piece_problem`
+  skips such a piece after its per-end checks with a `verdict_not_applied` issue
+  (`field` `pieces[N]`, `item` the earlier item); `_piece_problem` and
+  `apply_verdict` docstrings. `verifying/verification.py`:
+  `_INSTRUCTIONS_ALLOWANCE_CHARS` from 22,000 to 29,000 (see sizes below).
+- Scratch run (`dev008_one_role.py` in the session scratchpad: the stand-in,
+  `irs_form_1040a_1965_scan.pdf`, the fixture page answers with a caption
+  `p0000-021` flagged `after` and the heading "i) Industrial Deepening and
+  Special Economic Zone (SEZ) Development" (`p0000-022`) ending page 0, and a
+  list of four bullets at level 0 (`p0001-001`) opening page 1; a verdict with
+  `new_entry` `p0000-022` to `p0001-001`, `level_change` 1, and a caption link
+  `p0000-021` to the table `p0001-007`; `check_retries` 0; an outline answer
+  that makes the heading a node under `u-p0000-001`; no spending):
+  - On `openai:gpt-6.2-astra`, `anthropic:claude-opus-5-5` and
+    `google:gemini-4-neon`: `joins` fails with one strict failure "piece 1
+    (p0000-022 to p0001-001) ends in p0000-022, a heading item, and starts in
+    p0001-001, a body item, but a piece joins items of one role..."; the judge
+    request holds the `Roles.` paragraph; `caption_links` passes.
+  - Assembly on each provider: `document.json` lists "pages 1 and 2:
+    verdict_not_applied: in the kept verdict, pieces[0] ends in p0000-022, a
+    heading item, and starts in p0001-001, a body item, but a piece joins items
+    of one role, so assembly skips the piece". `u-p0000-022` is a text unit with
+    role `heading` on page 0 alone; `u-p0001-001` is a list unit on page 1 with
+    levels `[0, 0, 0, 0]` and `section_path` `["u-p0000-001", "u-p0000-022"]`;
+    the caption unit `u-p0000-021` has `caption_of` `["u-p0001-007"]`.
+  - Hand-built verdicts on those page files, all with the caption link:
+    `continue_text` from the heading to a heading copied to the top of page 1
+    passes every check; from the heading given role footnote to body text
+    (`p0001-011` copied to the top of page 1) gives the strict role failure;
+    from the heading given role artifact gives only the `furniture` failure;
+    from body text to body text passes; from the heading to body text gives the
+    strict role failure.
+  - The decision model's instructions (`arbiter_instructions(None)`) hold the
+    `Roles.` paragraph.
+- Sizes (`dev008_sizes.py` in the session scratchpad: `judge_instructions` with
+  no user instructions plus `json.dumps(BreakVerdict.model_json_schema())`, the
+  measure `request_sizes_before_pages` uses once the survey exists, on the 46
+  surveys under `pydelity-output/` that still load; 4 older ones do not): the
+  largest, `mobayes`, measures 28,618 now and 27,955 on `e364e22`, with the
+  verdict format at 9,864. The figures DEV-003 and DEV-004 recorded (18,053 and
+  21,101) do not reproduce with this measure, so the allowance was already below
+  the largest real survey before this step. It goes to 29,000, with its comment
+  giving 28,618. `_PAGE_ALLOWANCE_CHARS` stays, since item lines do not change.
+- On Python 3.13 (`.venv`): `ruff check` and `ruff format --check` over
+  `examples scripts src tests`, `ty check examples scripts src tests`,
+  `interrogate src` (100%): passed. Doctests in `src`: 125 passed, 1 skipped.
+- On Python 3.14.10 (the scratch environment `/private/tmp/claude-501/venv314`,
+  with `PYTHONPATH=src` so it runs this tree): `ruff check`,
+  `ruff format --check`, `ty check`, `interrogate` over `src`: passed. Doctests:
+  125 passed, 1 skipped.
+- Full suite
+  (`pytest -q --numprocesses auto -p no:cacheprovider -p no:randomly`): on 3.13,
+  648 passed, 1 failed. On 3.14, 647 passed, 2 failed. The second 3.14 failure,
+  `tests/pydelity/test_package.py::test_package_loads_from_installed_tree_not_src`,
+  comes from the `PYTHONPATH=src` override; that file passes on 3.14 without it
+  (4 passed). The failure on both versions is for Tester:
+  `tests/pydelity/verifying/test_validators.py::test_a_box_only_the_verifier_records_is_listed_after_the_kept_boxes`
+  builds a `continue_text` piece from `p0005-001`, a heading ("Reading"), to
+  `p0006-003`, body text, and expects no `joins` failure. Under Decision 4 that
+  piece is a strict failure.
+- Reference pages generated in scratch copies from `e364e22` and from this step
+  (`scripts/generate_reference_docs.py`): only `page-break-checks.md` differs.
+  Its `joins` rule now says both ends of every piece have the same role and
+  leaves an end in page furniture to `furniture`.
+
+---
+
 ## Plan Notes
 
 - Names. The plan's approval covers these names from the technical design, each
@@ -722,5 +868,20 @@ Evidence (2026-12-17, working directory the repository root, on `09a8b83`
   needs the user's go-ahead and records its spend.
 - Steps run in numeric order. DEV-001 and DEV-002 edit the same paragraph, and
   DEV-003 and DEV-004 the same files.
+- Recovery frame 1 (from `TESTING`, owner `ARCHITECTING`, "Machakos acceptance
+  run: at break 74-75 a heading ended a new_entry piece, so assembly made it a
+  list entry and it lost its section; the design does not settle whether a
+  heading may end a new_entry."): Architect added Decision 4 and build step 6
+  and set `RerunThrough: DEVELOPING`. Developer reruns as a downstream rerun.
+  DEV-008 is new behavior, so the plan went back to `PROPOSED`; the user
+  approved it on 2026-12-17. DEV-001 to DEV-007 stay `DONE`: Decision 4 changes
+  none of their outcomes, and Decision 3's note that a heading never leads into
+  a sub-list rests on DEV-008's `Roles.` paragraph and check, not on DEV-004's
+  `Nested lists.` paragraph. With DEV-008 done and the full gate passed,
+  Developer popped the frame and resumed `TESTING`. Tester needs to update
+  `test_a_box_only_the_verifier_records_is_listed_after_the_kept_boxes` (DEV-008
+  evidence), and the generated `page-break-checks.md` changes with the role
+  rule. The acceptance run that `AC-019` to `AC-024` need after this correction
+  is not a Developer step.
 - Project references loaded: `NONE` (`.standards/project-references/developer/`
   does not exist).

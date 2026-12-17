@@ -108,6 +108,17 @@ continuing_cells.
 Figures, form fields and formulas never carry on. Set to null every field that a \
 piece's join does not use.
 
+Roles. Both ends of a piece are items of the same role, as their item lines give it. \
+An item with role {ItemRole.HEADING.value} carries on only into another \
+{ItemRole.HEADING.value}, with continue_text, such as a title that the break cuts. A \
+heading is never a list entry, even when it is numbered or lettered like one. So when \
+content opens the page after the break under an item of another role, such as a list \
+under a heading that ends the page before the break, give it no piece. It follows that \
+item in reading order. In the same way, a {ItemRole.CAPTION.value} carries on only \
+into a {ItemRole.CAPTION.value}, and a {ItemRole.FOOTNOTE.value} only into a \
+{ItemRole.FOOTNOTE.value}. Caption links are not pieces, so a caption still links to a \
+table or figure.
+
 Text joins. text_join, each value of cell_joins, and the text_join of each \
 continuing cell say how two pieces of text join:
 - space: the script separates the two pieces with a space.
