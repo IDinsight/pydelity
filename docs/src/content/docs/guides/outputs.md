@@ -63,24 +63,26 @@ On a page that hasn't been extracted, the image shows the survey's regions and
 any form fields. On an extracted page, it shows every item as a box numbered in
 reading order, and every container as a dotted box. A box marked `!` has review
 issues. Beside the image is the list of items, with each item's ID, kind, role,
-label and content, a table drawn with its spans, a field's value, and a figure's
-description and image. Select a box to go to its item, and select an item's ID
-in the review list to go to its box. The page's details also say what the
-verifier found, or that no verifier ran, and whether its text was compared with
-the PDF's stored text.
+label and content, the items a caption captions and whether it names a table or
+figure on the page before or after, a table drawn with its spans, a field's
+value, and a figure's description and image. Select a box to go to its item, and
+select an item's ID in the review list to go to its box. The page's details also
+say what the verifier found, or that no verifier ran, and whether its text was
+compared with the PDF's stored text.
 
 Below the pages, the "Page breaks" section has one card per break, headed with
 its two page numbers, such as "Pages 4 and 5". It shows both pages with boxes on
 the items and containers the verdict names: where each piece ends and starts,
 the repeated items, the items that carry a continuation marker, the containers
-that continue, and the table and the container of each box in two forms. Beside
-them are whether content continues, each piece's join, text join or cell joins,
-its cells that go on past the break, repeated header rows, repeated items and
-markers, the continuing containers, the boxes in two forms, the verdict's
-reason, and whether the verifier's verdict matches the kept verdict, with each
-difference when it doesn't, or that no verifier ran. A break where a page has no
-content items says that no request was made. Each review issue about a break
-links to its card.
+that continue, the table and the container of each box in two forms, and the
+caption of each caption link with the tables or figures it names on the other
+page. Beside them are whether content continues, each piece's join, text join or
+cell joins, level change, its cells that go on past the break, repeated header
+rows, repeated items and markers, the continuing containers, the boxes in two
+forms, the caption links, the verdict's reason, and whether the verifier's
+verdict matches the kept verdict, with each difference when it doesn't, or that
+no verifier ran. A break where a page has no content items says that no request
+was made. Each review issue about a break links to its card.
 
 Below the page breaks, the "Document" section starts with counts: the units in
 the reading flow and how many are joined across pages, the decisions, the chains
@@ -89,13 +91,14 @@ how many texts have a plain version and how many of those differ from the text,
 the translations, the page furniture, containers, markers and repeats left out,
 and what the verifier found. Then come the outline as a nested list, and one
 card per unit in reading order, with its ID, kind, role, label, pages, container
-and section, its content, its plain version and translation, the page items it
-came from and its review issues. Page furniture, decisions, containers,
-continuation markers and the content left out as repeats follow, then a table of
-the model answers with each answer's checks, its verifier's review and its file.
-A chain joined in windows of pages has a `chain window` row for each window
-below its own row, with the window's pages, checks and verifier's review. Each
-review issue of assembly or translation links to its unit's card.
+and section, the units a caption captions, its content, its plain version and
+translation, the page items it came from and its review issues. Page furniture,
+decisions, containers, continuation markers and the content left out as repeats
+follow, then a table of the model answers with each answer's checks, its
+verifier's review and its file. A chain joined in windows of pages has a
+`chain window` row for each window below its own row, with the window's pages,
+checks and verifier's review. Each review issue of assembly or translation links
+to its unit's card.
 
 Below the document, the "Domain schema" section gives the schema's source
 (proposed by the model, edited by you in `schema_proposed.json`, or yours, given

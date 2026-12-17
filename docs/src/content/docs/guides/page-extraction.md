@@ -63,6 +63,23 @@ captions in `caption_of`, a list of item IDs. Most captions name one item. A
 caption of a table or figure printed in parts, such as a table split into two
 blocks or a figure made of several pictures, names each part in reading order.
 
+A caption can also name a table or figure on the page before or after, such as a
+title that ends one page above a chart that opens the next, or a source line
+that opens a page below a table that ended the page before. Its
+`caption_of_page` then says which page the item is on, `before` or `after`, and
+its `caption_of` lists only the items it also names on its own page, or is
+`null`. Every other item has `caption_of_page` set to `null`. Page extraction
+reads one page at a time, so page-break verification links such a caption to its
+item. See [Captions across a break](../page-breaks/#captions-across-a-break).
+
+A line that titles a section of the document is a heading, not a caption, even
+when all its section holds is one table or figure and the line names it, such as
+an appendix title above the appendix's only table. Its `caption_of` is `null`.
+The outline gives it a section of its own, and the table or figure sits under it
+(see [The outline](../assembly/#the-outline)). A line that only names a nearby
+item inside a section, such as a numbered table or figure title or a source
+line, is a caption.
+
 A table has cells lined up in two or more columns. A box whose content runs down
 the page in one column as headings, paragraphs and lists is a container, not a
 table, even when lines or shaded bands divide it into sections. A box or table
@@ -471,12 +488,13 @@ that every label fits the survey's labels and the item's role and kind, that
 each item holds the content its kind needs, that every item with text and every
 figure's description has a valid language tag, that boxes are well formed, sit
 on the page and aren't shared, that containers and captions point at items that
-exist, and that a figure shown in a table cell names a table on the page and a
-row and cell that table has. A table row that is one cell across every column,
-holding a heading line followed by lines that start with list markers, fails the
-`content` check, since a box whose content runs down the page is a container. An
-answer that fails a check goes back to the model with the failures listed, under
-the rule in
+exist, that only a caption names a table or figure on the page before or after,
+and that a figure shown in a table cell names a table on the page and a row and
+cell that table has. A table row that is one cell across every column, holding a
+heading line followed by lines that start with list markers, fails the `content`
+check, since a box whose content runs down the page is a container. An answer
+that fails a check goes back to the model with the failures listed, under the
+rule in
 [When an answer fails a check](../models-and-providers/#when-an-answer-fails-a-check).
 pydelity puts each check the kept answer still fails on the review list and goes
 on with the run.

@@ -98,6 +98,44 @@ The user's choices for 0.8.0, from 2026-12-13 to 2026-12-15:
   them in reading order, and whether the document title heads the whole outline
   varies by run, with both outlines fine.
 
+### Section titles, captions and lists across page breaks
+
+The user's choices of 2026-12-17, after the run on
+`data/machakos_county_2026_cfsp.pdf`:
+
+- A line that titles a section of the document is a heading, even when all its
+  section holds is one table or figure and the line names it. It sets no
+  `caption_of`, and its table or figure sits under it in the outline (a design
+  choice). A line that only names a nearby item inside a section stays a
+  caption. Letting the outline take the captions a contents page lists was
+  rejected, since no contents entry lists a sub-title.
+- A caption links to a table or figure on the page before or after, in either
+  order: a title that ends one page above its item, or a title or source line
+  that opens the page after its item. Page extraction flags such a caption with
+  `caption_of_page`, and the page-break verdict links it in `caption_links`. A
+  link is not a piece. It joins no text, moves no unit and does not make
+  `continues` true (a design choice). Having code link a flagged caption to the
+  nearest table or figure was rejected, since code would then decide how the
+  document fits together.
+- A nested list keeps its depth across a page break. This covers a sub-list
+  whose lead-in ends the page before, the entries after it, a nested list that
+  runs over later pages, and one that starts before a break. Entries after a
+  sub-list go back to the depth of the list they continue.
+- The depth change is one value per `new_entry` piece, `level_change`, and code
+  adds the changes up break by break (a design choice). There is no new join,
+  and the chain model decides no level. Per-entry depths in the verdict and
+  levels from the chain model were rejected, since neither can be checked
+  against the two pages of one break.
+- A piece joins two items of the same role, so a heading carries on only into a
+  heading and is never a list entry. Content that opens a page under an item of
+  another role starts there with no piece and sits under that item in reading
+  order. The user chose this over keeping only headings out of pieces, since a
+  caption joined into a list would lose its link, and a footnote joined into
+  body text would become main text. A piece that breaks the rule is a strict
+  failure, since a verdict cannot change page extraction's roles (a design
+  choice). Letting the model keep such a piece after a retry would take the
+  heading out of the outline again.
+
 ### Styles and fills
 
 The user's choices from 2026-12-15 to 2026-12-16, for issue 15:
@@ -288,48 +326,7 @@ The user's choices from 2026-12-15 to 2026-12-16, for issue 15:
 ## Open issues
 
 Problems seen in real runs that are not fixed yet. Each item names the step that
-would pick it up. None is scheduled.
-
-- **Section titles that also name a table (page extraction and assembly's
-  outline).** In the run on `data/machakos_county_2026_cfsp.pdf`, page
-  extraction labeled the titles of Annex I to III (page indexes 106 to 108) as
-  captions of the table under each. Annex VI to VIII (page indexes 123 to 125)
-  have the same layout, a title and then one table or figure, and came out as
-  headings. The page prompt calls a line that names a nearby item a caption and
-  a line that organizes the page a heading. It has no rule for a title that does
-  both, so the model labeled them both ways in one run. The outline receives
-  only heading units, so it left Annex I to III out even though the contents
-  page lists them. Their tables sit under "4.5 Adherence to Fiscal
-  Responsibilities" in `document.json`. A sub-title went the same way. Annex
-  IV's "ii. Development Expenditure" (page index 113) came out as a heading, and
-  Annex V's "Development Expenditure" (page index 118) as a caption, so Annex
-  V's development table sits under "i. Recurrent Expenditure". The domain
-  schema's notes place content by section, so they carry these wrong sections
-  forward. An extraction instruction can fix one document. A general fix needs a
-  rule for these titles in the page prompt. Letting the outline take a caption
-  that the contents page lists would catch Annex I to III but not Annex V's
-  sub-title, which the contents page does not list.
-- **A caption on one page and its figure on the next (page extraction and
-  page-break verification).** In the same run, Figure 2's title is the last line
-  of page index 17, and its chart is at the top of page index 18. A caption's
-  `caption_of` can name only items on its own page, and no page-break join links
-  a caption to a figure. In `document.json` the title became an ordinary text
-  unit with no link to the chart, and the chart's only caption is its source
-  line. Projection put them back together in this run. `domain.json` holds the
-  title, the chart and the source line in one figure block, with the title as
-  its caption. That came from the projection model's own reading, since nothing
-  in `document.json` links them, so another run or another document may not get
-  it back. A table whose title ends the page before it is the same case.
-- **A sub-list whose lead-in ends the page before (page extraction and
-  page-break verification).** In the same run, entry 10 of the numbered
-  paragraphs ends page index 9 with the lead-in "Specifically, the County Fiscal
-  Strategy Paper desires to;". Its sub-list, i. to iv., opens page index 10.
-  Page extraction gave the sub-list level 0, since its parent entry is not on
-  that page. The break verdict was right that no text carries on, but neither
-  list join can nest the sub-list. `continue_entry` joins text, and `new_entry`
-  would add i. to iv. as siblings of entry 10. So the sub-list stays a separate
-  list. Nesting it would need a join that puts a list under the last entry
-  before the break, with its levels shifted.
+would pick it up. There are none at the moment.
 
 ## Postponed work
 
@@ -342,7 +339,10 @@ Each item names the step that would pick it up. None is scheduled.
   full-page figure, gets no verdict, since breaks are judged only between
   consecutive pages. A unit around a blank page, or one with only page
   furniture, is the same case: the verdicts on both sides are `no_content`, and
-  assembly leaves the unit split (the user's choice, 2026-11-30).
+  assembly leaves the unit split (the user's choice, 2026-11-30). The same holds
+  for a caption and its table or figure, and for a lead-in and its sub-list, on
+  either side of a full-page figure or a blank page. No caption link or level
+  change reaches across such a page.
 - **A document whose text is longer than one request (assembly's outline and the
   domain schema).** A document whose text alone passes the model's context
   window still stops the run. Page ranges for the outline and the domain schema,
@@ -516,3 +516,12 @@ The 0.8.0 cycle fixed issues 1–14 and 16–28 and left these parts out.
   `ValueError` or `KeyError` from a malformed upload response, would escape the
   upload's fallback in `providers/uploads.py`. aiohttp is not in `uv.lock`, and
   no real Google response is known to do this.
+
+### From the Machakos county cycle
+
+- **List levels within one page (page extraction).** Assembly keeps a list's
+  depth across a page break but keeps the levels page extraction gave the
+  entries of one page relative to each other. When a page gives a sub-list that
+  carries on from the page before and the entries that go back out after it the
+  same level, in one list item, those entries move with the sub-list and sit too
+  deep. Levels within one page were outside that cycle's scope.
