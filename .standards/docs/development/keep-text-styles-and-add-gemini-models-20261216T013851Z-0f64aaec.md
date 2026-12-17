@@ -7,8 +7,8 @@ Cycle: keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec
 
 `Cycle`: `keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
-`NONE`
+`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
+`Current Increment`: `NONE`
 
 ## Implementation Contract
 
@@ -1486,6 +1486,178 @@ DEV-014 to DEV-016's changes; `src` on `PYTHONPATH`).
 
 ---
 
+### DEV-017 — One matcher gives each stored line one answer text at most
+
+`Status`: `IN_PROGRESS` `Depends On`: `DEV-007` `Acceptance`: `AC-006`
+
+**Goal**
+
+Both hints match a stored line with one answer text at most. A line that two or
+more texts hold equally well, with their items' boxes equally near it, counts
+for none of them, so a word printed in several cells of one table measures no
+cell.
+
+**Affected Area**
+
+`extracting/validators.py`: `_best_text` drops its tie-break by earlier text and
+gives no text on a full tie. `check_fills_differ`, `_cell_fill_phrases` and
+`_cell_fills` match the page's styled lines through `_best_text` over the same
+answer texts `check_styles_differ` lists (`_compared_texts`), in place of each
+cell's own share test, and a cell's measured fill is the one under most of the
+lines matched to it, the first on a tie, as built. The docstrings of both hints
+and of `_best_text` change with the rule.
+
+**Expected Outcome**
+
+On IMNCI's pages 8 and 27, recomputed from the saved page files in
+`pydelity-output/imnci_styles_anthropic`, no `fills_differ` names the
+`SOME\nDEHYDRATION`, `NO\nDEHYDRATION` or `No dehydration` cells or page 8's
+pneumonia cell, and `styles_differ` no longer names the
+`YOUNG INFANT MUST BE CALM` words in the Look list or `SEVERE` and `INFECTION`
+in the signs cells. The bold superscript `a` after `37.5°C` and `35.5°C` is
+still named. Page 8's white Ask and Look box still differs until DEV-018. Run: a
+scratch script that rebuilds each page's answer from its page file (runs back to
+pieces), reads the page's text layer with `read_page_text`, and prints both
+hints and, for each stored line, the text it matched or none; no spending.
+
+**Self-Check**
+
+The scratch run above, before and after the change; full test suite, doctests,
+`ruff`, `ty`, `interrogate`, and the reference pages in a scratch copy.
+
+---
+
+### DEV-018 — White is never a fill
+
+`Status`: `PENDING` `Depends On`: `DEV-017` `Acceptance`: `AC-002`, `AC-004`,
+`AC-006`
+
+**Goal**
+
+A fill of white is stored as null, the page prompt and the answer format say
+that white and the page's background are null, and a white shape drawn on a
+colored one measures as no fill.
+
+**Affected Area**
+
+- `styles.py`: `parse_fill`, which reads a fill as `parse_color` does and gives
+  null for `#ffffff`, used by page extraction and both fill comparisons.
+- `extracting/extraction.py`: `_fill` gives way to `parse_fill`, so `_item` and
+  `_page_items` store a cell's or box's `#ffffff` as null.
+- `extracting/text_layer.py`: `_fills` keeps white shapes and shapes of a
+  background's color with no color, so they still hide what is drawn behind
+  them. `DrawnFill.color` becomes `str | None`. Module and function docstrings.
+- `extracting/validators.py`: a cell is left unmeasured only when the shape that
+  holds the whole table has a color; the answer's fills are read with
+  `parse_fill`; hint docstrings.
+- `extracting/prompts.py`: the fill rule gives null for white and for the page's
+  background, even inside a colored box (on-mode text only).
+- `extracting/schemas.py`: the `fill` descriptions of `AnswerTableCell` and
+  `AnswerContainer` say the same.
+
+**Expected Outcome**
+
+Recomputed as in DEV-017, page 8's white Ask and Look box (`c2`) gives no
+`fills_differ`, whether the answer gives it `#ffffff` or null. A page file built
+from an answer whose cells and boxes give `#ffffff` holds null fills. The
+on-mode extractor and verifier instructions carry the new fill rule, and the
+off-mode instructions stay byte-identical to `bd18366`. Run: the DEV-017 script,
+plus a stand-in run on a fixture PDF whose canned answer gives `#ffffff` fills,
+printing the page file's fills; no spending.
+
+**Self-Check**
+
+The scratch runs above; the off-mode instructions compared byte for byte with
+`bd18366`; full test suite, doctests, `ruff`, `ty`, `interrogate`, and the
+reference pages in a scratch copy.
+
+---
+
+### DEV-019 — Underlines PyMuPDF leaves unmarked
+
+`Status`: `PENDING` `Depends On`: `DEV-007` `Acceptance`: `AC-006`
+
+**Goal**
+
+A thin drawn line under or through text, with its ends at the text's ends,
+underlines or strikes that text when PyMuPDF marks the span so, or when nothing
+else is drawn at the line's ends.
+
+**Affected Area**
+
+`extracting/text_layer.py`: the page's drawings also give the ends of every
+drawn segment and the corners of every shape; `_ruled_chars` takes a character
+when its span carries PyMuPDF's mark, or when no other segment end or shape
+corner lies within `_LONE_END_REACH` (1.5 points) of either end of the drawn
+line, its own shape left out. The band and `_LINE_END_REACH` rules stay as
+built. The module docstring and the docstrings of `_line_styles`, `_ruled_chars`
+and `check_styles_differ` change with the rule.
+
+**Expected Outcome**
+
+On IMNCI's page 53 the texts underlined with thin filled rectangles, the header
+the model missed included, measure as underlined, as does the one on page 82. No
+mid-word piece of a table rule on mobayes and no box edge on IMNCI's page 50
+measures as an underline or strikethrough, and marked underlines that meet other
+drawings on gpf_math and cfsp_2026 still count. Run: a scratch script that reads
+every page of `data/imnci.pdf`, `data/mobayes.pdf`, `data/gpf_math.pdf` and
+`data/cfsp_2026.pdf` with `read_page_text` and prints each underlined or struck
+stretch, before and after the change, then the hints of IMNCI's pages 53 and 82
+recomputed from `pydelity-output/imnci_gemini`'s page files; no spending.
+
+**Self-Check**
+
+The scratch run above, with every changed stretch checked against the rendered
+page; full test suite, doctests, `ruff`, `ty`, `interrogate`, and the reference
+pages in a scratch copy.
+
+---
+
+### DEV-020 — The survey, page extraction and translation stream with 128,000 output tokens
+
+`Status`: `PENDING` `Depends On`: `DEV-001` `Acceptance`: `AC-018`
+
+**Goal**
+
+The survey's, page extraction's and translation's requests, their verifiers'
+included, stream as assembly's do, with `max_output_tokens` 128,000 and
+`request_timeout_seconds` 3,600 by default. Page-break verification keeps 32,000
+and 600 seconds and does not stream.
+
+**Affected Area**
+
+- `config/schemas.py`: the two defaults of `SurveyConfig`, `ExtractionConfig`
+  and `TranslationConfig`, with docstrings worded as assembly's (each wait for
+  the next part of a streamed answer, and the spend held against `max_cost`).
+- `providers/factory.py`: `ignore_events`, moved from `assembling/llm.py`'s
+  `_ignore_events`, so the three steps share the handler that makes pydantic-ai
+  stream.
+- `assembling/llm.py`: `run_agent` streams every step's requests, translation's
+  included, and its docstring says so.
+- `extracting/llm.py`: `_run` streams the extractor's and verifier's requests.
+- `surveying/llm.py`: `_run_agent` streams the surveyor's and verifier's
+  requests.
+- `artifacts/decisions_and_backlog.md`: the rule that says translation's and the
+  earlier steps' limits stay at 32,000 and do not stream gives the user's
+  2026-12-16 decision instead.
+
+**Expected Outcome**
+
+A whole run against the stand-in, `verify` on and `translate_to="fr"`, on each
+of the three providers: every survey, extractor, page verifier, translator and
+translation verifier request is streamed (`"stream": true`, or Gemini's
+`:streamGenerateContent`) and asks for 128,000 output tokens; page-break
+requests are not streamed and ask for 32,000. Run: a scratch script that makes
+that run and prints, for each request, its step, whether it streamed and its
+output-token limit; no spending.
+
+**Self-Check**
+
+The scratch run above; full test suite, doctests, `ruff`, `ty`, `interrogate`,
+and the reference pages in a scratch copy.
+
+---
+
 ## Plan Notes
 
 - Project references loaded: `NONE` (the folder does not exist).
@@ -1731,3 +1903,24 @@ DEV-014 to DEV-016's changes; `src` on `PYTHONPATH`).
   the implementation now on `9aa7adb` plus that correction. The unrun checks
   from the verification report remain: the AC-026 smoke run (a PyPI download)
   and the AC-028 and AC-029 real runs, each needing the user's go-ahead.
+- Recovery rerun (frame 1: Architect owns it, `ResumeAt` `TESTING`,
+  `RerunThrough` `DEVELOPING`). Tester's F-2 and F-3 in
+  `.standards/docs/verification/keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec.md`
+  went to Architect, whose design revision (`bd18366`) adds build step 12: one
+  matcher for both hints, white as no fill, underlines PyMuPDF leaves unmarked,
+  and the survey's, page extraction's and translation's 128,000 streamed output
+  tokens with a 3,600-second wait. DEV-017 to DEV-020 follow it. DEV-001 to
+  DEV-016 stay `DONE`: DEV-007's hints and DEV-006's fill copying are corrected
+  by the new steps rather than reopened, since the rules they built to changed.
+  The new steps are a material change, so the plan went back to `PROPOSED`. Mode
+  stays `STEPWISE` and the locked style `tony`. When DEV-020 is done and the
+  full gate holds, Developer pops frame 1 and resumes `TESTING`.
+- New names for DEV-017 to DEV-020, approved by the user with the plan:
+  `parse_fill` in `pydelity/styles.py` (replacing `extraction._fill`), the
+  private constant `_LONE_END_REACH` in `extracting/text_layer.py`, and
+  `ignore_events` in `providers/factory.py` (the moved `_ignore_events`). No
+  setting, CLI option, field, hint, review issue or file is added or renamed.
+- DEV-017's local choice: `fills_differ` matches the page's styled lines, as
+  `styles_differ` does, and a cell still counts only lines whose center lies in
+  its table's box, as built, so a line matched to a cell but printed outside its
+  table measures nothing.
