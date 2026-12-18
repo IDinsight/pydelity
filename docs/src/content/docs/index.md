@@ -46,12 +46,8 @@ to review.
 
 ## Quickstart
 
-1. Install pydelity with [uv](https://docs.astral.sh/uv/), which also installs
-   Python 3.13 if you don't have it:
-
-   ```sh
-   uv tool install --python 3.13 pydelity
-   ```
+1. [Install uv](https://docs.astral.sh/uv/getting-started/installation/) if you
+   don't already have it. uv can run pydelity without a permanent installation.
 
 2. Set your Anthropic API key, replacing `[API_KEY]` with your own key:
 
@@ -64,7 +60,7 @@ to review.
 3. In the folder that holds your PDF, run the survey:
 
    ```sh
-   pydelity document.pdf
+   uvx pydelity document.pdf
    ```
 
    pydelity measures the PDF, shows what the survey will likely cost and asks
@@ -110,7 +106,7 @@ to review.
     and the content left uncited.
 
 To translate the document too, add `--translate-to` and a language tag, such as
-`pydelity document.pdf --translate-to fr`. To use your own schema, add
+`uvx pydelity document.pdf --translate-to fr`. To use your own schema, add
 `--schema` and its file. To stop once `document.json` is written, add
 `--document-only`, and to stop once the domain schema is made, add
 `--schema-only`. To run every step at once, add `--no-pause`.

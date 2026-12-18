@@ -15,6 +15,9 @@ Run `pydelity --help` to list the options, or see the
 [Command line reference](../../reference/cli/). If the command is not on your
 path, `python -m pydelity` runs the same thing.
 
+If you're using uv without a permanent installation, prefix each command with
+`uvx`. For example, `uvx pydelity --help` lists the available options.
+
 ## Common options
 
 ```sh
