@@ -20,6 +20,7 @@ from pydantic.main import IncEx
 from pydelity.review import CheckFailure, SurveyCheckName, SurveyHintName
 from pydelity.surveying.schemas import ItemKind, ItemRole, RepeatedLine, SurveyAnswer
 from pydelity.utils.prompts import PromptPair
+from pydelity.utils.visibility import VISIBLE_PAGE
 
 # How page indexes, page ranges and positions are given, which both prompts use.
 _CONVENTIONS = """\
@@ -48,6 +49,8 @@ survey is wrong about the PDF."""
 
 # The rules a survey answer follows, which both models get.
 _RULES = f"""\
+{VISIBLE_PAGE}
+
 Labels. Make labels for the kinds of content in this PDF. Give each label a short \
 name, a description, one role and the kinds of item it may be given to. Use as few \
 labels as it takes to tell the content apart. Do not make a label named "other": \

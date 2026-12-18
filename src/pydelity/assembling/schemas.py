@@ -717,6 +717,9 @@ class ChainAnswerFile(_Output):
 class ContainerPiece(_Output):
     """One page's part of a document container."""
 
+    bbox_valid: bool
+    """Whether the box identifies a real extent on the displayed page."""
+
     bbox: list[float]
     """The container's ``[x0, y0, x1, y1]`` in points on the displayed page."""
 
@@ -1288,7 +1291,7 @@ class UnitField(_Output):
 class UnitFigure(_Output):
     """A figure's content."""
 
-    crop: str
+    crop: str | None
     """The figure's image, cut from the page: its path relative to the output folder,
     such as ``figures/p0003-004.png``."""
 
@@ -1302,6 +1305,9 @@ class UnitFigure(_Output):
 
 class UnitPiece(_Output):
     """One page item a unit was made from."""
+
+    bbox_valid: bool
+    """Whether the box identifies a real extent on the displayed page."""
 
     bbox: list[float]
     """The item's ``[x0, y0, x1, y1]`` in points on the displayed page."""
@@ -1396,6 +1402,16 @@ class Unit(_Output):
 
     text: Text | None
     """The text of a text, code or formula unit; ``None`` for other kinds."""
+
+    @model_validator(mode="after")
+    def _check_crop(self) -> Self:
+        """Match a figure's crop to its source item's geometry."""
+        if self.figure is not None and (
+            not self.pieces
+            or self.pieces[0].bbox_valid != (self.figure.crop is not None)
+        ):
+            raise ValueError("The figure crop must match the source box validity.")
+        return self
 
 
 class TranslationInputs(_Output):

@@ -60,6 +60,7 @@ from pydelity.assembling.prompts import unit_line
 from pydelity.assembling.schemas import DocumentContainer, DocumentFile, Outline, Unit
 from pydelity.proposing.validators import ACCEPTED_KEYWORDS, OTHER_TEXT_SCHEMA
 from pydelity.utils.prompts import PromptPair
+from pydelity.utils.visibility import VISIBLE_PAGE
 from pydelity.verifying.prompts import json_line, with_user_instructions
 
 # What each line of the evidence pack holds.
@@ -83,7 +84,9 @@ table cell printed on a colored background also has that color as fill, as \
 #rrggbb."""
 
 # What the evidence pack lists, after the PDF.
-_PACK_LINES = """\
+_PACK_LINES = f"""\
+{VISIBLE_PAGE}
+
 The PDF comes first. The text after it lists, one per line as JSON, the document's \
 outline, then its boxes, then its units in reading order, then the page furniture \
 outside the reading flow, such as running headers and page numbers."""

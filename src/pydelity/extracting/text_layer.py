@@ -55,8 +55,8 @@ from pydelity.extracting.rendering import points_box_to_grid
 from pydelity.extracting.schemas import PageContext
 from pydelity.styles import StyleRun, colors_alike, normalize_runs
 from pydelity.surveying.probe import line_boxes
-from pydelity.utils.pdf import TEXT_FLAGS
 from pydelity.utils.text import normalize_line
+from pydelity.utils.visibility import visible_blocks
 
 # The share of a page's area a filled shape must cover to be taken as the page's
 # background rather than a fill.
@@ -98,10 +98,6 @@ _PRESENTATION_FORMS = (range(0xFB00, 0xFE00), range(0xFE70, 0xFF00))
 
 # The character a PDF's text gives for a glyph with no known character.
 _REPLACEMENT = "�"
-
-# How the text layer is read for its styles: as page text is read, with each span's
-# marks for a drawn line under or through it.
-_STYLE_FLAGS = TEXT_FLAGS | pymupdf.TEXT_COLLECT_STYLES
 
 # Where a drawn line must sit to count as a strikethrough: how far below the
 # baseline, in font sizes, from the first value to the second. A negative value is
@@ -434,7 +430,7 @@ def _line_styles(
     Parameters
     ----------
     line
-        The line, from ``page.get_text("rawdict")`` read with `_STYLE_FLAGS`.
+        The line, from ``page.get_text("rawdict")`` read with style collection enabled.
     drawn
         The page's drawn lines, from `_drawn_lines`.
     main
@@ -507,7 +503,7 @@ def _mostly_drawn(blocks: Iterable[dict[str, Any]]) -> bool:
     ----------
     blocks
         The page's text blocks, from ``page.get_text("rawdict")`` read with
-        `_STYLE_FLAGS`, which gives each span's marks in ``char_flags``.
+        style collection enabled, which gives each span's marks in ``char_flags``.
 
     Returns
     -------
@@ -621,7 +617,7 @@ def _styled_lines(
     ----------
     blocks
         The page's text blocks, from ``page.get_text("rawdict")`` read with
-        `_STYLE_FLAGS`.
+        style collection enabled.
     context
         The page's context: its size and rotation.
     drawings
@@ -850,7 +846,7 @@ def read_lines(document: pymupdf.Document, *, context: PageContext) -> list[Stor
     page = document[context.page_index]
     lines: list[StoredLine] = []
     seen: set[StoredLine] = set()
-    for block in page.get_text("dict", flags=TEXT_FLAGS)["blocks"]:
+    for block in visible_blocks(page):
         for pieces in _visual_lines(block.get("lines", [])):
             text = "".join(span["text"] for piece in pieces for span in piece["spans"])
             if not text.strip():
@@ -922,7 +918,7 @@ def read_page_text(document: pymupdf.Document, *, context: PageContext) -> PageT
             continue
         images.append(_grid_box(rect, context=context, page=page))
     blocks = (
-        page.get_text("rawdict", flags=_STYLE_FLAGS)["blocks"]
+        visible_blocks(page, styles=True)
         if context.styles and context.text_quality == "good"
         else []
     )

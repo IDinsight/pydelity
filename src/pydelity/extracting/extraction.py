@@ -9,9 +9,9 @@ Pages to extract run several at a time, at most
 ``advanced.extraction.concurrent_pages`` at once. For each page, the extraction model
 reads the page, shown between images of the pages before and after it for context,
 up to ``advanced.extraction.neighbor_pages`` on each side. When page extraction's
-verifier is on, a second request to the same model, with the same images, reviews the
-reading. Python then assigns item IDs, maps boxes to points, turns the style pieces of
-each text into runs, and writes the figure crops and then the page file. A text whose
+verifier is on, the model reviews the reading with the same images and numbered
+copies. Python assigns item IDs, maps boxes to points, turns style pieces into runs
+and writes the figure crops and then the page file. A text whose
 pieces do not join to it keeps no runs, and a color or fill that is not ``#rrggbb`` is
 left out. When one page fails, the others are canceled and the
 first error ends the step; page files already written stay valid.
@@ -45,12 +45,18 @@ from pydelity.extracting.llm import (
     ask_extractor,
     ask_verifier,
 )
+from pydelity.extracting.overlays import (
+    LEGEND_CHARS,
+    LEGEND_HEADER,
+    SHEET_LABEL,
+    mark_proposals,
+)
 from pydelity.extracting.prompts import (
     PROMPT_VERSION,
-    Neighbor,
+    SUPPLEMENT,
+    VISIBLE_TARGET,
     extract_page,
     neighbor_label,
-    review_instructions,
     verify_page,
 )
 from pydelity.extracting.rendering import (
@@ -72,6 +78,7 @@ from pydelity.extracting.schemas import (
     Figure,
     FigureCell,
     Item,
+    Neighbor,
     PageAnswer,
     PageContext,
     PageFile,
@@ -80,6 +87,7 @@ from pydelity.extracting.schemas import (
     PageRepeatedLine,
     PageVerification,
     RepeatedLineUse,
+    Supplement,
     Table,
     TableCell,
     TextOnlyPageAnswer,
@@ -87,13 +95,16 @@ from pydelity.extracting.schemas import (
     VerifierProblem,
     VerifierVerdict,
 )
-from pydelity.extracting.text_layer import guide_lines, read_page_text
+from pydelity.extracting.text_layer import PageText, guide_lines, read_page_text
 from pydelity.extracting.validators import (
+    Proposal,
     check_results,
     compare_with_hints,
     comparison_status,
     hint_issues,
     hint_results,
+    proposal_id,
+    proposals,
     review_issues,
     unmatched_labels,
 )
@@ -161,8 +172,7 @@ class _PageItems:
         The containers, in the answer's order.
     ids
         The ID of each item and container by the ref the answer gave it, for the
-        review issues. A ref used more than once names the first item that has it,
-        or else the first container.
+        review issues. Only unambiguous refs have entries.
     items
         The items, in reading order.
     """
@@ -291,11 +301,46 @@ def _damage(page_file: PageFile, *, output_folder: Path) -> str | None:
             f"reads version {major}.x"
         )
     for item in page_file.items:
-        if item.figure is not None and not publication.asset(
-            folder=output_folder, name=item.figure.crop
+        if (
+            item.figure is not None
+            and item.figure.crop is not None
+            and not publication.asset(folder=output_folder, name=item.figure.crop)
         ):
             return f"{name} names the figure image {item.figure.crop}, which is missing"
     return None
+
+
+def _evidence(
+    *,
+    context: PageContext,
+    metadata: Supplement,
+    neighbors: Sequence[Neighbor],
+    text: PageText,
+) -> "PageEvidence":
+    """Fingerprint only the hints that can be used on this page."""
+    guide = guide_lines(text, context=context)
+    authorized = publication.authorized()
+    return PageEvidence(
+        hints_sha256=prompt_hash(text),
+        prompt=prompt_hash(
+            extract_page(context, guide=guide),
+            verify_page(
+                context,
+                answer=PageAnswer(column_order=None, containers=[], items=[]),
+                differences={},
+                failures={},
+                guide=guide,
+            ),
+            LEGEND_HEADER,
+            SHEET_LABEL,
+            [neighbor_label(neighbor, context=context) for neighbor in neighbors],
+            [VISIBLE_TARGET, SUPPLEMENT] if authorized else [],
+        ),
+        guide_chars=sum(
+            len(json.dumps(line, ensure_ascii=False)) + 1 for line in guide
+        ),
+        supplement=metadata,
+    )
 
 
 async def _extract_page(page: "PlannedPage", *, run: _StepRun) -> PageFile:
@@ -331,19 +376,48 @@ async def _extract_page(page: "PlannedPage", *, run: _StepRun) -> PageFile:
     page_text = await run.worker.call(
         lambda document: read_page_text(document, context=context)
     )
+    inputs = page.inputs
+    supplement = None
+    if inputs.recover_obscured:
+        metadata, supplement = await run.worker.supplement(
+            page_index=page_index, rotation=context.rotation
+        )
+        if metadata.status == "failed":
+            logger.warning(
+                "Supplementary view unavailable for page {page}. Resume to retry.",
+                page=page_index + 1,
+            )
+        inputs = inputs.model_copy(update={"supplement": metadata})
+    if prompt_hash(page_text) != inputs.hints_sha256:
+        evidence = _evidence(
+            context=context,
+            metadata=inputs.supplement,
+            neighbors=inputs.neighbors,
+            text=page_text,
+        )
+        publication.page_prompts()[page_index] = evidence
+        inputs = inputs.model_copy(update={"hints_sha256": evidence.hints_sha256})
+    fingerprint = page_fingerprint(inputs)
     page_input = PageInput(
-        context=context, image=image, neighbors=neighbors, page_text=page_text
+        context=context,
+        image=image,
+        neighbors=neighbors,
+        page_text=page_text,
+        supplement=supplement,
     )
 
     extracted = await ask_extractor(model=run.model, page=page_input)
     verified = None
     if run.model.verify:
-        publication.remember(key=page.fingerprint, proposal=extracted.answer)
+        publication.remember(key=fingerprint, proposal=extracted.answer)
         verified = await ask_verifier(
             answer=extracted.answer,
             differences=compare_with_hints(extracted.answer, context, page_text),
             failures=extracted.failures,
             model=run.model,
+            overlays=await run.worker.call(
+                lambda _: mark_proposals(answer=extracted.answer, image=image)
+            ),
             page=page_input,
         )
     kept = _kept_answer(extracted=extracted, verified=verified)
@@ -356,11 +430,11 @@ async def _extract_page(page: "PlannedPage", *, run: _StepRun) -> PageFile:
         column_order=kept.answer.column_order,
         containers=built.containers,
         extracted_at=datetime.now(UTC),
-        fingerprint=page.fingerprint,
+        fingerprint=fingerprint,
         height_pt=context.height_pt,
         hints=hints,
         image=PageImageSize(height_px=image.height_px, width_px=image.width_px),
-        inputs=page.inputs,
+        inputs=inputs,
         issues=_page_issues(
             built=built, checks=checks, context=context, hints=hints, kept=kept
         ),
@@ -481,8 +555,8 @@ def _item(
     *,
     container_ids: Mapping[str, str],
     context: PageContext,
-    item_id: str,
     item_ids: Mapping[str, str],
+    proposal: Proposal,
 ) -> Item:
     """Turn one answer item into a page file item.
 
@@ -494,10 +568,10 @@ def _item(
         The page's container IDs by ref.
     context
         The page's context, for mapping the item's box to points.
-    item_id
-        The item's ID.
     item_ids
         The page's item IDs by ref, for ``caption_of`` and a figure's cell.
+    proposal
+        The item's position and geometry checks.
 
     Returns
     -------
@@ -508,6 +582,10 @@ def _item(
         form.
     """
 
+    bbox_valid = proposal.problem is None
+    item_id = proposal_id(
+        kind=proposal.kind, page_index=context.page_index, position=proposal.position
+    )
     entries = (
         None
         if item.entries is None
@@ -527,7 +605,7 @@ def _item(
         if item.figure is None
         else Figure(
             cell=_figure_cell(item.figure.cell, item_ids=item_ids),
-            crop=f"{FIGURES_FOLDER_NAME}/{item_id}.png",
+            crop=f"{FIGURES_FOLDER_NAME}/{item_id}.png" if bbox_valid else None,
             description=item.figure.description,
             description_language=_standard_form(item.figure.description_language),
             styles=runs_from_pieces(item.figure.styles, text=item.figure.text),
@@ -540,7 +618,8 @@ def _item(
         item_ids[ref] for ref in dict.fromkeys(item.caption_of or []) if ref in item_ids
     ]
     return Item(
-        bbox=_points_box(item.box, context=context),
+        bbox=_points_box(item.box, context=context, valid=bbox_valid),
+        bbox_valid=bbox_valid,
         caption_of=captioned or None,
         # Only a caption names a table or figure on a neighboring page.
         caption_of_page=item.caption_of_page if item.role == ItemRole.CAPTION else None,
@@ -790,55 +869,61 @@ def _page_items(answer: PageAnswer, context: PageContext) -> _PageItems:
         The items, the containers and the IDs by ref.
     """
 
-    prefix = f"p{context.page_index:04d}"
-    item_ids = [
-        f"{prefix}-{position:03d}" for position in range(1, len(answer.items) + 1)
-    ]
-    container_ids = [
-        f"{prefix}-c{position:02d}" for position in range(1, len(answer.containers) + 1)
-    ]
-
-    # When a ref is used more than once, which the checks report, the first one
-    # that has it keeps it.
-    item_by_ref: dict[str, str] = {}
-    for item, item_id in zip(answer.items, item_ids, strict=True):
-        item_by_ref.setdefault(item.ref, item_id)
-    container_by_ref: dict[str, str] = {}
-    for container, container_id in zip(answer.containers, container_ids, strict=True):
-        container_by_ref.setdefault(container.ref, container_id)
+    entries = proposals(answer)
+    item_boxes = entries[: len(answer.items)]
+    container_boxes = entries[len(answer.items) :]
+    item_by_ref = {
+        entry.ref: proposal_id(
+            kind=entry.kind, page_index=context.page_index, position=entry.position
+        )
+        for entry in item_boxes
+        if not entry.ref_problem
+    }
+    container_by_ref = {
+        entry.ref: proposal_id(
+            kind=entry.kind, page_index=context.page_index, position=entry.position
+        )
+        for entry in container_boxes
+        if not entry.ref_problem
+    }
 
     containers = [
         Container(
-            bbox=_points_box(container.box, context=context),
+            bbox=_points_box(
+                container.box, context=context, valid=entry.problem is None
+            ),
+            bbox_valid=entry.problem is None,
             container=(
                 None
                 if container.container is None
                 else container_by_ref.get(container.container)
             ),
             fill=parse_fill(container.fill),
-            id=container_id,
+            id=proposal_id(
+                kind=entry.kind, page_index=context.page_index, position=entry.position
+            ),
             label=container.label,
         )
-        for container, container_id in zip(
-            answer.containers, container_ids, strict=True
-        )
+        for container, entry in zip(answer.containers, container_boxes, strict=True)
     ]
     items = [
         _item(
             item,
             container_ids=container_by_ref,
             context=context,
-            item_id=item_id,
             item_ids=item_by_ref,
+            proposal=entry,
         )
-        for item, item_id in zip(answer.items, item_ids, strict=True)
+        for item, entry in zip(answer.items, item_boxes, strict=True)
     ]
     return _PageItems(
         containers=containers, ids=container_by_ref | item_by_ref, items=items
     )
 
 
-def _points_box(box: Sequence[int], *, context: PageContext) -> list[float]:
+def _points_box(
+    box: Sequence[int], *, context: PageContext, valid: bool
+) -> list[float]:
     """Map a box on the upright image's grid to points on the displayed page.
 
     Parameters
@@ -855,7 +940,7 @@ def _points_box(box: Sequence[int], *, context: PageContext) -> list[float]:
         does not have four values, which the checks report.
     """
 
-    if len(box) != 4:  # noqa: PLR2004 - a box has four values
+    if not valid:
         return [0.0, 0.0, round(context.width_pt, 2), round(context.height_pt, 2)]
     return grid_box_to_points(
         box,
@@ -893,7 +978,12 @@ def _reusable_page(
         The page file to reuse, or ``None`` when the page is to be extracted.
     """
 
-    if saved is None or saved.fingerprint != expected or config.overwrite:
+    if (
+        saved is None
+        or saved.fingerprint != expected
+        or config.overwrite
+        or saved.inputs.supplement.status == "failed"
+    ):
         return None
     if saved.verification is None and config.verify_extraction:
         if not quiet:
@@ -1098,7 +1188,7 @@ async def _write_page(
 
     named = set()
     for item in page_file.items:
-        if item.figure is None:
+        if item.figure is None or item.figure.crop is None:
             continue
         data = await run.worker.crop(
             box_pt=_crop_box(item.bbox, context=context),
@@ -1118,6 +1208,16 @@ async def _write_page(
         if old.name not in named:
             old.unlink(missing_ok=True)
             logger.debug("Removed {path}, which the page no longer has", path=old)
+
+
+@dataclass(frozen=True)
+class PageEvidence:
+    """Keep only sizes and identities between planning and extraction."""
+
+    guide_chars: int
+    hints_sha256: str
+    prompt: str
+    supplement: Supplement
 
 
 @dataclass(frozen=True)
@@ -1211,7 +1311,8 @@ async def extract_pages(
     extracted: dict[int, PageFile] = {}
     if to_extract:
         limit = asyncio.Semaphore(model.settings.concurrent_pages)
-        async with PdfWorker(pdf_path) as worker:
+        digest = to_extract[0].inputs.pdf_sha256
+        async with PdfWorker(pdf_path, digest=digest) as worker:
             run = _StepRun(
                 entries_before=len(
                     read_ledger(
@@ -1303,7 +1404,8 @@ def page_context(*, config: Config, page_index: int, survey: PdfSurvey) -> PageC
         form_fields=[
             field
             for field in facts.form_fields or []
-            if field.page_index == page_index
+            if field.name
+            and field.page_index == page_index
             and field.bbox[2] > field.bbox[0]
             and field.bbox[3] > field.bbox[1]
         ],
@@ -1370,7 +1472,7 @@ def page_fingerprint(inputs: PageInputs) -> str:
             "schema_version": PAGE_SCHEMA_VERSION,
             "recover_obscured": publication.authorized(),
         },
-        prompt=publication.page_prompts()[inputs.context.page_index],
+        prompt=publication.page_prompts()[inputs.context.page_index].prompt,
     )
 
 
@@ -1393,8 +1495,14 @@ def page_inputs(*, config: Config, page_index: int, survey: PdfSurvey) -> PageIn
     """
 
     settings = config.advanced.extraction
+    context = page_context(config=config, page_index=page_index, survey=survey)
+    evidence = publication.page_prompts()[page_index]
     return PageInputs(
-        context=page_context(config=config, page_index=page_index, survey=survey),
+        context=context,
+        hints_sha256=evidence.hints_sha256,
+        neighbors=_neighbors(context=context, survey=survey),
+        recover_obscured=publication.authorized(),
+        supplement=evidence.supplement,
         model=config.extraction_model.setting,
         pdf_sha256=survey.inputs.pdf_sha256,
         prompt_version=PROMPT_VERSION,
@@ -1455,7 +1563,7 @@ def plan_pages(
             PlannedPage(
                 fingerprint=expected,
                 inputs=inputs,
-                neighbors=_neighbors(context=inputs.context, survey=survey),
+                neighbors=inputs.neighbors,
                 saved=reusable,
             )
         )
@@ -1472,20 +1580,40 @@ def plan_pages(
     return planned
 
 
-async def prepare_prompts(*, config: Config, survey: PdfSurvey) -> None:
-    """Recreate page evidence on the PDF worker without rendering hidden views."""
+async def prepare_prompts(*, config: Config, execute: bool, survey: PdfSurvey) -> None:
+    """Preflight saved candidates only on execution. Estimates use saved identities."""
 
     prompts = publication.page_prompts()
-    async with PdfWorker(config.pdf) as worker:
+    authorized = publication.authorized()
+    async with PdfWorker(config.pdf, digest=survey.inputs.pdf_sha256) as worker:
         for index in range(len(survey.facts.pages)):
             context = page_context(config=config, page_index=index, survey=survey)
             text = await worker.call(partial(read_page_text, context=context))
-            guide = guide_lines(text, context=context)
-            prompts[index] = prompt_hash(
-                extract_page(context, guide=guide),
-                review_instructions(context, guided=bool(guide)),
-                _neighbors(context=context, survey=survey),
-                text,
+            metadata = Supplement(
+                status="off", sha256=None, height_px=None, width_px=None
+            )
+            if authorized:
+                saved = _saved_page(
+                    output_folder=config.output_folder, page_index=index, quiet=True
+                )
+                if saved is not None and not config.overwrite:
+                    if execute:
+                        metadata = (
+                            await worker.supplement(
+                                page_index=index, rotation=context.rotation
+                            )
+                        )[0]
+                    else:
+                        metadata = saved.inputs.supplement
+                else:
+                    metadata = Supplement(
+                        status="failed", sha256=None, height_px=None, width_px=None
+                    )
+            prompts[index] = _evidence(
+                context=context,
+                metadata=metadata,
+                neighbors=_neighbors(context=context, survey=survey),
+                text=text,
             )
 
 
@@ -1534,7 +1662,7 @@ def request_sizes(
         answer_format = answer_formats[context.styles]
         verdict_format = verdict_formats[context.styles]
         text = survey.facts.pages[context.page_index].text
-        guide_chars = _guide_chars(spelling_guide=context.spelling_guide, text=text)
+        guide_chars = publication.page_prompts()[context.page_index].guide_chars
 
         # A one-line stand-in guide gives a page the guide applies to the guide's
         # rules and section heading. The page's measured text stands for its lines.
@@ -1550,17 +1678,21 @@ def request_sizes(
             len(neighbor_label(neighbor, context=context))
             for neighbor in page.neighbors
         )
+        extra = page.inputs.supplement.status in {"present", "failed"}
+        if extra:
+            added += len(VISIBLE_TARGET) + len(SUPPLEMENT) + 1
         sizes.append(
             PageRequestSize(
                 extractor_chars=len(extractor.system_message)
                 + len(extractor.user_message)
                 + added
                 + answer_format,
-                images=1 + len(page.neighbors),
+                images=1 + len(page.neighbors) + int(extra),
                 text_chars=text.chars,
                 verifier_chars=len(verifier.system_message)
                 + len(verifier.user_message)
                 + added
+                + LEGEND_CHARS
                 + verdict_format,
             )
         )
@@ -1605,6 +1737,8 @@ def request_sizes_before_survey(
 
     page_count = len(facts.pages)
     added = len(instructions or "")
+    if publication.authorized():
+        added += len(VISIBLE_TARGET) + len(SUPPLEMENT) + 1
     sizes = []
     for page_index in page_indexes:
         text = facts.pages[page_index].text
@@ -1615,9 +1749,9 @@ def request_sizes_before_survey(
         sizes.append(
             PageRequestSize(
                 extractor_chars=_EXTRACTOR_ALLOWANCE_CHARS + guide + added,
-                images=1 + len(neighbors),
+                images=1 + len(neighbors) + int(publication.authorized()),
                 text_chars=text.chars,
-                verifier_chars=_VERIFIER_ALLOWANCE_CHARS + guide + added,
+                verifier_chars=_VERIFIER_ALLOWANCE_CHARS + guide + added + LEGEND_CHARS,
             )
         )
     return sizes

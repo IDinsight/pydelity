@@ -450,7 +450,7 @@ allowance and no maximum price display.
 
 ### DEV-007 — Restrict stored hints to visible evidence
 
-`Status`: `PENDING` `Depends On`: `DEV-003, DEV-006` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-003, DEV-006` `Acceptance`:
 `AC-004, AC-005, AC-007, AC-027, AC-028, AC-029, AC-030, AC-031`
 
 **Goal**
@@ -476,16 +476,38 @@ retry.
 
 **Self-Check**
 
-Inspect `measure`, `estimate`, guide and review inputs with `irs_form_w9.pdf`, a
-scan and stand-in visibility cases. Run relevant `surveying/test_probe.py` and
-`extracting/test_text_layer.py` checks. Confirm unchanged PDF transport and
-exclusion of uncertain sample values across retries.
+- From the repository root at `fa6cc76`, SHA-256 of
+  `git diff HEAD -- src/pydelity` was
+  `dd4eb42bd90434d296bee2161c12710477643f2facf30238de2f00187d7b73da`. New
+  `utils/visibility.py` under that package had SHA-256
+  `ec87e02567b48b20793a5c3f200443cae162ac927e35b556b4b034a05b96b2aa`. Ruff check
+  and ty passed on src after guarding an orphaned widget page.
+- `uv run --offline --locked pytest -q -n 4 -m 'not costs-money' --tb=short --disable-warnings tests/pydelity/{surveying/test_probe.py,extracting/test_text_layer.py,extracting/test_extraction.py}`
+  passed 69. Four expectations require Tester review. The two radio group cases
+  and the checkbox without an appearance expect undisplayed values or states. A
+  drawn underline crosses the ink of a descender in the second example of the
+  thin-line test, so the affected span is omitted. Earlier runs exposed lost
+  aggregate measurements, touching letters and an unreadable widget suppressing
+  other fields. Rechecked after correcting these.
+- `PYTHONPATH=src .venv/bin/python -B -` measured and estimated the W-9 and 1965
+  1040A scan in temporary folders. Both priced. Used two simulated pages with a
+  repeated visible line, invisible and white text, partial clip, password field,
+  later rectangle and annotation. The visible line reached extraction and
+  review. No sample token from excluded text reached page prompts or saved JSON.
+  The local provider saw the original upload, three survey attempts and a survey
+  review, then two extractions and reviews. Kept aggregate counts separate,
+  filtered the guide before sizing after survey and included the visibility rule
+  in facts identity. The ordinary raster includes annotations. A conservative
+  filter can lose safe hints and adds local processing. Original PDF
+  transmission remains an exposure. Used dummy keys, MockProviders and a
+  non-loopback connection guard. No live requests, payments or supplementary
+  rendering.
 
 ---
 
 ### DEV-008 — Supply one aligned view when recovery is authorized
 
-`Status`: `PENDING` `Depends On`: `DEV-007` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-007` `Acceptance`:
 `AC-003, AC-004, AC-005, AC-006, AC-007, AC-023, AC-027, AC-028, AC-029, AC-032`
 
 **Goal**
@@ -513,18 +535,38 @@ execution.
 
 **Self-Check**
 
-Run `extracting/test_rendering.py` and local paint-operation stand-ins with
-known overlap, skew, clipping, baked-in content, ambiguous layers and
-substituted bytes. Compare captured requests and output trees with permission
-off and on using simulated evidence. Confirm matching view bytes, zero replay on
-estimate or load and no lasting degraded cache. Actual source recovery requires
-PDF-specific consent.
+- From the repository root at `fa6cc76`, SHA-256 of
+  `git diff HEAD -- src/pydelity` was
+  `35ccf757e7d26bafed081d39c94192a5b7765a2ef6c77c7ea3981837508cdb1c`. New
+  `extracting/replay.py` had SHA-256
+  `8f2d7ed5377dd6eaecf9ab6987d4194d29ee72cf7cf47a886b4f7693c5837557`. Visibility
+  unchanged from DEV-007.
+- `uv run --offline --locked pytest -q -n 4 -m 'not costs-money' --tb=short --disable-warnings tests/pydelity/{extracting/test_rendering.py,extracting/test_extraction.py,pipeline/test_runner.py}`
+  passed 65. Ruff check and ty passed on src.
+- `PYTHONPATH=src .venv/bin/python -B -c` with a synthetic MuPDF display list
+  exercised 20 combinations of skewed striped or uniform image placement,
+  clipped paths, text, competing surfaces, single paint and quarter turns. A
+  proofing device first delayed pixel writes. Matched the ordinary device's
+  color separations, rechecked raster equality, negative origins and the
+  unchanged area outside the clip. Groups with uncertain paint stay visible
+  only. Use a local contrast check and actual changed samples. This can miss
+  weak contrast and broad uniform areas. Large overlaps can be expensive.
+- `PYTHONPATH=src .venv/bin/python -B -` used the 1965 scan with a simulated
+  supplement function, temporary folders, dummy keys, MockProviders and a
+  non-loopback guard. With review, the ordinary and simulated authorized
+  estimates were 2.77842950 and 2.87590950 USD. Each pair shared the clean
+  target, neighbor and, when available, identical simulated target bytes.
+  Checked hashes, no saved supplementary image, no replay on estimate or load,
+  substitution rejection before open, warm reuse after preflight, changed bytes,
+  failure, retry and stable absence. No live requests, actual charges or
+  supplementary rendering of any PDF. Legibility on the original examples still
+  requires separate permission and assessment.
 
 ---
 
 ### DEV-009 — Keep invalid geometry and ambiguous references visible
 
-`Status`: `PENDING` `Depends On`: `DEV-003` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-003` `Acceptance`:
 `AC-008, AC-009, AC-028, AC-029, AC-030`
 
 **Goal**
@@ -549,16 +591,34 @@ highlights or invalid images. A missing expected crop still invalidates reuse.
 
 **Self-Check**
 
-Exercise malformed, collapsed, tolerated and duplicate proposals in
-`extracting/test_validators.py` and local stand-ins. Inspect saved pages,
-document pieces, crop paths, `load` and `report/test_html.py` behavior with and
-without review.
+- From the repository root at `fa6cc76`, SHA-256 of
+  `git diff HEAD -- src/pydelity` was
+  `a58cf02c14f443e2012eb3ac743a3839a3243f98cf103c25da75dd750a78eed4`. New
+  `utils/visibility.py` had SHA-256
+  `4355ab9878184a24c7b04b596be2048f083945414dac970845018aa0922536bb`. Replay
+  unchanged from DEV-008. Ruff check and ty passed on src.
+- `uv run --offline --locked pytest -q -n 4 -m 'not costs-money' --tb=short --disable-warnings tests/pydelity/{extracting/test_validators.py,extracting/test_extraction.py,report/test_html.py}`
+  passed 90. The invisible OCR case expects comparison of undisplayed text. It
+  now has no eligible lines. A first run also lost a visible Japanese phrase.
+  Corrected the measured origin for vertical glyph advances and reran. When a
+  hint disappears during execution, refresh its fingerprint and proceed without
+  it.
+- `PYTHONPATH=src .venv/bin/python -B -` with the 1965 scan, temporary outputs,
+  dummy keys, MockProviders and non-loopback sockets blocked ran through
+  assembly, load and HTML with verification off and on. Tried a reversed box, a
+  three-coordinate container, a collapsed figure, a figure reaching -5 and
+  repeated and blank refs across both lists. Checked positional issue IDs,
+  dropped ambiguous caption and container links, null invalid crop, invalid
+  document pieces, report anchors without highlights and exactly one valid PNG.
+  A warm run sent no requests. Removing the valid scratch crop invalidated
+  reuse. Old outputs without validity flags require regeneration. No live
+  requests, payments or supplementary PDF rendering.
 
 ---
 
 ### DEV-010 — Show the page verifier where each proposal lands
 
-`Status`: `PENDING` `Depends On`: `DEV-008, DEV-009` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-008, DEV-009` `Acceptance`:
 `AC-008, AC-009, AC-023, AC-027, AC-028, AC-029, AC-032`
 
 **Goal**
@@ -584,10 +644,87 @@ incur no sheet cost.
 
 **Self-Check**
 
-Capture both requests using a rotated fixture and overlapping proposals. Check
-corner pixels, legend coverage and disabled verification. Compare the saved
-misplaced boxes on `handwritten` indexes 2 and 7 against ordinary renders
-locally, without recovering content. Compare estimate and reservation inputs.
+- From the repository root on macOS with Python 3.13.9 at `fa6cc76`, SHA-256 of
+  `git diff HEAD -- src/pydelity` was
+  `82179f6ce8f25e629f2ad9e5dd3abffe1a756241624d876f05132e0e7deb9fb7`. New
+  `extracting/overlays.py` had SHA-256
+  `34ba9d23c11da7cc5ced7828ddde3cf61f72c8186827a803e8a23cfa769e6ec5`. Replay and
+  visibility unchanged from DEV-008 and DEV-009 respectively.
+  `.venv/bin/ruff check --no-cache src`,
+  `.venv/bin/ruff format --check --no-cache src`,
+  `.venv/bin/ty check src --output-format concise` and `git diff --check`
+  passed.
+  `.venv/bin/interrogate -g "$temporary_directory" --no-color --omit-covered-files src`
+  gave 100% with its badge directed to a temporary directory.
+- `PYTHONPATH=src .venv/bin/python -B -` with a temporary copy of the 1965 scan
+  rotated 90°, a survey turn of 270°, overlapping items and a container, dummy
+  keys, MockProviders and a non-loopback guard captured Anthropic, OpenAI and
+  Google requests. All three shared the original target and neighbor unchanged.
+  Five marked sheets followed the legend on each of three review attempts. All
+  four corners matched, including an edge at -5. The verifier identifies
+  neighbors by their labels because the final image can be a sheet. Earlier
+  checks exposed that ambiguous instruction. A collapsed correction failed three
+  times and left the submitted answer intact. Verified warm reuse with review on
+  and then off. No drawing when disabled. A separate run with simulated
+  supplementary bytes sent three shared images and three sheets per page.
+  Checked escaped Unicode, quotes, newlines, blank and repeated refs, a tiny
+  valid box, identical boxes and explicit omissions in the legend.
+- Measured estimate inputs before and after survey with and without the
+  2,200-character allowance. The legend added 550 tokens only for review.
+  Checked the submitted answer and one expected sheet in the estimate, and every
+  actual image plus retry history in the guard. On the rotated page, Astra's
+  three review reservations counted 92,566, 99,006 and 105,368 input tokens.
+  Extra sheets can exceed estimated cost.
+- `PYTHONPATH=src .venv/bin/python -B -c` compared the two stored boxes with
+  ordinary read-only renders of `handwritten` indexes 2 and 7. Checked all eight
+  marked corners. At index 2 a dark band starts around 556 pt and the saved box
+  starts at 601.19 pt. At index 7 ink continues below 716.54 pt. No private
+  output was changed. No real supplementary render, live requests or charges.
+  Model corrections and recovery legibility remain unverified.
+- `uv run --offline --locked pytest -q -n 4 -m 'not costs-money' --tb=no --disable-warnings tests/pydelity/{extracting/test_extraction.py,extracting/test_rendering.py,providers/test_ledger_model.py,costs/test_budget.py}`
+  passed 73 and failed 10. Five check the former request structure, four the
+  former image cost and one the previously recorded estimate fields.
+- `uv run --offline --locked pytest -q -n 4 -m 'not costs-money' --tb=no --disable-warnings tests`
+  passed 571 and failed 81. Includes the seven previously recorded failures,
+  nine changed request and cost expectations above and eight visibility
+  expectations. These cover three widget cases, a crossed descender, invisible
+  OCR and three survey cases expecting eight repeated lines where six now
+  qualify. The filter can omit readable hints. The remaining 57 failures use old
+  page fixtures. With current fields supplied only to the in-memory fixture
+  builders, `pytest.main` on `verifying/test_prompts.py` and
+  `verifying/test_validators.py` passed 66. No test or documentation files
+  changed. The previously recorded text-only verdict class difference remains
+  open for final integration.
+
+**Implementation Notes**
+
+From the repository root,
+`uv run --offline --locked pytest -q -m 'not costs-money' tests/pydelity/extracting/test_rendering.py tests/pydelity/extracting/test_extraction.py::test_the_verifier_s_verdict_decides_the_kept_answer_and_its_issues tests/pydelity/report/test_html.py --disable-warnings -p no:cacheprovider`
+passed 25 with offline fixtures. This example uses the ordinary scan and its
+saved answer without model requests, recovery or output files. It prints
+`3 I1 item 1 ref="h1" on sheet 1`.
+
+```sh
+uv run --offline --locked python - <<'EXAMPLE'
+from pathlib import Path
+from pydelity.extracting.overlays import mark_proposals
+from pydelity.extracting.rendering import PdfWorker
+from pydelity.extracting.schemas import PageAnswer
+import asyncio, json
+root = Path("tests/fixtures")
+name = "irs_form_1040a_1965_scan"
+data = json.loads((root / "extraction_answers" / f"{name}.json").read_text())
+answer = PageAnswer.model_validate(data["0"]["extractor"])
+
+async def preview():
+    async with PdfWorker(root / "pdfs" / f"{name}.pdf") as worker:
+        image = await worker.page_image(page_index=0, rotation=0)
+        return await worker.call(lambda _: mark_proposals(answer=answer, image=image))
+
+marked = asyncio.run(preview())
+print(len(marked.sheets), marked.legend.splitlines()[1])
+EXAMPLE
+```
 
 ---
 
@@ -876,6 +1013,9 @@ deterministic evidence changes from model decisions.
 ---
 
 ## Plan Notes
+
+- The user authorized DEV-007 through DEV-010 together. Restored STEPWISE after
+  DEV-010. Await explicit continuation before DEV-011.
 
 - The user authorized DEV-005 and DEV-006 together. Restored STEPWISE after
   DEV-006.

@@ -33,11 +33,10 @@ No prompt names a document type, a language or a writing direction as a default.
 import json
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
 
 # Package Library
 from pydelity.extracting.rendering import GRID, points_box_to_grid
-from pydelity.extracting.schemas import PageAnswer, PageContext
+from pydelity.extracting.schemas import Neighbor, PageAnswer, PageContext
 from pydelity.review import CheckFailure, ExtractionCheckName, ExtractionHintName
 from pydelity.surveying.schemas import Angle, FormField, ItemKind, ItemRole, Label
 from pydelity.utils.prompts import PromptPair
@@ -316,6 +315,14 @@ with the hints."""
 # so a saved page file made with the older prompts is made again.
 PROMPT_VERSION = 1
 
+SUPPLEMENT = (
+    "Authorized supplementary view of the same target. The preceding clean target "
+    "shows the displayed page and controls visible marks, additions and amendments. "
+    "Compare both aligned views. Read obscured material only where it is legible. "
+    "Do not invent missing strokes, duplicate readings or treat this as a neighbor."
+)
+VISIBLE_TARGET = "Displayed target page with visible annotations."
+
 
 def _form_field_line(field: FormField, context: PageContext) -> str:
     """Describe one fillable form field for the models.
@@ -353,7 +360,7 @@ def _form_field_line(field: FormField, context: PageContext) -> str:
     return "- " + ", ".join(parts)
 
 
-def _images_line(context: PageContext) -> str:
+def _images_line(context: PageContext, *, review: bool) -> str:
     """Say which of the request's images is the page to extract.
 
     Parameters
@@ -361,6 +368,8 @@ def _images_line(context: PageContext) -> str:
     context
         The page's context, for its index, the PDF's page count and how many pages
         before and after the page its requests show.
+    review
+        Whether a legend and any marked copies follow the page images.
 
     Returns
     -------
@@ -374,6 +383,12 @@ def _images_line(context: PageContext) -> str:
     after = min(context.neighbor_pages, context.page_count - 1 - context.page_index)
     if not before and not after:
         return line
+
+    if review:
+        return (
+            f"{line} Use the labeled neighboring pages for context only. "
+            "Any marked copies after the legend show the target."
+        )
 
     parts = []
     if before:
@@ -628,23 +643,6 @@ def _with_user_instructions(system_message: str, instructions: str | None) -> st
     )
 
 
-@dataclass(frozen=True)
-class Neighbor:
-    """A page near the page to extract, which its requests show for context only.
-
-    Attributes
-    ----------
-    page_index
-        The neighboring page (0-based), one or two pages before or after the page to
-        extract.
-    rotation
-        The clockwise rotation that makes the neighboring page's content upright.
-    """
-
-    page_index: int
-    rotation: Angle
-
-
 def extract_page(context: PageContext, *, guide: Sequence[str]) -> PromptPair:
     """Write the extraction model's messages for one page.
 
@@ -676,7 +674,7 @@ def extract_page(context: PageContext, *, guide: Sequence[str]) -> PromptPair:
     return PromptPair(
         system_message=_with_user_instructions(system_message, context.instructions),
         user_message="\n\n".join(
-            [*_page_text(context, guide=guide), _images_line(context)]
+            [*_page_text(context, guide=guide), _images_line(context, review=False)]
         ),
     )
 
@@ -716,6 +714,13 @@ def review_instructions(context: PageContext, *, guided: bool) -> str:
         "You review one page's extraction, made by another model, against an image "
         "of the page. You are not extracting the page from scratch: you are checking "
         "someone else's work and correcting it where it is wrong.\n\n"
+        "Use the clean target to check the actual ink. Numbered copies show "
+        "the submitted boxes, including on retries. Blue solid I outlines mark "
+        "items and orange dashed C outlines mark containers. Use the legend's "
+        "kind and position to identify each proposal even if refs repeat or "
+        "are blank. Labels and leaders are review aids. Compare all four edges "
+        "with the full extent of the intended content. Correct displaced or "
+        "cut-off boxes, omitted invalid boxes and ambiguous refs.\n\n"
         f"{_review(styles=context.styles)}\n\n{_VERDICT}\n\n"
         f"The rules the extraction follows, which a correction follows too:\n\n"
         f"{_rules(context, guided=guided)}\n\n{_labels(context.labels)}"
@@ -767,7 +772,7 @@ def verify_page(
         + _listed(failures.values()),
         "Differences from the hints, which the page image overrides:\n"
         + _listed(differences.values()),
-        _images_line(context),
+        _images_line(context, review=True),
     ]
     return PromptPair(
         system_message=_with_user_instructions(system_message, context.instructions),

@@ -15,7 +15,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import RLock
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 # Third Party Library
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -24,6 +24,10 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydelity.errors import ConfigError, OutputError
 from pydelity.utils import files
 from pydelity.utils.fingerprints import fingerprint
+
+if TYPE_CHECKING:
+    # Package Library
+    from pydelity.extracting.extraction import PageEvidence
 
 _DIGEST = re.compile("[0-9a-f]{64}")
 _FOLDERS = (
@@ -75,7 +79,7 @@ class _Session:
     lock: RLock = field(default_factory=RLock)
     inspecting: bool = False
     pairing: bool = False
-    page_prompts: dict[int, str] = field(default_factory=dict)
+    page_prompts: dict[int, "PageEvidence"] = field(default_factory=dict)
     reviewers: dict[str, str] = field(default_factory=dict)
     prompts: dict[str, str] = field(default_factory=dict)
     proposals: dict[str, list[str]] = field(default_factory=dict)
@@ -103,7 +107,7 @@ def _check_links(value: dict[str, Any]) -> None:
     if value.get("answer"):
         _relative(value["answer"]["file"])
     for unit in [*value.get("units", []), *value.get("furniture", [])]:
-        if unit.get("figure"):
+        if unit.get("figure") and unit["figure"]["crop"] is not None:
             _relative(unit["figure"]["crop"])
 
 
@@ -115,7 +119,9 @@ def _dependencies(*, index: _Index, name: str, value: dict[str, Any]) -> dict[st
         names.add("pdf_facts.json")
     elif name.startswith("pages/"):
         names.update(
-            item["figure"]["crop"] for item in value["items"] if item.get("figure")
+            item["figure"]["crop"]
+            for item in value["items"]
+            if item.get("figure") and item["figure"]["crop"] is not None
         )
     elif name.startswith("page_breaks/"):
         names.update(
@@ -604,8 +610,8 @@ def notice() -> str:
     return f"{choice} pydelity neither identifies redactions nor sanitizes the PDF."
 
 
-def page_prompts() -> dict[int, str]:
-    """Hold only the prepared page prompt hashes for this PDF."""
+def page_prompts() -> dict[int, "PageEvidence"]:
+    """Hold prompt hashes and filtered spelling guide lengths for this PDF."""
 
     active = _ACTIVE.get()
     if active is None:

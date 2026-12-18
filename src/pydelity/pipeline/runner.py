@@ -192,7 +192,7 @@ from pydelity.schema_versions import (
     SCHEMA_NOTES_SCHEMA_VERSION,
     SURVEY_SCHEMA_VERSION,
 )
-from pydelity.surveying.facts import FACTS_FILE_NAME, measure_facts
+from pydelity.surveying.facts import FACTS_FILE_NAME, facts_fingerprint, measure_facts
 from pydelity.surveying.prompts import PROMPT_VERSION, survey_pdf, verify_survey
 from pydelity.surveying.schemas import (
     PdfFacts,
@@ -2191,9 +2191,14 @@ def _load_pages(folder: Path, *, sha256: str | None) -> list[PageFile]:
         page = _load_part(model_type=PageFile, path=path, version=PAGE_SCHEMA_VERSION)
         if page is None or page.inputs.pdf_sha256 != sha256:
             continue
+        publication.check_identity(
+            digest=page.inputs.pdf_sha256, recovered=page.inputs.recover_obscured
+        )
         for item in page.items:
-            if item.figure is not None and not publication.asset(
-                folder=folder, name=item.figure.crop
+            if (
+                item.figure is not None
+                and item.figure.crop is not None
+                and not publication.asset(folder=folder, name=item.figure.crop)
             ):
                 raise OutputError(
                     f"{PAGES_FOLDER_NAME}/{path.name} names the figure image "
@@ -2265,6 +2270,8 @@ def _load_result(folder: Path) -> RunResult:
         )
     if facts is not None:
         publication.check_identity(digest=facts.pdf.sha256)
+        if facts.fingerprint != facts_fingerprint(facts.pdf.sha256):
+            raise OutputError("Measure the PDF again to refresh the visible hints.")
     if survey is not None:
         publication.check_identity(digest=survey.inputs.pdf_sha256)
     ledger_path = publication.root(folder) / LEDGER_FILE_NAME
@@ -3862,7 +3869,7 @@ async def _steps(
         publication.suspend_pages()
         _skip_steps(run, later)
         return "paused"
-    await prepare_prompts(config=run.config, survey=survey)
+    await prepare_prompts(config=run.config, execute=True, survey=survey)
     await _extraction(run, confirm=confirm, follows=follows)
     if last == _EXTRACTION_STEP:
         return "completed"
@@ -4433,7 +4440,7 @@ async def run_estimate(*, config: Config) -> CostEstimate:
     )
     steps = [_survey_estimate(config=config, facts=facts, reused=survey is not None)]
     if survey is not None:
-        await prepare_prompts(config=config, survey=survey)
+        await prepare_prompts(config=config, execute=False, survey=survey)
         plan = plan_pages(
             config=config,
             output_folder=config.output_folder,

@@ -30,7 +30,14 @@ from datetime import datetime
 from typing import Annotated, Literal, Self
 
 # Third Party Library
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StrictInt,
+    model_validator,
+)
 from pydantic.json_schema import SkipJsonSchema
 
 # Package Library
@@ -98,7 +105,7 @@ class _Output(BaseModel):
 class AnswerContainer(_Output):
     """A bordered or shaded box on the page that holds items."""
 
-    box: list[int]
+    box: list[StrictInt]
     """The box's ``[x0, y0, x1, y1]`` on the 0-1000 grid of the page image."""
 
     container: str | None
@@ -240,7 +247,7 @@ class AnswerTable(_Output):
 class AnswerItem(_Output):
     """One item on the page, such as a paragraph, a heading, a list or a table."""
 
-    box: list[int]
+    box: list[StrictInt]
     """The item's ``[x0, y0, x1, y1]`` on the 0-1000 grid of the page image."""
 
     caption_of: list[str] | None
@@ -298,6 +305,9 @@ class AnswerItem(_Output):
 
 class Container(_Output):
     """A bordered or shaded box on the page that holds items."""
+
+    bbox_valid: bool
+    """Whether the box identifies a real extent on the displayed page."""
 
     bbox: list[float]
     """The box's ``[x0, y0, x1, y1]`` in points on the displayed page."""
@@ -434,7 +444,7 @@ class Figure(_Output):
     and cell are as the answer gave them, so a page file whose answer failed the
     ``content`` check can name a cell its table does not have."""
 
-    crop: str
+    crop: str | None
     """The figure's image, cut from the page: its path relative to the output folder,
     such as ``figures/p0003-004.png``."""
 
@@ -485,6 +495,9 @@ class Table(_Output):
 
 class Item(_Output):
     """One item on the page, in the page file."""
+
+    bbox_valid: bool
+    """Whether the box identifies a real extent on the displayed page."""
 
     bbox: list[float]
     """The item's ``[x0, y0, x1, y1]`` in points on the displayed page."""
@@ -540,6 +553,15 @@ class Item(_Output):
     text: str | None
     """The text of a text, code or formula item, as printed; ``None`` for other
     kinds."""
+
+    @model_validator(mode="after")
+    def _check_crop(self) -> Self:
+        """Require a figure crop precisely when its geometry is usable."""
+        if self.figure is not None and self.bbox_valid != (
+            self.figure.crop is not None
+        ):
+            raise ValueError("The figure crop must match the box validity.")
+        return self
 
 
 class PageAnswer(_Output):
@@ -663,11 +685,41 @@ class RenderingSettings(_Output):
     """The highest resolution of a page image, in dots per inch."""
 
 
+class Neighbor(_Output):
+    """A page near the page to extract, which its requests show for context only.
+
+    Attributes
+    ----------
+    page_index
+        The neighboring page (0-based), one or two pages before or after the page to
+        extract.
+    rotation
+        The clockwise rotation that makes the neighboring page's content upright.
+    """
+
+    page_index: int
+    rotation: Angle
+
+
+class Supplement(_Output):
+    """Identify the supplementary page evidence without storing its pixels."""
+
+    status: Literal["off", "absent", "present", "failed"]
+    sha256: str | None
+    width_px: int | None
+    height_px: int | None
+
+
 class PageInputs(_Output):
     """What a page's extraction depends on, which its fingerprint covers."""
 
     context: PageContext
     """The page's context."""
+
+    hints_sha256: str
+    neighbors: list[Neighbor]
+    recover_obscured: bool
+    supplement: Supplement
 
     model: str
     """The model, as ``<provider>:<model-id>``."""

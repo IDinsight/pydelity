@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-007 to restrict stored hints to visible evidence?`
+`After reviewing DEV-007 through DEV-010, continue with DEV-011 to carry crossing handwriting through table joins?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

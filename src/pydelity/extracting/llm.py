@@ -3,7 +3,8 @@
 Each request carries page images and no PDF, in page order: the pages before, each
 with a short label, where the PDF has them; one text part about the page and its
 upright image; the pages after, each with a short label, where the PDF has them; and
-a cache point after them all, so retries read them from the provider's prompt cache.
+a cache point after them all. A review adds the proposal legend and marked copies
+after the cache point.
 ``advanced.extraction.neighbor_pages`` sets how many pages before and after the page
 a request shows, and the neighboring pages are for context only. Anthropic requests
 also cache the instructions, which are the same for every page of a run that sends a
@@ -31,14 +32,21 @@ from pydantic_ai.settings import ModelSettings
 from pydelity.config.schemas import ExtractionConfig
 from pydelity.errors import ExtractionError
 from pydelity.extracting.agents import create_extraction_agent, create_verifier_agent
+from pydelity.extracting.overlays import SHEET_LABEL, Overlays
 from pydelity.extracting.prompts import (
-    Neighbor,
+    SUPPLEMENT,
+    VISIBLE_TARGET,
     extract_page,
     neighbor_label,
     verify_page,
 )
 from pydelity.extracting.rendering import UprightImage
-from pydelity.extracting.schemas import PageAnswer, PageContext, VerifierVerdict
+from pydelity.extracting.schemas import (
+    Neighbor,
+    PageAnswer,
+    PageContext,
+    VerifierVerdict,
+)
 from pydelity.extracting.text_layer import PageText, guide_lines
 from pydelity.providers.factory import ignore_events
 from pydelity.providers.ledger_model import LedgerModel
@@ -81,10 +89,15 @@ def _content(*, choice: ModelChoice, page: "PageInput", text: str) -> list[UserC
             before += parts
         else:
             after += parts
+    extra: list[UserContent] = []
+    if page.supplement is not None:
+        text += "\n" + VISIBLE_TARGET
+        extra = [SUPPLEMENT, _picture(choice=choice, image=page.supplement)]
     return [
         *before,
         text,
         _picture(choice=choice, image=page.image),
+        *extra,
         *after,
         CachePoint(),
     ]
@@ -272,6 +285,7 @@ class PageInput:
     image: UprightImage
     neighbors: list[NeighborImage]
     page_text: PageText
+    supplement: UprightImage | None
 
 
 @dataclass(frozen=True)
@@ -347,12 +361,13 @@ async def ask_extractor(*, model: StepModel, page: PageInput) -> ModelPage:
     )
 
 
-async def ask_verifier(
+async def ask_verifier(  # noqa: PLR0913 - page, model and the submitted evidence
     *,
     answer: PageAnswer,
     differences: Mapping[ExtractionHintName, list[CheckFailure]],
     failures: Mapping[ExtractionCheckName, list[CheckFailure]],
     model: StepModel,
+    overlays: Overlays,
     page: PageInput,
 ) -> ModelVerdict:
     """Ask the verifier to review a page's extraction, with the checks enforced.
@@ -371,6 +386,8 @@ async def ask_verifier(
     model
         The step's model and settings; requests are recorded for this page and the
         verifier.
+    overlays
+        The legend and labeled sheets for the original extraction.
     page
         The page.
 
@@ -405,10 +422,15 @@ async def ask_verifier(
         page_text=page_text,
         retry_rule=retry_rule,
     )
+    content = _content(choice=model.choice, page=page, text=prompts.user_message)
+    content.append(overlays.legend)
+    for number, sheet in enumerate(overlays.sheets, start=1):
+        content.append(f"{SHEET_LABEL} {number} of {len(overlays.sheets)}.")
+        content.append(_picture(choice=model.choice, image=sheet))
     result = await _run(
         agent,
         agent_name=VERIFIER,
-        content=_content(choice=model.choice, page=page, text=prompts.user_message),
+        content=content,
         model=model,
         page=page,
     )

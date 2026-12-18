@@ -405,6 +405,7 @@ def facts_fingerprint(pdf_sha256: str) -> str:
         {
             "pdf_sha256": pdf_sha256,
             "probe_version": PROBE_VERSION,
+            "visibility": "displayed",
             "schema_version": FACTS_SCHEMA_VERSION,
         }
     )

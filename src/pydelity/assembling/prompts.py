@@ -72,6 +72,7 @@ from pydelity.review import CheckFailure
 from pydelity.styles import stretches, without_styles
 from pydelity.surveying.schemas import ItemKind
 from pydelity.utils.prompts import PromptPair
+from pydelity.utils.visibility import VISIBLE_PAGE
 from pydelity.verifying.prompts import (
     VERDICT_RULES,
     break_page_text,
@@ -94,6 +95,8 @@ Your verdict can follow either judgment, take parts of both, or differ from both
 
 # What the outline's request gets, with the PDF.
 _OUTLINE_EVIDENCE = f"""\
+{VISIBLE_PAGE}
+
 What you get. The PDF comes first. The text after it lists the document's heading \
 units, its contents-page units and the PDF's bookmarks, one per line as JSON, and the \
 survey's profile of the PDF. A heading unit comes with its ID, page index, page \
@@ -533,7 +536,9 @@ def _heading_line(unit: Unit, *, page: PageFile) -> str:
             "unit": unit.id,
             "page_index": page.page_index,
             "page": page.page_number,
-            "box": points_box_to_grid(
+            "box": None
+            if not piece.bbox_valid
+            else points_box_to_grid(
                 piece.bbox,
                 height_pt=page.height_pt,
                 rotation=page.rotation,

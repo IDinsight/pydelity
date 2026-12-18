@@ -642,7 +642,7 @@ def _break_page(
 
     boxes = []
     for shape in [*page_file.containers, *page_file.items]:
-        if shape.id not in labels:
+        if shape.id not in labels or not shape.bbox_valid:
             continue
         style = _box_style(
             shape.bbox, height_pt=page_file.height_pt, width_pt=page_file.width_pt
@@ -1323,9 +1323,11 @@ def _extracted_page_card(
     boxes = [
         _container_box(container, flagged=container.id in by_item, page_file=page_file)
         for container in page_file.containers
+        if container.bbox_valid
     ] + [
         _item_box(item, flagged=item.id in by_item, number=number, page_file=page_file)
         for number, item in enumerate(page_file.items, start=1)
+        if item.bbox_valid
     ]
     heading = _page_heading(page_file.page_index)
     figure = (
@@ -1345,7 +1347,13 @@ def _extracted_page_card(
     other_list = (
         "<h4>Review issues about the page</h4>" + _issue_list(others) if others else ""
     )
-    details = f"{_definitions(findings)}<h4>Items</h4>{items}{other_list}"
+    invalid = "".join(
+        f'<p id="box-{_escape(shape.id)}">{_escape(shape.id)} has an invalid box. '
+        "No highlight is available.</p>"
+        for shape in [*page_file.containers, *page_file.items]
+        if not shape.bbox_valid
+    )
+    details = f"{_definitions(findings)}{invalid}<h4>Items</h4>{items}{other_list}"
     return (
         f'<article class="page" id="page-{page_file.page_index}"><h3>{heading}</h3>'
         f'<div class="page-layout">{figure}<div class="page-details">{details}</div>'
@@ -1478,11 +1486,13 @@ def _figure_content(figure: Figure) -> str:
         if figure.text
         else ""
     )
-    return (
-        f'<img class="crop" src="{_escape(figure.crop)}" '
+    crop = (
+        "<p>Invalid figure box. No crop is available.</p>"
+        if figure.crop is None
+        else f'<img class="crop" src="{_escape(figure.crop)}" '
         f'alt="{_escape(figure.description)}" loading="lazy">'
-        f'<p dir="auto">{_escape(figure.description)}</p>{text}'
     )
+    return crop + f'<p dir="auto">{_escape(figure.description)}</p>{text}'
 
 
 def _issue_list(issues: list[ReviewIssue]) -> str:
@@ -3201,10 +3211,15 @@ def _unit_figure(figure: UnitFigure) -> str:
         if figure.text is not None
         else ""
     )
-    return (
-        f'<img class="crop" src="{_escape(figure.crop)}" '
+    crop = (
+        "<p>Invalid figure box. No crop is available.</p>"
+        if figure.crop is None
+        else f'<img class="crop" src="{_escape(figure.crop)}" '
         f'alt="{_escape(description.text)}" loading="lazy">'
-        f"<p{_text_attributes(description)}>{_escape(description.text)}</p>{text}"
+    )
+    return (
+        crop
+        + f"<p{_text_attributes(description)}>{_escape(description.text)}</p>{text}"
     )
 
 

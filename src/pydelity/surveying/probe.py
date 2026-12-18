@@ -47,6 +47,7 @@ from pydelity.surveying.schemas import (
 )
 from pydelity.utils.pdf import TEXT_FLAGS
 from pydelity.utils.text import normalize_line
+from pydelity.utils.visibility import visible_blocks
 
 # Items of a PDF array as PyMuPDF prints it: references, inline dictionaries and
 # integers (marked-content IDs).
@@ -67,9 +68,6 @@ _FIELD_TYPES: dict[str, FieldType] = {
 # roman numeral) after a character that is not a letter, as in "Page 12" or "A-iv".
 _LABEL_NUMBER = re.compile(r"(?:.*\W)?([^\W\d_]+)|.*?(\d+)")
 
-# How long an error message from a malformed PDF may be.
-_MAX_MESSAGE_CHARS = 200
-
 # How many role-map steps lead from a custom structure type to a standard one, at most.
 _MAX_ROLE_STEPS = 10
 
@@ -86,10 +84,6 @@ _NUMBER_PARTS = re.compile(r"\d+|[^\W\d_]+")
 
 # The page reference of an inline marked-content or object reference dictionary.
 _PAGE_REFERENCE = re.compile(r"/Pg\s+(\d+)\s+\d+\s+R")
-
-# A key of a dictionary whose value is a reference, as PyMuPDF prints the dictionary,
-# such as the on and off states of a button's appearances: /Yes 12 0 R.
-_REFERENCE_KEY = re.compile(r"/([^\s/<>\[\]()]+)\s+\d+\s+\d+\s+R")
 
 # A pair in an inline role-map dictionary: /CustomType /StandardType.
 _ROLE_MAP_PAIR = re.compile(r"/([^\s/<>\[\]()]+)\s*/([^\s/<>\[\]()]+)")
@@ -247,52 +241,6 @@ def _bookmarks(document: pymupdf.Document) -> list[Bookmark]:
         Bookmark(level=level, page_index=page - 1 if page >= 1 else None, title=title)
         for level, title, page in document.get_toc(simple=True)
     ]
-
-
-def _button_state(
-    *, document: pymupdf.Document, field_type: FieldType, xref: int
-) -> tuple[bool, str | None]:
-    """Read whether a checkbox or radio button is on, and its field's value.
-
-    Both come from the PDF's entries, not from the button's appearances, which a
-    filled form can lack: ``AS`` is the state the button shows, and ``V``, on the
-    button or on the field it belongs to, is the field's value. A radio button that
-    shows off counts as on only when no button of its group shows on and the
-    group's value names one of its on states.
-
-    Parameters
-    ----------
-    document
-        The open PDF.
-    field_type
-        ``checkbox`` or ``radio``.
-    xref
-        The button's object number.
-
-    Returns
-    -------
-    tuple[bool, str | None]
-        Whether the button is on, and the field's value, such as ``Yes`` or ``Off``.
-    """
-
-    shown = _name_value(document=document, key="AS", xref=xref)
-    value = _name_value(document=document, key="V", xref=xref)
-    if value is None:
-        value = _name_value(document=document, key="Parent/V", xref=xref)
-    if field_type == "checkbox":
-        state = shown if shown is not None else value
-        return state not in {None, "Off"}, value if value is not None else shown
-
-    on = shown not in {None, "Off"}
-    if (
-        not on
-        and value not in {None, "Off"}
-        and not _group_shows_on(document=document, xref=xref)
-    ):
-        # A radio group can be saved with every button showing off while its value
-        # names one button's on state. When a button shows on, it is the one on.
-        on = value in _on_states(document=document, xref=xref)
-    return on, value
 
 
 def _choose_text_numbers(
@@ -503,13 +451,12 @@ def _error_message(error: Exception, *, about: str = "") -> str:
     Returns
     -------
     str
-        The error's type and message, cut to `_MAX_MESSAGE_CHARS` characters.
+        The error type without potentially sensitive PDF data.
     """
 
-    message = f"{about}{type(error).__name__}: {error}".strip()
-    if len(message) > _MAX_MESSAGE_CHARS:
-        message = message[: _MAX_MESSAGE_CHARS - 3] + "..."
-    return message
+    if about:
+        return f"{about}{type(error).__name__}"
+    return f"{type(error).__name__}: {error}"[:200]
 
 
 def _field_error(
@@ -545,7 +492,10 @@ def _field_error(
 
 
 def _form(
-    document: pymupdf.Document, *, errors: list[ProbeError]
+    document: pymupdf.Document,
+    *,
+    errors: list[ProbeError],
+    lines_by_page: list[list[_Line]],
 ) -> tuple[list[FormField], FormInfo]:
     """Read the PDF's interactive form fields and which kinds of form it holds.
 
@@ -596,6 +546,7 @@ def _form(
                     document=document,
                     index=index,
                     page=page,
+                    lines=lines_by_page[index],
                     widget=page.load_widget(xref),
                 )
             except Exception as error:
@@ -611,6 +562,7 @@ def _form_field(
     document: pymupdf.Document,
     index: int,
     page: pymupdf.Page,
+    lines: list[_Line],
     widget: pymupdf.Widget,
 ) -> FormField | None:
     """Describe one form field.
@@ -636,17 +588,51 @@ def _form_field(
     if field_type is None:
         return None
 
-    checked: bool | None = None
-    value = widget.field_value
-    if field_type in {"checkbox", "radio"}:
-        checked, value = _button_state(
-            document=document, field_type=field_type, xref=widget.xref
-        )
-    options = [
-        str(choice[-1]) if isinstance(choice, (list, tuple)) else str(choice)
-        for choice in widget.choice_values or []
-    ]
     box = pymupdf.Rect(widget.rect) * page.rotation_matrix
+    if (
+        widget.field_display in {1, 3}
+        or box.is_empty
+        or not page.rect.contains(box)
+        or widget.field_flags & pymupdf.PDF_TX_FIELD_IS_PASSWORD
+        or any(
+            box.intersects(annot.rect * page.rotation_matrix) for annot in page.annots()
+        )
+    ):
+        return FormField(
+            bbox=(
+                round(box.x0, 2),
+                round(box.y0, 2),
+                round(box.x1, 2),
+                round(box.y1, 2),
+            ),
+            checked=None,
+            name="",
+            options=[],
+            page_index=index,
+            type=field_type,
+            value=None,
+        )
+
+    # Export values and unselected choices may never appear on the page.
+    appearance = {
+        line.text for line in lines if box.contains((line.rect.tl + line.rect.br) / 2)
+    }
+    value = widget.field_value if widget.field_value in appearance else None
+    checked = None
+    if field_type in {"checkbox", "radio"}:
+        shown = _name_value(document=document, key="AS", xref=widget.xref)
+        if (
+            shown
+            and (shown == "Off" or appearance)
+            and document.xref_get_key(widget.xref, f"AP/N/{shown}")[0] == "xref"
+        ):
+            checked = shown != "Off"
+        value = None
+    options = []
+    for choice in widget.choice_values or []:
+        option = str(choice[-1]) if isinstance(choice, (list, tuple)) else str(choice)
+        if option in appearance:
+            options.append(option)
     return FormField(
         bbox=(round(box.x0, 2), round(box.y0, 2), round(box.x1, 2), round(box.y1, 2)),
         checked=checked,
@@ -655,37 +641,6 @@ def _form_field(
         page_index=index,
         type=field_type,
         value=None if value is None or value == "" else str(value),
-    )
-
-
-def _group_shows_on(*, document: pymupdf.Document, xref: int) -> bool:
-    """Tell whether any button of a radio button's group shows on.
-
-    Parameters
-    ----------
-    document
-        The open PDF.
-    xref
-        The radio button's object number.
-
-    Returns
-    -------
-    bool
-        Whether a button in its group's ``Kids`` has an ``AS`` other than ``Off``;
-        ``False`` for a button with no group.
-    """
-
-    kind, value = document.xref_get_key(xref, "Parent/Kids")
-    if kind == "xref":
-        value = document.xref_object(int(value.split(maxsplit=1)[0]), compressed=True)
-    elif kind != "array":
-        return False
-    count = document.xref_length()
-    return any(
-        _name_value(document=document, key="AS", xref=int(reference))
-        not in {None, "Off"}
-        for reference, _, _ in _ARRAY_ITEM.findall(value)
-        if reference and 0 < int(reference) < count
     )
 
 
@@ -810,7 +765,7 @@ def _label_styles(document: pymupdf.Document) -> list[str] | None:
     return styles
 
 
-def _lines(page: pymupdf.Page) -> list[_Line]:
+def _lines(page: pymupdf.Page, *, aggregate: bool = False) -> list[_Line]:
     """Read a page's text lines, placed on the displayed page.
 
     Parameters
@@ -826,7 +781,14 @@ def _lines(page: pymupdf.Page) -> list[_Line]:
 
     height = page.rect.height
     lines = []
-    for block in page.get_text("dict", flags=TEXT_FLAGS)["blocks"]:
+    blocks = (
+        page.get_text("dict", flags=TEXT_FLAGS | pymupdf.TEXT_IGNORE_ACTUALTEXT)[
+            "blocks"
+        ]
+        if aggregate
+        else visible_blocks(page)
+    )
+    for block in blocks:
         for line in block.get("lines", []):
             text = "".join(span["text"] for span in line["spans"]).strip()
             if not text:
@@ -980,37 +942,6 @@ def _offset_key(*, index: int, number: PrintedNumber) -> tuple[str, int]:
     return number.style, (number.value or 0) - index
 
 
-def _on_states(*, document: pymupdf.Document, xref: int) -> set[str]:
-    """Read the on states a button has appearances for: every state but ``Off``.
-
-    Parameters
-    ----------
-    document
-        The open PDF.
-    xref
-        The button's object number.
-
-    Returns
-    -------
-    set[str]
-        The names of its on states; empty when it has no appearances.
-    """
-
-    states: set[str] = set()
-    for key in ("AP/N", "AP/D"):
-        kind, value = document.xref_get_key(xref, key)
-        if kind == "xref":
-            target = int(value.split(maxsplit=1)[0])
-            if document.xref_is_stream(target):
-                # A single appearance, with no states to name.
-                continue
-            value = document.xref_object(target, compressed=True)
-        elif kind != "dict":
-            continue
-        states.update(_REFERENCE_KEY.findall(value))
-    return states - {"Off"}
-
-
 def _orientation(lines: list[_Line]) -> OrientationFacts:
     """Measure which way a page's text runs, weighting each line by its characters.
 
@@ -1067,7 +998,8 @@ def _page(
         The page's facts, and its lines for the repeated-line count.
     """
 
-    lines = _lines(page)
+    # Preserve aggregate counts and direction without publishing the source lines.
+    lines = _lines(page, aggregate=True)
     text = "\n".join(line.text for line in lines)
     total_chars = sum(line.chars for line in lines)
     vertical_chars = sum(line.chars for line in lines if line.angle is None)
@@ -1085,7 +1017,7 @@ def _page(
         text=_text_facts(text),
         width_pt=round(page.rect.width, 2),
     )
-    return facts, lines
+    return facts, _lines(page)
 
 
 def _page_label(page: pymupdf.Page) -> str:
@@ -1161,7 +1093,14 @@ def _read_fact[T](
         return read()
     # Malformed PDFs raise many kinds of exceptions, so catch them all.
     except Exception as error:
-        errors.append(ProbeError(fact=fact, message=_error_message(error)))
+        errors.append(
+            ProbeError(
+                fact=fact,
+                message=type(error).__name__
+                if fact == "form"
+                else _error_message(error),
+            )
+        )
         return None
 
 
@@ -1678,7 +1617,9 @@ def probe_pdf(path: Path) -> Facts:
             errors=errors, fact="bookmarks", read=lambda: _bookmarks(document)
         )
         form = _read_fact(
-            errors=errors, fact="form", read=lambda: _form(document, errors=errors)
+            errors=errors,
+            fact="form",
+            read=lambda: _form(document, errors=errors, lines_by_page=lines_by_page),
         )
         text_pages = {page.index for page in pages if page.text.quality != "none"}
         structure = _read_fact(

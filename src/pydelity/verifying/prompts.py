@@ -375,7 +375,7 @@ def container_line(container: Container, page: PageFile) -> str:
             "id": container.id,
             "label": container.label,
             "container": container.container,
-            "box": _box(container.bbox, page),
+            "box": _box(container.bbox, page) if container.bbox_valid else None,
         }
     )
 
@@ -407,7 +407,7 @@ def item_line(item: Item, page: PageFile) -> str:
         "container": item.container,
         "caption_of": item.caption_of,
         "caption_of_page": item.caption_of_page,
-        "box": _box(item.bbox, page),
+        "box": _box(item.bbox, page) if item.bbox_valid else None,
     }
     content: dict[str, object] = {
         "text": item.text,

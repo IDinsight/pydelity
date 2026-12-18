@@ -397,9 +397,8 @@ class PageRequestSize:
         The extraction model's instructions, the page's details, the neighboring
         pages' labels and the answer format, in characters, without the images.
     images
-        How many page images each of the page's requests carries: the page's own
-        and those of up to ``advanced.extraction.neighbor_pages`` pages before it
-        and as many after it, where the PDF has them, 1 to 5.
+        Count of shared images for the target, available neighbors and any
+        supplementary view. Review adds one expected marked sheet.
     text_chars
         The page's measured text-layer characters, which an answer's text roughly
         matches.
@@ -791,9 +790,10 @@ def estimate_extraction(
     its requests carry, the neighboring pages' included. The expected cost
     is one extractor request, whose answer is `TYPICAL_PAGE_OUTPUT_TOKENS` plus the
     page's text-layer characters divided by `TEXT_CHARS_PER_OUTPUT_TOKEN`, and, when
-    page extraction's verifier is on, one verifier request, which reads that answer
-    and gives `TYPICAL_VERDICT_OUTPUT_TOKENS`. New input assumes a cold write
-    when the provider supports explicit caching. The request count is the first
+    page extraction's verifier is on, one verifier request, which reads that answer,
+    a legend and one marked copy and gives `TYPICAL_VERDICT_OUTPUT_TOKENS`.
+    New input assumes a cold write when the provider supports explicit caching.
+    The request count is the first
     request and every check retry of each agent that runs.
 
     Parameters
@@ -841,7 +841,7 @@ def estimate_extraction(
 
         verifier_input = (
             math.ceil(page.verifier_chars / PROMPT_CHARS_PER_TOKEN)
-            + page.images * image_tokens
+            + (page.images + 1) * image_tokens
         )
         expected.append(
             _price(

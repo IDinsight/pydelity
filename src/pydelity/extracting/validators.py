@@ -518,6 +518,8 @@ def _box_problem(box: Sequence[int]) -> str | None:
     low, high = -_BOX_TOLERANCE, 1000 + _BOX_TOLERANCE
     if any(not low <= value <= high for value in box):
         return "reaches outside the page; values run from 0 to 1000"
+    if max(0, x0) >= min(1000, x1) or max(0, y0) >= min(1000, y1):
+        return "collapses at the page edge"
     return None
 
 
@@ -883,7 +885,7 @@ def _distance(box: Sequence[int], point: tuple[float, float]) -> float:
     (0.0, 100.0)
     """
 
-    if len(box) != 4:  # noqa: PLR2004 - a box has four values
+    if _box_problem(box) is not None:
         return math.inf
     x0, y0, x1, y1 = box
     across = max(x0 - point[0], 0.0, point[0] - x1)
@@ -958,10 +960,14 @@ def _field_mismatch(
         )
     answered = [item.field for item in items if item.field is not None]
     if fields[0].type in {"checkbox", "radio"}:
+        if any(field.checked is None for field in fields):
+            return None
         expected = sorted(bool(field.checked) for field in fields)
         got = sorted(bool(field.checked) for field in answered)
         what = "the checked states"
     else:
+        if any(field.value is None for field in fields):
+            return None
         expected = sorted(_collapse(field.value) for field in fields)
         got = sorted(_collapse(field.value) for field in answered)
         what = "the values"
@@ -983,7 +989,7 @@ def _figure_cell_problem(
     item
         An item of the answer.
     items
-        The answer's items by ref, the first item for a ref used twice.
+        The answer's items by unambiguous ref.
 
     Returns
     -------
@@ -1651,10 +1657,18 @@ def _review_issue(
     """
 
     ref = failure.details.get("item_ref")
+    item_id = item_ids.get(ref) if isinstance(ref, str) else None
+    position = failure.details.get("position")
+    if isinstance(position, int) and failure.page_index is not None:
+        item_id = proposal_id(
+            kind=str(failure.details["kind"]),
+            page_index=failure.page_index,
+            position=position,
+        )
     return ReviewIssue(
         check=name,
         details=failure.details,
-        item_id=item_ids.get(ref) if isinstance(ref, str) else None,
+        item_id=item_id,
         left_because=failure.left_because,
         message=failure.message,
         page_index=failure.page_index,
@@ -2123,6 +2137,17 @@ def _unmatched(lines: Sequence[Counter[str]], available: Counter[str]) -> list[i
     return sorted(flagged)
 
 
+class Proposal(NamedTuple):
+    """Identify a submitted box by its one-based position in either answer list."""
+
+    kind: str
+    position: int
+    ref: str
+    box: list[int]
+    problem: str | None
+    ref_problem: str | None
+
+
 def check_artifacts(
     answer: PageAnswer, context: PageContext, page_text: PageText
 ) -> list[CheckFailure]:
@@ -2206,39 +2231,34 @@ def check_boxes(
     """
 
     failures = []
-    for thing, ref, box in [
-        *(("item", item.ref, item.box) for item in answer.items),
-        *(
-            ("container", container.ref, container.box)
-            for container in answer.containers
-        ),
-    ]:
-        problem = _box_problem(box)
-        if problem is not None:
-            failures.append(
-                _failure(
-                    "boxes",
-                    f"{thing} {ref!r} has the box {box}, which {problem}",
-                    context=context,
-                    item_ref=ref,
-                )
+    by_box: defaultdict[tuple[int, ...], list[Proposal]] = defaultdict(list)
+    for entry in proposals(answer):
+        if entry.kind == "item":
+            by_box[tuple(entry.box)].append(entry)
+        if entry.problem is not None:
+            failure = _failure(
+                "boxes",
+                f"{entry.kind} {entry.position} {entry.ref!r} has the box "
+                f"{entry.box}, which {entry.problem}",
+                context=context,
+                item_ref=entry.ref,
             )
+            failure.details.update(kind=entry.kind, position=entry.position)
+            failures.append(failure)
 
-    by_box: defaultdict[tuple[int, ...], list[str]] = defaultdict(list)
-    for item in answer.items:
-        by_box[tuple(item.box)].append(item.ref)
-    failures += [
-        _failure(
+    for box, group in by_box.items():
+        if len(group) == 1:
+            continue
+        failure = _failure(
             "boxes",
-            f"items {', '.join(repr(ref) for ref in refs)} have the same box "
-            f"{list(box)}; give each item its own box",
+            f"items {', '.join(repr(entry.ref) for entry in group)} have the same box "
+            f"{list(box)}. Give each item its own box",
             context=context,
-            item_ref=refs[1],
+            item_ref=group[1].ref,
             strict=False,
         )
-        for box, refs in by_box.items()
-        if len(refs) > 1
-    ]
+        failure.details.update(kind="item", position=group[1].position)
+        failures.append(failure)
     return failures
 
 
@@ -2276,7 +2296,8 @@ def check_captions(
         sets ``caption_of_page``.
     """
 
-    roles = {item.ref: item.role for item in answer.items}
+    unique = unique_refs(answer)
+    roles = {item.ref: item.role for item in answer.items if item.ref in unique}
     failures = []
     for item in answer.items:
         if item.role != ItemRole.CAPTION:
@@ -2335,7 +2356,9 @@ def check_containers(
         fill that is not ``#rrggbb``.
     """
 
-    boxes = {container.ref: container.box for container in answer.containers}
+    unique = unique_refs(answer)
+    containers = [entry for entry in answer.containers if entry.ref in unique]
+    boxes = {container.ref: container.box for container in containers}
     members = [
         *(("item", item.ref, item.box, item.container) for item in answer.items),
         *(
@@ -2373,7 +2396,7 @@ def check_containers(
             context=context,
             item_ref=ref,
         )
-        for ref in _container_cycles(answer.containers)
+        for ref in _container_cycles(containers)
     ]
     failures += [
         _failure(
@@ -2422,21 +2445,18 @@ def check_content(
         item on the page.
     """
 
-    counts = Counter(
-        [item.ref for item in answer.items]
-        + [container.ref for container in answer.containers]
-    )
-    failures = [
-        _failure(
-            "content",
-            f"the ref {ref!r} is used {count} times; give each item and container "
-            "its own ref",
-            context=context,
-            item_ref=ref,
-        )
-        for ref, count in counts.items()
-        if count > 1
-    ]
+    failures = []
+    for entry in proposals(answer):
+        if entry.ref_problem:
+            failure = _failure(
+                "content",
+                f"{entry.kind} {entry.position} ref {entry.ref!r} {entry.ref_problem}. "
+                "Give each item and container its own nonblank ref.",
+                context=context,
+                item_ref=entry.ref,
+            )
+            failure.details.update(kind=entry.kind, position=entry.position)
+            failures.append(failure)
     failures += [
         _failure(
             "content",
@@ -2448,9 +2468,8 @@ def check_content(
         for item in answer.items
         for problem in _item_content_problems(item)
     ]
-    items: dict[str, AnswerItem] = {}
-    for item in answer.items:
-        items.setdefault(item.ref, item)
+    unique = unique_refs(answer)
+    items = {item.ref: item for item in answer.items if item.ref in unique}
     failures += [
         _failure(
             "content",
@@ -2513,7 +2532,7 @@ def check_fills_differ(
             matched[match[0]].append(line)
     failures = []
     for item in answer.items:
-        if item.table is None or len(item.box) != 4:  # noqa: PLR2004 - four values
+        if item.table is None or _box_problem(item.box) is not None:
             continue
         cell_lines = {
             where: matched[index]
@@ -2533,6 +2552,8 @@ def check_fills_differ(
                 )
             )
     for container in answer.containers:
+        if _box_problem(container.box) is not None:
+            continue
         fill = _covering_fill(container.box, page_text.fills)
         drawn = None if fill is None else fill.color
         given = parse_fill(container.fill)
@@ -2642,10 +2663,14 @@ def check_images_dropped(
         ``details["box"]``.
     """
 
-    figures = [item.box for item in answer.items if item.kind == ItemKind.FIGURE]
+    figures = [
+        item.box
+        for item in answer.items
+        if item.kind == ItemKind.FIGURE and _box_problem(item.box) is None
+    ]
     failures = []
     for table in answer.items:
-        if table.kind != ItemKind.TABLE:
+        if table.kind != ItemKind.TABLE or _box_problem(table.box) is not None:
             continue
         for image in page_text.images:
             center = _center(image)
@@ -3076,7 +3101,11 @@ def check_text_outside_box(
     if comparison_status(answer, context, text_lines) != "compared":
         return []
     stored = _stored_trigrams(text_lines)
-    items = [item for item in answer.items if item.kind == ItemKind.TEXT and item.text]
+    items = [
+        item
+        for item in answer.items
+        if item.kind == ItemKind.TEXT and item.text and _box_problem(item.box) is None
+    ]
     held = [
         sum(
             (
@@ -3253,6 +3282,37 @@ def hint_results(
     ]
 
 
+def proposal_id(*, kind: str, page_index: int, position: int) -> str:
+    """Name an item or container by position, even when its ref is ambiguous."""
+    suffix = f"c{position:02d}" if kind == "container" else f"{position:03d}"
+    return f"p{page_index:04d}-{suffix}"
+
+
+def proposals(answer: PageAnswer) -> list[Proposal]:
+    """Check geometry and the shared reference namespace before assigning IDs."""
+    counts = Counter(obj.ref for obj in [*answer.items, *answer.containers])
+    found = []
+    for kind, entries in (("item", answer.items), ("container", answer.containers)):
+        for position, entry in enumerate(entries, start=1):
+            ref = entry.ref
+            reason = None
+            if not ref.strip():
+                reason = "is blank"
+            elif counts[ref] > 1:
+                reason = f"is used {counts[ref]} times"
+            found.append(
+                Proposal(
+                    box=entry.box,
+                    kind=kind,
+                    position=position,
+                    problem=_box_problem(entry.box),
+                    ref=ref,
+                    ref_problem=reason,
+                )
+            )
+    return found
+
+
 def retry_message(failures: Mapping[ExtractionCheckName, list[CheckFailure]]) -> str:
     """Write the message that sends an answer back to the model.
 
@@ -3326,6 +3386,11 @@ def run_checks(
     """
 
     return {name: check(answer, context, page_text) for name, check in CHECKS.items()}
+
+
+def unique_refs(answer: PageAnswer) -> set[str]:
+    """Allow a ref to resolve only if it identifies one proposal on this page."""
+    return {entry.ref for entry in proposals(answer) if entry.ref_problem is None}
 
 
 def unmatched_labels(answer: PageAnswer, context: PageContext) -> list[ReviewIssue]:

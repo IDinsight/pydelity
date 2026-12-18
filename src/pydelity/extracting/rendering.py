@@ -18,6 +18,7 @@ one thread, one call at a time, off the event loop.
 
 # Standard Library
 import asyncio
+import hashlib
 import math
 
 from collections.abc import Callable, Sequence
@@ -31,7 +32,10 @@ from typing import Self
 import pymupdf
 
 # Package Library
-from pydelity.extracting.schemas import RenderingSettings
+from pydelity.errors import PdfError
+from pydelity.extracting.replay import replay
+from pydelity.extracting.schemas import RenderingSettings, Supplement
+from pydelity.pipeline import current as publication
 from pydelity.providers.profiles import PROFILES
 from pydelity.surveying.schemas import Angle
 
@@ -104,6 +108,16 @@ def _fits_every_provider(*, height_px: int, width_px: int) -> bool:
         ):
             return False
     return True
+
+
+def _open_snapshot(path: Path, *, digest: str | None) -> pymupdf.Document:
+    """Only replay the immutable buffer verified for this call."""
+    if digest is None:
+        return pymupdf.open(path)
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise PdfError("The PDF changed after permission was checked.")
+    return pymupdf.open(stream=data, filetype="pdf")
 
 
 def _render_crop(
@@ -180,6 +194,31 @@ def _render_upright(
         dpi=zoom * _POINTS_PER_INCH,
         height_px=pixmap.height,
         width_px=pixmap.width,
+    )
+
+
+def _supplement(
+    document: pymupdf.Document, *, page_index: int, rotation: Angle
+) -> "UprightImage | None":
+    """Replay only this target with the ordinary display matrix and encoding."""
+    page = document[page_index]
+    zoom = _upright_zoom(
+        height_pt=page.rect.height, rotation=rotation, width_pt=page.rect.width
+    )
+    matrix = pymupdf.Matrix(zoom, zoom).prerotate(rotation)
+    display = page.get_displaylist(annots=True)
+    visible = display.get_pixmap(alpha=False, matrix=matrix)
+    view = replay(display=display.this, matrix=matrix, visible=visible)
+    if view is None:
+        return None
+    data = view.tobytes("jpeg", jpg_quality=RENDERING_SETTINGS.jpeg_quality)
+    if data == visible.tobytes("jpeg", jpg_quality=RENDERING_SETTINGS.jpeg_quality):
+        return None
+    return UprightImage(
+        data=data,
+        dpi=zoom * _POINTS_PER_INCH,
+        height_px=view.height,
+        width_px=view.width,
     )
 
 
@@ -328,7 +367,7 @@ class PdfWorker:
             image = await worker.page_image(page_index=0, rotation=90)
     """
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, digest: str | None = None) -> None:
         """Hold the PDF's path; nothing is opened until the block starts."""
 
         self._document: pymupdf.Document | None = None
@@ -336,6 +375,7 @@ class PdfWorker:
             max_workers=1, thread_name_prefix="pydelity-pymupdf"
         )
         self._path = path
+        self._digest = digest
 
     async def __aenter__(self) -> Self:
         """Open the PDF on the worker's thread.
@@ -348,7 +388,7 @@ class PdfWorker:
 
         loop = asyncio.get_running_loop()
         self._document = await loop.run_in_executor(
-            self._executor, pymupdf.open, self._path
+            self._executor, lambda: _open_snapshot(self._path, digest=self._digest)
         )
         return self
 
@@ -453,6 +493,35 @@ class PdfWorker:
                 document, page_index=page_index, rotation=rotation
             )
         )
+
+    async def supplement(
+        self, *, page_index: int, rotation: Angle
+    ) -> tuple[Supplement, UprightImage | None]:
+        """Return matching evidence and metadata for a permitted target only."""
+        if self._digest is None or not publication.authorized():
+            raise PdfError("Supplementary rendering requires permission for this PDF.")
+        publication.check_identity(digest=self._digest, recovered=True)
+        try:
+            view = await self.call(
+                lambda document: _supplement(
+                    document, page_index=page_index, rotation=rotation
+                )
+            )
+        except Exception:
+            # The ordinary render has its own error path. Retry this one on resume.
+            return Supplement(
+                status="failed", sha256=None, height_px=None, width_px=None
+            ), None
+        if view is None:
+            return Supplement(
+                status="absent", sha256=None, height_px=None, width_px=None
+            ), None
+        return Supplement(
+            status="present",
+            sha256=hashlib.sha256(view.data).hexdigest(),
+            height_px=view.height_px,
+            width_px=view.width_px,
+        ), view
 
 
 def grid_box_to_points(

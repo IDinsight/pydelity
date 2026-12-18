@@ -1177,6 +1177,7 @@ def _item_unit(
         pieces=[
             UnitPiece(
                 bbox=item.bbox,
+                bbox_valid=item.bbox_valid,
                 container=item.container,
                 entries=None
                 if item.entries is None
@@ -2305,6 +2306,7 @@ def _unit_pieces(
         pieces.append(
             UnitPiece(
                 bbox=item.bbox,
+                bbox_valid=item.bbox_valid,
                 container=item.container,
                 entries=None
                 if item.entries is None
@@ -3703,6 +3705,7 @@ def merge_containers(
                 pieces=[
                     ContainerPiece(
                         bbox=found[member][1].bbox,
+                        bbox_valid=found[member][1].bbox_valid,
                         container=member,
                         page_index=found[member][0],
                     )
