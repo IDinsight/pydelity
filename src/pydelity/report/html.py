@@ -908,15 +908,32 @@ def _cost_section(record: RunRecord) -> str:
 
     cost = record.cost
     rows = [
-        [step.name, step.status, str(step.requests), format_usd(step.cost_usd)]
+        [
+            step.name,
+            step.status,
+            str(step.requests),
+            format_usd(
+                step.cost_usd, requests=step.requests, unpriced=step.unpriced_requests
+            ),
+        ]
         for step in record.steps
     ]
     lines = [
-        ("This run", format_usd(cost.run_usd)),
-        ("Output folder, every run", format_usd(cost.output_folder_usd)),
+        (
+            "This run",
+            format_usd(
+                cost.run_usd,
+                requests=sum(step.requests for step in record.steps),
+                unpriced=cost.unpriced_requests,
+            ),
+        ),
+        (
+            "Output folder, every run",
+            format_usd(
+                cost.output_folder_usd, unpriced=cost.output_folder_unpriced_requests
+            ),
+        ),
     ]
-    if cost.unpriced_requests:
-        lines.append(("Requests without a known price", str(cost.unpriced_requests)))
     return _section(
         "cost",
         "Cost",

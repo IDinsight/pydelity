@@ -32,33 +32,40 @@ _TAIL_CHUNK_BYTES = 4096
 LEDGER_FILE_NAME = "cost.jsonl"
 
 
-def _drop_unfinished_line(handle: BinaryIO) -> None:
-    """Remove a last line that an interrupted append left without its line break.
+def _finish_last_line(handle: BinaryIO) -> None:
+    """Keep a complete final response even if its line break was lost.
 
-    Parameters
-    ----------
-    handle
-        The ledger file, open for reading and writing in binary mode.
+    An invalid last line would become a damaged interior line on append.
+    Discard only that incomplete response, just as the reader does.
     """
 
     end = handle.seek(0, os.SEEK_END)
-    if end == 0:
+    if not end:
         return
-    handle.seek(end - 1)
-    if handle.read(1) == b"\n":
-        return
-
-    # Look backwards for the last line break; everything after it is unfinished.
     position = end
-    while position > 0:
-        start = max(position - _TAIL_CHUNK_BYTES, 0)
+    trailing = True
+    while position:
+        start = max(0, position - _TAIL_CHUNK_BYTES)
         handle.seek(start)
-        found = handle.read(position - start).rfind(b"\n")
-        if found >= 0:
-            handle.truncate(start + found + 1)
-            return
+        chunk = handle.read(position - start)
+        if trailing:
+            chunk = chunk.rstrip()
+            trailing = not chunk
+        split = chunk.rfind(b"\n")
+        if split >= 0:
+            position = start + split + 1
+            break
         position = start
-    handle.truncate(0)
+
+    handle.seek(position)
+    line = handle.read()
+    try:
+        LedgerEntry.model_validate_json(line)
+    except ValidationError:
+        handle.truncate(position)
+    else:
+        if not line.endswith(b"\n"):
+            handle.write(b"\n")
 
 
 @dataclass(frozen=True)
@@ -95,8 +102,7 @@ class Ledger:
 def append_entry(*, entry: LedgerEntry, path: Path) -> None:
     """Append one line to ``cost.jsonl``, flushed and synced to disk.
 
-    If an interrupted append left the last line unfinished, that line is removed
-    first. This keeps any damaged line at the end of the file.
+    Preserve a valid last line and discard a damaged tail before appending.
 
     Parameters
     ----------
@@ -108,7 +114,7 @@ def append_entry(*, entry: LedgerEntry, path: Path) -> None:
 
     line = entry.model_dump_json() + "\n"
     with _APPEND_LOCK, path.open("a+b") as handle:
-        _drop_unfinished_line(handle)
+        _finish_last_line(handle)
         handle.write(line.encode("utf-8"))
         handle.flush()
         os.fsync(handle.fileno())

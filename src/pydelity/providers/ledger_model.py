@@ -49,6 +49,7 @@ from pydantic_ai.messages import (
 from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse
 from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.settings import ModelSettings, merge_model_settings
+from pydantic_core import to_json
 
 # Package Library
 from pydelity.config.schemas import Config
@@ -101,7 +102,7 @@ def _input_tokens(
     Text counts `PROMPT_CHARS_PER_TOKEN` characters per token, including the output
     and tool schemas. Each document counts ``pdf_tokens`` and each image
     ``image_tokens``. Each earlier answer counts the output tokens the provider
-    reported for it.
+    reported for it or the size of its serialized parts, whichever is larger.
 
     Parameters
     ----------
@@ -120,18 +121,18 @@ def _input_tokens(
         The estimated input tokens.
     """
 
-    schemas = [tool.parameters_json_schema for tool in parameters.function_tools]
-    schemas += [tool.parameters_json_schema for tool in parameters.output_tools]
-    if parameters.output_object is not None:
-        schemas.append(parameters.output_object.json_schema)
-    chars = sum(len(json.dumps(schema)) for schema in schemas)
-
+    chars = _schema_chars(parameters)
     documents = 0
     images = 0
     earlier_output_tokens = 0
     for message in messages:
         if isinstance(message, ModelResponse):
-            earlier_output_tokens += message.usage.output_tokens
+            # Retry history can include a tool call or an answer without usage.
+            # Count the serialized answer once, even when usage was reported.
+            history = len(to_json(message.parts, bytes_mode="base64"))
+            earlier_output_tokens += max(
+                message.usage.output_tokens, math.ceil(history / PROMPT_CHARS_PER_TOKEN)
+            )
             continue
         size = _request_size(message)
         chars += size.chars
@@ -218,6 +219,22 @@ def _request_size(message: ModelRequest) -> _ContentSize:
         else:
             chars += len(str(getattr(part, "content", "")))
     return _ContentSize(chars=chars, documents=documents, images=images)
+
+
+def _schema_chars(parameters: ModelRequestParameters) -> int:
+    """Count the request's tools and answer format, including their descriptions."""
+
+    chars = 0
+    for tool in [*parameters.function_tools, *parameters.output_tools]:
+        chars += len(tool.name) + len(tool.description or "")
+        chars += len(json.dumps(tool.parameters_json_schema))
+    for native in parameters.native_tools:
+        chars += len(str(native))
+    output = parameters.output_object
+    if output is not None:
+        chars += len(output.name or "") + len(output.description or "")
+        chars += len(json.dumps(output.json_schema))
+    return chars
 
 
 def _sentence(text: str) -> str:
@@ -522,10 +539,21 @@ class LedgerModel(WrapperModel):
             timestamp=datetime.now(UTC),
         )
         append_entry(entry=entry, path=self._context.ledger_path)
+        if cost is None:
+            returned = f"{choice.provider}:{response.model_name or choice.model_id}"
+            self._context.guard.warn_unpriced(
+                message=(
+                    f"Cost unknown for the response from {returned} requested as "
+                    f"{choice.setting}. Check the reported usage and model prices."
+                ),
+                model=returned,
+            )
         logger.debug(
             "{label} request {number}: {input} input and {output} output tokens, "
             "{cost}",
-            cost="price unknown" if cost is None else format_usd(cost),
+            cost="price unknown"
+            if entry.cost_usd is None
+            else format_usd(entry.cost_usd),
             input=usage.input_tokens,
             label=self._label(),
             number=self._requests,
@@ -571,12 +599,22 @@ class LedgerModel(WrapperModel):
             parameters=parameters,
             pdf_tokens=pdf_tokens,
         )
-        return price_usage(
-            input_tokens=input_tokens,
-            model=self._choice.setting,
-            output_tokens=(model_settings or {}).get("max_tokens", 0),
-            overrides=self._config.advanced.models,
-        )
+        # Price each case at the tier for the entire request. A cache rate can
+        # exceed ordinary input, including when the user supplies the prices.
+        highest = Decimal(0)
+        for reads, writes in ((0, 0), (input_tokens, 0), (0, input_tokens)):
+            amount = price_usage(
+                cache_read_tokens=reads,
+                cache_write_tokens=writes,
+                input_tokens=input_tokens,
+                model=self._choice.setting,
+                output_tokens=(model_settings or {}).get("max_tokens", 0),
+                overrides=self._config.advanced.models,
+            )
+            if amount is None:
+                return None
+            highest = max(highest, amount)
+        return highest
 
     def for_agent(self, *, agent: str) -> "LedgerModel":
         """Wrap the same provider model for one agent's requests about the whole PDF.
@@ -815,11 +853,12 @@ class LedgerModel(WrapperModel):
                 async with super().request_stream(
                     messages, model_settings, model_request_parameters, run_context
                 ) as stream:
-                    try:
-                        yield stream
-                    finally:
-                        self._record(stream.get())
+                    yield stream
             except ModelAPIError as error:
                 raise self._provider_error(
                     error, messages, answer_started=stream is not None
                 ) from error
+            finally:
+                # The provider can update cumulative usage while closing the stream.
+                if stream is not None:
+                    self._record(stream.get())

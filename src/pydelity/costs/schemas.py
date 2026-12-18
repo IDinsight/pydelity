@@ -63,6 +63,9 @@ class StepEstimate(_Record):
 class CostEstimate(_Record):
     """A run's likely cost, estimated before it spends anything."""
 
+    cache_assumptions: list[str]
+    """How pending requests count cache reads, writes and retention."""
+
     expected_usd: Money | None
     """The steps' likely cost; ``None`` when a model is unpriced."""
 
@@ -70,15 +73,17 @@ class CostEstimate(_Record):
     """The ``max_cost`` setting."""
 
     over_max_cost: bool
-    """Whether ``max_cost`` is set and either the folder's spend plus
-    ``expected_usd`` exceeds it or a model has no known price. Each request is still
-    checked against its own maximum before it is sent."""
+    """Whether pending work needs a spending decision under ``max_cost``.
+    The total can exceed the limit or include unknown prior or pending charges."""
+
+    output_folder_unpriced_requests: int
+    """Earlier responses with unknown prices, in addition to the known spend."""
 
     priced: bool
-    """Whether a price is known for every model the run uses."""
+    """Whether every pending request has an estimated price."""
 
     spent_usd: Money
-    """What the output folder's ledger has recorded so far, from earlier runs."""
+    """The known subtotal of earlier runs in the output folder."""
 
     steps: list[StepEstimate]
     """The estimate for each step."""
@@ -175,7 +180,7 @@ class MaxCostWarning(_Record):
     """The spend the run could reach: the folder's spend so far, plus the most that
     requests still waiting for an answer can cost, plus the run's expected cost
     (``plan``) or the request's maximum (``request``); ``None`` when no price is known
-    for the model."""
+    for a prior or pending charge."""
 
     spent_usd: Money
     """What the output folder's ledger had recorded before the check."""

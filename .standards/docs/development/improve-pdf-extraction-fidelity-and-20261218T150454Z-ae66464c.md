@@ -312,7 +312,7 @@ including changes only to whole-text variants.
 
 ### DEV-005 — Reconcile each response with recorded spend
 
-`Status`: `PENDING` `Depends On`: `DEV-001, DEV-002` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-001, DEV-002` `Acceptance`:
 `AC-024, AC-025, AC-026, AC-032, AC-034`
 
 **Goal**
@@ -337,17 +337,44 @@ pending and actual unknowns. Never rewrite historical prices.
 
 **Self-Check**
 
-Check the 14 saved Astra counts in memory with the design's Standard tier and
-30-minute write assumptions. Compare requested and returned IDs, 272,000 and
-272,001 inputs, free overrides, unknowns and interrupted streams using
-stand-ins. Check sums and unchanged source ledger hash. Tester owns the
-independent calculation.
+- Checked the uncommitted tree over `535de6f`. SHA-256 of
+  `git diff HEAD -- src/pydelity` was
+  `444a428f12764d2ddf01f71cd76116bb6b66e9da4589b29af2e99cb5c3303c73`.
+- From the repository root on macOS with Python 3.13.9, ran
+  `uv run --locked pytest -q -n 4 -m 'not costs-money' --tb=short --disable-warnings tests/pydelity/{providers/test_ledger_model.py,costs/test_budget.py,pipeline/test_runner.py,test_cli.py,report/test_html.py}`.
+  All 103 passed, including retry, CLI and report checks. Ruff and ty passed on
+  src.
+- Used `uv run --locked python -` to read the 14 rows of
+  `pydelity-output/handwritten_indic_astra/cost.jsonl` in memory. SHA-256 before
+  and after was
+  `7ecec2d0e234e915410d5cbbe475492724d5a0f6c22f45369fb4800ebc7c6d20`.
+  Reconstructed RequestUsage and ModelResponse with the actual IDs and four
+  token counts. Both pricing paths matched the design's Standard rates with
+  30-minute writes on every line. After rounding each response to six decimal
+  places in USD the results were survey 0.183210, extraction 0.758501, page
+  breaks 0.422102, assembly 0.403858, schema 0.232280, projection 0.189250 and
+  total 2.189201. These are offline comparisons. Historical rows are still
+  unpriced. Tester owns independent verification.
+- With 175,000 reads, 80,000 writes and 1,111 output tokens, 272,000 total input
+  cost 1.050440 USD and 272,001 cost 2.078676 USD. Checked differing requested
+  and returned IDs, missing usage and zero, explicit and unset cache overrides.
+  A canceled local stream reported 118 input tokens and then 201 at close. The
+  final 201 counted once under the reservation with the verifier, run and target
+  intact. Verified that appending keeps a valid line without its newline and
+  discards a damaged tail in temporary copies.
+- Used the 1965 1040A scan with MockProviders, temporary directories, dummy keys
+  and a non-loopback socket guard. Simulated two unpriced extraction responses
+  from a priced request model. One warning and both unknowns appeared alongside
+  0.288 USD known spend. A cached run issued no requests and retained the root
+  unknowns. Reloading ordinary output after authorized work picked up both
+  modes' spend. Zero overrides recorded free responses. No paid calls or
+  concealed views.
 
 ---
 
 ### DEV-006 — Estimate pending requests and reserve their cost
 
-`Status`: `PENDING` `Depends On`: `DEV-005` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-005` `Acceptance`:
 `AC-023, AC-024, AC-025, AC-027, AC-028, AC-029`
 
 **Goal**
@@ -375,10 +402,49 @@ allowance and no maximum price display.
 
 **Self-Check**
 
-Run relevant `costs/test_budget.py` and `test_cli.py` checks. Compare a cold
-run, changed prefixes and warm resume in stand-ins. Exercise concurrent limits,
-prior unknowns, declines, cancellation and retry history. Confirm unsent
-requests add no charge.
+- Checked the uncommitted tree over `535de6f`. SHA-256 of
+  `git diff HEAD -- src/pydelity` was
+  `376310a838a7510857c63a3ab22cb3354760bf0dfbcc791fff4582add8d4c175`.
+- Ran
+  `uv run --locked pytest -q -n 4 -m 'not costs-money' --tb=short --disable-warnings tests/pydelity/{providers/test_ledger_model.py,costs/test_budget.py,pipeline/test_runner.py,test_cli.py,report/test_html.py,test_context_window.py,projecting/test_projection.py}`
+  from the repository root. 156 passed and one failed.
+  `uv run --locked pytest -q -n 4 -m 'not costs-money' --tb=short --disable-warnings tests`
+  passed 645 and failed seven. Six are the DEV-004 API expectations. The
+  additional failure at `tests/pydelity/costs/test_budget.py:328` asserts an
+  exact field set. The estimate now includes `cache_assumptions` and reuses
+  `output_folder_unpriced_requests` to identify unknown prior charges beside the
+  known subtotal. The confirmation matched the estimate and neither displays a
+  maximum price. Left these assertions for Tester.
+- With `uv run --locked python -`, used temporary folders, dummy keys,
+  MockProviders, a non-loopback socket guard and the 1965 scan. The fresh Astra
+  estimate with pause off was 3.1076005 USD and 27 requests including check
+  retries. The stand-in answered eight times. Resume estimated and sent zero.
+  Adding projection review estimated one attempt plus two allowed check retries
+  and asked only the verifier once. Mixed Anthropic, OpenAI and Google with
+  translation and verification issued 20 responses over all seven steps, priced
+  0.720 USD from simulated usage and resumed free. Loaded JSON and costs
+  matched. Direct Python equality differed on two text-only page verdicts
+  because the existing loader returns VerifierVerdict instead of the
+  TextOnlyVerifierVerdict subclass. Revisit this during final integration.
+- Tested equal-length projection prefixes A, B, A, B, A with concurrency two.
+  Only the last qualified for a shared read. A separate shared reviewer prefix
+  received two cold writes then three reads. Verified write eligibility and
+  retention notes across providers, ordinary schema pricing, CLI output and
+  counting a saved answer with its checks. Checked maximum input rates for
+  ordinary, read and write prices with two images, tool and answer schemas,
+  feedback, previous output, PDF ranges and maximum output.
+- Prior unknown spend blocked the next run without sending or appending, then
+  explicit Python allowance permitted it with one warning. An unchanged resume
+  needed no decision. Verified concurrent holds at 1.01 USD against a 1 USD
+  limit, cancellation of a held request and cancellation during the decision. No
+  hold, duplicate question or charge remained. Rechecked the 14 Astra rows, tier
+  boundary and partial stream after the changes.
+- Ruff check and format, ty and interrogate passed on src.
+  `uv run --locked pytest -q -m 'not costs-money' --doctest-modules src --disable-warnings`
+  passed 125 and skipped one. Local checks on macOS and Python 3.13.9 only. No
+  live calls, concealed views or real charges. Estimates cannot guarantee cache
+  hits or invoice amounts. Later evidence steps add their own image and text
+  overhead.
 
 ---
 
@@ -810,6 +876,9 @@ deterministic evidence changes from model decisions.
 ---
 
 ## Plan Notes
+
+- The user authorized DEV-005 and DEV-006 together. Restored STEPWISE after
+  DEV-006.
 
 - The user authorized DEV-002 through DEV-004 together. Restored STEPWISE after
   DEV-004.

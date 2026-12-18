@@ -88,6 +88,9 @@ class RunCost(_Output):
     by_step: dict[str, Money]
     """This run's priced requests, summed by step."""
 
+    output_folder_unpriced_requests: int
+    """Requests without a known price across all runs in the output folder."""
+
     output_folder_usd: Money
     """Every priced request recorded in the output folder, from every run."""
 
@@ -137,6 +140,9 @@ class StepRecord(_Output):
 
     status: StepStatus
     """How the step ended."""
+
+    unpriced_requests: int
+    """Requests in this step for which the cost is unknown."""
 
 
 class WarningItem(_Output):

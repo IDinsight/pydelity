@@ -18,12 +18,16 @@ raises it too, without asking.
 import asyncio
 import math
 
+from collections import Counter
 from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from typing import Literal
+
+# Third Party Library
+from pydantic_ai.profiles.openai import openai_model_profile
 
 # Package Library
 from pydelity.config.schemas import Config
@@ -36,6 +40,7 @@ from pydelity.costs.schemas import (
     StepEstimate,
 )
 from pydelity.errors import BudgetExceededError, PydelityError
+from pydelity.providers.profiles import parse_model
 from pydelity.utils.coroutines import run_in_daemon_thread, warn
 
 # Characters of prompt text per input token, for the estimate.
@@ -130,6 +135,49 @@ TYPICAL_WINDOW_OUTPUT_TOKENS = 1_000
 type OverMaxCostDecision = Callable[[MaxCostWarning], bool]
 
 
+def _cache_assumptions(sending: Sequence[StepEstimate]) -> list[str]:
+    """Describe the expected first attempt of each pending request."""
+
+    if not sending:
+        return []
+    notes = []
+    models = dict.fromkeys(step.model for step in sending if step.name != "schema")
+    for model in models:
+        retention = _cache_retention(model)
+        if retention is None:
+            notes.append(f"{model} uses ordinary input prices for new text and images.")
+        else:
+            notes.append(
+                f"{model} assumes cold cache writes through the prompt marker "
+                f"with {retention} retention. An unset write rate uses the input rate."
+            )
+    if any(step.name == "schema" for step in sending):
+        notes.append("The rough domain schema estimate uses ordinary input prices.")
+    if any(step.name == "projection" for step in sending):
+        notes.append(
+            "Projection assumes cache reads only after the first concurrent "
+            "requests for each shared prefix, separately for answers and reviews."
+        )
+    notes.append(
+        "No other read discount is assumed. Cache hits and retention can vary. "
+        "Costs assume one attempt per agent. Request counts include check retries."
+    )
+    return notes
+
+
+def _cache_retention(model: str) -> str | None:
+    """Return the assumed retention for the explicit cache points we send."""
+
+    choice = parse_model(model)
+    if choice.provider == "anthropic":
+        return "5-minute"
+    if choice.provider == "openai" and openai_model_profile(choice.model_id).get(
+        "openai_supports_prompt_cache_breakpoints", False
+    ):
+        return "30-minute"
+    return None
+
+
 def _over_message(
     *, max_cost: Decimal, projected: Decimal | None, spent: Decimal
 ) -> str:
@@ -140,7 +188,7 @@ def _over_message(
     max_cost
         The ``max_cost`` setting.
     projected
-        The spend the run could reach, or ``None`` when the model is unpriced.
+        The projected spend, or ``None`` when any charge is unknown.
     spent
         What the output folder has recorded so far.
 
@@ -152,8 +200,8 @@ def _over_message(
 
     if projected is None:
         return (
-            f"max_cost is {format_usd(max_cost)}, but no price is known for the model, "
-            "so this run's spend cannot be held to it"
+            f"max_cost is {format_usd(max_cost)}. A previous or pending charge is "
+            "unknown, so the total cannot be checked against this limit."
         )
     return (
         f"This run could go over max_cost: {format_usd(spent)} already spent in the "
@@ -162,9 +210,10 @@ def _over_message(
     )
 
 
-def _price(
+def _price(  # noqa: PLR0913 - expected usage and cache policy
     *,
     cache_read_tokens: int = 0,
+    cold: bool = True,
     config: Config,
     input_tokens: int,
     model: str,
@@ -177,6 +226,8 @@ def _price(
     cache_read_tokens
         The request's input tokens read from the prompt cache, counted in
         `input_tokens` too.
+    cold
+        Count new input through the cache point as a write when supported.
     config
         The run's settings, for any price overrides.
     input_tokens
@@ -192,8 +243,10 @@ def _price(
         The cost in US dollars, or ``None`` when no price is known for the model.
     """
 
+    writes = cold and _cache_retention(model) is not None
     return price_usage(
         cache_read_tokens=cache_read_tokens,
+        cache_write_tokens=input_tokens - cache_read_tokens if writes else 0,
         input_tokens=input_tokens,
         model=model,
         output_tokens=output_tokens,
@@ -282,8 +335,8 @@ def _unpriced_message(model: str) -> str:
     """
 
     return (
-        f"No price is known for {model}, so its cost will not be recorded; set its "
-        f'prices under advanced.models."{model}" to track it'
+        f"No price is known for {model} in the estimate. Set prices under "
+        f'advanced.models."{model}" to price its requests.'
     )
 
 
@@ -407,6 +460,7 @@ class SpendGuard:
         self._lock = asyncio.Lock()
         self._max_cost = max_cost
         self._reserved = Decimal(0)
+        self._unpriced: set[str] = set()
         self.allowed = False
         self.warnings: list[MaxCostWarning] = []
 
@@ -436,10 +490,11 @@ class SpendGuard:
 
         if self._declined:
             raise _stopped_error(max_cost)
-        spent = read_ledger(self._ledger_path).spent_usd
+        ledger = read_ledger(self._ledger_path)
+        spent = ledger.spent_usd
         projected = (
             None
-            if upper_bound_usd is None
+            if upper_bound_usd is None or ledger.unpriced_requests
             else spent + self._reserved + upper_bound_usd
         )
         if projected is not None and projected <= max_cost:
@@ -458,12 +513,14 @@ class SpendGuard:
             code="max_cost_exceeded",
             details=warning.model_dump(mode="json"),
         )
+        # A canceled prompt must not allow another waiting request to ask again.
+        self._declined = True
         allowed = await run_in_daemon_thread(lambda: self._decide(warning))
         issued.details["allowed"] = allowed
         self.warnings.append(warning.model_copy(update={"allowed": allowed}))
         if not allowed:
-            self._declined = True
             raise _stopped_error(max_cost)
+        self._declined = False
         self.allowed = True
 
     async def check(
@@ -543,6 +600,13 @@ class SpendGuard:
         finally:
             self._reserved -= held
 
+    def warn_unpriced(self, *, message: str, model: str) -> None:
+        """Issue one warning per model across the estimate and its responses."""
+
+        if model not in self._unpriced:
+            self._unpriced.add(model)
+            warn(message, code="unpriced_model", details={"model": model})
+
 
 @dataclass(frozen=True)
 class WindowRequestSize:
@@ -561,12 +625,25 @@ class WindowRequestSize:
     shared_chars
         The part of the request every window sends alike, the projector's
         instructions with the answer form and the answer format, in characters.
+    prompt_sha256
+        Hash of the projector's shared prefix once the prompt exists.
+    review_chars
+        The saved answer and its checks, in characters, for a review-only request.
+    verification_fingerprint
+        Hash of the verifier's shared prefix once the prompt exists.
+    verifier_chars
+        The verifier's instructions and verdict format, in characters. Early
+        estimates use the projector's length when these are unknown.
     """
 
     answered: bool
     own_chars: int
     printed_chars: int
     shared_chars: int
+    prompt_sha256: str | None = None
+    review_chars: int | None = None
+    verification_fingerprint: str | None = None
+    verifier_chars: int | None = None
 
 
 def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
@@ -594,8 +671,8 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
     answer is saved. While assembly's verifier is on, each request also has one
     verifier request, which sends the same request with the answer added and gives
     a verdict as long as the answer; a possible chain's verifier request counts at
-    the same share as its request. The expected cost ignores prompt caching, so it
-    overestimates the input's cost. The request count is the first request and every
+    the same share as its request. New input assumes a cold write when the
+    provider supports explicit caching. The request count is the first request and every
     check retry of each, possible chains and decisions included.
 
     Parameters
@@ -691,13 +768,7 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
     # A possible decision is never answered, and its verifier request counts too.
     requests = len(asked) + len(reviewed) + possible_decisions * (1 + int(verify))
 
-    reused = (
-        not decisions
-        and not chains
-        and not possible_chains
-        and outline is None
-        and not plain
-    )
+    reused = not requests
     return StepEstimate(
         breaks=None,
         expected_usd=_sum_or_none(expected),
@@ -721,8 +792,8 @@ def estimate_extraction(
     is one extractor request, whose answer is `TYPICAL_PAGE_OUTPUT_TOKENS` plus the
     page's text-layer characters divided by `TEXT_CHARS_PER_OUTPUT_TOKEN`, and, when
     page extraction's verifier is on, one verifier request, which reads that answer
-    and gives `TYPICAL_VERDICT_OUTPUT_TOKENS`. The expected cost ignores prompt
-    caching, so it overestimates the input's cost. The request count is the first
+    and gives `TYPICAL_VERDICT_OUTPUT_TOKENS`. New input assumes a cold write
+    when the provider supports explicit caching. The request count is the first
     request and every check retry of each agent that runs.
 
     Parameters
@@ -804,8 +875,8 @@ def estimate_page_breaks(
     two page images. The expected cost is one judge request for each break that
     needs the judge and, when page-break verification's verifier is on, one
     verifier request, the same request sent again, each with
-    `TYPICAL_BREAK_OUTPUT_TOKENS` of output. The expected cost ignores prompt
-    caching, so it overestimates the input's cost. The request count is the first
+    `TYPICAL_BREAK_OUTPUT_TOKENS` of output. New input assumes a cold write
+    when the provider supports explicit caching. The request count is the first
     request and every check retry of each agent that runs.
 
     Parameters
@@ -856,7 +927,7 @@ def estimate_page_breaks(
         name="page_breaks",
         pages=None,
         requests_max=requests_max,
-        reused=not breaks,
+        reused=not requests_max,
         verifier=verify and bool(breaks),
     )
 
@@ -868,16 +939,14 @@ def estimate_projection(
 
     Each request's input tokens are its characters divided by
     `PROMPT_CHARS_PER_TOKEN`. The expected cost is one projector request per window
-    whose answer is not saved. The part of the request every window sends alike is
-    priced at the input price for the first ``concurrent_requests`` of them, and as a
-    cache read for the others, which the provider serves from its prompt cache. The
-    window's own text is priced at the input price. The output is one token per
-    printed character of the window plus `TYPICAL_WINDOW_OUTPUT_TOKENS`, up to
-    ``max_output_tokens``. While projection's verifier is on, each window also has
-    one verifier request, priced the same way with the answer added to its own
-    text, and a verdict as long as the answer. Its instructions are counted at the
-    projector's length. The request count is the first request and every check
-    retry of each.
+    whose answer is not saved. Each distinct prefix pays for a cold start
+    through the first concurrent group. Only later requests with that prefix
+    assume a read. Answers and verifier requests have separate prefixes.
+    The verifier reads the saved answer and its checks when available.
+
+    The output is one token per printed character of the window plus
+    `TYPICAL_WINDOW_OUTPUT_TOKENS`, up to ``max_output_tokens``.
+    Each pending request counts once plus its allowed check retries.
 
     Parameters
     ----------
@@ -898,64 +967,75 @@ def estimate_projection(
     settings = config.advanced.projection
     verify = config.verify_projection
     expected: list[Decimal | None] = []
-    asked = 0
-    for reviewed, window in enumerate(windows):
-        shared = math.ceil(window.shared_chars / PROMPT_CHARS_PER_TOKEN)
+    prefixes: Counter[tuple[bool, str | None, int]] = Counter()
+    for window in windows:
         own = math.ceil(window.own_chars / PROMPT_CHARS_PER_TOKEN)
         answer = min(
             settings.max_output_tokens,
             window.printed_chars + TYPICAL_WINDOW_OUTPUT_TOKENS,
         )
-        if not window.answered:
+        for review in (False, True):
+            if (review and not verify) or (not review and window.answered):
+                continue
+            chars = window.shared_chars
+            digest = window.prompt_sha256
+            extra = 0
+            if review:
+                chars = window.verifier_chars or chars
+                digest = window.verification_fingerprint
+                extra = (
+                    answer
+                    if window.review_chars is None
+                    else math.ceil(window.review_chars / PROMPT_CHARS_PER_TOKEN)
+                )
+
+            # Before the schema exists every window in one estimate uses the
+            # same assumed form. Once built, equal lengths alone prove nothing.
+            key = (review, digest, chars)
+            shared = math.ceil(chars / PROMPT_CHARS_PER_TOKEN)
+            warm = prefixes[key] >= settings.concurrent_requests
+            prefixes[key] += 1
             expected.append(
                 _price(
-                    cache_read_tokens=(
-                        shared if asked >= settings.concurrent_requests else 0
-                    ),
+                    cache_read_tokens=shared if warm else 0,
                     config=config,
-                    input_tokens=shared + own,
+                    input_tokens=shared + own + extra,
                     model=model,
                     output_tokens=answer,
                 )
             )
-            asked += 1
-        if verify:
-            expected.append(
-                _price(
-                    cache_read_tokens=(
-                        shared if reviewed >= settings.concurrent_requests else 0
-                    ),
-                    config=config,
-                    input_tokens=shared + own + answer,
-                    model=model,
-                    output_tokens=answer,
-                )
-            )
-    reviews = len(windows) if verify else 0
+
     return StepEstimate(
         breaks=None,
         expected_usd=_sum_or_none(expected),
         model=model,
         name="projection",
         pages=None,
-        requests_max=(asked + reviews) * (settings.check_retries + 1),
-        reused=not windows,
+        requests_max=len(expected) * (settings.check_retries + 1),
+        reused=not expected,
         verifier=verify and bool(windows),
     )
 
 
 def estimate_run(
-    *, config: Config, spent_usd: Decimal, steps: Sequence[StepEstimate]
+    *,
+    config: Config,
+    output_folder_unpriced_requests: int,
+    spent_usd: Decimal,
+    steps: Sequence[StepEstimate],
 ) -> CostEstimate:
     """Add up the estimates of the steps a run will perform.
 
     The run is over ``max_cost`` when it is set and the folder's spend plus the
-    expected cost exceeds it, or a step that will send requests has no known price.
+    expected cost exceeds it, or an earlier or pending response has no known
+    price. When nothing is pending the run needs no spending decision.
 
     Parameters
     ----------
     config
         The run's settings.
+    output_folder_unpriced_requests
+        Earlier responses with unknown prices in the shared ledger.
     spent_usd
         What the output folder has recorded so far.
     steps
@@ -969,7 +1049,7 @@ def estimate_run(
         order.
     """
 
-    sending = [step for step in steps if not step.reused]
+    sending = [step for step in steps if step.requests_max]
     unpriced = list(
         dict.fromkeys(step.model for step in sending if step.expected_usd is None)
     )
@@ -977,12 +1057,18 @@ def estimate_run(
     over = (
         config.max_cost is not None
         and bool(sending)
-        and (expected is None or spent_usd + expected > config.max_cost)
+        and (
+            output_folder_unpriced_requests > 0
+            or expected is None
+            or spent_usd + expected > config.max_cost
+        )
     )
     return CostEstimate(
+        cache_assumptions=_cache_assumptions(sending),
         expected_usd=expected,
         max_cost=config.max_cost,
         over_max_cost=over,
+        output_folder_unpriced_requests=output_folder_unpriced_requests,
         priced=not unpriced,
         spent_usd=spent_usd,
         steps=list(steps),
@@ -1052,6 +1138,7 @@ def estimate_schema(
         if asked:
             expected.append(
                 _price(
+                    cold=False,
                     config=config,
                     input_tokens=request,
                     model=model,
@@ -1061,6 +1148,7 @@ def estimate_schema(
         if reviewed:
             expected.append(
                 _price(
+                    cold=False,
                     config=config,
                     input_tokens=request + answer,
                     model=model,
@@ -1095,8 +1183,8 @@ def estimate_survey(
     PDF page, plus its prompt's characters divided by `PROMPT_CHARS_PER_TOKEN`. The
     expected cost is one survey request with `TYPICAL_OUTPUT_TOKENS` of output and,
     when the survey's verifier is on, one verifier request, which reads that answer
-    and gives `TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS`. The expected cost ignores prompt
-    caching, so it overestimates the input's cost. The request count is the first
+    and gives `TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS`. New input assumes a cold write
+    when the provider supports explicit caching. The request count is the first
     request and every check retry of each agent that runs.
 
     Parameters
@@ -1143,7 +1231,7 @@ def estimate_survey(
             config=config,
             input_tokens=survey_input,
             model=model,
-            output_tokens=TYPICAL_OUTPUT_TOKENS,
+            output_tokens=min(longest, TYPICAL_OUTPUT_TOKENS),
         )
     ]
     if verify:
@@ -1184,9 +1272,9 @@ def estimate_translation(
     batch of translations with `TYPICAL_PLAIN_OUTPUT_TOKENS`, except for a batch
     whose answer is saved. While translation's verifier is on, each batch also has
     one verifier request, which sends the same request with the answer added and
-    gives a verdict as long as the answer. The expected cost ignores prompt caching,
-    so it overestimates the input's cost. The request count is the first request and
-    every check retry of each.
+    gives a verdict as long as the answer. New input assumes a cold write
+    when the provider supports explicit caching. Each agent counts once plus
+    its allowed check retries.
 
     Parameters
     ----------
@@ -1250,23 +1338,29 @@ def estimate_translation(
         name="translation",
         pages=None,
         requests_max=(len(asked) + len(reviewed)) * attempts,
-        reused=not every,
-        verifier=verify and bool(every),
+        reused=not (asked or reviewed),
+        verifier=bool(reviewed),
     )
 
 
-def format_usd(amount: Decimal) -> str:
+def format_usd(
+    amount: Decimal, *, requests: int | None = None, unpriced: int = 0
+) -> str:
     """Format an amount of US dollars for display.
 
     Parameters
     ----------
     amount
-        The amount.
+        The known amount.
+    requests
+        The number of responses, when displaying a run or a step.
+    unpriced
+        How many responses have no known cost.
 
     Returns
     -------
     str
-        Cents for amounts from one cent up, four decimals below that.
+        The amount with any unknown charges identified separately.
 
     Examples
     --------
@@ -1274,6 +1368,17 @@ def format_usd(amount: Decimal) -> str:
     ('$1.23', '$0.0041')
     """
 
+    if requests == 0:
+        return "no requests"
+    if unpriced:
+        count = (
+            f"{unpriced} request{'' if unpriced == 1 else 's'} without a known price"
+        )
+        if requests == unpriced:
+            return count
+        return f"{format_usd(amount)} known, plus {count}"
+    if 0 < amount < Decimal("0.0001"):
+        return f"${amount:.6f}"
     if 0 < amount < Decimal("0.01"):
         return f"${amount:.4f}"
     return f"${amount:,.2f}"

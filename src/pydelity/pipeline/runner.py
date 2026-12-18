@@ -934,7 +934,7 @@ async def _ask_assembly_model(
                 follows=follows,
                 source=run.schema_source,
             )
-            cost = _estimate_cost(config=config, steps=steps)
+            cost = _estimate_cost(config=config, guard=run.guard, steps=steps)
             await _ask_before_spending(confirm=confirm, estimate=cost, run=run)
         return await assemble_document(
             plan,
@@ -986,7 +986,7 @@ async def _ask_projection_model(
             estimate = estimate_projection(
                 config=config, windows=window_request_sizes(plan)
             )
-            cost = _estimate_cost(config=config, steps=[estimate])
+            cost = _estimate_cost(config=config, guard=run.guard, steps=[estimate])
             await _ask_before_spending(confirm=confirm, estimate=cost, run=run)
         return await make_projection(
             plan,
@@ -1049,7 +1049,7 @@ async def _ask_schema_model(
                 steps += _projection_ahead(
                     plan, config=config, facts=run.facts, source=plan.source
                 )
-            cost = _estimate_cost(config=config, steps=steps)
+            cost = _estimate_cost(config=config, guard=run.guard, steps=steps)
             await _ask_before_spending(confirm=confirm, estimate=cost, run=run)
         return await make_schema(
             plan,
@@ -1124,7 +1124,7 @@ async def _ask_translation_model(
                     projects=_PROJECTION_STEP in follows,
                     source=source,
                 )
-            cost = _estimate_cost(config=config, steps=steps)
+            cost = _estimate_cost(config=config, guard=run.guard, steps=steps)
             await _ask_before_spending(confirm=confirm, estimate=cost, run=run)
         publication.invalidate(DOCUMENT_FILE_NAME)
         return await translate_document(
@@ -1381,42 +1381,28 @@ def _chain_windows(
     return found
 
 
-def _cost(*, ledger: Ledger, run_id: str) -> tuple[RunCost, list[int]]:
-    """Sum what the run's requests cost, from ``cost.jsonl``.
+def _cost(*, ledger: Ledger, run_id: str) -> tuple[RunCost, Counter[str], Counter[str]]:
+    """Sum recorded charges and count responses and unknown prices by step."""
 
-    Parameters
-    ----------
-    ledger
-        The output folder's ledger.
-    run_id
-        The run's ID.
-
-    Returns
-    -------
-    tuple[RunCost, list[int]]
-        The run's cost, and the positions of its entries in the ledger.
-    """
-
-    mine = [
-        position
-        for position, entry in enumerate(ledger.entries)
-        if entry.run_id == run_id
-    ]
+    requests: Counter[str] = Counter()
+    unknown: Counter[str] = Counter()
     by_step: dict[str, Decimal] = {}
-    unpriced = 0
-    for position in mine:
-        entry = ledger.entries[position]
-        if entry.cost_usd is None:
-            unpriced += 1
+    for entry in ledger.entries:
+        if entry.run_id != run_id:
             continue
-        by_step[entry.step] = by_step.get(entry.step, Decimal(0)) + entry.cost_usd
+        requests[entry.step] += 1
+        if entry.cost_usd is None:
+            unknown[entry.step] += 1
+        else:
+            by_step[entry.step] = by_step.get(entry.step, Decimal(0)) + entry.cost_usd
     cost = RunCost(
         by_step=by_step,
+        output_folder_unpriced_requests=ledger.unpriced_requests,
         output_folder_usd=ledger.spent_usd,
         run_usd=sum(by_step.values(), start=Decimal(0)),
-        unpriced_requests=unpriced,
+        unpriced_requests=unknown.total(),
     )
-    return cost, mine
+    return cost, requests, unknown
 
 
 def _current_page_files(run: _Run, *, survey: PdfSurvey) -> list[CurrentPage] | None:
@@ -1644,13 +1630,17 @@ async def _document_steps(
     return "completed"
 
 
-def _estimate_cost(*, config: Config, steps: list[StepEstimate]) -> CostEstimate:
+def _estimate_cost(
+    *, config: Config, guard: SpendGuard | None = None, steps: list[StepEstimate]
+) -> CostEstimate:
     """Add up the steps' estimates, counting what the output folder has already spent.
 
     Parameters
     ----------
     config
         The run's settings.
+    guard
+        The run's spending guard, absent for a standalone estimate.
     steps
         The estimate of each step the run will perform, in order.
 
@@ -1664,13 +1654,21 @@ def _estimate_cost(*, config: Config, steps: list[StepEstimate]) -> CostEstimate
     if ledger.damage is not None:
         warn(ledger.damage, code="damaged_output", details={"file": LEDGER_FILE_NAME})
 
-    estimate = estimate_run(config=config, spent_usd=ledger.spent_usd, steps=steps)
+    estimate = estimate_run(
+        config=config,
+        output_folder_unpriced_requests=ledger.unpriced_requests,
+        spent_usd=ledger.spent_usd,
+        steps=steps,
+    )
     # One warning per model with no known price, in step order.
     unpriced = dict.fromkeys(
-        step.model for step in steps if not step.reused and step.expected_usd is None
+        step.model for step in steps if step.requests_max and step.expected_usd is None
     )
     for model, message in zip(unpriced, estimate.warnings, strict=True):
-        warn(message, code="unpriced_model", details={"model": model})
+        if guard is None:
+            warn(message, code="unpriced_model", details={"model": model})
+        else:
+            guard.warn_unpriced(message=message, model=model)
     _log_estimate(estimate)
     return estimate
 
@@ -1788,7 +1786,7 @@ async def _extraction(
                             follows=follows,
                             source=run.schema_source,
                         )
-                cost = _estimate_cost(config=config, steps=steps)
+                cost = _estimate_cost(config=config, guard=run.guard, steps=steps)
                 await _ask_before_spending(confirm=confirm, estimate=cost, run=run)
             await extract_pages(
                 model=StepModel(
@@ -1971,7 +1969,7 @@ async def _judge_breaks(
                 follows=follows,
                 source=run.schema_source,
             )
-            cost = _estimate_cost(config=config, steps=steps)
+            cost = _estimate_cost(config=config, guard=run.guard, steps=steps)
             await _ask_before_spending(confirm=confirm, estimate=cost, run=run)
         await verify_breaks(
             breaks=planned,
@@ -2278,6 +2276,8 @@ def _load_result(folder: Path) -> RunResult:
             f"{folder} holds none of {RUN_FILE_NAME}, {FACTS_FILE_NAME}, "
             f"{SURVEY_FILE_NAME} and {LEDGER_FILE_NAME}"
         )
+    if record is not None:
+        _reconcile(record, ledger=ledger)
     sha256 = None if facts is None else facts.pdf.sha256
     pages = _load_pages(folder, sha256=sha256) if survey is not None else []
     breaks = _load_breaks(folder, pages=pages, sha256=sha256)
@@ -2374,11 +2374,21 @@ def _log_estimate(estimate: CostEstimate) -> None:
                 name=name,
                 requests=step.requests_max,
             )
+    for assumption in estimate.cache_assumptions:
+        summary.info("{assumption}", assumption=assumption)
+    if estimate.cache_assumptions:
+        amount = estimate.expected_usd
+        summary.info(
+            "Expected cost of pending requests is {expected}.",
+            expected="unknown" if amount is None else f"about {format_usd(amount)}",
+        )
     limit = "not set" if estimate.max_cost is None else format_usd(estimate.max_cost)
     summary.info(
         "Spent so far in this output folder: {spent}; max_cost: {limit}",
         limit=limit,
-        spent=format_usd(estimate.spent_usd),
+        spent=format_usd(
+            estimate.spent_usd, unpriced=estimate.output_folder_unpriced_requests
+        ),
     )
 
 
@@ -2497,26 +2507,29 @@ def _log_summary(record: RunRecord, *, report: Path | None, run: _Run) -> None:
     cost = record.cost
     steps = ", ".join(_step_summary(step, run=run) for step in record.steps)
     by_step = ", ".join(
-        f"{name} {format_usd(usd)}" for name, usd in cost.by_step.items()
+        f"{step.name} "
+        + format_usd(
+            step.cost_usd, requests=step.requests, unpriced=step.unpriced_requests
+        )
+        for step in record.steps
+        if step.requests
     )
-    count = cost.unpriced_requests
-    unpriced = (
-        f", plus {count} request{'' if count == 1 else 's'} without a known price"
-        if count
-        else ""
-    )
+    requests = sum(step.requests for step in record.steps)
     issues = len(record.review)
     summary.info(
-        "Run {status}: {steps}; cost {run_usd} this run{by_step}{unpriced}, "
+        "Run {status}: {steps}; cost {run_usd} this run{by_step}, "
         "{folder} in the output folder; {issues} review issue{plural}",
         by_step=f" ({by_step})" if by_step else "",
-        folder=format_usd(cost.output_folder_usd),
+        folder=format_usd(
+            cost.output_folder_usd, unpriced=cost.output_folder_unpriced_requests
+        ),
         issues=issues,
         plural="" if issues == 1 else "s",
-        run_usd=format_usd(cost.run_usd),
+        run_usd=format_usd(
+            cost.run_usd, requests=requests, unpriced=cost.unpriced_requests
+        ),
         status=record.status,
         steps=steps,
-        unpriced=unpriced,
     )
     _log_review(record.review)
     if record.status == "stopped":
@@ -3214,6 +3227,16 @@ def _prompt_chars(*, config: Config, facts: PdfFacts) -> tuple[int, int]:
     return survey_chars, verifier_chars
 
 
+def _reconcile(record: RunRecord, *, ledger: Ledger) -> None:
+    """Refresh the in-memory totals from the shared ledger without repricing."""
+
+    record.cost, requests, unknown = _cost(ledger=ledger, run_id=record.run_id)
+    for step in record.steps:
+        step.cost_usd = record.cost.by_step.get(step.name, Decimal(0))
+        step.requests = requests[step.name]
+        step.unpriced_requests = unknown[step.name]
+
+
 def _record(run: _Run, *, error: BaseException | None, status: RunStatus) -> RunRecord:
     """Build the run's record from what it has done.
 
@@ -3234,7 +3257,7 @@ def _record(run: _Run, *, error: BaseException | None, status: RunStatus) -> Run
 
     ended_at = None if status == "running" else datetime.now(UTC)
     ledger = read_ledger(publication.root(run.config.output_folder) / LEDGER_FILE_NAME)
-    cost, mine = _cost(ledger=ledger, run_id=run.run_id)
+    cost, requests, unknown = _cost(ledger=ledger, run_id=run.run_id)
     steps = [
         StepRecord(
             breaks=step.breaks,
@@ -3245,9 +3268,10 @@ def _record(run: _Run, *, error: BaseException | None, status: RunStatus) -> Run
             outputs=step.outputs,
             pages=step.pages,
             pdf_transport=step.transport,
-            requests=sum(1 for p in mine if ledger.entries[p].step == step.name),
+            requests=requests[step.name],
             started_at=step.started_at,
             status=step.status,
+            unpriced_requests=unknown[step.name],
         )
         for step in run.steps
         if step.status is not None
@@ -3920,6 +3944,7 @@ async def _survey(
                         config=config,
                         pages=request_sizes_before_survey(
                             facts=run.facts.facts,
+                            instructions=config.advanced.extraction.instructions,
                             neighbor_pages=config.advanced.extraction.neighbor_pages,
                             page_indexes=run.selected,
                             spelling_guide=config.advanced.extraction.spelling_guide,
@@ -3939,7 +3964,7 @@ async def _survey(
                         follows=follows,
                         source=run.schema_source,
                     )
-            estimate = _estimate_cost(config=config, steps=steps)
+            estimate = _estimate_cost(config=config, guard=run.guard, steps=steps)
             await _ask_before_spending(confirm=confirm, estimate=estimate, run=run)
             run.survey, step.transport = await run_survey(
                 config=config,
@@ -4445,6 +4470,7 @@ async def run_estimate(*, config: Config) -> CostEstimate:
                 config=config,
                 pages=request_sizes_before_survey(
                     facts=facts.facts,
+                    instructions=config.advanced.extraction.instructions,
                     neighbor_pages=config.advanced.extraction.neighbor_pages,
                     page_indexes=selected,
                     spelling_guide=config.advanced.extraction.spelling_guide,

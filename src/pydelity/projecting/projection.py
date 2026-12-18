@@ -54,6 +54,7 @@ from pydantic import JsonValue
 # Package Library
 from pydelity.assembling.assembly import DOCUMENT_FILE_NAME
 from pydelity.assembling.llm import StepModel
+from pydelity.assembling.prompts import review_text
 from pydelity.assembling.schemas import (
     AnswerRecord,
     AnswerVerification,
@@ -1240,16 +1241,32 @@ def window_request_sizes(plan: ProjectionPlan) -> list[WindowRequestSize]:
         instructions and the answer format, and the window's own part its text.
     """
 
-    answer_format = len(json.dumps(WindowAnswer.model_json_schema()))
-    return [
-        WindowRequestSize(
-            answered=planned.saved is not None,
-            own_chars=len(planned.request.prompts.user_message),
-            printed_chars=planned.request.window.chars,
-            shared_chars=len(planned.request.prompts.system_message) + answer_format,
+    answer_format = json.dumps(WindowAnswer.model_json_schema())
+    verdict_format = json.dumps(WindowVerifierVerdict.model_json_schema())
+    sizes = []
+    for planned in plan.pending:
+        request = planned.request
+        instructions = request.prompts.system_message
+        verifier = request.verifier_instructions
+        review_chars = None
+        if planned.saved is not None:
+            answer = planned.saved.answer
+            review_chars = len(
+                review_text(answer, failures=request.checks(answer.value))
+            )
+        sizes.append(
+            WindowRequestSize(
+                answered=planned.saved is not None,
+                own_chars=len(request.prompts.user_message),
+                printed_chars=request.window.chars,
+                prompt_sha256=prompt_hash(instructions, answer_format),
+                review_chars=review_chars,
+                shared_chars=len(instructions) + len(answer_format),
+                verification_fingerprint=prompt_hash(verifier, verdict_format),
+                verifier_chars=len(verifier) + len(verdict_format),
+            )
         )
-        for planned in plan.pending
-    ]
+    return sizes
 
 
 def window_request_sizes_before_notes(
@@ -1293,17 +1310,24 @@ def window_request_sizes_before_notes(
     else:
         citation, form = citation_property(schema), len(json_line(answer_form(schema)))
     styles = config.styles if document is None else document.assembly.inputs.styles
+    instructions = config.advanced.projection.instructions
     shared = (
         len(
             projector_instructions(
-                config.advanced.projection.instructions,
-                citation=citation,
-                form={},
-                styles=styles,
+                instructions, citation=citation, form={}, styles=styles
             )
         )
         + form
         + len(json.dumps(WindowAnswer.model_json_schema()))
+    )
+    verifier = (
+        len(
+            verifier_instructions(
+                instructions, citation=citation, form={}, styles=styles
+            )
+        )
+        + form
+        + len(json.dumps(WindowVerifierVerdict.model_json_schema()))
     )
     if document is None:
         printed = sum(page.text.chars for page in facts.pages)
@@ -1315,6 +1339,7 @@ def window_request_sizes_before_notes(
                 own_chars=share * _WINDOW_TEXT_CHARS_PER_PRINTED_CHAR,
                 printed_chars=share,
                 shared_chars=shared,
+                verifier_chars=verifier,
             )
             for _ in range(count)
         ]
@@ -1334,6 +1359,7 @@ def window_request_sizes_before_notes(
             ),
             printed_chars=window.chars,
             shared_chars=shared,
+            verifier_chars=verifier,
         )
         for window in make_windows(
             document,

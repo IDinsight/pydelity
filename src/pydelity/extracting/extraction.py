@@ -1570,6 +1570,7 @@ def request_sizes(
 def request_sizes_before_survey(
     *,
     facts: Facts,
+    instructions: str | None,
     neighbor_pages: int,
     page_indexes: Sequence[int],
     spelling_guide: bool,
@@ -1585,6 +1586,8 @@ def request_sizes_before_survey(
     ----------
     facts
         The measured facts.
+    instructions
+        Additional extraction instructions sent with the page.
     neighbor_pages
         How many pages before and after each page its requests show, from
         ``advanced.extraction.neighbor_pages``.
@@ -1601,6 +1604,7 @@ def request_sizes_before_survey(
     """
 
     page_count = len(facts.pages)
+    added = len(instructions or "")
     sizes = []
     for page_index in page_indexes:
         text = facts.pages[page_index].text
@@ -1610,10 +1614,10 @@ def request_sizes_before_survey(
         )
         sizes.append(
             PageRequestSize(
-                extractor_chars=_EXTRACTOR_ALLOWANCE_CHARS + guide,
+                extractor_chars=_EXTRACTOR_ALLOWANCE_CHARS + guide + added,
                 images=1 + len(neighbors),
                 text_chars=text.chars,
-                verifier_chars=_VERIFIER_ALLOWANCE_CHARS + guide,
+                verifier_chars=_VERIFIER_ALLOWANCE_CHARS + guide + added,
             )
         )
     return sizes
