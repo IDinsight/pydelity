@@ -14,7 +14,8 @@
 `.standards/docs/specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
+`Continue with DEV-016 to retain support for merged values and correct the answer_form doctest?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

@@ -16,6 +16,8 @@ _TILE = 32
 _MIN_CONTRAST = 24
 _MAX_SIDE = 20_000
 
+type _Character = tuple[int, float, float]
+
 VISIBLE_PAGE = (
     "Use only the displayed pages and supplied evidence. Never search the PDF for "
     "hidden layers, covered text or undisplayed form values."
@@ -29,7 +31,8 @@ class _Paint(pymupdf.JM_new_bbox_device_Device):
         """Start inside the page crop."""
         super().__init__([], False)
         self.clips = [bounds]
-        self.glyphs: dict[int, tuple[int, float, float]] = {}
+        self.glyphs: dict[int, list[_Character]] = {}
+        self._fill: mupdf.FzText | None = None
         for name in (
             "clip_path",
             "clip_stroke_path",
@@ -45,25 +48,50 @@ class _Paint(pymupdf.JM_new_bbox_device_Device):
         ):
             getattr(self, "use_virtual_" + name)()
 
-    def _glyph(
-        self,
-        span: mupdf.FzTextSpan,
-        item: mupdf.fz_text_item,
-        ctm: mupdf.FzMatrix,
-        alpha: float,
+    def _outline(self, *, ctm: mupdf.fz_matrix, stroke: mupdf.fz_stroke_state) -> None:
+        """Include the stroke in each glyph's clip, overlap and contrast checks."""
+        for index in range(self._operation, len(self.result)):
+            if index not in self.glyphs:
+                continue
+            rect = mupdf.FzRect(*self.result[index][1])
+            if rect.fz_is_empty_rect():
+                continue
+            ink = mupdf.ll_fz_adjust_rect_for_stroke(
+                ctm=ctm, rect=rect.internal(), stroke=stroke
+            )
+            box = (ink.x0, ink.y0, ink.x1, ink.y1)
+            if not self.clips[-1].contains(box):
+                del self.glyphs[index]
+            self.result[index] = (self._operation, box)
+
+    def _span(
+        self, *, alpha: float, ctm: mupdf.FzMatrix, span: mupdf.FzTextSpan
     ) -> None:
-        """Track one glyph's ink even if it can only obscure another hint."""
-        matrix = mupdf.FzMatrix(span.m_internal.trm)
-        matrix.e, matrix.f = item.x, item.y
-        placed = mupdf.fz_concat(matrix, ctm)
-        ink = mupdf.fz_bound_glyph(span.font(), item.gid, placed)
-        box = (ink.x0, ink.y0, ink.x1, ink.y1)
-        if alpha == 1 and item.gid > 0 and self.clips[-1].contains(box):
-            # MuPDF measures vertical text from the end of the advance.
-            advance = item.adv if span.m_internal.wmode else 0
-            origin = mupdf.fz_transform_point(mupdf.FzPoint(0, advance), placed)
-            self.glyphs[len(self.result)] = (item.ucs, origin.x, origin.y)
-        self.result.append((self.operation, box))
+        """Tie each measured character to the ink of its glyph."""
+        pen = None
+        font = span.font()
+        matrix = span.trm()
+        vertical = bool(span.m_internal.wmode)
+        for index in range(span.m_internal.len):
+            item = span.items(index)
+            if item.gid < 0:
+                # Extra characters of a ligature share its ink. MuPDF puts them
+                # at the end of its advance, even in a reordered line.
+                glyph = self.glyphs.get(len(self.result) - 1)
+                if pen is not None and glyph is not None:
+                    glyph.append((item.ucs, pen.x, pen.y))
+                continue
+
+            matrix.e, matrix.f = item.x, item.y
+            placed = mupdf.fz_concat(left=matrix, right=ctm)
+            ink = mupdf.fz_bound_glyph(font=font, gid=item.gid, trm=placed)
+            box = (ink.x0, ink.y0, ink.x1, ink.y1)
+            origin, pen = _positions(
+                advance=item.adv, pen=pen, placed=placed, vertical=vertical
+            )
+            if alpha == 1 and item.gid > 0 and self.clips[-1].contains(box):
+                self.glyphs[len(self.result)] = [(item.ucs, origin.x, origin.y)]
+            self.result.append((self._operation, box))
 
     def begin_group(
         self, _ctx: object, area: mupdf.fz_rect, _cs: object, *args: object
@@ -105,16 +133,15 @@ class _Paint(pymupdf.JM_new_bbox_device_Device):
     def fill_text(
         self, ctx: object, text: mupdf.fz_text, ctm: mupdf.fz_matrix, *args: float
     ) -> None:
-        """Index filled glyphs by character code and baseline origin."""
-        self.operation = len(self.result)
+        """Keep the fill alive so only its own outline can share its identity."""
+        self._operation = len(self.result)
+        self._fill = mupdf.FzText(mupdf.ll_fz_keep_text(text))
+        self._transform = mupdf.FzMatrix(ctm)
         current = text.head
-        transform = mupdf.FzMatrix(ctm)
         while current:
-            span = mupdf.FzTextSpan(current)
-            for index in range(current.len):
-                item = span.items(index)
-                if item.gid >= 0:
-                    self._glyph(alpha=args[-2], ctm=transform, item=item, span=span)
+            self._span(
+                alpha=args[-2], ctm=self._transform, span=mupdf.FzTextSpan(current)
+            )
             current = current.next
 
     def pop_clip(self, *_args: object) -> None:
@@ -122,6 +149,30 @@ class _Paint(pymupdf.JM_new_bbox_device_Device):
         self.clips.pop()
 
     end_group = end_tile = pop_clip
+
+    def stroke_text(
+        self,
+        ctx: object,
+        text: mupdf.fz_text,
+        stroke: mupdf.fz_stroke_state,
+        ctm: mupdf.fz_matrix,
+        *args: object,
+    ) -> None:
+        """Keep an outline as covering paint for every operation except its fill."""
+        outline = mupdf.FzText(mupdf.ll_fz_keep_text(text))
+        paired = (
+            self._fill is not None
+            and self._fill.m_internal_value() == outline.m_internal_value()
+            and self._transform == mupdf.FzMatrix(ctm)
+            and len(self.result) > self._operation
+            and self.result[-1][0] == self._operation
+        )
+        self._fill = None
+        if paired:
+            self._outline(ctm=ctm, stroke=stroke)
+        super().stroke_text(ctx, text, stroke, ctm, *args)
+        if paired:
+            self.result[-1] = (self._operation, self.result[-1][1])
 
 
 def _contrast(box: pymupdf.Rect, *, image: pymupdf.Pixmap) -> bool:
@@ -158,6 +209,27 @@ def _masked_widgets(page: pymupdf.Page) -> list[pymupdf.Rect]:
     return masked
 
 
+def _positions(
+    *,
+    advance: float,
+    pen: mupdf.FzPoint | None,
+    placed: mupdf.FzMatrix,
+    vertical: bool,
+) -> tuple[mupdf.FzPoint, mupdf.FzPoint]:
+    """Return the origin and next pen position used for measured text."""
+    # A combining mark can paint away from the pen without advancing it.
+    if advance == 0 and pen is not None:
+        return pen, pen
+    baseline = mupdf.FzPoint(placed.e, placed.f)
+    if vertical:
+        return mupdf.fz_transform_point_xy(m=placed, x=0, y=advance), baseline
+    # Round only the final coordinates to MuPDF's precision. Rounding the
+    # advance first can put a ligature's next character one float away.
+    return baseline, mupdf.FzPoint(
+        placed.e + advance * placed.a, placed.f + advance * placed.b
+    )
+
+
 def _tiles(box: pymupdf.Rect) -> list[tuple[int, int]]:
     """Index nearby candidates without comparing every pair of glyphs."""
     return [
@@ -167,7 +239,7 @@ def _tiles(box: pymupdf.Rect) -> list[tuple[int, int]]:
     ]
 
 
-def _visible(page: pymupdf.Page) -> set[tuple[int, float, float]]:
+def _visible(page: pymupdf.Page) -> set[_Character]:
     """Walk backward so each glyph is checked against later marks and annotations."""
     bounds = page.rect * page.derotation_matrix
     if max(bounds.width, bounds.height) > _MAX_SIDE:
@@ -206,7 +278,7 @@ def _visible(page: pymupdf.Page) -> set[tuple[int, float, float]]:
             )
             and _contrast(box * pymupdf.Matrix(zoom, zoom), image=image)
         ):
-            visible.add(paint.glyphs[index])
+            visible.update(paint.glyphs[index])
         for tile in tiles:
             later[tile].append((kind, box))
     return visible

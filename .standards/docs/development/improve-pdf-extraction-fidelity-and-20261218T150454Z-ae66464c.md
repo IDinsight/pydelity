@@ -6,8 +6,9 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 # Development Plan
 
 `Cycle`: `improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c` `Mode`:
-`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `COMPLETE`
-`Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`: `NONE`
+`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
+`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
+`Current Increment`: `NONE`
 
 ## Implementation Contract
 
@@ -501,6 +502,36 @@ retry.
   transmission remains an exposure. Used dummy keys, MockProviders and a
   non-loopback connection guard. No live requests, payments or supplementary
   rendering.
+- Recovery frame 1, F-2 and F-3. Checked `src/pydelity/utils/visibility.py` over
+  `0c43536` from the repository root on macOS, Python 3.13.9, PyMuPDF 2.1.
+  SHA-256 `1f9a9e24d84c75adef92eaf7f22f4a55b8ef6af2b2f3ac80b7787fe6522d116f`.
+  Track the characters that share each glyph and the measured position of
+  zero-advance marks. Match an adjacent outline to its own fill by the retained
+  MuPDF text object and transform. Separate strokes still cover earlier text.
+- `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --disable-warnings --tb=short -n 4 tests/pydelity/utils/test_visibility.py tests/pydelity/surveying tests/pydelity/extracting tests/pydelity/costs/test_budget.py tests/pydelity/pipeline/test_runner.py::test_a_rerun_with_unchanged_inputs_reuses_everything tests/pydelity/test_api.py::test_measure_saves_the_facts_with_no_key_and_reuses_them`
+  passed 178 with 29 warnings. An earlier run passed 175 and missed a narrow
+  outlined letter because the fill alone had too little contrast. Rechecked with
+  stroke bounds and final-coordinate rounding. The shorter command
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' tests/pydelity/utils/test_visibility.py`
+  passed all three unchanged cases. `.venv/bin/ruff check --no-cache src`,
+  `.venv/bin/ruff format --check --no-cache src`,
+  `.venv/bin/ty check src --output-format concise` and `git diff --check`
+  passed.
+- `.venv/bin/python -B -c` compared nonblank spans by origin, font, size and
+  characters with the filter at HEAD. No prior span was lost on the ten public
+  fixture PDFs. The Arabic fixture went from 40 to 200 of 204, including all 55
+  on page one. All 8,870 nonspace characters matched paint. Four spans still
+  intersect separate later paint and remain excluded. Read-only counts went from
+  7,124 to 7,160 on imnci and stayed at zero on handwritten, handwritten_indic
+  and get_photo. These counts do not assess model readings.
+- The same interpreter checked both style settings and four page rotations in
+  memory. The survey lines retained plain and outlined text while excluding
+  clipped, white, invisible, covered and annotated examples. Both page prompts
+  received the three Arabic headings. Covering a ligature removed the affected
+  span. Covering the bold sample cut the guide from 38 to 22 characters and
+  changed the hint and prompt hashes. Unchanged inputs repeated the same hashes.
+  No live calls, charges, supplementary rendering or test edits. DEV-016 remains
+  pending for F-1 and F-4 before resuming full verification.
 
 ---
 
@@ -1090,7 +1121,7 @@ PY
 
 ### DEV-016 — Trace final values to specific source components
 
-`Status`: `DONE` `Depends On`: `DEV-013, DEV-014, DEV-015` `Acceptance`:
+`Status`: `PENDING` `Depends On`: `DEV-013, DEV-014, DEV-015` `Acceptance`:
 `AC-017, AC-018, AC-019, AC-020, AC-021, AC-023, AC-027, AC-028, AC-030`
 
 **Goal**
@@ -1469,9 +1500,22 @@ with ExitStack() as stack:
 
 ## Plan Notes
 
+- Recovery frame 1 interrupts full verification. At `0c43536` the source matches
+  `1d0b954`. The committed test changes reproduce the Tester input digest
+  `208fdc6576a0fc35`. Scope, design, baseline and pre-recovery plan match the
+  hashes in the
+  [verification report](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md).
+  The four failures reproduced unchanged from the repository root with
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --disable-warnings --tb=short tests/pydelity/utils/test_visibility.py tests/pydelity/projecting/test_projection.py::test_coverage_lists_a_cell_no_copy_cites_and_a_line_quoted_only_in_part --doctest-modules src/pydelity/projecting/prompts.py`
+  (four other checks passed). Reopen DEV-007 for F-2 and F-3, then DEV-016 for
+  F-1 and F-4. The latter owns both the answer form and support through merge.
+  Recheck dependent hints, coverage and integration with the corrections. The
+  approved outcomes, dependencies, public names and style are unchanged. Keep
+  the other steps and Tester's suspended assignment intact.
+
 - The user authorized DEV-016 through DEV-018 together. Restored STEPWISE after
-  DEV-018. Verification remains AFTER_IMPLEMENTATION. All 18 steps are ready for
-  independent full verification in the same checkout.
+  DEV-018. Verification remains AFTER_IMPLEMENTATION. All 18 steps were ready
+  for independent full verification at the original handoff.
 
 - The user authorized DEV-011 through DEV-015 together. Restored STEPWISE after
   DEV-015. The following batch answers the continuation question.
