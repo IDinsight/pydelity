@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/IDinsight/pydelity/compare/v0.9.0...v0.10.0) (2026-12-18)
+
+
+### Features
+
+* link captions and nest lists across page breaks, and give section titles their own sections ([#50](https://github.com/IDinsight/pydelity/issues/50)) ([094c860](https://github.com/IDinsight/pydelity/commit/094c860104445f7e787ab39c8be41157c44b046b))
+
 ## [0.9.0](https://github.com/IDinsight/pydelity/compare/v0.8.0...v0.9.0) (2026-12-17)
 
 
