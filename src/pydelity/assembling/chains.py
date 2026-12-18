@@ -41,6 +41,7 @@ from typing import Literal, NamedTuple
 
 # Package Library
 from pydelity.assembling.schemas import (
+    CellAnswer,
     ChainAnswer,
     ChainUnit,
     ContainerPiece,
@@ -60,6 +61,8 @@ from pydelity.assembling.schemas import (
     UnitField,
     UnitFigure,
     UnitPiece,
+    UnitReading,
+    UnitReadingPiece,
     UnitTable,
 )
 from pydelity.errors import AssemblyError
@@ -68,6 +71,7 @@ from pydelity.extracting.schemas import (
     Entry,
     Item,
     PageFile,
+    ReadingPiece,
     Table,
     TableCell,
 )
@@ -101,6 +105,14 @@ _SEPARATORS = {"newline": "\n", "no_space": "", "space": " "}
 # What an ID in ``mismatched_boxes`` names on its page: a table item, a container,
 # or a table item that is page furniture.
 type _BoxForm = Literal["table", "container", "furniture"]
+
+
+class _Extent(NamedTuple):
+    """Map original offsets by shift, clipped to the retained destination interval."""
+
+    shift: int
+    start: int
+    end: int
 
 
 @dataclass(frozen=True)
@@ -338,32 +350,29 @@ def _answer_table(table: TableAnswer, *, context: "ChainContext") -> UnitTable:
     -------
     UnitTable
         The table, with the answer's header rows and spans. A copied row keeps its
-        cells and spans as extracted. Each cell lists the figures the answer gives,
-        then those page extraction placed in the page cells it holds, and keeps the
-        fill of its first source cell.
+        cells and spans as extracted. Each cell lists its figures in source order
+        and keeps the fill of its first source cell.
     """
 
+    copies: dict[str, UnitTable | None] = {}
+    ranges: dict[Reference, _Extent] = {}
     rows = []
     for row in table.rows:
         if row.source is not None:
             reference = context.reference(row.source)
             page_index, item = context.items[reference.item]
-            copied = _table(
-                item.table, item=item, page_index=page_index, placed=context.placed
-            )
+            if item.id not in copies:
+                copies[item.id] = _table(
+                    item.table, item=item, page_index=page_index, placed=context.placed
+                )
+            copied = copies[item.id]
             rows.append([] if copied is None else copied.rows[reference.row or 0])
             continue
         rows.append(
             [
                 UnitCell(
                     col_span=cell.col_span,
-                    figures=[
-                        f"u-{figure}"
-                        for figure in [
-                            *cell.figures,
-                            *_placed_in(cell.sources, context=context),
-                        ]
-                    ],
+                    figures=_cell_figures(cell, context=context),
                     fill=context.fill(context.reference(cell.sources[0]))
                     if cell.sources
                     else None,
@@ -372,13 +381,20 @@ def _answer_table(table: TableAnswer, *, context: "ChainContext") -> UnitTable:
                         _source(context.reference(source)) for source in cell.sources
                     ],
                     text=_joined_text(
-                        cell.sources, context=context, separator=cell.separator
+                        cell.sources,
+                        context=context,
+                        ranges=ranges,
+                        separator=cell.separator,
                     ),
                 )
                 for cell in row.cells or []
             ]
         )
-    return UnitTable(header_rows=table.header_rows, rows=rows)
+    return UnitTable(
+        header_rows=table.header_rows,
+        readings=_readings(items=context.items, ranges=ranges, rows=rows),
+        rows=rows,
+    )
 
 
 def _answer_unit(
@@ -820,6 +836,13 @@ def _container_links(
     return links, issues
 
 
+def _cell_figures(cell: CellAnswer, *, context: "ChainContext") -> list[str]:
+    """Keep each offered or placed picture once, in page reading order."""
+
+    figures = set(cell.figures).union(_placed_in(cell.sources, context=context))
+    return [f"u-{key}" for key in sorted(figures, key=context.figure_order.__getitem__)]
+
+
 def _continuing_cells(
     piece: ContinuingPiece, *, earlier: Item, later: Item
 ) -> tuple[list[ContinuingCell], list[_SkippedCell]]:
@@ -1240,7 +1263,11 @@ def _items_inside(
 
 
 def _join(
-    earlier: StyledText | None, later: StyledText | None, *, how: TextJoin | None
+    earlier: StyledText | None,
+    later: StyledText | None,
+    *,
+    how: TextJoin | None,
+    extents: list[_Extent] | None = None,
 ) -> StyledText | None:
     r"""Join two texts, removing the whitespace where they meet.
 
@@ -1261,6 +1288,8 @@ def _join(
         The text that comes first, or ``None`` when it has none.
     later
         The text that comes next, or ``None`` when it has none.
+    extents
+        Source intervals to trim and extend along with the text.
     how
         ``space``, ``no_space`` or ``newline`` for what goes between them,
         ``dehyphenate`` to remove one hyphen from the end of ``earlier`` and put
@@ -1301,9 +1330,31 @@ def _join(
     """
 
     if earlier is None or later is None:
+        if extents is not None:
+            extents.append(_Extent(0, 0, len(later.text) if later else 0))
         return later if earlier is None else earlier
+
+    head, separator, tail = _join_parts(earlier=earlier, how=how, later=later)
+    if extents is not None:
+        start = len(head.text) + len(separator)
+        extents[:] = [
+            part._replace(end=min(part.end, len(head.text))) for part in extents
+        ]
+        extents.append(
+            _Extent(
+                start + len(tail.text) - len(later.text), start, start + len(tail.text)
+            )
+        )
+    return StyledText.join([head, tail], separator=separator)
+
+
+def _join_parts(
+    *, earlier: StyledText, how: TextJoin | None, later: StyledText
+) -> tuple[StyledText, str, StyledText]:
+    """Apply the same boundary edits to the letters, styles and source intervals."""
+
     if how is None:
-        return StyledText.join([earlier, later], separator="")
+        return earlier, "", later
     head = earlier.strip(leading=False)
     tail = (
         _without_blank_lines(later) if how == "newline" else later.strip(trailing=False)
@@ -1311,13 +1362,16 @@ def _join(
     if how == "dehyphenate":
         if head.text.endswith(_HYPHENS):
             head = head.slice(end=-1)
-        return StyledText.join([head, tail], separator="")
-    separator = _SEPARATORS[how] if head.text and tail.text else ""
-    return StyledText.join([head, tail], separator=separator)
+        return head, "", tail
+    return head, _SEPARATORS[how] if head.text and tail.text else "", tail
 
 
 def _joined_text(
-    sources: Sequence[str], *, context: "ChainContext", separator: Separator | None
+    sources: Sequence[str],
+    *,
+    context: "ChainContext",
+    separator: Separator | None,
+    ranges: dict["Reference", _Extent] | None = None,
 ) -> Text | None:
     """Copy the texts a slot names and join each neighboring pair.
 
@@ -1332,6 +1386,8 @@ def _joined_text(
         The slot's references, in order.
     context
         The chain's context.
+    ranges
+        Optional output mapping for the retained cell text.
     separator
         The slot's separator.
 
@@ -1345,13 +1401,20 @@ def _joined_text(
     references = [context.reference(source) for source in sources]
     texts = [context.text(reference) for reference in references]
     joined = texts[0] if texts else None
+    extents = (
+        [_Extent(0, 0, len(joined.text) if joined else 0)]
+        if sources and ranges is not None
+        else None
+    )
     for earlier, later, text in zip(sources, sources[1:], texts[1:], strict=False):
         how: TextJoin | None = separator
         if (earlier, later) in context.joins:
             how = context.joins[earlier, later]
             if how is None and joined and joined.text and text and text.text:
                 how = separator or "space"
-        joined = _join(joined, text, how=how)
+        joined = _join(earlier=joined, extents=extents, how=how, later=text)
+    if ranges is not None and extents is not None:
+        ranges.update(zip(references, extents, strict=True))
     if joined is None:
         return None
     return _text(
@@ -1849,6 +1912,83 @@ def _repeats(
     return kept, issues
 
 
+def _reading_piece(
+    piece: ReadingPiece,
+    *,
+    destinations: Mapping["Reference", tuple[int, int, UnitCell]],
+    item: str,
+    page: int,
+    ranges: Mapping["Reference", _Extent],
+) -> UnitReadingPiece | None:
+    """Project a source slice through the join without searching for its words."""
+
+    source = Reference(page, item, None, piece.row, piece.cell)
+    found = destinations.get(source)
+    if found is None or found[2].text is None:
+        return None
+    row, cell, _ = found
+    text = found[2].text
+    extent = ranges.get(source, _Extent(0, 0, len(text.text)))
+    start = max(extent.start, piece.start + extent.shift)
+    end = min(extent.end, piece.end + extent.shift)
+    if start >= end:
+        return None
+    fragment = StyledText(runs=tuple(text.styles), text=text.text).slice(
+        end=end, start=start
+    )
+    return UnitReadingPiece(
+        cell=cell,
+        end=end,
+        row=row,
+        separator=piece.separator,
+        source=_source(source),
+        start=start,
+        styles=list(fragment.runs),
+        text=fragment.text,
+    )
+
+
+def _readings(
+    *,
+    items: Mapping[str, tuple[int, Item]],
+    ranges: Mapping["Reference", _Extent],
+    rows: list[list[UnitCell]],
+) -> list[UnitReading]:
+    """Keep a reading only in the table containing every contributing range."""
+
+    destinations = {
+        _source_atom(source): (r, c, cell)
+        for r, row in enumerate(rows)
+        for c, cell in enumerate(row)
+        for source in cell.sources
+    }
+    result: list[UnitReading] = []
+    for item in dict.fromkeys(ref.item for ref in destinations):
+        page, original = items[item]
+        if original.table is None:
+            continue
+        for reading in original.table.readings:
+            pieces = [
+                _reading_piece(
+                    piece,
+                    destinations=destinations,
+                    item=item,
+                    page=page,
+                    ranges=ranges,
+                )
+                for piece in reading.pieces
+            ]
+            if all(p is not None for p in pieces):
+                result.append(
+                    UnitReading(
+                        ordinal=len(result),
+                        pages=[page],
+                        pieces=[p for p in pieces if p is not None],
+                    )
+                )
+    return result
+
+
 def _row_drops(
     piece: ContinuingPiece, *, pages: _BreakPages, position: int
 ) -> tuple[list[LeftOut], list[ReviewIssue]]:
@@ -2114,32 +2254,34 @@ def _table(
     for figure, (table_id, row, cell) in placed.items():
         if table_id == item.id:
             shown.setdefault((row, cell), []).append(f"u-{figure}")
+    rows = [
+        [
+            UnitCell(
+                col_span=cell.col_span,
+                figures=shown.get((row, position), []),
+                fill=cell.fill,
+                row_span=cell.row_span,
+                sources=[
+                    Source(
+                        cell=position,
+                        entry=None,
+                        item=item.id,
+                        page_index=page_index,
+                        row=row,
+                    )
+                ],
+                text=_optional_text(
+                    cell.text, language=item.language, styles=cell.styles
+                ),
+            )
+            for position, cell in enumerate(cells)
+        ]
+        for row, cells in enumerate(table.rows)
+    ]
     return UnitTable(
         header_rows=table.header_rows,
-        rows=[
-            [
-                UnitCell(
-                    col_span=cell.col_span,
-                    figures=shown.get((row, position), []),
-                    fill=cell.fill,
-                    row_span=cell.row_span,
-                    sources=[
-                        Source(
-                            cell=position,
-                            entry=None,
-                            item=item.id,
-                            page_index=page_index,
-                            row=row,
-                        )
-                    ],
-                    text=_optional_text(
-                        cell.text, language=item.language, styles=cell.styles
-                    ),
-                )
-                for position, cell in enumerate(cells)
-            ]
-            for row, cells in enumerate(table.rows)
-        ],
+        readings=_readings(items={item.id: (page_index, item)}, ranges={}, rows=rows),
+        rows=rows,
     )
 
 
@@ -2559,6 +2701,17 @@ class ChainContext:
             for _, item in self.items.values()
             if item.id in self.chain.items
             for entry in item.entries or []
+        }
+
+    @cached_property
+    def figure_order(self) -> dict[str, tuple[int, int]]:
+        """Include placed figures even when they are outside the chain."""
+
+        return {
+            item.id: (page.page_index, i)
+            for page in self.pages
+            for i, item in enumerate(page.items)
+            if item.kind == ItemKind.FIGURE
         }
 
     @cached_property
@@ -3307,6 +3460,53 @@ def chain_context(
         pages=chain_pages,
         shifts={item: shift for item, shift in shifts.items() if item in members},
     )
+
+
+def broken_figures(answer: ChainAnswer, *, context: ChainContext) -> bool:
+    """Check competing assignments and placed sources lost to a non-cell slot."""
+
+    held: set[str] = set()
+    sources: set[Reference] = set()
+    for unit in answer.units:
+        if unit.table is None:
+            continue
+        for row in unit.table.rows:
+            if row.source is not None:
+                sources.update(context.atoms(context.reference(row.source)))
+            for cell in row.cells or []:
+                if held.intersection(cell.figures):
+                    return True
+                held.update(cell.figures)
+                sources.update(context.reference(source) for source in cell.sources)
+    for table, row_index, cell_index in context.placed.values():
+        if table in context.chain.items:
+            source = Reference(
+                context.items[table][0], table, None, row_index, cell_index
+            )
+            if source not in context.left_out_atoms and source not in sources:
+                return True
+    return False
+
+
+def broken_readings(answer: ChainAnswer, *, context: ChainContext) -> bool:
+    """Detect a split or lost sequence after ordinary chain checks have passed."""
+
+    expected = 0
+    for item in context.chain.items:
+        page, original = context.items[item]
+        if original.table is not None:
+            expected += sum(
+                any(
+                    Reference(page, item, None, p.row, p.cell)
+                    not in context.left_out_atoms
+                    for p in reading.pieces
+                )
+                for reading in original.table.readings
+            )
+    if not expected:
+        return False
+    units = answer_units(answer, containers={}, context=context)
+    return sum(len(unit.table.readings) for unit in units if unit.table) != expected
 
 
 def check_atoms(

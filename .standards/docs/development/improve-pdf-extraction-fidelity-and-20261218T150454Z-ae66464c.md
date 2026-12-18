@@ -730,7 +730,7 @@ EXAMPLE
 
 ### DEV-011 — Carry crossing handwriting through table joins
 
-`Status`: `PENDING` `Depends On`: `DEV-007, DEV-009` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-007, DEV-009` `Acceptance`:
 `AC-010, AC-011, AC-023, AC-027, AC-028, AC-029, AC-030`
 
 **Goal**
@@ -763,11 +763,32 @@ break lines, chain windows and `document.json` after joins and splits. Exercise
 the `handwritten` index 1 to row 12 layout with stand-in text and
 `assembling/test_chains.py`.
 
+- Checked the working tree over `ebfd8fd` from the repository root. SHA-256 of
+  `git diff HEAD -- src/pydelity` was
+  `60b8f10cca8b3a688733e6eedd765be7d279cf467c55f414c59ff6856baa799e`. New
+  `extracting/readings.py` had SHA-256
+  `cece042414e1824e6d3f5553e33062c2e60cf14b7c8a96af25c97a9fa404188a`. Ruff check
+  and format check with `--no-cache`, `.venv/bin/ty check src`,
+  `git diff --check` and the workflow check passed.
+- `PYTHONPATH=src .venv/bin/python -B -` used temporary blank pages, dummy keys,
+  MockProviders and a non-loopback socket guard. A stand-in sequence on page
+  index 1 row 7 returned to the second occurrence's cell. Inspected both answer
+  and correction schemas, saved pages, break and chain inputs, joined row 12 and
+  split row 7, with and without styles. Checked adjacent answers, two marks,
+  blanks, invalid separators, missing and repeated ranges. Joined-cell offsets
+  changed from 3, 5, 6 to 9, 5, 12. A partial repeat failed coverage. A whole
+  repeat needed no second sequence.
+- With the same Python command and guard, `pytest.main` on
+  `tests/pydelity/assembling/test_chains.py` with
+  `-q -m 'not costs-money' --tb=short --disable-warnings -p no:cacheprovider`
+  passed 62. Supplied `readings=[]` only in memory to existing stand-in table
+  answers. Shipped readers require the new fields. No private PDF or live calls.
+
 ---
 
 ### DEV-012 — Show outline decisions and physical groups together
 
-`Status`: `PENDING` `Depends On`: `DEV-004, DEV-006, DEV-011` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-004, DEV-006, DEV-011` `Acceptance`:
 `AC-014, AC-015, AC-017, AC-023, AC-027, AC-028, AC-030, AC-032`
 
 **Goal**
@@ -800,11 +821,28 @@ Inspect pack and cut window lines for `imnci` indexes 55–56, including
 in-memory examples for cycles, preamble and both title conventions. Compare
 agent and verifier inputs, routing and print-only checks.
 
+- From the repository root over `ebfd8fd`, SHA-256 of
+  `git diff HEAD -- src/pydelity` was
+  `c90517b505ba7e032013adec09d659bce62c1c4f3f117a9cc5cb47cce297af3c`. New
+  `assembling/evidence.py` had SHA-256
+  `60563655fe480c9b472fc65c327e895773b949123c869e9bbf19937c320f1ffd`. Readings
+  unchanged. Repeated the DEV-011 static and workflow checks. All passed.
+- `PYTHONPATH=src .venv/bin/python -B -c` read the local imnci document and
+  notes without writing. Supplied validity flags and empty readings in memory
+  solely for comparison. Inspected 702,748 pack characters and forced 513
+  windows at a 300 printed-character limit. Matched all four IDs above, the
+  omission reason, parent and both pages of the outer box. Checked deterministic
+  serialization, PDF and text request and reviewer rules, preamble and both
+  title conventions, missing and duplicate decisions, missing parents and a
+  cycle. A changed omission reason changed the pack hash and left printed inputs
+  identical. Actual window and pack text feed the existing estimates. DEV-014
+  adds joint window sizing. No live quality assessment.
+
 ---
 
 ### DEV-013 — Retain field types without relying on widgets
 
-`Status`: `PENDING` `Depends On`: `DEV-012` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-012` `Acceptance`:
 `AC-016, AC-017, AC-023, AC-028, AC-030, AC-032`
 
 **Goal**
@@ -831,11 +869,26 @@ otherwise identical radio and checkbox records with a stand-in. Check text
 fallback, review parity, printed enums and output under accommodating and fixed
 schemas.
 
+- From the repository root over `ebfd8fd`, SHA-256 of
+  `git diff HEAD -- src/pydelity` was
+  `ca3dba7aa1806f40fa3689ed2547aeb8ad380b95dfb8d99ee9acfa2c542676b1`. New
+  `assembling/evidence.py` had SHA-256
+  `9d6d2c11f5495a181afae38ce1cd9c4d26e0b6d48f54c29999d07f5c8ab6a61e`. Readings
+  unchanged. DEV-011 static and workflow checks passed.
+- `PYTHONPATH=src .venv/bin/python -B -c` used the same in-memory inputs for
+  get_photo as for imnci above. Verified both index 6 signatures in assembly
+  text, pack and cut requests. Exercised all five types with identical labels
+  and false states, with styles on and off. Type-only enum checks failed as
+  intended. Stand-in values with and without two signature discriminators passed
+  projection checks and merged under their respective schemas. Both schemas
+  stayed unchanged. The shared rules apply to requests and reviews. No file
+  writes to the sample, provider calls or assessment of model choices.
+
 ---
 
 ### DEV-014 — Keep linked pictures with their cells in projection
 
-`Status`: `PENDING` `Depends On`: `DEV-012` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-012` `Acceptance`:
 `AC-012, AC-013, AC-017, AC-023, AC-027, AC-028, AC-029, AC-030, AC-032`
 
 **Goal**
@@ -867,11 +920,40 @@ twelve independent figures, source order and window costs. Exercise one-sided
 placement, expanded spans, conflicting assignments and unseen references in new
 and saved stand-in answers.
 
+- From the repository root over `ebfd8fd`, SHA-256 of
+  `git diff HEAD -- src/pydelity` was
+  `e81a3448f7394fff7f7701b3069681bb97a8da346fa2a16e50f187eadcec8306`. New
+  `assembling/evidence.py` had SHA-256
+  `4442d712410fbf161edddce0c62ed8047453615b334d576110a6695d48e28161`. Readings
+  unchanged. DEV-011 static and workflow checks passed.
+- `PYTHONPATH=src .venv/bin/python -B -c` compared imnci read-only with current
+  fields supplied in memory as in DEV-012. At limit 100 the table and 12 unique
+  figures shared one request of 9,504 characters, 1,739 printed characters.
+  Checked both directions, the five counts, twelve separate records with page 59
+  citations, duplicated edges, expanded spans, missing and competing links,
+  exclusion reason, unknown path and absent placement on either side. Moving a
+  picture before the table and changing its section kept the table's window
+  order, the picture's node and non-citable ancestry. Fresh and JSON
+  round-tripped unseen copies, mixed quotes and object references failed
+  locality and received no value or citation from the unseen place. In the
+  displaced simulation all 16 pre-mapping window sizes matched serialized bodies
+  (783,552 characters, approximate default projection cost USD 5.3042006).
+- Ran the DEV-011 in-memory pytest command on `assembling/test_chains.py`,
+  `proposing/test_domain_schema.py` and `projecting/test_projection.py` under
+  `tests/pydelity/`. The first run passed 133 and failed seven. Charging
+  metadata against the output cut shifted unrelated units in five cases.
+  Restored their printed-content cut. Size the indivisible group with its
+  pictures and descriptions, and charge repeated context in serialized input.
+  All five plus the failed-answer retry and two placed/offered picture cases
+  passed on rerun. Two assertions still expect box/container and container_fill
+  instead of the approved id/parent and box fill. Left those for Tester. Final
+  gap reporting for unresolved edges belongs to DEV-017.
+
 ---
 
 ### DEV-015 — Quote a complete crossing answer in reading order
 
-`Status`: `PENDING` `Depends On`: `DEV-011, DEV-014` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-011, DEV-014` `Acceptance`:
 `AC-006, AC-010, AC-011, AC-017, AC-023, AC-027, AC-028, AC-030, AC-032`
 
 **Goal**
@@ -900,6 +982,110 @@ the sentence occurs once without the unchecked option. Reject reordered,
 partial, invented and out-of-window readings. Inspect styles, citations,
 variants and ordinary copy and quote behavior in
 `projecting/test_projection.py`.
+
+- From the repository root over `ebfd8fd`, SHA-256 of
+  `git diff HEAD -- src/pydelity` was
+  `f921294d7cbdbca0c1fa80a43fae44e574d50b53d045669793fcd41ca6b05c2c`. New
+  `assembling/evidence.py` had SHA-256
+  `e7516667c6fbb68e101ff4680885bb8e7ae1bdea688e8e7f18fac1721d6c6615`.
+  `extracting/readings.py` unchanged from DEV-011. Repeated the static and
+  workflow checks there. All passed. Interrogate as in DEV-010 gave 100%.
+- `PYTHONPATH=src .venv/bin/python -B -` repeated the simulated two-page join
+  from DEV-011. Read the saved document and projected JSON answers against
+  joined row 12, with styles on and off. The pack and window agreed. The
+  sentence appeared once, preserving true and false separately. Checked
+  first-use citation order, original page 1 alone, bold ranges [0, 2) and [7,
+  11), no whole-text variants, unchanged schema and ordinary copies and quotes.
+  Rejected partial, reordered, invented and out-of-window readings, extra or
+  repeated cells, altered spaces and case, invalid ordinals and damaged offsets.
+  Invalid reading quotes supplied no value or citations.
+- Ran the blank-page example below through proposal, projection and review. All
+  three saw the reading. A second simulation gave a partial answer then a
+  complete retry. Three partial corrections from the verifier were rejected and
+  the complete answer survived. Both runs resumed with zero new requests. The
+  current coverage report still flags the first mark-only cell as
+  `section_uncited`. The merge retains ranges for DEV-016 and DEV-017.
+- The DEV-011 in-memory fixture command on `projecting/test_projection.py` and
+  `proposing/test_domain_schema.py` under `tests/pydelity/` passed 76 and failed
+  the two old box expectations recorded in DEV-014.
+  `PYTHONPATH=src .venv/bin/python -B -m pytest -q -m 'not costs-money' --doctest-modules --tb=short -p no:cacheprovider src/pydelity/projecting/prompts.py src/pydelity/assembling/chains.py src/pydelity/projecting/places.py`
+  passed nine. The `answer_form` example still expects no reading choice. Left
+  formal tests and documentation for their owners. The DEV-010 full run and open
+  text-only verdict class difference remain historical context. No live
+  requests, spend, real recovery or supplemental rendering.
+
+**Implementation Notes**
+
+The following checks run from the repository root without model access or
+charges. Three existing projection checks passed without fixture changes.
+
+```sh
+PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  tests/pydelity/projecting/test_projection.py \
+  -k 'a_record_cut_into_two_windows or lists_of_values_from_several_windows or each_unit_goes_to_its_most_specific_entry'
+```
+
+The example uses temporary files, dummy keys and local providers. It prints
+`{'answer': 'go now home', 'yes': True, 'no': False} True`, the two citations
+for cells 1 and 2 on page index 0, then `New requests on resume 0`.
+
+```sh
+PYTHONPATH=src .venv/bin/python -B - <<'PY'
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import pytest
+import socket
+import pydelity
+from tests import conftest as base
+from tests.pydelity import conftest as data
+from pydelity.proposing.validators import OTHER_TEXT_SCHEMA
+
+connect = socket.socket.connect
+
+def local(sock, address):
+    if isinstance(address, tuple) and address[0] not in ("127.0.0.1", "::1", "localhost"):
+        raise AssertionError("External connection")
+    return connect(sock, address)
+
+table = data.table.__wrapped__()([["☑ yes", "go go home", "☐ no now"]], header_rows=0)
+table["readings"] = [{"pieces": [
+    dict(row=0, cell=c, text=t, occurrence=n, separator=s)
+    for c, t, n, s in [(1, "go", 1, ""), (2, "now", 0, " "), (1, "home", 0, " ")]
+]}]
+page = data.page_answer.__wrapped__()(data.page_item.__wrapped__()("table", table=table))
+schema = {"type": "object", "additionalProperties": False, "properties": {
+    "answer": {"type": ["string", "null"], "x-verbatim": True},
+    "yes": {"type": "boolean"}, "no": {"type": "boolean"},
+    "other_text": OTHER_TEXT_SCHEMA,
+}}
+proposal = dict(domain_schema=schema, before_first_heading={"path": "", "reason": None},
+                parts=[], sections=[])
+unit = "u-p0000-001"
+cells = [f"{unit}/r0/c{i}" for i in range(3)]
+quote = {"reading": {"table": unit, "ordinal": 0}, "quote": "go now home", "from": cells[1:]}
+answer = {"value": {"answer": quote, "yes": True, "no": False, "$cites": [cells[0], cells[2]]}}
+with ExitStack() as stack:
+    root = Path(stack.enter_context(TemporaryDirectory()))
+    patch = stack.enter_context(pytest.MonkeyPatch.context())
+    patch.setattr(socket.socket, "connect", local)
+    stack.enter_context(contextmanager(base._no_provider_access.__wrapped__)(patch, root))
+    start = stack.enter_context(contextmanager(base.mock_providers.__wrapped__)(patch))
+    assemble = data.assemble_pdf.__wrapped__(
+        base.blank_pdf.__wrapped__(), start, base.survey_answer.__wrapped__()
+    )
+    config = {"advanced": {"projection": {"verify": True}}}
+    mock, document = assemble([page], proposal_answers=[proposal],
+        projection_answers={"before_first_heading": answer}, run=config)
+    domain = pydelity.load("out").domain
+    print(domain.value, domain.verified)
+    print([(c.place, c.pages) for c in domain.strings[0].citations])
+    sent = len(mock.requests)
+    pydelity.run("blank.pdf", config=config | {"output_dir": "out", "pause": False})
+    print("New requests on resume", len(mock.requests) - sent)
+PY
+```
 
 ---
 
@@ -1014,8 +1200,11 @@ deterministic evidence changes from model decisions.
 
 ## Plan Notes
 
+- The user authorized DEV-011 through DEV-015 together. Restored STEPWISE after
+  DEV-015. Await explicit continuation before DEV-016.
+
 - The user authorized DEV-007 through DEV-010 together. Restored STEPWISE after
-  DEV-010. Await explicit continuation before DEV-011.
+  DEV-010. The next batch answers the continuation question.
 
 - The user authorized DEV-005 and DEV-006 together. Restored STEPWISE after
   DEV-006.

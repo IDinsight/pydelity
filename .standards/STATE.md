@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`After reviewing DEV-007 through DEV-010, continue with DEV-011 to carry crossing handwriting through table joins?`
+`After reviewing DEV-011 through DEV-015, continue with DEV-016 to trace support for final values?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

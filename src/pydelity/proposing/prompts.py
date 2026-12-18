@@ -56,8 +56,8 @@ from pydantic import JsonValue
 
 # Package Library
 from pydelity.assembling.chains import unit_texts
-from pydelity.assembling.prompts import unit_line
-from pydelity.assembling.schemas import DocumentContainer, DocumentFile, Outline, Unit
+from pydelity.assembling.evidence import CONTEXT_RULES, Evidence
+from pydelity.assembling.schemas import DocumentFile, Outline, Unit
 from pydelity.proposing.validators import ACCEPTED_KEYWORDS, OTHER_TEXT_SCHEMA
 from pydelity.utils.prompts import PromptPair
 from pydelity.utils.visibility import VISIBLE_PAGE
@@ -201,32 +201,6 @@ class EvidencePack:
     text: str
 
 
-def _box_line(box: DocumentContainer, *, styles: bool) -> str:
-    """Write a box's line of the evidence pack.
-
-    Parameters
-    ----------
-    box
-        The box.
-    styles
-        Whether to give its fill.
-
-    Returns
-    -------
-    str
-        The box's ID, the box it sits in when it has one, its label, its pages and
-        its fill when asked for and it has one.
-    """
-
-    line: dict[str, object] = {"box": box.id}
-    if box.container is not None:
-        line["container"] = box.container
-    line |= {"label": box.label, "pages": box.pages}
-    if styles and box.fill is not None:
-        line["fill"] = box.fill
-    return json_line(line)
-
-
 def _evidence(*, as_text: bool, mapping: bool, styles: bool) -> str:
     """Write what a request gets, for its instructions.
 
@@ -246,6 +220,7 @@ def _evidence(*, as_text: bool, mapping: bool, styles: bool) -> str:
     """
 
     fields = f"{_PACK_FIELDS} {_PACK_STYLES}" if styles else _PACK_FIELDS
+    fields = f"{fields} {CONTEXT_RULES}"
     lines = _PACK_TEXT_LINES if as_text else _PACK_LINES
     if mapping:
         trust = (
@@ -362,11 +337,12 @@ def evidence_pack(document: DocumentFile) -> EvidencePack:
     """
 
     styles = document.assembly.inputs.styles
-    units = {unit.id: unit for unit in [*document.units, *document.furniture]}
-    outline = _outline_lines(document.outline, units=units)
-    boxes = [_box_line(box, styles=styles) for box in document.containers]
-    flow = [unit_line(unit, styles=styles) for unit in document.units]
-    furniture = [unit_line(unit, styles=styles) for unit in document.furniture]
+    evidence = Evidence(document)
+    outline = _outline_lines(document.outline, units=evidence.units)
+    direct = [unit.container for unit in evidence.units.values() if unit.container]
+    boxes = evidence.box_lines([*evidence.boxes, *direct])
+    flow = [evidence.line(unit) for unit in document.units]
+    furniture = [evidence.line(unit) for unit in document.furniture]
     text = (
         "The document's outline, one section per line:\n"
         + ("\n".join(outline) or "none")
@@ -608,6 +584,12 @@ def proposer_instructions(
         "before its list, table or subsections, such as an introduction, titles a "
         "record of its own. It stays that record's title and gets no field on the "
         "object that holds the list or table.\n\n"
+        "For a crossing answer provide one x-verbatim string for the complete "
+        "reading and separate fields for options and states.\n\n"
+        "For illustrated cells provide independently citable picture records, "
+        "for example an array inside a cell object. A cell with pictures alone "
+        "has content. Preserve the relationship without copying picture IDs "
+        "into the schema.\n\n"
         "Table rows. A table row gives one cell per column, left to right, so each "
         "value sits under its column's headers. An empty cell is null and is never "
         'left out, so the "type" of each cell, or of each field that holds a cell, '

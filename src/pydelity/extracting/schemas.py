@@ -234,11 +234,30 @@ class AnswerTableCell(_Output):
     """The cell's text as printed; null when the cell is empty."""
 
 
+class AnswerReadingPiece(_Output):
+    """A literal fragment in a listed cell, in reading order."""
+
+    cell: StrictInt
+    occurrence: StrictInt
+    row: StrictInt
+    separator: str
+    text: str
+
+
+class AnswerReading(_Output):
+    """One continuous handwritten answer crossing a printed boundary."""
+
+    pieces: list[AnswerReadingPiece]
+
+
 class AnswerTable(_Output):
     """A table: rows of cells, with spans as in HTML."""
 
     header_rows: int
     """How many rows at the top are header rows."""
+
+    readings: list[AnswerReading]
+    """Crossing answers, empty for ordinary tables."""
 
     rows: list[list[AnswerTableCell]]
     """The rows from top to bottom, each with its cells in reading order."""
@@ -483,11 +502,27 @@ class TableCell(_Output):
     """The cell's text as printed; ``None`` when the cell is empty."""
 
 
+class ReadingPiece(AnswerReadingPiece):
+    """A fragment with half-open offsets in the cell and styles in the fragment."""
+
+    end: int
+    start: int
+    styles: list[StyleRun]
+
+
+class Reading(_Output):
+    """A checked sequence of fragments of the physical cells."""
+
+    pieces: list[ReadingPiece]
+
+
 class Table(_Output):
     """A table: rows of cells, with spans as in HTML."""
 
     header_rows: int
     """How many rows at the top are header rows."""
+
+    readings: list[Reading]
 
     rows: list[list[TableCell]]
     """The rows from top to bottom, each with its cells in reading order."""

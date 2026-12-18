@@ -59,6 +59,7 @@ from pydelity.extracting.prompts import (
     neighbor_label,
     verify_page,
 )
+from pydelity.extracting.readings import resolve_readings
 from pydelity.extracting.rendering import (
     RENDERING_SETTINGS,
     PdfWorker,
@@ -128,8 +129,8 @@ from pydelity.utils.fingerprints import prompt_hash
 # the page's details, the labels of one page before and one page after (the default
 # neighbor_pages), and the answer or verdict format. Rounded up from the measured
 # requests with a small profile. They stay the same whatever neighbor_pages is.
-_EXTRACTOR_ALLOWANCE_CHARS = 24_000
-_VERIFIER_ALLOWANCE_CHARS = 28_000
+_EXTRACTOR_ALLOWANCE_CHARS = 26_000
+_VERIFIER_ALLOWANCE_CHARS = 30_000
 
 # The folder in the output folder that holds the figure crops,
 # ``figures/<item ID>.png``.
@@ -1094,6 +1095,7 @@ def _table(table: AnswerTable) -> Table:
 
     return Table(
         header_rows=table.header_rows,
+        readings=resolve_readings(table)[0],
         rows=[
             [
                 TableCell(

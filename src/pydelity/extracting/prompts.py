@@ -233,6 +233,14 @@ another cell's span covers. Use spans only for merged cells you can see. An empt
 cell has null text. Numbered or bulleted lines inside a cell stay in that cell. \
 header_rows counts the header rows at the top. The table ends where its grid ends: a \
 heading or paragraph outside the grid is an item of its own.
+If one handwritten answer crosses printed rules, keep the grid and transcribe each \
+fragment in its physical cell. Give one entry in readings with pieces in writing \
+order, returning to a cell if needed. Each piece gives row and listed cell from 0, \
+exact nonempty text and its occurrence from 0 among matching starts in that cell, \
+including overlapping matches. Give the separator before it as empty, one space \
+or one newline, always empty first. Use at least two distinct cells. Never reuse \
+characters. Keep options, marks, blanks and separate answers distinct and out of \
+the sequence. Give [] for readings when no writing crosses cells.
 - figure items fill figure: what the figure shows, in description, and any text \
 inside it, as printed, in text. A picture shown inside a table cell is a figure item \
 of its own, after its table in reading order, with its description, its \
@@ -537,7 +545,8 @@ caption, page furniture given as content, and the like; labels that do not fit.
 6. Reading order: items out of the order a reader reads the page in, for its writing \
 direction and layout.
 7. Tables: rows or columns missing or merged, a grid read as a single column, wrong \
-spans or header rows, blank cells filled in{cell_fills}.
+spans or header rows, blank cells filled in{cell_fills}. Check crossing handwriting, \
+its fragments and order against the image, keeping marks and options separate.
 8. Boxes on the wrong content, or far larger or smaller than it.
 9. Figures without a description or without the text inside them; form fields with \
 the wrong value or mark; containers or captions that point at the wrong \

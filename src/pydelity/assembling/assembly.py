@@ -234,7 +234,8 @@ _OUTLINE_PAGE_CHARS = 500
 # What the text sent about one page of a chain holds, in characters, besides twice
 # the page's text-layer characters, for the estimate before the page files exist. It
 # is the allowance page-break verification's estimate uses for a page.
-_PAGE_ALLOWANCE_CHARS = 6_000
+# Allow for a short sequence of crossing fragments in the page evidence.
+_PAGE_ALLOWANCE_CHARS = 6_400
 
 # The kind of a batch of plain versions' answer file, the start of its name.
 _PLAIN_KIND = "plain"

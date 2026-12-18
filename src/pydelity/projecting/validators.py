@@ -82,8 +82,8 @@ from typing import Literal
 from pydantic import JsonValue
 
 # Package Library
-from pydelity.assembling.schemas import DocumentFile, ProjectionCheckResult
-from pydelity.projecting.places import Place, Window, whitespace_free_form
+from pydelity.assembling.schemas import DocumentFile, ProjectionCheckResult, UnitReading
+from pydelity.projecting.places import Place, Window, local_places, whitespace_free_form
 from pydelity.projecting.prompts import citation_property, object_node
 from pydelity.proposing.validators import (
     escape,
@@ -99,8 +99,10 @@ from pydelity.verifying.prompts import json_line
 # A schema node: a JSON object of a domain schema.
 type _Node = Mapping[str, JsonValue]
 
-# The two forms of a string copied word for word, for messages.
-_FORMS = '{"copy": "<place>"} or {"quote": "<text>", "from": ["<place>", ...]}'
+_FORMS = (
+    '{"copy": "<place>"}, {"quote": "<text>", "from": ["<place>", ...]} '
+    'or a complete quote with "reading": {"table": "<unit>", "ordinal": 0}'
+)
 
 # How each JSON type is named in a message.
 _TYPE_NAMES = {
@@ -353,6 +355,8 @@ class Cited:
         Its JSON Pointer.
     quote
         A quote's text, else ``None``.
+    reading
+        Table ID and local ordinal for a crossing quote, otherwise None.
     schema_path
         For a record, the JSON Pointer of its schema node, after following ``$ref``.
         ``None`` for a copy, a quote, or a record that no object node describes.
@@ -363,6 +367,7 @@ class Cited:
     places: tuple[str, ...]
     pointer: str
     quote: str | None
+    reading: tuple[str, int] | None
     schema_path: str | None
 
 
@@ -707,6 +712,7 @@ def _copy_or_quote(
         The JSON Pointer of its schema node.
     """
 
+    reading = _reading_ref(value.get("reading"))
     place = value.get("copy")
     quote = value.get("quote")
     sources = value.get("from")
@@ -717,10 +723,14 @@ def _copy_or_quote(
             places=(place,),
             pointer=at,
             quote=None,
+            reading=None,
             schema_path=None,
         )
     elif (
-        set(value) == {"from", "quote"}
+        (
+            set(value) == {"from", "quote"}
+            or (reading is not None and set(value) == {"from", "quote", "reading"})
+        )
         and isinstance(quote, str)
         and isinstance(sources, list)
         and sources
@@ -731,6 +741,7 @@ def _copy_or_quote(
             kind="quote",
             places=tuple(source for source in sources if isinstance(source, str)),
             pointer=at,
+            reading=reading,
             quote=quote,
             schema_path=None,
         )
@@ -1034,7 +1045,11 @@ def _listed(names: Sequence[str]) -> str:
 
 
 def _place_failures(
-    cited: Cited, *, places: Mapping[str, Place], window: Window
+    cited: Cited,
+    *,
+    allowed: Mapping[str, Place],
+    places: Mapping[str, Place],
+    window: Window,
 ) -> list[CheckFailure]:
     """Check that each place a value names is in the document and in the window.
 
@@ -1042,6 +1057,8 @@ def _place_failures(
     ----------
     cited
         The value.
+    allowed
+        The places on complete lines in this request.
     places
         Every place of ``document.json``, by reference.
     window
@@ -1054,13 +1071,14 @@ def _place_failures(
         in the window or its context.
     """
 
-    units = {*window.units, *window.context}
     failures = []
-    for reference in dict.fromkeys(cited.places):
-        place = places.get(reference)
-        if place is None:
+    references = (
+        cited.places if cited.reading is None else (cited.reading[0], *cited.places)
+    )
+    for reference in dict.fromkeys(references):
+        if reference not in places:
             problem = f"{json_line(reference)} is no place in the document"
-        elif (place.within[0] if place.within else place.id) not in units:
+        elif reference not in allowed:
             problem = (
                 f"{json_line(reference)} is not in this window. Cite only the places "
                 "of the window's lines and its context lines"
@@ -1124,6 +1142,17 @@ def _quote_problem(
         f"its places, {json_line(lines)}. Quote the text as printed, or cite the "
         "places it comes from"
     )
+
+
+def _reading_ref(value: JsonValue) -> tuple[str, int] | None:
+    """Accept only an explicit table and nonnegative integer ordinal."""
+
+    if not isinstance(value, dict) or set(value) != {"table", "ordinal"}:
+        return None
+    table, ordinal = value["table"], value["ordinal"]
+    if isinstance(table, str) and type(ordinal) is int and ordinal >= 0:
+        return table, ordinal
+    return None
 
 
 def _required_names(nodes: Sequence[tuple[str, _Node]]) -> Iterator[tuple[str, str]]:
@@ -1483,6 +1512,13 @@ def _verbatim_problem(
         document.
     """
 
+    if cited.reading is not None:
+        if checked_reading(cited, places=places) is None:
+            return (
+                "the reading must name a visible table and ordinal, quote its "
+                "complete text and cite its cells once each in first-use order"
+            )
+        return None
     if cited.kind == "quote":
         return _quote_problem(cited, markers=markers, places=places)
     place = places.get(cited.places[0])
@@ -1678,6 +1714,7 @@ def _walk_record(  # noqa: PLR0913 - each fact a value is walked with
         ),
         pointer=at,
         quote=None,
+        reading=None,
         schema_path=schema_path,
     )
 
@@ -1726,6 +1763,37 @@ def check_results(
         )
         for name in failures
     ]
+
+
+def checked_reading(cited: Cited, *, places: Mapping[str, Place]) -> UnitReading | None:
+    """Resolve only a complete sequence against visible cell ranges and sources."""
+
+    if cited.reading is None:
+        return None
+    key, ordinal = cited.reading
+    table = places.get(key)
+    if table is None or not 0 <= ordinal < len(table.readings):
+        return None
+    reading = table.readings[ordinal]
+    cells = tuple(dict.fromkeys(piece.place(key) for piece in reading.pieces))
+    if (
+        reading.ordinal != ordinal
+        or reading.text != cited.quote
+        or not cells
+        or cells != cited.places
+    ):
+        return None
+    for piece in reading.pieces:
+        cell = places.get(piece.place(key))
+        if cell is None or len(cell.texts) != 1 or piece.source not in cell.sources:
+            return None
+        text = cell.texts[0].text
+        if (
+            not 0 <= piece.start < piece.end <= len(text)
+            or text[piece.start : piece.end] != piece.text
+        ):
+            return None
+    return reading
 
 
 def comparison_form(text: str, *, markers: Sequence[str]) -> str:
@@ -1939,8 +2007,9 @@ def run_projection_checks(
         schema=schema,
     )
     cited = list(walk.cited.values())
+    allowed = local_places(window, places=places)
     verbatim = [
-        (found, _verbatim_problem(found, markers=markers, places=places))
+        (found, _verbatim_problem(found, markers=markers, places=allowed))
         for found in cited
         if found.kind != "object"
     ]
@@ -1958,7 +2027,9 @@ def run_projection_checks(
         "places": [
             failure
             for found in cited
-            for failure in _place_failures(found, places=places, window=window)
+            for failure in _place_failures(
+                found, allowed=allowed, places=places, window=window
+            )
         ],
         "citations": [
             _failure(

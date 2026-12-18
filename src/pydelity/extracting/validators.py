@@ -50,6 +50,7 @@ from typing import NamedTuple
 
 # Package Library
 from pydelity.config.schemas import is_language_tag
+from pydelity.extracting.readings import resolve_readings
 from pydelity.extracting.schemas import (
     AnswerContainer,
     AnswerItem,
@@ -2066,6 +2067,7 @@ def _table_problems(table: AnswerTable) -> list[_Problem]:
         return [_Problem("has no rows")]
     widths, cell_problems = _place_cells(table)
     problems = [_Problem(problem) for problem in cell_problems]
+    problems.extend(_Problem(message) for message in resolve_readings(table)[1])
     if len(set(widths)) > 1:
         problems.append(
             _Problem(f"has rows covering different numbers of columns, {widths}")

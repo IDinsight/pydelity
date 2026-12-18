@@ -48,6 +48,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 # Package Library
+from pydelity.assembling.evidence import Evidence
 from pydelity.assembling.schemas import (
     DocumentContainer,
     DocumentFile,
@@ -56,6 +57,7 @@ from pydelity.assembling.schemas import (
     Unit,
     UnitEntry,
     UnitField,
+    UnitReading,
     UnitTable,
 )
 from pydelity.proposing.schemas import SchemaNotesFile
@@ -103,6 +105,8 @@ class _Layout:
     ----------
     flow
         The units of the reading flow, by ID.
+    headings
+        The outline nodes eligible for heading context.
     furniture
         The units of page furniture, in ``document.furniture`` order.
     positions
@@ -112,6 +116,7 @@ class _Layout:
     """
 
     flow: Mapping[str, Unit]
+    headings: set[str]
     furniture: Sequence[Unit]
     positions: Mapping[str, tuple[int, ...]]
     units: Mapping[str, Unit]
@@ -142,6 +147,10 @@ class Place:
     position
         Its place in reading order: its unit's position from `unit_positions`, then
         the entry's or row's index, then the cell's. A unit sorts before its parts.
+    readings
+        The crossing sequences available on this table unit.
+    sources
+        The original page cells contributing to this cell.
     texts
         Its printed texts, in order: a text, code or formula unit's text, a list's
         entry texts, a table's cell texts row by row, a row's cell texts, a cell's or
@@ -160,6 +169,8 @@ class Place:
     position: tuple[int, ...]
     texts: tuple[Text, ...]
     within: tuple[str, ...]
+    readings: tuple[UnitReading, ...] = ()
+    sources: tuple[Source, ...] = ()
 
     @property
     def chars(self) -> int:
@@ -339,7 +350,9 @@ def _context(unit_ids: Sequence[str], *, layout: _Layout) -> tuple[str, ...]:
         {
             heading
             for heading in above
-            if heading in layout.flow and heading not in inside
+            if heading in layout.headings
+            and heading in layout.flow
+            and heading not in inside
         },
         key=layout.positions.__getitem__,
     )
@@ -643,6 +656,7 @@ def _table_places(
                 lines=() if cell.text is None else (cell.text.text,),
                 pages=_pages(cell.sources, fallback=unit_pages),
                 position=(*position, row_index, cell_index),
+                sources=tuple(cell.sources),
                 texts=() if cell.text is None else (cell.text,),
                 within=(unit.id, row_id),
             )
@@ -773,6 +787,7 @@ def _unit_places(
             lines=_unit_lines(unit),
             pages=pages,
             position=position,
+            readings=tuple(unit.table.readings) if unit.table else (),
             texts=tuple(printed_texts(unit)),
             within=(),
         ),
@@ -803,28 +818,20 @@ def _unit_places(
     return places
 
 
-def _window_position(window: Window, *, layout: _Layout) -> tuple[int, ...]:
-    """Give the place in reading order that a window is sent and merged at.
+def _window_groups(
+    *, evidence: Evidence, sent: Sequence[Placement]
+) -> dict[str, list[str]]:
+    """Assign each linked figure to its table only when both are placed."""
 
-    Parameters
-    ----------
-    window
-        The window.
-    layout
-        The document's units and their places in reading order.
-
-    Returns
-    -------
-    tuple[int, ...]
-        The place of its first unit of the reading flow, or of its first unit when
-        it holds only page furniture.
-    """
-
-    first = next(
-        (unit_id for unit_id in window.units if unit_id in layout.flow),
-        window.units[0],
-    )
-    return layout.positions[first]
+    placed = {p.unit for p in sent}
+    members = {
+        p.unit: [p.unit] for p in sent if evidence.owners.get(p.unit) not in placed
+    }
+    for placement in sent:
+        owner = evidence.owners.get(placement.unit)
+        if owner in members:
+            members[owner].append(placement.unit)
+    return members
 
 
 def document_places(document: DocumentFile) -> dict[str, Place]:
@@ -860,9 +867,21 @@ def document_places(document: DocumentFile) -> dict[str, Place]:
     }
 
 
+def local_places(window: Window, *, places: Mapping[str, Place]) -> dict[str, Place]:
+    """Allow citations only on complete lines and their actual parts."""
+
+    visible = {*window.units, *window.context}
+    return {
+        key: place
+        for key, place in places.items()
+        if (place.within[0] if place.within else place.id) in visible
+    }
+
+
 def make_windows(
     document: DocumentFile,
     *,
+    evidence: Evidence,
     furniture: Sequence[Placement],
     limit: int,
     placements: Sequence[Placement],
@@ -873,6 +892,8 @@ def make_windows(
     ----------
     document
         The contents of ``document.json``.
+    evidence
+        The shared unit and relationship index with placement outcomes.
     furniture
         Where each unit of page furniture sent goes, as `place_furniture` gives it.
     limit
@@ -893,8 +914,9 @@ def make_windows(
     layout = _Layout(
         flow={unit.id: unit for unit in document.units},
         furniture=tuple(document.furniture),
+        headings=headings,
         positions=positions,
-        units={unit.id: unit for unit in [*document.units, *document.furniture]},
+        units=evidence.units,
     )
     sent = sorted(
         (
@@ -904,40 +926,55 @@ def make_windows(
         ),
         key=lambda placement: positions[placement.unit],
     )
+    members = _window_groups(evidence=evidence, sent=sent)
     groups: dict[str | None, list[str]] = {}
     for placement in sent:
-        top = _top_section(layout.units[placement.unit], headings=headings)
-        groups.setdefault(top, []).append(placement.unit)
+        if placement.unit in members:
+            top = _top_section(layout.units[placement.unit], headings=headings)
+            groups.setdefault(top, []).append(placement.unit)
     nodes = {placement.unit: placement.path for placement in sent if placement.path}
-    sizes = {
-        placement.unit: sum(
-            len(text.text) for text in printed_texts(layout.units[placement.unit])
-        )
-        for placement in sent
+    printed = {
+        p.unit: sum(len(text.text) for text in printed_texts(layout.units[p.unit]))
+        for p in sent
     }
+    # The cut budgets output. Window request sizes include the full serialized
+    # input, including repeated headings, furniture, links and ancestry.
+    sizes = {
+        owner: sum(printed[key] for key in group) for owner, group in members.items()
+    }
+    for owner, group in members.items():
+        sizes[owner] += sum(
+            len(figure.description.text)
+            for key in group
+            if key in evidence.cells and (figure := layout.units[key].figure)
+        )
 
-    # Each cut: its window's ID, its number and count, its units and its context.
     found: list[tuple[str, int, int, list[str], tuple[str, ...]]] = []
+    order: dict[str, tuple[int, ...]] = {}
     for top, unit_ids in groups.items():
         name = _BEFORE_FIRST_HEADING if top is None else f"section:{top}"
         cuts = _cut(unit_ids, headings=headings, limit=limit, sizes=sizes)
-        found.extend(
-            (
-                name if len(cuts) == 1 else f"{name}#{number}",
-                number,
-                len(cuts),
-                cut,
-                _context(cut, layout=layout),
+        for number, cut in enumerate(cuts, start=1):
+            window_id = name if len(cuts) == 1 else f"{name}#{number}"
+            keys = [key for owner in cut for key in members[owner]]
+            first = next((key for key in cut if key in layout.flow), cut[0])
+            order[window_id] = positions[first]
+            found.append(
+                (
+                    window_id,
+                    number,
+                    len(cuts),
+                    sorted(keys, key=positions.__getitem__),
+                    _context(keys, layout=layout),
+                )
             )
-            for number, cut in enumerate(cuts, start=1)
-        )
     # The heading units that some window holds in its context: all but its furniture.
     held = {unit_id for *_, context in found for unit_id in context} - {
         unit.id for unit in document.furniture
     }
     windows = [
         Window(
-            chars=sum(sizes[unit_id] for unit_id in cut),
+            chars=sum(printed[unit_id] for unit_id in cut),
             chunk=number,
             chunks=count,
             context=context,
@@ -948,7 +985,7 @@ def make_windows(
         )
         for window_id, number, count, cut, context in found
     ]
-    return sorted(windows, key=lambda window: _window_position(window, layout=layout))
+    return sorted(windows, key=lambda window: order[window.id])
 
 
 def place_furniture(

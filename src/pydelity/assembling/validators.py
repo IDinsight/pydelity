@@ -44,6 +44,8 @@ from pydelity.assembling.chains import (
     OutlineContext,
     Reference,
     WindowContext,
+    broken_figures,
+    broken_readings,
 )
 from pydelity.assembling.schemas import (
     AssemblyCheckResult,
@@ -2452,7 +2454,38 @@ def run_checks(
         a check that passed.
     """
 
-    return {name: check(answer, context) for name, check in CHECKS.items()}
+    results = {name: check(answer, context) for name, check in CHECKS.items()}
+    if (
+        answer.joined
+        and not any(results.values())
+        and broken_figures(answer, context=context)
+    ):
+        results["coverage"].append(
+            _failure(
+                check="coverage",
+                message=(
+                    "Keep each illustrated source cell in a table and assign each "
+                    "offered picture to at most one cell."
+                ),
+                details={},
+                page_index=None,
+            )
+        )
+    if (
+        answer.joined
+        and not any(results.values())
+        and broken_readings(answer, context=context)
+    ):
+        results["coverage"].append(
+            _failure(
+                check="coverage",
+                message="Keep every piece of a crossing reading together in one "
+                "table unless the whole reading repeats.",
+                details={},
+                page_index=None,
+            )
+        )
+    return results
 
 
 def run_outline_checks(

@@ -87,7 +87,8 @@ _INSTRUCTIONS_ALLOWANCE_CHARS = 29_000
 # of 2 to 257 pages and the test answers for the 1965 scan, so that no run's breaks
 # together come out smaller than measured. The scan's form pages, which have no
 # text layer, needed the most, 5,710.
-_PAGE_ALLOWANCE_CHARS = 6_000
+# Allow for a short sequence of crossing fragments in the page evidence.
+_PAGE_ALLOWANCE_CHARS = 6_400
 
 # The folder in the output folder that holds the verdict files,
 # ``page_breaks/<NNNN>-<NNNN>.json``.

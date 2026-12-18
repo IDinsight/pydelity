@@ -87,11 +87,13 @@ TYPICAL_OUTPUT_TOKENS = 8_000
 # layer, for unit IDs, structure, styled stretches and fills, when the pack is sized
 # before ``document.json`` exists. Stretches and fills add a few hundred to a few
 # thousand characters on a typical page.
-TYPICAL_PACK_CHARS_PER_PAGE = 5_000
+# Allow for outline decisions, section paths and physical ancestry.
+TYPICAL_PACK_CHARS_PER_PAGE = 5_600
 
 # The output tokens of a typical page extraction, thinking included, before the
 # page's text is counted, for the estimate.
-TYPICAL_PAGE_OUTPUT_TOKENS = 4_000
+# Include a short reading and its source coordinates.
+TYPICAL_PAGE_OUTPUT_TOKENS = 4_100
 
 # The input tokens of a typical PDF page in assembly's outline request, for the
 # expected cost. Six real runs with Anthropic's model gave about 1,900 to 6,100

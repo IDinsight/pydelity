@@ -1326,11 +1326,45 @@ class UnitPiece(_Output):
     """The page (0-based)."""
 
 
+class UnitReadingPiece(_Output):
+    """A page source and the retained range in an assembled cell."""
+
+    cell: int
+    end: int
+    row: int
+    separator: str
+    source: Source
+    start: int
+    styles: list[StyleRun]
+    text: str
+
+    def place(self, table: str) -> str:
+        """Name the final listed cell containing this slice."""
+
+        return f"{table}/r{self.row}/c{self.cell}"
+
+
+class UnitReading(_Output):
+    """One ordered sequence of ranges, numbered from zero within its table."""
+
+    ordinal: int
+    pages: list[int]
+    pieces: list[UnitReadingPiece]
+
+    @property
+    def text(self) -> str:
+        """Read the surviving fragments in the order given on the page."""
+
+        return "".join(piece.separator + piece.text for piece in self.pieces)
+
+
 class UnitTable(_Output):
     """A table unit's content: rows of cells, with spans as in HTML."""
 
     header_rows: int
     """How many rows at the top are header rows."""
+
+    readings: list[UnitReading]
 
     rows: list[list[UnitCell]]
     """The rows from top to bottom, each with its cells in reading order."""

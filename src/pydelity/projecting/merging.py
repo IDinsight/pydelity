@@ -122,8 +122,8 @@ from dataclasses import dataclass, field, replace
 from pydantic import JsonValue
 
 # Package Library
-from pydelity.assembling.schemas import DocumentFile, Text
-from pydelity.projecting.places import Place, Placement, Window
+from pydelity.assembling.schemas import DocumentFile, Text, UnitReading
+from pydelity.projecting.places import Place, Placement, Window, local_places
 from pydelity.projecting.prompts import citation_property
 from pydelity.projecting.schemas import (
     Citation,
@@ -140,6 +140,7 @@ from pydelity.projecting.validators import (
     AnswerWalk,
     ArrayItems,
     Cited,
+    checked_reading,
     comparison_form,
     comparison_words,
     empty_values,
@@ -371,6 +372,8 @@ class _String:
         The places it copies or quotes that are in ``document.json``.
     ordering
         For an item of an array, its ordering places, in the order first given.
+    reading
+        Table and ranges of an accepted crossing quote, in writing order.
     runs
         The runs of ``text``, from the printed characters it copies or quotes.
     text
@@ -384,6 +387,7 @@ class _String:
 
     citations: tuple[str, ...]
     ordering: tuple[str, ...]
+    reading: tuple[str, UnitReading] | None
     runs: tuple[StyleRun, ...]
     text: str | None
     whole: Text | None
@@ -1512,14 +1516,7 @@ def _read(
     if found is not None and found.kind != "object":
         return _resolve(found, context=context)
     if at in context.walk.bad_forms:
-        return _String(
-            citations=(),
-            ordering=(),
-            runs=(),
-            text=None,
-            whole=None,
-            window=context.window,
-        )
+        return _unresolved(context)
     if isinstance(value, dict):
         own = tuple(
             reference
@@ -1553,6 +1550,31 @@ def _read(
             window=context.window,
         )
     return _Plain(citations=holder, value=value, window=context.window)
+
+
+def _reading_string(cited: Cited, *, context: _Context) -> _String:
+    """Use the checked cell slices, including on replay of a saved answer."""
+
+    reading = checked_reading(cited, places=context.places)
+    if reading is None or cited.reading is None:
+        return _unresolved(context)
+    table, _ = cited.reading
+    text = StyledText(text="")
+    for piece in reading.pieces:
+        source = context.places[piece.place(table)].texts[0]
+        part = StyledText(text=source.text, runs=tuple(source.styles)).slice(
+            end=piece.end, start=piece.start
+        )
+        text = StyledText.join([text, part], separator=piece.separator)
+    return _String(
+        citations=cited.places,
+        ordering=(),
+        reading=(table, reading),
+        runs=text.runs,
+        text=text.text,
+        whole=None,
+        window=context.window,
+    )
 
 
 def _records(value: _Value, *, at: str) -> dict[str, _Object]:
@@ -1603,10 +1625,12 @@ def _resolve(cited: Cited, *, context: _Context) -> _String:
         comparison form.
     """
 
+    if cited.reading is not None:
+        return _reading_string(cited, context=context)
     places = context.places
-    references = tuple(
-        reference for reference in dict.fromkeys(cited.places) if reference in places
-    )
+    if any(key not in places for key in cited.places):
+        return _unresolved(context)
+    references = tuple(dict.fromkeys(cited.places))
     sources = [places[reference] for reference in references]
     single = (
         sources[0].texts[0]
@@ -1646,6 +1670,7 @@ def _resolve(cited: Cited, *, context: _Context) -> _String:
     return _String(
         citations=references,
         ordering=(),
+        reading=None,
         runs=runs,
         text=text,
         whole=whole,
@@ -1764,6 +1789,20 @@ def _sorted(items: Sequence[_Value], *, emit: _Emit) -> list[_Value]:
     return [items[index] for index in sorted(range(len(items)), key=keys.__getitem__)]
 
 
+def _string_citations(value: _String, *, places: Mapping[str, Place]) -> list[Citation]:
+    """Limit a reading's citations to the actual pages of its contributing pieces."""
+
+    if value.reading is None:
+        return _citations(_in_order(value.citations, places=places), places=places)
+    table, reading = value.reading
+    pages: dict[str, set[int]] = {}
+    for piece in reading.pieces:
+        pages.setdefault(piece.place(table), set()).add(piece.source.page_index)
+    return [
+        Citation(pages=sorted(indices), place=place) for place, indices in pages.items()
+    ]
+
+
 def _string_record(
     value: _String, *, at: str, places: Mapping[str, Place], styles: bool
 ) -> DomainString:
@@ -1790,7 +1829,7 @@ def _string_record(
 
     whole = value.whole
     record = DomainString(
-        citations=_citations(_in_order(value.citations, places=places), places=places),
+        citations=_string_citations(value, places=places),
         fill=None,
         plain=whole.plain if whole else None,
         plain_styles=[],
@@ -1865,6 +1904,20 @@ def _unit_ids(units: Sequence[str], *, places: Mapping[str, Place]) -> frozenset
 
     return frozenset(
         unit for unit in units if unit in places and not places[unit].furniture
+    )
+
+
+def _unresolved(context: _Context) -> _String:
+    """Keep a failed form from supplying text or citations during merge."""
+
+    return _String(
+        citations=(),
+        ordering=(),
+        reading=None,
+        runs=(),
+        text=None,
+        whole=None,
+        window=context.window,
     )
 
 
@@ -2064,7 +2117,7 @@ def merge_answers(
             cite=cite,
             identifying=_unit_ids([*window.units, *window.context], places=places),
             markers=markers,
-            places=places,
+            places=local_places(window, places=places),
             units=frozenset(window.units),
             walk=walk_answer(value, schema=schema),
             window=window.id,

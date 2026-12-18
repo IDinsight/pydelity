@@ -53,6 +53,7 @@ from pydantic import JsonValue
 
 # Package Library
 from pydelity.assembling.assembly import DOCUMENT_FILE_NAME
+from pydelity.assembling.evidence import Evidence
 from pydelity.assembling.llm import StepModel
 from pydelity.assembling.prompts import review_text
 from pydelity.assembling.schemas import (
@@ -128,7 +129,8 @@ from pydelity.verifying.prompts import json_line
 # The characters of the answer form of a schema the domain schema has yet to
 # propose, for the estimate. The forms of 11 real documents' schemas ran from 13,000
 # to 133,000 characters, about 41,000 in the middle.
-_TYPICAL_FORM_CHARS = 40_000
+# Include the extra reading choice in verbatim fields.
+_TYPICAL_FORM_CHARS = 46_000
 
 # The printed characters of a typical window, for counting windows before
 # ``document.json`` exists. A window holds the units of one top-level section of the
@@ -242,23 +244,6 @@ async def _answer_window(
         )
         _write_answer(answer_file, folder=folder)
     return answer_file
-
-
-def _box_fills(document: DocumentFile) -> dict[str, str]:
-    """Collect the fill of each box of a document that has one, for window lines.
-
-    Parameters
-    ----------
-    document
-        The contents of ``document.json``.
-
-    Returns
-    -------
-    dict[str, str]
-        Each filled box's fill as ``#rrggbb``, by the box's ID.
-    """
-
-    return {box.id: box.fill for box in document.containers if box.fill is not None}
 
 
 def _current(
@@ -1141,21 +1126,21 @@ def plan_projection(
     publication.reviewer(folder=PROJECTION_FOLDER_NAME, rules=verifier_message)
     places = document_places(document)
     settings = _settings(config)
-    fills = _box_fills(document)
-    units = {unit.id: unit for unit in [*document.units, *document.furniture]}
+    evidence = Evidence(
+        document, placements={key: (p.outcome, p.reason) for key, p in by_unit.items()}
+    )
     windows: list[PlannedWindow] = []
     for window in make_windows(
         document,
+        evidence=evidence,
         furniture=furniture,
         limit=_window_limit(config),
         placements=placements,
     ):
         prompts = window_request(
             window,
-            fills=fills,
-            styles=styles,
+            evidence=evidence,
             system_message=system_message,
-            units=units,
         )
         window_inputs = WindowInputs(
             answer_form_sha256=form_sha256,
@@ -1336,7 +1321,8 @@ def window_request_sizes_before_notes(
         return [
             WindowRequestSize(
                 answered=False,
-                own_chars=share * _WINDOW_TEXT_CHARS_PER_PRINTED_CHAR,
+                own_chars=share * _WINDOW_TEXT_CHARS_PER_PRINTED_CHAR
+                + math.ceil(600 * len(facts.pages) / count),
                 printed_chars=share,
                 shared_chars=shared,
                 verifier_chars=verifier,
@@ -1347,14 +1333,15 @@ def window_request_sizes_before_notes(
         Placement(outcome="placed", path=None, reason=None, section=None, unit=unit.id)
         for unit in document.units
     ]
-    fills = _box_fills(document)
-    units = {unit.id: unit for unit in [*document.units, *document.furniture]}
+    evidence = Evidence(
+        document, placements={p.unit: (p.outcome, p.reason) for p in placements}
+    )
     return [
         WindowRequestSize(
             answered=False,
             own_chars=len(
                 window_request(
-                    window, fills=fills, styles=styles, system_message="", units=units
+                    window, evidence=evidence, system_message=""
                 ).user_message
             ),
             printed_chars=window.chars,
@@ -1363,6 +1350,7 @@ def window_request_sizes_before_notes(
         )
         for window in make_windows(
             document,
+            evidence=evidence,
             furniture=[],
             limit=_window_limit(config),
             placements=placements,

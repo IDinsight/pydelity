@@ -164,6 +164,9 @@ carry on, whatever level their own page gives them, and level_change says that \
 depth. For continue_entry, the entry on the page after the break is the same entry \
 as the one it carries on, so it keeps that entry's depth.
 
+Table readings give the order of writing across cells. Keep their cells together. \
+A reading supplies no extra content to join or omit.
+
 Tables. A table on the page after the break is the same table when its columns \
 match, nothing outside the grid announces a new table between the start of the page \
 and the table, and no header row sets out different columns. A border or a closed \
@@ -300,7 +303,14 @@ def _table(table: Table) -> dict[str, object]:
                 entry["row_span"] = cell.row_span
             listed.append(entry)
         rows.append({"row": row_number, "cells": listed})
-    return {"header_rows": table.header_rows, "rows": rows}
+    return {
+        "header_rows": table.header_rows,
+        "rows": rows,
+        "readings": [
+            r.model_dump(exclude={"pieces": {"__all__": {"styles"}}})
+            for r in table.readings
+        ],
+    }
 
 
 @dataclass(frozen=True)
