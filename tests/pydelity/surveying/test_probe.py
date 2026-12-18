@@ -356,13 +356,13 @@ def test_bookmarks_and_printed_page_numbers_are_read(
     assert facts.structure.quality == "good"
 
 
-def test_checked_checkbox_without_appearances_is_read_as_checked(
+def test_checkbox_without_appearances_gives_no_state_or_value(
     tmp_path: Path,
 ) -> None:
-    """A checkbox with no appearances is checked when its entries say it is on.
+    """A checkbox that draws nothing gives no checked state and no value.
 
     The widget's shown state (``AS``) and its field's value (``V``) are both
-    ``Yes``, and the widget has no appearance streams that name an on state.
+    ``Yes``, but the widget has no appearance streams, so the page shows no state.
     """
 
     document = pymupdf.open()
@@ -384,7 +384,7 @@ def test_checked_checkbox_without_appearances_is_read_as_checked(
     assert [
         (field.name, field.type, field.checked, field.value)
         for field in facts.form_fields
-    ] == [("agree", "checkbox", True, "Yes")]
+    ] == [("agree", "checkbox", None, None)]
     assert facts.probe_errors == []
 
 
@@ -574,19 +574,19 @@ def test_outline_with_a_cycle_keeps_the_bookmarks_before_it(tmp_path: Path) -> N
 
 @pytest.mark.parametrize(
     ("shown", "checked"),
-    [(("Off", "Off"), [False, True]), (("A", "Off"), [True, False])],
+    [(("Off", "Off"), [False, False]), (("A", "Off"), [None, False])],
     ids=["all-off", "first-on"],
 )
-def test_radio_group_value_turns_on_its_button_only_when_none_shows_on(
-    checked: list[bool], shown: tuple[str, str], tmp_path: Path
+def test_radio_buttons_report_only_the_states_the_page_shows(
+    checked: list[bool | None], shown: tuple[str, str], tmp_path: Path
 ) -> None:
-    """A radio group's value turns on the button it names only if none shows on.
+    """Each radio button reports the state it shows, never the group's value.
 
-    The group's value is the second button's on state. When both buttons show
-    their off state, as a group can be saved, the second button is on. When the
-    first button shows on, as a filler leaves it after setting the value without
-    updating the appearances, the page shows the first button on, and only it is
-    read as checked. Both buttons report the group's value.
+    The group's value is the second button's on state, and every appearance stream
+    is empty. A button that shows its off state is unchecked, even the one the
+    group's value names. A button that shows its on state but draws nothing has no
+    known state. Neither button reports the group's value, which the page never
+    displays.
     """
 
     path = tmp_path / "radio_group.pdf"
@@ -598,7 +598,7 @@ def test_radio_group_value_turns_on_its_button_only_when_none_shows_on(
     assert [
         (field.name, field.type, field.checked, field.value)
         for field in facts.form_fields
-    ] == [("choice", "radio", checked[0], "B"), ("choice", "radio", checked[1], "B")]
+    ] == [("choice", "radio", checked[0], None), ("choice", "radio", checked[1], None)]
     assert facts.probe_errors == []
 
 

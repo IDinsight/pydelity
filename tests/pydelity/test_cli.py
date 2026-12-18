@@ -5,6 +5,8 @@ server. Questions on the terminal are answered through the runner's input.
 """
 
 # Standard Library
+import hashlib
+import html
 import json
 import re
 
@@ -33,6 +35,16 @@ _CONFIRM = "Go ahead with the model requests?"
 # The question asked when the run could go over max_cost.
 _OVER = "Go ahead, even though this run could go over max_cost?"
 
+# The notice a run without permission to recover concealed content logs and reports.
+_RECOVERY_OFF = (
+    "Recovery of intentionally concealed content is off. Some steps still send the "
+    "original PDF to their providers. pydelity neither identifies redactions nor "
+    "sanitizes the PDF."
+)
+
+# How the notice of a run with permission to recover concealed content starts.
+_RECOVERY_ON = "Recovery of intentionally concealed content is on."
+
 # The 2-page scanned test PDF, with no text layer.
 _SCAN = "irs_form_1040a_1965_scan.pdf"
 
@@ -58,6 +70,23 @@ def _log_line(log: str, start: str) -> str:
 
     (line,) = [line for line in log.splitlines() if start in line]
     return line[line.index(start) :]
+
+
+def _pdf_digest(path: Path) -> str:
+    """Give a PDF's SHA-256 digest, which a grant to recover its content names.
+
+    Parameters
+    ----------
+    path
+        The PDF.
+
+    Returns
+    -------
+    str
+        The digest as 64 lowercase hexadecimal digits.
+    """
+
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def _record(folder: str = "out") -> pydelity.RunRecord:
@@ -94,6 +123,64 @@ def _sent(mock: MockProviders) -> list[str]:
     """
 
     return [str(request.route) for request in mock.requests]
+
+
+def test_a_config_grant_for_another_pdf_stops_before_any_request(
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    run_cli: Callable[..., Result],
+    survey_answer: Callable[..., dict],
+    tmp_path: Path,
+) -> None:
+    """A config file granting recovery for a different PDF cannot enable it.
+
+    The grant names the digest of another fixture, so the run stops as invalid
+    input, sends nothing and writes no ``recovered`` folder.
+    """
+
+    mock = mock_providers(answers=[survey_answer()])
+    config_file = tmp_path / "pydelity.yaml"
+    other = _pdf_digest(pdf_path("irs_form_w9.pdf"))
+    config_file.write_text(f"recover_obscured: '{other}'\n", encoding="utf-8")
+
+    result = run_cli(
+        [str(pdf_path(_SCAN)), "--config", str(config_file), "-y", "-d", "out"]
+    )
+
+    assert result.exit_code == ExitCode.INVALID_INPUT, result.output
+    assert "recover_obscured must match the SHA-256 of the selected PDF" in (
+        result.stderr
+    )
+    assert _sent(mock) == []
+    assert not Path("out/recovered").exists()
+
+
+def test_a_default_run_says_recovery_is_off_and_keeps_results_in_the_folder(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    run_cli: Callable[..., Result],
+) -> None:
+    """Without permission, the log and the report both say recovery is off.
+
+    The notice also says some steps still send the original PDF and that pydelity
+    neither identifies redactions nor sanitizes the PDF. The results stay in the
+    output folder, with no ``recovered`` folder, and every page file records that
+    recovery was off.
+    """
+
+    mock_providers(**canned_answers(_SCAN))
+
+    result = run_cli([str(pdf_path(_SCAN)), "-y", "-d", "out", "-do", "-np"])
+
+    assert result.exit_code == ExitCode.COMPLETED, result.output
+    assert _RECOVERY_OFF in " ".join(result.stderr.split())
+    report = Path("out/report.html").read_text(encoding="utf-8")
+    assert html.escape(_RECOVERY_OFF, quote=True) in report
+    assert not Path("out/recovered").exists()
+    pages = pydelity.load("out").pages
+    assert pages
+    assert {page.inputs.recover_obscured for page in pages} == {False}
 
 
 def test_a_failing_user_schema_stops_the_run_before_any_request(
@@ -452,7 +539,7 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
         _log_line(projected.stderr, "Projection cost estimate: "),
     )
     assert (
-        "projection completed (1 window, 1 asked, 0 reused; 14 objects; 18 uncited "
+        "projection completed (1 window, 1 asked, 0 reused; 14 objects; 25 uncited "
         "places; 2 issues)" in projected.stderr
     )
     assert "domain.json, domain_coverage.json" in projected.stderr
@@ -553,6 +640,39 @@ def test_a_request_that_would_go_over_max_cost_asks_before_it_is_sent(
     assert record.status == "stopped"
     (warning,) = record.warnings
     assert (warning.details["check"], warning.details["allowed"]) == ("request", False)
+
+
+def test_a_run_without_permission_never_reuses_recovered_results(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    run_cli: Callable[..., Result],
+) -> None:
+    """A run with recovery off pays for its own answers after an authorized run.
+
+    The first run, with ``-ro``, keeps its results under ``recovered``. The second,
+    without it, reuses only the survey and its upload, which both runs make under
+    the same visible-only rules. It sends every later request again, in any order,
+    writes its results in the output folder and records recovery as off on every
+    page.
+    """
+
+    mock = mock_providers(**canned_answers(_SCAN))
+    pdf = pdf_path(_SCAN)
+    run_cli([str(pdf), "-y", "-d", "out", "-do", "-np", "-ro"])
+    first = [(request.route, request.agent) for request in mock.requests]
+
+    result = run_cli([str(pdf), "-y", "-d", "out", "-do", "-np"])
+
+    assert result.exit_code == ExitCode.COMPLETED, result.output
+    second = [(request.route, request.agent) for request in mock.requests][len(first) :]
+    assert sorted(second, key=str) == sorted(first[2:], key=str)
+    assert first[:2] == [("upload", None), ("model", "surveyor")]
+    pages = pydelity.load("out").pages
+    assert pages
+    assert {page.inputs.recover_obscured for page in pages} == {False}
+    assert pydelity.load("out").document is not None
+    assert (Path("out/recovered") / _pdf_digest(pdf) / "document.json").exists()
 
 
 def test_an_unpriced_model_s_estimate_line_gives_only_its_request_count(
@@ -766,6 +886,35 @@ def test_no_plain_text_makes_no_plain_versions_and_leaves_them_out_of_the_estima
     assert all(text.plain is None for text in texts)
 
 
+def test_no_recover_obscured_wins_over_a_config_grant(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    run_cli: Callable[..., Result],
+    tmp_path: Path,
+) -> None:
+    """``-nro`` denies recovery that the config file grants for this PDF.
+
+    The config names the PDF's own digest. With ``-nro`` the run logs that recovery
+    is off and keeps its results in the output folder.
+    """
+
+    mock_providers(**canned_answers(_SCAN))
+    pdf = pdf_path(_SCAN)
+    config_file = tmp_path / "pydelity.yaml"
+    config_file.write_text(
+        f"recover_obscured: '{_pdf_digest(pdf)}'\n", encoding="utf-8"
+    )
+
+    options = ["-y", "-d", "out", "-do", "-np", "-nro"]
+    result = run_cli([str(pdf), "--config", str(config_file), *options])
+
+    assert result.exit_code == ExitCode.COMPLETED, result.output
+    assert _RECOVERY_OFF in " ".join(result.stderr.split())
+    assert not Path("out/recovered").exists()
+    assert Path("out/document.json").exists()
+
+
 def test_over_max_cost_and_a_no_stops_with_nothing_sent(
     mock_providers: Callable[..., MockProviders],
     pdf_path: Callable[[str], Path],
@@ -959,6 +1108,34 @@ def test_pages_and_no_pause_extract_only_those_pages_in_one_run(
         "'Not a label'"
     ) in result.stderr
     assert [path.name for path in Path("out/pages").iterdir()] == ["0001.json"]
+
+
+def test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    run_cli: Callable[..., Result],
+) -> None:
+    """``-ro`` grants recovery for this PDF and keeps its results apart.
+
+    The log says recovery is on. The results go under ``recovered`` in a folder
+    named by the PDF's SHA-256 digest, and none reach the output folder itself.
+    Loading them needs that digest, and every page file records the permission.
+    """
+
+    mock_providers(**canned_answers(_SCAN))
+    pdf = pdf_path(_SCAN)
+
+    result = run_cli([str(pdf), "-y", "-d", "out", "-do", "-np", "-ro"])
+
+    assert result.exit_code == ExitCode.COMPLETED, result.output
+    assert _RECOVERY_ON in " ".join(result.stderr.split())
+    digest = _pdf_digest(pdf)
+    assert (Path("out/recovered") / digest / "document.json").exists()
+    assert not Path("out/document.json").exists()
+    pages = pydelity.load("out", recover_obscured=digest).pages
+    assert pages
+    assert {page.inputs.recover_obscured for page in pages} == {True}
 
 
 @pytest.mark.parametrize("option", ["--styles", "-st"])

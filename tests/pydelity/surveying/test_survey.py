@@ -503,7 +503,8 @@ def test_an_answer_that_fails_a_check_is_sent_back_with_each_failure(
         survey_answer,
         rotation=[{"degrees": 90, "first_page_index": 0, "last_page_index": 3}],
     )
-    missing = dict(complete, non_artifact_lines=complete["non_artifact_lines"][:-1])
+    *kept, left_out = complete["non_artifact_lines"]
+    missing = dict(complete, non_artifact_lines=kept)
     mock = mock_providers(answers=[missing, complete])
 
     result = pydelity.run(pdf_path(_CAPS), output_dir="out")
@@ -512,7 +513,7 @@ def test_an_answer_that_fails_a_check_is_sent_back_with_each_failure(
     assert len(requests) == 2
     assert _RETRY_FEEDBACK.findall(requests[0]) == []
     (retry,) = _RETRY_FEEDBACK.findall(requests[1])
-    assert "artifacts: repeated line R8" in retry
+    assert f"artifacts: repeated line {left_out['repeated_line_id']}" in retry
     assert "rotation_differs" not in retry
     assert result.survey is not None
     assert {(check.passed, check.attempts) for check in result.survey.checks} == {
@@ -665,9 +666,10 @@ def test_checks_still_failing_after_the_retries_are_listed_for_review(  # noqa: 
 
     facts = facts_of(_CAPS)
     complete = _caps_answer(facts, survey_answer)
+    *kept, left_out = complete["non_artifact_lines"]
     flawed = dict(
         complete,
-        non_artifact_lines=complete["non_artifact_lines"][:-1],
+        non_artifact_lines=kept,
         regions=[
             {
                 "bbox": {"x0": 0.1, "x1": 0.9, "y0": 0.1, "y1": 0.2},
@@ -698,7 +700,10 @@ def test_checks_still_failing_after_the_retries_are_listed_for_review(  # noqa: 
     assert record.review == survey.issues
     assert "Review issues by check: labels 1, artifacts 1" in result.stderr
     assert "survey, page 3: labels: a region on page index 2" in result.stderr
-    assert "survey: artifacts: repeated line R8" in result.stderr
+    assert (
+        f"survey: artifacts: repeated line {left_out['repeated_line_id']}"
+        in result.stderr
+    )
 
 
 def test_profile_owns_other_dedupes_kinds_and_converts_region_boxes(

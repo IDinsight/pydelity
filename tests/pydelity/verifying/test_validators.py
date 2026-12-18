@@ -422,6 +422,7 @@ def _plan_pages(
             kind="table",
             table={
                 "header_rows": 1,
+                "readings": [],
                 "rows": [
                     [
                         {

@@ -389,6 +389,7 @@ def test_a_box_in_two_forms_both_judgments_record_is_listed_once_and_drawn(
         "role": "body",
         "table": {
             "header_rows": 0,
+            "readings": [],
             "rows": [[cell("Reading")], [cell("Reads aloud with expression")]],
         },
         "text": None,
@@ -407,6 +408,7 @@ def test_a_box_in_two_forms_both_judgments_record_is_listed_once_and_drawn(
     # whose one cell holds the list entry inside the container.
     table = {
         "header_rows": 0,
+        "readings": [],
         "rows": [
             {"cells": None, "source": "p0000-001/r0"},
             {"cells": None, "source": "p0000-001/r1"},

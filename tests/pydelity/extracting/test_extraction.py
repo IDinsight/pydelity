@@ -87,6 +87,11 @@ _LACKING_SYMBOL_RULE = (
     "a graphic, is still written, with the character the image shows."
 )
 
+# How the legend before the verifier's marked copies of the page starts.
+_LEGEND = (
+    "Proposal legend in answer order. Each position starts at 1 within its kind.\n"
+)
+
 # The rest of the paragraph on neighboring pages, after its first sentence.
 _NEIGHBORING_PAGES_REST = (
     "The text right before each image says which page it shows, and each image is "
@@ -108,6 +113,13 @@ _NEIGHBORING_PAGES_TWO = (
     "Neighboring pages. The image of the page to extract comes between images of up "
     "to two pages before it and up to two pages after it, where the PDF has them, in "
     f"page order. {_NEIGHBORING_PAGES_REST}"
+)
+
+# How the text about the page ends in an extraction request that shows one page on
+# each side of it.
+_ONE_EACH_SIDE = (
+    " The image before this text shows the page before it, and the last image the "
+    "page after it, both for context only."
 )
 
 # The verdict of a verifier that finds nothing wrong.
@@ -156,6 +168,13 @@ _VERIFIER_CHECKS = "Checks it still fails, which a correction must pass:\n"
 
 # The heading of the hint differences section in a page verifier's request.
 _VERIFIER_HINTS = "Differences from the hints, which the page image overrides:\n"
+
+# How the text about the page ends in a verifier's request that shows neighboring
+# pages, before the legend and the marked copies.
+_VERIFIER_NEIGHBORS = (
+    " Use the labeled neighboring pages for context only. Any marked copies after "
+    "the legend show the target."
+)
 
 
 def _answer(
@@ -232,6 +251,59 @@ def _boxes_pdf(*, pages: int) -> Path:
             )
         document.save(path)
     return path
+
+
+def _evidence_parts(
+    request: RecordedRequest, *, image: bytes, legend: str, provider: str
+) -> list[str | bytes]:
+    """Give a request's parts that come before any legend and marked copies.
+
+    A verifier's request must end with a legend that starts as given, then the label
+    and image of each marked copy of the page to extract, numbered from 1. Each copy
+    has the size of the page image but is not the same image. Any other request's
+    parts are given whole.
+
+    Parameters
+    ----------
+    request
+        The extraction model's or the verifier's request.
+    image
+        The image of the page to extract, as the request sends it unmarked.
+    legend
+        How the verifier's legend starts.
+    provider
+        The provider the request went to.
+
+    Returns
+    -------
+    list[str | bytes]
+        The parts before the legend.
+    """
+
+    parts = _parts(request, provider=provider)
+    if request.agent != "verifier":
+        return parts
+
+    start = next(
+        index
+        for index, part in enumerate(parts)
+        if isinstance(part, str) and part.startswith(_LEGEND)
+    )
+    assert str(parts[start]).startswith(legend)
+    sheets = parts[start + 1 :]
+    count = len(sheets) // 2
+    assert count >= 1
+    assert sheets[::2] == [
+        f"Marked copy of the target, sheet {number} of {count}."
+        for number in range(1, count + 1)
+    ]
+    page = pymupdf.Pixmap(image)
+    for sheet in sheets[1::2]:
+        assert isinstance(sheet, bytes)
+        assert sheet != image
+        marked = pymupdf.Pixmap(sheet)
+        assert (marked.width, marked.height) == (page.width, page.height)
+    return parts[:start]
 
 
 def _figure_page(answer_item: Callable[..., AnswerItem]) -> dict[str, object]:
@@ -759,9 +831,10 @@ def test_a_one_page_pdf_s_requests_carry_only_its_page(
 ) -> None:
     """A one-page PDF's extractor and verifier requests send no neighboring page.
 
-    Each request sends the text about the page and its image alone, and the text
-    ends by naming that image as the page to extract, with nothing about other
-    pages.
+    Each request sends the text about the page and its image, and the text ends by
+    naming that image as the page to extract, with nothing about other pages. The
+    verifier's request then adds the legend of the proposed figure and one marked
+    copy of the page.
     """
 
     pdf = _blank_pdf(pages=1)
@@ -778,7 +851,12 @@ def test_a_one_page_pdf_s_requests_carry_only_its_page(
     assert [request.agent for request in requests] == ["extractor", "verifier"]
     (image,) = _page_images(pdf, rotations=[0])
     for request in requests:
-        text, sent_image = _parts(request, provider="anthropic")
+        text, sent_image = _evidence_parts(
+            request,
+            image=image,
+            legend=f'{_LEGEND}I1 item 1 ref="f1" on sheet 1',
+            provider="anthropic",
+        )
         assert sent_image == image
         assert isinstance(text, str)
         assert text.startswith("Page index 0 (page 1 of 1)\n")
@@ -1104,6 +1182,7 @@ def test_a_picture_left_out_of_a_table_is_listed_or_shown_to_the_verifier(
         ref="t1",
         table={
             "header_rows": 1,
+            "readings": [],
             "rows": [
                 [
                     {
@@ -1223,6 +1302,7 @@ def test_a_styled_answer_s_pieces_become_runs_and_its_fills_are_kept(
             ref="tb",
             table={
                 "header_rows": 0,
+                "readings": [],
                 "rows": [
                     [
                         {
@@ -1461,6 +1541,7 @@ def test_an_answer_becomes_a_page_file_with_ids_points_and_links(
             ref="tb",
             table={
                 "header_rows": 1,
+                "readings": [],
                 "rows": [
                     [
                         {
@@ -1892,8 +1973,11 @@ def test_each_page_request_sends_its_page_between_its_neighbors_and_own_instruct
     images = _page_images(pdf, rotations=[0, 0, 90])
     for request in (extractor, verifier):
         sent = json.dumps(request.body, ensure_ascii=False)
-        before, before_image, text, image, after, after_image = _parts(
-            request, provider=provider
+        before, before_image, text, image, after, after_image = _evidence_parts(
+            request,
+            image=images[1],
+            legend=f'{_LEGEND}I1 item 1 ref="',
+            provider=provider,
         )
         assert (before_image, image, after_image) == tuple(images)
         assert before == (
@@ -1908,8 +1992,8 @@ def test_each_page_request_sends_its_page_between_its_neighbors_and_own_instruct
         assert isinstance(text, str)
         assert text.startswith("Page index 1 (page 2 of 3)\n")
         assert text.endswith(
-            f"\n\n{_IMAGES_LINE} The image before this text shows the page before "
-            "it, and the last image the page after it, both for context only."
+            f"\n\n{_IMAGES_LINE}"
+            + (_VERIFIER_NEIGHBORS if request is verifier else _ONE_EACH_SIDE)
         )
         assert re.findall(r"Page index \d+ \(", sent) == ["Page index 1 ("]
         assert "application/pdf" not in sent
@@ -2066,12 +2150,20 @@ def test_each_request_shows_the_neighboring_pages_the_setting_asks_for(
         assert index is not None
         before = range(max(0, index - neighbor_pages), index)
         after = range(index + 1, min(5, index + neighbor_pages + 1))
-        parts = _parts(request, provider=provider)
+        parts = _evidence_parts(
+            request,
+            image=images[index],
+            legend=f'{_LEGEND}I1 item 1 ref="f1" on sheet 1',
+            provider=provider,
+        )
+        ending = _IMAGES_ENDINGS[neighbor_pages, index]
+        verifier_ending = _VERIFIER_NEIGHBORS if ending else ""
         text = parts[2 * len(before)]
         assert isinstance(text, str)
         assert text.startswith(f"Page index {index} (page {index + 1} of 5)\n")
         assert text.endswith(
-            f"\n\n{_IMAGES_LINE}{_IMAGES_ENDINGS[neighbor_pages, index]}"
+            f"\n\n{_IMAGES_LINE}"
+            + (verifier_ending if request.agent == "verifier" else ending)
         )
         assert parts[1::2] == [images[other] for other in [*before, index, *after]]
         labels = [*parts[: 2 * len(before) : 2], *parts[2 * len(before) + 2 :: 2]]
@@ -2092,7 +2184,9 @@ def test_each_request_shows_the_neighboring_pages_the_setting_asks_for(
         sent = json.dumps(request.body, ensure_ascii=False)
         assert re.findall(r"Page index \d+ \(", sent) == [f"Page index {index} ("]
         if provider == "openai":
-            assert sent.count('"detail": "original"') == 1 + len(before) + len(after)
+            assert sent.count('"detail": "original"') == (
+                1 + len(before) + len(after) + (request.agent == "verifier")
+            )
         instructions = _instructions(request, provider=provider)
         assert "When a box or table carries on from or onto a neighboring page" in (
             instructions
@@ -2404,6 +2498,7 @@ def test_style_pieces_that_miss_their_text_or_a_color_not_in_hex_are_sent_back(
             ref="tb",
             table={
                 "header_rows": 0,
+                "readings": [],
                 "rows": [
                     [
                         {

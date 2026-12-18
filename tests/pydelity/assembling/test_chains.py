@@ -469,6 +469,7 @@ def _spanning_table(
 
     return {
         "header_rows": header_rows,
+        "readings": [],
         "rows": [[cell(value) for value in row] for row in rows],
     }
 
@@ -661,6 +662,7 @@ def _table_unit(rows: Sequence[dict[str, object]], *, header_rows: int = 1) -> d
         "kind": "table",
         "table": {
             "header_rows": header_rows,
+            "readings": [],
             "rows": [{"cells": None, "source": None} | row for row in rows],
         },
         "text": None,
@@ -3588,6 +3590,7 @@ def test_a_split_row_merges_cell_by_cell_with_repeat_and_newline_joins(  # noqa:
                 "kind": "table",
                 "table": {
                     "header_rows": 1,
+                    "readings": [],
                     "rows": [
                         {"cells": None, "source": "p0000-001/r0"},
                         {"cells": None, "source": "p0000-001/r1"},
@@ -3822,6 +3825,7 @@ def test_a_table_across_three_pages_leaves_out_repeated_headers_and_titles(  # n
                 "kind": "table",
                 "table": {
                     "header_rows": 1,
+                    "readings": [],
                     "rows": [
                         {"cells": None, "source": source}
                         for source in (

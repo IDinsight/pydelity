@@ -1060,7 +1060,7 @@ def test_coverage_lists_a_cell_no_copy_cites_and_a_line_quoted_only_in_part(
     The table's answer gives Grade 3 citing the whole table, with only its grade
     copied, and Grade 4 with both of its cells copied. The notes' answer quotes
     "Grade 4" from "Grade 4 starts in May." and copies Grade 3's note whole. The
-    coverage report lists the header row and Grade 3's subject cell as uncited,
+    coverage report lists each header cell and Grade 3's subject cell as uncited,
     though the record cites the whole table, and the Grade 4 note as partly cited,
     since "starts in May" is in no value that cites it. Each section with listed
     places gets one ``section_uncited`` issue that names it.
@@ -1108,7 +1108,8 @@ def test_coverage_lists_a_cell_no_copy_cites_and_a_line_quoted_only_in_part(
             ["Grades"],
             [
                 ("u-p0000-001", "uncited", "Grades"),
-                ("u-p0000-002/r0", "uncited", "Grade\nSubject"),
+                ("u-p0000-002/r0/c0", "uncited", "Grade"),
+                ("u-p0000-002/r0/c1", "uncited", "Subject"),
                 ("u-p0000-002/r1/c1", "uncited", "Reading"),
             ],
         ),
@@ -1121,7 +1122,7 @@ def test_coverage_lists_a_cell_no_copy_cites_and_a_line_quoted_only_in_part(
         ),
     ]
     assert [issue.message for issue in domain.issues] == [
-        "section_uncited: domain_coverage.json lists 3 places of the section "
+        "section_uncited: domain_coverage.json lists 4 places of the section "
         "'Grades' on page 1 that domain.json cites in part or not at all",
         "section_uncited: domain_coverage.json lists 2 places of the section 'Notes' "
         "on page 2 that domain.json cites in part or not at all",
@@ -3906,7 +3907,11 @@ def test_styled_texts_show_their_stretches_and_fills_and_copies_keep_their_runs(
     }
     assert '"styles": [{"text": "3", "bold": true}]' in windows[_FIRST]
     assert '"fill": "#f4b6c2"' in windows[_FIRST]
-    assert '"container_fill": "#ffff00"' in windows[_SECOND]
+    assert '"container": "c-p0001-c01"' in windows[_SECOND]
+    assert (
+        '{"id": "c-p0001-c01", "parent": null, "label": "Body", "pages": [1], '
+        '"fill": "#ffff00"}'
+    ) in windows[_SECOND]
     assert '"styles": [{"text": "aloud", "underline": true}]' in windows[_SECOND]
     domain, _ = _loaded()
     assert all(

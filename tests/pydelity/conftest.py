@@ -397,7 +397,8 @@ def table() -> Callable[..., dict[str, object]]:
     -------
     Callable[..., dict[str, object]]
         Takes the rows of cell texts and how many header rows there are (one by
-        default), and returns the table, each cell spanning one row and column.
+        default), and returns the table, each cell spanning one row and column and
+        with no reading that crosses cells.
     """
 
     def write(rows: Sequence[Sequence[str]], *, header_rows: int = 1) -> dict:
@@ -405,6 +406,7 @@ def table() -> Callable[..., dict[str, object]]:
 
         return {
             "header_rows": header_rows,
+            "readings": [],
             "rows": [
                 [
                     {

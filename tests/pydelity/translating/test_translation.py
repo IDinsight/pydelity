@@ -218,6 +218,7 @@ def _start(
     ]
     table = {
         "header_rows": 1,
+        "readings": [],
         "rows": [
             [{"col_span": 1, "row_span": 1, "text": text} for text in row]
             for row in (["Name", "Score"], ["Ana", "9"])

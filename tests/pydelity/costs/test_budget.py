@@ -326,8 +326,10 @@ def test_an_estimate_and_a_run_s_confirmation_hold_no_maximum_cost(
     (passed,) = asked
     assert passed == estimated
     assert set(passed.model_dump()) == {
+        "cache_assumptions",
         "expected_usd",
         "max_cost",
+        "output_folder_unpriced_requests",
         "over_max_cost",
         "priced",
         "spent_usd",
@@ -891,7 +893,8 @@ def test_the_extraction_estimate_before_the_survey_counts_the_neighbor_pages_set
     At the prices set, an image costs $1 of input. Of five pages, at 0 each page's
     requests carry only its own image, 5 in all, and at 2 they carry 3, 4, 5, 4 and
     3, 19 in all. The expected cost of a run through page extraction prices those
-    images for the extractor and the verifier. A run whose ``max_cost`` is too low
+    images for the extractor and the verifier, and one marked copy of each page for
+    the verifier, 5 more. A run whose ``max_cost`` is too low
     stops before the survey with the same projection as the estimate. Nothing is
     sent.
     """
@@ -939,7 +942,7 @@ def test_the_extraction_estimate_before_the_survey_counts_the_neighbor_pages_set
     without, with_images = steps
     assert without.expected_usd is not None
     assert with_images.expected_usd is not None
-    assert with_images.expected_usd - without.expected_usd == 2 * images
+    assert with_images.expected_usd - without.expected_usd == 2 * images + 5
     record = pydelity.load("out").record
     assert record is not None
     (warning,) = record.warnings
@@ -966,8 +969,9 @@ def test_the_extraction_estimate_prices_every_page_image_its_requests_carry(  # 
     At the prices set, an image costs $1 of input. Of three pages, the first and the
     last send their own image and one neighboring page's, and the middle page its
     own and two. Before the survey, all three pages cost $7 more with images than
-    without for each of the extractor and the verifier. After the survey, the middle
-    page alone costs $3 more for each. Nothing is sent.
+    without for each of the extractor and the verifier, and the verifier's one marked
+    copy of each page adds $3. After the survey, the middle page alone costs $3 more
+    for each and $1 for its marked copy. Nothing is sent.
     """
 
     pdf = blank_pdf(3)
@@ -1005,12 +1009,14 @@ def test_the_extraction_estimate_prices_every_page_image_its_requests_carry(  # 
     ] * 2
     assert without.expected_usd is not None
     assert with_images.expected_usd is not None
-    assert with_images.expected_usd - without.expected_usd == 2 * images
+    assert with_images.expected_usd - without.expected_usd == 2 * images + int(
+        without.pages or 0
+    )
 
 
 @pytest.mark.parametrize(
     ("verify", "expected", "requests"),
-    [(False, Decimal("0.143"), 9), (True, Decimal("0.404"), 21)],
+    [(False, Decimal("0.149"), 9), (True, Decimal("0.4235"), 21)],
 )
 def test_the_projection_estimate_reads_the_shared_part_from_the_cache_after_the_first(
     expected: Decimal, pdf_path: Callable[[str], Path], requests: int, verify: bool
@@ -1020,7 +1026,7 @@ def test_the_projection_estimate_reads_the_shared_part_from_the_cache_after_the_
     With two requests at once, 10 dollars per million input tokens, 1 per million
     read from the cache and 20 per million output tokens, four windows each share
     1,000 tokens of instructions and answer form. The second window's answer is
-    saved. Each answer is its window's printed characters plus 1,000 tokens, up to
+    saved. Each answer is its window's printed characters plus 1,150 tokens, up to
     ``max_output_tokens``, which caps the third window's. The first two windows
     asked pay the full input price, and the third asked reads the shared part from
     the cache. With the verifier on, each window's review adds the answer to its own

@@ -978,6 +978,7 @@ def test_a_verifier_correction_that_passes_every_check_is_used(  # noqa: PLR0913
                     "kind": "table",
                     "table": {
                         "header_rows": header_rows,
+                        "readings": [],
                         "rows": [{"cells": None, "source": row} for row in rows],
                     },
                     "text": None,

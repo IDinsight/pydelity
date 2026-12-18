@@ -736,14 +736,11 @@ def test_a_proposal_maps_the_cover_and_places_a_unit_and_a_box_inside_a_box(
     (request,) = _schema_requests(mock)
     pack = evidence_pack(document)
     assert any(pack.text in text for text in request.texts)
-    assert [line for line in _pack_lines(pack.text) if "box" in line] == [
-        {"box": "c-p0000-c01", "label": "Plan", "pages": [0]},
-        {
-            "box": "c-p0000-c02",
-            "container": "c-p0000-c01",
-            "label": "Grid",
-            "pages": [0],
-        },
+    boxes = pack.text.split("The document's boxes, one per line:\n")[1]
+    boxes = boxes.split("\nThe document's units in reading order")[0]
+    assert _pack_lines(boxes) == [
+        {"id": "c-p0000-c01", "parent": None, "label": "Plan", "pages": [0]},
+        {"id": "c-p0000-c02", "parent": "c-p0000-c01", "label": "Grid", "pages": [0]},
     ]
     notes = pydelity.load("out").schema_notes
     assert notes is not None

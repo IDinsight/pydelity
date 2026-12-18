@@ -6,6 +6,7 @@ import html as html_text
 import os
 import re
 
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from html.parser import HTMLParser
@@ -257,6 +258,7 @@ def _break_answers_page(title: str, rows: list[list[str]]) -> dict[str, object]:
     }
     table = {
         "header_rows": 1,
+        "readings": [],
         "rows": [
             [{"col_span": 1, "row_span": 1, "text": text} for text in row]
             for row in rows
@@ -712,6 +714,7 @@ def test_a_header_cell_spanning_into_the_body_keeps_each_body_cell_in_its_column
 
     table = {
         "header_rows": 1,
+        "readings": [],
         "rows": [
             [cell("Section", row_span=3), cell("Item"), cell("Amount")],
             [cell("b1"), cell("c1")],
@@ -1418,7 +1421,8 @@ def test_report_shows_projection_s_domain_coverage_and_review_issues(
 
     With half of ``max_output_tokens`` below the form's printed characters, its
     section is cut at the dependents' heading into two windows. They fill 14 objects
-    and leave 18 places uncited, each listed under its section with why. The answer
+    and leave 41 components uncited and 2 cited in part, each listed under its
+    section with why, as the loaded coverage report counts them. The answer
     for the dependents' window cites none of its units, so the review section lists
     that window under projection, and each of the two sections with uncited places.
     The fill gives every required property no answer gave, so the domain is valid.
@@ -1445,13 +1449,19 @@ def test_report_shows_projection_s_domain_coverage_and_review_issues(
         pause=False,
     )
 
+    coverage = pydelity.load("out").domain_coverage
+    assert coverage is not None
+    assert Counter(
+        place.reason for part in coverage.sections for place in part.places
+    ) == {"partly_cited": 2, "uncited": 41}
     html = Path("out/report.html").read_text(encoding="utf-8")
     start = html.index('id="projection-title"')
     section = html[start : html.index("</section>", start)]
     assert (
         "<dt>Windows</dt><dd>2</dd><dt>Objects</dt><dd>14</dd>"
         "<dt>Verbatim strings</dt><dd>26</dd>"
-        "<dt>Uncited places</dt><dd>18 sent in a window and not cited</dd>"
+        "<dt>Missing or excluded components</dt><dd>41 sent in a window and not "
+        "cited, 2 sent in a window and cited in part</dd>"
         "<dt>Review issues</dt><dd>3 issues</dd>"
     ) in section
     assert "<h3>Filled domain</h3>" in section
@@ -1462,9 +1472,9 @@ def test_report_shows_projection_s_domain_coverage_and_review_issues(
     ) in section
     assert (
         '<tr><td><a class="ref" href="#unit-u-p0000-002">u-p0000-002</a></td>'
-        '<td>1</td><td><span dir="auto">1965</span></td><td>sent in window '
-        "section:u-p0000-001#1 to fill /properties/lines/items, and nothing cites "
-        "it</td></tr>"
+        '<td>1</td><td>text [0, 4)</td><td><span dir="auto">1965</span></td>'
+        "<td>uncited in window section:u-p0000-001#1 at /properties/lines/items"
+        "</td></tr>"
     ) in section
     start = html.index('id="review-title"')
     review = html[start : html.index("</section>", start)]

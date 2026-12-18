@@ -571,6 +571,7 @@ def test_a_line_printed_in_several_cells_of_one_table_counts_for_none_of_them(
         ref="tb",
         table={
             "header_rows": 0,
+            "readings": [],
             "rows": [
                 [_cell(text) | {"fill": fill, "styles": styles}]
                 for text, fill, styles in cells
@@ -652,8 +653,8 @@ def test_a_page_whose_text_is_written_invisibly_over_an_image_gets_no_style_hint
     printed. The drawn page is measured: its text layer has the bold run and the grey
     fill. The scanned copy's text is written invisibly and unstyled, as OCR tools
     write it, so the page is not measured, keeps no styled lines or fills, and
-    neither ``styles_differ`` nor ``fills_differ`` finds a difference, though its
-    text compares with the answer's.
+    neither ``styles_differ`` nor ``fills_differ`` finds a difference. Since the
+    page does not display that text, it is not compared with the answer either.
     """
 
     bold = "Refer URGENTLY to hospital"
@@ -682,7 +683,8 @@ def test_a_page_whose_text_is_written_invisibly_over_an_image_gets_no_style_hint
     assert [fill.color for fill in drawn.fills] == ["#b2b2b2"]
     assert not scan.measured
     assert (scan.styled_lines, scan.fills) == ((), ())
-    assert comparison_status(answer, scan_context, scan.lines) == "compared"
+    assert scan.lines == ()
+    assert comparison_status(answer, scan_context, scan.lines) == "no_text_layer"
     assert check_styles_differ(answer, scan_context, scan) == []
     assert check_fills_differ(answer, scan_context, scan) == []
 
@@ -1168,7 +1170,7 @@ def test_content_check_fails_a_heading_and_list_row_across_a_table_but_not_a_gri
         answer_item(
             kind="table",
             ref="boxed",
-            table={"header_rows": 1, "rows": rows},
+            table={"header_rows": 1, "readings": [], "rows": rows},
             text=None,
         )
     )
@@ -1192,7 +1194,7 @@ def test_content_check_finds_wrong_fields_for_the_kind_and_bad_table_grids(
     answer = _answer(
         answer_item(
             ref="text_with_table",
-            table={"header_rows": 0, "rows": [[_cell("12")]]},
+            table={"header_rows": 0, "readings": [], "rows": [[_cell("12")]]},
         ),
         answer_item(entries=[], kind="list", ref="empty_list", text=None),
         answer_item(
@@ -1220,6 +1222,7 @@ def test_content_check_finds_wrong_fields_for_the_kind_and_bad_table_grids(
             ref="overlapping",
             table={
                 "header_rows": 0,
+                "readings": [],
                 "rows": [
                     [_cell("a"), _cell("b", row_span=2)],
                     [_cell("c", col_span=2)],
@@ -1230,7 +1233,11 @@ def test_content_check_finds_wrong_fields_for_the_kind_and_bad_table_grids(
         answer_item(
             kind="table",
             ref="ragged",
-            table={"header_rows": 1, "rows": [[_cell("a"), _cell("b")], [_cell("c")]]},
+            table={
+                "header_rows": 1,
+                "readings": [],
+                "rows": [[_cell("a"), _cell("b")], [_cell("c")]],
+            },
             text=None,
         ),
         answer_item(
@@ -1238,6 +1245,7 @@ def test_content_check_finds_wrong_fields_for_the_kind_and_bad_table_grids(
             ref="good_table",
             table={
                 "header_rows": 2,
+                "readings": [],
                 "rows": [
                     [_cell("Region", row_span=2), _cell("Rainfall", col_span=2)],
                     [_cell("2023"), _cell("2024")],
@@ -1283,6 +1291,7 @@ def test_content_check_needs_a_figure_s_cell_to_be_a_cell_of_a_table_item(
         ref="t1",
         table={
             "header_rows": 1,
+            "readings": [],
             "rows": [
                 [_cell("Animal"), _cell("Picture")],
                 [_cell("Cat", row_span=2), _cell(None)],
@@ -1547,7 +1556,7 @@ def test_images_dropped_hint_lists_no_covered_whole_page_or_outside_image(
         box=[100, 300, 900, 700],
         kind="table",
         ref="t1",
-        table={"header_rows": 0, "rows": [[_cell("Cat"), _cell(None)]]},
+        table={"header_rows": 0, "readings": [], "rows": [[_cell("Cat"), _cell(None)]]},
         text=None,
     )
     figures = (

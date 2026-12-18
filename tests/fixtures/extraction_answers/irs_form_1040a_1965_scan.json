@@ -804,6 +804,7 @@
           "styles": null,
           "table": {
             "header_rows": 1,
+            "readings": [],
             "rows": [
               [
                 {

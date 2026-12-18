@@ -116,6 +116,7 @@ def page_file() -> Callable[..., PageFile]:
             "containers": [
                 {
                     "bbox": [36.0, 36.0, 576.0, 756.0],
+                    "bbox_valid": True,
                     "container": None,
                     "fill": None,
                     "id": container_id,
@@ -130,8 +131,11 @@ def page_file() -> Callable[..., PageFile]:
             "image": {"height_px": 2200, "width_px": 1700},
             "inputs": {
                 "context": context,
+                "hints_sha256": "0" * 64,
                 "model": "anthropic:claude-opus-5-5",
+                "neighbors": [],
                 "pdf_sha256": "0" * 64,
+                "recover_obscured": False,
                 "prompt_version": 1,
                 "rendering": {
                     "crop_dpi": 200,
@@ -143,6 +147,12 @@ def page_file() -> Callable[..., PageFile]:
                     "check_retries": 2,
                     "effort": "high",
                     "max_output_tokens": 32000,
+                },
+                "supplement": {
+                    "height_px": None,
+                    "sha256": None,
+                    "status": "off",
+                    "width_px": None,
                 },
             },
             "issues": [],
@@ -189,6 +199,7 @@ def page_item() -> Callable[..., Item]:
 
         data: dict[str, object] = {
             "bbox": [72.0, 100.0, 540.0, 130.0],
+            "bbox_valid": True,
             "caption_of": None,
             "caption_of_page": None,
             "container": None,
@@ -225,6 +236,7 @@ def page_item() -> Callable[..., Item]:
                 "kind": "table",
                 "table": {
                     "header_rows": header_rows,
+                    "readings": [],
                     "rows": [
                         [
                             {
