@@ -35,7 +35,7 @@ import re
 
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import Literal, NamedTuple
 
@@ -76,6 +76,7 @@ from pydelity.styles import StyledText, StyleRun
 from pydelity.surveying.schemas import Bookmark, ItemKind, ItemRole, Profile
 from pydelity.verifying.schemas import (
     BreakVerdict,
+    CaptionLink,
     ContinuationMarker,
     ContinuingCell,
     ContinuingPiece,
@@ -300,8 +301,8 @@ def _answer_entry(slot: Slot, *, context: "ChainContext", entry_id: str) -> Unit
     Returns
     -------
     UnitEntry
-        The entry, with the nesting level and marker of its first source when that
-        is a list entry, and 0 and ``None`` otherwise.
+        The entry, with the marker of its first source and its level plus the shift
+        of its item when that source is a list entry, and ``None`` and 0 otherwise.
     """
 
     references = [context.reference(source) for source in slot.sources]
@@ -309,7 +310,8 @@ def _answer_entry(slot: Slot, *, context: "ChainContext", entry_id: str) -> Unit
     level, marker = 0, None
     if first.entry is not None:
         entry = context.entry(first)
-        level, marker = entry.level, entry.marker
+        level = entry.level + context.shifts.get(first.item, 0)
+        marker = entry.marker
     text = _joined_text(slot.sources, context=context, separator=slot.separator)
     return UnitEntry(
         id=entry_id,
@@ -622,6 +624,156 @@ def _box_problem(
             item=box.earlier,
         )
     return None
+
+
+def _caption_link_item_problem(
+    item_id: str, *, item: Item | None, number: int, times: int
+) -> str | None:
+    """Find why a caption link cannot name an item, if it cannot.
+
+    Parameters
+    ----------
+    item_id
+        The item's ID.
+    item
+        The item, or ``None`` when the page across the break from the caption does
+        not have it.
+    number
+        That page's number, from 1.
+    times
+        How many times the link names the item.
+
+    Returns
+    -------
+    str | None
+        What the link names and why it cannot, such as ``names p0004-002, which is
+        page furniture``, or ``None`` when the link can name the item.
+    """
+
+    if times > 1:
+        return f"names {item_id} {times} times"
+    if item is None:
+        return f"names {item_id}, which is not an item on page {number}"
+    if item.kind not in (ItemKind.FIGURE, ItemKind.TABLE):
+        return (
+            f"names {item_id}, a {item.kind.value} item, but a caption link names "
+            "only tables and figures"
+        )
+    if item.role == ItemRole.ARTIFACT:
+        return f"names {item_id}, which is page furniture"
+    return None
+
+
+def _caption_link_problem(
+    link: CaptionLink, *, kept: Mapping[str, int], pages: _BreakPages, position: int
+) -> ReviewIssue | None:
+    """Find why assembly cannot apply a caption link, if it cannot.
+
+    A link applies when its caption is an item with role caption on one page of the
+    break, no link before it that applies has the same caption, and it names at
+    least one item, each once, each a table or figure on the other page that is not
+    page furniture.
+
+    Parameters
+    ----------
+    link
+        The caption link.
+    kept
+        The position in ``caption_links`` of each link before it that applies, by
+        its caption.
+    pages
+        The break's pages.
+    position
+        Its position in ``caption_links``, from 0.
+
+    Returns
+    -------
+    ReviewIssue | None
+        The issue for the first problem found, or ``None`` when the link applies.
+    """
+
+    name = f"caption_links[{position}]"
+    details: dict[str, object] = {"field": name, "item": link.caption}
+    numbers = (pages.earlier.page_index + 1, pages.later.page_index + 1)
+    sides = (
+        (pages.earlier_items, pages.later_items, numbers[1]),
+        (pages.later_items, pages.earlier_items, numbers[0]),
+    )
+    found = next(
+        (
+            (own[link.caption], other, number)
+            for own, other, number in sides
+            if link.caption in own
+        ),
+        None,
+    )
+    if found is None:
+        return pages.skip(
+            f"{name} names {link.caption} as its caption, which is not an item on "
+            f"page {numbers[0]} or {numbers[1]}, so assembly skips it",
+            details=details,
+        )
+    caption, other, number = found
+    problem = None
+    if caption.role != ItemRole.CAPTION:
+        problem = (
+            f"names {link.caption} as its caption, but its role is {caption.role.value}"
+        )
+    elif link.caption in kept:
+        problem = (
+            f"names {link.caption}, the caption of caption_links[{kept[link.caption]}]"
+        )
+    elif not link.items:
+        problem = "names no item"
+    if problem is not None:
+        return pages.skip(
+            f"{name} {problem}, so assembly skips it",
+            details=details,
+            item=link.caption,
+        )
+    for item_id, times in Counter(link.items).items():
+        item = other.get(item_id)
+        problem = _caption_link_item_problem(
+            item_id, item=item, number=number, times=times
+        )
+        if problem is not None:
+            return pages.skip(
+                f"{name} {problem}, so assembly skips it",
+                details={"field": name, "item": item_id},
+                item=item_id if item is not None else link.caption,
+            )
+    return None
+
+
+def _caption_links(
+    verdict: BreakVerdict, *, pages: _BreakPages
+) -> tuple[list[CaptionLink], list[ReviewIssue]]:
+    """Keep the caption links that assembly can apply.
+
+    Parameters
+    ----------
+    verdict
+        The effective verdict.
+    pages
+        The break's pages.
+
+    Returns
+    -------
+    tuple[list[CaptionLink], list[ReviewIssue]]
+        The links that apply, in order, and an issue for each other one.
+    """
+
+    links: list[CaptionLink] = []
+    issues: list[ReviewIssue] = []
+    kept: dict[str, int] = {}
+    for position, link in enumerate(verdict.caption_links):
+        problem = _caption_link_problem(link, kept=kept, pages=pages, position=position)
+        if problem is None:
+            kept[link.caption] = position
+            links.append(link)
+        else:
+            issues.append(problem)
+    return links, issues
 
 
 def _container_links(
@@ -1473,7 +1625,8 @@ def _piece_problem(
     """Find why assembly cannot apply a continuing piece, if it cannot.
 
     A piece applies when each end is an item on its page, each entry it names is an
-    entry of its item, and neither end is page furniture.
+    entry of its item, neither end is page furniture, and both ends have the same
+    role.
 
     Parameters
     ----------
@@ -1536,7 +1689,57 @@ def _piece_problem(
                 details={"field": f"{name}.{side}_item", "item": item_id},
                 item=item_id,
             )
+
+    # A unit takes one role, so joining two roles would give part of it the wrong
+    # one, such as a heading that becomes the first entry of a list.
+    end = pages.earlier_items[piece.earlier_item]
+    start = pages.later_items[piece.later_item]
+    if end.role != start.role:
+        return pages.skip(
+            f"{name} ends in {end.id}, a {end.role} item, and starts in {start.id}, a "
+            f"{start.role} item, but a piece joins items of one role, so assembly "
+            "skips the piece",
+            details={"field": name, "item": end.id},
+            item=end.id,
+        )
     return None
+
+
+def _piece_shift(
+    piece: ContinuingPiece, *, end: Item, end_shift: int, start: Item
+) -> int:
+    """Work out how far a piece moves the levels of the list item it starts in.
+
+    Parameters
+    ----------
+    piece
+        A piece that applies.
+    end
+        The item it ends in.
+    end_shift
+        That item's own shift.
+    start
+        The item it starts in.
+
+    Returns
+    -------
+    int
+        For ``new_entry``, the depth of its end, which is the level of the end's
+        last entry plus the end's shift, or 0 for a text item, plus its
+        ``level_change``, less the level of the start's first entry. For
+        ``continue_entry`` between two list entries, the level of the earlier entry
+        plus the end's shift, less the level of the later entry. 0 for every other
+        piece, and for a ``new_entry`` with no ``level_change``.
+    """
+
+    if piece.join == "new_entry" and piece.level_change is not None and start.entries:
+        depth = end.entries[-1].level + end_shift if end.entries else 0
+        return depth + piece.level_change - start.entries[0].level
+    if piece.join == "continue_entry" and piece.earlier_entry and piece.later_entry:
+        earlier = next(e for e in end.entries or [] if e.id == piece.earlier_entry)
+        later = next(e for e in start.entries or [] if e.id == piece.later_entry)
+        return earlier.level + end_shift - later.level
+    return 0
 
 
 def _placed_cells(page: PageFile) -> dict[str, tuple[str, int, int]]:
@@ -1778,6 +1981,60 @@ def _rows(item: Item) -> list[list[TableCell]]:
     """
 
     return item.table.rows if item.table is not None else []
+
+
+def _shift_problem(
+    piece: ContinuingPiece,
+    *,
+    pages: _BreakPages,
+    position: int,
+    shift: int,
+    start: Item,
+) -> ReviewIssue | None:
+    """Find why assembly cannot move a list item's levels as a piece says, if it cannot.
+
+    Parameters
+    ----------
+    piece
+        A piece that applies.
+    pages
+        The break's pages.
+    position
+        Its position in the verdict's ``pieces``, from 0.
+    shift
+        How far the piece would move the levels of the item it starts in.
+    start
+        The item it starts in.
+
+    Returns
+    -------
+    ReviewIssue | None
+        The issue when ``new_entry`` has a ``level_change`` above 1, since an entry
+        sits at most one level below the entry before it, or when the shift would
+        put an entry below level 0, and otherwise ``None``.
+    """
+
+    name = f"pieces[{position}]"
+    details: dict[str, object] = {"field": f"{name}.level_change", "item": start.id}
+    change = piece.level_change
+    if piece.join == "new_entry" and change is not None and change > 1:
+        return pages.skip(
+            f"{name} has level_change {change}, but an entry sits at most one level "
+            f"below the entry before it, so assembly keeps the levels of {start.id} "
+            "as its page gives them",
+            details=details,
+            item=start.id,
+        )
+    lowest = min((entry.level for entry in start.entries or []), default=0)
+    if lowest + shift < 0:
+        return pages.skip(
+            f"{name} would put entries of {start.id} at level {lowest + shift}, "
+            f"below level 0, so assembly keeps the levels of {start.id} as its page "
+            "gives them",
+            details={"field": name, "item": start.id},
+            item=start.id,
+        )
+    return None
 
 
 def _source(reference: "Reference") -> Source:
@@ -2165,6 +2422,9 @@ class BreakLinks:
     ----------
     boxes
         Each box in two forms, as its table item's ID and its container's ID.
+    caption_links
+        The caption links that apply, each naming a caption on one page and the
+        tables and figures it names on the other.
     containers
         Each pair of page containers, by ID, that continue across the break.
     decided
@@ -2190,6 +2450,7 @@ class BreakLinks:
     """
 
     boxes: list[tuple[str, str]]
+    caption_links: list[CaptionLink]
     containers: list[tuple[str, str]]
     decided: bool
     drops: list[LeftOut]
@@ -2242,6 +2503,9 @@ class ChainContext:
         The IDs of the figures offered to the chain, in reading order.
     pages
         The page files of the chain's pages, in page order.
+    shifts
+        How far the levels of each of the chain's list items move, by ID, for the
+        items whose levels move, from `level_shifts`.
     """
 
     chain: Chain
@@ -2250,6 +2514,7 @@ class ChainContext:
     markers: list[MarkerRecord]
     offered: list[str]
     pages: list[PageFile]
+    shifts: dict[str, int]
 
     @cached_property
     def _repeated_cells(self) -> dict[Reference, Reference]:
@@ -2845,6 +3110,11 @@ class WindowContext:
             markers=[marker for marker in context.markers if marker.page_index <= last],
             offered=[figure for figure in context.offered if figure in on_pages],
             pages=pages,
+            shifts={
+                item: shift
+                for item, shift in context.shifts.items()
+                if item in on_pages
+            },
         )
 
 
@@ -2891,7 +3161,10 @@ def apply_verdict(
 
     A value is skipped, and listed as a ``verdict_not_applied`` issue, when it names
     an item, list entry or container its page does not have, or a link to page
-    furniture. A piece that is skipped takes its repeated items and markers with it.
+    furniture. A piece is also skipped when its two ends have different roles, so
+    each end stays in a unit of its own role and a skipped ``new_entry`` shifts no
+    list's levels. A piece that is skipped takes its repeated items and markers with
+    it.
     A repeated item that is also where a piece starts is kept as content. A box in
     two forms that names two tables is skipped, and one that names two containers
     links them as continuing containers. When a table has fewer rows than a piece's
@@ -2899,11 +3172,14 @@ def apply_verdict(
     not give one value per cell of the merged row, the values of the cells that
     exist apply. A continuing cell is skipped when it names a cell its table, or its
     later table's first row after the repeated header rows, does not have, or a cell
-    a continuing cell before it names. A value in ``cell_joins`` that is not null
-    for a later cell a continuing cell names gives way to the continuing cell's text
-    join. A ``continue_text`` or ``continue_entry`` piece whose text join is
-    ``repeat`` still links its ends, and its text join is skipped. Each of these is
-    also listed.
+    a continuing cell before it names. A caption link is skipped when its caption is
+    not an item with role caption on one page, or is the caption of a link before it
+    that applies, or when it names no item, an item twice, or an item that is not a
+    table or figure on the other page or is page furniture. A value in
+    ``cell_joins`` that is not null for a later cell a continuing cell names gives
+    way to the continuing cell's text join. A ``continue_text`` or
+    ``continue_entry`` piece whose text join is ``repeat`` still links its ends, and
+    its text join is skipped. Each of these is also listed.
 
     Parameters
     ----------
@@ -2931,7 +3207,8 @@ def apply_verdict(
     )
     containers, container_issues = _container_links(verdict, pages=pages)
     boxes, box_containers, box_issues = _box_links(verdict, pages=pages)
-    issues = container_issues + box_issues
+    caption_links, caption_issues = _caption_links(verdict, pages=pages)
+    issues = container_issues + box_issues + caption_issues
     pieces = []
     for position, piece in enumerate(verdict.pieces):
         problem = _piece_problem(piece, pages=pages, position=position)
@@ -2960,6 +3237,7 @@ def apply_verdict(
             drops.setdefault((record.item, record.row, record.cell), record)
     return BreakLinks(
         boxes=boxes,
+        caption_links=caption_links,
         containers=containers + box_containers,
         decided=decided,
         drops=list(drops.values()),
@@ -2973,7 +3251,11 @@ def apply_verdict(
 
 
 def chain_context(
-    chain: Chain, *, links: Sequence[BreakLinks], pages: Sequence[PageFile]
+    chain: Chain,
+    *,
+    links: Sequence[BreakLinks],
+    pages: Sequence[PageFile],
+    shifts: Mapping[str, int],
 ) -> ChainContext:
     """Collect what a chain's request shows and its answer is checked against.
 
@@ -2985,12 +3267,15 @@ def chain_context(
         Each break's values that apply, in break order, from `apply_verdict`.
     pages
         Every page's page file, in page order.
+    shifts
+        How far each list item's levels move, from `level_shifts`.
 
     Returns
     -------
     ChainContext
         The chain's pages, the links of the breaks it crosses, its content the
-        verdicts leave out, its markers and the figures offered to it.
+        verdicts leave out, its markers, the figures offered to it and the shifts
+        of its items.
     """
 
     members = set(chain.items)
@@ -3018,6 +3303,7 @@ def chain_context(
             for figure in _offered_figures(members, page=page)
         ],
         pages=chain_pages,
+        shifts={item: shift for item, shift in shifts.items() if item in members},
     )
 
 
@@ -3212,29 +3498,118 @@ def item_units(
     return units
 
 
-def link_captions(units: Sequence[Unit], *, pages: Sequence[PageFile]) -> list[Unit]:
+def level_shifts(
+    links: Sequence[BreakLinks], *, pages: Sequence[PageFile]
+) -> tuple[dict[str, int], list[BreakLinks]]:
+    """Work out how far each list item's levels move to keep a list's depth.
+
+    Each page numbers its entries' levels by itself, so a list that carries on
+    across a break can start again at level 0. A list item's levels move by its
+    shift, which is 0 unless a piece that applies starts in it. The breaks are
+    taken in order, so the shift of the item a piece ends in is known. A
+    ``new_entry`` piece gives the item it starts in the shift that puts its first
+    entry ``level_change`` levels below the entry the piece ends in, and a
+    ``continue_entry`` piece between two list entries the shift that keeps the
+    entry's level. When an item starts more than one piece, the first counts. A
+    ``level_change`` above 1, or a shift that would put an entry below level 0,
+    does not apply: the item keeps shift 0 and the piece is listed as a
+    ``verdict_not_applied`` issue on its break.
+
+    Parameters
+    ----------
+    links
+        Each break's values that apply, in break order, from `apply_verdict`.
+    pages
+        Every page's page file, in page order.
+
+    Returns
+    -------
+    tuple[dict[str, int], list[BreakLinks]]
+        The shift of each list item whose levels move, by ID, and the links, each
+        with an issue added for each piece whose levels cannot apply.
+    """
+
+    shifts: dict[str, int] = {}
+    started: set[str] = set()
+    updated = []
+    for link in links:
+        index = link.earlier_page_index
+        earlier, later = pages[index], pages[index + 1]
+        break_pages = _BreakPages(
+            decided=link.decided,
+            earlier=earlier,
+            earlier_items={item.id: item for item in earlier.items},
+            later=later,
+            later_items={item.id: item for item in later.items},
+        )
+        issues = []
+        for piece in link.pieces:
+            if piece.later_item in started:
+                continue
+            started.add(piece.later_item)
+            start = break_pages.later_items[piece.later_item]
+            shift = _piece_shift(
+                piece,
+                end=break_pages.earlier_items[piece.earlier_item],
+                end_shift=shifts.get(piece.earlier_item, 0),
+                start=start,
+            )
+            position = next(
+                number
+                for number, given in enumerate(link.verdict.pieces)
+                if given is piece
+            )
+            problem = _shift_problem(
+                piece, pages=break_pages, position=position, shift=shift, start=start
+            )
+            if problem is not None:
+                issues.append(problem)
+            elif shift != 0:
+                shifts[piece.later_item] = shift
+        updated.append(replace(link, issues=[*link.issues, *issues]))
+    return shifts, updated
+
+
+def link_captions(
+    units: Sequence[Unit], *, links: Sequence[BreakLinks], pages: Sequence[PageFile]
+) -> list[Unit]:
     """Point each caption unit at the units that hold the items it captions.
+
+    A caption names items on its own page in its first item's ``caption_of``, and
+    tables and figures on the page before or after in the caption links that apply.
+    A link moves no unit and joins no text.
 
     Parameters
     ----------
     units
         Every unit, page furniture included.
+    links
+        Each break's values that apply, in break order, from `apply_verdict`.
     pages
         Every page's page file.
 
     Returns
     -------
     list[Unit]
-        The units, each with ``caption_of`` set from its first item's
-        ``caption_of``: the units holding those items, each once, in the order the
-        caption lists them, or ``None`` when no unit holds any of them.
+        The units, each with ``caption_of`` set to the units holding the items its
+        first item's ``caption_of`` lists, then the units holding the items of each
+        caption link whose caption the unit holds, each unit once, in that order, or
+        ``None`` when no unit holds any of them.
     """
 
     items = {item.id: item for page in pages for item in page.items}
     unit_of = {piece.item: unit.id for unit in units for piece in unit.pieces}
+    across: dict[str, list[str]] = {}
+    for break_links in links:
+        for link in break_links.caption_links:
+            if link.caption in unit_of:
+                across.setdefault(unit_of[link.caption], []).extend(link.items)
     linked = []
     for unit in units:
-        captioned = items[unit.pieces[0].item].caption_of or []
+        captioned = [
+            *(items[unit.pieces[0].item].caption_of or []),
+            *across.get(unit.id, []),
+        ]
         # Two parts that assembly joined into one unit name that unit once.
         holders = dict.fromkeys(unit_of[item] for item in captioned if item in unit_of)
         linked.append(unit.model_copy(update={"caption_of": list(holders) or None}))

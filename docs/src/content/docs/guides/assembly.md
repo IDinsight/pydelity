@@ -41,12 +41,17 @@ pages is one table unit. Each unit holds:
 - the outline headings it sits under (`section_path` and `section_path_text`)
 - the document container its first piece sits in (`container`), and for a
   caption, the units it captions (`caption_of`), one for each part of a table or
-  figure printed in parts
+  figure printed in parts. A caption's units on its own page come first, then
+  the tables and figures it names on the page before or after, as the verdicts
+  link them. See
+  [Captions across a break](../page-breaks/#captions-across-a-break).
 
 A list entry's ID is its unit's ID and its position from 1, such as
-`u-p0003-007.2`. A table unit has `header_rows` and rows of cells, with
-`col_span` and `row_span` as in HTML. A figure unit points at its image in
-`figures/`.
+`u-p0003-007.2`. Its `level` says how deeply it is nested, from 0 for the top
+level, and a list joined across pages keeps its depth. See
+[Lists across pages](#lists-across-pages). A table unit has `header_rows` and
+rows of cells, with `col_span` and `row_span` as in HTML. A figure unit points
+at its image in `figures/`.
 
 A table joined across pages whose first piece is a heading, such as a box title
 the model puts in the table's first row, is a table unit with its table pieces'
@@ -347,6 +352,44 @@ fails a check after its retries, the chain stays split. Each of its items is
 then a unit of its own, and a `chain_split` issue goes on the review list. A
 split chain loses nothing, since every item is still in the document.
 
+## Lists across pages
+
+Each page numbers its list entries' levels from 0, so a list that runs over a
+page break can start again at level 0 on the later page. A sub-list that opens a
+page under an entry on the page before is one example. Assembly keeps each
+list's depth with the `level_change` that each `new_entry` piece gives (see
+[Lists across a break](../page-breaks/#lists-across-a-break)). Code works
+through the breaks in order and moves the levels of each list item that a piece
+starts in:
+
+- After a `new_entry` piece, the later item's first entry sits `level_change`
+  levels below the entry the piece ends in, at that entry's level after its own
+  move. A piece that ends in a text item counts that item as level 0.
+- After a `continue_entry` piece between two list entries, the later entry gets
+  the earlier entry's level after that entry's own move.
+
+Every entry of the moved item moves by the same number of levels, so the entries
+keep their levels relative to each other, and their markers and text stay as the
+page files give them. A move carries into the next break, so a sub-list that
+runs over several pages keeps its depth on each one. For example, entry 10 of a
+numbered list ends one page with a lead-in, and its sub-entries i. to iv. open
+the next page at level 0. The verdict gives a `new_entry` piece with
+`level_change` 1, so the list unit holds entry 10 at level 0 and i. to iv. at
+level 1.
+
+The chain's answer gives each list entry's sources and marker, and code sets the
+entry's level from its first source. The model decides no level. The move has
+limits:
+
+- Entries on one page keep the levels page extraction gave them relative to each
+  other. When page extraction gives a sub-list and the entries that go back out
+  after it the same level on one page, those entries move with the sub-list.
+- A `level_change` above 1, or a move that would put an entry below level 0,
+  isn't applied. The list item keeps the levels its page gives it, and the piece
+  is listed as a `verdict_not_applied` issue. See
+  [Repeats and markers](#repeats-and-markers).
+- A chain that stays split keeps the levels page extraction gave each item.
+
 ## Breaks whose verdicts differ
 
 With page-break verification's verifier on, each break is judged twice, and the
@@ -386,6 +429,17 @@ or applies the part it can, and lists it as a `verdict_not_applied` issue:
   row without a cell or a cell without a row. A skipped piece takes its repeats
   and markers with it.
 - a piece or a repeat that names page furniture
+- a piece whose two ends have different roles, such as a heading that ends the
+  earlier page and a list that opens the later one. Each end stays in a unit of
+  its own role, and a skipped `new_entry` piece moves no list's levels. See
+  [Roles across a break](../page-breaks/#roles-across-a-break).
+- a `level_change` above 1, or one that would put a list entry below level 0, so
+  the list item keeps the levels its page gives it while the piece still joins
+  the entries. See [Lists across pages](#lists-across-pages).
+- a caption link whose caption is not an item with role `caption` on one page,
+  or is the caption of an earlier link that applies, or that names no item, an
+  item twice, or an item that is not a table or figure on the other page or is
+  page furniture
 - a repeat that is also where a piece starts, which assembly keeps as content
 - more repeated header rows than the table has, so assembly leaves out only the
   rows the table has
@@ -422,12 +476,15 @@ It carries the whole PDF and a list of hints:
 The model decides the levels from the PDF: how the headings look, how they are
 numbered, and what the contents pages and bookmarks show. It lists each heading
 that heads a section in `outline.nodes`, with the heading it sits under as its
-`parent`. It lists each heading unit that heads no section, such as the title of
-a box or a table, in `outline.left_out`, and each contents entry or bookmark
-that matches no heading in `outline.unmatched`. Each of these goes on the review
-list as a `heading_left_out` or `contents_unmatched` issue. Code checks that the
-outline accounts for every heading unit, but not every contents entry or
-bookmark, so an entry that the model neither matches nor lists gets no issue.
+`parent`. A heading that titles a section is a node even when all its section
+holds is the one table or figure it names, such as an appendix title above the
+appendix's only table. The model lists each heading unit that heads no section,
+such as the title of a box, or the title of a table or figure inside a section,
+in `outline.left_out`, and each contents entry or bookmark that matches no
+heading in `outline.unmatched`. Each of these goes on the review list as a
+`heading_left_out` or `contents_unmatched` issue. Code checks that the outline
+accounts for every heading unit, but not every contents entry or bookmark, so an
+entry that the model neither matches nor lists gets no issue.
 
 The outline's request uploads the PDF to assembly's provider, or reuses the
 upload that the survey made when both use the same provider. See
@@ -446,8 +503,9 @@ Each unit then gets its section path. `section_path` lists the IDs of the
 outline headings the unit sits under, outermost first, and `section_path_text`
 lists each one's printed text, in the same order. A heading unit in the outline
 sits under its ancestors. Any other unit sits under the last outline heading
-before it and that heading's ancestors. A unit before the first heading has
-empty lists.
+before it and that heading's ancestors, so a table or figure sits in the section
+of the title above it that names it. A unit before the first heading has empty
+lists.
 
 ## Plain versions
 

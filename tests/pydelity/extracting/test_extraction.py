@@ -1768,6 +1768,61 @@ def test_both_page_prompts_say_an_item_s_kind_follows_the_rules_not_a_label(
         assert '\n- "' not in rules
 
 
+def test_both_page_prompts_say_how_to_label_section_titles_and_cross_page_captions(
+    page_context: Callable[..., PageContext],
+) -> None:
+    """Both page prompts tell a section title from a caption, and flag cross-page ones.
+
+    The captions paragraph makes a line that titles a section of the document a
+    heading, with no ``caption_of``, even when its section holds only the one table
+    or figure it names. A line that only names a nearby item inside a section stays
+    a caption. A caption whose table or figure is on the page before or after sets
+    ``caption_of_page``, and the caption role says a caption can name such an item.
+    The paragraph names no side or direction of the page. The verifier's review list
+    names a section title given as a caption.
+    """
+
+    context = page_context()
+    empty = PageAnswer(column_order=None, containers=[], items=[])
+
+    extractor = extract_page(context, guide=[])
+    verifier = verify_page(context, answer=empty, differences={}, failures={}, guide=[])
+
+    for prompts in (extractor, verifier):
+        system = prompts.system_message
+        assert (
+            "- caption: the caption of a specific item next to it, or of a table or "
+            "figure on the page before or after\n"
+        ) in system
+        (captions,) = [
+            part for part in system.split("\n\n") if part.startswith("Captions. ")
+        ]
+        assert (
+            "A line that titles a section of the document, one that takes its place "
+            "in the document's run of sections beside or under other headings, is a "
+            "heading even when all its section holds is one table or figure and the "
+            "line names it. Such a heading sets caption_of to null."
+        ) in captions
+        assert (
+            "A line that only names a nearby item inside a section, such as a "
+            "numbered table or figure title or a source line, is a caption."
+        ) in captions
+        assert (
+            "When a caption names a table or figure on the page before or after this "
+            "one"
+        ) in captions
+        assert (
+            "set its caption_of_page to before or after, the page that item is on. "
+            "Then list in caption_of only the items it also names on this page, or "
+            "set it to null when it names none. Every other item sets "
+            "caption_of_page to null."
+        ) in captions
+        words = set(re.findall(r"[a-z]+", captions.lower()))
+        assert not words & {"above", "below", "bottom", "left", "right", "top"}
+    assert "a section title given as a caption" not in extractor.system_message
+    assert "a section title given as a caption" in verifier.system_message
+
+
 @pytest.mark.parametrize("provider", ["anthropic", "openai"])
 def test_each_page_request_sends_its_page_between_its_neighbors_and_own_instructions(
     answer_item: Callable[..., AnswerItem],

@@ -127,8 +127,8 @@ A problem a person should review.
 - `check` (one of `references`, `kinds`, `coverage`, `verdict_joins`, `tree`,
   `order`, `headings`, `navigation`, `plain_versions` or one of `chain_split`,
   `contents_unmatched`, `heading_left_out`, `verdict_not_applied` or one of
-  `ids`, `continues`, `duplicates`, `joins`, `furniture`, `header_rows`,
-  `repeats`, `markers` or `verdicts_differ` or `start_markers` or
+  `ids`, `continues`, `duplicates`, `joins`, `caption_links`, `furniture`,
+  `header_rows`, `repeats`, `markers` or `verdicts_differ` or `start_markers` or
   `box_forms_differ` or one of `labels`, `content`, `languages`, `boxes`,
   `containers`, `captions` or one of `reading_order`, `artifacts`,
   `form_fields`, `text_dropped`, `text_added`, `text_outside_box`,
@@ -187,6 +187,9 @@ One item on the page, in the page file.
 - `caption_of` (list of strings or null; required): For a caption, the IDs of
   the items it captions on the page, in reading order; `None` for other items,
   and for a caption whose answer named none of the page's items.
+- `caption_of_page` (one of `before`, `after` or null; required): For a caption
+  that names a table or figure on the page before or after, the page that item
+  is on: `"before"` or `"after"`; `None` for other captions and other items.
 - `container` (string or null; required): The ID of the container the item sits
   inside, or `None`.
 - `entries` (list of objects ([`items[].entries[]`](#itemsentries)) or null;
@@ -549,8 +552,13 @@ One item on the page, such as a paragraph, a heading, a list or a table.
 - `box` (list of integers; required): The item's `[x0, y0, x1, y1]` on the
   0-1000 grid of the page image.
 - `caption_of` (list of strings or null; required): For a caption, the refs of
-  the items it captions, in reading order, such as each part of a table printed
-  in parts; null for every other item.
+  the items on this page it captions, in reading order, such as each part of a
+  table printed in parts; null for every other item, and for a caption that
+  names only a table or figure on the page before or after.
+- `caption_of_page` (one of `before`, `after` or null; required): For a caption
+  that names a table or figure on the page before or after this one, the page
+  that item is on: `before` or `after`; null for every other caption and every
+  other item.
 - `container` (string or null; required): The ref of the container the item sits
   inside, or null.
 - `entries` (list of objects

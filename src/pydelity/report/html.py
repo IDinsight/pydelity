@@ -25,7 +25,7 @@ import json
 import re
 
 from collections import Counter, defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
@@ -437,7 +437,8 @@ def _break_card(
     verdict = break_file.verdict
     earlier, later = break_file.earlier_page_index, break_file.later_page_index
     flagged = {issue.item_id for issue in break_file.issues if issue.item_id}
-    earlier_labels, later_labels = _break_labels(verdict)
+    earlier_ids = {item.id for item in pages[earlier].items}
+    earlier_labels, later_labels = _break_labels(verdict, earlier_ids=earlier_ids)
     figures = _break_page(
         pages[earlier], flagged=flagged, image=images[earlier], labels=earlier_labels
     ) + _break_page(
@@ -457,6 +458,16 @@ def _break_card(
         f"{earlier + 1} and {_box_part(box.later, pages[later])} on page {later + 1}"
         for number, box in enumerate(verdict.mismatched_boxes, start=1)
     ]
+    links = []
+    for number, link in enumerate(verdict.caption_links, start=1):
+        sides = (earlier + 1, later + 1)
+        caption_page, items_page = (
+            sides if link.caption in earlier_ids else tuple(reversed(sides))
+        )
+        links.append(
+            f"caption link {number}: {link.caption} on page {caption_page} names "
+            f"{', '.join(link.items) or 'nothing'} on page {items_page}"
+        )
     issues = (
         "<h4>Review issues</h4>"
         + _list([_issue_text(issue) for issue in break_file.issues])
@@ -467,15 +478,20 @@ def _break_card(
         f"{_definitions(_break_findings(break_file))}<h4>Pieces</h4>"
         + (f'<ol class="pieces">{pieces}</ol>' if pieces else "<p>None.</p>")
         + f"<h4>Containers</h4>{_list(containers)}"
-        f"<h4>Boxes in two forms</h4>{_list(boxes)}<h4>Reason</h4>"
+        f"<h4>Boxes in two forms</h4>{_list(boxes)}"
+        f"<h4>Caption links</h4>{_list(links)}<h4>Reason</h4>"
         f'<p class="item-text" dir="auto">{_escape(verdict.reason)}</p>{issues}'
     )
     caption = (
         "Boxes show where each piece ends and starts, the items that repeat it or mark "
-        "it as continued, the containers that carry on, and each box that is a table "
-        "on one page and a container on the other. Solid boxes are items and dotted "
-        "boxes containers. A box marked ! has review issues."
-        if verdict.pieces or verdict.containers or verdict.mismatched_boxes
+        "it as continued, the containers that carry on, each box that is a table "
+        "on one page and a container on the other, and each caption linked to a table "
+        "or figure on the other page. Solid boxes are items and dotted boxes "
+        "containers. A box marked ! has review issues."
+        if verdict.pieces
+        or verdict.containers
+        or verdict.mismatched_boxes
+        or verdict.caption_links
         else "The verdict names no items or containers on these pages."
     )
     return (
@@ -512,7 +528,7 @@ def _break_findings(break_file: BreakFile) -> list[tuple[str, str]]:
 
 
 def _break_labels(
-    verdict: BreakVerdict,
+    verdict: BreakVerdict, *, earlier_ids: Collection[str]
 ) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
     """Name what a verdict marks on each page of its break, by item or container ID.
 
@@ -520,18 +536,22 @@ def _break_labels(
     ----------
     verdict
         The verdict.
+    earlier_ids
+        The IDs of the earlier page's items, which tell which page a caption link's
+        caption is on.
 
     Returns
     -------
     tuple[dict[str, list[str]], dict[str, list[str]]]
         The labels on the earlier page and on the later page, such as
-        ``{"p0001-001": ["start 1", "marker 1"]}``. Pieces, containers and boxes
-        in two forms are numbered from 1 in the verdict's order.
+        ``{"p0001-001": ["start 1", "marker 1"]}``. Pieces, containers, boxes in two
+        forms and caption links are numbered from 1 in the verdict's order.
 
     Examples
     --------
-    >>> from pydelity.verifying.schemas import ContinuingContainer
+    >>> from pydelity.verifying.schemas import CaptionLink, ContinuingContainer
     >>> verdict = BreakVerdict(
+    ...     caption_links=[CaptionLink(caption="p0001-001", items=["p0000-012"])],
     ...     containers=[ContinuingContainer(earlier="p0000-c01", later="p0001-c01")],
     ...     continues=True,
     ...     mismatched_boxes=[],
@@ -544,6 +564,7 @@ def _break_labels(
     ...             join="continue_text",
     ...             later_entry=None,
     ...             later_item="p0001-002",
+    ...             level_change=None,
     ...             markers=[],
     ...             repeated_header_rows=None,
     ...             repeated_items=["p0001-001"],
@@ -552,11 +573,18 @@ def _break_labels(
     ...     ],
     ...     reason="The sentence carries on.",
     ... )
-    >>> earlier, later = _break_labels(verdict)
-    >>> earlier
-    {'p0000-009': ['end 1'], 'p0000-c01': ['container 1']}
-    >>> later
-    {'p0001-002': ['start 1'], 'p0001-001': ['repeat 1'], 'p0001-c01': ['container 1']}
+    >>> ids = {"p0000-009", "p0000-012"}
+    >>> earlier, later = _break_labels(verdict, earlier_ids=ids)
+    >>> for item_id, names in earlier.items():
+    ...     print(item_id, names)
+    p0000-009 ['end 1']
+    p0000-c01 ['container 1']
+    p0000-012 ['caption link 1']
+    >>> for item_id, names in later.items():
+    ...     print(item_id, names)
+    p0001-002 ['start 1']
+    p0001-001 ['repeat 1', 'caption link 1']
+    p0001-c01 ['container 1']
     """
 
     earlier: defaultdict[str, list[str]] = defaultdict(list)
@@ -574,6 +602,13 @@ def _break_labels(
     for number, box in enumerate(verdict.mismatched_boxes, start=1):
         earlier[box.earlier].append(f"two forms {number}")
         later[box.later].append(f"two forms {number}")
+    for number, link in enumerate(verdict.caption_links, start=1):
+        own, other = (
+            (earlier, later) if link.caption in earlier_ids else (later, earlier)
+        )
+        own[link.caption].append(f"caption link {number}")
+        for item_id in link.items:
+            other[item_id].append(f"caption link {number}")
     return dict(earlier), dict(later)
 
 
@@ -1594,6 +1629,8 @@ def _item_entry(item: Item, *, issues: list[ReviewIssue]) -> str:
         meta += f", in container {_item_link(item.container)}"
     if item.caption_of is not None:
         meta += ", caption of " + ", ".join(map(_item_link, item.caption_of))
+    if item.caption_of_page is not None:
+        meta += f", caption of a table or figure on the page {item.caption_of_page}"
     flags = (
         '<div class="item-issues"><p>Review issues:</p>'
         + _list([_issue_text(issue) for issue in issues])
@@ -2208,6 +2245,8 @@ def _piece_entry(piece: ContinuingPiece, *, number: int) -> str:
     ]
     if piece.text_join is not None:
         lines.append(("Text join", str(piece.text_join)))
+    if piece.level_change is not None:
+        lines.append(("Level change", str(piece.level_change)))
     if piece.cell_joins is not None:
         joins = ", ".join(str(join or "none") for join in piece.cell_joins)
         lines.append(("Cell joins", joins or "none"))

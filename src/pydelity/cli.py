@@ -323,7 +323,7 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
             "--schema",
             "-s",
             help="A JSON file holding your own domain schema. pydelity checks it and "
-            "maps the document's outline to it instead of proposing a schema.",
+            "maps the document to it instead of proposing a schema.",
             metavar="FILE",
             show_default=False,
         ),

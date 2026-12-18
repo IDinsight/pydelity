@@ -1243,7 +1243,9 @@ class UnitEntry(_Output):
     ``u-p0003-007.2``."""
 
     level: int
-    """How deeply the entry is nested: 0 for the top level."""
+    """How deeply the entry is nested: 0 for the top level. In a list joined across
+    pages, it is its first source's level on its page, moved by the depth changes the
+    page-break verdicts give, so that the list keeps its depth across the breaks."""
 
     marker: str | None
     """The entry's bullet or number as printed, from its first source, or ``None``."""
@@ -1327,8 +1329,10 @@ class Unit(_Output):
 
     caption_of: list[str] | None
     """For a caption, the IDs of the units that hold the items it captions, each
-    once, in the order the caption lists the items; ``None`` for other units, and
-    when no unit holds any of those items."""
+    once. The items on its own page come first, in the order the caption lists
+    them, then the tables and figures it names on the page before or after, as the
+    page-break verdicts link them. ``None`` for other units, and when no unit holds
+    any of those items."""
 
     container: str | None
     """The ID of the document container its first piece sits inside, or ``None``."""

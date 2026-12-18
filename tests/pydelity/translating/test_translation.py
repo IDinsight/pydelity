@@ -67,6 +67,7 @@ _SENTENCE_CHAIN = {
 
 # The verdict that the first page's sentence carries on at the top of the second page.
 _SENTENCE_CONTINUES = {
+    "caption_links": [],
     "containers": [],
     "continues": True,
     "mismatched_boxes": [],
@@ -79,6 +80,7 @@ _SENTENCE_CONTINUES = {
             "join": "continue_text",
             "later_entry": None,
             "later_item": "p0001-001",
+            "level_change": None,
             "markers": [],
             "repeated_header_rows": None,
             "repeated_items": [],
@@ -114,6 +116,7 @@ def _item(
     item: dict[str, object] = {
         "box": [100, top, 900, top + 80],
         "caption_of": None,
+        "caption_of_page": None,
         "container": None,
         "entries": None,
         "field": None,

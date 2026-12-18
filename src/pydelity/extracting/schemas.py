@@ -244,8 +244,15 @@ class AnswerItem(_Output):
     """The item's ``[x0, y0, x1, y1]`` on the 0-1000 grid of the page image."""
 
     caption_of: list[str] | None
-    """For a caption, the refs of the items it captions, in reading order, such as
-    each part of a table printed in parts; null for every other item."""
+    """For a caption, the refs of the items on this page it captions, in reading
+    order, such as each part of a table printed in parts; null for every other item,
+    and for a caption that names only a table or figure on the page before or
+    after."""
+
+    caption_of_page: Literal["before", "after"] | None
+    """For a caption that names a table or figure on the page before or after this
+    one, the page that item is on: ``before`` or ``after``; null for every other
+    caption and every other item."""
 
     container: str | None
     """The ref of the container the item sits inside, or null."""
@@ -486,6 +493,11 @@ class Item(_Output):
     """For a caption, the IDs of the items it captions on the page, in reading order;
     ``None`` for other items, and for a caption whose answer named none of the
     page's items."""
+
+    caption_of_page: Literal["before", "after"] | None
+    """For a caption that names a table or figure on the page before or after, the
+    page that item is on: ``"before"`` or ``"after"``; ``None`` for other captions
+    and other items."""
 
     container: str | None
     """The ID of the container the item sits inside, or ``None``."""

@@ -943,7 +943,7 @@ def test_boxes_check_finds_malformed_off_page_and_shared_boxes(
     ), found
 
 
-def test_captions_check_needs_each_caption_to_name_a_non_caption_item(
+def test_captions_check_needs_each_caption_to_name_an_item_or_a_neighboring_page(
     answer_item: Callable[..., AnswerItem],
     no_page_text: PageText,
     page_context: Callable[..., PageContext],
@@ -951,9 +951,12 @@ def test_captions_check_needs_each_caption_to_name_a_non_caption_item(
     """Each caption lists the non-caption items on the page it names, each once.
 
     A caption that names one figure passes, and so does one that names both parts
-    of a figure printed in two parts. A caption that names nothing, a ref not on the
-    page, another caption, itself or one ref twice fails, and so does a body item
-    that sets ``caption_of``. Only the caption that names nothing is not strict.
+    of a figure printed in two parts. A caption whose table or figure is on the page
+    after passes with ``caption_of_page`` and no ``caption_of``, and so does one
+    that also names an item on its own page. A caption that names nothing on its
+    page and sets no ``caption_of_page``, a ref not on the page, another caption,
+    itself or one ref twice fails, and so does a body item that sets ``caption_of``
+    or ``caption_of_page``. Only the caption that names nothing is not strict.
     """
 
     figure = {
@@ -1027,7 +1030,23 @@ def test_captions_check_needs_each_caption_to_name_a_non_caption_item(
             ref="twice",
             role="caption",
         ),
+        answer_item(
+            box=[100, 780, 900, 800],
+            caption_of_page="after",
+            label="Caption",
+            ref="next_page",
+            role="caption",
+        ),
+        answer_item(
+            box=[100, 810, 900, 830],
+            caption_of=["chart"],
+            caption_of_page="before",
+            label="Caption",
+            ref="both_pages",
+            role="caption",
+        ),
         answer_item(box=[100, 720, 900, 770], caption_of=["chart"], ref="body_text"),
+        answer_item(box=[100, 840, 900, 870], caption_of_page="after", ref="body_flag"),
     )
 
     failures = check_captions(answer, page_context(), no_page_text)
@@ -1036,16 +1055,26 @@ def test_captions_check_needs_each_caption_to_name_a_non_caption_item(
     assert _matches(
         found,
         [
-            ("bare", "caption 'bare' has caption_of None, but it needs a list"),
+            (
+                "bare",
+                "caption 'bare' has caption_of None and caption_of_page null, but it "
+                "needs caption_of to list the refs of the items on this page it "
+                "captions, or caption_of_page",
+            ),
             ("not_on_page", "caption 'not_on_page' names 'missing' in caption_of"),
             ("of_caption", "caption 'of_caption' names 'one' in caption_of"),
             ("itself", "caption 'itself' names 'itself' in caption_of"),
             ("twice", "caption 'twice' names 'chart' more than once in caption_of"),
             ("body_text", "item 'body_text' sets caption_of but its role is body"),
+            (
+                "body_flag",
+                "item 'body_flag' sets caption_of_page but its role is body",
+            ),
         ],
     ), found
     assert [failure.strict for failure in failures] == [
         False,
+        True,
         True,
         True,
         True,

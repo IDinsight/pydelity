@@ -134,8 +134,10 @@ bookmarks show."""
 # The rules the outline's answer follows, after what the request gets.
 _OUTLINE_RULES = """\
 Left out. List in left_out, with a reason, each heading unit that heads no section of \
-the document, such as the title of a box, a table or a figure. Every heading unit \
-goes in nodes or in left_out, once.
+the document, such as the title of a box, or the title of a table or figure inside a \
+section. A heading unit that titles a section of the document goes in nodes, even when \
+all its section holds is the one table or figure it names. Every heading unit goes in \
+nodes or in left_out, once.
 
 Unmatched. List in unmatched, with a reason, each entry of the contents pages and \
 each bookmark that matches no heading in nodes. Name a contents-page unit by its ID, \
@@ -197,8 +199,10 @@ item.
 
 Slots. A slot lists in sources the references whose text it joins, in reading order. \
 A unit's text takes text and code items and list entries. A list entry and a table \
-cell also take table cells. A list entry's first source gives its nesting level and \
-marker. A cell with no sources is an empty cell.
+cell also take table cells. A list entry's first source gives its marker, and the \
+program sets its nesting level from that source's level and the pieces' \
+level_change, so a list keeps its depth across the breaks. A cell with no sources is \
+an empty cell.
 
 Joins. A program copies the text of each source and joins neighboring sources. It \
 joins two neighbors as the verdicts say when a piece joins them: the two ends of a \
@@ -332,6 +336,7 @@ def _break_text(context: ChainContext, *, earlier_page_index: int) -> str:
                 if piece.continuing_cells is not None
                 else None,
                 "repeated_header_rows": piece.repeated_header_rows,
+                "level_change": piece.level_change,
             }
         )
         for index, _, piece in context.pieces

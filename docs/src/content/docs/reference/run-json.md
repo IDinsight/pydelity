@@ -64,8 +64,8 @@ A problem a person should review.
 - `check` (one of `references`, `kinds`, `coverage`, `verdict_joins`, `tree`,
   `order`, `headings`, `navigation`, `plain_versions` or one of `chain_split`,
   `contents_unmatched`, `heading_left_out`, `verdict_not_applied` or one of
-  `ids`, `continues`, `duplicates`, `joins`, `furniture`, `header_rows`,
-  `repeats`, `markers` or `verdicts_differ` or `start_markers` or
+  `ids`, `continues`, `duplicates`, `joins`, `caption_links`, `furniture`,
+  `header_rows`, `repeats`, `markers` or `verdicts_differ` or `start_markers` or
   `box_forms_differ` or one of `labels`, `content`, `languages`, `boxes`,
   `containers`, `captions` or one of `reading_order`, `artifacts`,
   `form_fields`, `text_dropped`, `text_added`, `text_outside_box`,

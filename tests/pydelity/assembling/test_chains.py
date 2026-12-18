@@ -115,6 +115,54 @@ def _chain(*units: dict[str, object]) -> dict[str, object]:
     }
 
 
+def _entries(*entries: tuple[str, int, str]) -> list[dict[str, object]]:
+    """Write the entries of a list item of a page answer.
+
+    Parameters
+    ----------
+    *entries
+        Each entry's marker, its level on its page and its text.
+
+    Returns
+    -------
+    list[dict[str, object]]
+        The entries.
+    """
+
+    return [
+        {"level": level, "marker": marker, "text": text}
+        for marker, level, text in entries
+    ]
+
+
+def _figure(description: str, **fields: object) -> dict[str, object]:
+    """Write the fields of a figure item of a page answer.
+
+    Parameters
+    ----------
+    description
+        What the figure shows.
+    **fields
+        Other fields to set, such as its role.
+
+    Returns
+    -------
+    dict[str, object]
+        The fields, for `page_item` with kind ``figure``.
+    """
+
+    return {
+        "figure": {
+            "cell": None,
+            "description": description,
+            "description_language": "en",
+            "text": None,
+        },
+        "label": "Figure",
+        "language": None,
+    } | fields
+
+
 def _label_pages(
     later_label: str | None,
     *,
@@ -160,6 +208,29 @@ def _label_pages(
             )
         ),
     ]
+
+
+def _list_unit(*sources: str) -> dict[str, object]:
+    """Write a list unit of a chain answer with one entry per source.
+
+    Parameters
+    ----------
+    *sources
+        Each entry's one source, in reading order.
+
+    Returns
+    -------
+    dict[str, object]
+        The unit.
+    """
+
+    return {
+        "entries": [{"separator": None, "sources": [source]} for source in sources],
+        "item": None,
+        "kind": "list",
+        "table": None,
+        "text": None,
+    }
 
 
 def _on_then_split_chain(row_span: int) -> dict[str, object]:
@@ -713,6 +784,7 @@ def test_a_box_given_as_a_table_and_a_container_joins_into_one_table(
         ),
     ]
     verdict = {
+        "caption_links": [],
         "containers": [],
         "continues": False,
         "mismatched_boxes": [{"earlier": "p0000-001", "later": "p0001-c01"}],
@@ -2069,6 +2141,607 @@ def test_a_list_continues_an_entry_and_starts_a_new_one_across_a_break(  # noqa:
     assert [unit.id for unit in document.units] == ["u-p0000-001"]
 
 
+def test_a_caption_opening_a_page_links_to_the_figure_ending_the_page_before(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    find_unit: Callable[[DocumentFile, str], Unit],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+) -> None:
+    """A verdict's caption link points the caption's unit at the figure's unit.
+
+    The first page ends with a chart, and the second opens with its source line,
+    which page extraction flagged as naming a figure on the page before. The
+    verdict links them and says nothing continues. The caption's unit names the
+    chart's unit in ``caption_of``, and the domain schema's and projection's
+    requests show it on the caption's line as they show a caption on its own page.
+    No unit is joined, moved out of reading order or put under another section.
+    """
+
+    pages = [
+        page_answer(
+            page_item(label="Heading", role="heading", text="Outlook"),
+            page_item(text="Growth picks up next year."),
+            page_item("figure", **_figure("A line chart of growth by country.")),
+        ),
+        page_answer(
+            page_item(
+                caption_of_page="before",
+                label="other",
+                role="caption",
+                text="Source: National Treasury",
+            ),
+            page_item(text="The region grows faster than the world."),
+        ),
+    ]
+    verdict = {
+        "caption_links": [{"caption": "p0001-001", "items": ["p0000-003"]}],
+        "containers": [],
+        "continues": False,
+        "mismatched_boxes": [],
+        "pieces": [],
+        "reason": "The source line names the chart on the page before.",
+    }
+    outline = {
+        "left_out": [],
+        "nodes": [{"parent": None, "unit": "u-p0000-001"}],
+        "unmatched": [],
+    }
+
+    mock, document = assemble_pdf(pages, {0: verdict}, outline_answers=[outline])
+
+    assert find_unit(document, "u-p0001-001").caption_of == ["u-p0000-003"]
+    assert [
+        (
+            unit.id,
+            unit.joined,
+            [piece.item for piece in unit.pieces],
+            unit.section_path,
+            unit.caption_of,
+        )
+        for unit in document.units
+    ] == [
+        ("u-p0000-001", False, ["p0000-001"], [], None),
+        ("u-p0000-002", False, ["p0000-002"], ["u-p0000-001"], None),
+        ("u-p0000-003", False, ["p0000-003"], ["u-p0000-001"], None),
+        ("u-p0001-001", False, ["p0001-001"], ["u-p0000-001"], ["u-p0000-003"]),
+        ("u-p0001-002", False, ["p0001-002"], ["u-p0000-001"], None),
+    ]
+    assert document.issues == []
+    for agent in ("projector", "proposer"):
+        lines = [
+            line
+            for request in mock.requests
+            if request.agent == agent
+            for text in _request_texts(request)
+            for line in text.splitlines()
+            if line.startswith('{"unit": "u-p0001-001"')
+        ]
+        assert lines, agent
+        assert all(
+            '"section": "u-p0000-001", "caption_of": ["u-p0000-003"]' in line
+            for line in lines
+        ), lines
+
+
+def test_a_caption_link_naming_page_furniture_is_skipped_with_an_issue(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+) -> None:
+    """Assembly skips a caption link to page furniture and lists the skipped link.
+
+    The caption at the foot of the first page is linked to a logo drawn as a
+    figure at the top of the second page, which page extraction gave as page
+    furniture. The verdict is kept with no retry. The caption's unit names no unit,
+    and ``document.json`` lists the link as ``verdict_not_applied``.
+    """
+
+    pages = [
+        page_answer(
+            page_item(text="Growth picks up next year."),
+            page_item(
+                caption_of_page="after",
+                label="other",
+                role="caption",
+                text="Figure 2: Growth projections",
+            ),
+        ),
+        page_answer(
+            page_item(
+                "figure",
+                **_figure(
+                    "The county's logo.", label="Page furniture", role="artifact"
+                ),
+            ),
+            page_item(text="The region grows faster than the world."),
+        ),
+    ]
+    verdict = {
+        "caption_links": [{"caption": "p0000-002", "items": ["p0001-001"]}],
+        "containers": [],
+        "continues": False,
+        "mismatched_boxes": [],
+        "pieces": [],
+        "reason": "The caption names the figure on the next page.",
+    }
+
+    _, document = assemble_pdf(
+        pages, {0: verdict}, run={"advanced": {"page_breaks": {"check_retries": 0}}}
+    )
+
+    assert all(unit.caption_of is None for unit in document.units)
+    assert [
+        (issue.check, issue.page_index, issue.details, issue.message)
+        for issue in document.issues
+        if issue.step == "assembly"
+    ] == [
+        (
+            "verdict_not_applied",
+            0,
+            {
+                "field": "caption_links[0]",
+                "item": "p0001-001",
+                "pages": [0, 1],
+                "verdict": "kept",
+            },
+            "pages 1 and 2: verdict_not_applied: in the kept verdict, caption_links[0] "
+            "names p0001-001, which is page furniture, so assembly skips it",
+        )
+    ]
+
+
+def test_a_sub_list_that_runs_over_two_breaks_keeps_its_depth_on_each_page(  # noqa: PLR0913, PLR0917 - fixtures
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    find_unit: Callable[[DocumentFile, str], Unit],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+) -> None:
+    """A sub-list that opens one page and goes on over the next stays one level in.
+
+    Entry "10." ends the first page with a lead-in, and its sub-list opens the
+    second page at level 0. It goes on over the third page, again from level 0
+    there, where its entry "iii." holds a list of its own at level 1. The verdicts
+    give a level change of 1, then 0. Every sub-list entry sits at level 1 and the
+    list in "iii." at level 2, each with the marker and text of its page.
+    """
+
+    pages = [
+        page_answer(
+            page_item(
+                "list",
+                entries=_entries(
+                    ("9.", 0, "Raise revenue."),
+                    ("10.", 0, "The paper aims to:"),
+                ),
+            )
+        ),
+        page_answer(
+            page_item(
+                "list",
+                entries=_entries(("i.", 0, "cut waste;"), ("ii.", 0, "pay arrears;")),
+            )
+        ),
+        page_answer(
+            page_item(
+                "list",
+                entries=_entries(
+                    ("iii.", 0, "fund projects in"),
+                    ("a.", 1, "health;"),
+                    ("b.", 1, "roads."),
+                ),
+            )
+        ),
+    ]
+    verdicts = {
+        0: continuing(piece("new_entry", "p0000-001", "p0001-001", level_change=1)),
+        1: continuing(piece("new_entry", "p0001-001", "p0002-001", level_change=0)),
+    }
+    chain = _chain(
+        _list_unit(
+            "p0000-001.1",
+            "p0000-001.2",
+            "p0001-001.1",
+            "p0001-001.2",
+            "p0002-001.1",
+            "p0002-001.2",
+            "p0002-001.3",
+        )
+    )
+
+    _, document = assemble_pdf(pages, verdicts, chain_answers={"u-p0000-001": chain})
+
+    unit = find_unit(document, "u-p0000-001")
+    assert unit.entries is not None
+    assert [(entry.level, entry.marker, entry.text.text) for entry in unit.entries] == [
+        (0, "9.", "Raise revenue."),
+        (0, "10.", "The paper aims to:"),
+        (1, "i.", "cut waste;"),
+        (1, "ii.", "pay arrears;"),
+        (1, "iii.", "fund projects in"),
+        (2, "a.", "health;"),
+        (2, "b.", "roads."),
+    ]
+    assert [unit.id for unit in document.units] == ["u-p0000-001"]
+    assert document.issues == []
+
+
+def test_a_nested_list_carried_on_by_a_new_entry_keeps_its_depth_after_the_break(  # noqa: PLR0913, PLR0917 - fixtures
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    find_unit: Callable[[DocumentFile, str], Unit],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+) -> None:
+    """Entries that carry on a list two levels in keep that depth and go back out.
+
+    The first page ends in entry "i.", at level 2 under "a." under "1.". The second
+    page opens with its next entry "ii." and then "b.", which the page gives levels
+    1 and 0. The verdict says "ii." is the next entry of the same list. So "ii."
+    sits at level 2 and "b." at level 1, under "1." again.
+    """
+
+    pages = [
+        page_answer(
+            page_item(
+                "list",
+                entries=_entries(
+                    ("1.", 0, "Collect revenue:"),
+                    ("a.", 1, "from local taxes:"),
+                    ("i.", 2, "land rates;"),
+                ),
+            )
+        ),
+        page_answer(
+            page_item(
+                "list",
+                entries=_entries(
+                    ("ii.", 1, "business permits;"), ("b.", 0, "from fees.")
+                ),
+            )
+        ),
+    ]
+    verdicts = {
+        0: continuing(piece("new_entry", "p0000-001", "p0001-001", level_change=0))
+    }
+    chain = _chain(
+        _list_unit(
+            "p0000-001.1", "p0000-001.2", "p0000-001.3", "p0001-001.1", "p0001-001.2"
+        )
+    )
+
+    _, document = assemble_pdf(pages, verdicts, chain_answers={"u-p0000-001": chain})
+
+    unit = find_unit(document, "u-p0000-001")
+    assert unit.entries is not None
+    assert [(entry.level, entry.marker) for entry in unit.entries] == [
+        (0, "1."),
+        (1, "a."),
+        (2, "i."),
+        (2, "ii."),
+        (1, "b."),
+    ]
+    assert document.issues == []
+
+
+def test_a_nested_entry_cut_by_the_break_keeps_its_depth_after_the_break(  # noqa: PLR0913, PLR0917 - fixtures
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    find_unit: Callable[[DocumentFile, str], Unit],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+) -> None:
+    """An entry cut by the break keeps its depth, and so do the entries after it.
+
+    The first page ends partway through "a.", at level 1. The second page opens
+    with the rest of that entry and then "b.", both at level 0 there. The verdict
+    carries the entry on. The joined entry sits at level 1, and "b." with it.
+    """
+
+    pages = [
+        page_answer(
+            page_item(
+                "list",
+                entries=_entries(
+                    ("1.", 0, "Collect revenue:"), ("a.", 1, "from local")
+                ),
+            )
+        ),
+        page_answer(
+            page_item(
+                "list", entries=_entries(("", 0, "taxes;"), ("b.", 0, "from fees."))
+            )
+        ),
+    ]
+    verdicts = {
+        0: continuing(
+            piece(
+                "continue_entry",
+                "p0000-001",
+                "p0001-001",
+                earlier_entry="p0000-001.2",
+                later_entry="p0001-001.1",
+                text_join="space",
+            )
+        )
+    }
+    chain = {
+        "joined": True,
+        "reason": "The entry carries on.",
+        "units": [
+            {
+                "entries": [
+                    {"separator": None, "sources": ["p0000-001.1"]},
+                    {"separator": None, "sources": ["p0000-001.2", "p0001-001.1"]},
+                    {"separator": None, "sources": ["p0001-001.2"]},
+                ],
+                "item": None,
+                "kind": "list",
+                "table": None,
+                "text": None,
+            }
+        ],
+    }
+
+    _, document = assemble_pdf(pages, verdicts, chain_answers={"u-p0000-001": chain})
+
+    unit = find_unit(document, "u-p0000-001")
+    assert unit.entries is not None
+    assert [(entry.level, entry.marker, entry.text.text) for entry in unit.entries] == [
+        (0, "1.", "Collect revenue:"),
+        (1, "a.", "from local taxes;"),
+        (1, "b.", "from fees."),
+    ]
+    assert document.issues == []
+
+
+def test_a_sub_list_under_a_nested_entry_goes_back_out_to_each_outer_list(  # noqa: PLR0913, PLR0917 - fixtures
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    find_unit: Callable[[DocumentFile, str], Unit],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+) -> None:
+    """After a sub-list, entries go back to their parent's list or one further out.
+
+    The first page ends with "a.", at level 1, leading in to a sub-list. The second
+    page gives the sub-list "i." and "ii." level 2, then "b." level 1 and "2."
+    level 0. The verdict gives a level change of 1. The sub-list sits under "a.",
+    "b." in the parent's list and "2." in the outermost list.
+    """
+
+    pages = [
+        page_answer(
+            page_item(
+                "list",
+                entries=_entries(("1.", 0, "Collect revenue:"), ("a.", 1, "by:")),
+            )
+        ),
+        page_answer(
+            page_item(
+                "list",
+                entries=_entries(
+                    ("i.", 2, "billing;"),
+                    ("ii.", 2, "audits."),
+                    ("b.", 1, "Report."),
+                    ("2.", 0, "Spend."),
+                ),
+            )
+        ),
+    ]
+    verdicts = {
+        0: continuing(piece("new_entry", "p0000-001", "p0001-001", level_change=1))
+    }
+    chain = _chain(
+        _list_unit(
+            "p0000-001.1",
+            "p0000-001.2",
+            "p0001-001.1",
+            "p0001-001.2",
+            "p0001-001.3",
+            "p0001-001.4",
+        )
+    )
+
+    _, document = assemble_pdf(pages, verdicts, chain_answers={"u-p0000-001": chain})
+
+    unit = find_unit(document, "u-p0000-001")
+    assert unit.entries is not None
+    assert [(entry.level, entry.marker) for entry in unit.entries] == [
+        (0, "1."),
+        (1, "a."),
+        (2, "i."),
+        (2, "ii."),
+        (1, "b."),
+        (0, "2."),
+    ]
+    assert document.issues == []
+
+
+def test_a_list_under_a_heading_that_ends_the_page_stays_out_of_the_heading(  # noqa: PLR0913, PLR0917 - fixtures
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    find_unit: Callable[[DocumentFile, str], Unit],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+) -> None:
+    """A piece from a heading into the list after the break fails and is skipped.
+
+    The first page ends with the lettered heading "i) Industrial Deepening", and
+    the second page opens with its bullets at level 0, then the next heading "ii)
+    Agro-processing". The kept verdict, with no retry, joins the heading to the
+    bullets as a new entry one level deeper. ``joins`` fails strictly, naming both
+    roles, and no other check fails. Assembly skips the piece with one
+    ``verdict_not_applied`` issue. The heading stays a heading unit and an outline
+    node, and the bullets stay a list of their own at their page levels, in the
+    heading's section.
+    """
+
+    pages = [
+        page_answer(
+            page_item(label="Heading", role="heading", text="3.1.8 Priorities"),
+            page_item(text="The sector has five priorities."),
+            page_item(label="Heading", role="heading", text="i) Industrial Deepening"),
+        ),
+        page_answer(
+            page_item(
+                "list",
+                entries=_entries(
+                    ("•", 0, "Build two industrial parks."),
+                    ("•", 0, "Open a leather plant."),
+                ),
+            ),
+            page_item(label="Heading", role="heading", text="ii) Agro-processing"),
+            page_item(text="Value addition grows."),
+        ),
+    ]
+    verdict = continuing(piece("new_entry", "p0000-003", "p0001-001", level_change=1))
+    outline = {
+        "left_out": [],
+        "nodes": [
+            {"parent": None, "unit": "u-p0000-001"},
+            {"parent": "u-p0000-001", "unit": "u-p0000-003"},
+            {"parent": "u-p0000-001", "unit": "u-p0001-002"},
+        ],
+        "unmatched": [],
+    }
+
+    _, document = assemble_pdf(
+        pages,
+        {0: verdict},
+        outline_answers=[outline],
+        run={"advanced": {"page_breaks": {"check_retries": 0}}},
+    )
+
+    break_file = json.loads(
+        Path("out/page_breaks/0000-0001.json").read_text(encoding="utf-8")
+    )
+    failed = {
+        check["name"]: check["failures"]
+        for check in break_file["checks"]
+        if not check["passed"]
+    }
+    assert list(failed) == ["joins"]
+    ((failure,),) = failed.values()
+    assert failure["strict"] is True
+    assert failure["message"].startswith(
+        "joins: piece 1 (p0000-003 to p0001-001) ends in p0000-003, a heading item, "
+        "and starts in p0001-001, a body item, but a piece joins items of one role"
+    )
+    assert [
+        (issue.check, issue.details, issue.message)
+        for issue in document.issues
+        if issue.step == "assembly"
+    ] == [
+        (
+            "verdict_not_applied",
+            {
+                "field": "pieces[0]",
+                "item": "p0000-003",
+                "pages": [0, 1],
+                "verdict": "kept",
+            },
+            "pages 1 and 2: verdict_not_applied: in the kept verdict, pieces[0] ends "
+            "in p0000-003, a heading item, and starts in p0001-001, a body item, but "
+            "a piece joins items of one role, so assembly skips the piece",
+        )
+    ]
+    assert [
+        (unit.id, unit.role, unit.joined, unit.section_path) for unit in document.units
+    ] == [
+        ("u-p0000-001", "heading", False, []),
+        ("u-p0000-002", "body", False, ["u-p0000-001"]),
+        ("u-p0000-003", "heading", False, ["u-p0000-001"]),
+        ("u-p0001-001", "body", False, ["u-p0000-001", "u-p0000-003"]),
+        ("u-p0001-002", "heading", False, ["u-p0000-001"]),
+        ("u-p0001-003", "body", False, ["u-p0000-001", "u-p0001-002"]),
+    ]
+    bullets = find_unit(document, "u-p0001-001")
+    assert bullets.entries is not None
+    assert [(entry.level, entry.text.text) for entry in bullets.entries] == [
+        (0, "Build two industrial parks."),
+        (0, "Open a leather plant."),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("earlier", "level_change", "message"),
+    [
+        pytest.param(
+            _entries(("10.", 0, "The paper aims to:")),
+            2,
+            "pieces[0] has level_change 2, but an entry sits at most one level below "
+            "the entry before it, so assembly keeps the levels of p0001-001 as its "
+            "page gives them",
+            id="two-levels-deeper",
+        ),
+        pytest.param(
+            _entries(("10.", 0, "The paper aims to:")),
+            -1,
+            "pieces[0] would put entries of p0001-001 at level -1, below level 0, so "
+            "assembly keeps the levels of p0001-001 as its page gives them",
+            id="below-level-0",
+        ),
+    ],
+)
+def test_a_level_change_assembly_cannot_apply_keeps_the_page_levels_with_an_issue(  # noqa: PLR0913, PLR0917 - fixtures and parameters
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    earlier: list[dict[str, object]],
+    find_unit: Callable[[DocumentFile, str], Unit],
+    level_change: int,
+    message: str,
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+) -> None:
+    """A level change that would put an entry too deep or below 0 is not applied.
+
+    The first page ends with "10." at level 0, and the second page opens with "i."
+    and "ii." at level 0. The kept verdict, with no retry, makes "i." two levels
+    deeper than "10.", or one level further out, which would put it below level 0.
+    The list is still joined, each entry keeps its page's level, and
+    ``document.json`` lists the piece as ``verdict_not_applied``.
+    """
+
+    pages = [
+        page_answer(page_item("list", entries=earlier)),
+        page_answer(
+            page_item(
+                "list",
+                entries=_entries(("i.", 0, "cut waste;"), ("ii.", 0, "pay arrears.")),
+            )
+        ),
+    ]
+    verdicts = {
+        0: continuing(
+            piece("new_entry", "p0000-001", "p0001-001", level_change=level_change)
+        )
+    }
+    chain = _chain(_list_unit("p0000-001.1", "p0001-001.1", "p0001-001.2"))
+
+    _, document = assemble_pdf(
+        pages,
+        verdicts,
+        chain_answers={"u-p0000-001": chain},
+        run={"advanced": {"page_breaks": {"check_retries": 0}}},
+    )
+
+    unit = find_unit(document, "u-p0000-001")
+    assert unit.entries is not None
+    assert (unit.joined, [entry.level for entry in unit.entries]) == (True, [0, 0, 0])
+    (issue,) = [issue for issue in document.issues if issue.step == "assembly"]
+    assert (issue.check, issue.page_index) == ("verdict_not_applied", 0)
+    assert issue.message == (
+        f"pages 1 and 2: verdict_not_applied: in the kept verdict, {message}"
+    )
+
+
 @pytest.mark.parametrize(
     ("rows", "problems"),
     [
@@ -3232,6 +3905,7 @@ def test_a_table_joined_from_a_heading_item_is_a_table_unit_and_no_outline_node(
         ),
     ]
     verdict = {
+        "caption_links": [],
         "containers": [],
         "continues": False,
         "mismatched_boxes": [{"earlier": "p0000-c01", "later": "p0001-001"}],

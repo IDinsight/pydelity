@@ -100,6 +100,7 @@ from pydelity.assembling.chains import (
     find_chains,
     in_reading_order,
     item_units,
+    level_shifts,
     link_captions,
     map_texts,
     merge_containers,
@@ -1418,6 +1419,7 @@ def _join_units(
     *,
     chain_answers: Mapping[str, ChainAnswerFile],
     containers: Sequence[DocumentContainer],
+    links: Sequence[BreakLinks],
     pages: Sequence[PageFile],
 ) -> _Joined:
     """Build every unit from the page files and the chains' answers.
@@ -1439,6 +1441,8 @@ def _join_units(
         The chains' answer files, by fingerprint.
     containers
         The document containers.
+    links
+        Each break's values that apply, in break order, for the caption links.
     pages
         Every page's page file, in page order.
 
@@ -1500,7 +1504,9 @@ def _join_units(
         issues=issues,
         left_out=left_out,
         records=records,
-        units=link_captions(in_reading_order(units, pages=pages), pages=pages),
+        units=link_captions(
+            in_reading_order(units, pages=pages), links=links, pages=pages
+        ),
     )
 
 
@@ -2193,10 +2199,11 @@ def _plan_chains(  # noqa: PLR0913 - the verdicts, the pages and the saved answe
                 later=pages[index + 1],
             )
         )
+    shifts, links = level_shifts(links, pages=pages)
     containers = merge_containers(links=links, pages=pages)
     planned = []
     for chain in find_chains(containers=containers, links=links, pages=pages):
-        context = chain_context(chain, links=links, pages=pages)
+        context = chain_context(chain, links=links, pages=pages, shifts=shifts)
         inputs = _chain_inputs(
             context, config=config, hashes=hashes, pdf_sha256=pdf_sha256
         )
@@ -3106,6 +3113,7 @@ async def assemble_document(
         plan.chains,
         chain_answers=chain_answers,
         containers=plan.containers,
+        links=plan.links,
         pages=plan.pages,
     )
     outline = _plan_outline(
@@ -3578,6 +3586,7 @@ def plan_assembly(
             if planned.saved is not None
         },
         containers=containers,
+        links=links,
         pages=page_files,
     )
     plan = AssemblyPlan(

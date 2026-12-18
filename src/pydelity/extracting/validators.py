@@ -534,8 +534,9 @@ def _caption_problems(item: AnswerItem, *, roles: Mapping[str, ItemRole]) -> lis
     Returns
     -------
     list[str]
-        What is wrong: no items named, a ref named more than once, or refs that are
-        not items on the page, are captions or are the caption itself.
+        What is wrong: no item named on this page or the next or previous one, a
+        ref named more than once, or refs that are not items on the page, are
+        captions or are the caption itself.
 
     Examples
     --------
@@ -546,12 +547,21 @@ def _caption_problems(item: AnswerItem, *, roles: Mapping[str, ItemRole]) -> lis
     >>> caption = AnswerItem.model_construct(caption_of=["t1", "t1", "c1"], ref="c1")
     >>> len(_caption_problems(caption, roles=roles))
     2
+    >>> caption = AnswerItem.model_construct(
+    ...     caption_of=None, caption_of_page="after", ref="c1"
+    ... )
+    >>> _caption_problems(caption, roles=roles)
+    []
     """
 
     if not item.caption_of:
+        if item.caption_of_page is not None:
+            return []
         return [
-            f"has caption_of {item.caption_of!r}, but it needs a list of the refs of "
-            "the items on this page it captions"
+            f"has caption_of {item.caption_of!r} and caption_of_page null, but it "
+            "needs caption_of to list the refs of the items on this page it captions, "
+            "or caption_of_page to say that the table or figure it names is on the "
+            "page before or after"
         ]
     problems = []
     counts = Counter(item.caption_of)
@@ -2239,10 +2249,13 @@ def check_captions(
 
     A caption's ``caption_of`` lists at least one ref and each ref once, and names
     only items on the page that are not captions, so not the caption itself. A table
-    or figure printed in parts can have each part named by one caption.
+    or figure printed in parts can have each part named by one caption. A caption
+    that names a table or figure on the page before or after sets
+    ``caption_of_page`` instead, and lists in ``caption_of`` only what it also names
+    on its own page.
 
-    The failure for a caption that names no item is not strict. The others are
-    strict.
+    The failure for a caption that names no item on its page and sets no
+    ``caption_of_page`` is not strict. The others are strict.
 
     Parameters
     ----------
@@ -2256,29 +2269,34 @@ def check_captions(
     Returns
     -------
     list[CheckFailure]
-        For each caption, one failure when it names no item, one when it names a
-        ref more than once, and one when it names refs that are not items on the
-        page, are captions or are itself. One failure per other item that sets
-        ``caption_of``.
+        For each caption, one failure when it names no item on its page and sets
+        no ``caption_of_page``, one when it names a ref more than once, and one when
+        it names refs that are not items on the page, are captions or are itself.
+        For each other item, one failure when it sets ``caption_of`` and one when it
+        sets ``caption_of_page``.
     """
 
     roles = {item.ref: item.role for item in answer.items}
     failures = []
     for item in answer.items:
         if item.role != ItemRole.CAPTION:
-            if item.caption_of is not None:
-                failures.append(
-                    _failure(
-                        "captions",
-                        f"item {item.ref!r} sets caption_of but its role is "
-                        f"{item.role}; only captions set it",
-                        context=context,
-                        item_ref=item.ref,
-                    )
+            failures += [
+                _failure(
+                    "captions",
+                    f"item {item.ref!r} sets {field} but its role is {item.role}; "
+                    "only captions set it",
+                    context=context,
+                    item_ref=item.ref,
                 )
+                for field, value in (
+                    ("caption_of", item.caption_of),
+                    ("caption_of_page", item.caption_of_page),
+                )
+                if value is not None
+            ]
             continue
-        # A caption whose caption_of names nothing has only that problem. It is not
-        # strict, since what a caption describes may not be an item on the page.
+        # A caption that names nothing has only that problem. It is not strict,
+        # since what a caption describes may not be an item on either page.
         failures += [
             _failure(
                 "captions",

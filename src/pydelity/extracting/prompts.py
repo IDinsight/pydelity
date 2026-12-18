@@ -119,7 +119,8 @@ breaks must be kept
 Roles. Each item has one role, which says what it does on the page:
 - {ItemRole.BODY.value}: the main content
 - {ItemRole.HEADING.value}: a heading
-- {ItemRole.CAPTION.value}: the caption of a specific item next to it
+- {ItemRole.CAPTION.value}: the caption of a specific item next to it, or of a table \
+or figure on the page before or after
 - {ItemRole.FOOTNOTE.value}: a footnote or endnote
 - {ItemRole.ASIDE.value}: content beside the main flow, such as a sidebar or callout
 - {ItemRole.NAVIGATION.value}: a table of contents, index or other navigation aid
@@ -143,10 +144,21 @@ _RULES_LAST = f"""\
 Captions. A caption labels or titles a specific table, figure or other item next to \
 it: set its caption_of to a list holding that item's ref. When one caption labels a \
 table or figure printed in parts, such as a table split into two blocks or a figure \
-made of several pictures, list the ref of each part, in reading order. Tell a caption \
-from a heading by what it does, not by how it looks. A line that names a specific \
+made of several pictures, list the ref of each part, in reading order. When a caption \
+names a table or figure on the page before or after this one, such as a title that \
+ends this page and names the chart that starts the next, or a source line that \
+starts this page and names the table that ends the previous one, set its \
+caption_of_page to before or after, the page that item is on. Then list in \
+caption_of only the items it also names on this page, or set it to null when it \
+names none. Every other item sets caption_of_page to null. Tell a caption from a \
+heading by what it does, not by how it looks. A line that names a specific \
 nearby item is a caption even when it is bold, centered or numbered; a line that \
-organizes the page's content is a heading.
+organizes the page's content is a heading. A line that titles a section of the \
+document, one that takes its place in the document's run of sections beside or under \
+other headings, is a heading even when all its section holds is one table or figure \
+and the line names it. Such a heading sets caption_of to null. A line that only names \
+a nearby item inside a section, such as a numbered table or figure title or a source \
+line, is a caption.
 
 Page furniture. Running headers and footers, page numbers and other content that \
 repeats from page to page to frame the content are items with role \
@@ -505,8 +517,8 @@ edges and in the margins.
 4. Merged or split items: two items run together as one, or one item cut into \
 several.
 5. Kinds, roles and labels: a table given as a figure, text or a container, a \
-container given as a table, a caption given as a heading, page furniture given as \
-content, and the like; labels that do not fit.
+container given as a table, a caption given as a heading, a section title given as a \
+caption, page furniture given as content, and the like; labels that do not fit.
 6. Reading order: items out of the order a reader reads the page in, for its writing \
 direction and layout.
 7. Tables: rows or columns missing or merged, a grid read as a single column, wrong \

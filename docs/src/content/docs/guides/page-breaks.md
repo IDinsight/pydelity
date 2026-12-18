@@ -52,6 +52,11 @@ body text and a footnote that both carry on. Each piece names:
     inside a word that has no hyphen
   - `dehyphenate`: by removing the hyphen at the end of the earlier line
   - `newline`: with a line break, for code, which is never dehyphenated
+- for `new_entry`, how many levels deeper the later page's first entry sits than
+  the entry the piece ends in (`level_change`): `1` for a sub-list under that
+  entry, `0` for the next entry of the same list, and `-1` or less for an entry
+  that goes back out to a list further out. A text item the piece ends in counts
+  as level 0. See [Lists across a break](#lists-across-a-break).
 - for `merge_split_row`, how each cell of the split row joins the cell above it
   on the earlier page (`cell_joins`), one value per cell:
   - `space`, `no_space` or `dehyphenate`, as for text
@@ -91,14 +96,19 @@ starts something new on the later page. `mismatched_boxes` lists each box or
 table that carries on across the break but that page extraction gave as a table
 on one page and as a container on the other. It names the table's item ID on its
 page and the container's ID on the other page, and no piece joins its content.
-See [A box in two forms](#a-box-in-two-forms). `reason` says why, in a sentence
-or two.
+See [A box in two forms](#a-box-in-two-forms). `caption_links` lists each
+caption on one page that names a table or figure on the other page, with the
+caption's item ID and the IDs of the items it names. See
+[Captions across a break](#captions-across-a-break). `reason` says why, in a
+sentence or two.
 
 Only text, code, lists and tables continue. Figures, form fields and formulas
-never do, so a figure printed across two pages stays two images. Page furniture,
-such as running headers and page numbers, is never joined to content. A footer
-at the bottom of one page and a header at the top of the next don't stop content
-from continuing.
+never do, so a figure printed across two pages stays two images. A piece joins
+two items of the same role, so a heading never carries on into a list or body
+text. See [Roles across a break](#roles-across-a-break). Page furniture, such as
+running headers and page numbers, is never joined to content. A footer at the
+bottom of one page and a header at the top of the next don't stop content from
+continuing.
 
 The verdict spells out the join, so that assembly can join the text in any
 script without knowing the language. The files are named after the break's two
@@ -303,19 +313,22 @@ item, list entry and container it names is on the page it names, that each box
 in two forms names a table on one page and a container on the other, that
 `continues` agrees with `pieces`, that no item ends or starts two pieces, that
 no table or container is named twice on one page, that each join fits its items'
-kinds, that no `continue_entry` piece starts in a list entry with its own number
-or bullet, that no piece ends or starts in page furniture, that the header rows
-a verdict counts as repeated match the earlier table's header, that each
-repeated item matches text printed on the earlier page, that each `repeat` cell
-matches a cell of the split row on the earlier page, and that each marker's text
-is in the item or cell that carries it. For each cell that goes on past the
-break, they test that its rows reach the earlier table's last row, that its
-later cell is in the later table's first row after the repeated header rows,
-that it has no text join without a later cell, that no earlier or later cell is
-named twice, that a split row gives its later cell `null` in `cell_joins`, and
-that a later cell joined by `repeat` matches the earlier cell's text. A verdict
-that fails a check goes back to the model with the failures listed, up to
-`advanced.page_breaks.check_retries` times (2 by default), under the rule in
+kinds, that both ends of each piece have the same role, that no `continue_entry`
+piece starts in a list entry with its own number or bullet, that each
+`new_entry` piece's `level_change` fits the entry it ends in, that each caption
+link joins a caption to tables or figures on the other page, that no piece ends
+or starts in page furniture, that the header rows a verdict counts as repeated
+match the earlier table's header, that each repeated item matches text printed
+on the earlier page, that each `repeat` cell matches a cell of the split row on
+the earlier page, and that each marker's text is in the item or cell that
+carries it. For each cell that goes on past the break, they test that its rows
+reach the earlier table's last row, that its later cell is in the later table's
+first row after the repeated header rows, that it has no text join without a
+later cell, that no earlier or later cell is named twice, that a split row gives
+its later cell `null` in `cell_joins`, and that a later cell joined by `repeat`
+matches the earlier cell's text. A verdict that fails a check goes back to the
+model with the failures listed, up to `advanced.page_breaks.check_retries` times
+(2 by default), under the rule in
 [When an answer fails a check](../models-and-providers/#when-an-answer-fails-a-check).
 A verdict that gives again only failures that are not strict, such as a
 `continue_entry` into a numbered entry that the model stands by, is kept with no
@@ -364,6 +377,79 @@ A box that neither verdict records isn't listed, and code can't find it on its
 own, since only a reading of the pages shows whether a table and a container are
 one box.
 
+## Roles across a break
+
+Both ends of a piece have the same role, as page extraction gave it. A heading
+carries on only into another heading, with `continue_text`, such as a title that
+the break cuts in two. A heading is never a list entry, even when it is numbered
+or lettered like one. In the same way, a caption carries on only into a caption,
+and a footnote only into a footnote.
+
+So when a list or a paragraph opens the later page under a heading that ends the
+earlier page, no piece joins them. The content starts on the later page and sits
+under the heading in reading order, as a table or figure does. A document unit
+has one role, so a piece between two roles would give part of it the wrong one,
+such as a heading that becomes the first entry of a list and leaves the outline.
+
+The `joins` check sends back a piece whose two ends have different roles, as a
+strict failure, since a verdict can't change page extraction's roles. A piece
+with an end in page furniture fails the `furniture` check instead. When a kept
+verdict still has such a piece, assembly skips it. See
+[Repeats and markers](../assembly/#repeats-and-markers).
+
+## Lists across a break
+
+Page extraction reads each page on its own, so each page numbers its list
+entries' levels from 0 for its outermost entries. A sub-list that opens the
+later page can then be at level 0 there, even when its parent entry is on the
+earlier page, such as an entry that ends the earlier page with a lead-in to it.
+
+pydelity's instructions tell the model to give such a sub-list a `new_entry`
+piece from the entry with the lead-in, with `level_change` 1. The next entry of
+the same list gets `level_change` 0, and an entry that goes back out to a list
+further out gets `-1` or less. Entries after the break that carry on a nested
+list keep the depth of the list they carry on, whatever level their own page
+gives them. A `continue_entry` piece needs no level change, since the entry
+after the break is the same entry as the one it carries on. Assembly uses these
+values to keep each list's depth. See
+[Lists across pages](../assembly/#lists-across-pages).
+
+The `joins` check sends back a `new_entry` piece with no `level_change`, another
+join that sets one, and a `level_change` above 1, since an entry sits at most
+one level below the entry before it. These failures are strict. It also sends
+back a `level_change` that goes back out further than the entry the piece ends
+in sits deep on its page, as a failure that is not strict. It skips that test
+when the item the piece ends in opens its page, since that list may itself carry
+on from the page before.
+
+## Captions across a break
+
+A caption can end one page while the table or figure it names opens the next. A
+table or figure can also end one page while its caption, such as its title or
+source line, opens the next. Page extraction flags such a caption with
+`caption_of_page` (see [What you get](../page-extraction/#what-you-get) in the
+page extraction guide), and each item in the request shows its flag.
+
+The verdict links the caption to the items in `caption_links`, with the
+caption's item ID and the IDs of the tables and figures it names on the other
+page, in reading order. A caption that names another item, or no item on the
+other page, gets no link. A footer or running header between them doesn't stop
+the link. The flag can be wrong, so the model's reading of the pages decides.
+
+A caption link is not a piece. It joins no text, doesn't make `continues` true,
+and moves no item out of reading order or into another section. Assembly adds
+the units that hold the linked items to the caption unit's `caption_of`, as it
+does for a caption's items on its own page. See
+[What you get](../assembly/#what-you-get) in the assembly guide.
+
+The `caption_links` check sends back a link whose caption is not an item with
+role `caption` on one page of the break, whose items are not tables or figures
+on the other page, or are page furniture, that names no item or an item twice,
+or whose caption is in another link too. These failures are strict. It also
+compares the links with the page files' flags, as failures that are not strict:
+a link whose caption isn't flagged as naming an item across this break, and a
+caption flagged that way that no link names.
+
 ## Judge each break twice
 
 Page-break verification's verifier is off by default. When you turn it on,
@@ -373,12 +459,13 @@ verdict, its check failures or its hint differences. The second verdict goes
 through the same checks and retries.
 
 pydelity then compares the two verdicts on whether anything continues and, for
-each piece, where it ends and starts, its join, its text join, its cell joins,
-its cells that go on past the break and its repeated header rows. A cell that
-goes on is compared by its later cell and text join. Repeated items, markers,
-containers, boxes in two forms and the reason are not compared. Boxes in two
-forms are listed from both verdicts instead. See
-[A box in two forms](#a-box-in-two-forms).
+each piece, where it ends and starts, its join, its text join, its level change,
+its cell joins, its cells that go on past the break and its repeated header
+rows. A cell that goes on is compared by its later cell and text join. Caption
+links are compared by their caption and the items they name, also when neither
+verdict says that content continues. Repeated items, markers, containers, boxes
+in two forms and the reason are not compared. Boxes in two forms are listed from
+both verdicts instead. See [A box in two forms](#a-box-in-two-forms).
 
 The verdict file always keeps the first verdict. When the two verdicts match,
 the comparison adds nothing to the review list. When they differ, each

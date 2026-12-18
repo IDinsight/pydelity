@@ -78,14 +78,14 @@ from pydelity.verifying.validators import (
 # The size of a break's request before the survey has made the hints its
 # instructions hold, in characters, without the pages: the instructions with the
 # hints, plus the verdict format. Rounded up from the largest measured on real
-# surveys, 18,053.
-_INSTRUCTIONS_ALLOWANCE_CHARS = 19_000
+# surveys, 28,618.
+_INSTRUCTIONS_ALLOWANCE_CHARS = 29_000
 
 # The size of one page's details in a break's requests before its page file exists,
 # in characters, beyond twice its text-layer characters. Rounded up from real runs
 # of 2 to 257 pages and the test answers for the 1965 scan, so that no run's breaks
 # together come out smaller than measured. The scan's form pages, which have no
-# text layer, needed the most, 5,353.
+# text layer, needed the most, 5,710.
 _PAGE_ALLOWANCE_CHARS = 6_000
 
 # The folder in the output folder that holds the verdict files,
@@ -609,6 +609,7 @@ def _no_content_break(
     """
 
     verdict = BreakVerdict(
+        caption_links=[],
         containers=[],
         continues=False,
         mismatched_boxes=[],

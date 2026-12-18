@@ -87,6 +87,7 @@ def answer_item() -> Callable[..., AnswerItem]:
         data: dict[str, object] = {
             "box": [100, 100, 900, 150],
             "caption_of": None,
+            "caption_of_page": None,
             "container": None,
             "entries": None,
             "field": None,

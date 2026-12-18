@@ -26,6 +26,7 @@ from typer.testing import Result
 # Package Library
 import pydelity
 
+from pydelity.assembling.prompts import outliner_instructions
 from pydelity.assembling.schemas import DocumentFile, Unit
 from pydelity.cli import ExitCode
 from pydelity.costs.pricing import price_usage
@@ -49,6 +50,7 @@ _RETRY_FEEDBACK = re.compile(
 
 # A verdict that the two pages' lines are separate.
 _SEPARATE = {
+    "caption_links": [],
     "containers": [],
     "continues": False,
     "mismatched_boxes": [],
@@ -315,6 +317,7 @@ def test_a_break_whose_judgments_differ_is_decided_by_one_request(  # noqa: PLR0
         reason="The verifier reads one sentence.",
     )
     split = {
+        "caption_links": [],
         "containers": [],
         "continues": False,
         "mismatched_boxes": [],
@@ -721,6 +724,7 @@ def test_a_max_cost_question_comes_before_the_first_assembly_request(  # noqa: P
         answers=[survey_answer()],
         break_answers={
             0: {
+                "caption_links": [],
                 "containers": [],
                 "continues": False,
                 "mismatched_boxes": [],
@@ -1363,6 +1367,170 @@ def test_every_request_but_page_breaks_streams_with_room_for_the_longest_answer(
     )
 
 
+def test_caption_links_and_level_changes_run_end_to_end_on_a_gemini_model(  # noqa: PLR0913, PLR0917 - fixtures
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    find_unit: Callable[[DocumentFile, str], Unit],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+) -> None:
+    """A caption link and a level change go through every step on a Gemini model.
+
+    The first page ends with a caption that page extraction flags as naming a figure
+    on the next page, which opens with two charts. The second page ends with a list
+    entry leading in to a sub-list, which opens the third page at level 0. With
+    page-break verification checked, the two judgments of each break differ, so
+    each break gets a decision: the first links the caption to the first chart, and
+    the second gives a level change of 1. Every request goes to Gemini. The page
+    file keeps the flag, the decisions keep the link and the level change, the
+    caption's unit names the chart's unit, and the sub-list sits one level in.
+    """
+
+    def figure(description: str) -> dict[str, object]:
+        """Write a chart of the second page."""
+
+        return page_item(
+            "figure",
+            figure={
+                "cell": None,
+                "description": description,
+                "description_language": "en",
+                "text": None,
+            },
+            label="Figure",
+            language=None,
+            text=None,
+        )
+
+    def link(chart: str) -> dict[str, object]:
+        """Write a verdict that links the caption to one chart."""
+
+        return _SEPARATE | {
+            "caption_links": [{"caption": "p0000-003", "items": [chart]}],
+            "reason": "The caption names a chart on the next page.",
+        }
+
+    def entry(level_change: int) -> dict[str, object]:
+        """Write a verdict that the list goes on with a new entry."""
+
+        return continuing(
+            piece("new_entry", "p0001-003", "p0002-001", level_change=level_change)
+        )
+
+    pages = [
+        page_answer(
+            page_item(label="Heading", role="heading", text="Outlook"),
+            page_item(text="Growth picks up next year."),
+            page_item(
+                caption_of_page="after",
+                label="other",
+                role="caption",
+                text="Figure 2: Growth projections",
+            ),
+        ),
+        page_answer(
+            figure("A line chart of growth by country."),
+            figure("A bar chart of revenue by year."),
+            page_item(
+                "list",
+                entries=[
+                    {"level": 0, "marker": "9.", "text": "Raise revenue."},
+                    {"level": 0, "marker": "10.", "text": "The paper aims to:"},
+                ],
+            ),
+        ),
+        page_answer(
+            page_item(
+                "list",
+                entries=[
+                    {"level": 0, "marker": "i.", "text": "cut waste;"},
+                    {"level": 0, "marker": "ii.", "text": "pay arrears."},
+                ],
+            )
+        ),
+    ]
+    chain = {
+        "joined": True,
+        "reason": "The list carries on.",
+        "units": [
+            {
+                "entries": [
+                    {"separator": None, "sources": [source]}
+                    for source in (
+                        "p0001-003.1",
+                        "p0001-003.2",
+                        "p0002-001.1",
+                        "p0002-001.2",
+                    )
+                ],
+                "item": None,
+                "kind": "list",
+                "table": None,
+                "text": None,
+            }
+        ],
+    }
+
+    mock, document = assemble_pdf(
+        pages,
+        {0: [link("p0001-001"), link("p0001-002")], 1: [entry(0), entry(1)]},
+        chain_answers={"u-p0001-003": chain},
+        decision_answers={0: link("p0001-001"), 1: entry(1)},
+        outline_answers=[
+            {
+                "left_out": [],
+                "nodes": [{"parent": None, "unit": "u-p0000-001"}],
+                "unmatched": [],
+            }
+        ],
+        run={
+            "advanced": {"page_breaks": {"verify": True}},
+            "model": "google:gemini-4-neon",
+        },
+    )
+
+    assert {
+        request.provider for request in mock.requests if request.route == "model"
+    } == {"google"}
+    page = json.loads(Path("out/pages/0000.json").read_text("utf-8"))
+    assert [item.get("caption_of_page") for item in page["items"]] == [
+        None,
+        None,
+        "after",
+    ]
+    assert [
+        (
+            decision.earlier_page_index,
+            [link.model_dump() for link in decision.verdict.caption_links],
+            [piece.level_change for piece in decision.verdict.pieces],
+        )
+        for decision in document.decisions
+    ] == [
+        (0, [{"caption": "p0000-003", "items": ["p0001-001"]}], []),
+        (1, [], [1]),
+    ]
+    assert find_unit(document, "u-p0000-003").caption_of == ["u-p0001-001"]
+    assert find_unit(document, "u-p0001-002").caption_of is None
+    unit = find_unit(document, "u-p0001-003")
+    assert unit.entries is not None
+    assert [(entry.level, entry.marker, entry.text.text) for entry in unit.entries] == [
+        (0, "9.", "Raise revenue."),
+        (0, "10.", "The paper aims to:"),
+        (1, "i.", "cut waste;"),
+        (1, "ii.", "pay arrears."),
+    ]
+    (joiner,) = _requests(mock, "joiner")
+    contents = joiner.body["contents"]
+    assert isinstance(contents, list)
+    assert any(
+        '"level_change": 1' in part.get("text", "")
+        for content in contents
+        for part in content["parts"]
+    )
+    assert document.issues == []
+
+
 def test_every_text_gets_one_plain_version_and_a_null_answer_gives_a_copy(  # noqa: PLR0913, PLR0917 - fixtures
     assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
     continuing: Callable[..., dict[str, object]],
@@ -1796,6 +1964,7 @@ def test_the_outline_request_carries_the_pdf_headings_contents_and_bookmarks(
         answers=[survey_answer(labels=labels)],
         break_answers={
             0: {
+                "caption_links": [],
                 "containers": [],
                 "continues": False,
                 "mismatched_boxes": [],
@@ -1830,6 +1999,28 @@ def test_the_outline_request_carries_the_pdf_headings_contents_and_bookmarks(
     assert "u-p0000-001" in sent
     assert "Getting started" in sent
     assert "Bookmarked start" in sent
+
+
+def test_both_outline_forms_keep_a_section_title_that_names_its_table() -> None:
+    """Both forms of the outline request keep a section's title in the outline.
+
+    The PDF form and the text form each say that a heading unit titling a section
+    goes in nodes, even when its section holds only the table or figure it names,
+    and that only the title of a table or figure inside a section is left out.
+    """
+
+    for as_text in (False, True):
+        instructions = outliner_instructions(None, as_text=as_text)
+        left_out = instructions[instructions.index("Left out.") :]
+        left_out = left_out[: left_out.index("\n\n")]
+        assert left_out == (
+            "Left out. List in left_out, with a reason, each heading unit that heads "
+            "no section of the document, such as the title of a box, or the title of "
+            "a table or figure inside a section. A heading unit that titles a section "
+            "of the document goes in nodes, even when all its section holds is the "
+            "one table or figure it names. Every heading unit goes in nodes or in "
+            "left_out, once."
+        ), as_text
 
 
 def test_styles_and_fills_stay_on_their_characters_through_joins_and_plain_versions(  # noqa: PLR0913, PLR0917 - fixtures

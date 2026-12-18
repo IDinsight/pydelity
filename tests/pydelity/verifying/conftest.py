@@ -190,6 +190,7 @@ def page_item() -> Callable[..., Item]:
         data: dict[str, object] = {
             "bbox": [72.0, 100.0, 540.0, 130.0],
             "caption_of": None,
+            "caption_of_page": None,
             "container": None,
             "entries": None,
             "field": None,

@@ -12,7 +12,8 @@ code can decide about a verdict.
 A verdict names items, list entries and containers by the IDs in the two pages' page
 files. A box or table that page extraction gave as a table on one page and as a
 container on the other is recorded apart from the pieces, since no join links a
-table's content to a container's. The verdict file
+table's content to a container's. So is a caption on one page that names a table or
+figure on the other, since a caption joins no text. The verdict file
 (``page_breaks/<NNNN>-<NNNN>.json``, `BreakFile`) keeps the judge's verdict with its
 checks, hints, review issues and what it was made from, and the verifier's verdict
 with how it differs from the judge's.
@@ -38,7 +39,8 @@ from pydelity.surveying.schemas import StartMarker
 # ``continue_text`` joins a text item to a text item, or a code item to a code item.
 # ``continue_entry`` joins text where at least one end is a list entry. ``new_entry``
 # continues a list with a new entry, from the list on the earlier page, or from a text
-# item when page extraction read the list's part on that page as text.
+# item when page extraction read the list's part on that page as text, and its
+# ``level_change`` says how deep the new entry sits.
 # ``append_rows`` continues a table with new rows. ``merge_split_row`` merges the row
 # the break cuts with the later page's first row after any repeated header rows.
 type Join = Literal[
@@ -164,6 +166,17 @@ class BreakInputs(_Output):
     """The page-break verification settings used."""
 
 
+class CaptionLink(_Output):
+    """A caption on one page of a break that names tables or figures on the other."""
+
+    caption: str
+    """The ID of the caption item, on either page."""
+
+    items: list[str]
+    """The IDs of the tables and figures on the other page that the caption names,
+    in reading order."""
+
+
 class ContinuationMarker(_Output):
     """Words or symbols on the continued unit that say it continues."""
 
@@ -260,6 +273,13 @@ class ContinuingPiece(_Output):
     later_item: str
     """The ID of the item where the piece starts on the later page."""
 
+    level_change: int | None
+    """For ``new_entry``, how many levels deeper the later page's first entry sits
+    than the entry the piece ends in on the earlier page, counting a text item the
+    piece ends in as level 0. It is 1 for a sub-list under that entry, 0 for the next
+    entry of the same list, and -1 or less for an entry that goes back out to a list
+    further out. Null for every other join."""
+
     markers: list[ContinuationMarker]
     """Words or symbols on the continued unit on the later page that say it
     continues; empty when there are none."""
@@ -292,6 +312,11 @@ class MismatchedBox(_Output):
 
 class BreakVerdict(_Output):
     """A verdict on one break: whether content continues across it, and how."""
+
+    caption_links: list[CaptionLink]
+    """Each caption on one page that names a table or figure on the other page.
+    A link joins no text and does not count toward ``continues``. Empty when there
+    is none."""
 
     containers: list[ContinuingContainer]
     """Each bordered or shaded box that continues across the break, also when the

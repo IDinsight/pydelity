@@ -94,7 +94,11 @@ text_join, and the entry at each end that is a list.
 - new_entry: a list carries on with a new entry, which starts in a list on the page \
 after the break. It ends in the list on the page before the break, or in a text item \
 when that page's part of the list was extracted as text, such as its first entry. \
-Set earlier_entry and later_entry to null.
+Set earlier_entry and later_entry to null. Set level_change to how many levels deeper \
+the first entry on the page after the break sits than the entry the piece ends in, \
+counting a text item the piece ends in as level 0: 1 when it starts a sub-list under \
+that entry, 0 when it is the next entry of the same list, and -1 or less when it goes \
+back out to a list further out.
 - append_rows: a table carries on with new rows. Set repeated_header_rows and \
 continuing_cells.
 - merge_split_row: a table carries on, and the break cuts its last row on the page \
@@ -103,6 +107,17 @@ any repeated header rows. Set repeated_header_rows, cell_joins and \
 continuing_cells.
 Figures, form fields and formulas never carry on. Set to null every field that a \
 piece's join does not use.
+
+Roles. Both ends of a piece are items of the same role, as their item lines give it. \
+An item with role {ItemRole.HEADING.value} carries on only into another \
+{ItemRole.HEADING.value}, with continue_text, such as a title that the break cuts. A \
+heading is never a list entry, even when it is numbered or lettered like one. So when \
+content opens the page after the break under an item of another role, such as a list \
+under a heading that ends the page before the break, give it no piece. It follows that \
+item in reading order. In the same way, a {ItemRole.CAPTION.value} carries on only \
+into a {ItemRole.CAPTION.value}, and a {ItemRole.FOOTNOTE.value} only into a \
+{ItemRole.FOOTNOTE.value}. Caption links are not pieces, so a caption still links to a \
+table or figure.
 
 Text joins. text_join, each value of cell_joins, and the text_join of each \
 continuing cell say how two pieces of text join:
@@ -138,6 +153,16 @@ on into an entry with its own number or bullet. An entry that is complete on the
 before the break, followed by an entry with its own new number, is a new entry: use \
 new_entry, not continue_entry. A lead-in that introduces a list, even one that ends \
 with a colon, does not carry on into a first entry with its own number or bullet.
+
+Nested lists. Each page numbers its entries' levels by itself, from 0 for its \
+outermost entries, so a list that opens the page after the break can be at level 0 \
+there even when its parent entry is on the page before the break. A list that opens \
+the page after the break, under an entry that ends the page before the break with a \
+lead-in to it, is a sub-list of that entry: use new_entry with level_change 1. \
+Entries after the break that carry on a nested list keep the depth of the list they \
+carry on, whatever level their own page gives them, and level_change says that \
+depth. For continue_entry, the entry on the page after the break is the same entry \
+as the one it carries on, so it keeps that entry's depth.
 
 Tables. A table on the page after the break is the same table when its columns \
 match, nothing outside the grid announces a new table between the start of the page \
@@ -190,6 +215,16 @@ the other. Give each such box in mismatched_boxes, with the table's item ID on i
 page and the container's ID on the other, and join none of its content: no piece \
 links a table to items inside a container. A box that is a container on both pages \
 goes in containers.
+
+Captions across the break. A caption that ends the page before the break and names \
+a table or figure that starts the page after it, or a table or figure that ends the \
+page before the break and whose caption, such as its title or source line, starts \
+the page after it, goes in caption_links, with the caption's ID and the IDs of the \
+tables and figures it names on the other page, in reading order. Page furniture \
+between them does not count. An item's caption_of_page says whether page extraction \
+read it as the caption of a table or figure on the page before or after, and it can \
+be wrong. A caption that names another item, or no item on the other page, gets no \
+link. A link joins no text and is not a piece.
 
 Nothing carrying on is a valid answer. Set continues to true when you list at least \
 one piece, and to false with no pieces when nothing carries on. Decide from what the \
@@ -358,10 +393,10 @@ def item_line(item: Item, page: PageFile) -> str:
     Returns
     -------
     str
-        Its ID, kind, role, label, container, caption targets and box on the grid,
-        then the content fields its kind fills, and any other content field that is
-        set, as the page file has them. A figure gives its description, its text
-        and the table cell it is shown in.
+        Its ID, kind, role, label, container, caption targets, the neighboring
+        page a caption names, and box on the grid, then the content fields its kind
+        fills, and any other content field that is set, as the page file has them.
+        A figure gives its description, its text and the table cell it is shown in.
     """
 
     line: dict[str, object] = {
@@ -371,6 +406,7 @@ def item_line(item: Item, page: PageFile) -> str:
         "label": item.label,
         "container": item.container,
         "caption_of": item.caption_of,
+        "caption_of_page": item.caption_of_page,
         "box": _box(item.bbox, page),
     }
     content: dict[str, object] = {
