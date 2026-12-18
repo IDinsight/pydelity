@@ -76,7 +76,7 @@ def test_a_recovery_setting_that_is_not_a_boolean_stops_the_call(
     digest = hashlib.sha256(pdf.read_bytes()).hexdigest()
 
     with pytest.raises(ConfigError, match="recover_obscured must be a boolean"):
-        pydelity.extract(pdf, output_dir="out", recover_obscured=digest)
+        pydelity.extract(pdf, output_dir="out", recover_obscured=digest)  # ty: ignore[invalid-argument-type]
 
     assert mock.requests == []
 

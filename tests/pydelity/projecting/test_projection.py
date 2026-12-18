@@ -979,6 +979,84 @@ def test_lists_of_values_from_several_windows_are_combined_in_reading_order(
     ] == [("window_uncited", "section:u-p0000-001#1")]
 
 
+def test_an_equal_value_from_two_windows_keeps_the_support_of_both_places(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+) -> None:
+    """A title two windows give equal keeps the support each window gives it.
+
+    Two top-level sections, each a heading and a line, are windows of their own.
+    The first window copies the heading "Part 1" as the title. The second quotes
+    "Part 1" as the title from its line "Part 1 returns.". The domain holds the
+    title once, with no conflict, and both places as its support. The coverage
+    report lists the quoted line as partly cited, not uncited, since the quote is
+    kept as support for the title.
+    """
+
+    Path("schema.json").write_text(
+        json.dumps(
+            {
+                "additionalProperties": False,
+                "properties": {"title": _COPIED},
+                "type": "object",
+            }
+        ),
+        encoding="utf-8",
+    )
+    headings = ["u-p0000-001", "u-p0001-001"]
+    assemble_pdf(
+        [
+            page_answer(
+                page_item(label="Heading", role="heading", text=f"Part {page + 1}"),
+                page_item(text=line),
+            )
+            for page, line in enumerate(["Line 1.", "Part 1 returns."])
+        ],
+        mapping_answers=[
+            {
+                "before_first_heading": None,
+                "parts": [],
+                "sections": [
+                    {"path": "", "reason": None, "unit": unit} for unit in headings
+                ],
+            }
+        ],
+        outline_answers=[
+            {
+                "left_out": [],
+                "nodes": [{"parent": None, "unit": unit} for unit in headings],
+                "unmatched": [],
+            }
+        ],
+        projection_answers={
+            "section:u-p0000-001": {"value": {"title": {"copy": "u-p0000-001"}}},
+            "section:u-p0001-001": {
+                "value": {"title": {"from": ["u-p0001-002"], "quote": "Part 1"}}
+            },
+        },
+        run={"schema": "schema.json"},
+    )
+
+    domain, coverage = _loaded()
+    assert domain.value == {"title": "Part 1"}
+    assert coverage.conflicts == []
+    assert sorted(
+        (one.pointer, one.place, one.basis, one.start, one.end)
+        for one in coverage.support
+    ) == [
+        ("/title", "u-p0000-001", "copy", 0, 6),
+        ("/title", "u-p0001-002", "quote", 0, 6),
+    ]
+    listed = {
+        place.place: place.reason
+        for section in coverage.sections
+        for place in section.places
+    }
+    assert listed["u-p0001-002"] == "partly_cited"
+    assert "u-p0000-001" not in listed
+
+
 def test_items_that_cite_nothing_keep_their_place_and_one_answer_s_nulls_are_kept(
     grades_pdf: Callable[..., MockProviders],
 ) -> None:
@@ -2264,6 +2342,109 @@ def test_a_quote_may_be_a_list_marker_or_a_leading_number_with_or_without_the_re
         ("/grade/steps/1/text", True),
     ]
     assert _section_issues(domain.issues) == _uncited_sections(coverage)
+
+
+def test_a_crossing_answer_is_quoted_once_in_order_beside_both_option_states(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    table: Callable[..., dict[str, object]],
+) -> None:
+    """A reading's quote becomes one domain string cited by the cells it reads.
+
+    One row prints a checked box, an answer written as "go go home" and an
+    unchecked option "no" with "now" written after it. The page's reading is "go
+    now home": the second "go", then "now" in the next cell, then "home". The
+    projection answer quotes that reading by its table and ordinal and cites the
+    two checkbox states with their marks. With the verifier on, ``domain.json``
+    holds the quote once, cited by the two cells in first-use order, and both
+    states as given. The coverage report credits only the quoted ranges and the two
+    marks, so the unquoted first "go" and the option's own "no" leave both answer
+    cells partly cited.
+    """
+
+    crossing = table([["☑", "go go home", "☐ no now"]], header_rows=0)
+    crossing["readings"] = [
+        {
+            "pieces": [
+                {"cell": 1, "occurrence": 1, "row": 0, "separator": "", "text": "go"},
+                {"cell": 2, "occurrence": 0, "row": 0, "separator": " ", "text": "now"},
+                {
+                    "cell": 1,
+                    "occurrence": 0,
+                    "row": 0,
+                    "separator": " ",
+                    "text": "home",
+                },
+            ]
+        }
+    ]
+    schema = {
+        "additionalProperties": False,
+        "properties": {
+            "answer": {"type": ["string", "null"], "x-verbatim": True},
+            "no": {"type": "boolean"},
+            "other_text": OTHER_TEXT_SCHEMA,
+            "yes": {"type": "boolean"},
+        },
+        "type": "object",
+    }
+    unit = "u-p0000-001"
+    cells = [f"{unit}/r0/c{index}" for index in range(3)]
+    answer = {
+        "value": {
+            "$cites": [cells[0], cells[2]],
+            "$supports": [
+                {"occurrence": 0, "place": cells[0], "pointer": "/yes", "text": "☑"},
+                {"occurrence": 0, "place": cells[2], "pointer": "/no", "text": "☐"},
+            ],
+            "answer": {
+                "from": cells[1:],
+                "quote": "go now home",
+                "reading": {"ordinal": 0, "table": unit},
+            },
+            "no": False,
+            "yes": True,
+        }
+    }
+
+    assemble_pdf(
+        [page_answer(page_item("table", table=crossing))],
+        projection_answers={"before_first_heading": answer},
+        proposal_answers=[
+            {
+                "before_first_heading": {"path": "", "reason": None},
+                "domain_schema": schema,
+                "parts": [],
+                "sections": [],
+            }
+        ],
+        run={"advanced": {"projection": {"verify": True}}},
+    )
+
+    domain, coverage = _loaded()
+    assert domain.value == {"answer": "go now home", "no": False, "yes": True}
+    assert domain.verified
+    (quoted,) = domain.strings
+    assert [(citation.place, citation.pages) for citation in quoted.citations] == [
+        (cells[1], [0]),
+        (cells[2], [0]),
+    ]
+    assert sorted(
+        (one.pointer, one.place, one.component, one.basis, one.start, one.end)
+        for one in coverage.support
+    ) == [
+        ("/answer", cells[1], "text", "quote", 3, 5),
+        ("/answer", cells[1], "text", "quote", 6, 10),
+        ("/answer", cells[2], "text", "quote", 5, 8),
+        ("/no", cells[2], "mark", "value", 0, 1),
+        ("/yes", cells[0], "mark", "value", 0, 1),
+    ]
+    assert [
+        (gap.place, gap.reason)
+        for section in coverage.sections
+        for gap in section.places
+    ] == [(cells[1], "partly_cited"), (cells[2], "partly_cited")]
 
 
 def test_a_unit_placed_inside_its_section_s_record_joins_the_section_s_window(

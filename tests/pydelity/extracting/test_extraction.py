@@ -9,6 +9,7 @@ page and three lines of their own.
 # Standard Library
 import asyncio
 import base64
+import hashlib
 import json
 import re
 
@@ -26,7 +27,12 @@ import pydelity
 from pydelity.config.loading import resolve_config
 from pydelity.errors import ExtractionError, ProviderError, PydelityWarning
 from pydelity.extracting.extraction import page_context as make_page_context
-from pydelity.extracting.prompts import extract_page, verify_page
+from pydelity.extracting.prompts import (
+    SUPPLEMENT,
+    VISIBLE_TARGET,
+    extract_page,
+    verify_page,
+)
 from pydelity.extracting.rendering import RENDERING_SETTINGS, PdfWorker
 from pydelity.extracting.schemas import (
     AnswerItem,
@@ -249,6 +255,37 @@ def _boxes_pdf(*, pages: int) -> Path:
             page.draw_rect(
                 pymupdf.Rect(72, top, 540, top + 60), color=(0, 0, 0), fill=(0, 0, 0)
             )
+        document.save(path)
+    return path
+
+
+def _covered_scan_pdf() -> Path:
+    """Write a 2-page PDF of placed scans, the first partly under a gray box.
+
+    Each page places a raster with two black rules across the middle of the page.
+    The first page then draws an opaque gray box over part of both rules. Neither
+    page has a text layer.
+
+    Returns
+    -------
+    Path
+        The PDF, ``covered.pdf`` in the current folder.
+    """
+
+    scan = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 400, 200), False)
+    scan.set_rect(scan.irect, (255, 255, 255))
+    for x in range(40, 360):
+        for y in (80, 81, 82, 83, 120, 121, 122, 123):
+            scan.set_pixel(x, y, (0, 0, 0))
+    path = Path("covered.pdf")
+    with pymupdf.open() as document:
+        for index in range(2):
+            page = document.new_page(height=792, width=612)
+            page.insert_image(pymupdf.Rect(106, 296, 506, 496), pixmap=scan)
+            if index == 0:
+                page.draw_rect(
+                    pymupdf.Rect(200, 350, 400, 450), color=None, fill=(0.5, 0.5, 0.5)
+                )
         document.save(path)
     return path
 
@@ -1422,6 +1459,62 @@ def test_a_styled_answer_s_pieces_become_runs_and_its_fills_are_kept(
     assert all(check.passed for check in page.checks)
 
 
+def test_a_turned_page_s_marked_copy_outlines_its_box_where_the_upright_image_shows_it(
+    answer_item: Callable[..., AnswerItem],
+    mock_providers: Callable[..., MockProviders],
+    profile_labels: list[dict[str, object]],
+) -> None:
+    """A page the survey turns gets marked copies of its upright image.
+
+    The survey turns the one page by 90 degrees, so its upright image is wider than
+    tall. The verifier gets that image unmarked, then one marked copy of the same
+    size. The proposed box from 100 to 400 across and 200 to 500 down the 0-1000
+    grid is outlined there on the upright image, with no second turn, so the copy
+    changes along the box's left and top edges and not in its middle or the far
+    corner.
+    """
+
+    pdf = _blank_pdf(pages=1)
+    mock = mock_providers(
+        answers=[
+            _survey_answer(
+                profile_labels,
+                rotation=[{"degrees": 90, "first_page_index": 0, "last_page_index": 0}],
+            )
+        ],
+        page_answers={
+            0: {
+                "extractor": _answer(answer_item(box=[100, 200, 400, 500])),
+                "verifier": _PASSED,
+            }
+        },
+    )
+
+    pydelity.extract(pdf, advanced={"extraction": {"verify": True}}, output_dir="out")
+
+    (verifier,) = [request for request in mock.requests if request.agent == "verifier"]
+    (image,) = _page_images(pdf, rotations=[90])
+    parts = _parts(verifier, provider="anthropic")
+    assert parts[1] == image
+    assert parts[-2] == "Marked copy of the target, sheet 1 of 1."
+    clean = pymupdf.Pixmap(image)
+    marked = pymupdf.Pixmap(parts[-1])
+    assert (marked.width, marked.height) == (clean.width, clean.height)
+    assert clean.width > clean.height
+
+    def changed(x: float, y: float) -> bool:
+        """Tell whether the copy differs from the image at a fraction of its size."""
+
+        before = clean.pixel(int(x * clean.width), int(y * clean.height))
+        after = marked.pixel(int(x * clean.width), int(y * clean.height))
+        return any(abs(a - b) > 40 for a, b in zip(before, after, strict=True))
+
+    assert all(changed(0.1, y / 100) for y in range(25, 46, 5))
+    assert all(changed(x / 100, 0.2) for x in range(15, 36, 5))
+    assert not changed(0.25, 0.35)
+    assert not changed(0.95, 0.95)
+
+
 def test_a_verifier_correction_repeating_a_non_strict_failure_is_not_used_or_resent(
     answer_item: Callable[..., AnswerItem],
     mock_providers: Callable[..., MockProviders],
@@ -1756,6 +1849,76 @@ def test_an_answer_giving_a_non_strict_failure_again_is_kept_with_a_retry_left(
         for issue in page.issues
         if issue.check == "boxes"
     ] == [("boxes", "model_kept")]
+
+
+def test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models(
+    answer_item: Callable[..., AnswerItem],
+    mock_providers: Callable[..., MockProviders],
+    profile_labels: list[dict[str, object]],
+) -> None:
+    """With recovery on, a covered page's two requests add the supplementary view.
+
+    The first page draws a gray box over part of a placed scan, and the second
+    covers nothing. With ``recover_obscured=True``, the verifier on and no
+    neighboring pages, both of the first page's requests send the text about the
+    page, ending by naming the displayed target, then its clean image, the
+    supplementary view's label and the view itself, which has the clean image's
+    size but is not the same image. Its
+    page file records the view as present with the digest of the bytes sent. The
+    second page's requests send its clean image alone, and its page file records
+    the view as absent.
+    """
+
+    pdf = _covered_scan_pdf()
+    answer = _answer(answer_item(box=[150, 350, 850, 650]))
+    mock = mock_providers(
+        answers=[_survey_answer(profile_labels)],
+        page_answers={
+            index: {"extractor": answer, "verifier": _PASSED} for index in (0, 1)
+        },
+    )
+
+    pages = pydelity.extract(
+        pdf,
+        advanced={"extraction": {"neighbor_pages": 0, "verify": True}},
+        output_dir="out",
+        recover_obscured=True,
+    )
+
+    images = _page_images(pdf, rotations=[0, 0])
+    by_page = {
+        (request.page_index, request.agent): request
+        for request in mock.requests
+        if request.page_index is not None
+    }
+    sent = []
+    for agent in ("extractor", "verifier"):
+        text, image, label, view = _evidence_parts(
+            by_page[0, agent], image=images[0], legend=_LEGEND, provider="anthropic"
+        )
+        assert isinstance(text, str)
+        assert text.endswith(f"\n{VISIBLE_TARGET}")
+        assert (image, label) == (images[0], SUPPLEMENT)
+        assert isinstance(view, bytes)
+        assert view != images[0]
+        clean = pymupdf.Pixmap(images[0])
+        shown = pymupdf.Pixmap(view)
+        assert (shown.width, shown.height) == (clean.width, clean.height)
+        sent.append(view)
+        other_text, other_image = _evidence_parts(
+            by_page[1, agent], image=images[1], legend=_LEGEND, provider="anthropic"
+        )
+        assert isinstance(other_text, str)
+        assert VISIBLE_TARGET not in other_text
+        assert other_image == images[1]
+    assert sent[0] == sent[1]
+    first, second = (page.inputs.supplement for page in pages)
+    assert (first.status, first.sha256) == (
+        "present",
+        hashlib.sha256(sent[0]).hexdigest(),
+    )
+    assert (first.width_px, first.height_px) == (shown.width, shown.height)
+    assert (second.status, second.sha256) == ("absent", None)
 
 
 def test_an_inconsistent_survey_still_gives_every_page_a_context(
@@ -2832,3 +2995,51 @@ def test_turning_the_verifier_on_extracts_again_only_pages_it_has_not_reviewed(
         "the page is extracted again with the verifier"
         for index in range(2)
     ]
+
+
+def test_without_permission_a_covered_page_sends_no_supplement(
+    answer_item: Callable[..., AnswerItem],
+    mock_providers: Callable[..., MockProviders],
+    profile_labels: list[dict[str, object]],
+) -> None:
+    """With recovery off, the same covered page sends only its clean image.
+
+    With the verifier on and no neighboring pages, both of the first page's
+    requests send the text about the page and its clean image, with no
+    supplementary label or view and no mention of a displayed target, and its page
+    file records the view as off.
+    """
+
+    pdf = _covered_scan_pdf()
+    mock = mock_providers(
+        answers=[_survey_answer(profile_labels)],
+        page_answers={
+            0: {
+                "extractor": _answer(answer_item(box=[150, 350, 850, 650])),
+                "verifier": _PASSED,
+            }
+        },
+    )
+
+    (page,) = pydelity.extract(
+        pdf,
+        advanced={"extraction": {"neighbor_pages": 0, "verify": True}},
+        output_dir="out",
+        pages="1",
+    )
+
+    (image,) = _page_images(pdf, rotations=[0])
+    requests = [request for request in mock.requests if request.page_index == 0]
+    assert [request.agent for request in requests] == ["extractor", "verifier"]
+    for request in requests:
+        text, sent_image = _evidence_parts(
+            request, image=image, legend=_LEGEND, provider="anthropic"
+        )
+        assert isinstance(text, str)
+        assert sent_image == image
+        assert SUPPLEMENT not in request.texts
+        assert VISIBLE_TARGET not in text
+    assert (page.inputs.recover_obscured, page.inputs.supplement.status) == (
+        False,
+        "off",
+    )

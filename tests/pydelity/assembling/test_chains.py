@@ -2958,6 +2958,108 @@ def test_a_picture_placed_in_a_table_cell_is_listed_by_that_cell(
     ]
 
 
+def test_a_reading_on_a_later_page_keeps_its_ranges_in_the_joined_table_s_rows(  # noqa: PLR0913, PLR0917 - fixtures
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    find_unit: Callable[[DocumentFile, str], Unit],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+    table: Callable[..., dict[str, object]],
+) -> None:
+    """A crossing answer on the second page follows its rows into the joined table.
+
+    The second page repeats the header row, then writes "go now home" across a
+    printed rule: the second "go" of one cell, "now" in the cell below and "home"
+    back in the first. After the rows join, the reading names the joined table's
+    rows 2 and 3 with the same character ranges, keeps its separators and each
+    piece's page source, and reads as written. The cells keep their own text.
+    """
+
+    later = table([["Question", "Answer"], ["Why", "go go home"], ["Then", "now"]])
+    later["readings"] = [
+        {
+            "pieces": [
+                {"cell": 1, "occurrence": 1, "row": 1, "separator": "", "text": "go"},
+                {"cell": 1, "occurrence": 0, "row": 2, "separator": " ", "text": "now"},
+                {
+                    "cell": 1,
+                    "occurrence": 0,
+                    "row": 1,
+                    "separator": " ",
+                    "text": "home",
+                },
+            ]
+        }
+    ]
+    pages = [
+        page_answer(
+            page_item("table", table=table([["Question", "Answer"], ["Name", "Ana"]]))
+        ),
+        page_answer(page_item("table", table=later)),
+    ]
+    verdicts = {
+        0: continuing(
+            piece("append_rows", "p0000-001", "p0001-001", repeated_header_rows=1)
+        )
+    }
+    chain = {
+        "joined": True,
+        "reason": "One table over two pages.",
+        "units": [
+            {
+                "entries": None,
+                "item": None,
+                "kind": "table",
+                "table": {
+                    "header_rows": 1,
+                    "rows": [
+                        {"cells": None, "source": source}
+                        for source in (
+                            "p0000-001/r0",
+                            "p0000-001/r1",
+                            "p0001-001/r1",
+                            "p0001-001/r2",
+                        )
+                    ],
+                },
+                "text": None,
+            }
+        ],
+    }
+
+    _, document = assemble_pdf(pages, verdicts, chain_answers={"u-p0000-001": chain})
+
+    joined = find_unit(document, "u-p0000-001")
+    assert joined.table is not None
+    assert [
+        [None if one.text is None else one.text.text for one in row]
+        for row in joined.table.rows
+    ] == [
+        ["Question", "Answer"],
+        ["Name", "Ana"],
+        ["Why", "go go home"],
+        ["Then", "now"],
+    ]
+    (reading,) = joined.table.readings
+    assert (reading.ordinal, reading.pages, reading.text) == (0, [1], "go now home")
+    assert [
+        (
+            one.row,
+            one.cell,
+            one.start,
+            one.end,
+            one.separator,
+            (one.source.page_index, one.source.item, one.source.row, one.source.cell),
+        )
+        for one in reading.pieces
+    ] == [
+        (2, 1, 3, 5, "", (1, "p0001-001", 1, 1)),
+        (3, 1, 0, 3, " ", (1, "p0001-001", 2, 1)),
+        (2, 1, 6, 10, " ", (1, "p0001-001", 1, 1)),
+    ]
+
+
 def test_a_repeat_text_join_on_a_continuing_piece_keeps_both_texts_and_is_listed(  # noqa: PLR0913, PLR0917 - fixtures
     assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
     continuing: Callable[..., dict[str, object]],
