@@ -1,13 +1,16 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `AUDITING` `CycleMode`: `UNSET` `PendingCycleMode`: `UNSET`
+`WorkflowState`: `SCOPING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
 `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
-`CompletionPolicy`: `NONE` `Id`: `UNSET` `Request`: `UNSET` `Scope`: `NONE`
-`Architecture`: `NONE` `Development`: `NONE` `PromotionReason`: `NONE`
-`AuditTarget`: `NONE` `BlockedOn`: `NONE` `PendingVerificationCadence`: `NONE`
+`CompletionPolicy`: `FULL_DELIVERABLE` `Id`:
+`improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c` `Request`:
+`Improve PDF extraction fidelity and preserve information across the pipeline for all nine Open issues in graveyard/decisions_and_backlog.md. Address separately drawn overlays, verifier visibility of proposed boxes, handwriting crossing printed boundaries, figures in table cells with independent citations, omitted outline headings, nested boxes, coverage of marks and other non-text content without hiding missing cells, form field types, and GPT-6.3 Astra support and pricing including upstream versions, estimates, spend and all three providers across steps. Read the entire decisions file before auditing. Trace evidence, transformations, omissions, safeguards, assumptions, dependencies and regression risks through models and verifiers using data/ and pydelity-output/ (especially handwritten, handwritten_indic_astra, imnci and get_photo). Separate systematic limitations from model variability and deliberate choices. Evaluate suggestions and alternatives. Remain document-type, language and provider agnostic. Models decide meaning, code prepares evidence, keeps records and checks consistency. Respect settled decisions and user choices. Account for privacy, intentional redactions, tokens, cost, caching, resumability and compatibility. Exclude Postponed work absent a genuine dependency. No live model calls without explicit user approval. Auditor establishes context and hands off to Scoper.`
+`Scope`: `NONE` `Architecture`: `NONE` `Development`: `NONE` `PromotionReason`:
+`NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE` `PendingVerificationCadence`:
+`NONE`
 
 `BaselineReconciliation`: `NONE`
 
@@ -19,8 +22,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `INITIAL` `From`: `NONE` `FailureType`: `NONE` `Reason`:
-`Initial brownfield workflow state; cycle mode not yet selected.`
+`Kind`: `FORWARD` `From`: `AUDITING` `FailureType`: `NONE` `Reason`:
+`Auditor established the project baseline for all nine open issues. Scoper owns the next step.`
 
 ## Recovery
 
