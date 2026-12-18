@@ -348,11 +348,6 @@ Each item names the step that would pick it up. None is scheduled.
   window still stops the run. Page ranges for the outline and the domain schema,
   with their answers combined into one heading tree or one schema, would avoid
   that and keep every page as a PDF page.
-- **The `--schema` help text (domain schema).** The help for `--schema` in
-  `cli.py` says pydelity maps the document's outline to the user's schema. The
-  mapping also places the text before the first heading and the units and boxes
-  that go somewhere else, so the help could say "maps the document to it", as
-  the `schema` setting's docstring does.
 - **An outline longer than one answer (assembly).** The outline's answer grows
   with the number of heading units, and one answer of the default model holds at
   most 128,000 output tokens. A PDF whose outline needs more stops the run with

@@ -47,7 +47,7 @@ pydelity [OPTIONS] [pdf]
 - `--no-plain-text`, `-npt`: Give the text in document.json no new plain
   versions. Plain versions it already holds are kept.
 - `--schema`, `-s` `FILE`: A JSON file holding your own domain schema. pydelity
-  checks it and maps the document's outline to it instead of proposing a schema.
+  checks it and maps the document to it instead of proposing a schema.
 - `--document-only`, `-do`: End the run once document.json is written, and
   translated with --translate-to, with no domain schema.
 - `--schema-only`, `-so`: End the run once the domain schema is made, with no
