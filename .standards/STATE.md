@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Tester asks the user to commit the four new test scenarios to PR 53, and waits for its Windows wheel job (AC-033).`
+`Tester asks the user to commit the regenerated coverage_badge.svg (94%) to PR 53 so its Python 3.13 job can pass (AC-033).`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
