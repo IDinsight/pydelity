@@ -18,17 +18,20 @@ _PAINT = (
     "fill_image",
     "fill_image_mask",
 )
-_STATE = (
+_CLIP = (
     "clip_path",
     "clip_stroke_path",
     "clip_text",
     "clip_stroke_text",
     "clip_image_mask",
+    "end_mask",  # The finished soft mask clips paint until pop_clip.
+)
+_STATE = (
+    *_CLIP,
     "pop_clip",
     "begin_group",
     "end_group",
     "begin_mask",
-    "end_mask",
     "begin_tile",
     "end_tile",
     "render_flags",
@@ -91,11 +94,11 @@ class _Surface:
             start = (y - self.target.y) * self.target.width + box.x0 - self.target.x
             self.mask[start : start + box.width] = bytes([2]) * box.width
 
-    def record(self, *, before: bytes, box: pymupdf.IRect, kind: int) -> None:
-        """Use the actual before/after difference as the covering paint's mask."""
+    def record(self, *, before: bytes, box: pymupdf.IRect, kind: int) -> bool:
+        """Record the covering paint's mask and report whether the target changed."""
         after = self.snapshot(box)
         if before == after:
-            return
+            return False
         stride = box.width * _RGB
         for row in range(box.height):
             start = row * stride
@@ -122,12 +125,16 @@ class _Surface:
                         offset : offset + _RGB
                     ]
 
-    def snapshot(self, box: pymupdf.IRect) -> bytes:
+        return True
+
+    def snapshot(
+        self, box: pymupdf.IRect, *, samples: memoryview | None = None
+    ) -> bytes:
         """Copy the affected rows with a small margin for the contrast check."""
         first = (box.y0 - self.target.y) * self.target.stride + (
             box.x0 - self.target.x
         ) * _RGB
-        view = self.target.samples_mv
+        view = self.target.samples_mv if samples is None else samples
         return b"".join(
             view[start : start + box.width * _RGB]
             for start in range(
@@ -151,6 +158,7 @@ class _Replay(mupdf.FzDevice2):
         self.bounds = iter(bounds)
         self.draw = draw
         self.surface = surface
+        self.clips: list[list[tuple[pymupdf.IRect, int]]] = []
         self.depth = 0
         self.failed = False
         for name in (*_PAINT, *_STATE):
@@ -160,16 +168,11 @@ class _Replay(mupdf.FzDevice2):
         """Pass borrowed native handles back to MuPDF inside their callback."""
         try:
             if name in _PAINT:
-                box = next(self.bounds)
-                if box and self.depth:
-                    self.surface.exclude(box)
-                elif box and name != "ignore_text":
-                    before = self.surface.snapshot(box)
-                    self._send(name, *args)
-                    self.surface.record(
-                        before=before, box=box, kind=_PAINT.index(name) + 1
-                    )
-                    return 0
+                return self._paint(name, *args)
+            if name in _CLIP:
+                self.clips.append([])
+            if name == "pop_clip":
+                return self._pop_clip()
             if name in {"begin_group", "begin_mask", "begin_tile"}:
                 self.depth += 1
             if name in {"end_group", "end_mask", "end_tile"}:
@@ -179,6 +182,46 @@ class _Replay(mupdf.FzDevice2):
             # Never propagate a Python exception through a native callback.
             self.failed = True
             return 0
+
+    def _observe(self, name: str, *args: object, box: pymupdf.IRect, kind: int) -> int:
+        """Compare the target across a paint or the closing of its clip."""
+        before = self.surface.snapshot(box)
+        result = self._send(name, *args)
+        self._record(before=before, box=box, kind=kind)
+        return result
+
+    def _paint(self, name: str, *args: object) -> int:
+        """Observe eligible paint and keep uncertain groups visible."""
+        box = next(self.bounds)
+        if box and self.depth:
+            self.surface.exclude(box)
+        elif box and name != "ignore_text":
+            return self._observe(name, *args, box=box, kind=_PAINT.index(name) + 1)
+        return self._send(name, *args)
+
+    def _pop_clip(self) -> int:
+        """Check for pixels that MuPDF composites only when the clip closes."""
+        pending = self.clips.pop()
+        if not pending:
+            return self._send("pop_clip")
+        if len(pending) == 1:
+            box, kind = pending[0]
+            return self._observe("pop_clip", box=box, kind=kind)
+
+        # Share one copy across overlapping bounds instead of keeping an image
+        # per paint. Compare each bound separately to retain ambiguity checks.
+        samples = memoryview(self.surface.target.samples)
+        result = self._send("pop_clip")
+        for box, kind in pending:
+            before = self.surface.snapshot(box, samples=samples)
+            self._record(before=before, box=box, kind=kind)
+        return result
+
+    def _record(self, *, before: bytes, box: pymupdf.IRect, kind: int) -> None:
+        """Keep bounds alone while an enclosing clip may still hold the paint."""
+        changed = self.surface.record(before=before, box=box, kind=kind)
+        if not changed and self.clips:
+            self.clips[-1].append((box, kind))
 
     def _send(self, name: str, *args: object) -> int:
         """Forward raw colors directly, without converting to an RGB tuple."""
@@ -260,6 +303,6 @@ def replay(
     finally:
         mupdf.fz_close_device(device)
         mupdf.fz_close_device(draw)
-    if device.failed or device.depth or list(device.bounds):
+    if device.failed or device.clips or device.depth or list(device.bounds):
         raise ValueError("Incomplete display replay")
     return surface.combine(visible)

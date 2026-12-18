@@ -590,6 +590,44 @@ execution.
   failure, retry and stable absence. No live requests, actual charges or
   supplementary rendering of any PDF. Legibility on the original examples still
   requires separate permission and assessment.
+- Recovery frame 1 for F-5, run from the repository root on macOS with Python
+  3.13.9 and PyMuPDF 2.1. Only `src/pydelity/extracting/replay.py` changed over
+  `30e6af8`, SHA-256
+  `664d60adeae5dab1d559ed6cf7143db7f655a83e92543d1cd22856b684c6f0a5`. During
+  replay, keep bounds and paint kinds for unchanged candidates inside clips.
+  Compare the actual target across each pop and pass unresolved bounds to the
+  enclosing clip. Several pending paints share one temporary target copy at pop.
+  Overlapping bounds can conservatively exclude uncertain detail.
+- `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --disable-warnings --tb=short tests/pydelity/extracting/test_replay.py`
+  passed all six unchanged cases after the fix.
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --disable-warnings --tb=short -n 4`
+  passed all 685 on repeat with 34 warnings. The first run passed 683 with a
+  missing package metadata error in assembly and a subprocess import failure.
+  The editable installation changed during that run. Verified the installed
+  version and repeated without changing source or tests.
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --disable-warnings --tb=short --doctest-modules src`
+  passed 123 with one skip. `.venv/bin/ruff check --no-cache src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise`, `git diff --check` and
+  `.venv/bin/interrogate --generate-badge <temporary-directory> src` passed.
+  Docstring coverage was 100%. The default badge path was read-only.
+- In-memory checks with `.venv/bin/python -B -c` covered nine clip and paint
+  arrangements at four rotations. Clipped-out and competing covers gave no
+  supplement. For the rest each changed sample matched the uncovered scan and
+  all covered black stripes returned. Separate text and image mask clips changed
+  only painted pixels. The soft mask and transparency group samples stayed
+  visible-only.
+- With the same interpreter, a synthetic scan under clipped text, temporary
+  output, MockProviders and a loopback guard, `pydelity.extract` refreshed a
+  simulated cached absence. Both requests sent matching supplementary bytes
+  after the clean image, consistent with the new digest. An unchanged rerun sent
+  no requests. Recovery off sent only the clean page before verifier markings.
+- Under the local rendering authorization in the verification report, checked
+  only `data/handwritten.pdf` index 0 through `PdfWorker.supplement` with the
+  saved PDF digest and sockets blocked. Status was `present`. The distinct JPEG
+  matched its digest and the clean view's 1623 × 2296 dimensions and resolution.
+  No private pixels viewed or saved, no transcription, live requests or spend.
+  Tester still needs to check legibility and live results.
 
 ---
 
@@ -1547,6 +1585,19 @@ with ExitStack() as stack:
 ---
 
 ## Plan Notes
+
+- F-5 recovery from full verification, frame 1. At `30e6af8` the source matched
+  `4c83c57` and the committed tests reproduced Tester's digest
+  `20f0a57c3f4e26e8`. Scope, design, context and the pre-recovery plan matched
+  the
+  [verification report](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md).
+  Before the fix the DEV-008 replay command passed five cases and reproduced the
+  missing supplement at line 201 of `test_replay.py`. Reopened and completed
+  only DEV-008 under the approved plan. Checked verifier evidence and reuse
+  through DEV-010 and DEV-018. All 18 steps are done. No intervening phase needs
+  a rerun. Tester resumes Suspended Assignment 2 with the changed replay source,
+  unchanged tests and pending independent assessment of the authorized page,
+  live results and Windows CI.
 
 - Recovery frame 1 returns to full verification. DEV-007 corrected F-2 and F-3
   in `70510b5`. DEV-016 corrected F-1 and F-4 on top of that commit. Rechecked
