@@ -286,7 +286,7 @@ def _current(
 def _domain_fingerprint(
     inputs: DomainInputs, *, files: Sequence[WindowAnswerFile]
 ) -> str:
-    """Return the fingerprint of what ``domain.json`` depends on.
+    """Return the shared fingerprint of ``domain.json`` and its coverage report.
 
     Parameters
     ----------
@@ -298,13 +298,14 @@ def _domain_fingerprint(
     Returns
     -------
     str
-        The ``sha256:`` fingerprint of the inputs and ``domain.json``'s schema
-        version.
+        The ``sha256:`` fingerprint of the inputs, kept answers and both output
+        schema versions.
     """
 
     return fingerprint(
         inputs.model_dump(mode="json")
         | {
+            "coverage_schema_version": DOMAIN_COVERAGE_SCHEMA_VERSION,
             "schema_version": DOMAIN_SCHEMA_VERSION,
             "answers": [
                 fingerprint(

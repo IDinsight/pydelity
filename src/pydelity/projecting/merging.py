@@ -441,7 +441,9 @@ def _combine(kept: _Value, given: _Value) -> _Value | None:
         else:
             kept.items = _combined(kept.items, given.items)
         return kept
-    return kept if _same(_json(kept), _json(given)) else None
+    if not _same(other=_json(given), value=_json(kept)):
+        return None
+    return _with_support(given=given, kept=kept)
 
 
 def _combined(kept: Sequence[_Value], given: Sequence[_Value]) -> list[_Value]:
@@ -480,10 +482,11 @@ def _combined(kept: Sequence[_Value], given: Sequence[_Value]) -> list[_Value]:
             combined.append(item)
             continue
         matched.add(index)
-        other = combined[index]
+        other = _with_support(given=item, kept=kept[index])
         if isinstance(item, _String) and isinstance(other, _String):
             ordering = dict.fromkeys([*other.ordering, *item.ordering])
-            combined[index] = replace(other, ordering=tuple(ordering))
+            other = replace(other, ordering=tuple(ordering))
+        combined[index] = other
     return combined
 
 
@@ -1104,8 +1107,8 @@ def _merge_items(items: list[_Value], *, rule: ArrayItems) -> list[_Value]:
         One item for each group of `_groups`, the group's first item with the others
         merged into it, in the order of the groups' first items. Items that one
         answer gives are never merged with each other. Items grouped by their key
-        fields are equal in key form there, so the first item's key values are kept
-        and the others' are not compared.
+        fields keep the first spelling of each key and the support from every
+        matching key.
     """
 
     merged = []
@@ -1114,13 +1117,16 @@ def _merge_items(items: list[_Value], *, rule: ArrayItems) -> list[_Value]:
         for index in group[1:]:
             other = items[index]
             if (
-                isinstance(other, _Object)
+                isinstance(base, _Object)
+                and isinstance(other, _Object)
                 and rule.keys
-                and _item_key(other, keys=rule.keys) is not None
+                and _item_key(item=other, keys=rule.keys) is not None
             ):
                 for name in rule.keys:
-                    del other.properties[name]
-            _combine(base, other)
+                    base.properties[name] = _with_support(
+                        given=other.properties.pop(name), kept=base.properties[name]
+                    )
+            _combine(given=other, kept=base)
         merged.append(base)
     return merged
 
@@ -1844,6 +1850,29 @@ def _value_citations(value: _Value, *, emit: _Emit) -> list[str]:
     if isinstance(value, _Array):
         return _array_citations(value, emit=emit)
     return _in_order(value.citations, places=emit.places)
+
+
+def _with_support(*, given: _Value, kept: _Value) -> _Value:
+    """Carry support between values the merge has already matched.
+
+    A matched key or array item can contain nested values. Follow the matched
+    structure so each contribution stays with its scalar until final sorting.
+    """
+    if isinstance(kept, _Plain | _String) and isinstance(given, _Plain | _String):
+        extra = tuple(part for part in given.origins if part not in kept.origins)
+        if extra:
+            return replace(kept, origins=kept.origins + extra)
+    elif isinstance(kept, _Array) and isinstance(given, _Array):
+        kept.items = [
+            _with_support(given=right, kept=left)
+            for left, right in zip(kept.items, given.items, strict=True)
+        ]
+    elif isinstance(kept, _Object) and isinstance(given, _Object):
+        for name, child in given.properties.items():
+            kept.properties[name] = _with_support(
+                given=child, kept=kept.properties[name]
+            )
+    return kept
 
 
 @dataclass(frozen=True)

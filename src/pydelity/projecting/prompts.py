@@ -467,9 +467,9 @@ def answer_form(schema: _Node) -> dict[str, JsonValue]:
     ... }
     >>> form = answer_form(schema)
     >>> list(form["properties"])
-    ['$cites', 'name']
+    ['$cites', '$supports', 'name']
     >>> [choice.get("required") for choice in form["properties"]["name"]["anyOf"]]
-    [['copy'], ['quote', 'from'], None]
+    [['copy'], ['quote', 'from'], ['reading', 'quote', 'from'], None]
     >>> "anyOf" in schema["properties"]["name"]
     False
     """

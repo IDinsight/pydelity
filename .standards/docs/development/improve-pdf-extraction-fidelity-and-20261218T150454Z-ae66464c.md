@@ -6,9 +6,8 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 # Development Plan
 
 `Cycle`: `improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c` `Mode`:
-`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
-`Current Increment`: `NONE`
+`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `COMPLETE`
+`Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`: `NONE`
 
 ## Implementation Contract
 
@@ -1121,7 +1120,7 @@ PY
 
 ### DEV-016 — Trace final values to specific source components
 
-`Status`: `PENDING` `Depends On`: `DEV-013, DEV-014, DEV-015` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-013, DEV-014, DEV-015` `Acceptance`:
 `AC-017, AC-018, AC-019, AC-020, AC-021, AC-023, AC-027, AC-028, AC-030`
 
 **Goal**
@@ -1176,6 +1175,55 @@ sources. Compare final pointers, order, costs and unchanged user data.
   [3, 5), [5, 8) and [6, 10). Loaded values stayed unchanged and resume made
   zero requests. DEV-017 replaces the old gap calculation. No live requests,
   charges or supplemental rendering.
+- Recovery frame 1, F-1 and F-4. Checked the working tree over `70510b5` on
+  macOS from the repository root. SHA-256 of `git diff HEAD -- src/pydelity` was
+  `c7df576f1e8d5eb676bf68a658cc040963624d49d1a24e0546a797bb38a3e82d`. The eight
+  checks in the original command in Plan Notes passed unchanged. The grade line
+  now reads `partly_cited`. The example in `answer_form` shows `$supports` and
+  the reading choice. The form itself is unchanged.
+- `.venv/bin/python -B -c` exercised `merge_answers` in memory. Equal scalars,
+  paired array items, nested items and matching record keys keep distinct
+  contributions. Checked NFC and whitespace key comparisons, first spelling,
+  repeated items in one window, escaped pointers and final order after sorting.
+  Duplicate sources did not add another entry. A source outside the window and a
+  discarded conflict received no credit. False and zero conflicted.
+- With sockets blocked, the same interpreter compared the merge at `70510b5`
+  with the working tree using saved answers in `pydelity-output/`. Added
+  `bbox_valid` and empty `readings` in memory only and matched the rebuilt
+  window IDs. All four values equaled the saved values. Objects, strings,
+  conflicts, issues and gap counts stayed unchanged. No support was lost or
+  duplicated. Across three windows, handwritten went from 518 to 520 supports,
+  adding the /issuing_body quote at [0, 34) and the /version copy at [0, 13).
+  Copy and quote can describe the same range, which counts once for coverage.
+  Totals stayed at 64 for handwritten_indic_astra, 269 for get_photo and 8,245
+  for imnci. The 12 unresolved picture links remain visible.
+- A temporary run of the grades fixture with the merge and domain fingerprint
+  from `70510b5` initially reused stale coverage twice. Included the existing
+  coverage schema version in the local domain fingerprint. Repeating the run
+  with the corrected code rebuilt both outputs on first resume. Support grew
+  from five entries to seven. The next resume kept the new fingerprint. The
+  estimate was zero, both saved window files stayed byte-identical, the value
+  stayed the same and neither resume sent a request. Used the local stand-ins
+  with external connections blocked. Reran the DEV-018 example with
+  `.venv/bin/python -B -` and saw five supported ranges, two partly cited cells,
+  zero additional estimated USD and zero new requests.
+- From the repository root on Python 3.13.9,
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --disable-warnings --tb=short -n 4 tests`
+  passed 668 tests with 34 warnings.
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --disable-warnings --tb=short --doctest-modules src -rs`
+  passed 123 doctests with one explicit `+SKIP` and five warnings. Repeated in a
+  temporary copy of the current source, tests, examples and package inputs with
+  `uv sync --offline --locked --python 3.14 --quiet`. Python 3.14.10 with `-n 3`
+  for tests and without `-rs` for doctests gave the same totals and 29 and five
+  warnings respectively. In that copy,
+  `.venv/bin/interrogate --no-color --omit-covered-files src` gave 100%.
+  `uv build --offline --quiet` and `.venv/bin/twine check --strict` on the
+  resulting wheel and source distribution passed.
+- `.venv/bin/ruff format --check --no-cache src`,
+  `.venv/bin/ruff check --no-cache src`,
+  `.venv/bin/ty check src --output-format concise`, `git diff --check` and
+  `node .standards/bin/check.mjs` passed. No Windows run, live requests,
+  charges, supplementary rendering or changes to Tester files.
 
 ---
 
@@ -1499,6 +1547,14 @@ with ExitStack() as stack:
 ---
 
 ## Plan Notes
+
+- Recovery frame 1 returns to full verification. DEV-007 corrected F-2 and F-3
+  in `70510b5`. DEV-016 corrected F-1 and F-4 on top of that commit. Rechecked
+  the affected hint, coverage and resume behavior through DEV-018. No
+  intervening phase needs a rerun. Scope, design and Tester inputs under
+  `tests/` are unchanged. Tester resumes Suspended Assignment 1 against the
+  current source, including the local refresh of previously merged results.
+  These checks are Developer feedback. The independent assessment remains open.
 
 - Recovery frame 1 interrupts full verification. At `0c43536` the source matches
   `1d0b954`. The committed test changes reproduce the Tester input digest
