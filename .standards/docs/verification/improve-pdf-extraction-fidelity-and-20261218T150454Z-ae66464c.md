@@ -6,7 +6,7 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 # Verification Report
 
 `Cycle`: `improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c` `Mode`:
-`REVERIFY` `Status`: `IN_PROGRESS` `User Style`: `tony` `Assessment Purpose`:
+`REVERIFY` `Status`: `COMPLETE` `User Style`: `tony` `Assessment Purpose`:
 `FULL` `Assessment Target`: `NONE`
 
 ## Assessed Inputs
@@ -33,7 +33,8 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
   no test. The user then committed four scenarios in `test_projection.py`
   (AC-013, AC-016) at `fe43b67`, with the regenerated reference pages and these
   records and no source change; digest of `git diff 6777a44 fe43b67 -- tests`:
-  `de3dc980932c385f`, the content assessed.
+  `de3dc980932c385f`, the content assessed. `70ff076` then changed only
+  `coverage_badge.svg` and these records. Draft PR 53 heads at `70ff076`.
 - Environment: macOS Darwin 27.2.0, Python 3.13.9 in `.venv`, Python 3.14.10 in
   a scratch environment synced offline from `uv.lock`. pydantic-ai-slim 2.82.0,
   genai-prices 0.4.0.
@@ -80,7 +81,7 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 | AC-030 | Full suites; hint retention; four-document replay | VERIFIED offline. All four replayed values are unchanged and `handwritten` regains its two supports (518 to 520). Hints keep 98–100% of spans on text-layer fixtures. |
 | AC-031 | `test_a_visible_arabic_title_and_subtitle_are_kept`; hint retention; version constants | VERIFIED. Arabic keeps 98.0% of spans (20.4% before the fix). No probe, prompt or output version changed. |
 | AC-032 | Replay, hint retention, repricing and estimates | VERIFIED offline. Losses come from processing, not the model. No saved run had verification on, so on and off are compared through estimates only. |
-| AC-033 | Full suites and doctests on 3.13 and 3.14; ruff, ty, interrogate; build, `twine check --strict`, lock check; CI on draft PR 53 at `fe43b67` | PARTIAL. On CI, the wheel build, install and smoke test (CLI and Python API with each provider against the stand-in) pass on Windows, macOS and Ubuntu; the Python 3.14 tests pass; the 3.13 job passes every git hook and lint recipe, with no generated file changed, then 689 tests and 123 doctests (1 skipped). It fails only its last step: `coverage_badge.svg` still reads 95% and total coverage is now 94% (18,949 statements, 722 missed, 5,402 branches, 581 partial). The local test recipe gives the same numbers and rewrote the badge to 94%; it waits for the user's commit and a green rerun. |
+| AC-033 | Full suites and doctests on 3.13 and 3.14; ruff, ty, interrogate; build, `twine check --strict`, lock check; CI on draft PR 53 at `fe43b67` and `70ff076` | VERIFIED. At `70ff076` every PR 53 check passes. The wheel build, install and smoke test (CLI and Python API with each provider against the stand-in) pass on Windows, macOS and Ubuntu. The Python 3.13 job passes every git hook and lint recipe with no generated file changed, 689 tests, 123 doctests (1 skipped) and the coverage badge check (94%: 18,949 statements, 722 missed, 5,402 branches, 581 partial). The Python 3.14 tests pass. Locally on macOS the same suites, static and package checks pass. |
 | AC-034 | Approved live runs `handwritten_ro`, then `imnci_p60` and `get_photo_p7` (each first on one page, then on all pages) | VERIFIED. Each `report.html` shows the models, the verification requested for every step, the selected pages and their page images, the recovery notice, warnings, review issues and spend by step, for the run and the folder. Per page and for the survey it also says whether a verifier ran, so reused verified work in the unverified `imnci` run stays visible. Totals equal `run.json` and `cost.jsonl` for every folder, with no unpriced request. `handwritten_ro` has 23 remaining review issues (22 `heading_left_out`, 1 `box_forms_differ`); `get_photo_p7` 5 `heading_left_out`; `imnci_p60` 374 (184 `heading_left_out`, 98 `text_added`, 81 `text_outside_box`, 10 `reading_order`, 1 `contents_unmatched`). Offline provider results live only in tests. |
 | AC-035 | None | PENDING Documenter. Guides, examples and reference. |
 
@@ -255,10 +256,10 @@ offline results whose inputs `6777a44` does not touch are kept and say so.
 
 ## Open Findings and Dependencies
 
-- **Coverage badge, AC-033 (blocking).** CI's 3.13 job fails only because
-  `coverage_badge.svg` is out of date (95% committed, 94% measured). The test
-  recipe rewrote it locally; it is uncommitted. Needed: the badge committed
-  and PR 53's checks green.
+- **Coverage badge, AC-033: resolved.** At `fe43b67` CI's 3.13 job failed
+  only because `coverage_badge.svg` read 95% against a measured 94%. The local
+  test recipe rewrote it, the user committed it at `70ff076`, and every check
+  passes.
 - **Stale reference pages, AC-033: resolved.** At `6777a44` CI's lint job
   failed because nine generated reference pages were stale. The user
   regenerated and committed them at `fe43b67`, and CI's lint recipes now leave
@@ -297,8 +298,9 @@ offline results whose inputs `6777a44` does not touch are kept and say so.
     already count one supplementary image per authorized page.
 - **User decisions, 2026-12-18.** Q1 to Q5 are answered. Q6, a pull request
   for CI, is answered: the user opened draft PR 53. Q7, committing the four
-  scenarios, is answered: the user committed them at `fe43b67`. Q8 is open and
-  recorded in `BlockedOn`: commit the regenerated coverage badge.
+  scenarios, is answered: the user committed them at `fe43b67`. Q8,
+  committing the coverage badge, is answered: the user committed it at
+  `70ff076`. `BlockedOn` is `NONE`.
   - Q5, AC-012 and AC-016: the user ran full `imnci` (verification off) and
     `get_photo` (verification on) runs in the earlier folders.
   - Q1, AC-006: render `handwritten` index 0 locally; Tester may view it.
@@ -314,11 +316,16 @@ offline results whose inputs `6777a44` does not touch are kept and say so.
 
 ## Resume or Handoff
 
-Suspended Assignment 2 was restored when the F-5 Recovery Frame 1 returned.
-F-5 is verified, and every current AC has its live and offline evidence except
-AC-033's Windows result and AC-035, which waits on Documenter.
+Suspended Assignment 2 was restored when the F-5 Recovery Frame 1 returned and
+is complete. The full gate passes: every current AC has valid evidence except
+AC-035, which waits on Documenter for the guides, examples and reference
+explanations, and AC-001 and AC-002, which are Architect's design evidence. No
+implementation, upstream or verification defect is open, and no Tester-owned
+obligation or blocking question remains.
 
-Next action: once the badge is committed, read PR 53's checks and confirm the
-new head changes only `coverage_badge.svg` (and these records). If every check
-passes, mark the report `COMPLETE`, clear `BlockedOn`, run
-`node .standards/bin/check.mjs`, and hand off to Reviewer (`IMPLEMENTATION`).
+Handed off to Reviewer, review kind `IMPLEMENTATION`
+(`TESTING -> REVIEWING_IMPLEMENTATION`), at `70ff076` on draft PR 53. For the
+Reviewer: the observations under Open Findings are smaller issues for the
+major-only bar, and the live-run outputs are under
+`pydelity-output/acceptance/` (the authorized `handwritten` results in its
+`recovered/` folder; do not transcribe the recovered contact details).
