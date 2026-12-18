@@ -500,6 +500,118 @@ def _left_out_issues(
     return issues
 
 
+def _notes(
+    answer_file: MappingAnswerFile | ProposalAnswerFile | None,
+    *,
+    plan: "SchemaPlan",
+) -> SchemaNotesFile:
+    """Build the notes from the answer used.
+
+    Parameters
+    ----------
+    answer_file
+        The proposal or mapping, saved in ``schema/``, or ``None`` when a document
+        with no outline sections and no units needed no mapping.
+    plan
+        The step's plan.
+
+    Returns
+    -------
+    SchemaNotesFile
+        The notes for the given answer.
+
+    Raises
+    ------
+    RuntimeError
+        If a mapping's plan has no schema.
+    """
+
+    document = plan.document
+    before_first_heading: BeforeFirstHeadingAnswer | None = None
+    parts: list[PartAnswer] = []
+    sections: list[SectionAnswer] = []
+    failures: dict[SchemaCheckName, list[CheckFailure]] = {}
+    # The checks are run again on the answer kept, which is the one written.
+    if isinstance(answer_file, ProposalAnswerFile):
+        kept = answer_file.kept
+        schema = kept.domain_schema
+        failures = mark_kept(
+            run_proposal_checks(kept, document=document, printed=plan.pack.printed),
+            saved=answer_file.checks,
+        )
+        before_first_heading, parts, sections = (
+            kept.before_first_heading,
+            kept.parts,
+            kept.sections,
+        )
+    else:
+        schema = plan.source.schema
+        if schema is None:
+            raise RuntimeError("a mapping needs the schema it maps")
+        if answer_file is not None:
+            kept = answer_file.kept
+            failures = mark_kept(
+                run_mapping_checks(kept, document=document, schema=schema),
+                saved=answer_file.checks,
+            )
+            before_first_heading, parts, sections = (
+                kept.before_first_heading,
+                kept.parts,
+                kept.sections,
+            )
+
+    record = None
+    checks = []
+    if answer_file is not None:
+        checks = check_results(failures, attempts=answer_file.attempts)
+        name = answer_file_name(
+            fingerprint=answer_file.fingerprint, kind=answer_file.kind
+        )
+        record = AnswerRecord(
+            checks=[*checks],
+            file=f"{SCHEMA_FOLDER_NAME}/{name}",
+            kind=answer_file.kind,
+            page_index=None,
+            target=None,
+            verification=_outcome(answer_file.verification),
+        )
+    # The check failures come first, then the verifier's problems no correction
+    # fixed, then the answer and review that saw the document as text, then the
+    # sections left out.
+    issues = _issues(failures)
+    inputs = plan.inputs
+    if answer_file is not None and record is not None:
+        issues += _verifier_issues(record)
+        issues += _pages_as_text_issues(answer_file, page_count=document.page_count)
+        inputs = answer_file.inputs
+    paths = heading_paths(document)
+    issues += _left_out_issues(sections, document=document, paths=paths)
+    return SchemaNotesFile(
+        answer=record,
+        before_first_heading=before_first_heading,
+        checks=checks,
+        domain_schema=schema,
+        fingerprint=_notes_fingerprint(inputs, answer=answer_file),
+        inputs=inputs,
+        issues=issues,
+        parts=_part_notes(parts, document=document),
+        pydelity_version=version("pydelity"),
+        schema_file=plan.source.schema_file,
+        schema_source=plan.source.kind,
+        schema_version=SCHEMA_NOTES_SCHEMA_VERSION,
+        sections=[
+            SectionNote(
+                heading_path=paths.get(section.unit, []),
+                path=section.path,
+                reason=section.reason,
+                unit=section.unit,
+            )
+            for section in sections
+        ],
+        verified=answer_file is not None and answer_file.verification is not None,
+    )
+
+
 def _notes_fingerprint(
     inputs: MappingInputs | ProposalInputs,
     *,
@@ -1012,124 +1124,6 @@ def _verifier_issues(record: AnswerRecord) -> list[ReviewIssue]:
     ]
 
 
-def _write_notes(
-    answer_file: MappingAnswerFile | ProposalAnswerFile | None,
-    *,
-    output_folder: Path,
-    plan: "SchemaPlan",
-) -> SchemaNotesFile:
-    """Write ``schema_notes.json`` from the answer used.
-
-    Parameters
-    ----------
-    answer_file
-        The proposal or mapping, saved in ``schema/``, or ``None`` when a document
-        with no outline sections and no units needed no mapping.
-    output_folder
-        The output folder.
-    plan
-        The step's plan.
-
-    Returns
-    -------
-    SchemaNotesFile
-        The notes, as written.
-
-    Raises
-    ------
-    RuntimeError
-        If a mapping's plan has no schema.
-    """
-
-    document = plan.document
-    before_first_heading: BeforeFirstHeadingAnswer | None = None
-    parts: list[PartAnswer] = []
-    sections: list[SectionAnswer] = []
-    failures: dict[SchemaCheckName, list[CheckFailure]] = {}
-    # The checks are run again on the answer kept, which is the one written.
-    if isinstance(answer_file, ProposalAnswerFile):
-        kept = answer_file.kept
-        schema = kept.domain_schema
-        failures = mark_kept(
-            run_proposal_checks(kept, document=document, printed=plan.pack.printed),
-            saved=answer_file.checks,
-        )
-        before_first_heading, parts, sections = (
-            kept.before_first_heading,
-            kept.parts,
-            kept.sections,
-        )
-    else:
-        schema = plan.source.schema
-        if schema is None:
-            raise RuntimeError("a mapping needs the schema it maps")
-        if answer_file is not None:
-            kept = answer_file.kept
-            failures = mark_kept(
-                run_mapping_checks(kept, document=document, schema=schema),
-                saved=answer_file.checks,
-            )
-            before_first_heading, parts, sections = (
-                kept.before_first_heading,
-                kept.parts,
-                kept.sections,
-            )
-
-    record = None
-    checks = []
-    if answer_file is not None:
-        checks = check_results(failures, attempts=answer_file.attempts)
-        name = answer_file_name(
-            fingerprint=answer_file.fingerprint, kind=answer_file.kind
-        )
-        record = AnswerRecord(
-            checks=[*checks],
-            file=f"{SCHEMA_FOLDER_NAME}/{name}",
-            kind=answer_file.kind,
-            page_index=None,
-            target=None,
-            verification=_outcome(answer_file.verification),
-        )
-    # The check failures come first, then the verifier's problems no correction
-    # fixed, then the answer and review that saw the document as text, then the
-    # sections left out.
-    issues = _issues(failures)
-    inputs = plan.inputs
-    if answer_file is not None and record is not None:
-        issues += _verifier_issues(record)
-        issues += _pages_as_text_issues(answer_file, page_count=document.page_count)
-        inputs = answer_file.inputs
-    paths = heading_paths(document)
-    issues += _left_out_issues(sections, document=document, paths=paths)
-    notes = SchemaNotesFile(
-        answer=record,
-        before_first_heading=before_first_heading,
-        checks=checks,
-        domain_schema=schema,
-        fingerprint=_notes_fingerprint(inputs, answer=answer_file),
-        inputs=inputs,
-        issues=issues,
-        parts=_part_notes(parts, document=document),
-        pydelity_version=version("pydelity"),
-        schema_file=plan.source.schema_file,
-        schema_source=plan.source.kind,
-        schema_version=SCHEMA_NOTES_SCHEMA_VERSION,
-        sections=[
-            SectionNote(
-                heading_path=paths.get(section.unit, []),
-                path=section.path,
-                reason=section.reason,
-                unit=section.unit,
-            )
-            for section in sections
-        ],
-        verified=answer_file is not None and answer_file.verification is not None,
-    )
-    write_model_atomic(model=notes, path=output_folder / SCHEMA_NOTES_FILE_NAME)
-    logger.info("Domain schema: wrote {name}", name=SCHEMA_NOTES_FILE_NAME)
-    return notes
-
-
 def _write_proposed(schema: Mapping[str, JsonValue], *, output_folder: Path) -> None:
     """Write a proposal's schema to ``schema_proposed.json``.
 
@@ -1210,6 +1204,14 @@ class SchemaPlan:
         return (
             self.verify and self.saved is not None and self.saved.verification is None
         )
+
+    @property
+    def estimate_notes(self) -> SchemaNotesFile | None:
+        """Use the kept mapping for planning while a review is pending."""
+
+        if self.notes is not None or self.asks_answer:
+            return self.notes
+        return _notes(self.saved, plan=self)
 
     @property
     def reused(self) -> bool:
@@ -1368,7 +1370,9 @@ async def make_schema(
         if not config.overwrite:
             _protect_edit(output_folder, known=known)
         _write_proposed(answer_file.kept.domain_schema, output_folder=output_folder)
-    notes = _write_notes(answer_file, output_folder=output_folder, plan=plan)
+    notes = _notes(answer_file, plan=plan)
+    write_model_atomic(model=notes, path=output_folder / SCHEMA_NOTES_FILE_NAME)
+    logger.info("Domain schema: wrote {name}", name=SCHEMA_NOTES_FILE_NAME)
     return SchemaResult(asked=plan.asks_model, notes=notes)
 
 

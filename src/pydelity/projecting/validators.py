@@ -84,7 +84,8 @@ from pydantic import JsonValue
 # Package Library
 from pydelity.assembling.schemas import DocumentFile, ProjectionCheckResult, UnitReading
 from pydelity.projecting.places import Place, Window, local_places, whitespace_free_form
-from pydelity.projecting.prompts import citation_property, object_node
+from pydelity.projecting.prompts import citation_property, object_node, support_property
+from pydelity.projecting.support import contributions, without_marker
 from pydelity.proposing.validators import (
     escape,
     node_types,
@@ -93,7 +94,6 @@ from pydelity.proposing.validators import (
 )
 from pydelity.review import CheckFailure, ProjectionCheckName
 from pydelity.utils.check_retries import failure_groups
-from pydelity.utils.text import starts_with_bullet
 from pydelity.verifying.prompts import json_line
 
 # A schema node: a JSON object of a domain schema.
@@ -219,6 +219,8 @@ class _Walk:
 
     cite: str | None
     schema: _Node
+    support: str | None = None
+    records: dict[str, Mapping[str, JsonValue]] = field(default_factory=dict)
     active: set[tuple[str, str]] = field(default_factory=set)
     arrays: "dict[str, ArrayItems]" = field(default_factory=dict)
     bad_forms: set[str] = field(default_factory=set)
@@ -272,6 +274,7 @@ class _Walk:
                 Problem(pointer=pointer, schema_path=schema, strict=strict, text=text)
                 for (pointer, text), (schema, strict) in self.problems.items()
             ],
+            records=self.records,
         )
 
     def trial(self) -> "_Walk":
@@ -289,6 +292,7 @@ class _Walk:
             cite=self.cite,
             own_places=self.own_places,
             schema=self.schema,
+            support=self.support,
             trials=self.trials,
         )
 
@@ -315,6 +319,7 @@ class AnswerWalk:
     """
 
     arrays: "dict[str, ArrayItems]"
+    records: Mapping[str, Mapping[str, JsonValue]]
     bad_forms: frozenset[str]
     cited: "dict[str, Cited]"
     item_nodes: dict[str, tuple[str, ...]]
@@ -680,7 +685,7 @@ def _closed_problems(
         Its schema nodes, with their JSON Pointers.
     """
 
-    names = [name for name in value if walk.cite is None or name != walk.cite]
+    names = [name for name in value if name not in (walk.cite, walk.support)]
     for pointer, node in nodes:
         if node.get("additionalProperties") is not False:
             continue
@@ -753,40 +758,6 @@ def _copy_or_quote(
             f'"from", got {json_line(value)}',
             schema=pointer,
         )
-
-
-def _drop_marker(line: str, *, markers: Sequence[str]) -> str:
-    """Drop the list marker at the start of a line, when one is followed by whitespace.
-
-    Parameters
-    ----------
-    line
-        The line, its leading whitespace already dropped.
-    markers
-        The list markers ``document.json`` records, longest first.
-
-    Returns
-    -------
-    str
-        The line after the marker, or the line as it is when it starts with no
-        marker followed by whitespace.
-
-    Examples
-    --------
-    >>> _drop_marker("(a) Name", markers=["(a)"])
-    ' Name'
-    >>> _drop_marker("• Name", markers=[])
-    ' Name'
-    >>> _drop_marker("-5 degrees", markers=[])
-    '-5 degrees'
-    """
-
-    for marker in markers:
-        if line.startswith(marker) and line[len(marker) : len(marker) + 1].isspace():
-            return line[len(marker) :]
-    if starts_with_bullet(line):
-        return line[1:]
-    return line
 
 
 def _empty_objects(
@@ -998,7 +969,10 @@ def _held_in_window(walk: _Walk, value: Mapping[str, JsonValue]) -> bool:
     return (
         isinstance(listed, list)
         and bool(listed)
-        and all(reference in walk.own_places for reference in listed)
+        and all(
+            isinstance(reference, str) and reference in walk.own_places
+            for reference in listed
+        )
     )
 
 
@@ -1690,7 +1664,10 @@ def _walk_record(  # noqa: PLR0913 - each fact a value is walked with
                     (f"{pointer}/properties/{escape(name)}", child)
                 )
     home = schema_path if schema_path is not None else (nodes[0][0] if nodes else "")
+    walk.records[at] = value
     for name, child in value.items():
+        if name == walk.support:
+            continue
         child_at = f"{at}/{escape(name)}"
         if walk.cite is not None and name == walk.cite:
             _walk_citations(walk, child, at=child_at, pointer=home)
@@ -1823,7 +1800,7 @@ def comparison_form(text: str, *, markers: Sequence[str]) -> str:
 
     lines = unicodedata.normalize("NFC", text).splitlines()
     return "".join(
-        _WHITESPACE.sub("", _drop_marker(line.lstrip(), markers=markers))
+        _WHITESPACE.sub("", without_marker(line.lstrip(), markers=markers))
         for line in lines
     )
 
@@ -1855,7 +1832,7 @@ def comparison_words(text: str, *, markers: Sequence[str]) -> list[str]:
 
     words = []
     for line in unicodedata.normalize("NFC", text).splitlines():
-        for word in _drop_marker(line.lstrip(), markers=markers).split():
+        for word in without_marker(line.lstrip(), markers=markers).split():
             # Punctuation and symbols are left out, so "Rhodes," matches "Rhodes".
             kept = "".join(
                 character
@@ -2008,6 +1985,13 @@ def run_projection_checks(
     )
     cited = list(walk.cited.values())
     allowed = local_places(window, places=places)
+    attributes = contributions(
+        walk.records,
+        cite=cite,
+        infer=False,
+        name=support_property(schema),
+        places=allowed,
+    )
     verbatim = [
         (found, _verbatim_problem(found, markers=markers, places=allowed))
         for found in cited
@@ -2023,6 +2007,11 @@ def run_projection_checks(
                 window=window.id,
             )
             for problem in walk.problems
+        ]
+        + [
+            _failure(check, problem, pointer=path, window=window.id)
+            for check, path, problem in attributes.failures
+            if check == "shape"
         ],
         "places": [
             failure
@@ -2030,6 +2019,11 @@ def run_projection_checks(
             for failure in _place_failures(
                 found, allowed=allowed, places=places, window=window
             )
+        ]
+        + [
+            _failure(check, problem, pointer=path, window=window.id)
+            for check, path, problem in attributes.failures
+            if check == "places"
         ],
         "citations": [
             _failure(
@@ -2133,6 +2127,7 @@ def walk_answer(
         cite=citation_property(schema),
         own_places=None if own_places is None else frozenset(own_places),
         schema=schema,
+        support=support_property(schema),
     )
     if value is not None:
         _walk(walk, value, at="", item=ArrayItems(), nodes=[("", schema)])

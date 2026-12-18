@@ -44,7 +44,7 @@ import re
 import unicodedata
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 # Package Library
@@ -169,6 +169,9 @@ class Place:
     position: tuple[int, ...]
     texts: tuple[Text, ...]
     within: tuple[str, ...]
+    cell: str | None = None
+    leaves: tuple[str, ...] = ()
+    unit: Unit | None = None
     readings: tuple[UnitReading, ...] = ()
     sources: tuple[Source, ...] = ()
 
@@ -638,6 +641,11 @@ def _table_places(
                 furniture=furniture,
                 holders=boxes,
                 id=row_id,
+                leaves=tuple(
+                    f"{row_id}/c{index}"
+                    for index, cell in enumerate(row)
+                    if cell.text is not None
+                ),
                 lines=tuple(text.text for text in texts),
                 pages=_pages(
                     (source for cell in row for source in cell.sources),
@@ -789,6 +797,7 @@ def _unit_places(
             position=position,
             readings=tuple(unit.table.readings) if unit.table else (),
             texts=tuple(printed_texts(unit)),
+            unit=unit,
             within=(),
         ),
         *(
@@ -815,6 +824,12 @@ def _unit_places(
                 unit=unit,
             )
         )
+    # Parent lines keep their leaf IDs even when adjacent texts are identical.
+    if unit.entries or unit.table:
+        leaves = [unit.id] if unit.text is not None else []
+        leaves.extend(entry.id for entry in unit.entries or ())
+        leaves.extend(key for part in places[1:] for key in part.leaves)
+        places[0] = replace(places[0], leaves=tuple(leaves))
     return places
 
 
@@ -834,13 +849,17 @@ def _window_groups(
     return members
 
 
-def document_places(document: DocumentFile) -> dict[str, Place]:
+def document_places(
+    document: DocumentFile, *, evidence: Evidence | None = None
+) -> dict[str, Place]:
     """List every place in ``document.json``, page furniture included.
 
     Parameters
     ----------
     document
         The contents of ``document.json``.
+    evidence
+        Use the same linked figures as the windows when already available.
 
     Returns
     -------
@@ -862,9 +881,15 @@ def document_places(document: DocumentFile) -> dict[str, Place]:
             position=positions[unit.id],
         )
     ]
-    return {
+    indexed = {
         place.id: place for place in sorted(found, key=lambda place: place.position)
     }
+    if evidence is None:
+        evidence = Evidence(document)
+    for figure in evidence.owners:
+        cell = str(evidence.cells[figure][0]["place"])
+        indexed[figure] = replace(indexed[figure], cell=cell)
+    return indexed
 
 
 def local_places(window: Window, *, places: Mapping[str, Place]) -> dict[str, Place]:

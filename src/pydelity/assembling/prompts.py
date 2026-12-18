@@ -59,6 +59,7 @@ No prompt names a language, a document type or a writing direction as a default.
 # Standard Library
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 # Third Party Library
 from pydantic import BaseModel
@@ -84,6 +85,27 @@ from pydelity.verifying.prompts import (
     with_user_instructions,
 )
 from pydelity.verifying.schemas import BreakFile
+
+if TYPE_CHECKING:
+    # Package Library
+    from pydelity.assembling.schemas import (
+        ChainAnswerFile,
+        DecisionAnswerFile,
+        OutlineAnswerFile,
+        PlainAnswerFile,
+    )
+    from pydelity.proposing.schemas import MappingAnswerFile, ProposalAnswerFile
+    from pydelity.translating.schemas import TranslationAnswerFile
+
+type _SavedAnswer = (
+    ChainAnswerFile
+    | DecisionAnswerFile
+    | OutlineAnswerFile
+    | PlainAnswerFile
+    | TranslationAnswerFile
+    | MappingAnswerFile
+    | ProposalAnswerFile
+)
 
 # What a decision request's instructions say after page-break verification's rules.
 _DECISION_PARAGRAPH = """\
@@ -1210,6 +1232,40 @@ def plain_request(
         ),
         user_message=f"Plain versions, batch {batch.number} of {batch.total}.\n\n"
         f"The texts, one per line:\n{lines}",
+    )
+
+
+def review_chars(
+    saved: _SavedAnswer | None,
+    *,
+    text_only: type[BaseModel] | None = None,
+) -> int | None:
+    """Count the review text for a saved answer.
+
+    Parameters
+    ----------
+    saved
+        The original answer file, if available.
+    text_only
+        The request's answer type when a batch omits styles.
+
+    Returns
+    -------
+    int | None
+        The length of the answer and outstanding failures as shown to the
+        verifier, or None for an answer that has yet to be requested.
+    """
+
+    if saved is None:
+        return None
+    answer = saved.answer
+    shown = (
+        answer if text_only is None else text_only.model_validate(answer.model_dump())
+    )
+    return len(
+        review_text(
+            shown, failures={check.name: check.failures for check in saved.checks}
+        )
     )
 
 

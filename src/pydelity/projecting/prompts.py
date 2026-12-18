@@ -99,7 +99,15 @@ listing the places its own values come from. Every object other than the root ci
 at least one place. Code matches an item of an array whose items are told apart by \
 the places they cite with the same item in other answers by those places, so cite \
 the place that holds the whole record, such as its heading, table row, list entry or \
-unit, along with any others."""
+unit, along with any others. Use the optional attribution array beside the citation \
+property when the pairing is ambiguous, especially for multiple states or a mark \
+beside text. Each pointer is a JSON Pointer from this object to one directly held \
+non-null scalar or scalar array element, never inside another object or a copy or \
+quote. Give its specific place, never a whole row or table. For a mark or fragment \
+give exact text and zero-based occurrence in that place. For a field state give \
+checked, including false. For a picture give its figure place and its linked cell \
+when the association is unclear. Cite only visible endpoints. Omit qualifiers when \
+the place suffices. No attribution is needed for an unambiguous record citation."""
 
 # The answer form's choice for a string that is one place's whole printed text.
 _COPY: dict[str, JsonValue] = {
@@ -242,6 +250,26 @@ document prints for it, such as the label a legend gives a color. Cite the place
 whose style or fill gives the value. A copy or quote gives only printed text, never \
 a style or fill."""
 
+_SUPPORTS: dict[str, JsonValue] = {
+    "type": "array",
+    "description": "Optional attribution of individual values in this object.",
+    "items": {
+        "type": "object",
+        "properties": {
+            "pointer": {"type": "string"},
+            "place": {"type": "string"},
+            "text": {"type": "string", "minLength": 1},
+            "occurrence": {"type": "integer", "minimum": 0},
+            "checked": {"type": "boolean"},
+            "cell": {"type": "string"},
+        },
+        "required": ["pointer", "place"],
+        "additionalProperties": False,
+        "dependentRequired": {"text": ["occurrence"], "occurrence": ["text"]},
+    },
+}
+
+
 # How a table's rows are given, cell by cell.
 _TABLE_ROWS = """\
 Table rows. Where the answer form gives a table row as a list of cells, give one \
@@ -280,7 +308,7 @@ other fragments this way or include the surrounding options in the answer."""
 PROMPT_VERSION = 1
 
 
-def _cite(node: dict[str, JsonValue], *, name: str) -> None:
+def _cite(node: dict[str, JsonValue], *, name: str, support: str) -> None:
     """Add the citation property to an object node, first in its properties.
 
     Parameters
@@ -295,6 +323,7 @@ def _cite(node: dict[str, JsonValue], *, name: str) -> None:
     required = node.get("required")
     node["properties"] = {
         name: copy.deepcopy(_CITATIONS),
+        support: copy.deepcopy(_SUPPORTS),
         **(properties if isinstance(properties, dict) else {}),
     }
     node["required"] = [name, *(required if isinstance(required, list) else [])]
@@ -374,6 +403,21 @@ def _key_sentence(key: JsonValue) -> str | None:
     return f"Items are told apart by their {listed} {noun}."
 
 
+def _property_name(schema: _Node, *, base: str) -> str:
+    """Choose a metadata name absent from every object in the schema."""
+
+    names = set()
+    for _, node in schema_nodes(schema):
+        properties = node.get("properties")
+        if isinstance(properties, Mapping):
+            names.update(properties)
+    name, number = base, 1
+    while name in names:
+        number += 1
+        name = f"{base}{number}"
+    return name
+
+
 def _verbatim(node: dict[str, JsonValue]) -> None:
     """Turn a string copied word for word into a choice of a copy or a quote.
 
@@ -432,6 +476,7 @@ def answer_form(schema: _Node) -> dict[str, JsonValue]:
 
     form = copy.deepcopy(dict(schema))
     name = citation_property(schema)
+    support = support_property(schema)
     for _, node in schema_nodes(form):
         if not isinstance(node, dict):
             continue
@@ -439,7 +484,7 @@ def answer_form(schema: _Node) -> dict[str, JsonValue]:
         if node.get("x-verbatim") is True and "string" in types:
             _verbatim(node)
         elif object_node(node):
-            _cite(node, name=name)
+            _cite(node, name=name, support=support)
         sentence = _key_sentence(node["x-key"]) if "x-key" in node else None
         if sentence is not None:
             _describe(node, sentence)
@@ -468,16 +513,7 @@ def citation_property(schema: _Node) -> str:
     '$cites2'
     """
 
-    names = set()
-    for _, node in schema_nodes(schema):
-        properties = node.get("properties")
-        if isinstance(properties, Mapping):
-            names.update(properties)
-    name, number = _CITATION_PROPERTY, 1
-    while name in names:
-        number += 1
-        name = f"{_CITATION_PROPERTY}{number}"
-    return name
+    return _property_name(schema, base=_CITATION_PROPERTY)
 
 
 def object_node(node: _Node) -> bool:
@@ -568,6 +604,12 @@ def projector_instructions(
         f"{json_line(citation)}.\n{json_line(form)}"
     )
     return with_user_instructions(system_message, instructions, subject="projection")
+
+
+def support_property(schema: _Node) -> str:
+    """Name the optional attribution list without shadowing a user property."""
+
+    return _property_name(schema, base="$supports")
 
 
 def verifier_instructions(

@@ -31,6 +31,7 @@ from pathlib import Path
 
 # Third Party Library
 from loguru import logger
+from pydantic import TypeAdapter
 
 # Package Library
 from pydelity.config.schemas import Config, is_language_tag, standard_language_tag
@@ -124,13 +125,12 @@ from pydelity.utils.files import (
 )
 from pydelity.utils.fingerprints import prompt_hash
 
-# The size of a page's extractor and verifier requests before the survey has made the
-# profile they are built from, in characters: the instructions, the profile's labels,
-# the page's details, the labels of one page before and one page after (the default
-# neighbor_pages), and the answer or verdict format. Rounded up from the measured
-# requests with a small profile. They stay the same whatever neighbor_pages is.
-_EXTRACTOR_ALLOWANCE_CHARS = 26_000
-_VERIFIER_ALLOWANCE_CHARS = 30_000
+# Instructions and a small profile before the survey is available. Count the
+# answer or verdict format separately, along with each available neighbor.
+_EXTRACTOR_ALLOWANCE_CHARS = 15_000
+_MARKED_CHARS = LEGEND_CHARS + len(f"{SHEET_LABEL} 1 of 1.")
+_NEIGHBOR_CHARS = 180
+_VERIFIER_ALLOWANCE_CHARS = 17_500
 
 # The folder in the output folder that holds the figure crops,
 # ``figures/<item ID>.png``.
@@ -670,7 +670,14 @@ def _kept_answer(*, extracted: ModelPage, verified: ModelVerdict | None) -> _Kep
             verification=None,
         )
 
-    corrected = verified.verdict.corrected
+    # Use the same persisted type on first return and after loading a page.
+    verdict = verified.verdict
+    if isinstance(verdict, TextOnlyVerifierVerdict):
+        # Serialize as the stored type to include the null style fields that
+        # the text-only model omits from its own corrections.
+        stored = TypeAdapter(VerifierVerdict)
+        verdict = stored.validate_python(stored.dump_python(verdict))
+    corrected = verdict.corrected
     correction_failures = verified.correction_failures
     if (
         corrected is not None
@@ -685,7 +692,7 @@ def _kept_answer(*, extracted: ModelPage, verified: ModelVerdict | None) -> _Kep
                 attempts=verified.attempts,
                 correction_applied=True,
                 correction_failures=[],
-                verdict=verified.verdict,
+                verdict=verdict,
             ),
         )
 
@@ -701,7 +708,7 @@ def _kept_answer(*, extracted: ModelPage, verified: ModelVerdict | None) -> _Kep
             attempts=verified.attempts,
             correction_applied=False,
             correction_failures=rejected,
-            verdict=verified.verdict,
+            verdict=verdict,
         ),
     )
 
@@ -1690,24 +1697,25 @@ def request_sizes(
                 + added
                 + answer_format,
                 images=1 + len(page.neighbors) + int(extra),
+                marked_chars=_MARKED_CHARS,
                 text_chars=text.chars,
                 verifier_chars=len(verifier.system_message)
                 + len(verifier.user_message)
                 + added
-                + LEGEND_CHARS
                 + verdict_format,
             )
         )
     return sizes
 
 
-def request_sizes_before_survey(
+def request_sizes_before_survey(  # noqa: PLR0913 - the evidence and settings
     *,
     facts: Facts,
     instructions: str | None,
     neighbor_pages: int,
     page_indexes: Sequence[int],
     spelling_guide: bool,
+    styles: bool,
 ) -> list[PageRequestSize]:
     """Size the selected pages' requests before the survey has run.
 
@@ -1730,6 +1738,8 @@ def request_sizes_before_survey(
     spelling_guide
         Whether the spelling guide is on, from
         ``advanced.extraction.spelling_guide``.
+    styles
+        Whether the answer and verdict include styles.
 
     Returns
     -------
@@ -1738,6 +1748,10 @@ def request_sizes_before_survey(
     """
 
     page_count = len(facts.pages)
+    answer = PageAnswer if styles else TextOnlyPageAnswer
+    verdict = VerifierVerdict if styles else TextOnlyVerifierVerdict
+    extractor = _EXTRACTOR_ALLOWANCE_CHARS + len(json.dumps(answer.model_json_schema()))
+    verifier = _VERIFIER_ALLOWANCE_CHARS + len(json.dumps(verdict.model_json_schema()))
     added = len(instructions or "")
     if publication.authorized():
         added += len(VISIBLE_TARGET) + len(SUPPLEMENT) + 1
@@ -1748,12 +1762,14 @@ def request_sizes_before_survey(
         neighbors = _neighbor_indexes(
             neighbor_pages=neighbor_pages, page_count=page_count, page_index=page_index
         )
+        shared = added + guide + len(neighbors) * _NEIGHBOR_CHARS
         sizes.append(
             PageRequestSize(
-                extractor_chars=_EXTRACTOR_ALLOWANCE_CHARS + guide + added,
+                extractor_chars=extractor + shared,
                 images=1 + len(neighbors) + int(publication.authorized()),
+                marked_chars=_MARKED_CHARS,
                 text_chars=text.chars,
-                verifier_chars=_VERIFIER_ALLOWANCE_CHARS + guide + added + LEGEND_CHARS,
+                verifier_chars=verifier + shared,
             )
         )
     return sizes

@@ -135,6 +135,7 @@ from pydelity.assembling.prompts import (
     outliner_instructions,
     plain_batches,
     plain_request,
+    review_chars,
     simplifier_instructions,
     verifier_instructions,
 )
@@ -784,13 +785,22 @@ def _assembly_inputs(
     )
 
 
-def _build(
+def _batch_rules(inputs: PlainInputs) -> str:
+    """Identify the plain text instructions used for this batch."""
+
+    return simplifier_instructions(
+        inputs.instructions, styles=inputs.styles, subject="assembly"
+    )
+
+
+def _build(  # noqa: PLR0913 - document inputs and logging
     plan: "AssemblyPlan",
     *,
     config: Config,
     decision_answers: Mapping[str, DecisionAnswerFile],
     joined: _Joined,
     outline: "PlannedOutline | None",
+    quiet: bool = False,
 ) -> DocumentFile:
     """Build the document from the units, the decisions, the outline and plain versions.
 
@@ -816,6 +826,8 @@ def _build(
     outline
         The outline, with its answer as ``saved``, or ``None`` when the document has
         no heading units.
+    quiet
+        Skip the summary for an in-memory estimate.
 
     Returns
     -------
@@ -917,25 +929,31 @@ def _build(
     left_out = _in_page_order(joined.left_out, pages=pages)
     check_atoms(furniture=furniture, left_out=left_out, pages=pages, units=flow)
 
-    split = sum(issue.check == "chain_split" for issue in issues)
-    skipped = sum(issue.check == "verdict_not_applied" for issue in issues)
-    logger.info(
-        "Assembly: {units} in the reading flow, {furniture} outside it, {decisions}, "
-        "{chains} ({split} split), {headings} in the outline, {plain} with a plain "
-        "version, {left} left out as repeats, {skipped} not applied",
-        chains=_count(len(plan.chains), "chain"),
-        decisions=_count(len(decisions), "decision"),
-        furniture=_count(len(furniture), "page-furniture unit"),
-        headings=_count(len(found.nodes), "heading"),
-        left=_count(len(left_out), "piece"),
-        plain=_count(
-            sum(text.plain is not None for unit in units for text in unit_texts(unit)),
-            "text",
-        ),
-        skipped=_count(skipped, "verdict value"),
-        split=split,
-        units=_count(len(flow), "unit"),
-    )
+    if not quiet:
+        split = sum(issue.check == "chain_split" for issue in issues)
+        skipped = sum(issue.check == "verdict_not_applied" for issue in issues)
+        logger.info(
+            "Assembly: {units} in the reading flow, {furniture} outside it, "
+            "{decisions}, {chains} ({split} split), {headings} in the outline, "
+            "{plain} with a plain version, {left} left out as repeats, "
+            "{skipped} not applied",
+            chains=_count(len(plan.chains), "chain"),
+            decisions=_count(len(decisions), "decision"),
+            furniture=_count(len(furniture), "page-furniture unit"),
+            headings=_count(len(found.nodes), "heading"),
+            left=_count(len(left_out), "piece"),
+            plain=_count(
+                sum(
+                    text.plain is not None
+                    for unit in units
+                    for text in unit_texts(unit)
+                ),
+                "text",
+            ),
+            skipped=_count(skipped, "verdict value"),
+            split=split,
+            units=_count(len(flow), "unit"),
+        )
     inputs = plan.inputs
     return DocumentFile(
         assembly=AssemblyRecord(
@@ -959,14 +977,6 @@ def _build(
         schema_version=DOCUMENT_SCHEMA_VERSION,
         translation=translation,
         units=flow,
-    )
-
-
-def _batch_rules(inputs: PlainInputs) -> str:
-    """Identify the plain text instructions used for this batch."""
-
-    return simplifier_instructions(
-        inputs.instructions, styles=inputs.styles, subject="assembly"
     )
 
 
@@ -2962,6 +2972,38 @@ class AssemblyPlan:
             if _to_send(planned.saved, verify=self.verify)
         ]
 
+    def estimate_document(self, config: Config) -> DocumentFile | None:
+        """Size later steps from the current answers before any corrections.
+
+        A new decision, join or outline can change the reading flow. Pending
+        reviews and plain versions still let us size the current evidence.
+        This preview is never published.
+        """
+
+        if self.saved is not None:
+            return self.saved
+        if self.decisions_to_ask or self.to_ask or self.outline_to_ask:
+            return None
+        joined = _join_units(
+            self.chains,
+            chain_answers={
+                p.fingerprint: p.saved for p in self.chains if p.saved is not None
+            },
+            containers=self.containers,
+            links=self.links,
+            pages=self.pages,
+        )
+        return _build(
+            self,
+            config=config,
+            decision_answers={
+                p.fingerprint: p.saved for p in self.decisions if p.saved is not None
+            },
+            joined=joined,
+            outline=self.outline,
+            quiet=True,
+        )
+
     @property
     def outline_to_ask(self) -> "PlannedOutline | None":
         """The outline, when it has no saved answer to reuse."""
@@ -3278,6 +3320,7 @@ def chain_request_sizes(plan: AssemblyPlan) -> list[AssemblyRequestSize]:
                 + answer_format,
                 images=len(planned.context.pages),
                 pdf_pages=0,
+                review_chars=review_chars(planned.saved),
             )
         )
     return sizes
@@ -3347,6 +3390,7 @@ def decision_request_sizes(plan: AssemblyPlan) -> list[AssemblyRequestSize]:
                 + answer_format,
                 images=2,
                 pdf_pages=0,
+                review_chars=review_chars(planned.saved),
             )
         )
     return sizes
@@ -3388,6 +3432,7 @@ def outline_request_size(plan: AssemblyPlan) -> AssemblyRequestSize | None:
         + len(json.dumps(OutlineAnswer.model_json_schema())),
         images=0,
         pdf_pages=len(plan.pages),
+        review_chars=review_chars(planned.saved) if answered else None,
     )
 
 
@@ -3460,6 +3505,10 @@ def plain_request_sizes(plan: AssemblyPlan) -> list[AssemblyRequestSize]:
                 + answer_formats[planned.batch.styles],
                 images=0,
                 pdf_pages=0,
+                review_chars=review_chars(
+                    planned.saved,
+                    text_only=None if planned.batch.styles else TextOnlyPlainAnswer,
+                ),
             )
         )
     return sizes

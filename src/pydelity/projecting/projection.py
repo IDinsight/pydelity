@@ -80,6 +80,7 @@ from pydelity.projecting.places import (
     Placement,
     Window,
     document_places,
+    local_places,
     make_windows,
     place_furniture,
     place_units,
@@ -89,6 +90,7 @@ from pydelity.projecting.prompts import (
     answer_form,
     citation_property,
     projector_instructions,
+    support_property,
     verifier_instructions,
     window_request,
 )
@@ -103,6 +105,7 @@ from pydelity.projecting.schemas import (
     WindowInputs,
     WindowVerifierVerdict,
 )
+from pydelity.projecting.support import contributions
 from pydelity.projecting.validators import check_results, entry_markers, walk_answer
 from pydelity.proposing.schemas import SchemaNotesFile
 from pydelity.review import CheckFailure, ProjectionCheckName, ReviewIssue
@@ -129,8 +132,9 @@ from pydelity.verifying.prompts import json_line
 # The characters of the answer form of a schema the domain schema has yet to
 # propose, for the estimate. The forms of 11 real documents' schemas ran from 13,000
 # to 133,000 characters, about 41,000 in the middle.
-# Include the extra reading choice in verbatim fields.
-_TYPICAL_FORM_CHARS = 46_000
+# Include reading choices and the support fields on each record. The support
+# fields added about 7,000 characters at the median of four saved forms.
+_TYPICAL_FORM_CHARS = 53_000
 
 # The printed characters of a typical window, for counting windows before
 # ``document.json`` exists. A window holds the units of one top-level section of the
@@ -576,7 +580,8 @@ def _section_uncited(sections: Sequence[CoverageSection]) -> list[ReviewIssue]:
         else:
             heading = " > ".join(section.heading_path) or section.unit
             name = f"the section {heading!r}"
-        count = len(listed)
+        names = list(dict.fromkeys(place.place for place in listed))
+        count = len(names)
         noun = "1 place" if count == 1 else f"{count} places"
         issues.append(
             ReviewIssue(
@@ -584,7 +589,11 @@ def _section_uncited(sections: Sequence[CoverageSection]) -> list[ReviewIssue]:
                 details={
                     "heading_path": section.heading_path,
                     "pages": pages,
-                    "places": [place.place for place in listed],
+                    "places": names,
+                    "details": [
+                        place.model_dump(exclude={"text"}, mode="json")
+                        for place in listed
+                    ],
                     "unit": section.unit,
                 },
                 item_id=None,
@@ -732,6 +741,19 @@ def _window_uncited(
             place = places.get(reference)
             if place is not None and not units.isdisjoint((place.id, *place.within)):
                 return []
+    attributes = contributions(
+        walk.records,
+        cite=citation_property(schema),
+        infer=False,
+        name=support_property(schema),
+        places=local_places(window, places=places),
+    )
+    if any(
+        not units.isdisjoint((part.place, *places[part.place].within))
+        for parts in attributes.values.values()
+        for part in parts
+    ):
+        return []
     count = len(window.units)
     noun = "unit" if count == 1 else f"{count} units"
     return [
@@ -828,11 +850,9 @@ def _write_outputs(
     # Coverage is found first, so each section it lists is a review issue.
     sections = coverage_sections(
         plan.document,
-        covering=merged.covering,
-        markers=plan.markers,
         placements=plan.placements,
         places=plan.places,
-        texts=merged.texts,
+        support=merged.support,
         windows=windows,
     )
     translation = plan.document.translation
@@ -859,6 +879,7 @@ def _write_outputs(
         pydelity_version=version("pydelity"),
         schema_version=DOMAIN_COVERAGE_SCHEMA_VERSION,
         sections=sections,
+        support=merged.support,
         verbatim_retries=verbatim_retries(
             [
                 (window.id, answer_file)
@@ -1124,11 +1145,11 @@ def plan_projection(
     furniture = place_furniture(document, notes=notes)
     by_unit = {placement.unit: placement for placement in [*placements, *furniture]}
     publication.reviewer(folder=PROJECTION_FOLDER_NAME, rules=verifier_message)
-    places = document_places(document)
     settings = _settings(config)
     evidence = Evidence(
         document, placements={key: (p.outcome, p.reason) for key, p in by_unit.items()}
     )
+    places = document_places(document, evidence=evidence)
     windows: list[PlannedWindow] = []
     for window in make_windows(
         document,
@@ -1170,7 +1191,14 @@ def plan_projection(
             )
         )
 
-    digest = hashlib.sha256(publication.read(output_folder / DOCUMENT_FILE_NAME))
+    # A preview can precede publication or replace a withdrawn document.
+    # Execution always checks the actual bytes in the selected directory.
+    data = (
+        (document.model_dump_json(indent=2) + "\n").encode("utf-8")
+        if quiet
+        else publication.read(output_folder / DOCUMENT_FILE_NAME)
+    )
+    digest = hashlib.sha256(data)
     plan = ProjectionPlan(
         coverage=None,
         document=document,
@@ -1317,12 +1345,13 @@ def window_request_sizes_before_notes(
     if document is None:
         printed = sum(page.text.chars for page in facts.pages)
         count = max(1, math.ceil(printed / _TYPICAL_WINDOW_CHARS))
-        share = printed // count
+        share = math.ceil(printed / count)
         return [
             WindowRequestSize(
                 answered=False,
                 own_chars=share * _WINDOW_TEXT_CHARS_PER_PRINTED_CHAR
-                + math.ceil(600 * len(facts.pages) / count),
+                # Allow for links, short readings, box paths and placement reasons.
+                + math.ceil(1_200 * len(facts.pages) / count),
                 printed_chars=share,
                 shared_chars=shared,
                 verifier_chars=verifier,

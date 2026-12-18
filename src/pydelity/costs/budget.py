@@ -87,8 +87,8 @@ TYPICAL_OUTPUT_TOKENS = 8_000
 # layer, for unit IDs, structure, styled stretches and fills, when the pack is sized
 # before ``document.json`` exists. Stretches and fills add a few hundred to a few
 # thousand characters on a typical page.
-# Allow for outline decisions, section paths and physical ancestry.
-TYPICAL_PACK_CHARS_PER_PAGE = 5_600
+# Allow for outline reasons, box paths, readings and cell links.
+TYPICAL_PACK_CHARS_PER_PAGE = 6_200
 
 # The output tokens of a typical page extraction, thinking included, before the
 # page's text is counted, for the estimate.
@@ -131,7 +131,8 @@ TYPICAL_VERDICT_OUTPUT_TOKENS = 3_000
 # documents, windows over 10,000 printed characters took from 0.33 to 1.8 output
 # tokens per printed character, and small windows more, since an answer's structure
 # costs tokens whatever its text.
-TYPICAL_WINDOW_OUTPUT_TOKENS = 1_000
+# Include several support references with pointers and source details.
+TYPICAL_WINDOW_OUTPUT_TOKENS = 1_150
 
 # Returns whether a run may exceed max_cost, given the warning's details.
 type OverMaxCostDecision = Callable[[MaxCostWarning], bool]
@@ -220,6 +221,7 @@ def _price(  # noqa: PLR0913 - expected usage and cache policy
     input_tokens: int,
     model: str,
     output_tokens: int,
+    uncached_tokens: int = 0,
 ) -> Decimal | None:
     """Price one request's token counts.
 
@@ -238,6 +240,8 @@ def _price(  # noqa: PLR0913 - expected usage and cache policy
         The model, as ``<provider>:<model-id>``.
     output_tokens
         The answer's output tokens.
+    uncached_tokens
+        Input after the cache marker, charged at the ordinary rate.
 
     Returns
     -------
@@ -248,7 +252,9 @@ def _price(  # noqa: PLR0913 - expected usage and cache policy
     writes = cold and _cache_retention(model) is not None
     return price_usage(
         cache_read_tokens=cache_read_tokens,
-        cache_write_tokens=input_tokens - cache_read_tokens if writes else 0,
+        cache_write_tokens=input_tokens - cache_read_tokens - uncached_tokens
+        if writes
+        else 0,
         input_tokens=input_tokens,
         model=model,
         output_tokens=output_tokens,
@@ -362,12 +368,21 @@ class AssemblyRequestSize:
     pdf_pages
         How many pages of the PDF the request carries: every page for the outline and
         the domain schema's requests, none for the other requests.
+    review_chars
+        Characters in the saved answer and failures shown to the verifier.
     """
 
     answered: bool
     chars: int
     images: int
     pdf_pages: int
+    review_chars: int | None = None
+
+    def review_tokens(self, typical: int) -> int:
+        """Use the saved review text when available."""
+        if self.review_chars is None:
+            return typical
+        return math.ceil(self.review_chars / PROMPT_CHARS_PER_TOKEN)
 
 
 @dataclass(frozen=True)
@@ -408,12 +423,15 @@ class PageRequestSize:
         The verifier's instructions, the page's details, the neighboring pages'
         labels and the verdict format, in characters, without the images and the
         answer it reviews.
+    marked_chars
+        The legend and sheet labels sent after the cache marker.
     """
 
     extractor_chars: int
     images: int
     text_chars: int
     verifier_chars: int
+    marked_chars: int = 0
 
 
 class SpendDeclinedError(PydelityError):
@@ -756,7 +774,7 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
                     _share_of(
                         _price(
                             config=config,
-                            input_tokens=request + answer,
+                            input_tokens=request + size.review_tokens(answer),
                             model=model,
                             output_tokens=answer,
                         ),
@@ -841,9 +859,11 @@ def estimate_extraction(
         if not verify:
             continue
 
+        marked = math.ceil(page.marked_chars / PROMPT_CHARS_PER_TOKEN) + image_tokens
         verifier_input = (
             math.ceil(page.verifier_chars / PROMPT_CHARS_PER_TOKEN)
-            + (page.images + 1) * image_tokens
+            + page.images * image_tokens
+            + marked
         )
         expected.append(
             _price(
@@ -851,6 +871,7 @@ def estimate_extraction(
                 input_tokens=verifier_input + answer,
                 model=model,
                 output_tokens=min(longest, TYPICAL_VERDICT_OUTPUT_TOKENS),
+                uncached_tokens=marked,
             )
         )
 
@@ -1152,7 +1173,7 @@ def estimate_schema(
                 _price(
                     cold=False,
                     config=config,
-                    input_tokens=request + answer,
+                    input_tokens=request + size.review_tokens(answer),
                     model=model,
                     output_tokens=answer,
                 )
@@ -1324,7 +1345,7 @@ def estimate_translation(
                 expected.append(
                     _price(
                         config=config,
-                        input_tokens=tokens + answer,
+                        input_tokens=tokens + size.review_tokens(answer),
                         model=model,
                         output_tokens=answer,
                     )

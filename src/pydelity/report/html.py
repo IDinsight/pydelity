@@ -65,6 +65,7 @@ from pydelity.extracting.schemas import (
 from pydelity.pipeline import current as publication
 from pydelity.pipeline.schemas import RunRecord
 from pydelity.projecting.schemas import (
+    CoverageComponent,
     CoveragePlace,
     CoverageSection,
     DomainCoverageFile,
@@ -728,6 +729,16 @@ def _breaks_section(
     return _section("page-breaks", "Page breaks", "".join(cards))
 
 
+def _component(part: CoverageComponent) -> str:
+    """Name the affected component and its source offsets or cell."""
+
+    if part.cell is not None:
+        return f"{part.component} ({part.cell})"
+    if part.start is not None:
+        return f"{part.component} [{part.start}, {part.end})"
+    return part.component
+
+
 def _conflicts_table(conflicts: list[MergeConflict]) -> str:
     """List the fields that answers gave different values, each value on its row.
 
@@ -965,17 +976,12 @@ def _coverage_reason(place: CoveragePlace) -> str:
 
     path = place.path or "the root"
     if place.reason == "left_out":
-        return f"left out: {place.entry_reason or ''}"
+        return f"left out by the notes ({place.entry_reason or ''})"
     if place.reason == "not_placed":
         return "no entry of the notes places it"
     if place.reason == "unknown_path":
         return f"its entry names {path}, which is no node of the domain schema"
-    if place.reason == "partly_cited":
-        return (
-            f"sent in window {place.window} to fill {path}, and the values that cite "
-            "it leave out some of its words"
-        )
-    return f"sent in window {place.window} to fill {path}, and nothing cites it"
+    return f"{place.reason} in window {place.window} at {path}"
 
 
 def _coverage_tables(sections: list[CoverageSection]) -> str:
@@ -996,11 +1002,12 @@ def _coverage_tables(sections: list[CoverageSection]) -> str:
     tables = [
         _table(
             caption=" / ".join(section.heading_path) or "Before the first heading",
-            headers=["Place", "Pages", "Text", "Why"],
+            headers=["Place", "Pages", "Component", "Text", "Why"],
             rows=[
                 [
                     _Html(_place_links([place.place])),
                     _page_numbers(place.pages),
+                    _component(place),
                     _Html(f'<span dir="auto">{_escape(place.text)}</span>'),
                     _coverage_reason(place),
                 ]
@@ -1010,7 +1017,7 @@ def _coverage_tables(sections: list[CoverageSection]) -> str:
         for section in sections
         if section.places
     ]
-    return "".join(tables) or "<p>Everything in the reading flow is cited.</p>"
+    return "".join(tables) or "<p>No gaps found in the reading flow.</p>"
 
 
 def _decisions_table(decisions: list[BreakDecision], *, boxed: set[int]) -> str:
@@ -2463,7 +2470,7 @@ def _projection_section(domain: DomainFile, *, coverage: DomainCoverageFile) -> 
         ("Windows", str(len(domain.answers))),
         ("Objects", str(len(domain.objects))),
         ("Verbatim strings", str(len(domain.strings))),
-        ("Uncited places", reasons or "none"),
+        ("Missing or excluded components", reasons or "none"),
         ("Review issues", f"{issues} issue{'' if issues == 1 else 's'}"),
         ("Verifier", _answers_verifier(domain.answers)),
     ]
@@ -2478,6 +2485,25 @@ def _projection_section(domain: DomainFile, *, coverage: DomainCoverageFile) -> 
         else "<p>No unit was placed, so no window was filled.</p>",
         "<h3>Objects</h3>",
         _objects_table(domain.objects) if domain.objects else "<p>None.</p>",
+        "<h3>Source support</h3>",
+        "<p>Attribution does not establish accuracy. Ranges use zero-based "
+        "character positions and exclude the end position.</p>",
+        _table(
+            caption="Sources of final values",
+            headers=["Pointer", "Basis", "Place", "Pages", "Component"],
+            rows=[
+                [
+                    part.pointer,
+                    part.basis,
+                    _Html(_place_links([part.place])),
+                    _page_numbers(part.pages),
+                    _component(part),
+                ]
+                for part in coverage.support
+            ],
+        )
+        if coverage.support
+        else "<p>No attributed values.</p>",
         "<h3>Uncited places</h3>",
         _coverage_tables(coverage.sections),
     ]
@@ -2692,6 +2718,8 @@ def _run_header(
     items += [
         ("PDF", f"{pdf.path} ({pdf.page_count} pages, {pdf.bytes:,} bytes)"),
         ("SHA-256", pdf.sha256),
+        ("Selected pages", str(record.settings.get("pages") or "all")),
+        ("Verification requested", _verification_choices(record)),
         ("Run", record.run_id),
         ("Started", f"{record.started_at:%Y-%m-%d %H:%M:%S} UTC"),
     ]
@@ -3369,6 +3397,20 @@ def _unit_translation(unit: Unit, *, language: str | None) -> str:
         if rows
         else ""
     )
+
+
+def _verification_choices(record: RunRecord) -> str:
+    """Show each step's effective setting independently of its review outcome."""
+    default = record.settings.get("verify")
+    advanced = record.settings.get("advanced")
+    choices = []
+    for step in record.steps:
+        settings = advanced.get(step.name) if isinstance(advanced, dict) else None
+        override = settings.get("verify") if isinstance(settings, dict) else None
+        enabled = default if override is None else override
+        label = _STEP_TITLES.get(step.name, step.name)
+        choices.append(f"{label} {'on' if enabled else 'off'}")
+    return ", ".join(choices)
 
 
 def _verifier_text(verification: PageVerification | SurveyVerification | None) -> str:

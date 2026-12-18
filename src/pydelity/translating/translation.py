@@ -59,6 +59,7 @@ from pydelity.assembling.prompts import (
     PlainBatch,
     plain_batches,
     plain_request,
+    review_chars,
     simplifier_instructions,
     verifier_instructions,
 )
@@ -1335,7 +1336,9 @@ def _sizes_before_document(*, facts: Facts, fixed: int) -> list[AssemblyRequestS
         return []
     sent = sum(_PAGE_CHARS + page.text.chars for page in facts.pages)
     count = math.ceil(sent / PLAIN_BATCH_CHARS)
-    return [_text_size(fixed + sent // count, answered=False) for _ in range(count)]
+    return [
+        _text_size(fixed + math.ceil(sent / count), review=None) for _ in range(count)
+    ]
 
 
 def _target_text(translation: StyledText, *, translate_to: str) -> Text:
@@ -1368,15 +1371,15 @@ def _target_text(translation: StyledText, *, translate_to: str) -> Text:
     )
 
 
-def _text_size(chars: int, *, answered: bool) -> AssemblyRequestSize:
+def _text_size(chars: int, *, review: int | None) -> AssemblyRequestSize:
     """Size a request that carries text only, with no image or PDF.
 
     Parameters
     ----------
     chars
         The request's instructions, text and answer format, in characters.
-    answered
-        Whether the answer is saved, so only the verifier's review is to be asked.
+    review
+        The saved answer and checks in characters when only a review is pending.
 
     Returns
     -------
@@ -1384,7 +1387,13 @@ def _text_size(chars: int, *, answered: bool) -> AssemblyRequestSize:
         The size.
     """
 
-    return AssemblyRequestSize(answered=answered, chars=chars, images=0, pdf_pages=0)
+    return AssemblyRequestSize(
+        answered=review is not None,
+        chars=chars,
+        images=0,
+        pdf_pages=0,
+        review_chars=review,
+    )
 
 
 def _texts(document: DocumentFile) -> list[Text]:
@@ -1679,47 +1688,6 @@ class TranslationResult:
     translations_asked: int
 
 
-def has_saved_translations(config: Config, *, pdf_sha256: str) -> bool:
-    """Tell whether ``translation/`` holds a translation made with this run's inputs.
-
-    It is for the cost estimate, made before assembly builds a new document, when
-    translation's plan cannot be made yet. The answers are read as the estimate's
-    other reads do, with no warning or log line and no file removed.
-
-    Parameters
-    ----------
-    config
-        The run's settings, with ``translate_to`` set.
-    pdf_sha256
-        The PDF's SHA-256 hex digest.
-
-    Returns
-    -------
-    bool
-        Whether a readable translation answer file has the inputs this run's batches
-        of translations start from, leaving out its texts. Those inputs are the
-        model, the language, the settings, the instructions, the prompt version and
-        the PDF. ``False`` when ``overwrite`` is set.
-    """
-
-    if config.overwrite:
-        return False
-    base = _base(config, pdf_sha256=pdf_sha256).model_dump(
-        exclude={"texts"}, mode="json"
-    )
-    answers = load_answers(
-        config.output_folder / TRANSLATION_FOLDER_NAME,
-        kind=_TRANSLATION_KIND,
-        model_type=TranslationAnswerFile,
-        quiet=True,
-        schema_version=TRANSLATION_ANSWER_SCHEMA_VERSION,
-    )
-    return any(
-        answer_file.inputs.model_dump(exclude={"texts"}, mode="json") == base
-        for answer_file in answers.values()
-    )
-
-
 def plan_translation(
     document: DocumentFile, *, config: Config, quiet: bool = False
 ) -> TranslationPlan:
@@ -1954,15 +1922,13 @@ def translation_plain_request_sizes(
         return []
     answer = PlainAnswer if config.styles else TextOnlyPlainAnswer
     answer_format = len(json.dumps(answer.model_json_schema()))
-    batches = [
-        (planned.batch, planned.saved is not None) for planned in plan.plain_batches
-    ] + [
-        (planned.batch, False)
+    batches = [(planned.batch, planned.saved) for planned in plan.plain_batches] + [
+        (planned.batch, None)
         for planned in plan.translation_batches
         if planned.saved is None
     ]
     sizes = []
-    for batch, answered in batches:
+    for batch, saved in batches:
         prompts = plain_request(
             batch,
             instructions=config.advanced.translation.instructions,
@@ -1971,7 +1937,9 @@ def translation_plain_request_sizes(
         sizes.append(
             _text_size(
                 len(prompts.system_message) + len(prompts.user_message) + answer_format,
-                answered=answered,
+                review=review_chars(
+                    saved, text_only=None if batch.styles else TextOnlyPlainAnswer
+                ),
             )
         )
     return sizes
@@ -2047,7 +2015,12 @@ def translation_request_sizes(plan: TranslationPlan) -> list[AssemblyRequestSize
                 len(prompts.system_message)
                 + len(prompts.user_message)
                 + answer_formats[planned.batch.styles],
-                answered=planned.saved is not None,
+                review=review_chars(
+                    planned.saved,
+                    text_only=None
+                    if planned.batch.styles
+                    else TextOnlyTranslationAnswer,
+                ),
             )
         )
     return sizes

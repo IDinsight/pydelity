@@ -83,6 +83,7 @@ from pydelity.assembling.assembly import (
 )
 from pydelity.assembling.chains import unit_texts
 from pydelity.assembling.llm import StepModel as AssemblyStepModel
+from pydelity.assembling.prompts import review_chars
 from pydelity.assembling.schemas import ChainAnswerFile, ChainWindow, DocumentFile
 from pydelity.config.loading import read_api_key
 from pydelity.config.schemas import (
@@ -177,7 +178,7 @@ from pydelity.proposing.prompts import (
 from pydelity.proposing.schemas import MappingAnswer, ProposalAnswer, SchemaNotesFile
 from pydelity.providers.factory import build_model, output_mode
 from pydelity.providers.ledger_model import LedgerContext, LedgerModel
-from pydelity.providers.profiles import ModelChoice, PdfTransport
+from pydelity.providers.profiles import ModelChoice, PdfTransport, parse_model
 from pydelity.report.html import REPORT_FILE_NAME, ReportInputs, write_report
 from pydelity.report.images import REPORT_FOLDER_NAME, render_pages
 from pydelity.review import ReviewIssue
@@ -210,7 +211,6 @@ from pydelity.translating.translation import (
     TRANSLATION_FOLDER_NAME,
     TranslationPlan,
     TranslationResult,
-    has_saved_translations,
     plan_translation,
     translate_document,
     translation_plain_request_sizes,
@@ -478,6 +478,45 @@ class _Run:
     windows_reviewed: int = 0
 
 
+def _after_assembly(
+    plan: AssemblyPlan,
+    *,
+    config: Config,
+    facts: PdfFacts,
+    pause: bool,
+    source: SchemaSource | None,
+) -> list[StepEstimate]:
+    """Estimate later requests assuming pending reviews keep their answers.
+
+    Build a preview only from current inputs. Execution plans each step again
+    from the actual kept answers, including any corrections.
+    """
+
+    if config.translate_to is None and source is None:
+        return []
+    document = plan.estimate_document(config)
+    if document is None and pause:
+        return []
+    estimates = []
+    if document is None:
+        estimates = _translation_before_document(config=config, facts=facts)
+    elif config.translate_to is not None:
+        translation = plan_translation(document, config=config, quiet=True)
+        estimates.append(_planned_translation_estimate(translation, config=config))
+        if pause and _new_translations_planned(translation):
+            return estimates
+    if source is not None:
+        estimates += _schema_estimate(
+            config=config,
+            document=document,
+            facts=facts,
+            pause=pause,
+            projects=not config.schema_only,
+            source=source,
+        )
+    return estimates
+
+
 def _amount_text(step: StepEstimate) -> str:
     """Write how many pages or breaks a step's estimate covers, for its line.
 
@@ -603,13 +642,8 @@ async def _assembly(
             result = await _ask_assembly_model(
                 plan,
                 confirm=confirm,
-                follows=_assembly_follows(
-                    plan,
-                    config=config,
-                    follows=follows,
-                    pause=pause,
-                    pdf_sha256=run.pdf.sha256,
-                ),
+                follows=follows,
+                pause=pause,
                 run=run,
                 step=step,
             )
@@ -743,77 +777,19 @@ def _assembly_estimate(
     )
     if len(current) != count:
         return []
-    # Every verdict file would be reused, so assembly can read them all.
+    # Each break has a current judgment, possibly awaiting independent review.
     plan = plan_assembly(
         config=config,
         pages=[current[index] for index in range(count)],
         quiet=True,
         survey=survey,
     )
-    estimates = [
+    return [
         _planned_estimate(plan, config=config),
-        *_translation_estimate(plan, config=config, facts=facts),
+        *_after_assembly(
+            plan, config=config, facts=facts, pause=config.pause, source=source
+        ),
     ]
-    schema = _schema_estimate(plan, config=config, facts=facts, source=source)
-    if schema and source is not None:
-        schema += _projection_estimate(plan, config=config, facts=facts, source=source)
-    return estimates + schema
-
-
-def _assembly_follows(
-    plan: AssemblyPlan,
-    *,
-    config: Config,
-    follows: Collection[str],
-    pause: bool,
-    pdf_sha256: str,
-) -> Collection[str]:
-    """Find the later steps that an estimate made in assembly covers.
-
-    With ``pause`` on, the run stops after assembly when it asks for a decision, a
-    chain or the outline. Otherwise translation, when it runs, translates the new
-    document, and the run stops before the domain schema when translation asks for
-    new translations. Translation's plan cannot be made before the new document
-    exists. So the domain schema is covered when ``translation/`` holds a
-    translation made with this run's translation inputs, apart from its texts,
-    since the new document most likely has the texts those answers translated. It
-    is left out when no such answer is saved, or when ``overwrite`` is set.
-    Projection is left out with ``pause`` on: before the new document exists, the
-    domain schema's estimate counts a new proposal or mapping, which stops the run
-    before projection.
-
-    Parameters
-    ----------
-    plan
-        Assembly's plan, which builds a new document.
-    config
-        The run's settings.
-    follows
-        The later steps of this run, translation, the domain schema and projection,
-        that come after assembly unless the run pauses first.
-    pause
-        Whether the run pauses after assembly when it asks for a decision, a chain or
-        the outline, before the domain schema when translation asks for new
-        translations, and before projection when the domain schema asks for a
-        proposal or a mapping.
-    pdf_sha256
-        The PDF's SHA-256 hex digest, for the saved translations' inputs.
-
-    Returns
-    -------
-    Collection[str]
-        ``follows`` without the steps the run is expected to pause before.
-    """
-
-    if not pause:
-        return follows
-    if _new_answers_planned(plan):
-        return ()
-    if _TRANSLATION_STEP in follows and not has_saved_translations(
-        config, pdf_sha256=pdf_sha256
-    ):
-        return (_TRANSLATION_STEP,)
-    return [name for name in follows if name != _PROJECTION_STEP]
 
 
 def _assembly_summary(document: DocumentFile, *, reused: bool, run: _Run) -> str:
@@ -875,11 +851,12 @@ def _assembly_summary(document: DocumentFile, *, reused: bool, run: _Run) -> str
     return text + ")"
 
 
-async def _ask_assembly_model(
+async def _ask_assembly_model(  # noqa: PLR0913 - the run and pause boundary
     plan: AssemblyPlan,
     *,
     confirm: SpendConfirmation | None,
     follows: Collection[str],
+    pause: bool,
     run: _Run,
     step: _Step,
 ) -> AssemblyResult:
@@ -897,9 +874,9 @@ async def _ask_assembly_model(
         Called with the cost estimate; returns whether to continue. ``None``
         continues without asking.
     follows
-        The later steps that follow in this run without a pause, translation, the
-        domain schema and projection, so an estimate made here covers them and
-        checks their API keys.
+        Later steps included in this run.
+    pause
+        Whether to stop when requests produce new answers.
     run
         The run.
     step
@@ -928,12 +905,15 @@ async def _ask_assembly_model(
     ) as model:
         if not run.estimated:
             steps = [_planned_estimate(plan, config=config)]
-            steps += _document_ahead(
-                config=config,
-                facts=facts,
-                follows=follows,
-                source=run.schema_source,
-            )
+            if follows:
+                later = _after_assembly(
+                    plan,
+                    config=config,
+                    facts=facts,
+                    pause=pause,
+                    source=run.schema_source,
+                )
+                steps += _check_pending(later, follows=follows)
             cost = _estimate_cost(config=config, guard=run.guard, steps=steps)
             await _ask_before_spending(confirm=confirm, estimate=cost, run=run)
         return await assemble_document(
@@ -1240,7 +1220,7 @@ def _breaks_estimate(
     tuple[list[StepEstimate], bool]
         The step's estimate, or nothing when the run will not reach the step because
         the PDF has one page or a page would have no current page file. Then whether
-        the step would write a verdict file, with a request or without one.
+        assembly needs a new judgment or the run pauses after a review.
     """
 
     count = facts.pdf.page_count
@@ -1275,8 +1255,9 @@ def _breaks_estimate(
     sizes = break_request_sizes(to_judge) + request_sizes_before_pages(
         config=config, earlier_page_indexes=touched, facts=facts.facts, survey=survey
     )
-    writes = bool(touched or to_judge)
-    return [estimate_page_breaks(breaks=sizes, config=config)], writes
+    new = bool(touched) or any(one.unverified is None for one in to_judge)
+    stops = config.pause and bool(to_judge)
+    return [estimate_page_breaks(breaks=sizes, config=config)], new or stops
 
 
 def _breaks_estimate_before_survey(
@@ -1379,6 +1360,18 @@ def _chain_windows(
         if loaded.model is not None and loaded.model.windows:
             found[answer.file] = loaded.model.windows
     return found
+
+
+def _check_pending(
+    estimates: Sequence[StepEstimate], *, follows: Collection[str]
+) -> list[StepEstimate]:
+    """Check credentials only for pending requests included in this call."""
+
+    included = [step for step in estimates if step.name in follows]
+    for step in included:
+        if step.requests_max:
+            read_api_key(parse_model(step.model).provider)
+    return included
 
 
 def _cost(*, ledger: Ledger, run_id: str) -> tuple[RunCost, Counter[str], Counter[str]]:
@@ -1963,12 +1956,26 @@ async def _judge_breaks(
         sizes = [] if run.estimated else break_request_sizes(to_judge)
         if sizes:
             steps = [estimate_page_breaks(breaks=sizes, config=config)]
-            steps += _document_ahead(
-                config=config,
-                facts=facts,
-                follows=follows,
-                source=run.schema_source,
-            )
+            if (
+                follows
+                and run.survey is not None
+                and all(one.unverified is not None for one in to_judge)
+            ):
+                later = _assembly_estimate(
+                    config=config,
+                    facts=facts,
+                    new=False,
+                    source=run.schema_source,
+                    survey=run.survey,
+                )
+                steps += _check_pending(later, follows=follows)
+            else:
+                steps += _document_ahead(
+                    config=config,
+                    facts=facts,
+                    follows=follows,
+                    source=run.schema_source,
+                )
             cost = _estimate_cost(config=config, guard=run.guard, steps=steps)
             await _ask_before_spending(confirm=confirm, estimate=cost, run=run)
         await verify_breaks(
@@ -2557,27 +2564,6 @@ def _log_summary(record: RunRecord, *, report: Path | None, run: _Run) -> None:
     )
 
 
-def _new_answers_planned(plan: AssemblyPlan) -> bool:
-    """Tell whether assembly's plan asks for a decision, a chain or the outline.
-
-    Parameters
-    ----------
-    plan
-        Assembly's plan.
-
-    Returns
-    -------
-    bool
-        Whether a decision or chain has no saved answer, or the outline is to be
-        asked for with no saved answer. Reviews and plain versions do not count.
-    """
-
-    outline = plan.outline
-    return bool(plan.decisions_to_ask or plan.to_ask) or (
-        outline is not None and outline.saved is None
-    )
-
-
 def _new_run(
     *,
     config: Config,
@@ -2911,6 +2897,7 @@ def _planned_schema_estimate(
         + len(json.dumps(answer_format)),
         images=0,
         pdf_pages=pages,
+        review_chars=review_chars(plan.saved),
     )
     return estimate_schema(config=config, kind=kind, size=size)
 
@@ -3031,10 +3018,9 @@ def _projection_after_schema(
         text layer before ``document.json`` exists.
     """
 
-    if plan is not None and plan.notes is not None:
-        planned = plan_projection(
-            plan.document, config=config, notes=plan.notes, quiet=True
-        )
+    notes = None if plan is None else plan.estimate_notes
+    if plan is not None and notes is not None:
+        planned = plan_projection(plan.document, config=config, notes=notes, quiet=True)
         sizes = window_request_sizes(planned)
     else:
         sizes = window_request_sizes_before_notes(
@@ -3087,47 +3073,6 @@ def _projection_ahead(
     return estimates
 
 
-def _projection_estimate(
-    plan: AssemblyPlan, *, config: Config, facts: PdfFacts, source: SchemaSource
-) -> list[StepEstimate]:
-    """Estimate projection after the domain schema, for `run_estimate`.
-
-    It is for a run that would reach the domain schema.
-
-    Parameters
-    ----------
-    plan
-        Assembly's plan.
-    config
-        The run's settings.
-    facts
-        The facts.
-    source
-        The schema the domain schema would use.
-
-    Returns
-    -------
-    list[StepEstimate]
-        Projection's estimate, or nothing when ``schema_only`` is on, or when
-        ``pause`` is on and the domain schema would ask for a proposal or a mapping,
-        which stops the run before projection. Before ``document.json`` exists,
-        the domain schema's estimate counts such a request, and otherwise its plan
-        tells.
-    """
-
-    if config.schema_only:
-        return []
-    document = plan.saved
-    schema = (
-        None
-        if document is None
-        else plan_schema(document, config=config, quiet=True, source=source)
-    )
-    if config.pause and (schema is None or schema.asks_answer):
-        return []
-    return _projection_after_schema(schema, config=config, facts=facts, source=source)
-
-
 def _projection_summary(
     domain: DomainFile, *, coverage: DomainCoverageFile, run: _Run
 ) -> str:
@@ -3159,7 +3104,14 @@ def _projection_summary(
     if reviewed:
         text += f", {reviewed} reviewed by the verifier"
     objects = len(domain.objects)
-    uncited = sum(len(section.places) for section in coverage.sections)
+    uncited = len(
+        {
+            part.place
+            for section in coverage.sections
+            for part in section.places
+            if part.reason != "left_out"
+        }
+    )
     issues = len(domain.issues)
     return text + (
         f"; {objects} object{'' if objects == 1 else 's'}; {uncited} uncited "
@@ -3493,20 +3445,15 @@ def _schema_ahead(  # noqa: PLR0913 - the document and the steps that follow
         expected to make a request.
     """
 
-    plan = None
-    if document is None:
-        estimates = _schema_before_document(config=config, facts=facts, source=source)
-    else:
-        plan = plan_schema(document, config=config, quiet=True, source=source)
-        estimates = [
-            _planned_schema_estimate(plan, config=config, pages=facts.pdf.page_count)
-        ]
-    if any(not estimate.reused for estimate in estimates):
-        read_api_key(config.schema_model.provider)
-    asks = plan is None or plan.asks_answer
-    if projects and not (pause and asks):
-        estimates += _projection_ahead(plan, config=config, facts=facts, source=source)
-    return estimates
+    estimates = _schema_estimate(
+        config=config,
+        document=document,
+        facts=facts,
+        pause=pause,
+        projects=projects,
+        source=source,
+    )
+    return _check_pending(estimates, follows=(_SCHEMA_STEP, _PROJECTION_STEP))
 
 
 def _schema_before_document(
@@ -3561,65 +3508,31 @@ def _schema_before_document(
     ]
 
 
-def _schema_estimate(
-    plan: AssemblyPlan,
+def _schema_estimate(  # noqa: PLR0913 - the document and the steps that follow
     *,
     config: Config,
+    document: DocumentFile | None,
     facts: PdfFacts,
-    source: SchemaSource | None,
+    pause: bool,
+    projects: bool,
+    source: SchemaSource,
 ) -> list[StepEstimate]:
-    """Estimate the domain schema after assembly, for `run_estimate`.
+    """Size the schema and projection jobs through the next pause."""
 
-    Parameters
-    ----------
-    plan
-        Assembly's plan.
-    config
-        The run's settings.
-    facts
-        The facts.
-    source
-        The schema the step would use, or ``None`` when the run does not include the
-        step.
-
-    Returns
-    -------
-    list[StepEstimate]
-        The step's estimate: from the saved ``document.json`` when assembly would
-        reuse it, otherwise from the text layer; nothing when ``source`` is
-        ``None``, or when the run would pause before the step. With ``pause`` on,
-        a new document pauses the run before the step when assembly asks for a
-        decision, a chain or the outline. While ``translate_to`` is set, it also
-        pauses the run when ``translation/`` holds no translation made with this
-        run's translation inputs, apart from its texts, or ``overwrite`` is set,
-        since translation then sends every text.
-    """
-
-    if source is None:
-        return []
-    document = plan.saved
+    plan = None
     if document is None:
-        if config.pause and (
-            _new_answers_planned(plan)
-            or (
-                config.translate_to is not None
-                and not has_saved_translations(config, pdf_sha256=facts.pdf.sha256)
-            )
-        ):
-            return []
-        return _schema_before_document(config=config, facts=facts, source=source)
-    if (
-        config.pause
-        and config.translate_to is not None
-        and _new_translations_planned(
-            plan_translation(document, config=config, quiet=True)
+        estimates = _schema_before_document(config=config, facts=facts, source=source)
+    else:
+        plan = plan_schema(document, config=config, quiet=True, source=source)
+        estimates = [
+            _planned_schema_estimate(plan, config=config, pages=facts.pdf.page_count)
+        ]
+    asks = plan is None or plan.asks_answer
+    if projects and not (pause and asks):
+        estimates += _projection_after_schema(
+            plan, config=config, facts=facts, source=source
         )
-    ):
-        return []
-    planned = plan_schema(document, config=config, quiet=True, source=source)
-    return [
-        _planned_schema_estimate(planned, config=config, pages=facts.pdf.page_count)
-    ]
+    return estimates
 
 
 def _schema_summary(notes: SchemaNotesFile) -> str:
@@ -3955,6 +3868,7 @@ async def _survey(
                             neighbor_pages=config.advanced.extraction.neighbor_pages,
                             page_indexes=run.selected,
                             spelling_guide=config.advanced.extraction.spelling_guide,
+                            styles=config.styles,
                         ),
                     )
                 )
@@ -4145,38 +4059,6 @@ def _translation_before_document(
             ),
         )
     ]
-
-
-def _translation_estimate(
-    plan: AssemblyPlan, *, config: Config, facts: PdfFacts
-) -> list[StepEstimate]:
-    """Estimate translation after assembly, for `run_estimate`.
-
-    Parameters
-    ----------
-    plan
-        Assembly's plan.
-    config
-        The run's settings.
-    facts
-        The facts.
-
-    Returns
-    -------
-    list[StepEstimate]
-        The step's estimate: from the saved ``document.json`` when assembly would
-        reuse it, otherwise from the text layer; nothing while ``translate_to`` is
-        unset, or when the run would pause before translation.
-    """
-
-    if config.translate_to is None:
-        return []
-    if plan.saved is not None:
-        planned = plan_translation(plan.saved, config=config, quiet=True)
-        return [_planned_translation_estimate(planned, config=config)]
-    if config.pause and _new_answers_planned(plan):
-        return []
-    return _translation_before_document(config=config, facts=facts)
 
 
 def _translation_summary(document: DocumentFile, *, reused: bool, run: _Run) -> str:
@@ -4481,6 +4363,7 @@ async def run_estimate(*, config: Config) -> CostEstimate:
                     neighbor_pages=config.advanced.extraction.neighbor_pages,
                     page_indexes=selected,
                     spelling_guide=config.advanced.extraction.spelling_guide,
+                    styles=config.styles,
                 ),
             )
         )

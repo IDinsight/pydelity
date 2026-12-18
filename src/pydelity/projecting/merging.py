@@ -95,18 +95,8 @@ then validated against the domain schema, and each problem is a ``domain_invalid
 issue. Each object's schema node comes from that validation, where ``required``
 holds. The merge never raises on an answer that fails its checks.
 
-The coverage report lists each place of the reading flow that nothing in
-``domain.json`` cites, or cites only in part, by section. A place is covered when a
-verbatim string cites it or a place that holds it, or when an object cites it or a
-place that holds it and it is not a table, a table row or a table cell. So a table's
-rows and cells count only through a copy or a quote. A covered place is cited in
-part when one of its words (`comparison_words`) is in none of the texts that cite
-it, a place inside it or a place holding it. Those texts are the strings and numbers
-of ``domain.json``'s ``value``: a verbatim string cites its own citations, and any
-other string or number its holding object's own citations. Words keep only their
-letters, marks and numbers, so punctuation never makes a word missing. The texts'
-words are joined in pre-order before a word is looked for, so two quotes that split
-one unspaced run cover it. A place cited in part is listed, and its parts are not.
+Coverage compares surviving scalar contributions with each source component.
+Object citations inherited from children do not establish support.
 """
 
 # Standard Library
@@ -124,17 +114,25 @@ from pydantic import JsonValue
 # Package Library
 from pydelity.assembling.schemas import DocumentFile, Text, UnitReading
 from pydelity.projecting.places import Place, Placement, Window, local_places
-from pydelity.projecting.prompts import citation_property
+from pydelity.projecting.prompts import citation_property, support_property
 from pydelity.projecting.schemas import (
     Citation,
     ConflictValue,
+    CoverageComponent,
     CoveragePlace,
     CoverageSection,
+    CoverageSupport,
     DomainObject,
     DomainString,
     MergeConflict,
     VerbatimRetry,
     WindowAnswerFile,
+)
+from pydelity.projecting.support import (
+    contributions,
+    reading_support,
+    unsupported,
+    verbatim_support,
 )
 from pydelity.projecting.validators import (
     AnswerWalk,
@@ -142,7 +140,6 @@ from pydelity.projecting.validators import (
     Cited,
     checked_reading,
     comparison_form,
-    comparison_words,
     empty_values,
     validate_value,
     walk_answer,
@@ -209,42 +206,14 @@ class _Context:
     """
 
     cite: str
+    support: str
+    origins: Mapping[str, list[CoverageSupport]]
     identifying: frozenset[str]
     markers: Sequence[str]
     places: Mapping[str, Place]
     units: frozenset[str]
     walk: AnswerWalk
     window: str
-
-
-@dataclass(frozen=True)
-class _Coverage:
-    """What finding the uncited places needs.
-
-    Attributes
-    ----------
-    children
-        The parts directly inside each place: a list's entries, a table's rows and a
-        row's cells, in reading order.
-    citing
-        The positions in ``forms`` of the texts that cite each place, in pre-order.
-    covering
-        Each place that counts toward coverage, from `MergedAnswers.covering`.
-    forms
-        The words of each string and number of ``domain.json``'s ``value``, from
-        `comparison_words`, joined, in pre-order.
-    markers
-        The list markers ``document.json`` records, longest first.
-    touched
-        Each covering place and each place that holds one.
-    """
-
-    children: Mapping[str, Sequence[Place]]
-    citing: Mapping[str, Sequence[int]]
-    covering: Collection[str]
-    forms: Sequence[str]
-    markers: Sequence[str]
-    touched: Collection[str]
 
 
 @dataclass
@@ -267,10 +236,8 @@ class _Emit:
         Each object of the value, with its JSON Pointer and key path, in pre-order.
     strings
         Each verbatim string of the value, in pre-order.
-    texts
-        Each string and number of the value as text, in pre-order, with the places
-        that cite it: a verbatim string's own citations, any other value's holding
-        object's own citations.
+    support
+        Surviving contributions at their final pointers.
     """
 
     places: Mapping[str, Place]
@@ -280,8 +247,8 @@ class _Emit:
     objects: "list[tuple[_Object, str, list[str | dict[str, JsonValue]]]]" = field(
         default_factory=list
     )
+    support: list[CoverageSupport] = field(default_factory=list)
     strings: list[DomainString] = field(default_factory=list)
-    texts: list[tuple[str, tuple[str, ...]]] = field(default_factory=list)
 
 
 @dataclass
@@ -360,6 +327,7 @@ class _Plain:
     citations: tuple[str, ...]
     value: JsonValue
     window: str
+    origins: tuple[CoverageSupport, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -392,6 +360,7 @@ class _String:
     text: str | None
     whole: Text | None
     window: str
+    origins: tuple[CoverageSupport, ...] = ()
 
 
 def _array_citations(value: _Array, *, emit: _Emit) -> list[str]:
@@ -414,32 +383,6 @@ def _array_citations(value: _Array, *, emit: _Emit) -> list[str]:
     for item in value.items:
         found.update(dict.fromkeys(_value_citations(item, emit=emit)))
     return _in_order(found, places=emit.places)
-
-
-def _as_text(value: JsonValue) -> str | None:
-    """Give a string or a number as text, for coverage.
-
-    Parameters
-    ----------
-    value
-        The value.
-
-    Returns
-    -------
-    str | None
-        A string as it is, a number as JSON, or ``None`` for any other value.
-
-    Examples
-    --------
-    >>> _as_text("2 ml"), _as_text(2.5), _as_text(True), _as_text(None)
-    ('2 ml', '2.5', None, None)
-    """
-
-    if isinstance(value, str):
-        return value
-    if isinstance(value, int | float) and not isinstance(value, bool):
-        return json.dumps(value)
-    return None
 
 
 def _citations(
@@ -656,38 +599,23 @@ def _conflicts(
 
 
 def _coverage_place(
-    place: Place, *, partly: bool, placement: Placement, window: str | None
+    gap: CoverageComponent,
+    *,
+    partly: bool,
+    placement: Placement,
+    text: str,
+    window: str | None,
 ) -> CoveragePlace:
-    """Describe an uncited place, or one cited in part, for the coverage report.
-
-    Parameters
-    ----------
-    place
-        The place.
-    partly
-        Whether values cite it and leave out one of its words.
-    placement
-        Where its unit goes.
-    window
-        The window its unit was sent in, if any.
-
-    Returns
-    -------
-    CoveragePlace
-        The place, its pages and text, and why it is listed: ``partly_cited`` when
-        it is cited in part, else ``uncited`` for a place sent to be filled, else
-        its unit's placement outcome.
-    """
+    """Keep placement decisions even when a heading also supplied context."""
 
     outcome = placement.outcome
     reason = "uncited" if outcome == "placed" else outcome
     return CoveragePlace(
+        **gap.model_dump(),
         entry_reason=placement.reason if outcome == "left_out" else None,
-        pages=list(place.pages),
         path=placement.path if outcome in ("placed", "unknown_path") else None,
-        place=place.id,
-        reason="partly_cited" if partly else reason,
-        text=place.text,
+        reason="partly_cited" if partly and outcome == "placed" else reason,
+        text=text,
         window=window if outcome == "placed" else None,
     )
 
@@ -773,16 +701,15 @@ def _emit(
                 zip(value.items, segments, strict=True)
             )
         ]
+    emit.support.extend(
+        part.model_copy(update={"pointer": at}) for part in value.origins
+    )
     if isinstance(value, _String):
         if value.text is not None:
             emit.strings.append(
                 _string_record(value, at=at, places=emit.places, styles=emit.styles)
             )
-            emit.texts.append((value.text, tuple(_value_citations(value, emit=emit))))
         return value.text
-    text = _as_text(value.value)
-    if text is not None:
-        emit.texts.append((text, tuple(_value_citations(value, emit=emit))))
     return value.value
 
 
@@ -1028,27 +955,6 @@ def _in_order(references: Collection[str], *, places: Mapping[str, Place]) -> li
     return sorted(references, key=lambda reference: places[reference].position)
 
 
-def _in_tables(places: Mapping[str, Place]) -> frozenset[str]:
-    """Give the places that are tables, table rows or table cells.
-
-    Parameters
-    ----------
-    places
-        Every place of ``document.json``, by reference.
-
-    Returns
-    -------
-    frozenset[str]
-        Each row and cell, whose reference holds ``/r``, and each unit that holds
-        one.
-    """
-
-    parts = [place for place in places.values() if "/r" in place.id]
-    return frozenset(
-        [*(place.id for place in parts), *(place.within[0] for place in parts)]
-    )
-
-
 def _item_key(item: _Object, *, keys: Sequence[str]) -> str | None:
     """Give the values of an item's key fields, for comparing items.
 
@@ -1143,6 +1049,43 @@ def _key_form(value: JsonValue) -> JsonValue:
     if not isinstance(value, str):
         return value
     return _WHITESPACE.sub(" ", unicodedata.normalize("NFC", value)).strip()
+
+
+def _link_gaps(
+    place: Place,
+    *,
+    credited: Mapping[str, list[CoverageSupport]],
+    places: Mapping[str, Place],
+    routes: Mapping[str, Placement],
+) -> list[tuple[CoverageComponent, Placement]]:
+    """Require each assembled edge unless either endpoint was deliberately excluded."""
+
+    unit = place.unit
+    if not unit or not unit.table or routes[unit.id].outcome == "left_out":
+        return []
+    found = []
+    for i, row in enumerate(unit.table.rows):
+        for j, source in enumerate(row):
+            cell = f"{unit.id}/r{i}/c{j}"
+            for figure in dict.fromkeys(source.figures):
+                route = routes.get(figure, routes[unit.id])
+                if route.outcome == "left_out":
+                    continue
+                if any(part.cell == cell for part in credited.get(figure, ())):
+                    continue
+                if routes[unit.id].outcome != "placed":
+                    route = routes[unit.id]
+                pages = set(places[cell].pages)
+                if figure in places:
+                    pages.update(places[figure].pages)
+                gap = CoverageComponent(
+                    cell=cell,
+                    component="figure_link",
+                    pages=sorted(pages),
+                    place=figure,
+                )
+                found.append((gap, route))
+    return found
 
 
 def _merge_items(items: list[_Value], *, rule: ArrayItems) -> list[_Value]:
@@ -1371,38 +1314,6 @@ def _own_places(value: _Object) -> dict[str, None]:
     return found
 
 
-def _partly_cited(place: Place, *, coverage: _Coverage) -> bool:
-    """Tell whether a covering place has a word that no text citing it holds.
-
-    Parameters
-    ----------
-    place
-        The place.
-    coverage
-        What finding the uncited places needs.
-
-    Returns
-    -------
-    bool
-        Whether one of the place's words (`comparison_words`) is not part of the
-        joined words, in pre-order, of the texts that cite the place, a place inside
-        it or a place holding it.
-    """
-
-    related = [place.id, *place.within]
-    pending = list(coverage.children.get(place.id, ()))
-    while pending:
-        child = pending.pop()
-        related.append(child.id)
-        pending.extend(coverage.children.get(child.id, ()))
-    positions = sorted(
-        {position for found in related for position in coverage.citing.get(found, ())}
-    )
-    joined = "".join(coverage.forms[position] for position in positions)
-    words = comparison_words("\n".join(place.lines), markers=coverage.markers)
-    return any(word not in joined for word in words)
-
-
 def _place_group(item: _Value, *, groups: Sequence[_Group]) -> _Group | None:
     """Find the group a record told apart by places joins.
 
@@ -1533,7 +1444,7 @@ def _read(
                     child, at=f"{at}/{escape(name)}", context=context, holder=own
                 )
                 for name, child in value.items()
-                if name != context.cite
+                if name not in (context.cite, context.support)
             },
             window=context.window,
             windows={context.window},
@@ -1549,7 +1460,12 @@ def _read(
             rule=context.walk.arrays.get(at, ArrayItems()),
             window=context.window,
         )
-    return _Plain(citations=holder, value=value, window=context.window)
+    return _Plain(
+        citations=holder,
+        origins=tuple(context.origins.get(at, ())),
+        value=value,
+        window=context.window,
+    )
 
 
 def _reading_string(cited: Cited, *, context: _Context) -> _String:
@@ -1569,6 +1485,16 @@ def _reading_string(cited: Cited, *, context: _Context) -> _String:
     return _String(
         citations=cited.places,
         ordering=(),
+        origins=tuple(
+            part
+            for piece in reading.pieces
+            for part in reading_support(
+                context.places[piece.place(table)],
+                end=piece.end,
+                page=piece.source.page_index,
+                start=piece.start,
+            )
+        ),
         reading=(table, reading),
         runs=text.runs,
         text=text.text,
@@ -1670,6 +1596,11 @@ def _resolve(cited: Cited, *, context: _Context) -> _String:
     return _String(
         citations=references,
         ordering=(),
+        origins=tuple(
+            verbatim_support(
+                sources, markers=context.markers, places=places, quote=cited.quote
+            )
+        ),
         reading=None,
         runs=runs,
         text=text,
@@ -1856,36 +1787,6 @@ def _string_record(
     )
 
 
-def _uncited(place: Place, *, coverage: _Coverage) -> list[tuple[Place, bool]]:
-    """List the uncited places of a unit, or of a part of one, and those cited in part.
-
-    Parameters
-    ----------
-    place
-        The unit or part.
-    coverage
-        What finding the uncited places needs.
-
-    Returns
-    -------
-    list[tuple[Place, bool]]
-        Each place listed, with whether it is cited in part. For a covering place,
-        the place when it is cited in part, else nothing. For a place that holds no
-        covering place, the place. Else the places listed among its parts, in
-        reading order. Places with no printed text are left out.
-    """
-
-    if place.id in coverage.covering:
-        return [(place, True)] if _partly_cited(place, coverage=coverage) else []
-    if place.id not in coverage.touched:
-        return [(place, False)] if place.texts else []
-    return [
-        found
-        for child in coverage.children.get(place.id, ())
-        for found in _uncited(child, coverage=coverage)
-    ]
-
-
 def _unit_ids(units: Sequence[str], *, places: Mapping[str, Place]) -> frozenset[str]:
     """Give the units of a window that are in ``document.json`` and not page furniture.
 
@@ -1953,10 +1854,6 @@ class MergedAnswers:
     ----------
     conflicts
         Each field that answers gave different values.
-    covering
-        Each place that counts toward coverage: each place a verbatim string of
-        ``value`` cites, and each place an object cites that is not a table, a table
-        row or a table cell.
     issues
         A ``values_differ`` issue for each conflict, then a ``domain_invalid`` issue
         for each part of ``value`` that fails validation against the schema.
@@ -1964,10 +1861,8 @@ class MergedAnswers:
         Each object of ``value``, in pre-order.
     strings
         Each verbatim string of ``value``, in pre-order.
-    texts
-        Each string and number of ``value`` as text, in pre-order, with the places
-        that cite it: a verbatim string's own citations, any other value's holding
-        object's own citations.
+    support
+        Source components of surviving values at their final pointers.
     value
         The domain schema filled with the document's content and the empty values
         of required properties no answer gave; ``None`` when no answer fills
@@ -1975,89 +1870,57 @@ class MergedAnswers:
     """
 
     conflicts: list[MergeConflict]
-    covering: frozenset[str]
     issues: list[ReviewIssue]
     objects: list[DomainObject]
     strings: list[DomainString]
-    texts: list[tuple[str, tuple[str, ...]]]
+    support: list[CoverageSupport]
     value: JsonValue
 
 
-def coverage_sections(  # noqa: PLR0913 - each input coverage is found from
+def coverage_sections(
     document: DocumentFile,
     *,
-    covering: Collection[str],
-    markers: Sequence[str],
     placements: Sequence[Placement],
     places: Mapping[str, Place],
-    texts: Sequence[tuple[str, Sequence[str]]],
+    support: Sequence[CoverageSupport],
     windows: Sequence[Window],
 ) -> list[CoverageSection]:
-    """List the places of the reading flow that ``domain.json`` cites not or in part.
-
-    Parameters
-    ----------
-    document
-        The contents of ``document.json``.
-    covering
-        Each place that counts toward coverage, from `MergedAnswers.covering`.
-    markers
-        The list markers ``document.json`` records, from `entry_markers`.
-    placements
-        Where each unit of the reading flow goes, from `place_units`.
-    places
-        Every place of ``document.json``, by reference, from `document_places`.
-    texts
-        Each string and number of ``domain.json``'s ``value`` with the places that
-        cite it, in pre-order, from `MergedAnswers.texts`.
-    windows
-        The windows sent, from `make_windows`.
-
-    Returns
-    -------
-    list[CoverageSection]
-        Each section with listed places, by its heading unit's place in reading
-        order, then the text before the first heading. A covering unit is listed
-        when it is cited in part. For any other unit, the unit is listed when
-        nothing in it is covering, else its entries, rows and cells by the same
-        rule.
-    """
+    """List gaps in source order, including every unsupported cell and link."""
 
     window_of = {unit: window.id for window in windows for unit in window.units}
-    children: dict[str, list[Place]] = {}
-    touched = set()
-    for place in sorted(places.values(), key=lambda found: found.position):
-        if place.within:
-            children.setdefault(place.within[-1], []).append(place)
-        if place.id in covering:
-            touched.update([place.id, *place.within])
-    citing: dict[str, list[int]] = {}
-    for position, (_, references) in enumerate(texts):
-        for reference in references:
-            citing.setdefault(reference, []).append(position)
-    coverage = _Coverage(
-        children=children,
-        citing=citing,
-        covering=covering,
-        forms=["".join(comparison_words(text, markers=markers)) for text, _ in texts],
-        markers=markers,
-        touched=touched,
-    )
+    routes = {route.unit: route for route in placements}
+    credited: dict[str, list[CoverageSupport]] = {}
+    for item in support:
+        credited.setdefault(item.place, []).append(item)
+
     listed: dict[str | None, list[CoveragePlace]] = {}
-    for placement in placements:
-        unit = places.get(placement.unit)
-        if unit is None:
+    for place in places.values():
+        if place.furniture:
             continue
-        found = _uncited(unit, coverage=coverage)
-        if found:
-            listed.setdefault(placement.section, []).extend(
+        unit = place.within[0] if place.within else place.id
+        placement = routes[unit]
+        parts = credited.get(place.id, []) if placement.outcome == "placed" else []
+        for gap in unsupported(place, support=parts):
+            listed.setdefault(placement.section, []).append(
                 _coverage_place(
-                    place,
-                    partly=partly,
+                    gap,
+                    partly=bool(parts),
                     placement=placement,
-                    window=window_of.get(placement.unit),
+                    text=place.text,
+                    window=window_of.get(unit),
                 )
-                for place, partly in found
+            )
+        for gap, route in _link_gaps(
+            place, credited=credited, places=places, routes=routes
+        ):
+            listed.setdefault(route.section, []).append(
+                _coverage_place(
+                    gap,
+                    partly=bool(credited.get(gap.place)),
+                    placement=route,
+                    text="",
+                    window=window_of.get(route.unit),
+                )
             )
     order = {unit.id: index for index, unit in enumerate(document.units)}
     headings = heading_paths(document)
@@ -2108,18 +1971,26 @@ def merge_answers(
     """
 
     cite = citation_property(schema)
+    support = support_property(schema)
     root: _Value | None = None
     root_values: list[_Value] = []
     for window, value in answers:
         if value is None:
             continue
+        allowed = local_places(window, places=places)
+        walk = walk_answer(value, schema=schema)
+        origins = contributions(
+            walk.records, cite=cite, infer=True, name=support, places=allowed
+        )
         context = _Context(
             cite=cite,
             identifying=_unit_ids([*window.units, *window.context], places=places),
             markers=markers,
-            places=local_places(window, places=places),
+            origins=origins.values,
+            places=allowed,
+            support=support,
             units=frozenset(window.units),
-            walk=walk_answer(value, schema=schema),
+            walk=walk,
             window=window.id,
         )
         given = _read(value, at="", context=context, holder=())
@@ -2150,22 +2021,12 @@ def merge_answers(
         )
         for problem in validation.problems
     ]
-    tables = _in_tables(places)
-    covering = {
-        citation.place for record in emit.strings for citation in record.citations
-    } | {
-        citation.place
-        for record in objects
-        for citation in record.citations
-        if citation.place not in tables
-    }
     return MergedAnswers(
         conflicts=conflicts,
-        covering=frozenset(covering),
         issues=[*map(_conflict_issue, conflicts), *invalid],
         objects=objects,
         strings=emit.strings,
-        texts=emit.texts,
+        support=emit.support,
         value=merged,
     )
 

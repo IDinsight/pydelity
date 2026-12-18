@@ -6,9 +6,8 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 # Development Plan
 
 `Cycle`: `improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c` `Mode`:
-`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
-`Current Increment`: `NONE`
+`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `COMPLETE`
+`Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`: `NONE`
 
 ## Implementation Contract
 
@@ -1091,7 +1090,7 @@ PY
 
 ### DEV-016 — Trace final values to specific source components
 
-`Status`: `PENDING` `Depends On`: `DEV-013, DEV-014, DEV-015` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-013, DEV-014, DEV-015` `Acceptance`:
 `AC-017, AC-018, AC-019, AC-020, AC-021, AC-023, AC-027, AC-028, AC-030`
 
 **Goal**
@@ -1124,11 +1123,34 @@ partial parent quotes, state-only fields, picture links and conflicting array
 items. Try property collisions, escaped pointers, crossed records and invalid
 sources. Compare final pointers, order, costs and unchanged user data.
 
+- Checked the working tree over `b3c00fe` from the repository root. SHA-256 of
+  `git diff HEAD -- src/pydelity` was
+  `9197e8d2b8c7193eed8dbe26059632df48f08ff0af0a6cbbef4b6f3f403f7270`. New
+  `projecting/support.py` had SHA-256
+  `1413e1b9174497ca6120f5f765e734917d7d5e5f6fdc65ca136035701cb16663`. Ran Ruff
+  format and check on projecting with --no-cache, ty check src, git diff --check
+  and the workflow check. All passed.
+- `PYTHONPATH=src .venv/bin/python -B -c` used handwritten and imnci read-only,
+  supplying current fields in memory as in DEV-012. Checked escaped pointers,
+  false and zero in arrays, two user property collisions, a repeated mark,
+  partial parent quotes, repeated cells, combining characters, state-only
+  fields, linked and unseen pictures, conflicts and unrelated equal values. Ten
+  malformed or out-of-scope variants failed without value credit. Source order
+  moved the first of two records to /rows/1 and its support followed. Within one
+  unit the existing stable order stayed intact. Before mapping, imnci with its
+  saved schema yielded 16 estimated windows, 48,566 shared and 51,229 verifier
+  characters, USD 5.4954372 without verification.
+- Repeated the DEV-015 example with individual mark attributions for /yes and
+  /no. The saved support has the two marks at [0, 1) and three /answer ranges at
+  [3, 5), [5, 8) and [6, 10). Loaded values stayed unchanged and resume made
+  zero requests. DEV-017 replaces the old gap calculation. No live requests,
+  charges or supplemental rendering.
+
 ---
 
 ### DEV-017 — Report unsupported content consistently
 
-`Status`: `PENDING` `Depends On`: `DEV-016` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-016` `Acceptance`:
 `AC-012, AC-013, AC-018, AC-019, AC-020, AC-021, AC-029, AC-032, AC-034`
 
 **Goal**
@@ -1160,11 +1182,44 @@ at a time. Compare JSON, loader, issues and HTML for the same precise gap,
 preserve unrelated omissions, and check a broad parent citation, blank cells, a
 missing edge and escaped text.
 
+- From the repository root over `b3c00fe`, SHA-256 of
+  `git diff HEAD -- src/pydelity` was
+  `72b6114d4440f1f814911db000cd892b6d7a7673a8c36c5b596f62dc0679e5cb`. New
+  `projecting/support.py` had SHA-256
+  `1b9121fa15c9714118afcc408989210cf84d8672972698def44a2674be64012a`. Repeated
+  the DEV-016 static and workflow checks including runner and HTML.
+- `PYTHONPATH=src .venv/bin/python -B -c` reassembled the saved projection
+  answers in memory with current document fields as in DEV-012. All four domain
+  values matched. The 17 mark cells and 60 description-only figures each had
+  record support. Removing each one independently exposed its gap. The two other
+  handwritten rows still showed four missing components apiece. The imnci
+  projection still lacks 12 links on index 59. Three other figures have no
+  unambiguous visual support because the description differs. A generated
+  description does not supply printed words. Checked Unicode marks with
+  combining characters, punctuation alone, duplicate symbols, split quotes,
+  state-only fields and all four placement outcomes. Exclusions produced no
+  actionable issue.
+- `PYTHONPATH=src .venv/bin/python -B -` ran the DEV-015 example with the
+  individual attributions from DEV-016, a first cell containing just the mark,
+  an additional blank and a cell holding HTML markup. Only the two partial texts
+  and the markup cell had gaps. Matched five components across saved and loaded
+  JSON, one section issue, run review and escaped HTML. Zero new requests on
+  resume. No live calls, costs or supplemental renders.
+- With the same command and socket guard, ran pytest.main on
+  `tests/pydelity/{projecting/test_projection.py,report/test_html.py}` with
+  `-q -p no:cacheprovider -m 'not costs-money' --tb=short --disable-warnings`.
+  With the table builder adapted in memory, 48 passed and 10 failed. Two
+  projection assertions expect the old box fill or one summary for a whole row
+  instead of both cell IDs. Eight HTML cases used other old answer shapes. With
+  readings added only to the stand-in responses in memory, 14 HTML checks passed
+  and one still expects the old count and wording. Left the formal tests and
+  documentation to their owners.
+
 ---
 
 ### DEV-018 — Reconcile the full run with its estimate and saved work
 
-`Status`: `PENDING` `Depends On`: `DEV-010, DEV-017` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-010, DEV-017` `Acceptance`:
 `AC-005, AC-006, AC-011, AC-013, AC-021, AC-023, AC-025, AC-027, AC-028, AC-029, AC-030, AC-031, AC-032, AC-033, AC-034`
 
 **Goal**
@@ -1196,12 +1251,230 @@ Ruff, ty, docstring, existing unpaid pytest, doctest and package checks on
 available supported interpreters. Record platform limits and distinguish
 deterministic evidence changes from model decisions.
 
+- Assessed the checkout on `tz6/evals` over `b3c00fe` on macOS. SHA-256 of
+  `git diff HEAD -- src/pydelity` was
+  `5a9991877ad536f702c580ce17468ac1eb24423f3c633ef876d063284eeb991a`. New
+  `src/pydelity/projecting/support.py` had SHA-256
+  `c5697f73125f79f39c1634726458478f95643ba2d8eb073cd251151ad6b061f6`. Commands
+  below ran from the repository root. Used Python 3.13.9 in `.venv` and 3.14.10
+  in a temporary UV_PROJECT_ENVIRONMENT. Ran
+  `uv sync --offline --locked --python 3.13`. For 3.14 the offline cache lacked
+  some locked packages. Used
+  `uv sync --locked --python 3.14 --no-install-project`, then
+  `uv sync --offline --locked --python 3.14`.
+- Ran `python -B -` with the 1965 scan, temporary outputs, dummy API keys,
+  MockProviders, a socket guard blocking external connections and empty readings
+  added to older table answers only in memory. On both interpreters, rotated
+  Astra, Claude Opus 5.5 and Gemini 4 Carbon across all seven steps. Used
+  per-step instructions, medium effort, two check retries, French translation,
+  plain versions, styles on and off and verification on and off. In each of 12
+  combinations the estimate and the confirmation agreed on pending agents and
+  expected amounts. Verified the step instructions and providers in the captured
+  requests. Each run gave 10 responses without review or 20 with review,
+  matching the ledger. Reports identified the PDF and verification settings.
+  Returned results equaled loaded results, including text-only verdicts. All
+  warm estimates and request counts were zero. The mixed run starting with Astra
+  and text-only verification estimated USD 4.300684, including possible joins.
+  Simulated usage cost USD 0.672. Requests for an outline and proposal and their
+  reviews fell back to text after four simulated context errors. The 20
+  successful responses were reusable. Separately forced failed uploads and
+  verified inline transport.
+- With `PYTHONPATH=src .venv/bin/python -B -` and the same stand-ins, compared
+  successive estimates, confirmations and sends with pauses. The seven stages
+  made 2, 4, 2, 4, 4, 2 and 2 requests. The next run made none. Sync step calls
+  had the same totals and matched the loader. Async step calls reused them all.
+  A single-page selection stayed partial until the other page was available. The
+  full result and load included both current pages. Standalone extract returned
+  the selection.
+- A first comparison overestimated downstream requests when only review was
+  pending. Estimation now uses the current answers to preview later inputs
+  without publishing them. It assumes no correction. Execution replans after
+  each actual decision. Enabling review together or separately for breaks,
+  assembly, translation, schema and projection estimated and sent 1, 2, 2, 1 and
+  1 requests respectively. A changed projection instruction sent two and changed
+  concurrency sent none. Cancellation or a provider error during projection
+  review left the old domain and coverage unavailable and the saved answer
+  reusable. Resume sent just the verifier. A strict failure used three review
+  attempts and kept the original value. Checked accepted and rejected text-only
+  corrections as well. Dumping a text-only correction directly omitted required
+  null style fields. The stored verdict type now supplies them before
+  validation.
+- Five simulated blank pages at neighbor distances 0, 1 and 2 counted 5, 13 and
+  19 shared images. Only verification added five expected sheets. Captured price
+  inputs confirmed that each sheet and legend used ordinary input charges after
+  the marker. The low budget stopped before any request. Estimates still depend
+  on actual sheet counts, decisions, text density, corrections, retries,
+  transport and cache behavior.
+- `PYTHONPATH=src .venv/bin/python -B -c` repeated the four read-only
+  comparisons from DEV-017. All four final values matched. The 17 marks, 60
+  figures and 12 unresolved links reproduced. Rechecked normalized and repeated
+  quotes and rejected an explicit fragment cutting a symbol off from its
+  combining character. The imnci pre-mapping example now estimated USD
+  5.5434372. Repriced the 14 saved Astra responses with `price_usage` using
+  their recorded usage, totaling USD 2.189201 after per-row rounding. The ledger
+  hash still matched DEV-005. The independent calculation remains with Tester.
+  These comparisons exercise deterministic processing of saved answers. They
+  cannot establish what another model would read.
+- Both environments passed `uv pip check --offline`, Ruff format check and Ruff
+  check with `--no-cache` on src, `ty check src` and
+  `interrogate -g "$scratch" --no-color --omit-covered-files src` at 100%.
+  `uv lock --check --offline`, `uv build --offline --out-dir "$scratch/dist"`,
+  `twine check` on the wheel and source distribution, isolated wheel installs
+  under `uv pip install --offline --no-deps --target` and imports of the new
+  module passed. Also checked the Git diff and workflow records.
+- On each interpreter, with PYTHONPATH unset,
+  `python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=short --disable-warnings tests`
+  gave 384 passed and 268 failed.
+  `python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --doctest-modules src --disable-warnings`
+  gave 122 passed, one skipped and one failed. The answer form example still
+  expects the old shape. An earlier diagnostic run with src on the path also
+  failed the strict installation check. It passed on both installed builds.
+- Reran the 268 failures in four local 3.13 processes with
+  `.venv/bin/python -B -` and `pytest.main` with the same selection and loopback
+  guard. Supplied readings, box validity and page evidence fields only in the
+  in-memory fixtures. 237 passed and 31 failed. These include the prior six API
+  and one cost field expectations, eight visibility and repeated-line
+  expectations, five marked-request shapes, six image and projection cost
+  expectations, two box field expectations and three coverage or summary
+  expectations. The committed suite remains red. Tester should independently
+  check the underlying behaviors and reconcile those assertions, including the
+  conservative visibility filter that can omit readable hints. No test, example
+  or documentation files changed. No Windows run, live provider use, paid calls
+  or real supplementary rendering. No finding here authorizes those calls or
+  recovery for a PDF.
+
+**Implementation Notes**
+
+From the repository root, run this example using the command below. It uses a
+blank PDF, simulated evidence and local providers. It prints the crossing quote,
+both states, five ranges and the two partial cells. The mark-only cell is
+covered. Both estimated additional spend and new requests are zero.
+
+```sh
+sed -n '/^# Begin offline projection$/,/^# End offline projection$/p' .standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md | uv run --offline --locked python -B -
+```
+
+```python
+# Begin offline projection
+import socket
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import pytest
+import pydelity
+from tests import conftest as base
+from tests.pydelity import conftest as data
+from pydelity.proposing.validators import OTHER_TEXT_SCHEMA
+
+connect = socket.socket.connect
+
+
+def local(sock, address):
+    if isinstance(address, tuple) and address[0] not in (
+        "127.0.0.1",
+        "::1",
+        "localhost",
+    ):
+        raise AssertionError("External connection")
+    return connect(sock, address)
+
+
+table = data.table.__wrapped__()([["☑", "go go home", "☐ no now"]], header_rows=0)
+table["readings"] = [
+    {
+        "pieces": [
+            dict(cell=c, occurrence=n, row=0, separator=s, text=t)
+            for c, t, n, s in [
+                (1, "go", 1, ""),
+                (2, "now", 0, " "),
+                (1, "home", 0, " "),
+            ]
+        ]
+    }
+]
+page = data.page_answer.__wrapped__()(
+    data.page_item.__wrapped__()("table", table=table)
+)
+schema = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "answer": {"type": ["string", "null"], "x-verbatim": True},
+        "yes": {"type": "boolean"},
+        "no": {"type": "boolean"},
+        "other_text": OTHER_TEXT_SCHEMA,
+    },
+}
+proposal = dict(
+    before_first_heading={"path": "", "reason": None},
+    domain_schema=schema,
+    parts=[],
+    sections=[],
+)
+unit = "u-p0000-001"
+cells = [f"{unit}/r0/c{i}" for i in range(3)]
+quote = {
+    "reading": {"table": unit, "ordinal": 0},
+    "quote": "go now home",
+    "from": cells[1:],
+}
+answer = {
+    "value": {"answer": quote, "yes": True, "no": False, "$cites": [cells[0], cells[2]]}
+}
+answer["value"]["$supports"] = [
+    dict(occurrence=0, place=cells[0], pointer="/yes", text="☑"),
+    dict(occurrence=0, place=cells[2], pointer="/no", text="☐"),
+]
+with ExitStack() as stack:
+    root = Path(stack.enter_context(TemporaryDirectory()))
+    patch = stack.enter_context(pytest.MonkeyPatch.context())
+    patch.setattr(socket.socket, "connect", local)
+    stack.enter_context(
+        contextmanager(base._no_provider_access.__wrapped__)(patch, root)
+    )
+    start = stack.enter_context(contextmanager(base.mock_providers.__wrapped__)(patch))
+    assemble = data.assemble_pdf.__wrapped__(
+        base.blank_pdf.__wrapped__(), start, base.survey_answer.__wrapped__()
+    )
+    config = {"advanced": {"projection": {"verify": True}}}
+    mock, _ = assemble(
+        [page],
+        proposal_answers=[proposal],
+        projection_answers={"before_first_heading": answer},
+        run=config,
+    )
+    domain = pydelity.load("out").domain
+    print(domain.value, domain.verified)
+    print([(c.place, c.pages) for c in domain.strings[0].citations])
+    coverage = pydelity.load("out").domain_coverage
+    for s in coverage.support:
+        print(s.pointer, s.place, s.component, s.basis, s.start, s.end)
+    gaps = [(gap.place, gap.reason) for sec in coverage.sections for gap in sec.places]
+    print(gaps)
+    assert gaps == [(cell, "partly_cited") for cell in cells[1:]]
+    assert domain.value["yes"] is True and domain.value["no"] is False
+    opts = dict(config=config | {"output_dir": "out", "pause": False})
+    estimate = pydelity.estimate("blank.pdf", **opts)
+    print("Estimated additional USD", estimate.expected_usd)
+    assert estimate.expected_usd == 0
+    sent = len(mock.requests)
+    pydelity.run("blank.pdf", **opts)
+    print("New requests on resume", len(mock.requests) - sent)
+    assert len(mock.requests) == sent
+# End offline projection
+```
+
 ---
 
 ## Plan Notes
 
+- The user authorized DEV-016 through DEV-018 together. Restored STEPWISE after
+  DEV-018. Verification remains AFTER_IMPLEMENTATION. All 18 steps are ready for
+  independent full verification in the same checkout.
+
 - The user authorized DEV-011 through DEV-015 together. Restored STEPWISE after
-  DEV-015. Await explicit continuation before DEV-016.
+  DEV-015. The following batch answers the continuation question.
 
 - The user authorized DEV-007 through DEV-010 together. Restored STEPWISE after
   DEV-010. The next batch answers the continuation question.
