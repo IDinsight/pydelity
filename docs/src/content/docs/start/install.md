@@ -19,8 +19,8 @@ pydelity works with Python 3.13 and 3.14, with two limits:
   has no release for Python 3.15 yet.
 
 On Python 3.15, installing pydelity fails with an error that names
-`onnxruntime`. The commands below choose Python 3.13, which works everywhere
-pydelity does.
+`onnxruntime`. If you encounter this error, use Python 3.13, which works
+everywhere pydelity does.
 
 ## Check your platform
 
@@ -35,6 +35,29 @@ later. PyMuPDF 2 ships ready-built packages for most computers, but not for:
 On these, installing PyMuPDF needs a build from source, which usually fails. Use
 a computer with a supported platform, or a Linux container based on Debian or
 Ubuntu.
+
+## Try it without installing permanently
+
+If you have [uv](https://docs.astral.sh/uv/getting-started/installation/), you
+can run pydelity directly with `uvx`.
+
+[Set your API key](#set-your-api-key), then run:
+
+```sh
+uvx pydelity document.pdf
+```
+
+uv downloads pydelity and its dependencies into an isolated environment and
+caches them for future runs.
+
+If you encounter a Python compatibility error, choose Python 3.13 explicitly:
+
+```sh
+uvx --python 3.13 pydelity document.pdf
+```
+
+If you use pydelity regularly, you can install the command permanently as
+described below.
 
 ## Install the command
 

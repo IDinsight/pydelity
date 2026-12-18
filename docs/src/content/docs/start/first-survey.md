@@ -8,8 +8,8 @@ description:
 
 This page follows one PDF from the command line through the survey, page
 extraction, page-break verification, assembly, the domain schema and projection.
-You need pydelity installed and your API key set, as in
-[Install pydelity](../install/).
+Set your API key as described in [Install pydelity](../install/). If you're
+using `uvx`, replace `pydelity` with `uvx pydelity` in each command below.
 
 ## Run the survey
 

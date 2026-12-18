@@ -48,6 +48,33 @@ and an HTML report you can open in a browser.
 - Docs: <https://idinsight.github.io/pydelity/>
 - Source code: <https://github.com/IDinsight/pydelity>
 
+## Quick start
+
+If you have [uv](https://docs.astral.sh/uv/getting-started/installation/), you
+can try pydelity without installing it permanently, cloning the repository or
+creating a virtual environment.
+
+[Set an API key](#set-an-api-key), then run:
+
+```sh
+uvx pydelity document.pdf
+```
+
+uv downloads pydelity and its dependencies automatically. pydelity estimates the
+cost and asks before sending anything to the model.
+
+Open `pydelity-output/document/report.html` to see the results. Run the same
+command again to continue to the next step.
+
+If you encounter a Python compatibility error, specify Python 3.13 explicitly:
+
+```sh
+uvx --python 3.13 pydelity document.pdf
+```
+
+You can use `uvx pydelity` anywhere this guide uses the `pydelity` command. See
+[Run it](#run-it) for the available options.
+
 ## Install
 
 pydelity needs Python 3.13 or 3.14 on Windows, macOS or Linux. On a Mac, Python
