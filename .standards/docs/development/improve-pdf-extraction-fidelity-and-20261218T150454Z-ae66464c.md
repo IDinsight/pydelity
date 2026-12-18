@@ -6,9 +6,9 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 # Development Plan
 
 `Cycle`: `improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c` `Mode`:
-`STEPWISE` `User Style`: `tony` `User Style Locked`: `false` `Status`:
-`PROPOSED` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
-`NONE`
+`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
+`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
+`Current Increment`: `NONE`
 
 ## Implementation Contract
 
@@ -23,7 +23,7 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 
 ### DEV-001 — Enable Astra through the upstream packages
 
-`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`:
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`:
 `AC-022, AC-023, AC-024, AC-031, AC-033`
 
 **Goal**
@@ -47,11 +47,83 @@ and both free-form outputs with `strict=False`.
 
 **Self-Check**
 
-Regenerate with `uv lock`, then run `uv lock --check` and `uv sync --locked`.
-Inspect installed versions, profile and a sample `price_usage` result. Use
-`providers/test_ledger_model.py`, `providers/test_uploads.py`, mixed-provider
-and projection checks plus stand-in request captures for all three providers.
-Inspect effective SDK messages, upload reuse, inline and context fallbacks.
+Ran from the repository root on macOS with Python 3.13.9 and uv 0.13.8. Assessed
+`46966f1` plus the following uncommitted implementation files, identified by
+SHA-256.
+
+- `pyproject.toml` —
+  `b1e10d4510b12dbf59261ed859db1d9a1b8669fab7995329504bc66d6e299a7a`
+- `uv.lock` — `deeeb0fdfe09fab4cc6e09f233072fb37124cb499c0d2a0c2e0dcc46a2f28943`
+
+`uv lock`, `uv lock --check`, `uv sync --locked` and `uv pip check` passed. The
+two new floors resolved to 2.82.0 and 0.4.0 respectively. PydanticAI requires
+the matching `pydantic-graph` 2.82.0 and OpenAI ≥3.67.0 and <4. The lock
+selected `openai` 3.73.0 in place of 3.53.0. No other package version changed.
+No provider code changes were needed.
+
+- `uv run --locked pytest -q -n 4 -m 'not costs-money' tests/pydelity/providers/test_ledger_model.py tests/pydelity/providers/test_uploads.py tests/pydelity/assembling/test_assembly.py::test_every_request_but_page_breaks_streams_with_room_for_the_longest_answer tests/pydelity/projecting/test_projection.py::test_projection_asks_openai_for_its_answers_with_strict_mode_off tests/pydelity/test_context_window.py`
+  passed 35 checks. These are included in the full run below.
+- `uv run --locked pytest -q -n 4 -m 'not costs-money' --tb=short tests` passed
+  652 tests.
+  `uv run --locked pytest -q -m 'not costs-money' --doctest-modules src` passed
+  125 and skipped the marked `open_pdf` example. Warnings concerned SWIG types
+  and partial page selections. `.venv/bin/ruff check --no-cache src` and
+  `.venv/bin/ty check src` passed.
+- `.venv/bin/python -B -c` inspected installed versions and
+  `openai_model_profile("gpt-6.3-astra")`. The profile supports native schema
+  output, reasoning effort and prompt cache breakpoints, with no reasoning mode.
+  `uv run --locked python -` with the example below printed `0.012` USD and
+  `True 7 []`.
+
+```python
+from pydelity import estimate
+from pydelity.costs.pricing import price_usage
+
+model = "openai:gpt-6.3-astra"
+print(price_usage(input_tokens=1000, model=model, output_tokens=100, overrides={}))
+cost = estimate(
+    model=model,
+    pause=False,
+    pdf="tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf",
+    translate_to="fr",
+    verify=True,
+)
+print(cost.priced, len(cost.steps), cost.warnings)
+```
+
+**Implementation Notes**
+
+Additional `uv run --locked python -` checks used temporary directories, dummy
+keys, a non-loopback connection guard and `MockProviders` with the scan's canned
+answers and a passing survey verdict. No test files changed.
+
+- Ran `estimate`, `run`, `load` and unchanged resume with the example settings,
+  medium effort and distinct instructions per step for
+  `anthropic:claude-opus-5-5`, `openai:gpt-6.3-astra`, `google:gemini-4-carbon`
+  and a mixed run rotating those providers in pipeline order. The survey uses
+  the global model. The other steps accept model overrides. Each run completed
+  with 20 successful request captures and 20 priced ledger rows covering all
+  seven steps and their reviewers. No `unpriced_model` warning. Each unchanged
+  rerun sent zero requests.
+- Checked instruction isolation, PDF references and upload reuse, image counts
+  and OpenAI original detail, effort, streaming except breaks, available timeout
+  headers, Anthropic cache controls and Astra explicit breakpoints. Anthropic
+  and Gemini used prompted output. Astra used native schemas, with strict mode
+  off for both free-form projection outputs. The SDK also chose non-strict
+  native schemas for the free-form proposal and its verdict. Checked the
+  prompted fallback for a profile lacking native support and Astra inline PDF
+  fallback after a simulated upload 503.
+- Repeated with the fixture's domain schema supplied separately and its
+  remaining proposal fields supplied as the mapping. All three providers
+  preserved the schema and reviewed the mapping. Forced Astra context overflow
+  first for the mapper alone, then also for its reviewer. Each tried the PDF
+  independently and only rejected requests switched to text. Matching
+  `pages_as_text` issues were present.
+- These are Developer checks of local serialization and simulated usage. No live
+  calls, concealed-content recovery or real charges. Actual cache hits, billing,
+  Windows and Python 3.14 remain unassessed here. DEV-005 and DEV-006 cover the
+  remaining accounting changes and DEV-018 repeats the integration checks after
+  evidence changes.
 
 ---
 
@@ -692,13 +764,12 @@ deterministic evidence changes from model decisions.
   original PDF can still reach providers with recovery off. No claim about
   improved live readings follows from offline checks.
 
-### Names proposed for approval
+### Approved names
 
-The names below and in each Affected Area are proposals. Approve them with the
-plan or change them before their step. Check for additions before coding each
-step and obtain approval for any unlisted new names first. File paths below are
-relative to `src/pydelity/` for code and to the selected result directory for
-outputs.
+The user approved the plan, the listed names in each Affected Area and below,
+and the tony style before DEV-001. Seek approval for additional names before
+introducing them. File paths below are relative to `src/pydelity/` for code and
+to the selected result directory for outputs.
 
 #### Permission and publication
 

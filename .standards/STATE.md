@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Approve the proposed STEPWISE Developer plan, user style tony and listed names before starting DEV-001?`
+`Continue with DEV-002 to bind each run and its saved results to one PDF and recovery permission?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
