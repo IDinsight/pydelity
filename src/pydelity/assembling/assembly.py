@@ -61,8 +61,8 @@ written again with the review. A decision is reviewed before the chains are foun
 from it. The verifier's correction is used in place of the answer when it passes
 every check. Otherwise the answer is used, and the problems the verifier found are
 listed. A saved answer that no verifier reviewed keeps its answer and is only
-reviewed. A chain joined in windows has each window's answer reviewed as soon as it
-is accepted, so a saved one that no verifier reviewed is joined again.
+reviewed. A chain joined in windows keeps the original answers for review.
+A correction to one window can change the evidence for the next.
 
 Before the file is written, code checks that every piece of page content is in one
 place in the document.
@@ -127,6 +127,7 @@ from pydelity.assembling.prompts import (
     PLAIN_BATCH_CHARS,
     PROMPT_VERSION,
     PlainBatch,
+    arbiter_instructions,
     decide_break,
     join_chain,
     joiner_instructions,
@@ -135,6 +136,7 @@ from pydelity.assembling.prompts import (
     plain_batches,
     plain_request,
     simplifier_instructions,
+    verifier_instructions,
 )
 from pydelity.assembling.schemas import (
     AnswerRecord,
@@ -184,6 +186,7 @@ from pydelity.errors import AssemblyError, ProviderError
 from pydelity.extracting.extraction import page_file_path
 from pydelity.extracting.rendering import RENDERING_SETTINGS, PdfWorker, UprightImage
 from pydelity.extracting.schemas import PageFile
+from pydelity.pipeline import current as publication
 from pydelity.providers.profiles import PdfTransport
 from pydelity.review import ReviewIssue, pages_as_text_issue
 from pydelity.schema_versions import (
@@ -201,7 +204,7 @@ from pydelity.utils.answers import (
 from pydelity.utils.check_retries import mark_kept
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import load_model, write_model_atomic
-from pydelity.utils.fingerprints import fingerprint
+from pydelity.utils.fingerprints import fingerprint, prompt_hash
 from pydelity.utils.pdf import PdfInfo
 from pydelity.verifying.schemas import BreakFile, BreakPage, BreakVerdict
 from pydelity.verifying.validators import check_issues
@@ -344,6 +347,8 @@ def _answer_file(*, fingerprint: str, kind: str) -> str:
 
 def _answer_fingerprint(
     inputs: ChainInputs | DecisionInputs | OutlineInputs | PlainInputs,
+    *,
+    messages: object = None,
 ) -> str:
     """Return the fingerprint of what an answer file depends on.
 
@@ -351,6 +356,8 @@ def _answer_fingerprint(
     ----------
     inputs
         The answer's inputs.
+    messages
+        Prepared prompt content when the answer depends on a conversation.
 
     Returns
     -------
@@ -359,10 +366,30 @@ def _answer_fingerprint(
         version.
     """
 
-    return fingerprint(
-        inputs.model_dump(mode="json")
-        | {"schema_version": ASSEMBLY_ANSWER_SCHEMA_VERSION}
+    return publication.request(
+        inputs=inputs.model_dump(mode="json")
+        | {"schema_version": ASSEMBLY_ANSWER_SCHEMA_VERSION},
+        prompt=_answer_prompt(inputs, messages=messages),
     )
+
+
+def _answer_prompt(
+    inputs: ChainInputs | DecisionInputs | OutlineInputs | PlainInputs,
+    *,
+    messages: object,
+) -> str:
+    """Include the actual joined pages, verdicts, outline or batch text."""
+
+    if isinstance(inputs, PlainInputs):
+        return prompt_hash(_batch_rules(inputs), inputs.texts)
+    if isinstance(inputs, OutlineInputs):
+        return prompt_hash(
+            outliner_instructions(
+                inputs.instructions, as_text=inputs.pdf_sha256 is None
+            ),
+            inputs.text,
+        )
+    return prompt_hash(messages)
 
 
 def _apply_plain(
@@ -934,6 +961,14 @@ def _build(
     )
 
 
+def _batch_rules(inputs: PlainInputs) -> str:
+    """Identify the plain text instructions used for this batch."""
+
+    return simplifier_instructions(
+        inputs.instructions, styles=inputs.styles, subject="assembly"
+    )
+
+
 def _chain_inputs(
     context: ChainContext,
     *,
@@ -1241,8 +1276,27 @@ def _document_fingerprint(inputs: AssemblyInputs) -> str:
         The ``sha256:`` fingerprint of the inputs and the file's schema version.
     """
 
-    return fingerprint(
-        inputs.model_dump(mode="json") | {"schema_version": DOCUMENT_SCHEMA_VERSION}
+    return publication.request(
+        inputs=inputs.model_dump(mode="json")
+        | {"schema_version": DOCUMENT_SCHEMA_VERSION},
+        prompt=_document_rules(inputs),
+    )
+
+
+def _document_rules(inputs: AssemblyInputs) -> str:
+    """Check the prompt rules before reusing the assembled document."""
+
+    return prompt_hash(
+        arbiter_instructions(inputs.instructions),
+        joiner_instructions(inputs.instructions),
+        outliner_instructions(inputs.instructions),
+        outliner_instructions(inputs.instructions, as_text=True),
+        simplifier_instructions(
+            inputs.instructions, styles=inputs.styles, subject="assembly"
+        )
+        if inputs.plain_text
+        else None,
+        verifier_instructions("", instructions=inputs.instructions, subject="assembly"),
     )
 
 
@@ -1551,11 +1605,21 @@ async def _join_chain(
     """
 
     windows: list[ChainWindow] = []
-    try:
-        result = await ask_joiner(planned.context, images=images, model=model)
-    except ProviderError as error:
+    error = None
+    result = None
+    if planned.saved is None:
+        try:
+            result = await ask_joiner(planned.context, images=images, model=model)
+        except ProviderError as failure:
+            error = failure
+    if result is None:
         joined = await join_in_windows(
-            planned.context, error=error, images=images, model=model, verify=verify
+            planned.context,
+            error=error,
+            images=images,
+            model=model,
+            saved=[] if planned.saved is None else planned.saved.windows,
+            verify=verify,
         )
         answer, attempts, windows = joined.answer, joined.attempts, joined.windows
         # Every chain check failure is strict, so the windows' answers were kept
@@ -1630,7 +1694,7 @@ async def _join_concurrently(  # noqa: PLR0913 - the step's shared parts
                 for page in planned.context.pages
             ]
             answer_file = planned.saved
-            if answer_file is None:
+            if answer_file is None or answer_file.windows:
                 answer_file = await _join_chain(
                     planned, folder=folder, images=images, model=model, verify=verify
                 )
@@ -2087,6 +2151,7 @@ def _plain_key(text: Text, *, base: PlainInputs) -> str:
     return fingerprint(
         {
             "inputs": base.model_dump(mode="json", exclude={"texts"}),
+            "prompt_sha256": _batch_rules(base),
             "language": text.language,
             "schema_version": ASSEMBLY_ANSWER_SCHEMA_VERSION,
             "styles": [run.model_dump(mode="json") for run in text.styles],
@@ -2207,20 +2272,13 @@ def _plan_chains(  # noqa: PLR0913 - the verdicts, the pages and the saved answe
         inputs = _chain_inputs(
             context, config=config, hashes=hashes, pdf_sha256=pdf_sha256
         )
-        expected = _answer_fingerprint(inputs)
+        expected = _answer_fingerprint(
+            inputs, messages=join_chain(context, instructions=inputs.instructions)
+        )
         crosses_undecided = any(
             index in undecided for index in range(chain.pages[0], chain.pages[-1])
         )
         saved = None if crosses_undecided else answers.get(expected)
-        if (
-            saved is not None
-            and saved.windows
-            and config.verify_assembly
-            and not _reviewed(saved)
-        ):
-            # Windows are reviewed one by one as they are joined, so a chain joined in
-            # windows without the verifier is joined again.
-            saved = None
         planned.append(
             PlannedChain(
                 context=context, fingerprint=expected, inputs=inputs, saved=saved
@@ -2229,12 +2287,13 @@ def _plan_chains(  # noqa: PLR0913 - the verdicts, the pages and the saved answe
     return links, containers, planned
 
 
-def _plan_decisions(
+def _plan_decisions(  # noqa: PLR0913 - inputs and both pages of each break
     breaks: Sequence[_CurrentBreak],
     *,
     config: Config,
     found: Mapping[str, DecisionAnswerFile],
     hashes: Mapping[int, str],
+    pages: Sequence[PageFile],
     pdf_sha256: str,
 ) -> list["PlannedDecision"]:
     """Find the breaks whose two judgments differ, each with its saved decision.
@@ -2249,6 +2308,8 @@ def _plan_decisions(
         The saved decision answer files, by fingerprint.
     hashes
         Each page's page file SHA-256, by page index.
+    pages
+        The page files shown to the arbiter.
     pdf_sha256
         The PDF's SHA-256 hex digest.
 
@@ -2267,7 +2328,15 @@ def _plan_decisions(
         inputs = _decision_inputs(
             current, config=config, hashes=hashes, pdf_sha256=pdf_sha256
         )
-        expected = _answer_fingerprint(inputs)
+        expected = _answer_fingerprint(
+            inputs,
+            messages=decide_break(
+                current.break_file,
+                earlier=pages[inputs.earlier.page_index],
+                instructions=inputs.instructions,
+                later=pages[inputs.later.page_index],
+            ),
+        )
         planned.append(
             PlannedDecision(
                 break_file=current.break_file,
@@ -2451,7 +2520,7 @@ def _read_breaks(
         path = break_file_path(earlier_page_index=earlier, output_folder=output_folder)
         name = path.relative_to(output_folder).as_posix()
         try:
-            data = path.read_bytes()
+            data = publication.read(path)
             break_file = BreakFile.model_validate_json(data)
         except (FileNotFoundError, ValidationError) as error:
             raise AssemblyError(
@@ -3479,6 +3548,12 @@ def plan_assembly(
     """
 
     folder = config.output_folder
+    publication.reviewer(
+        folder=ASSEMBLY_FOLDER_NAME,
+        rules=verifier_instructions(
+            "", instructions=config.advanced.assembly.instructions, subject="assembly"
+        ),
+    )
     breaks = _read_breaks(output_folder=folder, pages=pages)
     inputs = _assembly_inputs(breaks=breaks, config=config, pages=pages, survey=survey)
     break_files = [current.break_file for current in breaks]
@@ -3526,6 +3601,7 @@ def plan_assembly(
             schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
         ),
         hashes=hashes,
+        pages=page_files,
         pdf_sha256=inputs.pdf_sha256,
     )
     chain_answers = (

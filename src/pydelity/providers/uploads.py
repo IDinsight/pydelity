@@ -45,6 +45,7 @@ from pydantic_ai.models.openai import OpenAIResponsesModel
 # Package Library
 from pydelity.config.schemas import Config
 from pydelity.errors import ProviderError
+from pydelity.pipeline import current as publication
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.providers.profiles import ModelChoice, PdfTransport
 from pydelity.providers.schemas import Upload, Uploads
@@ -531,7 +532,7 @@ async def _upload_or_fall_back(  # noqa: PLR0913 - the step's model, the PDF and
         provider=choice.provider,
         uploaded_at=datetime.now(UTC),
     )
-    _record_upload(output_folder / UPLOADS_FILE_NAME, upload)
+    _record_upload(publication.root(output_folder) / UPLOADS_FILE_NAME, upload)
     logger.info(
         "Uploaded {name} to {provider}: file {file_id}, {expiry}",
         expiry=_describe_expiry(expires_at),
@@ -677,7 +678,7 @@ async def attach_pdf(  # noqa: PLR0913 - the step's model, the PDF and the timeo
         If the provider rejects the upload for an invalid API key or as too large.
     """
 
-    records, damage = _read_uploads(output_folder / UPLOADS_FILE_NAME)
+    records, damage = _read_uploads(publication.root(output_folder) / UPLOADS_FILE_NAME)
     if damage is not None:
         warn(
             f"{damage}; uploading the PDF again",

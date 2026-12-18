@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-002 to bind each run and its saved results to one PDF and recovery permission?`
+`Continue with DEV-005 to reconcile spend for each response?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

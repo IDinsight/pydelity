@@ -125,11 +125,13 @@ from pydelity.extracting.extraction import (
     extract_pages,
     page_file_path,
     plan_pages,
+    prepare_prompts,
     request_sizes,
     request_sizes_before_survey,
 )
 from pydelity.extracting.llm import StepModel
 from pydelity.extracting.schemas import PageFile
+from pydelity.pipeline import current as publication
 from pydelity.pipeline.schemas import (
     BreakCounts,
     PageCounts,
@@ -596,6 +598,7 @@ async def _assembly(
             run.document = saved
             step.end("reused")
             return
+        publication.invalidate(DOCUMENT_FILE_NAME)
         if plan.asks_model:
             result = await _ask_assembly_model(
                 plan,
@@ -1123,6 +1126,7 @@ async def _ask_translation_model(
                 )
             cost = _estimate_cost(config=config, steps=steps)
             await _ask_before_spending(confirm=confirm, estimate=cost, run=run)
+        publication.invalidate(DOCUMENT_FILE_NAME)
         return await translate_document(
             plan,
             config=config,
@@ -1656,7 +1660,7 @@ def _estimate_cost(*, config: Config, steps: list[StepEstimate]) -> CostEstimate
         The estimate, also logged with any warnings.
     """
 
-    ledger = read_ledger(config.output_folder / LEDGER_FILE_NAME)
+    ledger = read_ledger(publication.root(config.output_folder) / LEDGER_FILE_NAME)
     if ledger.damage is not None:
         warn(ledger.damage, code="damaged_output", details={"file": LEDGER_FILE_NAME})
 
@@ -1715,6 +1719,29 @@ async def _extraction(
             page.page_index: page.saved for page in plan if page.saved is not None
         }
         to_extract = [page for page in plan if page.saved is None]
+        other = plan_pages(
+            config=config,
+            output_folder=config.output_folder,
+            page_indexes=sorted(
+                set(range(run.pdf.page_count)).difference(run.selected)
+            ),
+            quiet=True,
+            survey=survey,
+        )
+        run.pages.update(
+            {page.page_index: page.saved for page in other if page.saved is not None}
+        )
+        publication.invalidate(
+            *(f"{PAGES_FOLDER_NAME}/{page.page_index:04d}.json" for page in to_extract)
+        )
+        publication.select_pages(
+            {
+                f"{PAGES_FOLDER_NAME}/{page.page_index:04d}.json": (
+                    page.fingerprint if page.saved is not None else None
+                )
+                for page in [*plan, *other]
+            }
+        )
         counts = PageCounts(
             extracted=0, reused=len(plan) - len(to_extract), selected=len(plan)
         )
@@ -1792,7 +1819,7 @@ def _file_sha256(path: Path) -> str:
         ``sha256:`` and the hex digest.
     """
 
-    return f"sha256:{hashlib.sha256(path.read_bytes()).hexdigest()}"
+    return f"sha256:{hashlib.sha256(publication.read(path)).hexdigest()}"
 
 
 async def _finish(
@@ -2167,7 +2194,9 @@ def _load_pages(folder: Path, *, sha256: str | None) -> list[PageFile]:
         if page is None or page.inputs.pdf_sha256 != sha256:
             continue
         for item in page.items:
-            if item.figure is not None and not (folder / item.figure.crop).is_file():
+            if item.figure is not None and not publication.asset(
+                folder=folder, name=item.figure.crop
+            ):
                 raise OutputError(
                     f"{PAGES_FOLDER_NAME}/{path.name} names the figure image "
                     f"{item.figure.crop}, which is missing; it cannot be read back"
@@ -2213,6 +2242,61 @@ def _load_part[ModelT: BaseModel](
             f"version {major}.x"
         )
     return loaded.model
+
+
+def _load_result(folder: Path) -> RunResult:
+    """Read the selected outputs after checking the directory binding."""
+
+    record = _load_part(
+        model_type=RunRecord, path=folder / RUN_FILE_NAME, version=RUN_SCHEMA_VERSION
+    )
+    facts = _load_part(
+        model_type=PdfFacts,
+        path=folder / FACTS_FILE_NAME,
+        version=FACTS_SCHEMA_VERSION,
+    )
+    survey = _load_part(
+        model_type=PdfSurvey,
+        path=folder / SURVEY_FILE_NAME,
+        version=SURVEY_SCHEMA_VERSION,
+    )
+    if record is not None:
+        publication.check_identity(
+            digest=record.pdf.sha256,
+            recovered=record.settings.get("recover_obscured", "missing"),
+        )
+    if facts is not None:
+        publication.check_identity(digest=facts.pdf.sha256)
+    if survey is not None:
+        publication.check_identity(digest=survey.inputs.pdf_sha256)
+    ledger_path = publication.root(folder) / LEDGER_FILE_NAME
+    ledger = read_ledger(ledger_path)
+    if ledger.damage is not None:
+        warn(ledger.damage, code="damaged_output", details={"file": LEDGER_FILE_NAME})
+    if record is None and facts is None and survey is None and not ledger_path.exists():
+        raise OutputError(
+            f"{folder} holds none of {RUN_FILE_NAME}, {FACTS_FILE_NAME}, "
+            f"{SURVEY_FILE_NAME} and {LEDGER_FILE_NAME}"
+        )
+    sha256 = None if facts is None else facts.pdf.sha256
+    pages = _load_pages(folder, sha256=sha256) if survey is not None else []
+    breaks = _load_breaks(folder, pages=pages, sha256=sha256)
+    document = _load_document(folder, breaks=breaks, pages=pages, sha256=sha256)
+    notes = _load_schema_notes(folder, document=document)
+    domain, coverage = _load_domain(folder, document=document, notes=notes)
+    return RunResult(
+        breaks=breaks,
+        document=document,
+        domain=domain,
+        domain_coverage=coverage,
+        facts=facts,
+        ledger=ledger.entries,
+        output_dir=folder,
+        pages=pages,
+        record=record,
+        schema_notes=notes,
+        survey=survey,
+    )
 
 
 def _load_schema_notes(
@@ -2380,6 +2464,9 @@ def _log_review(issues: Sequence[ReviewIssue]) -> None:
         "Review issues by check: {counts}",
         counts=", ".join(f"{check} {count}" for check, count in counts.items()),
     )
+    if publication.authorized():
+        summary.info("See the authorized run.json for review details.")
+        return
     for issue in issues[:_REVIEW_ISSUES_LISTED]:
         summary.info(
             "  {where}: {message}", message=issue.message, where=_issue_place(issue)
@@ -2503,7 +2590,7 @@ def _new_run(
         config=config,
         guard=SpendGuard(
             decide=decide_over_max_cost,
-            ledger_path=config.output_folder / LEDGER_FILE_NAME,
+            ledger_path=publication.root(config.output_folder) / LEDGER_FILE_NAME,
             max_cost=config.max_cost,
         ),
         pdf=pdf,
@@ -2551,6 +2638,13 @@ async def _open(config: Config) -> PdfInfo:
     """
 
     pdf = await asyncio.to_thread(open_pdf, config.pdf)
+    config.output_dir = publication.bind(
+        digest=pdf.sha256,
+        grant=config.recover_obscured,
+        root=config.output_folder,
+        schema=config.schema,
+    )
+    logger.bind(**{SUMMARY_LOG_KEY: True}).info(publication.notice())
     logger.info(
         "Opened {name}: {pages}, {size:,} bytes, SHA-256 {sha256}",
         name=pdf.name,
@@ -2664,6 +2758,19 @@ async def _page_breaks(
         if len(run.breaks) == len(planned):
             step.end("reused")
             return "completed"
+        publication.invalidate(
+            DOCUMENT_FILE_NAME,
+            *(
+                break_file_path(
+                    earlier_page_index=one.earlier_page_index,
+                    output_folder=config.output_folder,
+                )
+                .relative_to(config.output_folder)
+                .as_posix()
+                for one in planned
+                if one.saved is None and one.unverified is None
+            ),
+        )
         await _judge_breaks(
             planned, confirm=confirm, counts=counts, follows=follows, run=run
         )
@@ -2861,6 +2968,8 @@ async def _projection(run: _Run, *, confirm: SpendConfirmation | None) -> None:
             step.end("skipped")
             return
         plan = plan_projection(document, config=config, notes=notes)
+        if not plan.reused:
+            publication.invalidate(DOMAIN_FILE_NAME, DOMAIN_COVERAGE_FILE_NAME)
         if plan.asks_model:
             result = await _ask_projection_model(plan, confirm=confirm, run=run)
             run.windows_asked = sum(planned.saved is None for planned in plan.pending)
@@ -3124,7 +3233,7 @@ def _record(run: _Run, *, error: BaseException | None, status: RunStatus) -> Run
     """
 
     ended_at = None if status == "running" else datetime.now(UTC)
-    ledger = read_ledger(run.config.output_folder / LEDGER_FILE_NAME)
+    ledger = read_ledger(publication.root(run.config.output_folder) / LEDGER_FILE_NAME)
     cost, mine = _cost(ledger=ledger, run_id=run.run_id)
     steps = [
         StepRecord(
@@ -3166,7 +3275,8 @@ def _record(run: _Run, *, error: BaseException | None, status: RunStatus) -> Run
         review=_review(run),
         run_id=run.run_id,
         schema_version=RUN_SCHEMA_VERSION,
-        settings=run.config.model_dump(mode="json"),
+        settings=run.config.model_dump(mode="json")
+        | {"recover_obscured": publication.authorized()},
         started_at=run.started_at,
         status=status,
         steps=steps,
@@ -3208,7 +3318,7 @@ def _report_files(record: RunRecord, *, run: _Run) -> Path:
             facts=run.facts,
             manifest=manifest,
             output_folder=run.config.output_folder,
-            pages=[run.pages[index] for index in run.selected if index in run.pages],
+            pages=[run.pages[index] for index in sorted(run.pages)],
             record=record,
             schema_notes=run.schema_notes,
             survey=run.survey,
@@ -3285,6 +3395,8 @@ async def _schema(
             step.end("skipped")
             return
         plan = plan_schema(document, config=config, source=source)
+        if not plan.reused:
+            publication.invalidate(SCHEMA_NOTES_FILE_NAME)
         if plan.asks_model:
             result = await _ask_schema_model(
                 plan,
@@ -3601,7 +3713,7 @@ async def _step_model(
     context = LedgerContext(
         agent=None,
         guard=run.guard,
-        ledger_path=run.config.output_folder / LEDGER_FILE_NAME,
+        ledger_path=publication.root(run.config.output_folder) / LEDGER_FILE_NAME,
         page_index=None,
         pdf=pdf,
         pdf_range=None,
@@ -3720,11 +3832,13 @@ async def _steps(
     # With pause on, a step that makes a request is the last one the run is sure to
     # reach, so its estimate covers no later step.
     follows = () if pause else later
-    await _survey(run, confirm=confirm, follows=follows)
+    survey = await _survey(run, confirm=confirm, follows=follows)
     new_survey = run.steps[-1].status == "completed"
     if new_survey and pause:
+        publication.suspend_pages()
         _skip_steps(run, later)
         return "paused"
+    await prepare_prompts(config=run.config, survey=survey)
     await _extraction(run, confirm=confirm, follows=follows)
     if last == _EXTRACTION_STEP:
         return "completed"
@@ -3790,6 +3904,7 @@ async def _survey(
             step.end("reused")
             return run.survey
 
+        publication.invalidate(SURVEY_FILE_NAME)
         async with _step_model(
             choice=config.survey_model,
             pdf=run.pdf,
@@ -3919,6 +4034,7 @@ async def _translation(
         if plan.reused:
             step.end("reused")
             return
+        run.document = None
         if plan.asks_model:
             result = await _ask_translation_model(
                 plan,
@@ -3928,6 +4044,7 @@ async def _translation(
                 run=run,
             )
         else:
+            publication.invalidate(DOCUMENT_FILE_NAME)
             result = await translate_document(plan, config=config, model=None)
         run.copied = result.copied
         run.document = result.document
@@ -4090,13 +4207,7 @@ def _warn_other_pdf(*, folder: Path, sha256: str) -> None:
         The SHA-256 of this run's PDF.
     """
 
-    others = {}
-    record = load_model(model_type=RunRecord, path=folder / RUN_FILE_NAME).model
-    if record is not None and record.pdf.sha256 != sha256:
-        others[RUN_FILE_NAME] = record.pdf.sha256
-    facts = load_model(model_type=PdfFacts, path=folder / FACTS_FILE_NAME).model
-    if facts is not None and facts.pdf.sha256 != sha256:
-        others[FACTS_FILE_NAME] = facts.pdf.sha256
+    others = publication.previous(folder, digest=sha256)
     if others:
         warn(
             f"{folder} holds {' and '.join(others)} for another PDF. This run "
@@ -4134,13 +4245,16 @@ async def _write_report(record: RunRecord, *, run: _Run) -> Path | None:
     return path
 
 
-def load_run(output_dir: Path) -> RunResult:
+def load_run(output_dir: Path, *, recover_obscured: str | None = None) -> RunResult:
     """Read an output folder back as Python objects, with no model call.
 
     Parameters
     ----------
     output_dir
         The output folder.
+    recover_obscured
+        The PDF's SHA-256 digest to inspect its authorized result, or ``None``
+        to read the ordinary output folder.
 
     Returns
     -------
@@ -4168,51 +4282,8 @@ def load_run(output_dir: Path) -> RunResult:
         folder's PDF names a figure image that is missing.
     """
 
-    folder = output_dir.resolve()
-    if not folder.is_dir():
-        raise OutputError(f"{folder} does not exist or is not a folder")
-
-    record = _load_part(
-        model_type=RunRecord, path=folder / RUN_FILE_NAME, version=RUN_SCHEMA_VERSION
-    )
-    facts = _load_part(
-        model_type=PdfFacts,
-        path=folder / FACTS_FILE_NAME,
-        version=FACTS_SCHEMA_VERSION,
-    )
-    survey = _load_part(
-        model_type=PdfSurvey,
-        path=folder / SURVEY_FILE_NAME,
-        version=SURVEY_SCHEMA_VERSION,
-    )
-    ledger_path = folder / LEDGER_FILE_NAME
-    ledger = read_ledger(ledger_path)
-    if ledger.damage is not None:
-        warn(ledger.damage, code="damaged_output", details={"file": LEDGER_FILE_NAME})
-    if record is None and facts is None and survey is None and not ledger_path.exists():
-        raise OutputError(
-            f"{folder} holds none of {RUN_FILE_NAME}, {FACTS_FILE_NAME}, "
-            f"{SURVEY_FILE_NAME} and {LEDGER_FILE_NAME}"
-        )
-    sha256 = None if facts is None else facts.pdf.sha256
-    pages = _load_pages(folder, sha256=sha256)
-    breaks = _load_breaks(folder, pages=pages, sha256=sha256)
-    document = _load_document(folder, breaks=breaks, pages=pages, sha256=sha256)
-    notes = _load_schema_notes(folder, document=document)
-    domain, coverage = _load_domain(folder, document=document, notes=notes)
-    return RunResult(
-        breaks=breaks,
-        document=document,
-        domain=domain,
-        domain_coverage=coverage,
-        facts=facts,
-        ledger=ledger.entries,
-        output_dir=folder,
-        pages=pages,
-        record=record,
-        schema_notes=notes,
-        survey=survey,
-    )
+    with publication.inspection(output_dir, digest=recover_obscured) as folder:
+        return _load_result(folder)
 
 
 async def run_assembly_step(
@@ -4337,6 +4408,7 @@ async def run_estimate(*, config: Config) -> CostEstimate:
     )
     steps = [_survey_estimate(config=config, facts=facts, reused=survey is not None)]
     if survey is not None:
+        await prepare_prompts(config=config, survey=survey)
         plan = plan_pages(
             config=config,
             output_folder=config.output_folder,
@@ -4647,7 +4719,7 @@ async def run_pipeline(
         domain=run.domain,
         domain_coverage=run.domain_coverage,
         facts=run.facts,
-        ledger=read_ledger(folder / LEDGER_FILE_NAME).entries,
+        ledger=read_ledger(publication.root(folder) / LEDGER_FILE_NAME).entries,
         output_dir=folder.resolve(),
         pages=[run.pages[index] for index in sorted(run.pages)],
         record=record,
@@ -4838,7 +4910,10 @@ async def run_survey_step(
     run = _new_run(
         config=config, decide_over_max_cost=decide_over_max_cost, pdf=pdf, selected=[]
     )
-    return await _survey(run, confirm=None, follows=())
+    result = await _survey(run, confirm=None, follows=())
+    if run.steps[-1].status == "completed":
+        publication.suspend_pages()
+    return result
 
 
 async def run_translation_step(

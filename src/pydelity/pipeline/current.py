@@ -1,0 +1,861 @@
+"""Bind a call's published outputs to the opened PDF and its recovery permission.
+
+Async tasks and worker threads inherit the call's context. The lock serializes
+file replacement and index updates within that call.
+"""
+
+# Standard Library
+import hashlib
+import json
+import re
+
+from collections.abc import Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+from pathlib import Path
+from threading import RLock
+from typing import Annotated, Any
+
+# Third Party Library
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+# Package Library
+from pydelity.errors import ConfigError, OutputError
+from pydelity.utils import files
+from pydelity.utils.fingerprints import fingerprint
+
+_DIGEST = re.compile("[0-9a-f]{64}")
+_FOLDERS = (
+    "assembly",
+    "figures",
+    "page_breaks",
+    "pages",
+    "projection",
+    "report",
+    "report/pages",
+    "schema",
+    "translation",
+)
+_INDEX = "current.json"
+_NEUTRAL = ("pdf_facts.json", "pdf_survey.json")
+_PAIR = ("domain.json", "domain_coverage.json")
+_SHARED = ("cost.jsonl", "uploads.json")
+type _Hash = Annotated[str, Field(pattern=r"^sha256:[a-f0-9]{64}$")]
+
+
+class _Output(BaseModel):
+    """Identify the input and exact bytes of one published output."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    dependencies: dict[str, _Hash]
+    fingerprint: _Hash
+    prompt_sha256: _Hash | None
+    proposal_sha256: _Hash | None
+    sha256: _Hash
+    verification_fingerprint: _Hash | None
+
+
+class _Index(BaseModel):
+    """Describe only the files published for one PDF and decision."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    pdf_sha256: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+    recover_obscured: bool
+    outputs: dict[str, _Output]
+
+
+@dataclass
+class _Session:
+    """Keep the decision local to one call, including concurrent page writes."""
+
+    direct: bool | None
+    neutral: bool
+    indexes: dict[Path, _Index] = field(default_factory=dict)
+    lock: RLock = field(default_factory=RLock)
+    inspecting: bool = False
+    pairing: bool = False
+    page_prompts: dict[int, str] = field(default_factory=dict)
+    reviewers: dict[str, str] = field(default_factory=dict)
+    prompts: dict[str, str] = field(default_factory=dict)
+    proposals: dict[str, list[str]] = field(default_factory=dict)
+    root: Path = field(init=False)
+    selected: Path = field(init=False)
+
+
+_ACTIVE = ContextVar[_Session | None]("pydelity_results", default=None)
+
+
+def _check_folder(folder: Path) -> None:
+    """Check directories before any discovery or cleanup."""
+
+    _reject_link(folder)
+    for name in (*_FOLDERS, *_SHARED, _INDEX, "schema_proposed.json"):
+        _reject_link(folder / name)
+
+
+def _check_links(value: dict[str, Any]) -> None:
+    """Confine references in records even when no report is requested."""
+
+    for section in (value, value.get("assembly") or {}, value.get("translation") or {}):
+        for answer in section.get("answers", []):
+            _relative(answer["file"])
+    if value.get("answer"):
+        _relative(value["answer"]["file"])
+    for unit in [*value.get("units", []), *value.get("furniture", [])]:
+        if unit.get("figure"):
+            _relative(unit["figure"]["crop"])
+
+
+def _dependencies(*, index: _Index, name: str, value: dict[str, Any]) -> dict[str, str]:
+    """Capture the exact files used to build this output."""
+
+    names: set[str] = set()
+    if name == "pdf_survey.json":
+        names.add("pdf_facts.json")
+    elif name.startswith("pages/"):
+        names.update(
+            item["figure"]["crop"] for item in value["items"] if item.get("figure")
+        )
+    elif name.startswith("page_breaks/"):
+        names.update(
+            f"pages/{value[side]:04d}.json"
+            for side in ("earlier_page_index", "later_page_index")
+        )
+    elif name == "document.json":
+        assembly = value["assembly"]
+        names.update(assembly["inputs"]["files"])
+        for part in (assembly, value.get("translation") or {}):
+            names.update(answer["file"] for answer in part.get("answers", []))
+    elif name in ("schema_notes.json", "domain.json"):
+        return _domain_dependencies(index=index, name=name, value=value)
+    elif name == "run.json" and value["status"] != "running":
+        names = _run_files(index=index, value=value)
+    elif name == "report/manifest.json":
+        names.update(image["file"] for image in value["pages"])
+    elif name == "report.html":
+        names.update(("run.json", "report/manifest.json"))
+    return {key: index.outputs[key].sha256 for key in sorted(names)}
+
+
+def _dependencies_match(*, folder: Path, index: _Index, name: str) -> bool:
+    """Check each transitive input at most once, including independent answers."""
+
+    pending, seen = [name], set()
+    while pending:
+        current = pending.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        for key, expected in index.outputs[current].dependencies.items():
+            if key == "schema_proposed.json":
+                if not _same_schema(folder / key, expected=expected):
+                    return False
+                continue
+            entry = index.outputs.get(key)
+            if entry is None or entry.sha256 != expected:
+                return False
+            path = folder / key
+            _locate(path)
+            try:
+                if _digest(path.read_bytes()) != expected:
+                    return False
+            except FileNotFoundError:
+                return False
+            pending.append(key)
+    return True
+
+
+def _dependents(*, index: _Index, names: set[str]) -> set[str]:
+    """Find all results that refer directly or indirectly to a replaced file."""
+
+    removed = set(names)
+    while True:
+        more = {
+            key
+            for key, entry in index.outputs.items()
+            if removed.intersection(entry.dependencies)
+        }
+        if more.issubset(removed):
+            return removed
+        removed.update(more)
+
+
+def _digest(data: bytes) -> str:
+    """Hash the exact bytes read or written."""
+
+    return f"sha256:{hashlib.sha256(data).hexdigest()}"
+
+
+def _domain_dependencies(
+    *, index: _Index, name: str, value: dict[str, Any]
+) -> dict[str, str]:
+    """Track the kept mapping, schema and individual projection answers."""
+
+    if name == "schema_notes.json":
+        dependencies = {}
+        if value["schema_source"] != "user":
+            dependencies["schema_proposed.json"] = fingerprint(value["domain_schema"])
+        if value["answer"] is not None:
+            answer = value["answer"]["file"]
+            dependencies[answer] = index.outputs[answer].sha256
+        return dependencies
+    names = [
+        "document.json",
+        "schema_notes.json",
+        *(answer["file"] for answer in value["answers"]),
+    ]
+    return {key: index.outputs[key].sha256 for key in names}
+
+
+def _entry(*, data: bytes, index: _Index, name: str) -> _Output:
+    """Bind a request and its original proposal separately from its kept bytes."""
+
+    active = _ACTIVE.get()
+    if active is None:
+        raise RuntimeError("Missing output session")
+    digest = _digest(data)
+    value = (
+        json.loads(data)
+        if name.endswith(".json") and name != "schema_proposed.json"
+        else {}
+    )
+    inputs = value.get("fingerprint") or fingerprint(value.get("settings", digest))
+    if name == "domain_coverage.json":
+        inputs = value["domain_fingerprint"]
+    if name == "document.json":
+        inputs = fingerprint(
+            [
+                value["assembly"]["fingerprint"],
+                (value.get("translation") or {}).get("fingerprint"),
+            ]
+        )
+    previous_entry = index.outputs.get(name)
+    prompt = active.prompts.get(inputs)
+    if (
+        prompt is None
+        and previous_entry is not None
+        and previous_entry.fingerprint == inputs
+    ):
+        prompt = previous_entry.prompt_sha256
+    proposals = active.proposals.get(
+        index.pdf_sha256 if name == "pdf_survey.json" else inputs
+    )
+    proposal = fingerprint(proposals) if proposals else None
+    if value.get("windows"):
+        proposal = fingerprint(
+            [[item["fingerprint"], item["answer"]] for item in value["windows"]]
+        )
+    elif "answer" in value and value.get("kind"):
+        proposal = fingerprint(value["answer"])
+    if name.startswith("page_breaks/"):
+        proposal = fingerprint(value["verdict"])
+    if name == "schema_proposed.json":
+        proposal = fingerprint(json.loads(data))
+    return _Output(
+        dependencies=_dependencies(index=index, name=name, value=value),
+        fingerprint=inputs,
+        prompt_sha256=prompt,
+        proposal_sha256=proposal,
+        sha256=digest,
+        verification_fingerprint=_review(
+            value, inputs=inputs, name=name, prompt=prompt, proposal=proposal
+        ),
+    )
+
+
+def _in_recovered(path: Path) -> bool:
+    """Recognize reserved paths even when their index is missing."""
+
+    return any(part.casefold() == "recovered" for part in path.parts)
+
+
+def _index(folder: Path, *, authorized: bool) -> _Index | None:
+    """Read a binding without inferring permission from it."""
+
+    path = folder / _INDEX
+    _reject_link(path)
+    try:
+        index = _Index.model_validate_json(path.read_bytes())
+    except FileNotFoundError:
+        return None
+    except (OSError, ValidationError) as error:
+        raise OutputError(f"Cannot validate {path}") from error
+    if index.recover_obscured != authorized or (
+        authorized and index.pdf_sha256 != folder.name
+    ):
+        raise OutputError(f"PDF or recovery permission conflicts with {path}")
+    for name, entry in index.outputs.items():
+        _relative(name)
+        for dependency in entry.dependencies:
+            _relative(dependency)
+        if name in (_INDEX, *_SHARED):
+            raise OutputError(f"Unexpected result in {path}")
+    return index
+
+
+def _locate(path: Path) -> tuple[_Index, str] | None:
+    """Check each component, including relative links stored inside JSON."""
+
+    active = _ACTIVE.get()
+    if active is None:
+        return None
+    if path.is_relative_to(active.selected):
+        folder = active.selected
+    elif path.parent == active.root and path.name in (*_NEUTRAL, *_SHARED):
+        folder = active.root
+    else:
+        raise OutputError("Output path leaves the selected result directory")
+    name = path.relative_to(folder).as_posix()
+    _relative(name)
+    place = folder
+    for part in Path(name).parts:
+        place /= part
+        _reject_link(place)
+    if folder == active.root and name in _SHARED:
+        return None
+    return active.indexes[folder], name
+
+
+def _publish(*, data: bytes, path: Path, snapshot: _Output | None = None) -> None:
+    """Commit a file and publish its hash only after replacement succeeds."""
+
+    bound = _locate(path)
+    if bound is None:
+        files.replace_bytes(data=data, path=path)
+        return
+    index, name = bound
+    folder = path.parents[len(Path(name).parts) - 1]
+    entry = snapshot or _entry(data=data, index=index, name=name)
+    _withdraw(folder=folder, index=index, names={name})
+    files.replace_bytes(data=data, path=path)
+    index.outputs[name] = entry
+    active = _ACTIVE.get()
+    if active is None or not active.pairing:
+        try:
+            _save(folder=folder, index=index)
+        except BaseException:
+            # A later run-status write must not publish a failed replacement.
+            index.outputs.pop(name, None)
+            raise
+
+
+def _reject_link(path: Path) -> None:
+    """Refuse symbolic links before following them."""
+
+    if path.is_symlink():
+        raise OutputError(f"Unsafe symbolic link in output path {path}")
+
+
+def _relative(name: str) -> None:
+    """Reject absolute paths, parent traversal and nonlocal report URLs."""
+
+    if not re.fullmatch(r"[a-zA-Z0-9_./-]+", name) or any(
+        part.casefold() in {"", ".", "..", "recovered"} for part in name.split("/")
+    ):
+        raise OutputError("Unsafe relative output path")
+
+
+def _review(
+    value: dict[str, Any],
+    *,
+    inputs: str,
+    name: str,
+    prompt: str | None,
+    proposal: str | None,
+) -> str | None:
+    """Identify the review using the original answer and evidence."""
+
+    active = _ACTIVE.get()
+    rules = None if active is None else active.reviewers.get(name.partition("/")[0])
+    verification = value.get("verification")
+    parts = value.get("ranges") or value.get("windows") or []
+    if verification is None and not any(part.get("verification") for part in parts):
+        return None
+    return fingerprint(
+        {
+            "fingerprint": inputs,
+            "prompt_sha256": [prompt, rules],
+            "proposal_sha256": proposal,
+            "pdf_sha256": (verification or {}).get("pdf_sha256"),
+        }
+    )
+
+
+def _root(path: Path) -> Path:
+    """Resolve an ordinary result root before looking for saved work."""
+
+    _reject_link(path)
+    folder = path.resolve()
+    if _in_recovered(folder) or _in_recovered(path.absolute()):
+        raise OutputError("A recovered directory cannot be an ordinary output root")
+    return folder
+
+
+def _run_files(*, index: _Index, value: dict[str, Any]) -> set[str]:
+    """Include the outputs a run actually reached, including partial pages."""
+
+    outputs = {path for step in value["steps"] for path in step["outputs"]}
+    return {
+        name
+        for name in index.outputs
+        if (name in outputs and name != "schema_proposed.json")
+        or (
+            name.startswith(("pages/", "page_breaks/"))
+            and name.split("/")[0] + "/" in outputs
+        )
+    }
+
+
+def _same_schema(path: Path, *, expected: str) -> bool:
+    """Ignore JSON spacing and key order when checking a proposal or edit."""
+
+    _locate(path)
+    try:
+        return fingerprint(json.loads(path.read_bytes())) == expected
+    except (OSError, ValueError, RecursionError):
+        return False
+
+
+def _save(*, folder: Path, index: _Index) -> None:
+    """Replace the complete index in one atomic write."""
+
+    files.replace_bytes(
+        data=(index.model_dump_json(indent=2) + "\n").encode(), path=folder / _INDEX
+    )
+
+
+def _withdraw(*, folder: Path, index: _Index, names: set[str]) -> None:
+    """Unpublish stale results before the first replacement or model call."""
+
+    removed = _dependents(index=index, names=names).intersection(index.outputs)
+    if not removed:
+        return
+    for key in removed:
+        del index.outputs[key]
+    _save(folder=folder, index=index)
+    if "report.html" in removed:
+        path = folder / "report.html"
+        _reject_link(path)
+        path.unlink(missing_ok=True)
+
+
+def asset(*, folder: Path, name: str) -> bool:
+    """Check a relative image link and the bytes of its target."""
+
+    _relative(name)
+    try:
+        read(folder / name)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def authorized() -> bool:
+    """Return the permission applied to the selected result."""
+
+    active = _ACTIVE.get()
+    return active is not None and active.root != active.selected
+
+
+def bind(*, digest: str, grant: str | bool, root: Path, schema: Path | None) -> Path:
+    """Select a result directory only after hashing the opened PDF."""
+
+    active = _ACTIVE.get()
+    if active is None:
+        raise RuntimeError("Missing output session")
+    if grant is not False and grant != digest:
+        raise ConfigError("recover_obscured must match the SHA-256 of the selected PDF")
+    authorized = not active.neutral and (active.direct is True or grant == digest)
+    active.root = _root(root)
+    for name in _SHARED:
+        _reject_link(active.root / name)
+    if (
+        schema is not None
+        and (_in_recovered(schema) or _in_recovered(schema.resolve()))
+        and (
+            not authorized
+            or not schema.resolve().is_relative_to(active.root / "recovered" / digest)
+        )
+    ):
+        raise ConfigError("A recovered schema requires permission for its own PDF")
+    folder = active.root
+    if authorized:
+        _reject_link(folder / "recovered")
+        folder = folder / "recovered" / digest
+    active.selected = folder
+    _check_folder(folder)
+    for place in {active.root, folder}:
+        child = place != active.root
+        index = _index(place, authorized=child)
+        if index is None or index.pdf_sha256 != digest:
+            index = _Index(outputs={}, pdf_sha256=digest, recover_obscured=child)
+        active.indexes[place] = index
+    return folder
+
+
+def check_identity(*, digest: str, recovered: object = None) -> None:
+    """Reject saved PDF identities inconsistent with the selected binding."""
+
+    active = _ACTIVE.get()
+    if active is not None and (
+        digest != active.indexes[active.selected].pdf_sha256
+        or (recovered is not None and recovered is not authorized())
+    ):
+        raise OutputError(
+            "Saved PDF or recovery permission disagrees with current.json"
+        )
+
+
+def damaged(path: Path) -> bool:
+    """Check for changed bytes without using the file as an input."""
+
+    bound = _locate(path)
+    if bound is None or not path.is_file():
+        return False
+    index, name = bound
+    entry = index.outputs.get(name)
+    return entry is not None and entry.sha256 != _digest(path.read_bytes())
+
+
+@contextmanager
+def inspection(path: Path, *, digest: str | None) -> Generator[Path]:
+    """Read a bound directory without opening the PDF or writing anything."""
+
+    with session(direct=None, neutral=False) as active:
+        if digest is not None and (
+            not isinstance(digest, str) or not _DIGEST.fullmatch(digest.lower())
+        ):
+            raise OutputError(
+                "Reading recovered results requires a matching SHA-256 digest"
+            )
+        _reject_link(path)
+        if digest is not None and path.absolute().parent.name == "recovered":
+            if path.name != digest.lower():
+                raise OutputError(
+                    "The requested digest does not match the result directory"
+                )
+            path = path.absolute().parent.parent
+        active.root = _root(path)
+        _reject_link(active.root / "cost.jsonl")
+        folder = active.root
+        if digest is not None:
+            _reject_link(folder / "recovered")
+            folder = folder / "recovered" / digest.lower()
+        _check_folder(folder)
+        if not folder.is_dir():
+            raise OutputError(f"{folder} does not exist or is not a folder")
+        index = _index(folder, authorized=digest is not None)
+        if index is None:
+            raise OutputError(f"Missing PDF and recovery binding in {folder / _INDEX}")
+        active.selected = folder
+        active.indexes[folder] = index
+        active.inspecting = True
+        yield folder
+
+
+def invalidate(*names: str) -> None:
+    """Withdraw pending work while retaining unrelated completed answers."""
+
+    active = _ACTIVE.get()
+    if active is None or not names:
+        return
+    with active.lock:
+        _withdraw(
+            folder=active.selected,
+            index=active.indexes[active.selected],
+            names=set(names),
+        )
+
+
+def matches(*, data: bytes, model: BaseModel, path: Path) -> bool:
+    """Check that the file still matches its published bytes."""
+
+    bound = _locate(path)
+    if bound is None:
+        return True
+    index, name = bound
+    entry = index.outputs.get(name)
+    if entry is None or entry.sha256 != _digest(data):
+        return False
+    active = _ACTIVE.get()
+    if name.startswith("pages/") and active is not None and not active.inspecting:
+        # The planner compares the file's own fingerprint to this call's inputs.
+        return True
+    if name in {"document.json", "schema_notes.json", "domain.json"}:
+        _check_links(model.model_dump(mode="json"))
+    return getattr(model, "fingerprint", entry.fingerprint) == entry.fingerprint
+
+
+def notice() -> str:
+    """Describe the effective permission without quoting PDF content."""
+
+    if authorized():
+        choice = (
+            "Recovery of intentionally concealed content is on. Covered material, "
+            "including deliberate concealment, can reach other step providers, "
+            "caches, files and the report."
+        )
+    else:
+        choice = (
+            "Recovery of intentionally concealed content is off. Some steps "
+            "still send the original PDF to their providers."
+        )
+    return f"{choice} pydelity neither identifies redactions nor sanitizes the PDF."
+
+
+def page_prompts() -> dict[int, str]:
+    """Hold only the prepared page prompt hashes for this PDF."""
+
+    active = _ACTIVE.get()
+    if active is None:
+        raise RuntimeError("Missing page preparation session")
+    return active.page_prompts
+
+
+@contextmanager
+def pair(folder: Path) -> Generator[None]:
+    """Publish domain and coverage together after both replacements succeed."""
+
+    active = _ACTIVE.get()
+    if active is None:
+        yield
+        return
+    with active.lock:
+        index = active.indexes[folder]
+        invalidate(*_PAIR)
+        active.pairing = True
+        try:
+            yield
+            domain, coverage = _PAIR
+            index.outputs[domain].dependencies[coverage] = index.outputs[
+                coverage
+            ].sha256
+            index.outputs[coverage].dependencies[domain] = index.outputs[domain].sha256
+            _save(folder=folder, index=index)
+        except BaseException:
+            for key in _PAIR:
+                index.outputs.pop(key, None)
+            raise
+        finally:
+            active.pairing = False
+
+
+def prerequisite(path: Path) -> Path:
+    """Prefer an authorized snapshot and otherwise check the neutral root."""
+
+    if (
+        authorized()
+        and path.name in _NEUTRAL
+        and not asset(folder=path.parent, name=path.name)
+    ):
+        return root(path.parent) / path.name
+    return path
+
+
+def previous(folder: Path, *, digest: str) -> dict[str, str]:
+    """Identify replaced outputs without opening a different PDF's files."""
+
+    index = _index(folder, authorized=authorized())
+    if index is None or index.pdf_sha256 == digest:
+        return {}
+    return {
+        name: index.pdf_sha256
+        for name in ("run.json", "pdf_facts.json")
+        if name in index.outputs
+    }
+
+
+def read(path: Path, *, validate: bool = False) -> bytes:
+    """Read only published bytes from the selected result directory."""
+
+    bound = _locate(path)
+    if bound is None:
+        return path.read_bytes()
+    index, name = bound
+    entry = index.outputs.get(name)
+    if entry is None:
+        raise FileNotFoundError(path)
+    folder = path.parents[len(Path(name).parts) - 1]
+    # The page and report readers check each asset separately so one missing
+    # image can be named and replaced without discarding the others.
+    checks_assets = validate and (
+        name.startswith("pages/") or name == "report/manifest.json"
+    )
+    if not checks_assets and not _dependencies_match(
+        folder=folder, index=index, name=name
+    ):
+        raise FileNotFoundError(path)
+    data = path.read_bytes()
+    if not validate and entry.sha256 != _digest(data):
+        raise FileNotFoundError(path)
+    return data
+
+
+def remember(*, key: str, proposal: BaseModel) -> None:
+    """Keep only the hash of a survey or extraction before correction."""
+
+    active = _ACTIVE.get()
+    if active is not None:
+        active.proposals.setdefault(key, []).append(
+            fingerprint(proposal.model_dump(mode="json"))
+        )
+
+
+def request(*, inputs: dict[str, Any], prompt: object) -> str:
+    """Hash the stable prompt independently of runtime cost and concurrency."""
+
+    digest = fingerprint(prompt)
+    key = fingerprint(inputs | {"prompt_sha256": digest})
+    active = _ACTIVE.get()
+    if active is not None:
+        active.prompts[key] = digest
+    return key
+
+
+def reviewed[ModelT: BaseModel](model: ModelT, *, path: Path) -> ModelT:
+    """Keep a saved proposal when its verifier needs to run with new rules."""
+
+    active = _ACTIVE.get()
+    if active is None or path.parent.name not in active.reviewers:
+        return model
+    bound = _locate(path)
+    if bound is None:
+        return model
+    index, name = bound
+    entry = index.outputs[name]
+    value = model.model_dump(mode="json")
+    original = (
+        entry.proposal_sha256 if value.get("windows") else fingerprint(value["answer"])
+    )
+    expected = _review(
+        value,
+        inputs=entry.fingerprint,
+        name=name,
+        prompt=entry.prompt_sha256,
+        proposal=original,
+    )
+    if expected == entry.verification_fingerprint:
+        return model
+    value["verification"] = None
+    for window in value.get("windows", []):
+        window["verification"] = None
+    return model.model_validate(value)
+
+
+def reviewer(*, folder: str, rules: str) -> None:
+    """Record the rules used by this step's verifier separately from the answer."""
+
+    active = _ACTIVE.get()
+    if active is not None:
+        active.reviewers[folder] = fingerprint(rules)
+
+
+def root(folder: Path) -> Path:
+    """Return the shared ledger and original-upload directory."""
+
+    active = _ACTIVE.get()
+    return folder if active is None else active.root
+
+
+def select_pages(expected: dict[str, str | None]) -> None:
+    """Retain matching unselected files and hide inactive ones on inspection.
+
+    A changed selection can use a previously inactive page after checking its
+    published bytes and its original inputs again.
+    """
+
+    active = _ACTIVE.get()
+    if active is None:
+        return
+    index = active.indexes[active.selected]
+    changed = set()
+    for name, key in expected.items():
+        entry = index.outputs.get(name)
+        if entry is None:
+            continue
+        wanted = key or fingerprint([name, entry.sha256, None])
+        if entry.fingerprint != wanted:
+            entry.fingerprint = wanted
+            changed.add(name)
+    if changed:
+        dependents = _dependents(index=index, names=changed) - changed
+        # A pause can hide a page without replacing it. A saved judgment is
+        # usable again only when both input pages and their hashes match.
+        # Actual page replacement withdraws adjacent judgments before writing.
+        _withdraw(
+            folder=active.selected,
+            index=index,
+            names={key for key in dependents if not key.startswith("page_breaks/")},
+        )
+        _save(folder=active.selected, index=index)
+
+
+@contextmanager
+def session(*, direct: bool | None, neutral: bool) -> Generator[_Session]:
+    """Scope permission and result publication to the current call."""
+
+    active = _Session(direct=direct, neutral=neutral)
+    token = _ACTIVE.set(active)
+    try:
+        yield active
+    finally:
+        _ACTIVE.reset(token)
+
+
+def snapshot(path: Path, *, source: Path | None = None) -> None:
+    """Copy an independently validated neutral prerequisite into the child."""
+
+    source = prerequisite(path) if source is None else source
+    if source != path:
+        active = _ACTIVE.get()
+        if (
+            active is None
+            or path.name not in _NEUTRAL
+            or source != active.root / path.name
+        ):
+            raise OutputError("Only matching neutral prerequisites may be copied")
+        with active.lock:
+            data = read(source)
+            index = active.indexes[active.selected]
+            entry = (
+                active.indexes[active.root].outputs[source.name].model_copy(deep=True)
+            )
+            if source.name == "pdf_survey.json":
+                entry.dependencies = {
+                    "pdf_facts.json": index.outputs["pdf_facts.json"].sha256
+                }
+            _publish(data=data, path=path, snapshot=entry)
+
+
+def suspend_pages() -> None:
+    """Keep page candidates private until the new survey's inputs are checked."""
+
+    active = _ACTIVE.get()
+    if active is not None:
+        select_pages(
+            {
+                name: None
+                for name in active.indexes[active.selected].outputs
+                if name.startswith("pages/")
+            }
+        )
+
+
+def write(*, data: bytes, path: Path) -> None:
+    """Serialize publication across page workers and report generation."""
+
+    active = _ACTIVE.get()
+    if active is None:
+        files.replace_bytes(data=data, path=path)
+        return
+    with active.lock:
+        if authorized() and path.name in _NEUTRAL:
+            shared = active.root / path.name
+            # Keep an existing ordinary run intact, including on overwrite.
+            if (not shared.exists() and not (active.root / _INDEX).exists()) or (
+                not shared.exists()
+                and "pdf_facts.json" in active.indexes[active.root].outputs
+            ):
+                _publish(data=data, path=shared)
+        _publish(data=data, path=path)

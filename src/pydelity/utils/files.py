@@ -16,6 +16,9 @@ from pathlib import Path
 # Third Party Library
 from pydantic import BaseModel, ValidationError
 
+# Package Library
+from pydelity.pipeline import current as publication
+
 # How many validation problems a damage message names before counting the rest.
 _MAX_PROBLEMS_SHOWN = 3
 
@@ -95,7 +98,8 @@ def load_model[ModelT: BaseModel](
     """
 
     try:
-        text = path.read_text(encoding="utf-8")
+        data = publication.read(path, validate=True)
+        text = data.decode("utf-8")
     except FileNotFoundError:
         return LoadResult()
     except UnicodeDecodeError as error:
@@ -105,6 +109,8 @@ def load_model[ModelT: BaseModel](
         model = model_type.model_validate_json(text)
     except ValidationError as error:
         return LoadResult(damage=f"{path.name} is not valid: {_describe(error)}")
+    if not publication.matches(data=data, model=model, path=path):
+        return LoadResult()
     return LoadResult(model=model)
 
 
@@ -136,7 +142,7 @@ def remove_stale_temp_files(folder: Path) -> list[Path]:
     return removed
 
 
-def write_bytes_atomic(*, data: bytes, path: Path) -> None:
+def replace_bytes(*, data: bytes, path: Path) -> None:
     """Write bytes to a file atomically.
 
     The bytes go to a temporary file in the same folder, which is flushed, synced to
@@ -166,6 +172,12 @@ def write_bytes_atomic(*, data: bytes, path: Path) -> None:
     except BaseException:
         temp_path.unlink(missing_ok=True)
         raise
+
+
+def write_bytes_atomic(*, data: bytes, path: Path) -> None:
+    """Atomically replace and publish the output in the current call."""
+
+    publication.write(data=data, path=path)
 
 
 def write_model_atomic(*, model: BaseModel, path: Path) -> None:

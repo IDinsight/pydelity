@@ -43,12 +43,13 @@ from pydelity.costs.ledger import LEDGER_FILE_NAME, read_ledger
 from pydelity.extracting.extraction import page_file_path, plan_pages
 from pydelity.extracting.rendering import RENDERING_SETTINGS, PdfWorker
 from pydelity.extracting.schemas import PageFile
+from pydelity.pipeline import current as publication
 from pydelity.review import BreakCheckName, CheckFailure
 from pydelity.schema_versions import BREAK_SCHEMA_VERSION
 from pydelity.surveying.schemas import Facts, PdfSurvey
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import load_model, remove_stale_temp_files, write_model_atomic
-from pydelity.utils.fingerprints import fingerprint
+from pydelity.utils.fingerprints import prompt_hash
 from pydelity.verifying.llm import JUDGE, VERIFIER, BreakInput, StepModel, ask_model
 from pydelity.verifying.prompts import (
     PROMPT_VERSION,
@@ -230,13 +231,15 @@ def _break_file_name(earlier_page_index: int) -> str:
     )
 
 
-def _break_fingerprint(inputs: BreakInputs) -> str:
+def _break_fingerprint(inputs: BreakInputs, *, prompts: BreakPrompts) -> str:
     """Return the fingerprint of what a break's verdict depends on.
 
     Parameters
     ----------
     inputs
         The break's inputs.
+    prompts
+        The prompts prepared for the two pages.
 
     Returns
     -------
@@ -245,8 +248,10 @@ def _break_fingerprint(inputs: BreakInputs) -> str:
         version.
     """
 
-    return fingerprint(
-        inputs.model_dump(mode="json") | {"schema_version": BREAK_SCHEMA_VERSION}
+    return publication.request(
+        inputs=inputs.model_dump(mode="json")
+        | {"schema_version": BREAK_SCHEMA_VERSION},
+        prompt=prompt_hash(prompts),
     )
 
 
@@ -364,7 +369,7 @@ def _cost_of_break(*, page_index: int, run: _StepRun) -> str:
         not known.
     """
 
-    ledger = read_ledger(run.output_folder / LEDGER_FILE_NAME)
+    ledger = read_ledger(publication.root(run.output_folder) / LEDGER_FILE_NAME)
     entries = [
         entry
         for entry in ledger.entries[run.entries_before :]
@@ -486,7 +491,9 @@ async def _judge_concurrently(
     limit = asyncio.Semaphore(model.settings.concurrent_breaks)
     async with PdfWorker(pdf_path) as worker:
         run = _StepRun(
-            entries_before=len(read_ledger(output_folder / LEDGER_FILE_NAME).entries),
+            entries_before=len(
+                read_ledger(publication.root(output_folder) / LEDGER_FILE_NAME).entries
+            ),
             model=model,
             output_folder=output_folder,
             worker=worker,
@@ -690,7 +697,7 @@ def _read_current(path: Path) -> "CurrentPage | None":
     """
 
     try:
-        data = path.read_bytes()
+        data = publication.read(path)
     except FileNotFoundError:
         return None
     try:
@@ -1022,7 +1029,12 @@ def plan_breaks(
         inputs = _break_inputs(
             config=config, context=context, earlier=earlier, later=later, survey=survey
         )
-        expected = _break_fingerprint(inputs)
+        expected = _break_fingerprint(
+            inputs,
+            prompts=judge_break(
+                context, earlier=earlier.page_file, later=later.page_file
+            ),
+        )
         saved = _saved_break(
             earlier_page_index=earlier.page_index,
             output_folder=output_folder,

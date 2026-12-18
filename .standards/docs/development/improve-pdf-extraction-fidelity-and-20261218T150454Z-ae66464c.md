@@ -129,7 +129,7 @@ answers and a passing survey verdict. No test files changed.
 
 ### DEV-002 — Bind every run and saved result to one PDF and permission
 
-`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`:
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`:
 `AC-003, AC-004, AC-005, AC-027, AC-028, AC-031, AC-033, AC-034`
 
 **Goal**
@@ -158,16 +158,34 @@ results. No hidden view is generated yet.
 
 **Self-Check**
 
-Inspect CLI help and use a public fixture with `estimate` and mock runs.
-Exercise JSON, YAML, mapping, Config, overrides, mismatches and `--yes`. Check
-normal logs, report, root versus child `load`, symlinks, relative links and
-mode-local overwrite. Confirm no paid request or hidden render on denied access.
+- Checked the uncommitted tree over `64b3bd5`. SHA-256 of
+  `git diff HEAD -- src/pydelity examples` was
+  `f7a4d4e1423e02dcf2345181a1e554b6883a298f44945902eb03fb53739e301b` and of the
+  new `src/pydelity/pipeline/current.py` was
+  `1891303b3de57902ebecf6e1b0be965b9ba96bda59d5ddd0e1df77cee56f722b`.
+- From the repository root, ran
+  `uv run --locked pytest -q -n 4 -m 'not costs-money' tests/pydelity/{test_api.py,test_cli.py,config,pipeline/test_runner.py}`.
+  108 passed. Five tests in test_api.py need Tester review. Three assert exact
+  output listings without current.json and two expect manually altered pages to
+  be used or their links followed. Both conflict with the publication contract.
+  Restored the existing warning on a different PDF and checked both example
+  configurations.
+- Ran `uv run --locked python` with a temporary directory, the 1965 1040A scan,
+  dummy keys, MockProviders and a non-loopback socket guard. Checked the CLI
+  help and both switches, contradictions, --yes, log and HTML notices, both API
+  signatures, digest and malformed JSON, YAML and mapping settings, Config,
+  direct overrides, mode-local overwrite, matching child and root load, invalid
+  bindings, a linked page directory and a recovered schema. The first mode made
+  eight local model requests, the other seven and a cached repeat zero. Verified
+  output hashes and root spend. No hidden render, live calls or cost. Ruff and
+  ty passed on src. The remaining dependency and pair checks follow in DEV-003
+  and DEV-004.
 
 ---
 
 ### DEV-003 — Resume only current pages and decisions
 
-`Status`: `PENDING` `Depends On`: `DEV-002` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-002` `Acceptance`:
 `AC-005, AC-028, AC-029, AC-030, AC-031, AC-034`
 
 **Goal**
@@ -194,17 +212,34 @@ reviewed work. Pauses, stops and failures expose only valid progress.
 
 **Self-Check**
 
-Use `pipeline/test_runner.py`, `verifying/test_verification.py` and
-`assembling/test_reruns.py`. Interrupt concurrent fixture work between atomic
-writes, reload, then change one page, instructions or verification. Compare
-requests, files and visible issues. Price, limit or concurrency changes alone
-must preserve readings.
+- Checked the uncommitted tree over `64b3bd5`. SHA-256 of
+  `git diff HEAD -- src/pydelity examples` was
+  `27af2224e83b8113ca57fe741ce07bbcee5aa8ac54f2f03bdc94d9e8d6f06937` and of the
+  new `src/pydelity/pipeline/current.py` was
+  `bf5412959566fa231f63cd16bbffa03c97dbd0d65796a89e563118dfa69c1c0d`.
+- Ran
+  `uv run --locked pytest -q -n 4 -m 'not costs-money' tests/pydelity/{pipeline/test_runner.py,verifying/test_verification.py,assembling/test_reruns.py,translating/test_translation.py,test_context_window.py}`
+  from the root. 79 passed. Also ran Ruff and ty on src. The first focused run
+  exposed an early withdrawal during translation estimates, discarded unselected
+  pages and a missing damage warning. All three were corrected and rechecked.
+- Ran `uv run --locked python` with MockProviders and the 1965 scan. Interrupted
+  atomic replacement of page 1 after page 0 completed with changed instructions.
+  Load returned failed progress with only page 0 and no dependent results.
+  Resume kept its hash. A page subset kept all matching pages. Request count
+  stayed at eight after changing price, limit and concurrency. Adding break
+  review made only one request. Enabling review then disabling it reused the
+  reviewed answers. Checked proposal and review hashes and retained the original
+  prompt identity on review-only writes. Used temporary output, dummy keys and a
+  non-loopback socket guard. No paid requests or concealed views.
+- The publication lock covers cooperating workers of one call. Separate
+  processes writing the same folder simultaneously were not exercised. DEV-007
+  and DEV-008 still own visible hint filtering and supplemental image preflight.
 
 ---
 
 ### DEV-004 — Protect schema edits and publish domain and coverage together
 
-`Status`: `PENDING` `Depends On`: `DEV-003` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-003` `Acceptance`:
 `AC-005, AC-017, AC-021, AC-028, AC-030, AC-031`
 
 **Goal**
@@ -229,10 +264,49 @@ including changes only to whole-text variants.
 
 **Self-Check**
 
-Use `proposing/test_domain_schema.py` and `projecting/test_projection.py`. Edit
-a fixture proposal, change a kept mapping with the same request hash, interrupt
-pair replacement and reload. Check stable edit bytes, hidden stale output,
-verifier-only work and zero requests for a local rebuild.
+- Checked the uncommitted tree over `64b3bd5`. SHA-256 of
+  `git diff HEAD -- src/pydelity examples` was
+  `8015b6eb9ce0573e34ca6d5ff05f5e58fef53bf1ca6fc602fba7498facf2f94c` and of the
+  new `src/pydelity/pipeline/current.py` was
+  `04ba9ef6ba122ae395652d756324871ee908c57824fd6c25ffa0916826657817`.
+- From the repository root, ran
+  `uv run --locked pytest -q -n 4 -m 'not costs-money' --tb=short tests/pydelity/{pipeline/test_runner.py,verifying/test_verification.py,assembling/test_reruns.py,translating/test_translation.py,test_context_window.py,proposing/test_domain_schema.py,projecting/test_projection.py} --disable-warnings`.
+  157 passed. The earlier schema, projection and context subset passed 89
+  checks. A full rerun exposed a lost figure warning, regeneration of all
+  thumbnails when one was missing, and a new break judgment after a survey
+  pause. Restored per-image checks and retained a judgment for reuse only after
+  checking both pages again. The overwrite and pause case resumed with the
+  mapper and kept the edit's bytes and modification time.
+- Ran `uv run --locked python -` on the 1965 1040A scan with MockProviders,
+  dummy keys, temporary directories and a non-loopback connection guard. Changed
+  a proposal and interrupted replacement of domain_coverage.json. Neither member
+  was visible during the write or after the failure. Resume and a second repair
+  of damaged coverage both reused saved answers with zero requests. Enabling
+  review called only the mapper and projector verifiers. Adding French
+  translation called only the translator and simplifier. Republishing a changed
+  mapping with the same request fingerprint hid the old notes and domain,
+  changed both fingerprints and made one new projection request. The proposal
+  edit stayed intact.
+- Rechecked CLI decisions, malformed JSON and YAML settings, root and authorized
+  snapshots, invalid bindings and unsafe paths. A matching root survey replaced
+  a stale child snapshot without another survey request. A paused survey hid the
+  saved pages, judgments and document. The matching resume completed with no
+  additional requests. Repeated the interrupted page, review and runtime setting
+  checks from DEV-003.
+- Ran
+  `uv run --locked pytest -q -n 4 -m 'not costs-money' --tb=short --disable-warnings tests`.
+  646 passed and six failed. The six failures in `tests/pydelity/test_api.py`
+  need Tester review. Three assert directory listings without current.json, two
+  expect manually changed page bytes or their links to be used, and one expects
+  a survey without its underlying facts. The new contract requires the index and
+  hides outputs whose input hashes no longer match. Left the tests unchanged.
+- `uv run --locked pytest -q -m 'not costs-money' --doctest-modules src --disable-warnings`
+  passed 125 and skipped one. Ruff format and check, ty and interrogate on src
+  passed. An offline measure printed a matching PDF digest, false for recovery
+  and only pdf_facts.json in outputs. These are Developer checks on macOS with
+  Python 3.13.9. No paid requests or concealed views. Cross-process writes to
+  one directory remain untested. DEV-007 and DEV-008 cover visible hints and
+  authorized supplemental evidence.
 
 ---
 
@@ -736,6 +810,9 @@ deterministic evidence changes from model decisions.
 ---
 
 ## Plan Notes
+
+- The user authorized DEV-002 through DEV-004 together. Restored STEPWISE after
+  DEV-004.
 
 - Project references loaded — NONE. Baseline implementation at `66d4bf6` matches
   the source, tests and dependency files at planning HEAD `7c72290`. Use the

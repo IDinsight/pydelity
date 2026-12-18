@@ -263,6 +263,22 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
             show_default=False,
         ),
     ] = None,
+    recover_obscured: Annotated[
+        bool,
+        typer.Option(
+            "--recover-obscured",
+            "-ro",
+            help="Allow recovery even of deliberately concealed content in this PDF.",
+        ),
+    ] = False,
+    no_recover_obscured: Annotated[
+        bool,
+        typer.Option(
+            "--no-recover-obscured",
+            "-nro",
+            help="Forbid recovery even if the config grants permission.",
+        ),
+    ] = False,
     no_pause: Annotated[
         bool | None,
         typer.Option(
@@ -397,6 +413,10 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
         The spending limit in US dollars, checked when settings are validated.
     overwrite
         Whether to redo steps whose outputs could be reused.
+    recover_obscured
+        Permit recovery for this PDF.
+    no_recover_obscured
+        Veto any permission in the configuration.
     no_pause
         Whether to run every step without stopping after a step that wrote new
         output.
@@ -453,12 +473,19 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
     }
     settings = {name: value for name, value in given.items() if value is not None}
     try:
+        if recover_obscured and no_recover_obscured:
+            raise ConfigError(
+                "Choose only one of --recover-obscured and --no-recover-obscured"
+            )
         asyncio.run(
             arun_with_questions(
                 pdf,
                 config=config,
                 confirm=partial(_confirm_spend, yes=yes),
                 decide_over_max_cost=partial(_decide_over_max_cost, yes=yes),
+                recover_obscured=recover_obscured
+                if recover_obscured or no_recover_obscured
+                else None,
                 **settings,
             )
         )

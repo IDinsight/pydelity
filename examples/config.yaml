@@ -287,6 +287,8 @@ pdf: document.pdf
 # text that has not changed.
 plain_text: true
 
+recover_obscured: false
+
 # A JSON file holding your own domain schema, the JSON Schema for this PDF's content.
 # With it set, pydelity checks the schema and maps the document's outline to it
 # instead of proposing a schema, and never writes to the file. If null, the domain

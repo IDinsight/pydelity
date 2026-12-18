@@ -60,7 +60,7 @@ used as they are while the verifier is on.
 # Standard Library
 import json
 
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib.metadata import version
@@ -81,6 +81,7 @@ from pydelity.assembling.schemas import (
 )
 from pydelity.config.schemas import Config
 from pydelity.errors import ConfigError
+from pydelity.pipeline import current as publication
 from pydelity.proposing.llm import (
     MAPPER,
     PROPOSER,
@@ -95,6 +96,9 @@ from pydelity.proposing.prompts import (
     EvidencePack,
     evidence_pack,
     heading_paths,
+    mapper_instructions,
+    proposer_instructions,
+    verifier_instructions,
 )
 from pydelity.proposing.schemas import (
     BeforeFirstHeadingAnswer,
@@ -179,9 +183,23 @@ def _answer_fingerprint(inputs: MappingInputs | ProposalInputs) -> str:
         version.
     """
 
-    return fingerprint(
-        inputs.model_dump(mode="json")
-        | {"schema_version": SCHEMA_ANSWER_SCHEMA_VERSION}
+    builder = (
+        mapper_instructions
+        if isinstance(inputs, MappingInputs)
+        else proposer_instructions
+    )
+    return publication.request(
+        inputs=inputs.model_dump(mode="json")
+        | {"schema_version": SCHEMA_ANSWER_SCHEMA_VERSION},
+        prompt=[
+            builder(
+                inputs.instructions,
+                as_text=inputs.pdf_sha256 is None,
+                styles=inputs.styles,
+            ),
+            inputs.evidence_sha256,
+            inputs.schema_sha256 if isinstance(inputs, MappingInputs) else None,
+        ],
     )
 
 
@@ -310,7 +328,7 @@ async def _ask_proposal(
 def _current(
     notes: SchemaNotesFile,
     *,
-    fingerprints: Collection[str],
+    expected: str,
     output_folder: Path,
     source: "SchemaSource",
     verify: bool,
@@ -321,8 +339,8 @@ def _current(
     ----------
     notes
         The notes, as ``schema_notes.json`` holds them.
-    fingerprints
-        The notes' fingerprints for this run's inputs, in both forms of the request.
+    expected
+        The fingerprint of the request form and its kept answer.
     output_folder
         The output folder.
     source
@@ -339,7 +357,7 @@ def _current(
     """
 
     if (
-        notes.fingerprint not in fingerprints
+        notes.fingerprint != expected
         or notes.schema_source != source.kind
         or notes.schema_file != source.schema_file
     ):
@@ -482,13 +500,19 @@ def _left_out_issues(
     return issues
 
 
-def _notes_fingerprint(inputs: MappingInputs | ProposalInputs) -> str:
+def _notes_fingerprint(
+    inputs: MappingInputs | ProposalInputs,
+    *,
+    answer: MappingAnswerFile | ProposalAnswerFile | None,
+) -> str:
     """Return the fingerprint of what ``schema_notes.json`` depends on.
 
     Parameters
     ----------
     inputs
         The answer's inputs.
+    answer
+        The kept proposal or mapping and its review, if available.
 
     Returns
     -------
@@ -497,7 +521,14 @@ def _notes_fingerprint(inputs: MappingInputs | ProposalInputs) -> str:
     """
 
     return fingerprint(
-        inputs.model_dump(mode="json") | {"schema_version": SCHEMA_NOTES_SCHEMA_VERSION}
+        {
+            "fingerprint": _answer_fingerprint(inputs),
+            "answer": None if answer is None else answer.kept.model_dump(mode="json"),
+            "verification": None
+            if answer is None or answer.verification is None
+            else answer.verification.model_dump(mode="json"),
+            "schema_version": SCHEMA_NOTES_SCHEMA_VERSION,
+        }
     )
 
 
@@ -617,6 +648,27 @@ def _part_notes(parts: list[PartAnswer], *, document: DocumentFile) -> list[Part
     return notes
 
 
+def _prepare_proposal(*, config: Config, source: "SchemaSource") -> set[str]:
+    """Preserve the known proposals before review replaces an answer file."""
+
+    output_folder = config.output_folder
+    known = (
+        _proposed_schemas(output_folder)
+        if source.kind == "proposed" and not config.overwrite
+        else set()
+    )
+    if config.overwrite:
+        if (
+            config.schema is None
+            or config.schema.resolve()
+            != (output_folder / SCHEMA_PROPOSED_FILE_NAME).resolve()
+        ):
+            _remove_unedited_proposed(output_folder)
+        for removed in clear_answers(output_folder / SCHEMA_FOLDER_NAME):
+            logger.debug("Removed {path}, for overwrite", path=removed)
+    return known
+
+
 def _proposed_schemas(output_folder: Path) -> set[str]:
     """Find the canonical hashes of the kept schemas of the proposals in ``schema/``.
 
@@ -638,6 +690,7 @@ def _proposed_schemas(output_folder: Path) -> set[str]:
 
     saved = load_answers(
         output_folder / SCHEMA_FOLDER_NAME,
+        check_review=False,
         kind=_PROPOSAL_KIND,
         model_type=ProposalAnswerFile,
         quiet=True,
@@ -651,6 +704,19 @@ def _proposed_schemas(output_folder: Path) -> set[str]:
         except ValueError:
             continue
     return hashes
+
+
+def _protect_edit(folder: Path, *, known: set[str]) -> None:
+    """Preserve a concurrent edit even if a proposal was already requested."""
+
+    path = folder / SCHEMA_PROPOSED_FILE_NAME
+    if not path.exists():
+        return
+    schema, _ = read_schema_file(path)
+    if schema is None or canonical_sha256(schema) not in known:
+        raise ConfigError(
+            "schema_proposed.json changed during the run. Run again to map the edit."
+        )
 
 
 def _remove_unedited_proposed(output_folder: Path) -> None:
@@ -674,6 +740,7 @@ def _remove_unedited_proposed(output_folder: Path) -> None:
         output_folder
     ):
         return
+    publication.invalidate(SCHEMA_PROPOSED_FILE_NAME)
     path.unlink(missing_ok=True)
     logger.debug("Removed {path}, for overwrite", path=path)
 
@@ -1039,7 +1106,7 @@ def _write_notes(
         before_first_heading=before_first_heading,
         checks=checks,
         domain_schema=schema,
-        fingerprint=_notes_fingerprint(inputs),
+        fingerprint=_notes_fingerprint(inputs, answer=answer_file),
         inputs=inputs,
         issues=issues,
         parts=_part_notes(parts, document=document),
@@ -1261,12 +1328,7 @@ async def make_schema(
         return SchemaResult(asked=False, notes=plan.notes)
 
     output_folder = config.output_folder
-    if config.overwrite:
-        # pydelity's own schema_proposed.json is recognized only by the proposals in
-        # schema/, so it goes first, while they are there.
-        _remove_unedited_proposed(output_folder)
-        for removed in clear_answers(output_folder / SCHEMA_FOLDER_NAME):
-            logger.debug("Removed {path}, for overwrite", path=removed)
+    known = _prepare_proposal(config=config, source=plan.source)
     answer_file = plan.saved
     if plan.asks_model and model is None:
         raise RuntimeError("the domain schema's request needs a model")
@@ -1303,6 +1365,8 @@ async def make_schema(
     # Only a proposal writes schema_proposed.json; a user's or edited file is never
     # written.
     if isinstance(answer_file, ProposalAnswerFile):
+        if not config.overwrite:
+            _protect_edit(output_folder, known=known)
         _write_proposed(answer_file.kept.domain_schema, output_folder=output_folder)
     notes = _write_notes(answer_file, output_folder=output_folder, plan=plan)
     return SchemaResult(asked=plan.asks_model, notes=notes)
@@ -1348,10 +1412,23 @@ def plan_schema(
         config=config, pack=pack, pdf_sha256=document.pdf_sha256, source=source
     )
     forms = [inputs, inputs.model_copy(update={"pdf_sha256": None})]
+    publication.reviewer(
+        folder=SCHEMA_FOLDER_NAME,
+        rules=verifier_instructions("", instructions=inputs.instructions),
+    )
+    mapping = source.kind != "proposed"
+    saved = _saved_answer(
+        config=config,
+        fingerprints=[_answer_fingerprint(form) for form in forms],
+        mapping=mapping,
+        quiet=quiet,
+    )
     notes = None if config.overwrite else _saved_notes(output_folder, quiet=quiet)
     if notes is not None and _current(
         notes,
-        fingerprints={_notes_fingerprint(form) for form in forms},
+        expected=_notes_fingerprint(
+            inputs if saved is None else saved.inputs, answer=saved
+        ),
         output_folder=output_folder,
         source=source,
         verify=config.verify_schema,
@@ -1368,13 +1445,6 @@ def plan_schema(
             verify=config.verify_schema,
         )
 
-    mapping = source.kind != "proposed"
-    saved = _saved_answer(
-        config=config,
-        fingerprints=[_answer_fingerprint(form) for form in forms],
-        mapping=mapping,
-        quiet=quiet,
-    )
     plan = SchemaPlan(
         document=document,
         inputs=inputs,

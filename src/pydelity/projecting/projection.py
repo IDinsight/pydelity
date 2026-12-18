@@ -8,9 +8,9 @@ the domain schema from its root with each window, each unit's content at the sch
 node its entry names. Requests run at once, up to
 ``advanced.projection.concurrent_requests``.
 
-A window's answer fingerprint covers the window's text as sent (printed text and each
-unit's schema node, without the line naming the window), the answer form's hash,
-projection's model, settings and instructions, and the prompt version. So new
+A window's answer fingerprint covers its name, context, ordered units, schema nodes
+and printed text. It includes the answer form, instructions, model, settings and
+prompt version. New
 translations or plain versions reuse every answer, while a changed unit, schema or
 setting asks again only for the windows it touches. Each answer is saved in
 ``projection/`` as soon as it is accepted, with each answer sent back for failing a
@@ -62,6 +62,7 @@ from pydelity.assembling.schemas import (
 )
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import WindowRequestSize
+from pydelity.pipeline import current as publication
 from pydelity.projecting.llm import (
     WindowRequest,
     ask_projector,
@@ -118,7 +119,7 @@ from pydelity.utils.answers import (
 from pydelity.utils.check_retries import mark_kept
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import load_model, write_model_atomic
-from pydelity.utils.fingerprints import fingerprint
+from pydelity.utils.fingerprints import fingerprint, prompt_hash
 from pydelity.utils.prompts import PromptPair
 from pydelity.utils.text import page_span
 from pydelity.verifying.prompts import json_line
@@ -154,13 +155,19 @@ DOMAIN_FILE_NAME = "domain.json"
 PROJECTION_FOLDER_NAME = "projection"
 
 
-def _answer_fingerprint(inputs: WindowInputs) -> str:
+def _answer_fingerprint(
+    inputs: WindowInputs, *, placements: Mapping[str, Placement], request: WindowRequest
+) -> str:
     """Return the fingerprint of what a window's answer file depends on.
 
     Parameters
     ----------
     inputs
         The answer's inputs.
+    placements
+        The mapping of units to schema locations.
+    request
+        The window, its markers and its prepared prompts.
 
     Returns
     -------
@@ -169,9 +176,17 @@ def _answer_fingerprint(inputs: WindowInputs) -> str:
         version.
     """
 
-    return fingerprint(
-        inputs.model_dump(mode="json")
-        | {"schema_version": PROJECTION_ANSWER_SCHEMA_VERSION}
+    window = request.window
+    members = [*window.context, *window.units]
+    return publication.request(
+        inputs=inputs.model_dump(mode="json")
+        | {"schema_version": PROJECTION_ANSWER_SCHEMA_VERSION},
+        prompt=prompt_hash(
+            request.prompts,
+            window,
+            request.markers,
+            [placements.get(unit) for unit in members],
+        ),
     )
 
 
@@ -278,13 +293,17 @@ def _current(
     )
 
 
-def _domain_fingerprint(inputs: DomainInputs) -> str:
+def _domain_fingerprint(
+    inputs: DomainInputs, *, files: Sequence[WindowAnswerFile]
+) -> str:
     """Return the fingerprint of what ``domain.json`` depends on.
 
     Parameters
     ----------
     inputs
         ``domain.json``'s inputs.
+    files
+        The window answers in merge order, including any corrections.
 
     Returns
     -------
@@ -294,7 +313,18 @@ def _domain_fingerprint(inputs: DomainInputs) -> str:
     """
 
     return fingerprint(
-        inputs.model_dump(mode="json") | {"schema_version": DOMAIN_SCHEMA_VERSION}
+        inputs.model_dump(mode="json")
+        | {
+            "schema_version": DOMAIN_SCHEMA_VERSION,
+            "answers": [
+                fingerprint(
+                    answer.model_dump(
+                        mode="json", exclude={"answered_at", "pydelity_version"}
+                    )
+                )
+                for answer in files
+            ],
+        }
     )
 
 
@@ -424,7 +454,12 @@ def _reused(
     if coverage is None or not _current(
         domain,
         coverage=coverage,
-        fingerprint=_domain_fingerprint(plan.inputs),
+        fingerprint=_domain_fingerprint(
+            plan.inputs,
+            files=[
+                planned.saved for planned in plan.windows if planned.saved is not None
+            ],
+        ),
         verify=plan.verify,
     ):
         return None
@@ -818,7 +853,7 @@ def _write_outputs(
     domain = DomainFile(
         answers=records,
         domain_schema=schema,
-        fingerprint=_domain_fingerprint(plan.inputs),
+        fingerprint=_domain_fingerprint(plan.inputs, files=files),
         inputs=plan.inputs,
         issues=[*issues, *merged.issues, *_section_uncited(sections)],
         objects=merged.objects,
@@ -832,9 +867,6 @@ def _write_outputs(
         verified=bool(records)
         and all(record.verification is not None for record in records),
     )
-    write_model_atomic(model=domain, path=output_folder / DOMAIN_FILE_NAME)
-    logger.info("Projection: wrote {name}", name=DOMAIN_FILE_NAME)
-
     coverage = DomainCoverageFile(
         conflicts=merged.conflicts,
         domain_fingerprint=domain.fingerprint,
@@ -848,7 +880,12 @@ def _write_outputs(
             ]
         ),
     )
-    write_model_atomic(model=coverage, path=output_folder / DOMAIN_COVERAGE_FILE_NAME)
+    with publication.pair(output_folder):
+        write_model_atomic(model=domain, path=output_folder / DOMAIN_FILE_NAME)
+        write_model_atomic(
+            model=coverage, path=output_folder / DOMAIN_COVERAGE_FILE_NAME
+        )
+    logger.info("Projection: wrote {name}", name=DOMAIN_FILE_NAME)
     logger.info("Projection: wrote {name}", name=DOMAIN_COVERAGE_FILE_NAME)
     return domain, coverage
 
@@ -1099,6 +1136,8 @@ def plan_projection(
     markers = entry_markers(document)
     placements = place_units(document, notes=notes)
     furniture = place_furniture(document, notes=notes)
+    by_unit = {placement.unit: placement for placement in [*placements, *furniture]}
+    publication.reviewer(folder=PROJECTION_FOLDER_NAME, rules=verifier_message)
     places = document_places(document)
     settings = _settings(config)
     fills = _box_fills(document)
@@ -1136,14 +1175,16 @@ def plan_projection(
         )
         windows.append(
             PlannedWindow(
-                fingerprint=_answer_fingerprint(window_inputs),
+                fingerprint=_answer_fingerprint(
+                    window_inputs, placements=by_unit, request=request
+                ),
                 inputs=window_inputs,
                 request=request,
                 saved=None,
             )
         )
 
-    digest = hashlib.sha256((output_folder / DOCUMENT_FILE_NAME).read_bytes())
+    digest = hashlib.sha256(publication.read(output_folder / DOCUMENT_FILE_NAME))
     plan = ProjectionPlan(
         coverage=None,
         document=document,
@@ -1161,13 +1202,6 @@ def plan_projection(
         verify=config.verify_projection,
         windows=windows,
     )
-    if not config.overwrite:
-        reused = _reused(plan, output_folder=output_folder, quiet=quiet)
-        if reused is not None:
-            if not quiet:
-                logger.info("Projection: {name} reused", name=DOMAIN_FILE_NAME)
-            return reused
-
     saved = _saved_answers(config=config, quiet=quiet)
     plan = replace(
         plan,
@@ -1176,6 +1210,15 @@ def plan_projection(
             for planned in windows
         ],
     )
+    if not config.overwrite and all(
+        planned.saved is not None for planned in plan.windows
+    ):
+        reused = _reused(plan, output_folder=output_folder, quiet=quiet)
+        if reused is not None:
+            if not quiet:
+                logger.info("Projection: {name} reused", name=DOMAIN_FILE_NAME)
+            return reused
+
     if not quiet:
         _log_plan(plan)
     return plan

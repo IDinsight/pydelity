@@ -23,6 +23,7 @@ from pydantic_ai.messages import CachePoint, UserContent
 # Package Library
 from pydelity.config.schemas import Config
 from pydelity.errors import ProviderError, SurveyError
+from pydelity.pipeline import current as publication
 from pydelity.providers.factory import ignore_events
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.providers.profiles import PdfTransport
@@ -422,6 +423,7 @@ async def ask_verifier(
         that matches the verdict format.
     """
 
+    publication.remember(key=step.pdf.sha256, proposal=answer)
     prompts = verify_survey(
         answer=answer,
         differences=request.hints(answer),

@@ -62,6 +62,7 @@ from pydelity.extracting.schemas import (
     Table,
     TableCell,
 )
+from pydelity.pipeline import current as publication
 from pydelity.pipeline.schemas import RunRecord
 from pydelity.projecting.schemas import (
     CoveragePlace,
@@ -3490,6 +3491,7 @@ def write_report(inputs: ReportInputs) -> Path:
     parts = [
         _run_header(record, breaks=inputs.breaks, pages=inputs.pages, survey=survey),
         "<main>",
+        f"<p>{_escape(publication.notice())}</p>",
         _cost_section(record),
         _warnings_section(record),
         _review_section(record.review, item_units=item_units),

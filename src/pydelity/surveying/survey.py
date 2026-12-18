@@ -37,6 +37,7 @@ from pydelity.costs.budget import format_usd
 from pydelity.costs.ledger import LEDGER_FILE_NAME, read_ledger
 from pydelity.errors import ProviderError
 from pydelity.extracting.rendering import PdfWorker
+from pydelity.pipeline import current as publication
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.providers.profiles import PdfTransport
 from pydelity.review import CheckFailure, ReviewIssue, SurveyCheckName, SurveyHintName
@@ -51,7 +52,12 @@ from pydelity.surveying.llm import (
     ask_verifier,
     attach,
 )
-from pydelity.surveying.prompts import PROMPT_VERSION, survey_pdf, survey_range
+from pydelity.surveying.prompts import (
+    PROMPT_VERSION,
+    review_instructions,
+    survey_pdf,
+    survey_range,
+)
 from pydelity.surveying.schemas import (
     Direction,
     DirectionRange,
@@ -87,7 +93,7 @@ from pydelity.surveying.validators import (
 from pydelity.utils.check_retries import mark_kept
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import load_model, write_model_atomic
-from pydelity.utils.fingerprints import fingerprint
+from pydelity.utils.fingerprints import prompt_hash
 from pydelity.utils.pdf import PdfInfo, PdfRange, cut_pages
 
 # The label for content that no other label fits, which every profile has.
@@ -912,6 +918,35 @@ def _raise_unless_cut(error: ProviderError, *, first: int, last: int) -> None:
         raise _cannot_cut(error) from error
 
 
+def _matching_survey(
+    *, config: Config, expected: str, path: Path, quiet: bool
+) -> PdfSurvey | None:
+    """Check the PDF, request and required review for one neutral candidate."""
+
+    saved = load_model(model_type=PdfSurvey, path=path)
+    if saved.damage is not None and not quiet:
+        warn(
+            f"{saved.damage}, so pydelity is running the survey again",
+            code="damaged_output",
+            details={"file": SURVEY_FILE_NAME},
+        )
+    survey = saved.model
+    if survey is None or survey.fingerprint != expected or config.overwrite:
+        return None
+    reviewed = survey.verification is not None or any(
+        entry.verification is not None for entry in survey.ranges
+    )
+    if not reviewed and config.verify_survey:
+        if not quiet:
+            logger.info(
+                "No verifier reviewed the survey in {path}, so the survey runs again "
+                "with the verifier",
+                path=path,
+            )
+        return None
+    return survey
+
+
 def _range_answer(
     answer: SurveyAnswer, *, carried: SurveyAnswer, first: int, last: int
 ) -> SurveyAnswer:
@@ -1573,7 +1608,7 @@ async def run_survey(
         gives an answer that matches its answer format.
     """
 
-    ledger_path = config.output_folder / LEDGER_FILE_NAME
+    ledger_path = publication.root(config.output_folder) / LEDGER_FILE_NAME
     entries_before = len(read_ledger(ledger_path).entries)
     step = SurveyStep(
         config=config, facts=facts, model=model, on_attached=on_attached, pdf=pdf
@@ -1639,37 +1674,24 @@ def saved_survey(
         The saved survey, or ``None`` when the survey must run.
     """
 
-    path = output_folder / SURVEY_FILE_NAME
-    saved = load_model(model_type=PdfSurvey, path=path)
-    if saved.damage is not None and not quiet:
-        warn(
-            f"{saved.damage}; running the survey again",
-            code="damaged_output",
-            details={"file": SURVEY_FILE_NAME},
-        )
-    survey = saved.model
     expected = survey_fingerprint(survey_inputs(config=config, facts=facts))
-    if survey is None or survey.fingerprint != expected or config.overwrite:
-        return None
-    reviewed = survey.verification is not None or any(
-        entry.verification is not None for entry in survey.ranges
-    )
-    if not reviewed and config.verify_survey:
-        if not quiet:
-            logger.info(
-                "No verifier reviewed the survey in {path}, so the survey runs again "
-                "with the verifier",
-                path=path,
-            )
-        return None
-
-    if not quiet:
-        logger.info(
-            "Survey reused from {path}: {description}",
-            description=_describe(survey),
-            path=path,
+    path = output_folder / SURVEY_FILE_NAME
+    for folder in dict.fromkeys((output_folder, publication.root(output_folder))):
+        source = folder / SURVEY_FILE_NAME
+        survey = _matching_survey(
+            config=config, expected=expected, path=source, quiet=quiet
         )
-    return survey
+        if survey is None:
+            continue
+        if not quiet:
+            publication.snapshot(path, source=source)
+            logger.info(
+                "Survey reused from {path}: {description}",
+                description=_describe(survey),
+                path=source,
+            )
+        return survey
+    return None
 
 
 def survey_fingerprint(inputs: SurveyInputs) -> str:
@@ -1688,8 +1710,9 @@ def survey_fingerprint(inputs: SurveyInputs) -> str:
         prompt version and the survey schema version.
     """
 
-    return fingerprint(
-        inputs.model_dump(
+    return publication.request(
+        prompt=inputs.prompt_sha256,
+        inputs=inputs.model_dump(
             include={
                 "facts_fingerprint",
                 "instructions",
@@ -1701,7 +1724,7 @@ def survey_fingerprint(inputs: SurveyInputs) -> str:
             },
             mode="json",
         )
-        | {"schema_version": SURVEY_SCHEMA_VERSION}
+        | {"schema_version": SURVEY_SCHEMA_VERSION},
     )
 
 
@@ -1731,6 +1754,16 @@ def survey_inputs(*, config: Config, facts: PdfFacts) -> SurveyInputs:
         pdf_bytes=facts.pdf.bytes,
         pdf_name=facts.pdf.name,
         pdf_sha256=facts.pdf.sha256,
+        prompt_sha256=prompt_hash(
+            survey_pdf(
+                facts_summary=facts.summary,
+                instructions=survey_settings.instructions,
+                languages=config.languages,
+                page_count=facts.pdf.page_count,
+                repeated_lines=facts.facts.repeated_lines,
+            ),
+            review_instructions(),
+        ),
         prompt_version=PROMPT_VERSION,
         settings=SurveySettings(
             check_retries=survey_settings.check_retries,

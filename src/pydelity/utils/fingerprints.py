@@ -6,6 +6,9 @@ import json
 
 from typing import Any
 
+# Third Party Library
+from pydantic_core import to_jsonable_python
+
 
 def canonical_json(value: Any) -> str:  # noqa: ANN401 - any JSON value is accepted
     """Return the canonical JSON text of a value.
@@ -70,3 +73,9 @@ def fingerprint(value: Any) -> str:  # noqa: ANN401 - any JSON value is accepted
 
     digest = hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()
     return f"sha256:{digest}"
+
+
+def prompt_hash(*parts: object) -> str:
+    """Hash the serialized messages, ordered evidence and rules for one request."""
+
+    return fingerprint(to_jsonable_python(parts))

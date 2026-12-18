@@ -19,6 +19,7 @@ from pathlib import Path
 from loguru import logger
 
 # Package Library
+from pydelity.pipeline import current as publication
 from pydelity.schema_versions import FACTS_SCHEMA_VERSION
 from pydelity.surveying.probe import PROBE_VERSION, probe_pdf
 from pydelity.surveying.schemas import (
@@ -439,7 +440,7 @@ async def measure_facts(
 
     path = output_folder / FACTS_FILE_NAME
     expected = facts_fingerprint(pdf.sha256)
-    saved = load_model(model_type=PdfFacts, path=path)
+    saved = load_model(model_type=PdfFacts, path=publication.prerequisite(path))
     if saved.damage is not None:
         warn(
             f"{saved.damage}; measuring the PDF again",
@@ -453,8 +454,19 @@ async def measure_facts(
         and not overwrite
     ):
         result = saved.model
+        if save:
+            publication.snapshot(path)
         logger.info("Facts reused from {path}", path=path)
     else:
+        if saved.damage is not None and save:
+            # Replacing facts withdraws the dependent survey before it can warn.
+            survey = output_folder / "pdf_survey.json"
+            if publication.damaged(survey):
+                warn(
+                    "The saved survey is damaged",
+                    code="damaged_output",
+                    details={"file": survey.name},
+                )
         facts = await asyncio.to_thread(probe_pdf, pdf.path)
         result = PdfFacts(
             facts=facts,

@@ -399,6 +399,20 @@ def survey_range(  # noqa: PLR0913 - one argument per part of the request's text
     )
 
 
+def review_instructions() -> str:
+    """Return the rules shared by the review request and its fingerprint."""
+
+    return (
+        "You review a survey of a PDF, made by another model, against the PDF and "
+        "facts measured from it without a model. You are not surveying the PDF from "
+        "scratch: you are checking someone else's work and correcting it where it is "
+        "wrong.\n\n"
+        f"{_REVIEW}\n\n{_VERDICT}\n\n"
+        "The rules the survey follows, which a correction follows too:\n\n"
+        f"{_CONVENTIONS}\n\n{_RULES}"
+    )
+
+
 def verify_survey(
     *,
     answer: SurveyAnswer,
@@ -454,15 +468,7 @@ def verify_survey(
     none
     """
 
-    system_message = (
-        "You review a survey of a PDF, made by another model, against the PDF and "
-        "facts measured from it without a model. You are not surveying the PDF from "
-        "scratch: you are checking someone else's work and correcting it where it is "
-        "wrong.\n\n"
-        f"{_REVIEW}\n\n{_VERDICT}\n\n"
-        "The rules the survey follows, which a correction follows too:\n\n"
-        f"{_CONVENTIONS}\n\n{_RULES}"
-    )
+    system_message = review_instructions()
     sections = [
         survey_message,
         "The survey answer to review:\n"

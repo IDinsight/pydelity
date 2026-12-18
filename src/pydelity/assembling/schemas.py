@@ -638,6 +638,12 @@ class ChainWindow(_Output):
     before it ends.
     """
 
+    answer: ChainAnswer
+    """The window's original answer, before any correction."""
+
+    fingerprint: str
+    """Hash of the request with the earlier units it used."""
+
     attempts: int
     """How many answers the joiner gave for the window: 1 plus the retries used."""
 

@@ -709,6 +709,19 @@ def neighbor_label(neighbor: Neighbor, *, context: PageContext) -> str:
     )
 
 
+def review_instructions(context: PageContext, *, guided: bool) -> str:
+    """Return the rules shared by the review request and its fingerprint."""
+
+    return (
+        "You review one page's extraction, made by another model, against an image "
+        "of the page. You are not extracting the page from scratch: you are checking "
+        "someone else's work and correcting it where it is wrong.\n\n"
+        f"{_review(styles=context.styles)}\n\n{_VERDICT}\n\n"
+        f"The rules the extraction follows, which a correction follows too:\n\n"
+        f"{_rules(context, guided=guided)}\n\n{_labels(context.labels)}"
+    )
+
+
 def verify_page(
     context: PageContext,
     *,
@@ -745,14 +758,7 @@ def verify_page(
         from the hints, and which image is the page to extract.
     """
 
-    system_message = (
-        "You review one page's extraction, made by another model, against an image "
-        "of the page. You are not extracting the page from scratch: you are checking "
-        "someone else's work and correcting it where it is wrong.\n\n"
-        f"{_review(styles=context.styles)}\n\n{_VERDICT}\n\n"
-        f"The rules the extraction follows, which a correction follows too:\n\n"
-        f"{_rules(context, guided=bool(guide))}\n\n{_labels(context.labels)}"
-    )
+    system_message = review_instructions(context, guided=bool(guide))
     sections = [
         *_page_text(context, guide=guide),
         "The extraction to review:\n"

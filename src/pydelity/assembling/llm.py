@@ -129,6 +129,7 @@ from pydelity.providers.uploads import (
 )
 from pydelity.review import AssemblyCheckName, BreakCheckName, CheckFailure
 from pydelity.utils.check_retries import RetryRule
+from pydelity.utils.fingerprints import prompt_hash
 from pydelity.utils.pdf import PdfInfo
 from pydelity.verifying.agents import create_break_agent
 from pydelity.verifying.llm import BreakAnswer
@@ -202,6 +203,8 @@ class _InWindows:
         The upright image of each of the chain's pages, in page order.
     model
         The step's model and settings.
+    saved
+        Earlier window answers to reuse when their inputs still match.
     verify
         Whether assembly's verifier reviews each window's answer.
     attempts
@@ -224,12 +227,24 @@ class _InWindows:
     images: list[UprightImage]
     model: "StepModel"
     verify: bool
+    saved: Sequence[ChainWindow]
     attempts: int = 0
     joined: bool = True
     reasons: list[str] = field(default_factory=list)
     stopped: bool = False
     units: list[ChainUnit] = field(default_factory=list)
     windows: list[ChainWindow] = field(default_factory=list)
+
+    async def _answer(
+        self, request: _ChainRequest, *, key: str
+    ) -> tuple[ChainAnswer, int]:
+        """Keep the first answer when the window still shows the same evidence."""
+
+        for saved in self.saved:
+            if saved.fingerprint == key:
+                return saved.answer, saved.attempts
+        result = await _ask_chain(request, model=self.model)
+        return result.answer, result.attempts
 
     async def ask(self, start: int, end: int) -> bool:
         """Ask about the window of the chain's pages at positions ``start`` to ``end``.
@@ -272,14 +287,15 @@ class _InWindows:
             images=self.images[start : end + 1],
             instructions=self.model.settings.instructions,
         )
+        key = prompt_hash(request.prompts, window.earlier)
         try:
-            result = await _ask_chain(request, model=self.model)
+            answer, attempts = await self._answer(request, key=key)
         except ProviderError as error:
             _cut_in_two(
                 error, about=request.about, model=self.model, pages=len(window.pages)
             )
             return False
-        kept = result.answer
+        kept = answer
         verification = None
         if self.verify:
             verification = await _review_chain(request, answer=kept, model=self.model)
@@ -287,11 +303,13 @@ class _InWindows:
             if verification.correction_applied and corrected is not None:
                 kept = corrected
         failures = request.checks(kept)
-        self.attempts += result.attempts
+        self.attempts += attempts
         self.windows.append(
             ChainWindow(
-                attempts=result.attempts,
-                checks=check_results(failures, attempts=result.attempts),
+                answer=answer,
+                attempts=attempts,
+                checks=check_results(failures, attempts=attempts),
+                fingerprint=key,
                 first_page_index=window.first_page_index,
                 last_page_index=window.last_page_index,
                 verification=verification,
@@ -333,7 +351,13 @@ class _InWindows:
         for start, end in ((first, middle), (middle, last)):
             if self.stopped:
                 return
-            if not await self.ask(start, end):
+            pages = self.context.chain.pages
+            was_split = any(
+                item.first_page_index == pages[start]
+                and item.last_page_index < pages[end]
+                for item in self.saved
+            )
+            if was_split or not await self.ask(start, end):
                 await self.each(start, end)
 
 
@@ -1164,12 +1188,13 @@ async def ask_simplifier(batch: PlainBatch, *, model: StepModel) -> PlainResult:
     )
 
 
-async def join_in_windows(
+async def join_in_windows(  # noqa: PLR0913 - the chain, request and saved windows
     context: ChainContext,
     *,
-    error: ProviderError,
+    error: ProviderError | None,
     images: list[UprightImage],
     model: StepModel,
+    saved: Sequence[ChainWindow],
     verify: bool,
 ) -> WindowsResult:
     """Join a chain in windows of pages when its request with every page is too long.
@@ -1192,6 +1217,8 @@ async def join_in_windows(
     model
         The step's model and settings. Requests are recorded for each window's first
         page and a target that names the chain and the window's pages.
+    saved
+        Earlier window answers to reuse when their inputs still match.
     verify
         Whether assembly's verifier is on.
 
@@ -1212,8 +1239,11 @@ async def join_in_windows(
     """
 
     pages = len(context.chain.pages)
-    _cut_in_two(error, about=chain_label(context), model=model, pages=pages)
-    windows = _InWindows(context=context, images=images, model=model, verify=verify)
+    if error is not None:
+        _cut_in_two(error, about=chain_label(context), model=model, pages=pages)
+    windows = _InWindows(
+        context=context, images=images, model=model, saved=saved, verify=verify
+    )
     await windows.each(0, pages - 1)
     return WindowsResult(
         answer=ChainAnswer(

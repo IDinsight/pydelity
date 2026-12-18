@@ -731,6 +731,9 @@ class SurveyInputs(_Output):
     pdf_sha256: str
     """The PDF's SHA-256 hex digest."""
 
+    prompt_sha256: str
+    """Hash of the survey messages and review rules."""
+
     prompt_version: int
     """The version of the survey prompt."""
 

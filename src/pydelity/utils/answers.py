@@ -17,6 +17,7 @@ from loguru import logger
 from pydantic import BaseModel
 
 # Package Library
+from pydelity.pipeline import current as publication
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import load_model, remove_stale_temp_files, write_model_atomic
 
@@ -87,14 +88,16 @@ def clear_answers(folder: Path) -> list[Path]:
     if not folder.is_dir():
         return []
     removed = sorted(path for path in folder.iterdir() if path.is_file())
+    publication.invalidate(*(f"{folder.name}/{path.name}" for path in removed))
     for path in removed:
         path.unlink(missing_ok=True)
     return removed
 
 
-def load_answers[FileT: BaseModel](
+def load_answers[FileT: BaseModel](  # noqa: PLR0913 - answer and review options
     folder: Path,
     *,
+    check_review: bool = True,
     kind: str,
     model_type: type[FileT],
     quiet: bool = False,
@@ -111,6 +114,9 @@ def load_answers[FileT: BaseModel](
     folder
         The step's folder, such as ``<output folder>/assembly``. A folder that does
         not exist holds no answers.
+    check_review
+        Check the current verifier rules. Disable only to identify a proposal
+        by the schema kept when it was written.
     kind
         What the answers are about, the start of their file names, such as
         ``chain``.
@@ -142,13 +148,15 @@ def load_answers[FileT: BaseModel](
         if model is not None:
             answer_fingerprint, version = _shared(model)
             if version.split(".", maxsplit=1)[0] == major:
-                found[answer_fingerprint] = model
+                found[answer_fingerprint] = (
+                    publication.reviewed(model, path=path) if check_review else model
+                )
                 continue
             damage = (
                 f"{path.name} has schema version {version}; this pydelity reads "
                 f"version {major}.x"
             )
-        if not quiet:
+        if not quiet and damage is not None:
             warn(
                 f"{damage}; asking for its answer again",
                 code="damaged_output",

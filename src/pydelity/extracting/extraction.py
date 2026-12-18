@@ -25,6 +25,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
+from functools import partial
 from importlib.metadata import version
 from pathlib import Path
 
@@ -49,6 +50,7 @@ from pydelity.extracting.prompts import (
     Neighbor,
     extract_page,
     neighbor_label,
+    review_instructions,
     verify_page,
 )
 from pydelity.extracting.rendering import (
@@ -85,7 +87,7 @@ from pydelity.extracting.schemas import (
     VerifierProblem,
     VerifierVerdict,
 )
-from pydelity.extracting.text_layer import read_page_text
+from pydelity.extracting.text_layer import guide_lines, read_page_text
 from pydelity.extracting.validators import (
     check_results,
     compare_with_hints,
@@ -95,6 +97,7 @@ from pydelity.extracting.validators import (
     review_issues,
     unmatched_labels,
 )
+from pydelity.pipeline import current as publication
 from pydelity.review import CheckFailure, ExtractionCheckName, ReviewIssue
 from pydelity.schema_versions import PAGE_SCHEMA_VERSION
 from pydelity.styles import parse_fill, runs_from_pieces
@@ -107,7 +110,7 @@ from pydelity.utils.files import (
     write_bytes_atomic,
     write_model_atomic,
 )
-from pydelity.utils.fingerprints import fingerprint
+from pydelity.utils.fingerprints import prompt_hash
 
 # The size of a page's extractor and verifier requests before the survey has made the
 # profile they are built from, in characters: the instructions, the profile's labels,
@@ -210,7 +213,7 @@ def _cost_of_page(*, page_index: int, run: _StepRun) -> str:
         known.
     """
 
-    ledger = read_ledger(run.output_folder / LEDGER_FILE_NAME)
+    ledger = read_ledger(publication.root(run.output_folder) / LEDGER_FILE_NAME)
     entries = [
         entry
         for entry in ledger.entries[run.entries_before :]
@@ -288,7 +291,9 @@ def _damage(page_file: PageFile, *, output_folder: Path) -> str | None:
             f"reads version {major}.x"
         )
     for item in page_file.items:
-        if item.figure is not None and not (output_folder / item.figure.crop).is_file():
+        if item.figure is not None and not publication.asset(
+            folder=output_folder, name=item.figure.crop
+        ):
             return f"{name} names the figure image {item.figure.crop}, which is missing"
     return None
 
@@ -333,6 +338,7 @@ async def _extract_page(page: "PlannedPage", *, run: _StepRun) -> PageFile:
     extracted = await ask_extractor(model=run.model, page=page_input)
     verified = None
     if run.model.verify:
+        publication.remember(key=page.fingerprint, proposal=extracted.answer)
         verified = await ask_verifier(
             answer=extracted.answer,
             differences=compare_with_hints(extracted.answer, context, page_text),
@@ -1208,7 +1214,9 @@ async def extract_pages(
         async with PdfWorker(pdf_path) as worker:
             run = _StepRun(
                 entries_before=len(
-                    read_ledger(output_folder / LEDGER_FILE_NAME).entries
+                    read_ledger(
+                        publication.root(output_folder) / LEDGER_FILE_NAME
+                    ).entries
                 ),
                 model=model,
                 output_folder=output_folder,
@@ -1356,8 +1364,13 @@ def page_fingerprint(inputs: PageInputs) -> str:
         version.
     """
 
-    return fingerprint(
-        inputs.model_dump(mode="json") | {"schema_version": PAGE_SCHEMA_VERSION}
+    return publication.request(
+        inputs=inputs.model_dump(mode="json")
+        | {
+            "schema_version": PAGE_SCHEMA_VERSION,
+            "recover_obscured": publication.authorized(),
+        },
+        prompt=publication.page_prompts()[inputs.context.page_index],
     )
 
 
@@ -1457,6 +1470,23 @@ def plan_pages(
         selected=f"{len(planned)} page" + ("" if len(planned) == 1 else "s"),
     )
     return planned
+
+
+async def prepare_prompts(*, config: Config, survey: PdfSurvey) -> None:
+    """Recreate page evidence on the PDF worker without rendering hidden views."""
+
+    prompts = publication.page_prompts()
+    async with PdfWorker(config.pdf) as worker:
+        for index in range(len(survey.facts.pages)):
+            context = page_context(config=config, page_index=index, survey=survey)
+            text = await worker.call(partial(read_page_text, context=context))
+            guide = guide_lines(text, context=context)
+            prompts[index] = prompt_hash(
+                extract_page(context, guide=guide),
+                review_instructions(context, guided=bool(guide)),
+                _neighbors(context=context, survey=survey),
+                text,
+            )
 
 
 def request_sizes(

@@ -60,6 +60,7 @@ from pydelity.assembling.prompts import (
     plain_batches,
     plain_request,
     simplifier_instructions,
+    verifier_instructions,
 )
 from pydelity.assembling.prompts import PROMPT_VERSION as PLAIN_PROMPT_VERSION
 from pydelity.assembling.schemas import (
@@ -86,6 +87,7 @@ from pydelity.assembling.validators import check_results as plain_check_results
 from pydelity.assembling.validators import run_plain_checks
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import AssemblyRequestSize
+from pydelity.pipeline import current as publication
 from pydelity.review import ReviewIssue
 from pydelity.schema_versions import (
     DOCUMENT_SCHEMA_VERSION,
@@ -114,7 +116,7 @@ from pydelity.utils.answers import (
 )
 from pydelity.utils.check_retries import mark_kept
 from pydelity.utils.files import write_model_atomic
-from pydelity.utils.fingerprints import fingerprint
+from pydelity.utils.fingerprints import fingerprint, prompt_hash
 
 # What one page adds to the translation requests, in characters, besides its
 # text-layer characters, for the estimate before the page files exist: the ID,
@@ -332,9 +334,10 @@ def _answer_fingerprint(inputs: PlainInputs | TranslationBatchInputs) -> str:
         version.
     """
 
-    return fingerprint(
-        inputs.model_dump(mode="json")
-        | {"schema_version": TRANSLATION_ANSWER_SCHEMA_VERSION}
+    return publication.request(
+        inputs=inputs.model_dump(mode="json")
+        | {"schema_version": TRANSLATION_ANSWER_SCHEMA_VERSION},
+        prompt=prompt_hash(_batch_rules(inputs), inputs.texts),
     )
 
 
@@ -655,6 +658,18 @@ def _count(number: int, noun: str) -> str:
     return f"{number} {noun}" + ("" if number == 1 else "s")
 
 
+def _batch_rules(inputs: PlainInputs | TranslationBatchInputs) -> str:
+    """Identify the instructions for translation or its plain text."""
+
+    if isinstance(inputs, PlainInputs):
+        return simplifier_instructions(
+            inputs.instructions, styles=inputs.styles, subject="translation"
+        )
+    return translator_instructions(
+        inputs.instructions, styles=inputs.styles, translate_to=inputs.translate_to
+    )
+
+
 def _document_fingerprint(inputs: TranslationInputs) -> str:
     """Return the fingerprint of what ``document.json``'s translations depend on.
 
@@ -669,8 +684,28 @@ def _document_fingerprint(inputs: TranslationInputs) -> str:
         The ``sha256:`` fingerprint of the inputs and the document's schema version.
     """
 
-    return fingerprint(
-        inputs.model_dump(mode="json") | {"schema_version": DOCUMENT_SCHEMA_VERSION}
+    return publication.request(
+        inputs=inputs.model_dump(mode="json")
+        | {"schema_version": DOCUMENT_SCHEMA_VERSION},
+        prompt=_document_rules(inputs),
+    )
+
+
+def _document_rules(inputs: TranslationInputs) -> str:
+    """Check both sets of translation instructions before whole-document reuse."""
+
+    return prompt_hash(
+        translator_instructions(
+            inputs.instructions, styles=inputs.styles, translate_to=inputs.translate_to
+        ),
+        simplifier_instructions(
+            inputs.instructions, styles=inputs.styles, subject="translation"
+        )
+        if inputs.plain_text
+        else None,
+        verifier_instructions(
+            "", instructions=inputs.instructions, subject="translation"
+        ),
     )
 
 
@@ -898,6 +933,7 @@ def _key(text: Text, *, base: PlainInputs | TranslationBatchInputs) -> str:
     return fingerprint(
         {
             "inputs": base.model_dump(mode="json", exclude={"texts"}),
+            "prompt_sha256": _batch_rules(base),
             "language": text.language,
             "schema_version": TRANSLATION_ANSWER_SCHEMA_VERSION,
             "styles": [run.model_dump(mode="json") for run in text.styles],
@@ -1712,6 +1748,14 @@ def plan_translation(
         The plan.
     """
 
+    publication.reviewer(
+        folder=TRANSLATION_FOLDER_NAME,
+        rules=verifier_instructions(
+            "",
+            instructions=config.advanced.translation.instructions,
+            subject="translation",
+        ),
+    )
     inputs = _translation_inputs(document, config=config)
     saved = document.translation
     if (

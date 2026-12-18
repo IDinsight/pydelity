@@ -6,9 +6,8 @@ reads the whole PDF, so async code calls `render_pages` with `asyncio.to_thread`
 """
 
 # Standard Library
-import os
-import secrets
 
+# Standard Library
 from pathlib import Path
 
 # Third Party Library
@@ -17,11 +16,13 @@ import pymupdf
 from loguru import logger
 
 # Package Library
+from pydelity.pipeline import current as publication
 from pydelity.report.schemas import PageImage, ReportManifest
 from pydelity.schema_versions import MANIFEST_SCHEMA_VERSION
 from pydelity.utils.files import (
     load_model,
     remove_stale_temp_files,
+    write_bytes_atomic,
     write_model_atomic,
 )
 
@@ -77,9 +78,9 @@ def _render_page(*, document: pymupdf.Document, index: int, path: Path) -> PageI
     # page.rect is the displayed page, with its rotation applied, as is the pixmap.
     zoom = _PAGE_WIDTH_PX / page.rect.width
     pixmap = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom))
-    temp_path = path.with_name(f"{path.name}.tmp-{secrets.token_hex(8)}")
-    temp_path.write_bytes(pixmap.tobytes(jpg_quality=_JPEG_QUALITY, output="jpg"))
-    os.replace(temp_path, path)
+    write_bytes_atomic(
+        data=pixmap.tobytes(jpg_quality=_JPEG_QUALITY, output="jpg"), path=path
+    )
     return PageImage(
         file=_image_path(index),
         height_px=pixmap.height,
@@ -128,7 +129,11 @@ def render_pages(
     with pymupdf.open(pdf_path) as document:
         for index in range(document.page_count):
             image = known.get(index)
-            if image is None or not (output_folder / image.file).is_file():
+            if (
+                image is None
+                or image.file != _image_path(index)
+                or not publication.asset(folder=output_folder, name=image.file)
+            ):
                 image = _render_page(
                     document=document,
                     index=index,
