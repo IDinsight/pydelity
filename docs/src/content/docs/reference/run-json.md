@@ -42,6 +42,8 @@ What a run's model requests cost, from `cost.jsonl`.
 
 - `by_step` (map of string to number; required): This run's priced requests,
   summed by step.
+- `output_folder_unpriced_requests` (integer; required): Requests without a
+  known price across all runs in the output folder.
 - `output_folder_usd` (number; required): Every priced request recorded in the
   output folder, from every run.
 - `run_usd` (number; required): This run's priced requests.
@@ -142,6 +144,8 @@ What one step of a run did.
   (UTC).
 - `status` (one of `completed`, `reused`, `failed`, `stopped`, `skipped`;
   required): How the step ended.
+- `unpriced_requests` (integer; required): Requests in this step for which the
+  cost is unknown.
 
 ## `warnings[]`
 

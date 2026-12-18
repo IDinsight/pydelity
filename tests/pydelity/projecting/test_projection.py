@@ -21,6 +21,7 @@ import pytest
 # Package Library
 import pydelity
 
+from pydelity.assembling.evidence import Evidence
 from pydelity.assembling.schemas import DocumentFile
 from pydelity.errors import BudgetExceededError, ProjectionError, PydelityWarning
 from pydelity.projecting.schemas import (
@@ -2445,6 +2446,329 @@ def test_a_crossing_answer_is_quoted_once_in_order_beside_both_option_states(
         for section in coverage.sections
         for gap in section.places
     ] == [(cells[1], "partly_cited"), (cells[2], "partly_cited")]
+
+
+def test_a_checkbox_and_a_radio_button_alike_in_print_reach_each_later_model_by_type(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+) -> None:
+    """Two fields with the same prompt and state keep their own types downstream.
+
+    A page with no PDF widgets has a checkbox and a radio button, both printed as
+    "Smoker" and both unchecked. With verification on, the schema proposer, the
+    projector and both of their verifiers each see the two fields with the same
+    prompt and false state but different types, so the models can tell them apart.
+    """
+
+    def field(field_type: str) -> dict[str, object]:
+        """Write an unchecked field printed as "Smoker" with the given type."""
+
+        return {
+            "checked": False,
+            "field_type": field_type,
+            "fillable_name": None,
+            "option_styles": None,
+            "options": [],
+            "prompt": "Smoker",
+            "prompt_styles": None,
+            "value": None,
+            "value_styles": None,
+        }
+
+    schema = {
+        "additionalProperties": False,
+        "properties": {
+            "box": {"type": "boolean"},
+            "other_text": OTHER_TEXT_SCHEMA,
+            "radio": {"type": "boolean"},
+        },
+        "type": "object",
+    }
+    mock, _ = assemble_pdf(
+        [
+            page_answer(
+                page_item("field", field=field("checkbox"), label="Form item"),
+                page_item("field", field=field("radio"), label="Form item"),
+            )
+        ],
+        projection_answers={
+            "before_first_heading": {
+                "value": {
+                    "$cites": ["u-p0000-001", "u-p0000-002"],
+                    "box": False,
+                    "radio": False,
+                }
+            }
+        },
+        proposal_answers=[
+            {
+                "before_first_heading": {"path": "", "reason": None},
+                "domain_schema": schema,
+                "parts": [],
+                "sections": [],
+            }
+        ],
+        run={"advanced": {"projection": {"verify": True}, "schema": {"verify": True}}},
+    )
+
+    # Each request's unit lines are JSON objects that start with the unit's ID.
+    seen = {}
+    for request in mock.requests:
+        if request.route != "model" or request.agent in {"extractor", "surveyor"}:
+            continue
+        lines = [
+            json.loads(line)
+            for text in request.texts
+            for line in text.splitlines()
+            if line.startswith('{"unit": ')
+        ]
+        fields = [line for line in lines if line["kind"] == "field"]
+        seen[(request.agent, request.reviews)] = [
+            (line["unit"], line["field_type"], line["prompt"], line["checked"])
+            for line in fields
+        ]
+    expected = [
+        ("u-p0000-001", "checkbox", "Smoker", False),
+        ("u-p0000-002", "radio", "Smoker", False),
+    ]
+    assert {key: lines for key, lines in seen.items() if lines} == {
+        ("proposer", None): expected,
+        ("verifier", "proposer"): expected,
+        ("projector", None): expected,
+        ("verifier", "projector"): expected,
+    }
+    domain, _ = _loaded()
+    assert domain.value == {"box": False, "radio": False}
+
+
+def test_a_picture_the_mapping_leaves_out_shows_in_its_cell_as_left_out_with_why(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    table: Callable[..., dict[str, object]],
+) -> None:
+    """A cell's picture that the mapping leaves out is shown as left out, not missing.
+
+    The table sits under "Animals" and the picture placed in its cell sits under
+    "Decorations", which the proposal leaves out as decoration. The only window is
+    the animals section's. Its table line lists the picture in that cell as
+    ``left_out`` with the proposal's reason, and the picture itself is in no window.
+    """
+
+    pictures = table([["Animal", "Picture"], ["Cat", ""]])
+    page = page_answer(
+        page_item(label="Heading", role="heading", text="Animals"),
+        page_item("table", table=pictures),
+        page_item(label="Heading", role="heading", text="Decorations"),
+        page_item(
+            "figure",
+            figure={
+                "cell": {"cell": 1, "row": 1, "table": "t2"},
+                "description": "A cat.",
+                "description_language": "en",
+                "text": None,
+            },
+            label="Figure",
+        ),
+    )
+    schema = {
+        "additionalProperties": False,
+        "properties": {"animals": {"items": _COPIED, "type": "array"}},
+        "type": "object",
+    }
+    mock, _ = assemble_pdf(
+        [page],
+        outline_answers=[
+            {
+                "left_out": [],
+                "nodes": [
+                    {"parent": None, "unit": "u-p0000-001"},
+                    {"parent": None, "unit": "u-p0000-003"},
+                ],
+                "unmatched": [],
+            }
+        ],
+        projection_answers={"section:u-p0000-001": {"value": {"animals": []}}},
+        proposal_answers=[
+            {
+                "before_first_heading": None,
+                "domain_schema": schema,
+                "parts": [],
+                "sections": [
+                    {
+                        "path": "/properties/animals",
+                        "reason": None,
+                        "unit": "u-p0000-001",
+                    },
+                    {"path": None, "reason": "Decoration only.", "unit": "u-p0000-003"},
+                ],
+            }
+        ],
+    )
+
+    (request,) = (request for request in mock.requests if request.agent == "projector")
+    assert request.target == "section:u-p0000-001"
+    context, units = _window_lines(request)
+    assert context == []
+    assert [line["unit"] for line in units] == ["u-p0000-001", "u-p0000-002"]
+    picture_cell = units[1]["rows"][1]["cells"][1]
+    assert picture_cell["figures"] == [
+        {"place": "u-p0000-004", "reason": "Decoration only.", "status": "left_out"}
+    ]
+
+
+def test_a_cell_naming_no_figure_is_broken_and_a_figure_two_cells_name_is_a_conflict(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    table: Callable[..., dict[str, object]],
+) -> None:
+    """A link to nothing and a picture claimed twice are flagged, never guessed.
+
+    The assembled table's picture cell lists its figure. Then its header cell is
+    made to name a figure the document lacks, and a second cell also names the
+    real figure. The evidence marks the first link ``broken`` on both sides. It
+    marks the real figure's links ``conflict`` from both cells and from the figure,
+    and gives the figure no table to travel with, so neither cell owns it.
+    """
+
+    _, document = assemble_pdf(
+        [
+            page_answer(
+                page_item("table", table=table([["Animal", "Picture"], ["Cat", ""]])),
+                page_item(
+                    "figure",
+                    figure={
+                        "cell": {"cell": 1, "row": 1, "table": "t1"},
+                        "description": "A cat.",
+                        "description_language": "en",
+                        "text": None,
+                    },
+                    label="Figure",
+                ),
+            )
+        ]
+    )
+    # Change the stored links: a header cell names a missing figure, and the cell
+    # beside the picture names the same figure as the picture's own cell.
+    data = document.model_dump(mode="json")
+    (unit,) = (unit for unit in data["units"] if unit["id"] == "u-p0000-001")
+    assert unit["table"]["rows"][1][1]["figures"] == ["u-p0000-002"]
+    unit["table"]["rows"][0][1]["figures"] = ["u-p0000-009"]
+    unit["table"]["rows"][1][0]["figures"] = ["u-p0000-002"]
+
+    evidence = Evidence(DocumentFile.model_validate(data))
+
+    assert evidence.figures == {
+        "u-p0000-001/r0/c1": [{"place": "u-p0000-009", "status": "broken"}],
+        "u-p0000-001/r1/c0": [{"place": "u-p0000-002", "status": "conflict"}],
+        "u-p0000-001/r1/c1": [{"place": "u-p0000-002", "status": "conflict"}],
+    }
+    assert evidence.cells == {
+        "u-p0000-009": [{"place": "u-p0000-001/r0/c1", "status": "broken"}],
+        "u-p0000-002": [
+            {"place": "u-p0000-001/r1/c0", "status": "conflict"},
+            {"place": "u-p0000-001/r1/c1", "status": "conflict"},
+        ],
+    }
+    assert evidence.owners == {}
+
+
+def test_a_table_and_its_picture_share_one_window_and_a_spanning_cell_lists_it_once(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+) -> None:
+    """A tight window limit cuts around a table and its picture, never between them.
+
+    A paragraph, a table, the picture placed in the table's cell that spans two
+    rows, and another paragraph come before any heading. Half of
+    ``max_output_tokens`` is below each paragraph's printed length, so each
+    paragraph gets its own window. The table and the picture share the middle
+    window, the spanning cell lists the picture once, the picture lists that one
+    cell, and no other window holds the picture.
+    """
+
+    def cell(text: str, *, row_span: int = 1) -> dict[str, object]:
+        """Write one table cell spanning one column."""
+
+        return {
+            "col_span": 1,
+            "fill": None,
+            "row_span": row_span,
+            "styles": None,
+            "text": text,
+        }
+
+    pictures = {
+        "header_rows": 1,
+        "readings": [],
+        "rows": [
+            [cell("Animal"), cell("Picture")],
+            [cell("Cat"), cell("", row_span=2)],
+            [cell("Kitten")],
+        ],
+    }
+    mock, _ = assemble_pdf(
+        [
+            page_answer(
+                page_item(text="A long opening paragraph about animals and pets."),
+                page_item("table", table=pictures),
+                page_item(
+                    "figure",
+                    figure={
+                        "cell": {"cell": 1, "row": 1, "table": "t2"},
+                        "description": "A cat.",
+                        "description_language": "en",
+                        "text": None,
+                    },
+                    label="Figure",
+                ),
+                page_item(text="A long closing paragraph about animals and pets."),
+            )
+        ],
+        proposal_answers=[
+            {
+                "before_first_heading": {"path": "", "reason": None},
+                "domain_schema": {
+                    "additionalProperties": False,
+                    "properties": {"other_text": OTHER_TEXT_SCHEMA},
+                    "type": "object",
+                },
+                "parts": [],
+                "sections": [],
+            }
+        ],
+        run={"advanced": {"projection": {"max_output_tokens": 40}}},
+    )
+
+    windows = {}
+    for request in mock.requests:
+        if request.agent == "projector":
+            context, units = _window_lines(request)
+            windows[request.target] = (context, units)
+    # Each window's unit IDs, and whether any window names the picture as context.
+    assert {
+        key: [line["unit"] for line in units] for key, (_, units) in windows.items()
+    } == {
+        "before_first_heading#1": ["u-p0000-001"],
+        "before_first_heading#2": ["u-p0000-002", "u-p0000-003"],
+        "before_first_heading#3": ["u-p0000-004"],
+    }
+    assert not any(
+        line.get("unit") == "u-p0000-003"
+        for context, _ in windows.values()
+        for line in context
+    )
+    table_line, picture_line = windows["before_first_heading#2"][1]
+    assert [[one["figures"] for one in row["cells"]] for row in table_line["rows"]] == [
+        [[], []],
+        [[], [{"place": "u-p0000-003", "status": "placed"}]],
+        [[]],
+    ]
+    assert table_line["rows"][1]["cells"][1]["row_span"] == 2
+    assert picture_line["cells"] == [{"place": "u-p0000-002/r1/c1", "status": "placed"}]
 
 
 def test_a_unit_placed_inside_its_section_s_record_joins_the_section_s_window(

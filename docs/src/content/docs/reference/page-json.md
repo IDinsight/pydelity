@@ -76,6 +76,8 @@ The result of one check on the page's kept answer.
 
 A bordered or shaded box on the page that holds items.
 
+- `bbox_valid` (boolean; required): Whether the box identifies a real extent on
+  the displayed page.
 - `bbox` (list of numbers; required): The box's `[x0, y0, x1, y1]` in points on
   the displayed page.
 - `container` (string or null; required): The ID of the container this box sits
@@ -111,6 +113,11 @@ What a page's extraction depends on, which its fingerprint covers.
 
 - `context` (object ([`inputs.context`](#inputscontext)); required): The page's
   context.
+- `hints_sha256` (string; required):
+- `neighbors` (list of objects ([`inputs.neighbors[]`](#inputsneighbors));
+  required):
+- `recover_obscured` (boolean; required):
+- `supplement` (object ([`inputs.supplement`](#inputssupplement)); required):
 - `model` (string; required): The model, as `<provider>:<model-id>`.
 - `pdf_sha256` (string; required): The PDF's SHA-256 hex digest.
 - `prompt_version` (integer; required): The version of the extraction and
@@ -182,6 +189,8 @@ A problem a person should review.
 
 One item on the page, in the page file.
 
+- `bbox_valid` (boolean; required): Whether the box identifies a real extent on
+  the displayed page.
 - `bbox` (list of numbers; required): The item's `[x0, y0, x1, y1]` in points on
   the displayed page.
 - `caption_of` (list of strings or null; required): For a caption, the IDs of
@@ -318,6 +327,22 @@ What one page's requests are made from and its answers are checked against.
 - `writing_direction` (one of `ltr`, `rtl`, `ttb`; required): The page's writing
   direction, from the profile.
 
+## `inputs.neighbors[]`
+
+A page near the page to extract, which its requests show for context only.
+
+- `page_index` (integer; required):
+- `rotation` (one of `0`, `90`, `180`, `270`; required):
+
+## `inputs.supplement`
+
+Identify the supplementary page evidence without storing its pixels.
+
+- `status` (one of `off`, `absent`, `present`, `failed`; required):
+- `sha256` (string or null; required):
+- `width_px` (integer or null; required):
+- `height_px` (integer or null; required):
+
 ## `inputs.rendering`
 
 How page images and figure crops are made.
@@ -391,8 +416,8 @@ A picture, chart, diagram, photo or other image.
   it or the extractor's answer named a table that is not an item. Its row and
   cell are as the answer gave them, so a page file whose answer failed the
   `content` check can name a cell its table does not have.
-- `crop` (string; required): The figure's image, cut from the page: its path
-  relative to the output folder, such as `figures/p0003-004.png`.
+- `crop` (string or null; required): The figure's image, cut from the page: its
+  path relative to the output folder, such as `figures/p0003-004.png`.
 - `description` (string; required): What the figure shows.
 - `description_language` (string; required): The BCP-47 tag of the description's
   language, in standard form when it is a valid tag and as the model gave it
@@ -423,6 +448,8 @@ A stretch of a text printed in one style, by its place in the text.
 A table: rows of cells, with spans as in HTML.
 
 - `header_rows` (integer; required): How many rows at the top are header rows.
+- `readings` (list of objects
+  ([`items[].table.readings[]`](#itemstablereadings)); required):
 - `rows` (list of list of objects ([`items[].table.rows[][]`](#itemstablerows));
   required): The rows from top to bottom, each with its cells in reading order.
 
@@ -489,6 +516,13 @@ The table cell a figure is shown inside.
 - `row` (integer; required): The row's position in the table, from 0.
 - `table` (string; required): The table item's ID, such as `p0003-007`.
 
+## `items[].table.readings[]`
+
+A checked sequence of fragments of the physical cells.
+
+- `pieces` (list of objects
+  ([`items[].table.readings[].pieces[]`](#itemstablereadingspieces)); required):
+
 ## `items[].table.rows[][]`
 
 One cell of a table. A cell covered by another cell's span is left out.
@@ -529,6 +563,19 @@ A problem the verifier found in the extraction.
   can find it.
 - `item_ref` (string or null; required): The ref of the item or container the
   problem is about; null when it is about no single one, such as a missing item.
+
+## `items[].table.readings[].pieces[]`
+
+A fragment with half-open offsets in the cell and styles in the fragment.
+
+- `cell` (integer; required):
+- `occurrence` (integer; required):
+- `row` (integer; required):
+- `separator` (string; required):
+- `text` (string; required):
+- `end` (integer; required):
+- `start` (integer; required):
+- `styles` (list of objects ([`items[].styles[]`](#itemsstyles)); required):
 
 ## `verification.verdict.corrected.containers[]`
 
@@ -674,6 +721,9 @@ A stretch of a text printed in one style.
 A table: rows of cells, with spans as in HTML.
 
 - `header_rows` (integer; required): How many rows at the top are header rows.
+- `readings` (list of objects
+  ([`verification.verdict.corrected.items[].table.readings[]`](#verificationverdictcorrecteditemstablereadings));
+  required): Crossing answers, empty for ordinary tables.
 - `rows` (list of list of objects
   ([`verification.verdict.corrected.items[].table.rows[][]`](#verificationverdictcorrecteditemstablerows));
   required): The rows from top to bottom, each with its cells in reading order.
@@ -686,6 +736,14 @@ The table cell a figure is shown inside.
   the cells the row lists.
 - `row` (integer; required): The row's position in the table, from 0.
 - `table` (string; required): The ref of the table item.
+
+## `verification.verdict.corrected.items[].table.readings[]`
+
+One continuous handwritten answer crossing a printed boundary.
+
+- `pieces` (list of objects
+  ([`verification.verdict.corrected.items[].table.readings[].pieces[]`](#verificationverdictcorrecteditemstablereadingspieces));
+  required):
 
 ## `verification.verdict.corrected.items[].table.rows[][]`
 
@@ -703,3 +761,13 @@ One cell of a table. A cell covered by another cell's span is left out.
   to it; null when the text is null or no stretch of it is styled.
 - `text` (string or null; required): The cell's text as printed; null when the
   cell is empty.
+
+## `verification.verdict.corrected.items[].table.readings[].pieces[]`
+
+A literal fragment in a listed cell, in reading order.
+
+- `cell` (integer; required):
+- `occurrence` (integer; required):
+- `row` (integer; required):
+- `separator` (string; required):
+- `text` (string; required):

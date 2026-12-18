@@ -60,16 +60,20 @@ One model request that returned a response, as a line of `cost.jsonl`.
 
 A run's likely cost, estimated before it spends anything.
 
+- `cache_assumptions` (list of strings; required): How pending requests count
+  cache reads, writes and retention.
 - `expected_usd` (number or null; required): The steps' likely cost; `None` when
   a model is unpriced.
 - `max_cost` (number or null; required): The `max_cost` setting.
-- `over_max_cost` (boolean; required): Whether `max_cost` is set and either the
-  folder's spend plus `expected_usd` exceeds it or a model has no known price.
-  Each request is still checked against its own maximum before it is sent.
-- `priced` (boolean; required): Whether a price is known for every model the run
-  uses.
-- `spent_usd` (number; required): What the output folder's ledger has recorded
-  so far, from earlier runs.
+- `over_max_cost` (boolean; required): Whether pending work needs a spending
+  decision under `max_cost`. The total can exceed the limit or include unknown
+  prior or pending charges.
+- `output_folder_unpriced_requests` (integer; required): Earlier responses with
+  unknown prices, in addition to the known spend.
+- `priced` (boolean; required): Whether every pending request has an estimated
+  price.
+- `spent_usd` (number; required): The known subtotal of earlier runs in the
+  output folder.
 - `steps` (list of objects ([`steps[]`](#steps)); required): The estimate for
   each step.
 - `warnings` (list of strings; required): Problems with the estimate, such as a
@@ -130,14 +134,14 @@ The figures the cost estimate and the `max_cost` checks use.
   model gave 200 to 1,480 tokens an outline.
 - `TYPICAL_OUTPUT_TOKENS` = `8000`: The output tokens of a typical survey
   answer, thinking included, for the estimate.
-- `TYPICAL_PACK_CHARS_PER_PAGE` = `5000`: The characters each page adds to the
+- `TYPICAL_PACK_CHARS_PER_PAGE` = `6200`: The characters each page adds to the
   domain schema's evidence pack beyond its text layer, for unit IDs, structure,
   styled stretches and fills, when the pack is sized before `document.json`
   exists. Stretches and fills add a few hundred to a few thousand characters on
-  a typical page.
-- `TYPICAL_PAGE_OUTPUT_TOKENS` = `4000`: The output tokens of a typical page
+  a typical page. Allow for outline reasons, box paths, readings and cell links.
+- `TYPICAL_PAGE_OUTPUT_TOKENS` = `4100`: The output tokens of a typical page
   extraction, thinking included, before the page's text is counted, for the
-  estimate.
+  estimate. Include a short reading and its source coordinates.
 - `TYPICAL_PDF_TOKENS_PER_PAGE` = `3000`: The input tokens of a typical PDF page
   in assembly's outline request, for the expected cost. Six real runs with
   Anthropic's model gave about 1,900 to 6,100 tokens a page, 2,700 on average.
@@ -159,13 +163,14 @@ The figures the cost estimate and the `max_cost` checks use.
   it is set to the same value as a survey answer.
 - `TYPICAL_VERDICT_OUTPUT_TOKENS` = `3000`: The output tokens of a typical
   verdict on a page, thinking included, for the estimate.
-- `TYPICAL_WINDOW_OUTPUT_TOKENS` = `1000`: The output tokens of a window answer
+- `TYPICAL_WINDOW_OUTPUT_TOKENS` = `1150`: The output tokens of a window answer
   beyond one per printed character of the window, thinking included, for the
   estimate. An answer repeats the window's printed text inside the schema's
   structure, with the places each value cites. On 11 real documents, windows
   over 10,000 printed characters took from 0.33 to 1.8 output tokens per printed
   character, and small windows more, since an answer's structure costs tokens
-  whatever its text.
+  whatever its text. Include several support references with pointers and source
+  details.
 
 - `anthropic`: 4,784 image and 3,000 text input tokens per PDF page; uploads
   kept 1 to 2,160 hours.

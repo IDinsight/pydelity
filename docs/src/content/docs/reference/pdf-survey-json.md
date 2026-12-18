@@ -113,6 +113,8 @@ What a survey was made from.
 - `pdf_bytes` (integer; required): The PDF's size in bytes.
 - `pdf_name` (string; required): The PDF's file name.
 - `pdf_sha256` (string; required): The PDF's SHA-256 hex digest.
+- `prompt_sha256` (string; required): Hash of the survey messages and review
+  rules.
 - `prompt_version` (integer; required): The version of the survey prompt.
 - `settings` (object ([`inputs.settings`](#inputssettings)); required): The
   survey settings used.

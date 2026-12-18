@@ -53,6 +53,8 @@ All the settings for a pydelity run.
   gets a plain version beside it: its words without the marks and notation that
   annotate them. The text itself stays as printed. Turning it off keeps the
   plain versions `document.json` already holds for text that has not changed.
+- `recover_obscured` (`False` or string; default `false`): Permit recovery only
+  for the PDF with this SHA-256 digest.
 - `schema` (path or null; default `null`): A JSON file holding your own domain
   schema, the JSON Schema for this PDF's content. With it set, pydelity checks
   the schema and maps the document to it instead of proposing a schema, and

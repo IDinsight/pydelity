@@ -22,6 +22,7 @@ def assemble(
     *,
     allow_over_max_cost: bool = False,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> DocumentFile | None
 ```
@@ -35,6 +36,8 @@ Assemble a PDF as one document (the sync version of `aassemble`).
   exceed `max_cost`. If false, such a run raises `BudgetExceededError` instead.
 - `config`: A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a
   mapping of settings.
+- `recover_obscured`: Allow or deny recovery of intentionally concealed content
+  for this PDF. Omit to use the configured digest. The default is off.
 - `**settings`: Settings by name. They override `config`.
 
 **Returns**
@@ -73,6 +76,7 @@ async def aassemble(
     *,
     allow_over_max_cost: bool = False,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> DocumentFile | None
 ```
@@ -95,6 +99,8 @@ report, and does not prompt for input.
   exceed `max_cost`. If false, such a run raises `BudgetExceededError` instead.
 - `config`: A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a
   mapping of settings.
+- `recover_obscured`: Allow or deny recovery of intentionally concealed content
+  for this PDF. Omit to use the configured digest. The default is off.
 - `**settings`: Settings by name, such as `verify=True` or
   `advanced={"assembly": {"keep_page_furniture": True}}`. They override
   `config`.
@@ -132,6 +138,7 @@ def estimate(
     pdf: str | PathLike[str] | None = None,
     *,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> CostEstimate
 ```
@@ -143,6 +150,8 @@ Estimate what a run on a PDF would cost (the sync version of `aestimate`).
 - `pdf`: The PDF. Overrides a `pdf` in `config`.
 - `config`: A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a
   mapping of settings.
+- `recover_obscured`: Allow or deny recovery of intentionally concealed content
+  for this PDF. Omit to use the configured digest. The default is off.
 - `**settings`: Settings by name. They override `config`.
 
 **Returns**
@@ -167,6 +176,7 @@ async def aestimate(
     pdf: str | PathLike[str] | None = None,
     *,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> CostEstimate
 ```
@@ -192,6 +202,8 @@ them. No API key is needed.
 - `pdf`: The PDF. Overrides a `pdf` in `config`.
 - `config`: A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a
   mapping of settings.
+- `recover_obscured`: Allow or deny recovery of intentionally concealed content
+  for this PDF. Omit to use the configured digest. The default is off.
 - `**settings`: Settings by name, such as `model="openai:gpt-6.2-astra"`. They
   override `config`.
 
@@ -216,6 +228,7 @@ def extract(
     *,
     allow_over_max_cost: bool = False,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> list[PageFile]
 ```
@@ -229,6 +242,8 @@ Extract a PDF's selected pages (the sync version of `aextract`).
   exceed `max_cost`. If false, such a run raises `BudgetExceededError` instead.
 - `config`: A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a
   mapping of settings.
+- `recover_obscured`: Allow or deny recovery of intentionally concealed content
+  for this PDF. Omit to use the configured digest. The default is off.
 - `**settings`: Settings by name. They override `config`.
 
 **Returns**
@@ -260,6 +275,7 @@ async def aextract(
     *,
     allow_over_max_cost: bool = False,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> list[PageFile]
 ```
@@ -279,6 +295,8 @@ no `run.json` and no report, and does not prompt for input.
   exceed `max_cost`. If false, such a run raises `BudgetExceededError` instead.
 - `config`: A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a
   mapping of settings.
+- `recover_obscured`: Allow or deny recovery of intentionally concealed content
+  for this PDF. Omit to use the configured digest. The default is off.
 - `**settings`: Settings by name, such as `pages="1-5,8"` or
   `advanced={"extraction": {"concurrent_pages": 4}}`. They override `config`.
 
@@ -304,7 +322,11 @@ no `run.json` and no report, and does not prompt for input.
 ### `load`
 
 ```python
-def load(output_dir: str | PathLike[str]) -> RunResult
+def load(
+    output_dir: str | PathLike[str],
+    *,
+    recover_obscured: str | None = None,
+) -> RunResult
 ```
 
 Read an output folder back as Python objects.
@@ -317,6 +339,8 @@ including in a running event loop.
 - `output_dir`: The output folder of an earlier `run`, `project`,
   `propose_schema`, `assemble`, `verify_breaks`, `extract`, `survey` or
   `measure`.
+- `recover_obscured`: The matching SHA-256 to read authorized results from the
+  root or child.
 
 **Returns**
 
@@ -414,6 +438,7 @@ def project(
     *,
     allow_over_max_cost: bool = False,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> DomainFile | None
 ```
@@ -427,6 +452,8 @@ Fill a PDF's domain schema (the sync version of `aproject`).
   exceed `max_cost`. If false, such a run raises `BudgetExceededError` instead.
 - `config`: A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a
   mapping of settings.
+- `recover_obscured`: Allow or deny recovery of intentionally concealed content
+  for this PDF. Omit to use the configured digest. The default is off.
 - `**settings`: Settings by name. They override `config`.
 
 **Returns**
@@ -474,6 +501,7 @@ async def aproject(
     *,
     allow_over_max_cost: bool = False,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> DomainFile | None
 ```
@@ -501,6 +529,8 @@ not prompt for input.
   exceed `max_cost`. If false, such a run raises `BudgetExceededError` instead.
 - `config`: A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a
   mapping of settings.
+- `recover_obscured`: Allow or deny recovery of intentionally concealed content
+  for this PDF. Omit to use the configured digest. The default is off.
 - `**settings`: Settings by name, such as `schema="my_schema.json"` or
   `advanced={"projection": {"verify": True}}`. They override `config`.
 
@@ -547,6 +577,7 @@ def propose_schema(
     *,
     allow_over_max_cost: bool = False,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> SchemaNotesFile | None
 ```
@@ -560,6 +591,8 @@ Propose a PDF's domain schema (the sync version of `apropose_schema`).
   exceed `max_cost`. If false, such a run raises `BudgetExceededError` instead.
 - `config`: A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a
   mapping of settings.
+- `recover_obscured`: Allow or deny recovery of intentionally concealed content
+  for this PDF. Omit to use the configured digest. The default is off.
 - `**settings`: Settings by name. They override `config`.
 
 **Returns**
@@ -605,6 +638,7 @@ async def apropose_schema(
     *,
     allow_over_max_cost: bool = False,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> SchemaNotesFile | None
 ```
@@ -634,6 +668,8 @@ never pauses, writes no `run.json` and no report, and does not prompt for input.
   exceed `max_cost`. If false, such a run raises `BudgetExceededError` instead.
 - `config`: A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a
   mapping of settings.
+- `recover_obscured`: Allow or deny recovery of intentionally concealed content
+  for this PDF. Omit to use the configured digest. The default is off.
 - `**settings`: Settings by name, such as `schema="my_schema.json"` or
   `advanced={"schema": {"instructions": "One record per learning outcome."}}`.
   They override `config`.
@@ -679,6 +715,7 @@ def run(
     *,
     allow_over_max_cost: bool = False,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> RunResult
 ```
@@ -692,6 +729,8 @@ Run pydelity on a PDF (the sync version of `arun`).
   exceed `max_cost`. If false, such a run raises `BudgetExceededError` instead.
 - `config`: A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a
   mapping of settings.
+- `recover_obscured`: Allow or deny recovery of intentionally concealed content
+  for this PDF. Omit to use the configured digest. The default is off.
 - `**settings`: Settings by name, such as `model="openai:gpt-6.2-astra"`,
   `pages="1-5"`, `pause=False` or `advanced={"survey": {"effort": "medium"}}`.
   They override `config`.
@@ -741,6 +780,7 @@ async def arun(
     *,
     allow_over_max_cost: bool = False,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> RunResult
 ```
@@ -781,6 +821,8 @@ and does not prompt for input.
   exceed `max_cost`. If false, such a run raises `BudgetExceededError` instead.
 - `config`: A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a
   mapping of settings.
+- `recover_obscured`: Allow or deny recovery of intentionally concealed content
+  for this PDF. Omit to use the configured digest. The default is off.
 - `**settings`: Settings by name, such as `model="openai:gpt-6.2-astra"`,
   `pages="1-5"`, `pause=False` or `advanced={"survey": {"effort": "medium"}}`.
   They override `config`.
@@ -916,6 +958,7 @@ def translate(
     *,
     allow_over_max_cost: bool = False,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> DocumentFile | None
 ```
@@ -929,6 +972,8 @@ Translate a PDF's assembled text (the sync version of `atranslate`).
   exceed `max_cost`. If false, such a run raises `BudgetExceededError` instead.
 - `config`: A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a
   mapping of settings.
+- `recover_obscured`: Allow or deny recovery of intentionally concealed content
+  for this PDF. Omit to use the configured digest. The default is off.
 - `**settings`: Settings by name. They override `config`.
 
 **Returns**
@@ -970,6 +1015,7 @@ async def atranslate(
     *,
     allow_over_max_cost: bool = False,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> DocumentFile | None
 ```
@@ -994,6 +1040,8 @@ prompt for input.
   exceed `max_cost`. If false, such a run raises `BudgetExceededError` instead.
 - `config`: A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a
   mapping of settings.
+- `recover_obscured`: Allow or deny recovery of intentionally concealed content
+  for this PDF. Omit to use the configured digest. The default is off.
 - `**settings`: Settings by name, such as `translate_to="fr"` or
   `advanced={"translation": {"instructions": "Keep product names."}}`. They
   override `config`.
@@ -1035,6 +1083,7 @@ def verify_breaks(
     *,
     allow_over_max_cost: bool = False,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> list[BreakFile]
 ```
@@ -1048,6 +1097,8 @@ Verify the breaks between a PDF's pages (the sync version of `averify_breaks`).
   exceed `max_cost`. If false, such a run raises `BudgetExceededError` instead.
 - `config`: A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a
   mapping of settings.
+- `recover_obscured`: Allow or deny recovery of intentionally concealed content
+  for this PDF. Omit to use the configured digest. The default is off.
 - `**settings`: Settings by name. They override `config`.
 
 **Returns**
@@ -1082,6 +1133,7 @@ async def averify_breaks(
     *,
     allow_over_max_cost: bool = False,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> list[BreakFile]
 ```
@@ -1105,6 +1157,8 @@ writes no `run.json` and no report, and does not prompt for input.
   exceed `max_cost`. If false, such a run raises `BudgetExceededError` instead.
 - `config`: A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a
   mapping of settings.
+- `recover_obscured`: Allow or deny recovery of intentionally concealed content
+  for this PDF. Omit to use the configured digest. The default is off.
 - `**settings`: Settings by name, such as `verify=True` or
   `advanced={"page_breaks": {"concurrent_breaks": 4}}`. They override `config`.
 

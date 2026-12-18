@@ -9,15 +9,8 @@ sidebar:
 
 The contents of `domain_coverage.json`.
 
-It lists, by section, the content of `document.json`'s reading flow that nothing
-in `domain.json` cites or that it cites only in part, the answers sent back for
-a verbatim string, and the fields that answers gave different values. A place
-counts as cited when a copy or a quote cites it or a place that holds it, or
-when an object cites it or a place that holds it and it is not a table, a table
-row or a table cell. So a table's rows and cells count as cited only through a
-copy or a quote. A cited place is cited in part when one of its words is in none
-of the strings and numbers that cite it, a place inside it or a place holding
-it. Words are compared by their letters, marks and numbers only.
+Support records identify surviving contributors. Sections list outstanding
+components and placement decisions in the reading flow.
 
 ## `domain_coverage.json`
 
@@ -35,6 +28,7 @@ The contents of `domain_coverage.json`.
 - `sections` (list of objects ([`sections[]`](#sections)); required): Each
   section with places that nothing cites or that are cited in part, in reading
   order, then the text before the first heading.
+- `support` (list of objects ([`support[]`](#support)); required):
 - `verbatim_retries` (list of objects
   ([`verbatim_retries[]`](#verbatim_retries)); required): Each answer sent back
   because a verbatim string differed from its cited text, in window order.
@@ -65,6 +59,24 @@ The listed places of one section, or of the text before the first heading.
 - `unit` (string or null; required): The ID of the section's heading unit;
   `None` for the text before the first heading.
 
+## `support[]`
+
+The final value or record representing one source component.
+
+- `pages` (list of integers; required): The pages the place is printed on
+  (0-based), in order.
+- `place` (string; required): The place: a unit's ID, such as `u-p0003-007`, a
+  list entry's ID, such as `u-p0003-007.2`, a table row, such as
+  `u-p0003-007/r2`, or a table cell, such as `u-p0003-007/r2/c1`. Rows and cells
+  count from 0.
+- `cell` (string or null; default `null`):
+- `component` (one of `text`, `prompt`, `value`, `options`, `mark`, `checked`,
+  `figure`, `figure_link`; required):
+- `end` (integer or null; default `null`):
+- `start` (integer or null; default `null`):
+- `basis` (one of `copy`, `quote`, `value`, `record`; required):
+- `pointer` (string; required):
+
 ## `verbatim_retries[]`
 
 An answer sent back because a verbatim string differed from its cited text.
@@ -93,22 +105,22 @@ One of the values that answers gave for a field.
 
 A place of the reading flow that `domain.json` cites only in part, or not.
 
-- `entry_reason` (string or null; required): For a place left out, the reason
-  its entry in the notes gives; else `None`.
 - `pages` (list of integers; required): The pages the place is printed on
   (0-based), in order.
-- `path` (string or null; required): For a place whose entry names no node of
-  the domain schema, or a place sent to be filled that nothing cites or that is
-  cited in part, the JSON Pointer its entry names; else `None`.
-- `place` (string; required): The place, named as a citation names it, such as
-  `u-p0003-007/r2`.
+- `place` (string; required): The place: a unit's ID, such as `u-p0003-007`, a
+  list entry's ID, such as `u-p0003-007.2`, a table row, such as
+  `u-p0003-007/r2`, or a table cell, such as `u-p0003-007/r2/c1`. Rows and cells
+  count from 0.
+- `cell` (string or null; default `null`):
+- `component` (one of `text`, `prompt`, `value`, `options`, `mark`, `checked`,
+  `figure`, `figure_link`; required):
+- `end` (integer or null; default `null`):
+- `start` (integer or null; default `null`):
+- `entry_reason` (string or null; required): For a place left out, the reason
+  its entry in the notes gives; else `None`.
+- `path` (string or null; required):
 - `reason` (one of `left_out`, `not_placed`, `unknown_path`, `uncited`,
-  `partly_cited`; required): Why the place is listed: `left_out` when its entry
-  leaves it out, `not_placed` when no entry places it, `unknown_path` when its
-  entry names no node of the domain schema, `uncited` when it was sent to be
-  filled and nothing cites it, and `partly_cited` when values cite it but one of
-  its words is in none of the strings and numbers that cite it, a place inside
-  it or a place holding it.
+  `partly_cited`; required): Why this component is missing or incomplete.
 - `text` (string; required): The place's printed text.
 - `window` (string or null; required): For a place sent to be filled that
   nothing cites or that is cited in part, its window; else `None`.

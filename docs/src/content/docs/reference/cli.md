@@ -36,6 +36,10 @@ pydelity [OPTIONS] [pdf]
 - `--max-cost`, `-mc` `USD`: The most the output folder's model requests may
   cost, in US dollars.
 - `--overwrite`, `-o`: Redo steps whose outputs could be reused.
+- `--recover-obscured`, `-ro`: Allow recovery even of deliberately concealed
+  content in this PDF.
+- `--no-recover-obscured`, `-nro`: Forbid recovery even if the config grants
+  permission.
 - `--no-pause`, `-np`: Run every step without stopping after a step that wrote
   new output.
 - `--verify`, `-vf`: Have a verifier check each step's answer, at extra cost.

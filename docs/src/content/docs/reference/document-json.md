@@ -324,6 +324,8 @@ What `document.json` depends on, which its fingerprint covers.
 
 One page's part of a document container.
 
+- `bbox_valid` (boolean; required): Whether the box identifies a real extent on
+  the displayed page.
 - `bbox` (list of numbers; required): The container's `[x0, y0, x1, y1]` in
   points on the displayed page.
 - `container` (string; required): The container's ID in the page file, such as
@@ -412,8 +414,8 @@ A form field's content.
 
 A figure's content.
 
-- `crop` (string; required): The figure's image, cut from the page: its path
-  relative to the output folder, such as `figures/p0003-004.png`.
+- `crop` (string or null; required): The figure's image, cut from the page: its
+  path relative to the output folder, such as `figures/p0003-004.png`.
 - `description` (object ([`furniture[].text`](#furnituretext)); required): What
   the figure shows, in the page file's `description_language`. It can differ
   from the language of the text inside the figure.
@@ -424,6 +426,8 @@ A figure's content.
 
 One page item a unit was made from.
 
+- `bbox_valid` (boolean; required): Whether the box identifies a real extent on
+  the displayed page.
 - `bbox` (list of numbers; required): The item's `[x0, y0, x1, y1]` in points on
   the displayed page.
 - `container` (string or null; required): The ID of the page container the item
@@ -438,6 +442,8 @@ One page item a unit was made from.
 A table unit's content: rows of cells, with spans as in HTML.
 
 - `header_rows` (integer; required): How many rows at the top are header rows.
+- `readings` (list of objects
+  ([`furniture[].table.readings[]`](#furnituretablereadings)); required):
 - `rows` (list of list of objects
   ([`furniture[].table.rows[][]`](#furnituretablerows)); required): The rows
   from top to bottom, each with its cells in reading order.
@@ -785,6 +791,16 @@ The page content a list entry or table cell was copied from.
 - `row` (integer or null; required): For a table cell, the row's position in its
   table, from 0; `None` otherwise.
 
+## `furniture[].table.readings[]`
+
+One ordered sequence of ranges, numbered from zero within its table.
+
+- `ordinal` (integer; required):
+- `pages` (list of integers; required):
+- `pieces` (list of objects
+  ([`furniture[].table.readings[].pieces[]`](#furnituretablereadingspieces));
+  required):
+
 ## `furniture[].table.rows[][]`
 
 One cell of a table unit. A cell covered by another cell's span is left out.
@@ -920,6 +936,21 @@ Words or symbols on the continued unit that say it continues.
 - `row` (integer or null; required): When a table cell carries the marker, the
   row's position among the table's rows, from 0; null otherwise.
 - `text` (string; required): The marker, as printed.
+
+## `furniture[].table.readings[].pieces[]`
+
+A page source and the retained range in an assembled cell.
+
+- `cell` (integer; required):
+- `end` (integer; required):
+- `row` (integer; required):
+- `separator` (string; required):
+- `source` (object
+  ([`furniture[].entries[].sources[]`](#furnitureentriessources)); required):
+- `start` (integer; required):
+- `styles` (list of objects
+  ([`furniture[].text.plain_styles[]`](#furnituretextplain_styles)); required):
+- `text` (string; required):
 
 ## `assembly.inputs.profile.writing_direction.ranges[]`
 

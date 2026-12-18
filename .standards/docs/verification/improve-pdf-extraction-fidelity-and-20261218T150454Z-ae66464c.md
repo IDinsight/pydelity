@@ -17,27 +17,31 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
   `.standards/user-styles/tester/tony.md` (`e64ef290173c7c32`). All four are
   unchanged since the first pass.
 - Development plan `.standards/docs/development/<cycle>.md`
-  (`1fabea2d4fa558ac`): 18 steps `DONE`, `COMPLETE`, `AFTER_IMPLEMENTATION`.
-  Only its recovery notes changed.
-- Source: branch `tz6/evals` at `4c83c57`, no uncommitted source change. Since
-  the first pass, `70510b5` changed `utils/visibility.py` (F-2, F-3) and
-  `4c83c57` changed `projecting/merging.py`, `projecting/projection.py` and
-  `projecting/prompts.py` (F-1, F-4). The domain fingerprint now includes the
-  coverage schema version. No version constant changed.
-- Tests: committed at `0c43536`, plus this pass's uncommitted changes to
-  `test_chains.py`, `test_extraction.py`, `test_projection.py`,
-  `test_ledger_model.py` and `test_api.py`, and the new `test_readings.py` and
-  `test_replay.py`. Digest of `git diff HEAD -- tests` followed by the two new
-  files: `20f0a57c3f4e26e8`.
+  (`815a7605a8fb7821`): 18 steps `DONE`, `COMPLETE`, `AFTER_IMPLEMENTATION`.
+  Only its recovery notes changed, adding the F-5 notes.
+- Source: branch `tz6/evals` at `6777a44`, no uncommitted change. Since the
+  first pass, `70510b5` changed `utils/visibility.py` (F-2, F-3), `4c83c57`
+  changed `projecting/merging.py`, `projecting/projection.py` and
+  `projecting/prompts.py` (F-1, F-4), and `6777a44` changed only
+  `extracting/replay.py` (F-5, SHA-256 prefix `664d60adeae5dab1`). No version
+  constant changed.
+- Tests: this pass's changes are committed at `30e6af8` (`test_chains.py`,
+  `test_extraction.py`, `test_projection.py`, `test_ledger_model.py`,
+  `test_api.py`, and the new `test_readings.py` and `test_replay.py`). Digest of
+  `git diff 4c83c57 30e6af8 -- tests` without the two new files, followed by
+  them: `20f0a57c3f4e26e8`, the same content assessed before. `6777a44` changed
+  no test. Since then, four uncommitted scenarios in `test_projection.py`
+  (AC-013, AC-016); digest of `git diff HEAD -- tests`: `de3dc980932c385f`.
 - Environment: macOS Darwin 27.2.0, Python 3.13.9 in `.venv`, Python 3.14.10 in
   a scratch environment synced offline from `uv.lock`. pydantic-ai-slim 2.82.0,
   genai-prices 0.4.0.
-- Reason: REVERIFY after Recovery Frame 1 returned (`RESUME` from
-  `DEVELOPING`). Purpose `FULL`, target `NONE`, restoring Suspended Assignment 1.
+- Reason: REVERIFY after the F-5 Recovery Frame 1 returned (`RESUME` from
+  `DEVELOPING`). Purpose `FULL`, target `NONE`, restoring Suspended Assignment 2.
   On 2026-12-18 the user authorized a local supplementary render of
   `data/handwritten.pdf` index 0 and my viewing it and the overlay sheets for
   indexes 2 and 7, with no model calls. The user approved live Claude Opus 5.5
-  runs and will run them. No transcription of the recovered contact details.
+  runs and ran three; their outputs are under `pydelity-output/acceptance/`.
+  No transcription of the recovered contact details.
 - Session freshness: this chat holds no Developer implementation history.
   Client session metadata is not visible here, so no freshness is certified.
 - Project references loaded: `NONE`.
@@ -50,16 +54,16 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 | AC-003 | `test_cli.py`: `test_a_default_run_says_recovery_is_off...`, `test_recover_obscured_keeps_results...`, `test_no_recover_obscured_wins_over_a_config_grant`, `test_a_config_grant_for_another_pdf...`; `test_api.py`: `test_aextract_keeps_authorized_pages_apart...`, `test_a_recovery_setting_that_is_not_a_boolean...` | VERIFIED. Off by default, even with `-y`; `-ro`, `-nro`, YAML and mapping config, keyword argument on an async call; denial overrides a grant; another PDF's digest is refused before any request. |
 | AC-004 | `test_a_default_run_says_recovery_is_off...` | VERIFIED. Log and report carry the exact off notice, which names no content and claims no redaction detection. |
 | AC-005 | `test_a_run_without_permission_never_reuses_recovered_results`; `test_visibility.py` hidden-text case; `test_without_permission_a_covered_page_sends_no_supplement` | VERIFIED. Recovered results are not inherited, and hidden, covered and undisplayed text stays out of hints. On `data/improperly_redacted.pdf`, hints keep 16 of 22 spans, against 22 of 23 on `non_redacted.pdf`. |
-| AC-006 (mechanism) | `test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models`; `test_replay.py` (5) | PARTIAL. With permission, extraction and its verifier each get the clean page, then the supplement, whose bytes match the saved `inputs.supplement` hash. A page without covered detail records `absent` and sends none. Of the redaction PDFs, only `improperly_redacted.pdf` gets a supplement. Covering paint inside a turned clip is missed (F-5): `test_text_clipped_to_a_turned_shape_over_a_scan_shows_the_scan_s_strokes` fails. |
-| AC-006 (`handwritten` index 0) | Authorized local render | FAILED (F-5). The scan holds the covered contact details under a slanted EXAMPLE watermark, drawn as text inside a turned clip. Replay returns no supplement. Once fixed, the live run (AC-034) shows whether both models read them and whether accepted readings reach cited values. |
+| AC-006 (mechanism) | `test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models`; `test_replay.py` (6) | VERIFIED. With permission, extraction and its verifier each get the clean page, then the supplement, whose bytes match the saved `inputs.supplement` hash. A page without covered detail records `absent` and sends none. Of the redaction PDFs, only `improperly_redacted.pdf` gets a supplement. Covering paint inside a turned clip now gives a supplement: the F-5 reproducer passes unchanged. |
+| AC-006 (`handwritten` index 0) | Authorized local render; live run `handwritten_ro` | VERIFIED. The supplement shows all six phone numbers and the emails legibly at their places; its hash equals the one the live run sent. The page 0 verifier passed with no problems. The table's readings match the supplement, where the run without recovery had them broken, and 14 domain strings carry them, each citing its cell whole, with no coverage gap in that table. Nothing recovered is transcribed here. |
 | AC-007 | `test_replay.py`: separate box; placed scan under later text; turned page; annotations kept and off-crop content left out; content the PDF no longer holds | VERIFIED. The supplement lines up with the upright image on a turned page, leaves annotations and off-crop content alone, and is withheld when the covered content is gone, so the request keeps only the visible page. |
 | AC-008 (mechanism) | `test_extraction.py` marked-copy checks, including the turned target page; `test_overlays.py` (3) | VERIFIED. Legend and sheets reach the verifier, at page size and in grid position, after the unmarked page. |
-| AC-008 (`handwritten` indexes 2 and 7) | Pixel check and authorized viewing of overlays rebuilt from the saved page boxes | VERIFIED offline. All 9 and 29 boxes are on page-size sheets, outlined on all four edges, with centers clear, on a scan with no text layer. On the sheets, the index 2 heading box (I3) sits on the handwritten line below its printed heading, and the index 7 table box (I24) stops above the table's last rows. |
+| AC-008 (`handwritten` indexes 2 and 7) | Pixel check and authorized viewing of overlays rebuilt from saved page boxes; live run `handwritten_ro` | VERIFIED. Offline, all 9 and 29 boxes are on page-size sheets, outlined on all four edges, with centers clear, on a scan with no text layer; the old index 2 heading box sits a line low and the index 7 table box stops above the last rows. Live, the index 2 verifier reports the heading box one line too low and the index 7 verifier reports the table box cutting off its bottom row. Both corrections applied. Sheets rebuilt from the corrected boxes show the heading box on the printed heading and the table box around every row. |
 | AC-009 | `test_overlays.py`; `test_budget.py` image counts; `test_a_turned_page_s_marked_copy_outlines_its_box_where_the_upright_image_shows_it` | VERIFIED. Turned and wide pages, overlapping boxes, malformed boxes and shared references; no sheets and no cost with verification off. |
-| AC-010, AC-011 | `test_readings.py` (4); `test_a_reading_on_a_later_page_keeps_its_ranges_in_the_joined_table_s_rows`; `test_a_crossing_answer_is_quoted_once_in_order_beside_both_option_states` | VERIFIED offline. A reading across a rule keeps each piece's own match in order; one-cell readings, text a cell lacks and overlapping readings are refused; ranges survive a page join; the domain quotes the answer once beside both checkbox states. The `handwritten` index 1 clause needs a live run (AC-034). |
-| AC-012, AC-013 | Four-document replay | PARTIAL. Saved `imnci` answers predate links, so 12 links stay unresolved, as Developer recorded. The index 59 clause needs a live run (AC-034). |
+| AC-010, AC-011 | `test_readings.py` (4); `test_a_reading_on_a_later_page_keeps_its_ranges_in_the_joined_table_s_rows`; `test_a_crossing_answer_is_quoted_once_in_order_beside_both_option_states`; live run `handwritten_ro` | VERIFIED. Offline: a reading across a rule keeps each piece's own match in order; one-cell readings, text a cell lacks and overlapping readings are refused; ranges survive a page join. Live, index 1: the verifier's corrected table keeps the checked "Yes" and unchecked "No" cells with the writing that crosses between them, recorded as one reading of five pieces alternating between the two cells. After the page join it sits on row 13 of `u-p0000-011`. The domain holds it once, in piece order, as a sentence without either option label, beside options Yes (checked) and No (unchecked), each quoting its own cell; the cell copies keep both states. Row 13 has no coverage gap. |
+| AC-012, AC-013 | Live run `imnci_p60` (all pages, after the page 60 run); `test_pictures_placed_in_a_joined_table_s_cells_are_listed_by_the_cells_holding_them`; `test_a_failing_answer_is_sent_back_and_kept_with_its_failures_listed`; `test_a_picture_the_mapping_leaves_out_shows_in_its_cell_as_left_out_with_why`; `test_a_cell_naming_no_figure_is_broken_and_a_figure_two_cells_name_is_a_conflict`; `test_a_table_and_its_picture_share_one_window_and_a_spanning_cell_lists_it_once` | VERIFIED. Live: the proposed schema gives each cell a `pictures` list, and on index 59 the domain holds 2, 3, 3, 2 and 2 pictures under the five cells of the table's second row. Each picture is its own record citing its cell and its figure unit on page 59. Across the document all 69 figures are recorded once, every citation names its own page, the 12 linked figures sit under their own cells, and coverage shows no figure gap. Offline: links survive a page join; a citation outside its window is sent back; a picture the mapping leaves out reads `left_out` with its reason in its cell's line; a link to a missing figure reads `broken`; a figure two cells name reads `conflict` and travels with neither table; and under a tight window limit a table and the picture in its row-spanning cell share one window, listed once each way. |
 | AC-014, AC-015 | `test_projection.py` styled-text test; `test_domain_schema.py` pack boxes; `imnci` request rebuilt from saved outputs | VERIFIED offline. In the rebuilt window, table `u-p0056-002` sits in outer box `c-p0055-c01` (pages 55–56) while its section is `u-p0055-017`, a heading inside child box `c-p0055-c03`. Heading `u-p0056-001` keeps `left_out` with its reason. |
-| AC-016, AC-017 | Existing field-type tests; probe widget tests replaced | PARTIAL. Undisplayed export values and states are no longer reported. The `get_photo` index 6 clause needs a live run (AC-034). |
+| AC-016, AC-017 | Live run `get_photo_p7` (all pages, after the page 7 run); `test_a_checkbox_and_a_radio_button_alike_in_print_reach_each_later_model_by_type`; probe widget tests; `test_an_edited_proposal_is_mapped_again_and_kept_after_the_document_changes`; `test_a_schema_with_recursion_and_any_of_is_filled_and_left_unchanged`; `test_enums_finds_values_not_printed_and_ignores_case_spacing_and_numbers` | VERIFIED. Live, index 6 has no PDF widgets, and both signature fields reach the domain with `field_type` `signature` and `is_signed` false, each citing its own unit; the run without the change gave one as a generic field. The document has no checkboxes or radio buttons. Offline, a checkbox and a radio button printed alike and both unchecked reach the proposer, the projector and both verifiers with their own types; the test fails on the source before field types were sent. Undisplayed export values and states are not reported. Edited and supplied schemas stay unchanged, and enum checks read printed text only. |
 | AC-018, AC-019 | Four-document replay; offline example | VERIFIED offline. The three `handwritten` rows formerly listed are credited, and each removed support exposes its gap. |
 | AC-020 | `test_coverage_lists_a_cell_no_copy_cites_and_a_line_quoted_only_in_part`; `test_an_equal_value_from_two_windows_keeps_the_support_of_both_places`; replay | VERIFIED. Equal values from two windows keep both supports, so a partly quoted line reads `partly_cited`. The new test fails on `70510b5` and passes now. |
 | AC-021 | `test_report_shows_projection_s_domain_coverage_and_review_issues`; `test_cli.py` summary | VERIFIED. Coverage file, loaded result, review issues and HTML agree. |
@@ -74,8 +78,8 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 | AC-030 | Full suites; hint retention; four-document replay | VERIFIED offline. All four replayed values are unchanged and `handwritten` regains its two supports (518 to 520). Hints keep 98–100% of spans on text-layer fixtures. |
 | AC-031 | `test_a_visible_arabic_title_and_subtitle_are_kept`; hint retention; version constants | VERIFIED. Arabic keeps 98.0% of spans (20.4% before the fix). No probe, prompt or output version changed. |
 | AC-032 | Replay, hint retention, repricing and estimates | VERIFIED offline. Losses come from processing, not the model. No saved run had verification on, so on and off are compared through estimates only. |
-| AC-033 | Full suites and doctests on 3.13 and 3.14; ruff, ty, interrogate; build, `twine check --strict`, lock check | PARTIAL. All pass on macOS. Windows install and use is unavailable here; the user will push the branch and share CI's Windows wheel result. |
-| AC-034 | Approved live runs, run by the user | PENDING. Approved on 2026-12-18; the user runs the commands Tester gave. `handwritten` waits for the F-5 fix. |
+| AC-033 | Full suites and doctests on 3.13 and 3.14; ruff, ty, interrogate; build, `twine check --strict`, lock check; CI on draft PR 53 at `6777a44` | PARTIAL. All local checks pass on macOS. On CI, the wheel install and smoke test pass on Ubuntu and macOS; Windows and the Python 3.14 test job are pending. CI's lint job fails: `just lint` regenerates nine reference pages under `docs/src/content/docs/reference/` from docstrings, and they are stale, so CI skipped its own 3.13 tests. Pending Documenter (AC-035 covers the reference): run `just docs-reference`, commit the pages, and CI's lint job passes. |
+| AC-034 | Approved live runs `handwritten_ro`, then `imnci_p60` and `get_photo_p7` (each first on one page, then on all pages) | VERIFIED. Each `report.html` shows the models, the verification requested for every step, the selected pages and their page images, the recovery notice, warnings, review issues and spend by step, for the run and the folder. Per page and for the survey it also says whether a verifier ran, so reused verified work in the unverified `imnci` run stays visible. Totals equal `run.json` and `cost.jsonl` for every folder, with no unpriced request. `handwritten_ro` has 23 remaining review issues (22 `heading_left_out`, 1 `box_forms_differ`); `get_photo_p7` 5 `heading_left_out`; `imnci_p60` 374 (184 `heading_left_out`, 98 `text_added`, 81 `text_outside_box`, 10 `reading_order`, 1 `contents_unmatched`). Offline provider results live only in tests. |
 | AC-035 | None | PENDING Documenter. Guides, examples and reference. |
 
 ## Scenario Budget
@@ -100,6 +104,9 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 | `projecting/support.py` | Existing coverage tests | 1: crossing answer quoted beside both states | NONE |
 | `projecting/merging.py` | F-1 reproducer (matched record keys) | 1: an equal value from two windows keeps both supports | NONE |
 | `pyproject.toml` | Existing provider tests on `gpt-6.2-astra` | 1: every step and verifier on `openai:gpt-6.3-astra` | NONE |
+| `assembling/prompts.py` | Existing field and pack tests | 1: a checkbox and a radio button printed alike reach the proposer, projector and their verifiers with their own types | NONE |
+| `assembling/evidence.py` | Joined-table picture test in `test_chains.py` | 3: a left-out picture keeps its status and reason in its cell; a link to a missing figure is broken; a figure two cells name is a conflict with no owner | NONE |
+| `projecting/places.py` | Window cut tests | 1: a table and the picture in its row-spanning cell share one window under a tight limit | NONE |
 | Other changed files | Existing suite | 0 | NONE |
 
 The async keyword case is charged to `api.py` only. Its folder and denial
@@ -129,29 +136,46 @@ their existing allocations:
 
 ## Execution Evidence
 
-All runs from the repository root on 2026-12-18, against `4c83c57` and the
-tests digest above, with no network access for model calls.
+Offline checks ran from the repository root on 2026-12-18, against `6777a44`
+and the tests digest above, with no network access for model calls. Earlier
+offline results whose inputs `6777a44` does not touch are kept and say so.
 
 - **Full suite, Python 3.13.**
   `.venv/bin/python -B -m pytest -q -n auto -p no:cacheprovider -m 'not costs-money' --tb=short -rfE`:
-  684 passed, 0 failed, exit 0 (668 before this pass's 16 new tests). The F-5
-  reproducer was added afterward: `test_replay.py` gives 5 passed and 1 failed
-  (the reproducer), as expected.
+  685 passed, 0 failed, exit 0. `test_replay.py` alone: 6 passed. Before the
+  fix the reproducer failed at `supplement is not None`. With the four new
+  `test_projection.py` scenarios: 689 passed, 0 failed.
 - **Full suite, Python 3.14.** The same command with the scratch 3.14.10
   environment from `UV_PROJECT_ENVIRONMENT=… uv sync --offline --locked --python 3.14`:
-  684 passed, exit 0.
+  685 passed, exit 0; 689 passed with the new scenarios.
 - **Doctests.** `python -B -m pytest -q -p no:cacheprovider --doctest-modules src`:
-  123 passed and 1 skipped (an explicit `+SKIP`) on both interpreters. F-4 is
-  fixed.
+  123 passed and 1 skipped (an explicit `+SKIP`) on both interpreters.
 - **Static and package checks.** `ruff check` and `ruff format --check` on
-  examples, scripts, src and tests passed. `ty check` passed after the test
-  fixes listed above. `interrogate` reported 100%. `uv lock --check --offline`,
-  `uv build --offline` and `twine check --strict` on the wheel and sdist passed.
-  The `uv` commands ran outside the sandbox, which blocks the uv cache.
+  examples, scripts, src and tests passed. `ty check` passed. `interrogate`
+  reported 100%. `uv lock --check --offline`, `uv build --offline` and
+  `twine check --strict` on the wheel and sdist passed. The `uv` commands ran
+  outside the sandbox, which blocks the uv cache.
 - **Validity of new tests.** On source from `70510b5` (via `PYTHONPATH`), the
   equal-value test fails at the support list. On source from before `a049c22`,
-  the Astra test fails at `reasoning`. Earlier controls for the replay,
-  supplement and readings tests still hold.
+  the Astra test fails at `reasoning`. On `30e6af8` the F-5 reproducer fails
+  and on `6777a44` it passes. On source from before `b3c00fe`, the field-type
+  test fails because the requests carry no `field_type`, the left-out picture
+  test fails because cell lines list no figures, and the window test fails
+  because the picture gets a window apart from its table. The link-status test
+  needs `assembling/evidence.py`, which that source lacks; it asserts exact
+  statuses on both sides. Earlier controls for the replay, supplement and
+  readings tests still hold. `ruff`, `ruff format --check` and `ty` pass with
+  the new tests.
+- **Supplements across fixtures after the fix** (sockets blocked, counts only).
+  Pages with a supplement are unchanged: `improperly_redacted` 1 of 1, CAPS 8
+  of 8, 1040 (1950) 4 of 4, W-9 6 of 6, Arabic 2 of 2, Chinese 2 of 2; none on
+  `non_redacted`, `properly_redacted`, BLS, `scan`, the W-9 instructions and
+  their rotated copy, or the gazette.
+- **`handwritten` index 0 after the fix** (authorized, sockets blocked). The
+  supplement is present, with changed pixels along the watermark's diagonal.
+  The contacts area was viewed: every phone number and email is legible.
+  Nothing was transcribed. Its SHA-256 equals the live run's
+  `inputs.supplement.sha256`.
 - **Hint retention by span** (scratch script, sockets blocked, counts only):
   `imnci` 97.9% (7,160 of 7,310); `irs_pub1_arabic` 98.0%;
   `caps_english_hl_pages_28_35` and `irs_form_1040_1950` 98.7%;
@@ -197,26 +221,57 @@ tests digest above, with no network access for model calls.
   pauses off, sockets blocked): `handwritten` all 10 pages USD 11.04 with
   recovery off and 11.53 with it on; `imnci` page 60 (index 59) USD 8.10;
   `get_photo` page 7 (index 6) USD 1.46.
+- **Live runs by the user** (Claude Opus 5.5 for every step, pauses off;
+  outputs reviewed read-only).
+
+  | Run | Command options | Status | Spend (USD) | Estimate |
+  | --- | --- | --- | --- | --- |
+  | `handwritten_ro` | all pages, `-vf`, `-ro`, `-mc 14` | completed, every step | 10.902039 | 11.53 |
+  | `imnci_p60` | `-p 60`, `-vf`, `-mc 10` | stopped after extraction, `missing_page_files` | 3.176955 | 8.10 |
+  | `get_photo_p7` | `-p 7`, `-vf`, `-mc 3` | stopped after extraction, `missing_page_files` | 0.745602 | 1.46 |
+  | `imnci_p60` again | all pages, verification off, same folder | completed; survey and page 60 reused | 37.618836 | 50.16 |
+  | `get_photo_p7` again | all pages, `-vf`, same folder | completed; survey and page 7 reused | 6.622497 | 8.36 |
+
+  Folder totals: `imnci_p60` 40.795791 over 237 ledger lines, `get_photo_p7`
+  7.368099 over 57. All five runs together: USD 59.07.
+
+  `handwritten_ro` spend by step: survey 0.37, extraction 4.68, page breaks
+  0.99, assembly 1.18, schema 0.93, projection 2.74. It and `get_photo_p7`
+  logged `max_cost_exceeded` and the user let them go on. Results of the
+  authorized run sit under `recovered/<pdf sha256>/`, while the folder's top
+  level keeps the survey and `current.json` with recovery off. The `-p` runs
+  were my error: a page selection cannot reach the domain.
+- **Full-run estimates** (same method, sockets blocked, copies of the
+  `-p` folders so saved work counts). `imnci` all 94 pages: USD 112.23 in a new
+  folder, 103.12 more in the `imnci_p60` folder (survey and page 60 reused), or
+  50.16 more there with verification off. `get_photo` all 9 pages: USD 9.99 in
+  a new folder, 8.36 more in the `get_photo_p7` folder. Actual spend came to
+  39% to 95% of the estimates (75% and 79% for these two).
 - **Reused first-pass results.** AC-026 repricing and the estimate rises
   recorded then (14–19% early estimates) still hold: their inputs did not
   change.
 
 ## Open Findings and Dependencies
 
-- **F-5, `IMPLEMENTATION`, AC-006 and the spec's index 0 criterion.**
-  - Defect: `extracting/replay.py` records a covering paint by comparing the
-    target surface just before and after the operation. Inside a clip that is
-    not axis-aligned, MuPDF's draw device paints on a separate layer and only
-    composites it at `pop_clip`, so the comparison sees no change and nothing
-    is recorded. The spec requires replay to preserve each operation's clip and
-    names `handwritten` index 0, whose watermark is drawn this way.
-  - Reproducer: `test_text_clipped_to_a_turned_shape_over_a_scan_shows_the_scan_s_strokes`
-    in `tests/pydelity/extracting/test_replay.py`, and the authorized
-    `handwritten` index 0 render.
-  - Required: a supplement for covering paint inside such clips, still without
-    bypassing a clip, mask or group. The reproducer must pass unchanged.
-- **F-1 to F-4: resolved.** Their reproducers pass unchanged and the replay
-  confirms F-1 on real outputs.
+- **Windows, AC-033 (blocking).** The user opened draft PR 53 at `6777a44`,
+  the assessed source. Its Windows wheel job is pending. The four new
+  scenarios are uncommitted, so the PR does not hold them yet. Needed: the
+  Windows result, and the tests committed to the branch.
+- **Stale reference pages, AC-033 and AC-035 (pending Documenter).** CI's lint
+  job regenerates the reference pages and fails on the diff: new CLI options,
+  configuration keys, estimate and ledger fields, document, page, survey and
+  coverage fields, Python API parameters and estimate constants. The changes
+  are generated text only, so they show no source defect. My local checks ran
+  `ruff`, `ty` and `interrogate` one by one and missed this generator; `just
+  lint` is the complete lint check. Tester does not edit documentation.
+- **Correction to this report.** Before the full runs, the AC-016 row said
+  existing tests kept checkbox and radio types apart. No committed test did;
+  Developer checked it with a script. The new field-type test now covers it,
+  and the three AC-013 scenarios cover the link cases Developer checked the
+  same way.
+- **F-1 to F-5: resolved.** Their reproducers pass unchanged. The replay
+  confirms F-1 on real outputs and the live run confirms F-5 on `handwritten`
+  index 0.
 - **Observations, not routed as defects.** They follow the spec's
   conservative rules and are for the Reviewer and Documenter to weigh.
   - Overlapping glyph boxes: any later separate text operation whose glyph box
@@ -225,12 +280,22 @@ tests digest above, with no network access for model calls.
   - Contrast threshold: 24 drops a light-grey footer with contrast 20.
   - Ignoring `ActualText`: small-caps hints read mixed-case (`Grade r`).
   - The filter makes the `imnci` probe several times slower.
+  - The `imnci` run with verification off leaves 374 review issues, mostly
+    headings left out of the outline and extraction text checks. They are the
+    expected cost of skipping verifiers, not defects.
+  - In `handwritten_ro` the index 1 extraction marks the slash in
+    "leave / vacate" as a mark span. The domain quotes it as a mark and
+    coverage counts it, so nothing is lost; it is model output.
   - Replay counts any later stroke over an earlier fill edge or ruling as
     cover. With recovery on, every page of five of the nine public fixtures
     with a text layer gets a supplement, and it shows box borders and small
     segments at line crossings removed. Estimates
     already count one supplementary image per authorized page.
-- **User decisions, 2026-12-18 (all answered; `BlockedOn` is `NONE`).**
+- **User decisions, 2026-12-18.** Q1 to Q5 are answered. Q6, a pull request
+  for CI, is answered: the user opened draft PR 53. Q7 is open and recorded in
+  `BlockedOn`: commit the four new scenarios to the PR.
+  - Q5, AC-012 and AC-016: the user ran full `imnci` (verification off) and
+    `get_photo` (verification on) runs in the earlier folders.
   - Q1, AC-006: render `handwritten` index 0 locally; Tester may view it.
   - Q2, AC-008: Tester may view the overlay sheets.
   - Q3, AC-034: live Claude Opus 5.5 runs approved; the user runs the commands
@@ -244,22 +309,12 @@ tests digest above, with no network access for model calls.
 
 ## Resume or Handoff
 
-Suspended Assignment 1 was restored when the earlier Recovery Frame 1 returned.
-F-5 now routes to Developer as `FAILURE`, `IMPLEMENTATION`, with a new Recovery
-Frame 1 and `ResumeAt: TESTING`. Developer corrects `extracting/replay.py`
-without editing Tester-owned tests; the reproducer must pass unchanged.
+Suspended Assignment 2 was restored when the F-5 Recovery Frame 1 returned.
+F-5 is verified, and every current AC has its live and offline evidence except
+AC-033's Windows result and AC-035, which waits on Documenter.
 
-On resume, Tester reruns the replay and extraction tests and the full suites,
-renders `handwritten` index 0 again (authorized) and checks that the supplement
-shows the covered details at their places, then folds in the user's live-run
-outputs and CI's Windows result. Hand off to Reviewer (`IMPLEMENTATION`) only
-when no present-phase evidence is missing.
-
-### Suspended Assignment 2
-
-`Recovery Frame`: `1` `Recovery Reason`:
-`Replay misses covering paint inside a turned clip, so handwritten index 0 gets no supplement: F-5 in the verification report.`
-`Purpose`: `FULL` `Target`: `NONE` `Assessed Inputs`:
-`src at 4c83c57 with no uncommitted source change; tests diff plus new files 20f0a57c3f4e26e8; scope 3b46a2b06efc5746; spec f147feb7a3ce38f1; plan 1fabea2d4fa558ac`
-`Next Action`:
-`Reconcile the F-5 fix, rerun test_replay.py, the extraction tests and the full suites on 3.13 and 3.14 with the doctests, re-render handwritten index 0 and check its supplement, then record the user's live-run outputs and CI's Windows result.`
+Next action: read PR 53's checks once the Windows wheel and Python 3.14 jobs
+finish, and check that the head still holds `6777a44` plus only the four new
+scenarios once committed. If Windows passes and the only CI failure is the
+stale reference pages pending Documenter, mark the report `COMPLETE`, run
+`node .standards/bin/check.mjs`, and hand off to Reviewer (`IMPLEMENTATION`).
