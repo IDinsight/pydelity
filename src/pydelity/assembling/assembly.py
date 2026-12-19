@@ -50,10 +50,10 @@ nothing is asked, and each text keeps the plain version the previous
 ``document.json`` held for the same text, runs and language unless ``overwrite`` is
 set.
 
-Each text keeps its previous translation and the translation's plain version
-unless ``overwrite`` is set or ``translate_to`` names a different language. The
-document's translation record keeps their language and loses its fingerprint,
-so translation, when it runs, finds them again from its own answers.
+Each text can keep its previous translation and the translation's plain version
+unless ``overwrite`` is set or ``translate_to`` names a different language. When a
+target is set, the runner checks the held values against translation's current
+answers before writing the document.
 
 While assembly's verifier is on, it reviews each decision, chain answer, outline and
 batch of plain versions right after the answer is accepted, and the answer file is
@@ -204,7 +204,7 @@ from pydelity.utils.answers import (
 )
 from pydelity.utils.check_retries import mark_kept
 from pydelity.utils.coroutines import warn
-from pydelity.utils.files import load_model, write_model_atomic
+from pydelity.utils.files import load_model
 from pydelity.utils.fingerprints import fingerprint, prompt_hash
 from pydelity.utils.pdf import PdfInfo
 from pydelity.verifying.schemas import BreakFile, BreakPage, BreakVerdict
@@ -1420,12 +1420,6 @@ def _hold_translations(
     changed = [map_texts(unit, keep) for unit in units]
     if not kept:
         return changed, None
-    logger.info(
-        "Assembly: {texts} keep the translations into {language} that {name} held",
-        language=record.language,
-        name=DOCUMENT_FILE_NAME,
-        texts=_count(kept, "text"),
-    )
     return changed, record.model_copy(
         update={"answers": [], "fingerprint": None, "inputs": None}
     )
@@ -2505,6 +2499,34 @@ def _plan_plain(
     return planned
 
 
+def _previous_document(
+    *, config: Config, pdf_sha256: str, saved: DocumentFile | None
+) -> DocumentFile | None:
+    """Find the source of held variants after a page or verdict changed.
+
+    Only a published document can satisfy the reuse check for the whole
+    assembly. A withdrawn one can supply variants for matching texts.
+    """
+
+    if config.overwrite:
+        return None
+    if saved is None:
+        data = publication.previous_document(config.output_folder)
+        if data is None:
+            return None
+        try:
+            saved = DocumentFile.model_validate_json(data)
+        except ValidationError:
+            return None
+    if (
+        saved.pdf_sha256 != pdf_sha256
+        or saved.assembly.inputs.pdf_sha256 != pdf_sha256
+        or _damage(saved) is not None
+    ):
+        return None
+    return saved
+
+
 def _read_breaks(
     *, output_folder: Path, pages: Sequence[CurrentPage]
 ) -> list[_CurrentBreak]:
@@ -3033,7 +3055,7 @@ class AssemblyPlan:
 
 @dataclass(frozen=True)
 class AssemblyResult:
-    """The document assembly wrote or reused, and how many answers it asked for.
+    """The document assembly built or reused, and how many answers it asked for.
 
     Attributes
     ----------
@@ -3167,7 +3189,7 @@ async def assemble_document(
     on_attached: Callable[[PdfTransport], None],
     pdf: PdfInfo,
 ) -> AssemblyResult:
-    """Ask for the decisions, chains, outline and plain versions not saved, then write.
+    """Build the document from the saved and newly requested answers.
 
     The decisions come first. Once they are made, the chains are found again from
     them, and the chains with no saved answer are asked about. The outline and the
@@ -3270,8 +3292,6 @@ async def assemble_document(
         joined=joined,
         outline=outline,
     )
-    write_model_atomic(model=document, path=config.output_folder / DOCUMENT_FILE_NAME)
-    logger.info("Assembly: wrote {name}", name=DOCUMENT_FILE_NAME)
     # While the verifier is on, each answer sent gets one review. The plan's
     # decisions and chains keep the saved answers found when planning, so the lists
     # to send name the answers sent.
@@ -3744,7 +3764,9 @@ def plan_assembly(
             config=config,
             pdf_sha256=inputs.pdf_sha256,
         ),
-        previous=None if config.overwrite else saved,
+        previous=_previous_document(
+            config=config, pdf_sha256=inputs.pdf_sha256, saved=saved
+        ),
         saved=None,
         verify=config.verify_assembly,
     )

@@ -15,7 +15,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import RLock
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, TypedDict
 
 # Third Party Library
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -46,6 +46,14 @@ _NEUTRAL = ("pdf_facts.json", "pdf_survey.json")
 _PAIR = ("domain.json", "domain_coverage.json")
 _SHARED = ("cost.jsonl", "uploads.json")
 type _Hash = Annotated[str, Field(pattern=r"^sha256:[a-f0-9]{64}$")]
+_Retained = TypedDict(
+    "_Retained",
+    {
+        "document.json": tuple[_Hash] | tuple[_Hash, _Hash],
+        "translation": dict[_Hash, _Hash],
+    },
+    total=False,
+)
 
 
 class _Output(BaseModel):
@@ -61,12 +69,17 @@ class _Output(BaseModel):
 
 
 class _Index(BaseModel):
-    """Bind current outputs to one PDF and keep schema edit detection separate."""
+    """Bind published outputs and retained inputs to one PDF and permission."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
     pdf_sha256: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
     recover_obscured: bool
     outputs: dict[str, _Output]
+    # Keep the identity of a withdrawn document and any plain versions that
+    # depend on a pending translation. Neither is a published output.
+    dependencies: _Retained = Field(
+        default_factory=_Retained, exclude_if=lambda hashes: not hashes
+    )
     # Across a PDF change or interrupted replacement, either generated schema
     # can remain on disk. These hashes identify them without publishing either.
     proposal_sha256: tuple[_Hash, ...] = Field(
@@ -85,6 +98,7 @@ class _Session:
     inspecting: bool = False
     pairing: bool = False
     page_prompts: dict[int, "PageEvidence"] = field(default_factory=dict)
+    pending_plain: dict[str, str] = field(default_factory=dict)
     reviewers: dict[str, str] = field(default_factory=dict)
     prompts: dict[str, str] = field(default_factory=dict)
     proposals: dict[str, list[str]] = field(default_factory=dict)
@@ -103,6 +117,7 @@ def _bound_index(folder: Path, *, authorized: bool, digest: str) -> _Index:
         return _Index(outputs={}, pdf_sha256=digest, recover_obscured=authorized)
     if index.pdf_sha256 != digest:
         index.proposal_sha256 = _schema_hashes(index)
+        index.dependencies = {}
         index.outputs.clear()
         index.pdf_sha256 = digest
     return index
@@ -209,6 +224,21 @@ def _digest(data: bytes) -> str:
     """Hash the exact bytes read or written."""
 
     return f"sha256:{hashlib.sha256(data).hexdigest()}"
+
+
+def _document_hashes(
+    *, folder: Path, index: _Index, replacement: _Output
+) -> tuple[_Hash] | tuple[_Hash, _Hash]:
+    """Keep the possible identities of the file across an atomic replacement."""
+
+    hashes = index.dependencies["document.json"]
+    if len(hashes) == 1:
+        return replacement.sha256, hashes[0]
+    # A prior replacement was interrupted. Keep only the file still on disk.
+    data = previous_document(folder)
+    if data is None:
+        return (replacement.sha256,)
+    return replacement.sha256, _digest(data)
 
 
 def _domain_dependencies(
@@ -354,9 +384,14 @@ def _publish(*, data: bytes, path: Path, snapshot: _Output | None = None) -> Non
     _withdraw(folder=folder, index=index, names={name}, replacement=entry)
     files.replace_bytes(data=data, path=path)
     index.outputs[name] = entry
+    active = _ACTIVE.get()
     if name == "schema_proposed.json":
         index.proposal_sha256 = ()
-    active = _ACTIVE.get()
+    elif name == "document.json":
+        index.dependencies = {}
+        if active is not None and active.pending_plain:
+            index.dependencies["translation"] = active.pending_plain
+            active.pending_plain = {}
     if active is None or not active.pairing:
         try:
             _save(folder=folder, index=index)
@@ -364,6 +399,8 @@ def _publish(*, data: bytes, path: Path, snapshot: _Output | None = None) -> Non
             # A later run-status write must not publish a failed replacement.
             if name == "schema_proposed.json":
                 index.proposal_sha256 = _schema_hashes(index)
+            elif name == "document.json":
+                index.dependencies["document.json"] = (entry.sha256,)
             index.outputs.pop(name, None)
             raise
 
@@ -472,7 +509,20 @@ def _withdraw(
     """Unpublish stale results before the first replacement or model call."""
 
     removed = _dependents(index=index, names=names).intersection(index.outputs)
-    if "schema_proposed.json" in names:
+    if "document.json" in removed:
+        index.dependencies["document.json"] = (index.outputs["document.json"].sha256,)
+    if (
+        "document.json" in names
+        and replacement is not None
+        and "document.json" in index.dependencies
+    ):
+        index.dependencies["document.json"] = _document_hashes(
+            folder=folder, index=index, replacement=replacement
+        )
+        active = _ACTIVE.get()
+        if active is not None and active.pending_plain:
+            index.dependencies["translation"] = active.pending_plain
+    elif "schema_proposed.json" in names:
         # Save both possible identities before replacing the file. A crash
         # can occur on either side of the rename, before the next index write.
         pending = None if replacement is None else replacement.proposal_sha256
@@ -719,6 +769,42 @@ def previous(folder: Path, *, digest: str) -> dict[str, str]:
     }
 
 
+def previous_document(folder: Path) -> bytes | None:
+    """Read intact document bytes only as a source of whole-text variants.
+
+    An answer can fail validation before the document is withdrawn. In that
+    case its published hash still identifies the document's own bytes.
+    """
+
+    active = _ACTIVE.get()
+    if active is None or active.inspecting or folder != active.selected:
+        return None
+    path = folder / "document.json"
+    _locate(path)
+    index = active.indexes[folder]
+    entry = index.outputs.get("document.json")
+    hashes = (entry.sha256,) if entry else index.dependencies.get("document.json")
+    if not hashes:
+        return None
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
+        return None
+    return data if _digest(data) in hashes else None
+
+
+def previous_plain() -> dict[str, str]:
+    """Identify plain versions withheld while their translations were pending."""
+
+    active = _ACTIVE.get()
+    if active is None or active.inspecting:
+        return {}
+    pending = active.indexes[active.selected].dependencies.get("translation")
+    if pending and previous_document(active.selected) is not None:
+        return pending
+    return {}
+
+
 def previous_proposals(folder: Path) -> tuple[str, ...]:
     """Identify the last published proposal or an interrupted replacement.
 
@@ -775,6 +861,14 @@ def request(*, inputs: dict[str, Any], prompt: object) -> str:
     if active is not None:
         active.prompts[key] = digest
     return key
+
+
+def retain_plain(hashes: dict[str, str]) -> None:
+    """Keep plain-version hashes with the next assembly until translation finishes."""
+
+    active = _ACTIVE.get()
+    if active is not None:
+        active.pending_plain = hashes
 
 
 def reviewed[ModelT: BaseModel](model: ModelT, *, path: Path) -> ModelT:

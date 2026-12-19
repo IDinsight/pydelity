@@ -279,8 +279,59 @@ reviewed work. Pauses, stops and failures expose only valid progress.
   unchanged. Resume asked only the translator and simplifier for Spanish. After
   projection, repeating Spanish and returning to French sent no requests. No
   live calls or new recovery.
+- Third review recovery, frame 1 at `477384a`. From the repository root on
+  macOS, ran `.venv/bin/python -B -` with the loopback guard, dummy keys and
+  temporary outputs in check A of the
+  [implementation review](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md).
+  Reproduced K–M before changing source. Rechecking breaks or extraction lost
+  all 36 sets of variants in K and the cited translation in L. M showed `Rouge`
+  after the instructions changed.
+- Repeated G–M on the source identified in Plan Notes. In K, assembly,
+  page-break review and changed extraction each kept all 36 plain versions,
+  translations and translated plain versions with the options off. Repeats made
+  no requests. Re-enabling both options after either upstream change made no
+  requests. In L, both plain-text settings preserved the value, citations,
+  variants and French language of `/grades/1/note` through reload. In M,
+  unchanged instructions kept `Rouge` and resumed without requests. With changed
+  instructions, the pause kept `Red` as the source and hid `Rouge` from the
+  result, `load` and HTML. Resume sent the new instructions to the translator
+  and simplifier and returned `Red`. G–J kept the reviewed schema correction,
+  supplied schema and target-language behavior.
+- With the same setup, paused twice during extraction and interrupted writes
+  before and after document replacement and at index publication. While
+  withdrawn, the document and dependent pair stayed unavailable. Each failed
+  write resumed with all 36 sets of variants and no requests. Changed or missing
+  document bytes, a missing binding, overwrite and the same texts on a different
+  PDF supplied no variants. Checked permission separation at bind, inspection, a
+  mixed index and a symbolic link. Standalone and async assembly agreed with
+  reload. Estimates left the index unchanged.
+- Varied the model, instructions, retry settings, review, concurrency, cached
+  alternatives and damage to either kind of translation answer. Only current
+  values appeared at the pause. Review alone sent only reviews. A damaged answer
+  repeated only its own request. A further check found that withholding a
+  pending translation could lose its plain version with plain text off.
+  Rechecked with `Red`, `Rouge` and a distinct `Rouge plain`, then with styled
+  text. An unchanged translation regained its plain version after review,
+  repeated assembly and a failed write. A changed source language, translation
+  or run, or damaged plain answer, kept that version out. No simplification was
+  requested with plain text off.
+- Rechecked B with simulated limits of $0.01 and $0.25. Neither stop exposed the
+  prior document, domain or coverage. Resume asked only the translator and
+  simplifier. Repeating Spanish and returning to French made no requests. An
+  edited schema survived page-break review. Used the committed scan and
+  generated blank PDFs with local stand-ins. No live model calls, charges or new
+  views of concealed content.
 
 **Implementation Notes**
+
+Withdrawal retains the document's own hash separately from published outputs in
+`current.json`. The two possible hashes during replacement cover either side of
+the rename. Assembly checks the binding and intact bytes before matching
+individual texts, languages and runs. The runner checks translations against the
+requested answers and review status before writing assembly. With plain text
+off, the index can hold hashes of a source and its withheld pair until
+translation finishes. Resume uses only matching saved answers, including the
+translation's wording and runs. The index stores no withheld wording.
 
 Run the budget-stop example from the repository root. The mock ledger triggers a
 warning. Expect `Before fr`, `stopped None None None`, `Resumed es` and requests
@@ -2077,6 +2128,45 @@ with ExitStack() as stack:
 ---
 
 ## Plan Notes
+
+- Third implementation review recovery, frame 1 at `477384a`. Reopened only
+  DEV-003 for
+  [F-008](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-008)
+  and
+  [F-009](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-009).
+  DEV-003 is done. Rechecked DEV-018 pauses, estimates, reports and projection.
+  All 18 steps are done. The approved outcomes, dependencies, names, AUTONOMOUS
+  mode and locked tony style are unchanged. Scope, design, context, plan, source
+  and tests matched the reviewed inputs on entry. The prior full verification
+  covers source `b749645`.
+- SHA-256 of `git diff HEAD -- src/pydelity` on `477384a` is
+  `793f5a21b22cd2dfcfef50d1912312dacaca7e90c36b0878caf869490e17494b`. SHA-256
+  prefixes for `assembling/assembly.py`, `pipeline/current.py`,
+  `pipeline/runner.py` and `translating/translation.py` are `1c8db1884d054bb4`,
+  `d6014d1adc295a0e`, `8936dd82607da07d` and `e8a805e7477f1353`. Tests
+  unchanged, with `git diff b749645 -- tests` still at `f495f7970d4b648b`.
+- From the root on macOS,
+  `.venv/bin/ruff check --no-cache examples scripts src tests`,
+  `.venv/bin/ruff format --check --no-cache examples scripts src tests`,
+  `.venv/bin/ty check examples scripts src tests --output-format concise`,
+  `uv lock --check --offline` and `git diff --check` passed. Ran
+  `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=short --disable-warnings tests`
+  and
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=short --disable-warnings --doctest-modules src`
+  on 3.13.9. Repeated with 3.14.10 using a temporary copy of source and package
+  metadata and `uv sync --offline --locked --python 3.14`. Ran the second suite
+  against the checkout's tests and its doctests in the copy. Each Python passed
+  697 tests with 34 warnings and 123 doctests with five warnings and one marked
+  skip (`open_pdf` needs `report.pdf`). In the copy, `.venv/bin/interrogate src`
+  passed at 100%, `uv build --offline --quiet --python 3.14` built both
+  distributions and `.venv/bin/twine check --strict dist/pydelity-*` passed. No
+  Windows or CI run.
+- The new publication and translation checks affect the prior evidence. Frame 1
+  requires full independent testing before implementation review resumes.
+  Reassess K–M and G–J, retained plain versions during review, interruption,
+  edits, budgets and PDF and permission isolation against the current files. No
+  unfinished Developer assignment was interrupted. Reviewer retains the
+  findings. AC-035 remains with Documenter.
 
 - Second implementation review recovery, frame 1 at `54ec791`. Only state and
   review changed from the assessed `603c45e`. The scope, design, context, plan

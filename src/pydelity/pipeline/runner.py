@@ -212,6 +212,8 @@ from pydelity.translating.translation import (
     TRANSLATION_FOLDER_NAME,
     TranslationPlan,
     TranslationResult,
+    current_translations,
+    pending_plain_hashes,
     plan_translation,
     translate_document,
     translation_plain_request_sizes,
@@ -635,7 +637,11 @@ async def _assembly(
             step.outputs.append(f"{ASSEMBLY_FOLDER_NAME}/")
         step.outputs.append(DOCUMENT_FILE_NAME)
         if saved is not None:
-            run.document = saved
+            run.document = (
+                saved
+                if _TRANSLATION_STEP in follows
+                else _publish_assembly(saved, config=config, reused=True)
+            )
             step.end("reused")
             return
         publication.invalidate(DOCUMENT_FILE_NAME)
@@ -656,7 +662,7 @@ async def _assembly(
                 on_attached=step.record_transport,
                 pdf=run.pdf,
             )
-        run.document = result.document
+        run.document = _publish_assembly(result.document, config=config, reused=False)
         run.chains_asked = result.chains_asked
         run.decisions_asked = result.decisions_asked
         run.outline_asked = result.outline_asked
@@ -3187,6 +3193,34 @@ def _prompt_chars(*, config: Config, facts: PdfFacts) -> tuple[int, int]:
         + len(json.dumps(SurveyVerdict.model_json_schema()))
     )
     return survey_chars, verifier_chars
+
+
+def _publish_assembly(
+    document: DocumentFile, *, config: Config, reused: bool
+) -> DocumentFile:
+    """Check held translations before a pause or standalone assembly can show them."""
+
+    checked = current_translations(document, config=config)
+    if reused and checked == document:
+        return document
+    publication.retain_plain(
+        pending_plain_hashes(checked, config=config, previous=document)
+    )
+    if checked.translation is not None:
+        kept = sum(
+            text.translation is not None
+            for unit in [*checked.units, *checked.furniture]
+            for text in unit_texts(unit)
+        )
+        logger.info(
+            "Assembly: {texts} keep the translations into {language} that {name} held",
+            language=checked.translation.language,
+            name=DOCUMENT_FILE_NAME,
+            texts=f"{kept} text{'' if kept == 1 else 's'}",
+        )
+    write_model_atomic(model=checked, path=config.output_folder / DOCUMENT_FILE_NAME)
+    logger.info("Assembly: wrote {name}", name=DOCUMENT_FILE_NAME)
+    return checked
 
 
 def _reconcile(record: RunRecord, *, ledger: Ledger) -> None:
