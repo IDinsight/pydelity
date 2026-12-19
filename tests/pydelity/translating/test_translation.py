@@ -135,6 +135,25 @@ def _item(
     return item | fields
 
 
+def _red(document: DocumentFile | None) -> tuple[str | None, str | None]:
+    """Read the translation of the list entry ``Red`` and its plain version.
+
+    Parameters
+    ----------
+    document
+        The document, which must be given.
+
+    Returns
+    -------
+    tuple[str | None, str | None]
+        The translation and the translation's plain version.
+    """
+
+    assert document is not None
+    (red,) = [text for text in _texts(document) if text.text == "Red"]
+    return red.translation, red.translation_plain
+
+
 def _run_asking(
     pdf: Path, *, config: dict[str, object]
 ) -> tuple[RunResult, list[CostEstimate]]:
@@ -926,6 +945,69 @@ def test_a_translation_verifier_problem_without_a_correction_is_listed(
     assert (issue.page_index, issue.details["unit"]) == (0, "u-p0000-001")
 
 
+@pytest.mark.parametrize(
+    ("wording", "plain"),
+    [("Rouge", "Le rouge"), ("Rouge vif", None)],
+    ids=["same-wording", "new-wording"],
+)
+def test_a_withheld_translation_regains_its_plain_version_only_with_the_same_wording(
+    blank_pdf: Callable[..., Path],
+    mock_providers: Callable[..., MockProviders],
+    plain: str | None,
+    survey_answer: Callable[..., dict[str, object]],
+    wording: str,
+) -> None:
+    """With plain text off, a translation hidden at the pause can get its plain back.
+
+    The first run translates ``Red`` as ``Rouge``, whose plain version is
+    ``Le rouge``. The next run turns plain text off and changes the instructions of
+    assembly and translation, so it pauses after assembly with the translation and
+    its plain version hidden. The run after the pause asks only the translator. When
+    the translator gives ``Rouge`` again, the saved plain version comes back. When it
+    gives ``Rouge vif``, the text has no plain version of its translation.
+    """
+
+    _start(
+        mock_providers,
+        survey_answer,
+        plain_texts={"Rouge": "Le rouge"},
+        translation_texts={"Red": "Rouge"},
+    )
+    pdf = blank_pdf(2)
+    first = pydelity.run(pdf, output_dir="out", pause=False, translate_to="fr")
+    assert _red(first.document) == ("Rouge", "Le rouge")
+    changed = {
+        "assembly": {"instructions": "Keep each list entry whole."},
+        "translation": {"instructions": "Use formal French."},
+    }
+    mock = _start(mock_providers, survey_answer, translation_texts={"Red": wording})
+
+    paused = pydelity.run(
+        pdf, advanced=changed, output_dir="out", plain_text=False, translate_to="fr"
+    )
+
+    assert paused.record is not None
+    assert paused.record.status == "paused"
+    assert _red(paused.document) == (None, None)
+    assert _red(pydelity.load("out").document) == (None, None)
+    before = len(mock.requests)
+
+    resumed = pydelity.run(
+        pdf,
+        advanced=changed,
+        output_dir="out",
+        pause=False,
+        plain_text=False,
+        translate_to="fr",
+    )
+
+    assert [
+        request.agent for request in mock.requests[before:] if request.route == "model"
+    ] == ["translator"]
+    assert _red(resumed.document) == (wording, plain)
+    assert pydelity.load("out").document == resumed.document
+
+
 def test_a_run_pauses_after_assembly_before_translation(
     blank_pdf: Callable[..., Path],
     log_messages: list[tuple[str, str]],
@@ -992,6 +1074,57 @@ def test_a_run_pauses_after_assembly_before_translation(
     ]
     assert len(_with_agent(mock, "translator")) == 1
     assert len(_with_agent(mock, "proposer")) == 1
+
+
+def test_rechecking_the_page_break_keeps_the_saved_translations_and_plain_versions(
+    blank_pdf: Callable[..., Path],
+    mock_providers: Callable[..., MockProviders],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """A new review of the page break keeps each unchanged text's saved versions.
+
+    The first run translates into French, with plain versions. The next run turns
+    page-break verification on, with plain text and translation off. The review of
+    the break makes assembly write the document again. Each text keeps its plain
+    version, its translation and the translation's plain version, nothing is sent for
+    them, and ``load`` gives the same document.
+    """
+
+    mock = _start(mock_providers, survey_answer)
+    pdf = blank_pdf(2)
+    first = pydelity.run(pdf, output_dir="out", pause=False, translate_to="fr")
+    assert first.document is not None
+    saved = [
+        (text.plain, text.translation, text.translation_plain)
+        for text in _texts(first.document)
+    ]
+    assert all(all(versions) for versions in saved)
+    before = len(mock.requests)
+
+    rechecked = pydelity.run(
+        pdf,
+        advanced={"page_breaks": {"verify": True}},
+        output_dir="out",
+        pause=False,
+        plain_text=False,
+    )
+
+    assert rechecked.record is not None
+    assert rechecked.record.status == "completed"
+    assert [(step.name, step.status) for step in rechecked.record.steps][2:4] == [
+        ("page_breaks", "completed"),
+        ("assembly", "completed"),
+    ]
+    assert not _with_agent(mock, "simplifier", start=before)
+    assert not _with_agent(mock, "translator", start=before)
+    assert rechecked.document is not None
+    assert [
+        (text.plain, text.translation, text.translation_plain)
+        for text in _texts(rechecked.document)
+    ] == saved
+    assert rechecked.document.translation is not None
+    assert rechecked.document.translation.language == "fr"
+    assert pydelity.load("out").document == rechecked.document
 
 
 def test_styled_texts_keep_their_runs_through_translation_and_its_plain_versions(
@@ -1080,6 +1213,64 @@ def test_styled_texts_keep_their_runs_through_translation_and_its_plain_versions
         french.styles,
     )
     assert french.translation_plain_styles == french.styles
+
+
+@pytest.mark.parametrize(
+    "changed", [True, False], ids=["new-instructions", "same-instructions"]
+)
+def test_the_assembly_pause_shows_a_held_translation_only_for_the_same_instructions(
+    blank_pdf: Callable[..., Path],
+    changed: bool,
+    mock_providers: Callable[..., MockProviders],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """At the pause after assembly, a held translation is shown only if still current.
+
+    The first run translates ``Red`` as ``Rouge``. The next run keeps French, changes
+    assembly's instructions and leaves the pause on, so it pauses after assembly.
+    With new translation instructions, the returned and loaded documents and the
+    report leave out ``Rouge``, and the run after the pause sends the instructions
+    and gets ``Red``. With the same instructions, all three keep ``Rouge``, and the
+    run after the pause sends nothing.
+    """
+
+    instructions = "Keep the color Red in English."
+    _start(mock_providers, survey_answer, translation_texts={"Red": "Rouge"})
+    pdf = blank_pdf(2)
+    pydelity.run(pdf, output_dir="out", pause=False, translate_to="fr")
+    advanced: dict[str, object] = {
+        "assembly": {"instructions": "Keep each list entry whole."}
+    }
+    if changed:
+        advanced["translation"] = {"instructions": instructions}
+    mock = _start(mock_providers, survey_answer, translation_texts={"Red": "Red"})
+
+    paused = pydelity.run(pdf, advanced=advanced, output_dir="out", translate_to="fr")
+
+    held = (None, None) if changed else ("Rouge", "Rouge")
+    assert paused.record is not None
+    assert paused.record.status == "paused"
+    assert [(step.name, step.status) for step in paused.record.steps][-4:-2] == [
+        ("assembly", "completed"),
+        ("translation", "skipped"),
+    ]
+    assert _red(paused.document) == held
+    assert pydelity.load("out").document == paused.document
+    report = Path("out/report.html").read_text(encoding="utf-8")
+    assert ("Rouge" in report) is not changed
+    before = len(mock.requests)
+
+    resumed = pydelity.run(
+        pdf, advanced=advanced, output_dir="out", pause=False, translate_to="fr"
+    )
+
+    assert _red(resumed.document) == (("Red", "Red") if changed else held)
+    sent = [
+        (request.agent, instructions in json.dumps(request.body, ensure_ascii=False))
+        for request in mock.requests[before:]
+        if request.route == "model"
+    ]
+    assert sent == ([("translator", True), ("simplifier", True)] if changed else [])
 
 
 def test_translate_runs_every_step_without_pausing_and_then_reuses_the_document(

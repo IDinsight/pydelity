@@ -17,56 +17,56 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
   Tester style `.standards/user-styles/tester/tony.md` (`e64ef290173c7c32`).
   All four are unchanged since the first pass.
 - Development plan `.standards/docs/development/<cycle>.md`
-  (`dbc55aeed1be36c6`): 18 steps `DONE`, `COMPLETE`, `AFTER_IMPLEMENTATION`,
-  `Current Increment` `NONE`, mode now `AUTONOMOUS`. Only recovery notes
-  changed, under DEV-003, DEV-004 and Plan Notes.
+  (`e85707a69c8b0809`): DEV-003 reopened for the third review and done again,
+  all 18 steps `DONE`, `COMPLETE`, `AFTER_IMPLEMENTATION`, `Current Increment`
+  `NONE`, `AUTONOMOUS`. Only DEV-003's evidence, its implementation notes and
+  Plan Notes changed.
 - Implementation review `.standards/docs/reviews/<cycle>/implementation.md`
-  (`6ab9319b13dfb2dc`), `BLOCKED` with [F-005](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-005) to [F-007](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-007) open. It records
-  [F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-001) to [F-004](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-004) as resolved.
-- Source: branch `tz6/evals` at `b749645`, also on `origin`. Since the last
-  assessed source `684636c`, only `b749645` changed source:
-  `assembling/assembly.py` ([F-007](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-007)), `pipeline/current.py` ([F-005](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-005)),
-  `pipeline/runner.py` ([F-006](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-006)) and `proposing/domain_schema.py` (docstrings
-  only). SHA-256 prefixes at `b749645`: `assembly.py` `4511daae6a335caf`,
-  `current.py` `3650578a12ce2174`, `runner.py` `b5e7226eaf1f9242`,
-  `domain_schema.py` `a23e1aca8c9dc7b2`. `git diff 54ec791 b749645 --
-  src/pydelity` hashes to `d9f8188f…`, as the plan records. No version
-  constant changed. `pyproject.toml`, `uv.lock`, `.github/` and `docs/` are
-  unchanged since `0acf39c`, and `tests/` is unchanged from `0acf39c` to
-  `b749645`.
-- Tests: this pass adds four scenarios in two files, not committed, on top of
-  `b749645`: `test_domain_schema.py` (`91ff42436ac235f3`) and
-  `test_translation.py` (`795d2d0dfab4d2d9`), +147 lines. `git diff HEAD --
-  tests` hashes to `f495f7970d4b648b`. The cumulative `git diff 684636c --
-  tests` for this and the previous pass hashes to `090fe2bb090995cb`.
+  (`11f3b8c018f4d811`), `BLOCKED` with [F-008](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-008) and [F-009](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-009) open and [F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-001) to
+  [F-007](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-007) resolved. Its checks K, L and M are the reproducers rerun below.
+- Source: branch `tz6/evals` at `c4514d4`, also on `origin`. Since `b749645`
+  only these changed: `assembling/assembly.py` (`1c8db1884d054bb4`),
+  `pipeline/current.py` (`d6014d1adc295a0e`), `pipeline/runner.py`
+  (`8936dd82607da07d`) and `translating/translation.py`
+  (`e8a805e7477f1353`). `git diff b749645 HEAD -- src/pydelity` hashes to
+  `793f5a21…`, as the plan records. No version constant changed.
+  `pyproject.toml`, `uv.lock`, `.github/` and `docs/` are unchanged since
+  `0acf39c`.
+- Tests: the previous pass's four scenarios are committed in `477384a`
+  (`git diff b749645 HEAD -- tests` is still `f495f7970d4b648b`). This pass
+  adds five scenarios in `tests/pydelity/translating/test_translation.py`, not
+  committed (`35f4e9e2a9312b34`, +191 lines). `git diff HEAD -- tests` hashes
+  to `69fb487954ea42e5`, and the cumulative `git diff b749645 -- tests` to
+  `c2dfa9c6ec4537b6`.
 - Environment: macOS Darwin 27.2.0, Python 3.13.9 in `.venv`, Python 3.14.10 in
   a scratch environment synced offline from `uv.lock`, PyMuPDF 2.1,
   pydantic-ai-slim 2.82.0, genai-prices 0.4.0. The editable install links
   every file under `src/pydelity`.
-- Reason: REVERIFY. The second implementation review found [F-005](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-005) to [F-007](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-007).
-  Recovery Frame 1 (owner `DEVELOPING`, `RerunThrough` `TESTING`, `ResumeAt`
-  `REVIEWING_IMPLEMENTATION`, reason [F-005](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-005) through [F-007](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-007)) routed them to
-  Developer, who handed off for full verification. Purpose `FULL`, target
-  `NONE`. Tester reruns on the preserved route and owns no frame, so no
-  assignment is suspended.
-- No live model calls, no recovery and no private content viewed. This pass
-  used only committed fixture PDFs (the 1965 scan and generated blank PDFs)
-  with loopback stand-ins.
+- Reason: REVERIFY. The third implementation review found [F-008](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-008) and
+  [F-009](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-009). Recovery Frame 1 (owner `DEVELOPING`, `RerunThrough`
+  `TESTING`, `ResumeAt` `REVIEWING_IMPLEMENTATION`) routed them to Developer,
+  who handed off for full verification. Purpose `FULL`, target `NONE`. Tester
+  reruns on the preserved route and owns no frame, so no assignment is
+  suspended.
+- No live model calls, no recovery of real content and no private content
+  viewed. This pass used only committed fixture PDFs (the 1965 scan and
+  generated blank PDFs) with loopback stand-ins.
 - Session freshness: this chat holds no Developer implementation history.
   Client session metadata is not visible here, so no freshness is certified.
 - Project references loaded: `NONE`.
 
 ## Acceptance Evidence
 
-Rows marked "earlier pass" rest on results whose inputs the three corrections
-do not touch; Execution Evidence gives the reason for each reuse.
+Rows marked "earlier pass" rest on results whose inputs the [F-008](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-008) and
+[F-009](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-009) corrections do not touch; Execution Evidence gives the reason for
+each reuse.
 
 | AC / technical criterion | Tests or checks | Disposition and evidence |
 | --- | --- | --- |
 | AC-001, AC-002 | Inspection of spec findings and remedies | Design evidence owned by Architect and accepted at planning. Not re-tested. |
-| AC-003 | `test_cli.py` and `test_api.py` recovery cases (earlier pass) | VERIFIED. Off by default, even with `-y`; `-ro`, `-nro`, YAML and mapping config, keyword argument on an async call; denial overrides a grant; another PDF's digest is refused before any request. They pass in the current suites. |
+| AC-003 | `test_cli.py` and `test_api.py` recovery cases (earlier pass); check P | VERIFIED. Off by default, even with `-y`; `-ro`, `-nro`, YAML and mapping config, keyword argument on an async call; denial overrides a grant; another PDF's digest is refused before any request. They pass in the current suites. In check P an authorized run in the same output folder writes its own index under `recovered/<digest>/` and gets none of the ordinary run's held variants. |
 | AC-004 | `test_a_default_run_says_recovery_is_off...` | VERIFIED. Exact off notice in log and report. Passes in the current suites. |
-| AC-005 | `test_white_text_on_white_paper_with_ink_inside_its_letters_is_left_out`; `test_visibility.py`; earlier review check D; recovered-result isolation tests | VERIFIED. Visibility code unchanged since the earlier pass; the tests pass in the current suites. The stricter filter also drops a few visible spans (Open Findings). |
+| AC-005 | `test_white_text_on_white_paper_with_ink_inside_its_letters_is_left_out`; `test_visibility.py`; earlier review check D; recovered-result isolation tests | VERIFIED. Visibility code unchanged; the tests pass in the current suites. The stricter filter also drops a few visible spans (Open Findings). |
 | AC-006 | Earlier pass: supplement tests, authorized index 0 render, live run `handwritten_ro` | VERIFIED. `replay.py`, `rendering.py` and `llm.py` did not change. |
 | AC-007 | `test_replay.py` (earlier pass) | VERIFIED. Unchanged source and tests, passing in the current suites. |
 | AC-008, AC-009 | Earlier pass: overlay tests, pixel check, viewed sheets, live run | VERIFIED. Overlay code unchanged. |
@@ -74,37 +74,38 @@ do not touch; Execution Evidence gives the reason for each reuse.
 | AC-012, AC-013 | Earlier pass: live `imnci_p60`, link tests, replay | VERIFIED. Figure and link code unchanged. |
 | AC-014, AC-015 | Earlier pass: styled-text and pack tests, rebuilt `imnci` window | VERIFIED. Window and pack code unchanged. |
 | AC-016 | Earlier pass: live `get_photo_p7`, field-type test, replay | VERIFIED. Unchanged code. |
-| AC-017 | `test_a_correction_saved_before_its_schema_is_written_is_used_on_resume` (new); `test_a_pause_after_translation_shows_saved_notes_only_for_the_same_schema` (new, two rows); review checks G, H, J and variants; `test_a_proposal_left_by_another_pdf...`; edit and undo tests | VERIFIED. A verifier's correction saved before `schema_proposed.json` is written is used on resume as pydelity's proposal, with no request, and then written to the file. On the pre-fix source the same steps map the uncorrected file as an edit with a mapper and its verifier. Real edits stay edits: an edit made during the interruption and the original restored by hand after the correction was written are both mapped with their bytes and times unchanged. A supplied schema still wins, and removing it brings back the saved correction with no request (pre-fix: an edit and two requests). At a pause before the schema, notes made for another schema source are hidden and the next run maps the selected schema. Notes that still fit stay loadable. |
+| AC-017 | Previous pass's schema tests; review check G rerun; edit and undo tests | VERIFIED. Schema code did not change in `c4514d4`. G again resumes as `proposed` with the correction, no request and the file left for the next write; the control asks only the proposer's verifier. |
 | AC-018 | Replay of the three acceptance folders (earlier pass) | VERIFIED. Support, merge and coverage code unchanged. |
 | AC-019 | Earlier pass: replay, figure and link cases | VERIFIED. Unchanged code. |
 | AC-020 | `test_a_number_cited_from_a_cell_of_two_numbers...`; earlier review check C | VERIFIED. Unchanged code; the test passes in the current suites. |
 | AC-021 | Coverage tests; earlier old-output resume | VERIFIED. Unchanged code. |
 | AC-022 | `uv lock --check --offline` | VERIFIED. Unchanged lock resolves. |
-| AC-023, AC-024 | Earlier pass: Astra every-step and pricing tests | VERIFIED. Provider and pricing code unchanged; tests pass in the current suites. |
+| AC-023, AC-024 | Earlier pass: Astra every-step and pricing tests | VERIFIED. Provider and pricing code unchanged; tests pass in the current suites. Check Q's model change sends translation's requests to the OpenAI stand-in. |
 | AC-025, AC-026 | Ledger tests; earlier independent repricing | VERIFIED. Pricing inputs unchanged. |
-| AC-027 | `test_budget.py`; estimates in checks G and the pause variants | VERIFIED. After a stop before the correction is written, the estimate counts no schema request (USD 0); the pre-fix source estimated USD 0.263 for a mapping and its review. At each pause with changed schema inputs, the estimate counts the pending schema step, and after the assembly pause it counts translation. Estimating never changed `current.json`. |
-| AC-028 | The three new tests; review checks G to J and variants; `test_a_language_change_stopped_by_max_cost...`; `test_a_rerun_with_unchanged_inputs_reuses_everything` | VERIFIED. Interrupted schema work resumes without paying again, whether stopped before the file is replaced, after it, or while the index is written. A run that pauses after translation hides notes made for another schema, for an edit or without a now-required review, and `load` agrees with the returned result. A run that pauses after assembly with a new target keeps no earlier translation, translated plain text or styles, in the returned and the loaded document; the next run asks only translation's models and gives the new language. Translation off and an unchanged target still keep their translations. Unchanged reruns make no requests. |
+| AC-027 | `test_budget.py`; check N estimates; the previous pass's pause estimates | VERIFIED. With the document withdrawn after each interruption in check N, `estimate` left `current.json` byte for byte unchanged. Budget tests, including the language change stopped by `max_cost`, pass in the current suites. |
+| AC-028 | The five new tests; checks K, M, N, Q, S, G to J; previous pass's tests | VERIFIED. At the assembly pause a held translation is shown only when translation would keep it: new instructions, a new model, a newly required review or a damaged answer file each hide it from the returned and loaded document and the report, and the next run sends only what is missing (the instructions, the model's requests, the reviews alone, or the one damaged request). Unchanged instructions keep it and resume with no request, and so does plain text off. Standalone and async assembly match `load`. Interrupted document writes before or after the replacement, or during the index write, resume with every variant and no request. Changed or missing document bytes, overwrite and another PDF in the folder get none. Earlier schema and language pauses (G to J) behave as at `b749645`. |
 | AC-029 | Existing check and retry tests | VERIFIED by the current suites. |
-| AC-030 | Earlier pass: hint retention and acceptance replays; full suites | VERIFIED. Hint and projection code unchanged. Losses on four local documents are listed in Open Findings. |
-| AC-031 | `test_a_visible_arabic_title_and_subtitle_are_kept`; version inspection | VERIFIED. No probe, prompt or output version value changed in `b749645`. |
-| AC-032 | Earlier replays, hint retention, old-output resume | VERIFIED offline. The corrections change which saved results count as current, not model answers. |
-| AC-033 | Full suites and doctests on 3.13 and 3.14; `just lint`; `just test`; build, `twine check --strict`, lock check; earlier CI for the wheel smoke tests | VERIFIED. 697 tests on both interpreters, 123 doctests with 1 skipped, coverage 94% with the badge unchanged, and `just lint` leaves every file unchanged. No CI ran on `b749645`; the Windows, macOS and Ubuntu wheel smoke tests from `0acf39c` still apply, for the reason under Execution Evidence. |
-| AC-034 | Earlier pass: three approved live runs, reports and spend | VERIFIED. Report and spend code unchanged. The corrections touch only interrupted schema writes, pauses and reassembly with a changed target. The live runs had pauses off, and their saved schemas matched saved answers, so the new hash lookup reads them the same way. The folders remain historical evidence. |
-| AC-035 | None | PENDING Documenter. Guides, examples and reference, including the interrupted-write caveat in `docs/src/content/docs/guides/domain-schema.md`. |
+| AC-030 | `test_rechecking_the_page_break_keeps_the_saved_translations_and_plain_versions`; `test_a_withheld_translation_regains_its_plain_version_only_with_the_same_wording`; checks K and L; earlier hint retention and replays | VERIFIED. With plain text and translation off, a page-break review or changed extraction instructions keep all 36 plain versions, translations and translated plain versions on the scan, with no request, and a repeat or turning both options on again sends nothing. In L the cited whole string `/grades/1/note` keeps its value, citations, variants and French language with either plain-text setting. With plain text off, a translation hidden at the pause gets its saved plain version back when the translator gives the same wording, and none for new wording. Hint and projection code unchanged; losses on four local documents are in Open Findings. |
+| AC-031 | `test_a_visible_arabic_title_and_subtitle_are_kept`; version inspection | VERIFIED. No probe, prompt or output version value changed in `c4514d4`. |
+| AC-032 | Earlier replays, hint retention, old-output resume | VERIFIED offline. The corrections change which saved values are kept or shown, not model answers. |
+| AC-033 | Full suites and doctests on 3.13 and 3.14; `just lint`; `just test`; build, `twine check --strict`, lock check; earlier CI for the wheel smoke tests | VERIFIED. 702 tests on both interpreters, 123 doctests with 1 skipped, coverage 94% with the badge unchanged, and `just lint` leaves every file unchanged. No CI ran on `c4514d4`; the Windows, macOS and Ubuntu wheel smoke tests from `0acf39c` still apply, for the reason under Execution Evidence. |
+| AC-034 | Earlier pass: three approved live runs, reports and spend | VERIFIED. Report and spend code unchanged. The corrections touch reruns after a withdrawn document and the assembly pause with translation selected. The live runs had pauses off and completed in fresh folders, so they never reached the changed lines. The folders remain historical evidence. |
+| AC-035 | None | PENDING Documenter. Guides, examples and reference, including the interrupted-write caveat in `docs/src/content/docs/guides/domain-schema.md` and the reuse notes in `guides/assembly.md` and `guides/translation.md` that the review cites. |
 
 ## Scenario Budget
 
 | Source file | Reused coverage | Active-change allocations | User additions |
 | --- | --- | --- | --- |
 | `utils/visibility.py` | None before | 5: covered paint; invisible mode; fill and outline; Arabic title; white glyphs around dark ink ([F-004](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-004)) | NONE |
-| `pipeline/current.py` | Updated `test_api.py` current-output cases | 7: default; `-ro`; `-nro`; another digest; no reuse; a generated schema left by another PDF ([F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-001)); a correction saved before its schema is written ([F-005](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-005)) | +1 for [F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-001), approved by the user on 2026-12-18 (limit 6); +1 for [F-005](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-005), approved by the user on 2026-12-19 (limit 7) |
+| `pipeline/current.py` | Updated `test_api.py` current-output cases | 9: default; `-ro`; `-nro`; another digest; no reuse; a generated schema left by another PDF ([F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-001)); a correction saved before its schema is written ([F-005](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-005)); a page-break review keeps the saved variants ([F-008](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-008)); a withheld translation regains its plain version with the same wording | +1 for [F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-001), approved by the user on 2026-12-18 (limit 6); +1 for [F-005](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-005), approved by the user on 2026-12-19 (limit 7); +2 for [F-008](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-008) and [F-009](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-009), approved by the user on 2026-12-19 (limit 9) |
 | `proposing/domain_schema.py` | Existing schema-source tests | 2: a generated schema left by another PDF ([F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-001)); a correction saved before its schema is written ([F-005](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-005)); both also charged to `current.py` | NONE |
 | `cli.py` | Existing option tests | 3: default notice; `-ro`; `-nro` | NONE |
 | `api.py` | Existing API tests | 2: async grant and denial; non-boolean refusal | NONE |
 | `config/schemas.py` | Existing config tests | 2: another digest; own digest with `-nro` | NONE |
-| `pipeline/runner.py` | Existing run tests | 5: notice log line; separate reuse; a language change stopped by `max_cost` ([F-002](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-002)); a pause after translation with a supplied schema hides the saved notes ([F-006](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-006)); the same pause with nothing changed keeps them ([F-006](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-006) control). The last two are rows of one parameterized test. | NONE |
+| `pipeline/runner.py` | Existing run tests | 7: notice log line; separate reuse; a language change stopped by `max_cost` ([F-002](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-002)); a pause after translation with a supplied schema hides the saved notes ([F-006](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-006)); the same pause with nothing changed keeps them ([F-006](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-006) control); new translation instructions at the assembly pause hide the held translation ([F-009](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-009)); a withheld translation regains its plain version with the same wording | +2 for [F-008](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-008) and [F-009](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-009), approved by the user on 2026-12-19 (limit 7) |
 | `report/html.py` | Existing report tests | 1: notice in report | NONE |
-| `assembling/assembly.py` | Existing assembly and translation tests | 1: a new language chosen at the assembly pause keeps no earlier translation ([F-007](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-007)) | NONE |
+| `assembling/assembly.py` | Existing assembly and translation tests | 2: a new language chosen at the assembly pause keeps no earlier translation ([F-007](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-007)); a page-break review keeps the saved variants ([F-008](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-008)) | NONE |
+| `translating/translation.py` | Existing translation tests | 4: new translation instructions at the assembly pause ([F-009](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-009)); the same instructions keep the held translation (control); a withheld translation regains its plain version with the same wording; new wording gets no plain version | NONE |
 | `extracting/overlays.py` | Marked-copy checks in `test_extraction.py` | 4: wide-page alignment; malformed or shared refs; separate sheets; turned target page | NONE |
 | `costs/pricing.py` | Existing pricing cases | 3: short tier; long tier; Astra run | NONE |
 | `extracting/replay.py` | None before | 6: text under a separate box; scan under later text; text in a turned clip over a scan (F-5 reproducer); turned page; annotations kept and off-crop content left out; content no longer held gives none | +1 for the F-5 reproducer, approved by the user on 2026-12-18 (limit 6) |
@@ -121,6 +122,27 @@ do not touch; Execution Evidence gives the reason for each reuse.
 | `projecting/places.py` | Window cut tests | 1: a table and the picture in its row-spanning cell share one window under a tight limit | NONE |
 | Other changed files, including `surveying/facts.py` and `projecting/projection.py` | Existing suite; scripted old-output resume | 0 | NONE |
 
+The five scenarios of this pass are in
+`tests/pydelity/translating/test_translation.py`:
+
+- `test_rechecking_the_page_break_keeps_the_saved_translations_and_plain_versions`
+  ([F-008](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-008)) is charged to `assembly.py`, whose `_previous_document` reads
+  the withdrawn document, and to `current.py`, which now keeps that document's
+  hash when it withdraws it. The trigger in `runner.py` did not change.
+- `test_the_assembly_pause_shows_a_held_translation_only_for_the_same_instructions`
+  has two rows. The new-instructions row ([F-009](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-009)) is charged to
+  `translation.py` (`current_translations`) and `runner.py`
+  (`_publish_assembly`, which now writes the checked document). The
+  same-instructions row is a control charged to `translation.py` only. It
+  passes on the source before the fix too, so it verifies only that the new
+  check keeps compatible values.
+- `test_a_withheld_translation_regains_its_plain_version_only_with_the_same_wording`
+  has two rows. The same-wording row is charged to `translation.py`
+  (`_pending_plain`, `pending_plain_hashes`), `current.py` (the hashes kept in
+  the index) and `runner.py` (`retain_plain` at publication). The new-wording
+  row is charged to `translation.py` only, since it checks that a held plain
+  version is found by the translation's wording and runs.
+
 The async keyword case is charged to `api.py` only. Its folder and denial
 outcomes repeat the `-ro` and `-nro` cases already charged to
 `pipeline/current.py`.
@@ -130,19 +152,13 @@ is recorded by place, and matched verbatim items must cite the same places, so
 a second item adds nothing observable. The scenario covers equal scalars
 instead; the keyed-record path is the F-1 reproducer.
 
-The [F-002](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-002) scenario is charged to `runner.py` only. The fix moves the existing
-withdrawal earlier in `runner.py`, and `current.py`'s withdrawal did not
-change. The refresh of facts and coverage saved by the old rules
-(`facts.py`, `projection.py`) is a fingerprint change. It is checked by the
-scripted old-output resume, not a committed scenario, since a test would have
-to hold outputs of a replaced rule.
-
-The [F-005](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-005) scenario is charged to `current.py`, whose `previous_proposals`
-changed, and to `domain_schema.py`, whose schema selection reads it. The
-[F-006](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-006) rows live in `test_domain_schema.py` but are charged to `runner.py`
-only: the fix is in the pause, and `plan_schema` did not change. The
-[F-007](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-007) scenario is charged to `assembly.py` only; the pause path it runs
-through did not change for it.
+The [F-002](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-002) scenario is charged to `runner.py` only. The refresh of facts
+and coverage saved by the old rules (`facts.py`, `projection.py`) is a
+fingerprint change, checked by the scripted old-output resume rather than a
+committed scenario, since a test would have to hold outputs of a replaced
+rule. The [F-005](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-005) scenario is charged to `current.py` and `domain_schema.py`.
+The [F-006](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-006) rows live in `test_domain_schema.py` but are charged to
+`runner.py` only. The [F-007](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-007) scenario is charged to `assembly.py` only.
 
 The following replace tests of replaced contracts or fix test mistakes, using
 their existing allocations:
@@ -162,81 +178,115 @@ their existing allocations:
 
 ## Execution Evidence
 
-### This pass (source `b749645`, tests digest `f495f7970d4b648b` over `HEAD`)
+### This pass (source `c4514d4`, tests digest `69fb487954ea42e5` over `HEAD`)
 
 Offline, from the repository root, on 2026-12-19. Local stand-ins only, with
 non-loopback sockets refused. "Pre-fix source" means `src/` exported from
-`0acf39c` (identical to `684636c` and `603c45e`) into the session scratch
-folder and put first on `PYTHONPATH`. The scratch checks share the setup of
-the review's check A: the autouse isolation fixture, the stand-in server and
-the 1965 scan with its canned answers.
+`b749645` into the session scratch folder and put first on `PYTHONPATH`. The
+scratch checks share the setup of the review's check A: the autouse isolation
+fixture, the stand-in server and the committed PDFs with canned answers.
 
-- **New tests.** On the current source all four scenarios pass. On the
-  pre-fix source the three defect scenarios fail at the defect: the [F-005](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-005)
-  test sees 11 requests where 9 were sent before the resume (a mapper and its
-  verifier); the [F-006](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-006) user-schema row loads the old proposal's notes; the
-  [F-007](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-007) test finds a French translation record after the pause. The [F-006](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-006)
-  control row passes on both. A scratch pytest plugin that hides the notes at
-  every pause before the schema makes the control row fail and the user-schema
-  row pass, so the control detects hiding without cause. `ruff check`,
-  `ruff format --check`, `ty` and `interrogate` pass on both files.
-- **Review check G and variants** (verifier correction kept, then the first
-  write of the corrected schema stopped with Ctrl+C). Current source: stopped
-  before the file is replaced, after it, or while the index is written, the
-  estimate counts no request (USD 0), the resume sends nothing, the notes are
-  `proposed` with the correction, the file holds it, no pending hash remains,
-  a second run sends nothing and `load` matches. An edit made during the
-  interruption is `edited`, mapped once with its review and left unchanged in
-  bytes and time; the original restored by hand after a successful write is
-  likewise `edited`. A run with a supplied schema between the interruption and
-  the resume maps the user's schema, and removing it gives `proposed` with the
-  correction and no request. The uninterrupted control copy asks only the
-  proposer's verifier. Pre-fix source: the stop before replacement (estimate
-  USD 0.263) and the supplied-schema variant give `edited` with a mapper and
-  its verifier; the other variants match the current source.
-- **Review checks H, I and J.** Current source: with a supplied schema and
-  French, the schema-only and full runs pause after translation with no notes
-  returned or loaded and no domain; the resume maps the supplied schema with
-  one mapper request. With new assembly instructions and Spanish after French,
-  the paused and loaded documents match and hold no translation record, no
-  translation and no translated plain text (36 French ones before); the
-  resume asks only the simplifier and translator and gives 36 Spanish
-  translations; repeating Spanish sends nothing. J's unchanged-settings pause
-  still loads the first notes and resumes with no schema request, and
-  reassembly with the target unset or French keeps the 36 French translations.
-  Pre-fix source: H and J's new-schema case load the old notes, and I keeps
-  the 36 French translations.
-- **More pause variants.** Current source: an edited `schema_proposed.json`
-  and newly required schema verification also hide the notes at the
-  translation pause; the resumes map the edit (kept unchanged) or ask only the
-  proposer's verifier. Two pauses in a row (assembly, then translation) with a
-  supplied schema keep the notes hidden at both, and the resume maps the
-  schema. Estimates at each pause count the pending step and leave
-  `current.json` unchanged. Pre-fix source: the verification, supplied-schema
-  and two-pause cases load the old notes; the edit case already hid them.
-- **Full suite, Python 3.13.**
-  `.venv/bin/python -B -m pytest -q -n auto -p no:cacheprovider -m 'not costs-money' --tb=short -rfE -W ignore::DeprecationWarning tests`:
-  696 passed before the [F-005](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-005) test was added, then 697 within `just test`.
-- **`just lint`** (outside the sandbox, which blocks the uv cache): exit 0.
-  Reference pages regenerated, Markdown, the STANDARDS check, `ruff check
-  --fix`, `ruff format`, `ty`, `interrogate` (100%) and `zizmor` all pass, and
-  `git status` shows no file changed besides the two test files.
-- **`just test`** (outside the sandbox): exit 0. 697 tests with `--exitfirst`,
-  then doctests (123 passed, 1 skipped), coverage 94% (19,060 statements, 727
-  missed, 5,454 branches, 586 partial), and `coverage_badge.svg` unchanged.
+- **New tests.** All five pass on the current source. On the pre-fix source
+  four fail at the defect: the page-break review returns `None` for every
+  plain version and translation; the new-instructions row shows
+  `('Rouge', 'Rouge')` at the pause; both rows of the plain-version test show
+  `('Rouge', 'Le rouge')` at the pause. The same-instructions control passes
+  on both. Three scratch pytest plugins act as controlled defects on the
+  current source: dropping the kept plain hashes (`retain_plain` as a no-op)
+  fails only the same-wording row with `('Rouge', None)`; finding a held plain
+  version without its wording (`_held_key` constant) fails only the
+  new-wording row with `('Rouge vif', 'Le rouge')`; hiding every held
+  translation at publication fails the control row and the page-break test.
+  `ruff check`, `ruff format --check` and `ty` pass on the file.
+- **Check K** (review command). Current source: assembly, page-break and
+  extraction changes with both options off all give `[36, 36, 36]` plain,
+  translation and translated plain on the scan; repeats send nothing;
+  turning both on again sends nothing after the page-break and extraction
+  changes and one simplifier request after the assembly change. Pre-fix
+  source: the page-break and extraction branches give `[0, 0, 0]`.
+- **Check L** (review command). Current source: all six folders complete,
+  keep the domain value and citations, match the reloaded domain and keep
+  `('Grade 3 reads aloud.', '[fr] …', '[fr] …', 'fr')` for
+  `/grades/1/note`, with either plain-text setting. Turning both options on
+  sends nothing, except one request after the assembly change with plain
+  text off, the same as on the pre-fix source. Pre-fix source: the
+  page-break and extraction branches lose the translations and the domain
+  language, and with plain text off the source plain version too.
+- **Check M** (review command). Current source: with unchanged translation
+  instructions the pause returns, reloads and reports `Rouge`, and the resume
+  sends nothing. With new instructions the pause shows no translation in the
+  result, `load` or `report.html`, and the resume sends the instructions in
+  the translator and simplifier requests and gives `Red`. Pre-fix source: the
+  new-instructions pause shows `Rouge` in all three.
+- **Check N** (interruptions and isolation, scratch). After a French run, a
+  page-break review with both options off was stopped with Ctrl+C before the
+  document's replacement, right after it, and during the next index write.
+  Each time the index kept two document hashes with the document withdrawn,
+  `estimate` left `current.json` unchanged, and the next run completed with
+  `[36, 36, 36]`, no model request and a matching `load`. With the document
+  withdrawn, a re-indented (byte-changed) or deleted `document.json` gave
+  `[0, 0, 0]`. So did `overwrite=True` and a copy of the scan with new
+  metadata (same texts, another digest) in the same folder.
+- **Check P** (recovery, scratch). In a copy of the French folder, the same
+  review with `recover_obscured=True` wrote its own index under
+  `recovered/<digest>/` with `recover_obscured: true` and gave `[0, 0, 0]`.
+  The ordinary run in the same folder afterwards gave `[36, 36, 36]`.
+- **Check Q** (assembly pause variants, scratch). With French kept and the
+  assembly instructions changed: a new translation model, a newly required
+  translation review and a truncated translation answer file each hide `Rouge`
+  from the result, `load` and the report. The resumes ask only the OpenAI
+  translator and simplifier, only the two reviews, or only the one translator
+  request, and all give `Rouge` back. Plain text off with unchanged
+  translation settings keeps `Rouge` and resumes with no request.
+- **Check S** (standalone assembly, scratch). `assemble` and `aassemble` with
+  French and new translation instructions return no translation for `Red` and
+  match `load`; with unchanged instructions `assemble` keeps `Rouge`. None
+  sent a request.
+- **Review checks G to J** (review commands). G: the interrupted correction
+  resumes as `proposed` with the correction, no request and the schema file
+  left for the next write; the control asks only the proposer's verifier. H:
+  the supplied schema hides the saved notes and domain at the translation
+  pause and the resume maps it as `user`. I: the Spanish pause after
+  assembly returns and reloads no French translation, and the resume gives
+  Spanish. J: a new schema hides the saved notes, an unchanged run keeps
+  them, and reassembly with the target unset or French keeps 36 French
+  translations while Spanish keeps none. Each document matches `load`.
+- **`just test`** (outside the sandbox, which blocks the uv cache): exit 0.
+  702 tests with `--exitfirst`, then doctests (123 passed, 1 skipped),
+  coverage 94% (19,217 statements, 746 missed, 5,536 branches, 597 partial)
+  and `coverage_badge.svg` unchanged.
+- **`just lint`** (outside the sandbox): exit 0. Reference pages
+  regenerated with no change, Markdown, the STANDARDS check, `ruff check
+  --fix`, `ruff format`, `ty`, `interrogate` (100%) and `zizmor` pass, and
+  `git status` shows no file changed besides the test file and this report.
+  Prettier leaves this report unformatted with a warning, as it does for
+  STANDARDS files whose tables it would rewrite. A first run failed on a
+  wrapped line of this report that read as a numbered list item; the line
+  is gone.
 - **Python 3.14.** `UV_PROJECT_ENVIRONMENT=<scratch> uv sync --offline --locked --python 3.14`,
-  then the same pytest command: 697 passed. Doctests: 123 passed, 1 skipped.
+  then `python -B -m pytest -q -n auto -p no:cacheprovider -m 'not costs-money' tests`:
+  702 passed. Doctests: 123 passed, 1 skipped.
 - **Package.** `uv lock --check --offline`, `uv build --offline` into a scratch
   folder and `uv run --locked --offline twine check --strict` pass for the
   wheel and sdist.
 - **CI.** CI runs only on pull requests to `main`, and draft PR 54 is closed at
-  `0acf39c`, so nothing ran on `b749645`. The 3.13 and 3.14 suites, lint and
+  `0acf39c`, so nothing ran on `c4514d4`. The 3.13 and 3.14 suites, lint and
   build ran locally above. The wheel smoke tests on Windows, macOS and Ubuntu
   from `0acf39c` (run `50428819291`) still apply: the smoke script runs each
-  provider in a fresh folder with the pause off, which never reaches the
-  changed lines (no saved proposal, no previous document, no pause), and the
-  packaging inputs are unchanged. The docs build (run `50428819357`) still
-  applies: `docs/` is unchanged and `just lint` regenerated no reference page.
+  provider in a fresh folder with the pause off, so it has no previous
+  document and no assembly pause, and the packaging inputs are unchanged. The
+  docs build (run `50428819357`) still applies: `docs/` is unchanged and
+  `just lint` regenerated no reference page.
+
+### Pass at `b749645` (tests `f495f7970d4b648b`)
+
+- **Still valid:** the four scenarios added then, which pass in this pass's
+  suites; review checks G to J, repeated above with the same results; the
+  pre-fix and controlled-defect results for those scenarios, whose source
+  (`domain_schema.py`, the schema parts of `current.py` and the pause code they
+  run) did not change in `c4514d4`.
+- **Superseded:** the full-suite count (697), lint and 3.14 results as
+  evidence for the current source, replaced above.
 
 ### Pass at `684636c` (tests `0acf39c`)
 
@@ -245,8 +295,8 @@ the 1965 scan with its canned answers.
   suites; the hint-retention counts and acceptance replays (unchanged hint,
   merge and coverage code); the old-output resume (unchanged fingerprints).
 - **Superseded:** the full-suite count (693) and CI at `0acf39c` as evidence
-  for lint and tests on the current source, replaced above. Review checks A
-  and B as scratch runs are not repeated; their committed tests pass.
+  for lint and tests on the current source. Review checks A and B as scratch
+  runs are not repeated; their committed tests pass.
 
 ### Earlier passes (source up to `6777a44`, tests up to `fe43b67`)
 
@@ -277,18 +327,18 @@ superseded where they do.
 
 - **Observation: paused results and saved notes.** When a run pauses before
   the schema with unchanged schema inputs, the returned result has no schema
-  notes while `load` shows the saved ones, which still fit. This is the same
-  on the pre-fix source and in the review's check J. Not routed: the notes
-  shown are current, and for changed inputs both now give none.
+  notes while `load` shows the saved ones, which still fit. Unchanged since
+  the previous pass and the review's check J. Not routed: the notes shown are
+  current, and for changed inputs both now give none.
 - **Observation: recovered folders.** The separation of ordinary and
-  recovered schema hashes was not tested again. The fix changes which hashes of
-  one folder's index are read, not how the folder is chosen.
-- **Observation: the stricter filter drops some visible text.** Unchanged from
-  the previous pass; the Reviewer weighed it at the major-only bar. 14 of
-  about 120,000 spans across the PDFs checked, none in the fixture PDFs:
-  same-color outline then fill (the red "Wiskunde" cover title on
-  `afrikaans_math_grade_1_term_1`), and thin glyphs on whole pixels (`imnci`
-  indexes 84 and 86, `gpf_math` index 3, `mobayes` figure labels).
+  recovered schema hashes was not tested again. Check P covers the held
+  document variants only.
+- **Observation: the stricter filter drops some visible text.** Unchanged;
+  the Reviewer weighed it at the major-only bar. 14 of about 120,000 spans
+  across the PDFs checked, none in the fixture PDFs: same-color outline then
+  fill (the red "Wiskunde" cover title on `afrikaans_math_grade_1_term_1`),
+  and thin glyphs on whole pixels (`imnci` indexes 84 and 86, `gpf_math`
+  index 3, `mobayes` figure labels).
 - **Observation: filter time** roughly doubles on text-heavy PDFs.
 - **Observation: old outputs.** With the current source, `load` raises on
   facts or coverage saved under the old rules and asks for a rerun, which the
@@ -299,28 +349,33 @@ superseded where they do.
   ignored; the `imnci` run with verification off leaves 374 review issues; the
   index 1 slash in `handwritten_ro` is quoted as a mark; replay counts later
   strokes over fill edges as cover.
-- **[F-005](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-005) to [F-007](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-007).** Each correction passes its new test, the review's
-  checks and the further cases above. Closing them is the Reviewer's decision.
+- **[F-008](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-008) and [F-009](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-009).** Both corrections pass their new tests, the
+  review's checks K to M and the further checks N, P, Q and S. Closing them
+  is the Reviewer's decision.
 - **User decisions.** Earlier answers (Q1 to Q8 and the 2026-12-18 budget
   increases) stand. On 2026-12-19 the user approved one more scenario on
-  `pipeline/current.py` (limit 7) for the [F-005](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-005) test.
+  `pipeline/current.py` (limit 7) for the [F-005](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-005) test, then two more on
+  `pipeline/current.py` (limit 9) and two more on `pipeline/runner.py` (limit
+  7) for the [F-008](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-008) and [F-009](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-009) tests. No question is open.
 - **Pending on other roles.** AC-035: Documenter, including the
-  interrupted-write caveat in the domain schema guide.
+  interrupted-write caveat in the domain schema guide and the reuse notes in
+  the assembly and translation guides.
 
 ## Resume or Handoff
 
-Full verification passed for source `b749645` and the uncommitted test changes
-with digest `f495f7970d4b648b`. Recovery Frame 1 ([F-005](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-005) through [F-007](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-007)) reached
+Full verification passed for source `c4514d4` and the uncommitted test changes
+with digest `69fb487954ea42e5`. Recovery Frame 1 ([F-008](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-008) and [F-009](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-009)) reached
 its rerun boundary at `TESTING`, so it is popped and the workflow resumes at
 `REVIEWING_IMPLEMENTATION` with `Handoff.Kind` `RESUME`. No Tester assignment
 is suspended.
 
-For the Reviewer (review kind `IMPLEMENTATION`): the four new scenarios are
-`test_a_correction_saved_before_its_schema_is_written_is_used_on_resume` and
-`test_a_pause_after_translation_shows_saved_notes_only_for_the_same_schema` in
-`tests/pydelity/proposing/test_domain_schema.py`, and
-`test_a_new_language_chosen_as_assembly_pauses_leaves_no_earlier_translation`
-in `tests/pydelity/translating/test_translation.py`. Committing them with the
-same content keeps the test digest. The scratch checks under This pass repeat
-the review's G to J with the variants listed. No CI ran on `b749645`; the
-reuse of earlier wheel smoke and docs results is explained above.
+For the Reviewer (review kind `IMPLEMENTATION`): the five new scenarios are
+`test_rechecking_the_page_break_keeps_the_saved_translations_and_plain_versions`,
+`test_the_assembly_pause_shows_a_held_translation_only_for_the_same_instructions`
+(two rows) and
+`test_a_withheld_translation_regains_its_plain_version_only_with_the_same_wording`
+(two rows) in `tests/pydelity/translating/test_translation.py`, with the
+private helper `_red`. Committing them with the same content keeps the test
+digest. The scratch checks under This pass repeat the review's G to M and add
+N, P, Q and S. No CI ran on `c4514d4`; the reuse of earlier wheel smoke and
+docs results is explained above.
