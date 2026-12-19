@@ -5,6 +5,7 @@ import asyncio
 import json
 
 from collections.abc import Callable
+from decimal import Decimal
 from pathlib import Path
 
 # Third Party Library
@@ -17,6 +18,7 @@ from pydelity.api import arun_with_questions
 from pydelity.assembling.chains import unit_texts
 from pydelity.assembling.schemas import DocumentFile, Text
 from pydelity.costs.schemas import CostEstimate, MaxCostWarning
+from pydelity.errors import BudgetExceededError, PydelityWarning
 from pydelity.pipeline.schemas import RunResult
 from pydelity.styles import StyleRun
 from tests.fixtures.mock_providers import MISSING, MockProviders, RecordedRequest
@@ -443,6 +445,67 @@ def test_a_figure_s_description_in_another_language_is_translated_and_its_text_i
         unit.figure.description.translation_plain,
     ) == (f"[en] {description}", "A round seal of the tax office.")
     assert unit.figure.text.translation == "IRS"
+
+
+def test_a_language_change_stopped_by_max_cost_leaves_no_earlier_translation_current(
+    blank_pdf: Callable[..., Path],
+    mock_providers: Callable[..., MockProviders],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """A run stopped before translating into a new language shows no old results.
+
+    The first run translates into French. The next run asks for German with a
+    ``max_cost`` just above the folder's spend, so translation stops before its
+    request. Loading the folder then gives no document, domain or coverage, so the
+    French results cannot pass for German ones. A run without the limit then
+    translates into German and asks only translation's model.
+    """
+
+    mock = _start(mock_providers, survey_answer)
+    pdf = blank_pdf(2)
+    first = pydelity.run(
+        pdf, output_dir="out", pause=False, plain_text=False, translate_to="fr"
+    )
+    assert first.record is not None
+    max_cost = str(Decimal(first.record.cost.output_folder_usd) + Decimal("0.01"))
+    before = len(mock.requests)
+
+    with (
+        pytest.raises(BudgetExceededError),
+        pytest.warns(PydelityWarning, match="could go over max_cost"),
+    ):
+        pydelity.run(
+            pdf,
+            max_cost=max_cost,
+            output_dir="out",
+            pause=False,
+            plain_text=False,
+            translate_to="de",
+        )
+
+    assert len(mock.requests) == before
+    stopped = pydelity.load("out")
+    assert stopped.record is not None
+    assert (stopped.record.status, stopped.record.settings["translate_to"]) == (
+        "stopped",
+        "de",
+    )
+    assert (stopped.document, stopped.domain, stopped.domain_coverage) == (
+        None,
+        None,
+        None,
+    )
+
+    resumed = pydelity.run(
+        pdf, output_dir="out", pause=False, plain_text=False, translate_to="de"
+    )
+
+    assert {request.agent for request in mock.requests[before:]} == {"translator"}
+    assert resumed.document is not None
+    assert resumed.document.translation is not None
+    assert resumed.document.translation.language == "de"
+    assert resumed.domain is not None
+    assert resumed.domain.translation_language == "de"
 
 
 def test_a_new_document_s_estimate_counts_the_schema_when_translations_are_saved(

@@ -668,6 +668,46 @@ def test_a_proposal_failing_a_check_goes_back_with_its_failures_and_passes(
     assert saved == proposal["domain_schema"]
 
 
+def test_a_proposal_left_by_another_pdf_is_proposed_again_and_not_mapped_as_an_edit(  # noqa: PLR0913, PLR0917 - fixtures
+    blank_pdf: Callable[..., Path],
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    pdf_path: Callable[[str], Path],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """A new PDF in the folder gets its own proposal, not the last PDF's schema.
+
+    The scanned PDF's run proposes a schema. A one-page PDF then runs in the same
+    folder, with ``schema_proposed.json`` left as pydelity wrote it. The new PDF's
+    schema comes from a new proposal and differs from the scanned PDF's. No mapping
+    request is sent, since nobody edited the file.
+    """
+
+    mock_providers(**canned_answers(_SCAN))
+    first = pydelity.run(
+        pdf_path(_SCAN), output_dir="out", pause=False, schema_only=True
+    )
+    assert first.schema_notes is not None
+    assert first.schema_notes.schema_source == "proposed"
+    mock = mock_providers(
+        answers=[survey_answer()],
+        page_answers={0: {"extractor": page_answer(page_item(text="Another PDF"))}},
+    )
+
+    with pytest.warns(PydelityWarning, match="for another PDF"):
+        second = pydelity.run(
+            blank_pdf(1), output_dir="out", pause=False, schema_only=True
+        )
+
+    agents = [agent for agent in _model_agents(mock) if agent in {"mapper", "proposer"}]
+    assert agents == ["proposer"]
+    assert second.schema_notes is not None
+    assert second.schema_notes.schema_source == "proposed"
+    assert second.schema_notes.domain_schema != first.schema_notes.domain_schema
+
+
 def test_a_proposal_maps_the_cover_and_places_a_unit_and_a_box_inside_a_box(
     assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
     page_answer: Callable[..., dict[str, object]],

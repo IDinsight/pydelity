@@ -67,6 +67,31 @@ def test_text_drawn_with_both_fill_and_outline_is_kept() -> None:
     assert kept == ["Shown in the open", "Drawn in bold"]
 
 
+def test_white_text_on_white_paper_with_ink_inside_its_letters_is_left_out() -> None:
+    """White digits drawn around black dots are left out, and a visible line is kept.
+
+    Each white "0" is drawn on white paper around a black dot that sits inside the
+    letter's opening. The digits change no pixel of the displayed page, so they are
+    not kept, though each digit's box holds dark ink.
+    """
+
+    document = pymupdf.open()
+    page = document.new_page(height=160, width=200)
+    page.insert_text((30, 32), "Shown in the open", fontsize=13)
+    width = pymupdf.get_text_length("0", fontsize=24)
+    for index in range(5):
+        page.draw_circle(
+            (30 + (index + 0.5) * width, 71.5), 1, color=(0, 0, 0), fill=(0, 0, 0)
+        )
+    before = page.get_pixmap(matrix=pymupdf.Matrix(4, 4)).samples
+    page.insert_text((30, 80), "00000", color=(1, 1, 1), fontsize=24)
+
+    kept = [span["text"] for span in _spans(visible_blocks(page))]
+
+    assert page.get_pixmap(matrix=pymupdf.Matrix(4, 4)).samples == before
+    assert kept == ["Shown in the open"]
+
+
 def test_a_visible_arabic_title_and_subtitle_are_kept(
     pdf_path: Callable[[str], Path],
 ) -> None:

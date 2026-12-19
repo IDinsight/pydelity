@@ -14,7 +14,8 @@
 `.standards/docs/specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
+`Tester needs CI on the current source for AC-033: commit the four new tests, push tz6/evals and open or reopen a pull request to main so CI runs (Windows, macOS and Ubuntu wheel installs, 3.13 lint and tests, 3.14 tests), then tell Tester when it has finished.`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

@@ -1208,6 +1208,58 @@ def test_coverage_lists_a_cell_no_copy_cites_and_a_line_quoted_only_in_part(
     ]
 
 
+def test_a_number_cited_from_a_cell_of_two_numbers_leaves_the_other_one_uncited(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    table: Callable[..., dict[str, object]],
+) -> None:
+    """An amount of 100 cited from a cell printing "10 100" covers only "100".
+
+    The page holds a one-cell table that prints two amounts. The answer gives the
+    amount 100 and cites the cell. The digits "10" inside "100" do not count as the
+    first amount, so the coverage report credits only the second amount and lists
+    the cell as partly cited, with "10" missing.
+    """
+
+    schema = {
+        "additionalProperties": False,
+        "properties": {"amount": {"type": "integer"}, "other_text": OTHER_TEXT_SCHEMA},
+        "type": "object",
+    }
+    cell = "u-p0000-001/r0/c0"
+
+    assemble_pdf(
+        [page_answer(page_item("table", table=table([["10 100"]], header_rows=0)))],
+        projection_answers={
+            "before_first_heading": {"value": {"$cites": [cell], "amount": 100}}
+        },
+        proposal_answers=[
+            {
+                "before_first_heading": {"path": "", "reason": None},
+                "domain_schema": schema,
+                "parts": [],
+                "sections": [],
+            }
+        ],
+    )
+
+    domain, coverage = _loaded()
+    assert domain.value == {"amount": 100}
+    assert [
+        (one.pointer, one.place, one.start, one.end) for one in coverage.support
+    ] == [("/amount", cell, 3, 6)]
+    assert [
+        (gap.place, gap.reason, gap.start, gap.end)
+        for section in coverage.sections
+        for gap in section.places
+    ] == [(cell, "partly_cited", 0, 2)]
+    assert [issue.message for issue in domain.issues] == [
+        "section_uncited: domain_coverage.json lists 1 place of the text before the "
+        "first heading on page 1 that domain.json cites in part or not at all"
+    ]
+
+
 def test_items_keyed_by_position_join_only_by_places_no_other_item_of_their_answer_has(
     grades_pdf: Callable[..., MockProviders],
 ) -> None:
