@@ -11,7 +11,35 @@ ReviewKind: IMPLEMENTATION
 
 ## Assessed Inputs and Scope
 
-### Current reassessment
+### Resumption at `b749645`
+
+- `STANDARD`, `FULL_DELIVERABLE`, AC-001 through AC-035, no retired IDs.
+  Full verification returned to implementation review. The frame saved at
+  `b749645` for F-005 through F-007 reached its boundary at `TESTING`.
+  The staged `RESUME` closed it. Only line wrapping differs in the working
+  state. No active frame, blocker, obligation or pending change.
+- Compared `66d4bf6..b749645ddcee60e433b4d9601e8ac5ea5239775b` on
+  `tz6/evals` plus the working tree. Since `603c45e`, the only package
+  changes are `assembling/assembly.py` (`4511daae6a335caf`),
+  `pipeline/current.py` (`3650578a12ce2174`), `pipeline/runner.py`
+  (`b5e7226eaf1f9242`) and `proposing/domain_schema.py` (`a23e1aca8c9dc7b2`).
+  Source diff from `54ec791` matches `d9f8188fbc08bbd9`.
+- At entry the index also contains the full verification report
+  (`78538631d3cee492`) and two tests under `tests/pydelity/`,
+  `proposing/test_domain_schema.py` (`91ff42436ac235f3`) and
+  `translating/test_translation.py` (`795d2d0dfab4d2d9`). Test diff
+  over HEAD `f495f7970d4b648b`, cumulative over `684636c` `090fe2bb090995cb`.
+  No untracked files or deletions. Development plan `dbc55aeed1be36c6`,
+  prior report `6ab9319b13dfb2dc`. All identities are SHA-256 prefixes.
+  Context, scope, design and decisions match the first assessment.
+  Dependencies, guides, examples, tooling and CI are unchanged from
+  `603c45e`. Project references loaded — NONE.
+- No authoring conversation is visible. Other session history and author
+  models are unavailable. Use a different model of equal or greater
+  capability for review when known. No live calls or new recovery of
+  private content.
+
+### Inputs at `603c45e`
 
 - `STANDARD`, `FULL_DELIVERABLE`, AC-001 through AC-035. Tester returned
   via `RESUME` after full verification. The stack is empty with no outstanding
@@ -31,8 +59,8 @@ ReviewKind: IMPLEMENTATION
   model of equal or greater capability is recommended where known.
   No new permission to recover private content or call providers.
 - Rechecked A–F and tested interruption and pause boundaries G–J.
-  The matrix, findings and conclusion below apply to `603c45e`.
-  First-pass results remain for comparison. All 35 IDs and their linked
+  The results and conclusion for `603c45e` remain for comparison.
+  The matrix reflects the latest review. All 35 IDs and their linked
   technical criteria are unchanged. No retired IDs.
 
 ### First assessment
@@ -61,30 +89,36 @@ ReviewKind: IMPLEMENTATION
 
 ## Contract and Evidence Assessment
 
-All 18 Developer steps are DONE with no active increment. The approved
-plan revisits DEV-003, DEV-004, DEV-007 and DEV-016. Tester's FULL
-REVERIFY has no target. The current suite, CI and rerun replace the prior
-red runs, suite counts and CI evidence. I inspected the changed source,
-callers, tests, fixtures and saved-output behavior. The four added tests
-and independent checks A–D resolve the four original findings. G–J test
-transitions those cases did not exercise.
+At `b749645` the approved plan records all 18 steps DONE, no active
+increment and full completion. Developer revisited DEV-003, DEV-004 and
+integration. Tester returned a complete FULL REVERIFY with target NONE.
+I compared both records with the actual changes, callers, staged tests
+and fixtures, checked the answers, documents, domain and reports, and
+ran A–M. All 35 IDs and their technical criteria are unchanged. The
+earlier fixes pass their original checks. K–M disprove the general
+retention and currentness claims for two other reruns.
 
-The same scope, design, dependencies, fixture inputs, unchanged prompt
-and provider paths and passing regressions support retaining the earlier
-evidence on recovery permission, replay, overlays, reading order, context,
-prices and decision rules. The new filter changes which hints can reach
-those paths. It kept the same fixture spans and zero of ten on
-`handwritten`. The new support rule changes attribution after projection.
-Tester's current offline merge of 23 saved windows (16 `imnci_p60`, five
-`get_photo_p7`, two `handwritten_ro`) kept all values, objects, strings,
-conflicts and coverage sections. Support counts changed from 8,190 to
-8,122, 264 to 264 and 692 to 684 respectively. Removed record ranges
-already had quote or copy support. These results supersede earlier counts
-for these inputs. The older Astra run supplies historical usage evidence.
+The new changes affect proposal identification, paused schema notes and
+which language assembly carries forward. The contract, dependencies,
+permission checks, page evidence, reading and context logic, prompts,
+provider selection, pricing, support and coverage logic used in earlier
+checks remain the same. A–F and the current suite support retaining those
+results. The prior hint measurements and 23-window merge remain applicable
+to their saved inputs. The five approved runs across three folders had
+pauses off and matching proposals. Their saved answers, costs and issues
+remain historical evidence for those runs. They do not exercise K–M.
+
+The stricter filter kept zero of ten hints on `handwritten`. Tester's
+last offline merge of 23 windows (16 `imnci_p60`, five `get_photo_p7`,
+two `handwritten_ro`) retained values, objects, strings, conflicts and
+coverage sections. Support counts changed from 8,190 to 8,122, 264 to
+264 and 692 to 684 respectively. Removed record ranges already had
+quote or copy support. These supersede the original counts for these
+inputs. The older Astra run supplies historical usage evidence.
 
 The middle column refers to the named design sections, source and
 Tester's AC entries and execution evidence unless identified as Developer
-self-checks (DEV) or my checks (A–J). “Supported” applies to the indicated
+self-checks (DEV) or my checks (A–M). “Supported” applies to the indicated
 criterion and evidence, subject to the limits below.
 
 | Condition | Design and assessed evidence | Disposition |
@@ -107,7 +141,7 @@ criterion and evidence, subject to the limits below.
 | AC-015 | Same section, container parents, pack and projection checks, reconstructed pages 55–56 | Supported. `u-p0056-002` retains direct box `c-p0055-c01` and section heading `u-p0055-017` in child `c-p0055-c03`. |
 | AC-016 | Same section, field serialization, equal-label radio and checkbox test, saved `get_photo_p7` | Supported. The five types survive into both request families and reviews. Tester confirmed both signatures on index 6 without widgets. |
 | AC-017 | Shared evidence, printed-text, enum, place and ordering checks, supplied and edited schema tests | Supported for metadata separation, ordinary same-PDF edits and explicit mapping on completion. The current output at a pause is assessed separately. |
-| AC-017 | Reuse and publication, proposal selection, A, G, H and J | F-001 resolved across different PDFs. **F-005, F-006**. After an interruption the program can ignore an accepted correction. At a pause `load` can return the previous schema for a new selection. |
+| AC-017 | Reuse and publication, proposal selection, A, G, H and J, new correction and schema tests, edit controls | Supported. F-001, F-005 and F-006 resolved. Resume publishes the saved correction. A change of schema hides the old notes. Genuine edits still reach mapping. |
 | AC-018 | Support and coverage, contributors, fragments, DEV-016, DEV-017, C and Tester replays | Supported. F-003 resolved. Distinct amounts need distinct ranges. The 17 states and removal cases including false values still apply. The current replays shed redundant record support without changing values or gaps. |
 | AC-019 | Same section, per-component inventory, figure, link, checked and blank cases in replay and DEV-017 | Supported. All 60 cited description-only pictures get independent support. Removing support exposes the omission, as does an unrepresented state. Empty cells carry no obligation. |
 | AC-020 | Same section, leaf traversal, parent and partial quotes, equal-value and split contributor cases, C | Supported. F-003 resolved. The shorter number stays missing. Partial quotes, mark gaps, deliberate exclusions and placement reasons survive. |
@@ -117,17 +151,169 @@ criterion and evidence, subject to the limits below.
 | AC-024 | Same section, pricing implementation and tier tests, Astra response assertions, E | Supported. Requested estimates and returned-model spend use distinct inputs. The whole-request switch at 272000/272001, cache deductions, source and absence of unknown warnings agree. |
 | AC-025 | Same section, ledger, budget, retry, CLI and report tests, DEV-005 closed stream, E | Supported. Explicit zero, unknown subtotal, partial cumulative usage and one ledger line per response are distinct. Saved step, run and folder reconciliation is consistent with per-line rounding. |
 | AC-026 | Same section, Tester's independent calculation, E | Supported. Exact per-request agreement across 14 rows, step subtotals and total. Historical prices unchanged. |
-| AC-027 | Planning and spending, estimate and concurrency tests, DEV-006, DEV-018, B, F and G | Supported for allowances, retry counts, prior spend, reservations, estimates, cache assumptions and refusal. F-005 causes two avoidable requests on resume even though spending controls still apply. |
-| AC-028 | Reuse and publication, API, load and verifier tests, DEV-018, A, B and G–J | **F-005, F-006, F-007**. Resume can ignore a saved correction. Default pauses expose stale schema notes or translations. F-001 and F-002 resolved. Ordinary warm reuse, changed-page refresh and the tested standalone calls still pass. |
-| AC-029 | Decisions and corrections, measurements, strict failures, retry, retained-answer and correction tests | Supported for decisions. Hints alone do not require retries. Unusable results, repeated failures and rejected corrections retain their distinct outcomes. F-005 occurs after a valid correction has been accepted. |
-| AC-030 | Same section, chain, heading, caption, styled and unstyled, translation and citation tests, saved values, I and J | Supported for joins, ordering, title conventions, fills, citations and whole-text variants on completion. F-007 concerns publishing a previous language at a pause under AC-028. |
+| AC-027 | Planning and spending, estimate and concurrency tests, DEV-006, DEV-018, B, F and G | Supported for allowances, retries, prior spend, reservations, estimates, cache assumptions and refusal. F-005 resolved. The interrupted correction resumed with zero requests. Tester also measured zero pending schema cost. |
+| AC-028 | Reuse and publication, API, load and verifier tests, DEV-018, A, B and G–M | **F-008, F-009**. Saved variants disappear after earlier steps rerun. A changed instruction can leave a stale translation at a pause. F-001, F-002 and F-005 through F-007 resolved. Warm reuse, changed-page refresh, edit protection and the tested standalone calls pass. |
+| AC-029 | Decisions and corrections, measurements, strict failures, retry, retained-answer and correction tests, G | Supported. Hints alone do not require retries. Unusable results, repeated failures and rejected corrections retain their distinct outcomes. An accepted correction survives interruption in G. |
+| AC-030 | Same section, chain, heading, caption, styled and unstyled, translation and citation tests, saved values, I–L | **F-008**. A cited whole string loses valid variants even with identical source text. Joins, order, title conventions, fills and source citations remain supported. |
 | AC-031 | Same section, change comparison including version declarations, API and language tests | Supported. PDF-only use and model decisions remain. No compatibility shim or migration for replaced forms found. Version values and comments retained. |
 | AC-032 | Technical criteria, earlier four-document comparisons, current three acceptance replays, hint counts, DEV-018, E and F | Supported offline. Saved answers isolate deterministic changes. Verification, token, cache and cost comparisons distinguish estimates from recorded usage. No controlled model accuracy claim. |
-| AC-033 | Technical criteria, test and CI configuration, platform, lint, build, smoke and suite results | Supported for exercised paths. Local 3.13 rerun and Tester's 3.13, 3.14, CLI, async, sync and Windows evidence cover the four fixes. G–J identify further behavior for verification after correction. |
-| AC-034 | Technical criteria, approval record Q1–Q5, selected and complete runs, reports, E | Supported. Tester checked source pages, requested and actual verification, outstanding issues and costs. The full `imnci` run reused a verified survey and page 60 with verification then off. All other providers stayed offline for acceptance. |
+| AC-033 | Technical criteria, suite, doctest, CLI, sync, async, configuration, lint, packaging and platform checks | Supported for exercised paths. Reviewer reran 697 tests on 3.13. Tester recorded 697 on both 3.13 and 3.14, 123 doctests passed and one skipped on each, lint and build passed. Earlier wheel smoke evidence only for fresh runs. |
+| AC-034 | Technical criteria, approval record Q1–Q5 in verification at `24617c7`, selected and complete runs, reports and E | Supported for five approved Claude Opus 5.5 runs across three folders. Tester checked source, actual verification, outstanding issues and spend. The full `imnci` run reused the verified survey and page 60 with verification then off. Other providers stayed offline for acceptance. |
 | AC-035 | Acceptance coverage, no architecture change | **Pending Documenter**. See later dependency below. |
 
 ## Checks and Results
+
+### Reassessment at `b749645`
+
+I ran the following at repository root on Darwin 27.2.0 with the editable
+checkout, Python 3.13.9 in `.venv`, PyMuPDF 2.1, pydantic-ai-slim 2.82.0,
+genai-prices 0.4.0, OpenAI 3.73.0 and pytest 9.2.0. These are independent
+diagnostics. Tester's formal checks are in the verification report.
+
+- `node .standards/bin/check.mjs` passed on entry.
+  `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=short --disable-warnings tests`
+  exited 0 with **697 passed**, 34 warnings in 118.78 s. Read the
+  staged assertions for the corrected schema contents and request count,
+  changed and matching schema pauses, and the language change including
+  styles. The suite uses isolated folders and local provider stand-ins.
+- Repeated A, C, D, E and F under **First assessment and reproducible
+  commands**, B as shortened at `603c45e`, and G–J as printed below.
+  For J, replaced `doc.translation.language,doc.translation.fingerprint`
+  in the print with `getattr(doc.translation,"language",None),getattr(doc.translation,"fingerprint",None)`
+  to allow absence of the old record. All exited 0.
+- A gave two different proposed schemas with no mapper for the second PDF.
+  B stopped at both limits without new requests or stale outputs. Resume
+  used the translator and simplifier for Spanish. C left [0,2) missing
+  in both two-number cases and covered the single number. D again gave
+  `True good [] [False, False]`. E matched the recorded digests, totals,
+  coordinates and counts, including USD 2.189201 for 14 Astra rows.
+  F matched the four estimates, token counts and request limits. These
+  controls confirm the fixes for F-001 through F-004.
+- G stopped after saving an accepted correction with the previous generated
+  file unchanged, hash `sha256:d81d532a240190e4…`, and no pending hashes.
+  Resume gave `proposed True False []`. The corrected schema replaced the
+  file without a request. The uninterrupted copy used only the proposer
+  verifier and gave the same correction.
+- H and J hid earlier notes and the domain for a different supplied schema
+  at the translation pause. H resumed with the matching user schema. J
+  retained valid notes on reload in the unchanged control. With Spanish
+  selected, I and J showed no held translations and the documents matched
+  on reload. I resumed in Spanish. J kept all 36 French translations
+  with French selected or the target unset. These results supersede the
+  failing G–J outcomes at `603c45e`.
+
+**Checks K–M.** For each, use the shell command for A through
+`canned=b.canned_answers.__wrapped__()(name)` inclusive, replace the
+rest inside the quotes with the indicated block, then close the shell
+quote. Separate temporary folders, dummy credentials and loopback only.
+All three exited 0, including a second run of the three commands joined
+by `&&`. They print observations. A successful exit alone says nothing
+about whether the observed results meet the contract.
+
+**K. Keep variants with both options off.** For the scan, counts in order
+are plain, translation and translated plain. The initial document and the
+assembly-only control had `[36, 36, 36]`. Page breaks and extraction each
+gave `[0, 0, 0]`. All three completed with the original text keys and
+matching reloaded documents and domains. An identical repeat in each
+folder kept its counts with zero requests. Re-enabling both options gave
+`[36, 36, 36]` in all three, with zero requests on the two failing paths
+and a simplifier request for the changed assembly instructions. There
+were no projected variants on this scan, hence L.
+
+```python
+    from shutil import copytree
+    from pydelity.assembling.chains import unit_texts
+    mock=start(**canned)
+    fr=pydelity.run(scan,output_dir="out",pause=False,translate_to="fr")
+    texts=lambda r:[t for u in [*r.document.units,*r.document.furniture] for t in unit_texts(u)]
+    keys=lambda r:[(t.text,t.language,t.styles) for t in texts(r)]
+    def counts(items):
+        return [sum(getattr(t,k) is not None for t in items) for k in ("plain","translation","translation_plain")]
+    print("first",len(texts(fr)),counts(texts(fr)),counts(fr.domain.strings))
+    for step in ("assembly","page_breaks","extraction"):
+        copytree("out",step)
+        opts=dict(output_dir=step,pause=False,plain_text=False,advanced={step:{"instructions":"Keep all headings."}})
+        sent=len(mock.requests)
+        off=pydelity.run(scan,**opts)
+        saved=pydelity.load(step)
+        print(step,off.record.status,keys(fr)==keys(off),off.document==saved.document,off.domain==saved.domain,counts(texts(off)),counts(off.domain.strings),[r.agent for r in mock.requests[sent:]])
+        sent=len(mock.requests)
+        same=pydelity.run(scan,**opts)
+        print("repeated",counts(texts(same)),len(mock.requests)-sent)
+        sent=len(mock.requests)
+        on=pydelity.run(scan,**(opts|{"translate_to":"fr","plain_text":True}))
+        print("restored",counts(texts(on)),[r.agent for r in mock.requests[sent:]])
+```
+
+**L. Follow a whole text into the domain.** In the generated grades
+fixture, `/grades/1/note` held the complete text `Grade 3 reads aloud.`.
+All six runs completed, retained the domain value and citations and
+matched the reloaded domain. Assembly review kept all variants. Reviewing
+breaks or changing extraction instructions removed both translated fields
+and the domain language, with either plain-text setting. With plain text
+off, the source plain field was lost too. In each failing case turning
+both options on restored the fields with zero requests. A preliminary
+variant using `{"verify":True}` for all three steps exited 1 at extraction
+because there was no mock page verifier answer for index 1. The complete
+run below uses changed extraction instructions for that branch.
+
+```python
+    from shutil import copytree
+    from tests.pydelity.projecting import conftest as g, test_projection as a
+    make=d.assemble_pdf.__wrapped__(b.blank_pdf.__wrapped__(),start,b.survey_answer.__wrapped__())
+    grades=g.grades_pdf.__wrapped__(make,d.page_answer.__wrapped__(),d.page_item.__wrapped__(),d.table.__wrapped__())
+    mock=grades(projection_answers={a._FIRST:a._FIRST_ANSWER,a._SECOND:a._SECOND_ANSWER},run={"translate_to":"fr"})
+    first=pydelity.load("out")
+    note=lambda r:next(x for x in r.domain.strings if x.pointer=="/grades/1/note")
+    fields=lambda r:(note(r).whole,note(r).plain,note(r).translation,note(r).translation_plain,r.domain.translation_language)
+    print("initial",fields(first))
+    for step in ("assembly","page_breaks","extraction"):
+        for plain in (True,False):
+            folder=step+str(plain)
+            copytree("out",folder)
+            opts=a._SETTINGS|{"output_dir":folder,"plain_text":plain,"advanced":{step:({"instructions":"Keep all headings."} if step=="extraction" else {"verify":True})}}
+            sent=len(mock.requests)
+            off=pydelity.run("blank.pdf",config=opts)
+            saved=pydelity.load(folder)
+            print(folder,off.record.status,first.domain.value==off.domain.value,note(first).citations==note(off).citations,off.domain==saved.domain,fields(saved),[(r.agent,r.reviews) for r in mock.requests[sent:]])
+            sent=len(mock.requests)
+            new=pydelity.run("blank.pdf",config=opts|{"translate_to":"fr","plain_text":True})
+            print("on",fields(new),len(mock.requests)-sent)
+```
+
+**M. Change instructions with French still selected.** Both runs paused
+after assembly and skipped translation. Both returned, reloaded and
+reported `Rouge` with no saved translation inputs. With the original
+translation instructions, resume completed with `Rouge` and no requests.
+With new instructions, resume reached the next pause with `Red` and sent
+the instruction in both the translator and simplifier requests. Both
+branches had the same replacement answer available. The decision to
+reuse a translation differed.
+
+```python
+    import json
+    from shutil import copytree
+    from tests.pydelity.translating.test_translation import _start, _texts
+    mock=_start(start,b.survey_answer.__wrapped__(),translation_texts={"Red":"Rouge"})
+    pdf=b.blank_pdf.__wrapped__()(2)
+    first=pydelity.run(pdf,output_dir="out",pause=False,translate_to="fr")
+    red=lambda r:next(t.translation for t in _texts(r.document) if t.text=="Red")
+    print("first",red(first))
+    for folder in ("same","changed"):
+        copytree("out",folder)
+        advanced={"assembly":{"instructions":"Keep each list entry whole."}}
+        if folder=="changed":
+            advanced["translation"]={"instructions":"Keep the color Red in English."}
+        opts=dict(output_dir=folder,translate_to="fr",advanced=advanced)
+        nextmock=_start(start,b.survey_answer.__wrapped__(),translation_texts={"Red":"Red"})
+        paused=pydelity.run(pdf,**opts)
+        loaded=pydelity.load(folder)
+        report=Path(folder,"report.html").read_text()
+        print(folder,paused.record.status,red(paused),red(loaded),"Rouge" in report,[(s.name,s.status) for s in loaded.record.steps],loaded.document.translation.inputs)
+        sent=len(nextmock.requests)
+        resumed=pydelity.run(pdf,**opts)
+        print(folder,resumed.record.status,red(resumed),[(r.agent,"Keep the color Red in English." in json.dumps(r.body)) for r in nextmock.requests[sent:]])
+```
 
 ### Reassessment at `603c45e`
 
@@ -680,7 +866,7 @@ assert not out.exists()'
 
 ### F-005 — Resume ignores a saved schema correction and requests another mapping
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
 
 - AC-017, AC-027, AC-028, design § Reuse and publication. At `603c45e`,
   `proposing/domain_schema.py:923–926,1352–1372` saves the reviewed answer
@@ -710,10 +896,18 @@ assert not out.exists()'
   current AC-028 and design explicitly require interrupted runs to publish
   valid results and reuse saved work. A manual deletion workaround cannot
   establish that outcome. This case involves no manual edit or deletion.
+- **Resolved at `b749645`.** `pipeline/current.py:456–462,722–730`
+  now supplies the indexed generated hash, falling back to candidate
+  hashes across an interrupted replacement. The comparison in
+  `proposing/domain_schema.py:802–817,1351–1373,1522–1527` recognizes
+  the untouched proposal in G. Resume published the saved correction
+  with zero requests. The new test checks the file and result. Tester
+  also edited during interruption and restored the original by hand
+  after publication. Both genuine edits remained edits.
 
 ### F-006 — Loading a paused run returns the wrong schema
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
 
 - AC-017 and AC-028, design § Reuse and publication. At `603c45e`,
   `pipeline/runner.py:4601,4610` resolves the supplied schema. Lines
@@ -731,10 +925,17 @@ assert not out.exists()'
   the already selected schema inputs. Keep the new document, genuine edits
   and reusable answers intact. Check that the returned and reloaded results
   agree for the changed input and that matching notes can still be reused.
+- **Resolved at `b749645`.** `pipeline/runner.py:1601–1614,3618–3631`
+  checks reuse through `plan_schema` before a pause and withdraws
+  incompatible notes and dependents. See also
+  `proposing/domain_schema.py:1411–1448`. H and J hid the previous
+  proposal for a supplied schema, including on reload, with and without
+  `schema_only`. H resumed with the user's schema. J and the new
+  parameterized test confirm that matching notes remain available.
 
 ### F-007 — The pause after assembly exposes the previous language
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
 
 - AC-028, design § Reuse and publication. At `603c45e`,
   `assembling/assembly.py:917–919,1359–1427` carries translations for
@@ -757,23 +958,108 @@ assert not out.exists()'
   and styled variants as current for an explicitly different target.
   Retain reusable answer files and the documented behavior when disabled.
   Verify the pause, reload and subsequent translation.
+- **Resolved at `b749645`.** `assembling/assembly.py:917–919,1385–1391`
+  now rejects a different target before copying. I and J returned and
+  reloaded zero French translations when Spanish was requested. Resume
+  delivered Spanish. The staged test checks translated plain text and
+  styles too. The same-language and disabled controls retain all 36 on
+  this assembly-only change. K–M test different combinations of
+  settings that also affect reuse.
+
+### F-008 — Rechecking pages or page breaks drops saved translations and plain text
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-030 and AC-028, design § Decisions and corrections and § Reuse and
+  publication. The same PDF and unchanged texts should keep their existing
+  variants when the corresponding option is off, unless overwritten.
+  See `assembling/assembly.py:48–56` and the guides under
+  `docs/src/content/docs/guides/`, `assembly.md:533–540` and
+  `translation.md:188–201`.
+- At `b749645`, finish a French run, then leave `translate_to` unset
+  and turn on only page-break verification. Alternatively, change
+  extraction instructions. Neither run uses overwrite. K and L show the
+  same loss after completion and reload. K loses translations and both
+  kinds of plain text on all 36 texts when plain text is also off.
+  The characters, languages and styles match. L loses the translation
+  and its plain version even with plain text on. A cited whole string
+  in `domain.json` loses them and the domain loses the language, while
+  the extracted values and citations are unchanged. A consumer can
+  silently lose an entire set of translated fields. The answer files
+  remain usable. Re-enabling the options restored them without requests.
+- `pipeline/runner.py:1725–1735,2770–2782` invalidates a page or
+  withdraws the document even for a new review of a break. In
+  `pipeline/current.py:193–205,474–491,739–742`, withdrawal removes
+  the document's entry. `utils/files.py:100–104` then reports it absent.
+  `assembling/assembly.py:2626–2640,3616,3747` consequently supplies no
+  previous document for the per-text checks at 426–440, 917–919 and
+  1385–1407. `projecting/merging.py:1767–1779` and
+  `projecting/projection.py:860–873` propagate the missing variants.
+  Rebuilding only assembly leaves the previous input available and
+  passes, as in `tests/pydelity/translating/test_translation.py:1176–1235`.
+- Keep valid per-text variants available to assembly across withdrawal
+  and resume, without exposing an obsolete document as current. Require
+  the same PDF, permission, text, language and styles. Respect overwrite,
+  damage checks and active translation settings. Check the completed and
+  reloaded document and cited strings, including verification alone, with
+  no need to buy the retained variants again.
+
+### F-009 — A pause shows translations made under superseded instructions
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-028, design § Reuse and publication. At `b749645`, translate to
+  French, then change assembly instructions and tell translation to
+  keep a particular term in English. Leave French selected and accept
+  the default pause. M returns and reloads the French term `Rouge`
+  for `Red` and shows it in `report.html` even though that wording
+  conflicts with the new instruction. The saved document no longer
+  identifies the translation inputs. A reader using the current result
+  can take the superseded wording as valid.
+- `assembling/assembly.py:1314–1329,1385–1431` matches target, source
+  text, runs and source language. It copies the translation and variants
+  and clears the inputs and fingerprint. `pipeline/runner.py:1601–1609`
+  can then pause before the translation step checks the actual request.
+  `report/html.py:3038–3071,3383–3396` counts and displays the old text
+  as a translation. A date and a skipped step do not say which texts
+  are valid for the selected settings.
+- Translation itself includes instructions in the answer key at
+  `translating/translation.py:492–501,934–943,1170–1184`. On resume
+  it rejected reuse and sent the new instructions. With no change to
+  translation instructions the same control reused `Rouge` with no
+  requests. F-007 concerned changing the target language. This failure
+  occurs with the language unchanged and translation still enabled.
+- When translation is requested, use its per-text validity rules before
+  publishing held values at an assembly pause. Keep incompatible
+  translations, plain versions and styles out of the returned and
+  reloaded document and report. Preserve the source, compatible reuse,
+  disabled-option retention and saved answers. Check both branches in M
+  through the pause and resume.
 
 ## Questions, Limitations, and Later Dependencies
 
-- No blocking user question or separate recovery obligation. The scope and
-  design agree on the outcomes here. Current full verification covers the
-  original fixes. Its successful examples do not exercise the different
-  interruption and pause points in G–J. Tester owns formal verification
-  of corrected behavior. These checks used stand-ins. Language labels,
-  retained fields and requests are observable. They say nothing about
-  actual translation quality or a future provider invoice.
-- I repeated the Python 3.13 offline suite. I relied on Tester's matching
-  source and test identities and recorded CI at `0acf39c` for Python
-  3.14, Windows and other wheel installs, build, lint and documentation
-  checks. No live model calls or new private recovery. The earlier approved
-  Opus evidence and current saved-answer comparisons support the historical
-  claims. Previously saved facts and coverage may require a refresh before
-  `load` accepts them. This is consistent with AC-031. No migration needed.
+- No blocking question, other material evidence gap or separate obligation.
+  The scope and design agree. The staged tests and Tester's variants
+  directly cover the three earlier failures. Their retention controls
+  change only assembly or the target. They cannot establish retention
+  across withdrawal of the document or validity under changed translation
+  instructions. The defects are in implementation. Tester owns formal
+  verification of corrected behavior. The local stand-ins establish what
+  is kept, displayed or sent, without predicting translation quality or
+  a future invoice.
+- With matching schema inputs in J, the paused return omits notes for the
+  skipped step while `load` can still return the valid earlier notes.
+  No superseded schema was exposed. AC-028 permits valid reuse.
+- I reran the Python 3.13 offline suite. I relied on Tester's local 3.14,
+  doctest, lint, lock and packaging checks on these inputs. No CI ran on
+  `b749645`. Only the fresh-folder, pause-disabled wheel smoke checks
+  (run `50428819291`) and unchanged documentation build (`50428819357`)
+  carry forward from `0acf39c`. The packaging and docs inputs are
+  unchanged, and these smoke runs had no previous document or proposal
+  and no pause. The newer local checks replace earlier suite and lint
+  results. No live calls or new private recovery. Previously saved facts
+  and coverage can require a refresh before loading under AC-031.
+  No compatibility layer is needed.
 - Tester measured 14 visible spans dropped by the stricter hint filter
   out of about 120,000 checked, including four on `imnci` indexes 84 and
   86. Filtering took about 1.5–2.2 times as long. The ordinary page
@@ -795,6 +1081,29 @@ assert not out.exists()'
   Generated reference changes alone do not establish this later outcome.
 
 ## Progress and Conclusion
+
+**Blocked before documentation at `b749645`.** All 35 conditions and
+their technical criteria have a disposition above. F-001 through F-007
+are resolved. All 697 offline tests passed. Checks K–M exposed two
+major failures in AC-028 and AC-030. A completed run can
+lose the saved translations and plain versions of unchanged text. A
+paused run can display translations made under superseded instructions.
+
+Developer owns F-008 and F-009. Preserve compatible variants when earlier
+steps change and withhold incompatible ones at a pause. The findings
+give the triggers, controls and smallest corrections. On return, check
+the then-current full Developer and Tester evidence and rerun K–M, G–J
+and the affected earlier controls, including interruption, disabled
+options, edits, costs and PDF and permission isolation. AC-035 remains
+with Documenter after implementation review. No other implementation
+area remains unassessed for this handoff.
+
+Rechecked HEAD, working tree, staged files, source and test diffs and
+the contract and evidence identities above. `git diff --check`,
+`git diff --cached --check` and `node .standards/bin/check.mjs` passed
+before routing. This review changes only this report and workflow state.
+
+### Previous conclusion at `603c45e`
 
 **Blocked before documentation.** At `603c45e` all 35 conditions and
 their technical criteria have a disposition above. F-001 through F-004

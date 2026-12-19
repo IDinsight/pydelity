@@ -604,6 +604,55 @@ def test_a_new_document_s_estimate_leaves_out_the_schema_without_saved_translati
     assert not _with_agent(mock, "proposer", start=before)
 
 
+def test_a_new_language_chosen_as_assembly_pauses_leaves_no_earlier_translation(
+    blank_pdf: Callable[..., Path],
+    mock_providers: Callable[..., MockProviders],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """A run that pauses after assembly with a new target keeps no old translation.
+
+    The first run translates into French, with plain versions. The next run changes
+    assembly's instructions and asks for German with the pause on, so it pauses
+    after assembly writes the new document. Neither the returned document nor the
+    loaded one has a translation record, a translation or a plain version of one.
+    The next run then translates into German.
+    """
+
+    mock = _start(mock_providers, survey_answer)
+    pdf = blank_pdf(2)
+    first = pydelity.run(pdf, output_dir="out", pause=False, translate_to="fr")
+    assert first.document is not None
+    assert all(text.translation_plain for text in _texts(first.document))
+    changed = {"assembly": {"instructions": "Keep each list entry whole."}}
+
+    paused = pydelity.run(pdf, advanced=changed, output_dir="out", translate_to="de")
+
+    assert paused.record is not None
+    assert paused.record.status == "paused"
+    assert [(step.name, step.status) for step in paused.record.steps][-4:] == [
+        ("assembly", "completed"),
+        ("translation", "skipped"),
+        ("schema", "skipped"),
+        ("projection", "skipped"),
+    ]
+    loaded = pydelity.load("out").document
+    assert loaded == paused.document
+    assert loaded is not None
+    assert loaded.translation is None
+    held = {(text.translation, text.translation_plain) for text in _texts(loaded)}
+    assert held == {(None, None)}
+    before = len(mock.requests)
+
+    resumed = pydelity.run(
+        pdf, advanced=changed, output_dir="out", pause=False, translate_to="de"
+    )
+
+    assert _with_agent(mock, "translator", start=before)
+    assert resumed.document is not None
+    assert resumed.document.translation is not None
+    assert resumed.document.translation.language == "de"
+
+
 def test_a_reused_document_s_estimate_leaves_out_the_schema_before_new_translations(
     blank_pdf: Callable[..., Path],
     mock_providers: Callable[..., MockProviders],
