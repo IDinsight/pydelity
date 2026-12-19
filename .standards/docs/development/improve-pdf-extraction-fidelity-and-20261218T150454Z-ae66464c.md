@@ -6,9 +6,8 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 # Development Plan
 
 `Cycle`: `improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c` `Mode`:
-`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
-`Current Increment`: `NONE`
+`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `COMPLETE`
+`Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`: `NONE`
 
 ## Implementation Contract
 
@@ -1448,7 +1447,7 @@ PY
 
 ### DEV-016 — Trace final values to specific source components
 
-`Status`: `PENDING` `Depends On`: `DEV-013, DEV-014, DEV-015` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-013, DEV-014, DEV-015` `Acceptance`:
 `AC-017, AC-018, AC-019, AC-020, AC-021, AC-023, AC-027, AC-028, AC-030`
 
 **Goal**
@@ -1552,6 +1551,156 @@ sources. Compare final pointers, order, costs and unchanged user data.
   `.venv/bin/ty check src --output-format concise`, `git diff --check` and
   `node .standards/bin/check.mjs` passed. No Windows run, live requests,
   charges, supplementary rendering or changes to Tester files.
+- Implementation review recovery, frame 1 (see Plan Notes). Reproduced check C
+  at `8c9b942`. The amount 100 covered all of `10 100`. The same command now
+  credits only [3, 6) and leaves [0, 2) missing. The controls `20 100` and `100`
+  still give [3, 6) and [0, 3) respectively. All three passed projection checks.
+  The matcher compares complete words after NFC and punctuation normalization.
+  It counts occurrences across the cited leaf or specific fragment. A mark or
+  field boundary cannot make the same scalar occurrence available twice. When a
+  word repeats and there are too few matches to locate it, it earns no credit
+  without a narrower attribution.
+- Checked the working tree over `8c9b942` from the repository root on macOS with
+  Python 3.13.9. SHA-256 of `git diff HEAD -- src/pydelity` was
+  `03a099ca7678798680f0538a8e32f656415b65a37474cf5495a6affed35a5fe1`. Only
+  `src/pydelity/projecting/support.py`, `src/pydelity/projecting/projection.py`
+  and `src/pydelity/pipeline/runner.py` changed in the package for this step.
+  `git diff --exit-code 24617c7 -- tests` passed.
+- `.venv/bin/python -B -c` compared the credited offsets with independently
+  counted words for every three-word source and two-word scalar over `0`, `1`,
+  `10`, `100`, `00`, `X`, `XX` and `X1`. All 32,768 matched. Also checked 12
+  numeric merges, 16 strings and two quote cases. Zero, `1,000`, combining
+  characters, Hangul, Chinese and Devanagari kept source offsets. A single 100
+  left both copies in `100 ☑ 100` ambiguous. An explicit second occurrence
+  credited [6, 9) only. Two quotes covered `abcdef` together. The DEV-018
+  example still gave five ranges and two partly cited cells.
+- Replayed 26 saved windows in memory with sockets blocked and the same missing
+  fields supplied as above. Compared the old and new scalar matchers read-only.
+  The four domain values matched disk. Objects, strings, conflicts, issues and
+  coverage sections stayed identical. Support counts stayed at 520 for
+  handwritten, 64 for handwritten_indic_astra and 269 for get_photo. For imnci,
+  8,245 entries became 8,175. All 77 removed record ranges already had copy or
+  quote support. Seven new record ranges kept the matching words. These
+  comparisons assess the merge of existing answers only.
+- The same interpreter used the setup below with the previous matcher and domain
+  fingerprint to write a stale pair. Repeated with local stand-ins for Claude
+  Opus 5.5, GPT-6.3 Astra and Gemini 4 Neon. `load` required a refresh. The
+  estimate left the pair unchanged. The first resume rebuilt the domain and
+  coverage from the identical saved window. The value stayed 100. The coverage
+  gap, `section_uncited` in the domain and run review, and HTML agreed. The
+  second resume kept the new pair byte for byte. The additional estimate and
+  request counts were zero. Only the local merge fingerprint includes the new
+  rule. Loading a published pair now reads the referenced answers to check it.
+- `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=short --disable-warnings tests/pydelity/{projecting,report/test_html.py,pipeline/test_runner.py,test_api.py,test_cli.py}`
+  passed 156 with 29 warnings.
+  `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=short --disable-warnings tests`
+  passed 689 with 34 warnings. After clarifying the loader's error docstring,
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --disable-warnings --tb=short --doctest-modules src -rs`
+  passed 123 with one explicit `+SKIP` and five warnings.
+  `.venv/bin/ruff check --no-cache src && .venv/bin/ruff format --check --no-cache src && .venv/bin/ty check src --output-format concise && .venv/bin/interrogate --no-color --omit-covered-files src && git diff --check`
+  passed with 100% docstring coverage. Reran the offline examples in DEV-003,
+  DEV-004 and DEV-007. All gave their stated results. No live calls, charges,
+  supplemental renders or Windows run.
+
+**Implementation Notes**
+
+From the repository root, use a temporary one-cell table and local stand-ins for
+$0. Expect amount 100, support at [3, 6), a `partly_cited` gap at [0, 2), zero
+additional estimated USD and zero new requests on resume.
+
+```sh
+sed -n '/^# Begin offline scalar coverage$/,/^# End offline scalar coverage$/p' .standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md | .venv/bin/python -B -
+```
+
+```python
+# Begin offline scalar coverage
+import socket
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import pytest
+import pydelity
+from tests import conftest as base
+from tests.pydelity import conftest as data
+from pydelity.proposing.validators import OTHER_TEXT_SCHEMA
+
+connect = socket.socket.connect
+
+
+def local(sock, address):
+    if isinstance(address, tuple) and address[0] not in (
+        "127.0.0.1",
+        "::1",
+        "localhost",
+    ):
+        raise AssertionError("External connection")
+    return connect(sock, address)
+
+
+table = data.table.__wrapped__()([["10 100"]], header_rows=0)
+table["readings"] = []
+page = data.page_answer.__wrapped__()(
+    data.page_item.__wrapped__()("table", table=table)
+)
+schema = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "amount": {"type": "integer"},
+        "other_text": OTHER_TEXT_SCHEMA,
+    },
+}
+proposal = dict(
+    before_first_heading={"path": "", "reason": None},
+    domain_schema=schema,
+    parts=[],
+    sections=[],
+)
+cell = "u-p0000-001/r0/c0"
+answer = {"value": {"amount": 100, "$cites": [cell]}}
+with ExitStack() as stack:
+    root = Path(stack.enter_context(TemporaryDirectory()))
+    patch = stack.enter_context(pytest.MonkeyPatch.context())
+    patch.setattr(socket.socket, "connect", local)
+    stack.enter_context(
+        contextmanager(base._no_provider_access.__wrapped__)(patch, root)
+    )
+    start = stack.enter_context(contextmanager(base.mock_providers.__wrapped__)(patch))
+    assemble = data.assemble_pdf.__wrapped__(
+        base.blank_pdf.__wrapped__(), start, base.survey_answer.__wrapped__()
+    )
+    config = {"advanced": {"projection": {"verify": True}}}
+    mock, _ = assemble(
+        [page],
+        proposal_answers=[proposal],
+        projection_answers={"before_first_heading": answer},
+        run=config,
+    )
+    result = pydelity.load("out")
+    coverage = result.domain_coverage
+    spans = [(s.start, s.end) for s in coverage.support if s.place == cell]
+    gaps = [
+        (g.reason, g.start, g.end)
+        for section in coverage.sections
+        for g in section.places
+        if g.place == cell
+    ]
+    print("Amount", result.domain.value["amount"])
+    print("Supported", spans)
+    print("Missing", gaps)
+    assert result.domain.value["amount"] == 100
+    assert spans == [(3, 6)] and gaps == [("partly_cited", 0, 2)]
+    opts = dict(config=config | {"output_dir": "out", "pause": False})
+    estimate = pydelity.estimate("blank.pdf", **opts)
+    print("Estimated additional USD", estimate.expected_usd)
+    assert estimate.expected_usd == 0
+    sent = len(mock.requests)
+    pydelity.run("blank.pdf", **opts)
+    print("New requests on resume", len(mock.requests) - sent)
+    assert len(mock.requests) == sent
+# End offline scalar coverage
+```
 
 ---
 
@@ -1885,11 +2034,15 @@ with ExitStack() as stack:
   `../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-001`
   (recognize generated proposals across PDFs). DEV-007 is done for
   `../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-004`
-  (require visible glyph paint). Next is DEV-016 for
+  (require visible glyph paint). DEV-016 is done for
   `../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-003`
-  (credit distinct source ranges). Recheck affected consumers with each fix.
-  Preserve the approved names, style, dependencies and remaining steps. Full
-  verification must cover the corrected implementation before review resumes.
+  (credit distinct source ranges). The first three corrections are in `0176965`,
+  `c78b9d5` and `8c9b942`. The last is in the working tree identified in
+  DEV-016. All 18 steps are done. The four corrections affect saved results,
+  prompts and review evidence. Full independent verification must cover the
+  current implementation before returning to implementation review. The earlier
+  verification report and review describe the prior inputs. No live model calls
+  or additional recovery permissions were approved.
 
 - F-5 recovery from full verification, frame 1. At `30e6af8` the source matched
   `4c83c57` and the committed tests reproduced Tester's digest

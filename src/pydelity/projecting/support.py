@@ -20,6 +20,7 @@ from pydelity.utils.text import starts_with_bullet
 
 _CELL_DEPTH = 2
 _HANGUL_JAMO = 0x1100
+_WORD = re.compile(r"\S+")
 
 type _Basis = Literal["copy", "quote", "value", "record"]
 type _Position = tuple[str, int]
@@ -338,7 +339,7 @@ def _parts(text: str, *, component: Component, offset: int) -> Iterator[_Range]:
     """Separate marks and punctuation-only tokens from words."""
 
     start = 0
-    for token in re.finditer(r"\S+", text):
+    for token in _WORD.finditer(text):
         word = token.group()
         punctuation = all(unicodedata.category(c)[0] in "PSM" for c in word)
         for a, b in _characters(word):
@@ -467,13 +468,10 @@ def _scalar(
     text = value if isinstance(value, str) else json.dumps(value)
     printed = place.text
     left, right = span or (0, len(printed))
+    # Count across the whole cited fragment. A mark or field boundary must
+    # not let the same word in the value count again for another component.
     offsets = {
-        max(left, part.start) + index
-        for part in parts
-        if part.component != "mark" and part.start < right and part.end > left
-        for index in _word_positions(
-            printed[max(left, part.start) : min(right, part.end)], value=text
-        )
+        left + index for index in _word_positions(printed[left:right], value=text)
     }
     if span or len(parts) == 1:
         # A mark alongside words needs a specific fragment.
@@ -511,31 +509,35 @@ def _support(  # noqa: PLR0913 - source range or linked cell
 
 
 def _word_positions(source: str, *, value: str) -> set[int]:
-    """Match words by letters, numbers and marks without borrowing from other leaves."""
+    """Credit a repeated word only when the scalar accounts for every occurrence."""
 
-    def form(text: str) -> str:
-        """Ignore punctuation, spacing and symbols when comparing words."""
-
-        return "".join(
-            c
-            for c in unicodedata.normalize("NFC", text)
-            if unicodedata.category(c)[0] in "LMN"
-        )
-
-    given = form(value)
-    words: dict[str, list[range]] = {}
-    for match in re.finditer(r"\S+", source):
-        word = form(match.group())
-        if word and word in given:
-            words.setdefault(word, []).append(range(*match.span()))
+    given = _words(value)
     return {
-        i
-        for word, spans in words.items()
-        if len(spans) <= given.count(word)
+        index
+        for word, spans in _words(source).items()
+        if len(spans) <= len(given.get(word, ()))
         for span in spans
-        for i in span
-        if unicodedata.category(source[i])[0] in "LMN"
+        for index in span
+        if unicodedata.category(source[index])[0] in "LMN"
     }
+
+
+def _words(text: str) -> dict[str, list[range]]:
+    """Group complete words by normalized spelling and keep their original offsets."""
+
+    words: dict[str, list[range]] = {}
+    for part in _parts(text, component="text", offset=0):
+        if part.component == "mark":
+            continue
+        for match in _WORD.finditer(text, part.start, part.end):
+            word = "".join(
+                c
+                for c in unicodedata.normalize("NFC", match.group())
+                if unicodedata.category(c)[0] in "LMN"
+            )
+            if word:
+                words.setdefault(word, []).append(range(*match.span()))
+    return words
 
 
 def contributions(

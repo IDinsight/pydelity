@@ -151,6 +151,7 @@ from pydelity.projecting.projection import (
     PROJECTION_FOLDER_NAME,
     ProjectionPlan,
     ProjectionResult,
+    coverage_is_current,
     make_projection,
     plan_projection,
     window_request_sizes,
@@ -2130,7 +2131,8 @@ def _load_domain(
     ------
     OutputError
         If ``domain.json`` or ``domain_coverage.json`` is not valid JSON, does not
-        match its schema, or has another major schema version.
+        match its schema, or has another major schema version. Also raised when
+        the saved coverage needs to be rebuilt from the window answers.
     """
 
     if document is None or notes is None:
@@ -2153,6 +2155,8 @@ def _load_domain(
     )
     if coverage is None or coverage.domain_fingerprint != domain.fingerprint:
         return None, None
+    if not coverage_is_current(domain, folder=folder):
+        raise OutputError("Run projection again to refresh the saved coverage.")
     return domain, coverage
 
 

@@ -298,14 +298,15 @@ def _domain_fingerprint(
     Returns
     -------
     str
-        The ``sha256:`` fingerprint of the inputs, kept answers and both output
-        schema versions.
+        The ``sha256:`` fingerprint of the inputs, kept answers, coverage rule
+        and both output schema versions.
     """
 
     return fingerprint(
         inputs.model_dump(mode="json")
         | {
             "coverage_schema_version": DOMAIN_COVERAGE_SCHEMA_VERSION,
+            "scalar_support": "whole word occurrences",
             "schema_version": DOMAIN_SCHEMA_VERSION,
             "answers": [
                 fingerprint(
@@ -1021,6 +1022,31 @@ class ProjectionResult:
     asked: bool
     coverage: DomainCoverageFile
     domain: DomainFile
+
+
+def coverage_is_current(domain: DomainFile, *, folder: Path) -> bool:
+    """Check the saved merge against the current coverage rule during inspection.
+
+    Parameters
+    ----------
+    domain
+        The published domain with its answer files in merge order.
+    folder
+        The selected result directory.
+
+    Returns
+    -------
+    bool
+        Whether those answers and the current rules give the saved fingerprint.
+    """
+
+    files = []
+    for record in domain.answers:
+        saved = load_model(model_type=WindowAnswerFile, path=folder / record.file)
+        if saved.model is None:
+            return False
+        files.append(saved.model)
+    return domain.fingerprint == _domain_fingerprint(domain.inputs, files=files)
 
 
 async def make_projection(
