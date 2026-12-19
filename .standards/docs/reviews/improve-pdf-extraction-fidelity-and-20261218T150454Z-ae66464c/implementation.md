@@ -11,6 +11,35 @@ ReviewKind: IMPLEMENTATION
 
 ## Assessed Inputs and Scope
 
+### Resumption at `5172d82`
+
+- `STANDARD`, `FULL_DELIVERABLE`, AC-001 through AC-035. No retired IDs.
+  The last frame at `c4514d4` returned F-008 and F-009 through full
+  testing. The `RESUME` at `5172d82` closed the frame. No outstanding
+  obligations or pending change. The user confirmed `tony` and the
+  temporary style blocker is cleared. Project references loaded — `NONE`.
+- Compared `66d4bf6..5172d82effcb9f99b4db57711e11a450e69a40b7` on
+  `tz6/evals` and isolated `477384a..5172d82` since the last report.
+  No staged, unstaged, untracked or deleted files at review entry.
+  The contract, context and local decisions match **First assessment**.
+  Guides, examples, reference, fixtures, CI, tooling and dependencies
+  remain unchanged since `477384a`. SHA-256 prefixes for `pyproject.toml`
+  and `uv.lock` are `b1e10d4510b12dbf` and `deeeb0fdfe09fab4`.
+- Source diff from `b749645` is `793f5a21b22cd2df`. Only
+  `assembling/assembly.py` (`1c8db1884d054bb4`), `pipeline/current.py`
+  (`d6014d1adc295a0e`), `pipeline/runner.py` (`8936dd82607da07d`) and
+  `translating/translation.py` (`e8a805e7477f1353`) changed. The test
+  change since `c4514d4` is committed in
+  `tests/pydelity/translating/test_translation.py` (`35f4e9e2a9312b34`).
+  Its diff `69fb487954ea42e5` and cumulative test diff from `b749645`
+  `c2dfa9c6ec4537b6` match the verification record. The development plan
+  is `e85707a69c8b0809`, verification `3a68c8d5ee429355` and the prior
+  implementation report `11f3b8c018f4d811`.
+- No upstream authoring history is visible in this conversation. Other
+  sessions and author models are unavailable. A different model of equal
+  or greater capability is recommended when known. No live calls or new
+  recovery of private content authorized here.
+
 ### Resumption at `b749645`
 
 - `STANDARD`, `FULL_DELIVERABLE`, AC-001 through AC-035, no retired IDs.
@@ -89,24 +118,25 @@ ReviewKind: IMPLEMENTATION
 
 ## Contract and Evidence Assessment
 
-At `b749645` the approved plan records all 18 steps DONE, no active
-increment and full completion. Developer revisited DEV-003, DEV-004 and
-integration. Tester returned a complete FULL REVERIFY with target NONE.
-I compared both records with the actual changes, callers, staged tests
-and fixtures, checked the answers, documents, domain and reports, and
-ran A–M. All 35 IDs and their technical criteria are unchanged. The
-earlier fixes pass their original checks. K–M disprove the general
-retention and currentness claims for two other reruns.
+At `5172d82` all 18 approved steps are DONE and no increment is active.
+Developer reopened DEV-003 and rechecked DEV-018. Tester completed FULL
+REVERIFY with target NONE. The five scenarios described as uncommitted
+in the handoff are now committed with matching hashes. I inspected the
+changes, fixtures, assertions, run and load paths, saved answers, current
+index, documents, notes, reports and citations. All 35 conditions and
+their design criteria remain in force. The previous failures in K–M are
+resolved. R and S expose a separate gap in AC-028 after a survey change.
 
-The new changes affect proposal identification, paused schema notes and
-which language assembly carries forward. The contract, dependencies,
-permission checks, page evidence, reading and context logic, prompts,
-provider selection, pricing, support and coverage logic used in earlier
-checks remain the same. A–F and the current suite support retaining those
-results. The prior hint measurements and 23-window merge remain applicable
-to their saved inputs. The five approved runs across three folders had
-pauses off and matching proposals. Their saved answers, costs and issues
-remain historical evidence for those runs. They do not exercise K–M.
+The four changed modules affect what assembly can reuse and publish,
+including after cancellation. I reran A–M and checked the new boundaries
+below. The survey and page preparation paths implicated in R and S were
+already present. The fixes to translation do not introduce that failure.
+The underlying inputs for the earlier page evidence, readings, links,
+pricing, provider selection and coverage checks have not changed. The
+suite and A–F corroborate those checks. The hint measurements, 23-window
+merge and five authorized runs on three folders apply to their recorded
+inputs only. The runs used matching proposals and no pauses. They give
+no evidence about cancelling during a changed survey.
 
 The stricter filter kept zero of ten hints on `handwritten`. Tester's
 last offline merge of 23 windows (16 `imnci_p60`, five `get_photo_p7`,
@@ -118,7 +148,7 @@ inputs. The older Astra run supplies historical usage evidence.
 
 The middle column refers to the named design sections, source and
 Tester's AC entries and execution evidence unless identified as Developer
-self-checks (DEV) or my checks (A–M). “Supported” applies to the indicated
+self-checks (DEV) or my checks below. “Supported” applies to the indicated
 criterion and evidence, subject to the limits below.
 
 | Condition | Design and assessed evidence | Disposition |
@@ -152,16 +182,270 @@ criterion and evidence, subject to the limits below.
 | AC-025 | Same section, ledger, budget, retry, CLI and report tests, DEV-005 closed stream, E | Supported. Explicit zero, unknown subtotal, partial cumulative usage and one ledger line per response are distinct. Saved step, run and folder reconciliation is consistent with per-line rounding. |
 | AC-026 | Same section, Tester's independent calculation, E | Supported. Exact per-request agreement across 14 rows, step subtotals and total. Historical prices unchanged. |
 | AC-027 | Planning and spending, estimate and concurrency tests, DEV-006, DEV-018, B, F and G | Supported for allowances, retries, prior spend, reservations, estimates, cache assumptions and refusal. F-005 resolved. The interrupted correction resumed with zero requests. Tester also measured zero pending schema cost. |
-| AC-028 | Reuse and publication, API, load and verifier tests, DEV-018, A, B and G–M | **F-008, F-009**. Saved variants disappear after earlier steps rerun. A changed instruction can leave a stale translation at a pause. F-001, F-002 and F-005 through F-007 resolved. Warm reuse, changed-page refresh, edit protection and the tested standalone calls pass. |
+| AC-028 | Reuse and publication, API, load and verifier tests, DEV-018, A, B, G–N, P, R, S, U and V | **F-010 open.** A cancelled run can expose old pages and their dependent outputs alongside a new survey. F-001, F-002 and F-005 through F-009 resolved. Schema edits, cost stops, translation pauses, document replacement and compatible reuse pass their controls. |
 | AC-029 | Decisions and corrections, measurements, strict failures, retry, retained-answer and correction tests, G | Supported. Hints alone do not require retries. Unusable results, repeated failures and rejected corrections retain their distinct outcomes. An accepted correction survives interruption in G. |
-| AC-030 | Same section, chain, heading, caption, styled and unstyled, translation and citation tests, saved values, I–L | **F-008**. A cited whole string loses valid variants even with identical source text. Joins, order, title conventions, fills and source citations remain supported. |
+| AC-030 | Same section, chain, heading, caption, styled and unstyled, translation and citation tests, saved values, I–N and P | Supported. F-008 resolved. The cited whole string retains all three variants and language after page, break or assembly changes. Joins, order, title conventions, fills and source citations remain supported. |
 | AC-031 | Same section, change comparison including version declarations, API and language tests | Supported. PDF-only use and model decisions remain. No compatibility shim or migration for replaced forms found. Version values and comments retained. |
 | AC-032 | Technical criteria, earlier four-document comparisons, current three acceptance replays, hint counts, DEV-018, E and F | Supported offline. Saved answers isolate deterministic changes. Verification, token, cache and cost comparisons distinguish estimates from recorded usage. No controlled model accuracy claim. |
-| AC-033 | Technical criteria, suite, doctest, CLI, sync, async, configuration, lint, packaging and platform checks | Supported for exercised paths. Reviewer reran 697 tests on 3.13. Tester recorded 697 on both 3.13 and 3.14, 123 doctests passed and one skipped on each, lint and build passed. Earlier wheel smoke evidence only for fresh runs. |
+| AC-033 | Technical criteria, suite, doctest, CLI, sync, async, configuration, lint, packaging and platform checks | Supported for exercised paths. Reviewer reran 702 tests on 3.13. Tester recorded 702 on both 3.13 and 3.14, 123 doctests passed and one skipped on each, lint and build passed. Earlier wheel smoke evidence only for fresh runs. |
 | AC-034 | Technical criteria, approval record Q1–Q5 in verification at `24617c7`, selected and complete runs, reports and E | Supported for five approved Claude Opus 5.5 runs across three folders. Tester checked source, actual verification, outstanding issues and spend. The full `imnci` run reused the verified survey and page 60 with verification then off. Other providers stayed offline for acceptance. |
 | AC-035 | Acceptance coverage, no architecture change | **Pending Documenter**. See later dependency below. |
 
 ## Checks and Results
+
+### Reassessment at `5172d82`
+
+I worked from the repository root in the same Darwin 27.2.0 environment
+as at `b749645`. Python 3.13.9 and the package versions listed there
+match. I checked the strict editable install against the checkout.
+`node .standards/bin/check.mjs` passed on entry. At the assessed revision
+the SHA-256 prefixes of `surveying/facts.py`, `surveying/survey.py` and
+`extracting/extraction.py` are `32beca400749b969`, `28c6915b1199a756` and
+`bc1a81ee2a3226b3`. The runner and index are identified above.
+
+- `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=short --disable-warnings tests`
+  exited 0 with **702 passed**, 34 warnings in 125.80 s. The five new
+  cases check a break review, changed and matching instructions at a
+  pause and changed and matching translations when plain text is off.
+  The assertions cover retained fields, requests, reload and report
+  visibility. I checked the fixtures and the pre-fix controls in the
+  verification record. That record supplies the formal evidence.
+- I ran the recorded commands for A–M, with B as at `603c45e` and J as
+  at `b749645`. In M's print only, replace
+  `loaded.document.translation.inputs` with
+  `getattr(loaded.document.translation,"inputs",None)` to permit an absent
+  record. K, L, M, G, H, I, J, A, B and separately C, D, E, F ran in that
+  order with `&&` within each group. All exited 0.
+- A kept the proposals for different PDFs distinct. B made no requests
+  at either stop, exposed no document, domain or coverage and resumed
+  with only the Spanish translator and simplifier. C kept [0,2) missing
+  and [3,6) supported in both two-number cases. The single amount was
+  fully covered. D gave `True good [] [False, False]`. E matched the
+  earlier digests, issues, join, linked figures and costs including
+  USD 2.189201 for 14 independently repriced Astra rows. F matched the
+  original estimates, token counts and request bounds across four PDFs
+  with verification off and on.
+- G resumed with the saved correction and no new request. Its control
+  used only the verifier. In H and J a changed schema hid the old notes
+  and domain. H resumed with the supplied schema. Matching notes remained
+  available on reload in J. I and J showed no French translations for a
+  Spanish target. I resumed in Spanish. J retained all 36 with French or
+  no target. Results agreed with the checks at `b749645`.
+- **K** now kept all three variants on all 36 scan texts after each
+  earlier step changed. All source keys and reload comparisons matched.
+  The first reruns requested the outliner, one break decision, or two
+  extractions and one break decision, respectively. Each identical repeat
+  made zero requests. Re-enabling both options made one simplifier request
+  in the assembly branch and none in the other two. The zero-request
+  retention claim concerns keeping variants with those options off.
+  It does not remove the cost of the earlier steps.
+- **L** kept the whole note at `/grades/1/note`, its three variants,
+  French language, domain value and citations across all six runs.
+  Each reloaded domain matched. Re-enabling both options took zero
+  requests except for one after assembly review with plain text off.
+- **M** kept `Rouge` in the unchanged pause, reload and report, with
+  no request on resume. Changing instructions hid it in all three.
+  The next pause showed `Red` after both translator and simplifier
+  received the new instruction. K–M supersede the failures recorded at
+  `b749645`. Tester's additional checks Q and S cover changed model,
+  required review, damaged answers and standalone assembly.
+
+**Additional Reviewer checks.** These use the same shell prefix as K–M
+through `canned=b.canned_answers.__wrapped__()(name)`, followed by the
+specified block inside the shell quote. All ran with temporary folders,
+dummy keys and loopback providers. Exit 0 means the diagnostic completed.
+R and S both exposed F-010. Check letters below are local to this report.
+
+**N. Interrupt a break review around document publication.** Append K
+from `from shutil import copytree` through the body of `counts`, then
+the block below. The first attempt used `folder=copytree("out",stage)`
+and exited 1 on path arithmetic with a string. The corrected command
+exited 0. In each case `load` withheld document, domain and coverage.
+The estimate left the index untouched. Resume matched source keys and
+the reloaded document, kept [36, 36, 36] and made no requests. Appending
+a space to the withdrawn document gave [0, 0, 0].
+
+```python
+    import json
+    from pydelity.utils import files
+    replace=files.replace_bytes
+    for stage in ("before","after","index"):
+        folder=Path(copytree("out",stage))
+        opts=dict(output_dir=folder,plain_text=False,advanced={"page_breaks":{"verify":True}})
+        document=folder/"document.json"
+        index=folder/"current.json"
+        events=[]
+        def stop(*,data,path):
+            if path.name=="document.json":
+                events.append(path.name)
+                if stage=="before":
+                    raise KeyboardInterrupt
+                replace(data=data,path=path)
+                if stage=="after":
+                    raise KeyboardInterrupt
+                return
+            if stage=="index" and path.name==index.name and len(events)==1:
+                events.append(path.name)
+                raise KeyboardInterrupt
+            replace(data=data,path=path)
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(files,"replace_bytes",stop)
+            try:
+                pydelity.run(scan,pause=False,**opts)
+            except KeyboardInterrupt:
+                pass
+            else:
+                raise AssertionError(stage)
+        state=index.read_bytes()
+        saved=pydelity.load(folder)
+        print(stage,events,len(json.loads(state)["dependencies"]["document.json"]),saved.document is None,saved.domain is None,saved.domain_coverage is None)
+        sent=len(mock.requests)
+        pydelity.estimate(scan,**opts)
+        print("unchanged",index.read_bytes()==state)
+        if stage=="before":
+            copytree(folder,"damaged")
+        resumed=pydelity.run(scan,pause=False,**opts)
+        print(resumed.record.status,counts(texts(resumed)),keys(fr)==keys(resumed),resumed.document==pydelity.load(folder).document,len(mock.requests)-sent)
+    path=Path("damaged/document.json")
+    path.write_bytes(path.read_bytes()+b" ")
+    result=pydelity.run(scan,pause=False,**(opts|{"output_dir":"damaged"}))
+    print("damaged",counts(texts(result)))
+```
+
+**P. Compare PDF and permission bindings and preserve an edit.** Begin
+the block with
+`from tests.pydelity.proposing.test_domain_schema import _edit_proposed,_MAPPING`.
+Append the same part of K as for N with `mock=start(**canned,mapping_answers=[_MAPPING])`
+in place of `mock=start(**canned)`, then the following. Exit 0. Only the
+matching ordinary binding could read the previous document. The other
+mode was checked at directory selection without recovering PDF content.
+A new digest with the same texts gave [0, 0, 0]. On the original, the
+edited schema stayed byte-identical and was used as `edited`. Only the
+break, mapper and projector ran. All three counts stayed at 36 and both
+document and notes matched on reload.
+
+```python
+    from pydelity.pipeline import current
+    import json
+    import pymupdf
+    root=Path("out")
+    digest=json.loads((root/"current.json").read_bytes())["pdf_sha256"]
+    print("digest length",len(digest))
+    for key,grant in ((digest,False),("a"*len(digest),False),(digest,digest)):
+        with current.session(direct=None,neutral=False):
+            selected=current.bind(digest=key,grant=grant,root=root,schema=None)
+            print(key==digest,selected==root.resolve(),current.previous_document(selected) is not None,current.previous_document(root.resolve()) is not None)
+    copytree("out","other")
+    with pymupdf.open(scan) as pdf:
+        pdf.set_metadata({"title":"Second scan"})
+        pdf.save("other.pdf")
+    opts=dict(plain_text=False,pause=False,advanced={"page_breaks":{"verify":True}})
+    other=pydelity.run("other.pdf",output_dir="other",**opts)
+    print("other",keys(fr)==keys(other),counts(texts(other)))
+    edited=_edit_proposed()
+    sent=len(mock.requests)
+    mapped=pydelity.run(scan,output_dir="out",**opts)
+    print(mapped.schema_notes.schema_source,edited==(root/"schema_proposed.json").read_bytes(),counts(texts(mapped)),[r.agent for r in mock.requests[sent:]])
+    print("reload",mapped.document==pydelity.load(root).document,mapped.schema_notes==pydelity.load(root).schema_notes)
+```
+
+**R. Compare a pause and an interruption after changing orientation.**
+Exit 0. The first survey and both pages used 0°. With a new 90° survey,
+the pause returned no pages or break on reload. Interrupting before
+preparing prompts with pauses off returned both 0° pages, one break and
+all four original objects alongside the 90° survey. Both resumes
+extracted both pages at 90°, asked about the break and outline, and
+completed. Notes still matched the original after resume. The document,
+domain and coverage differed.
+
+```python
+    mock=start(**canned)
+    first=pydelity.run(scan,output_dir="out",pause=False)
+    from copy import deepcopy
+    from shutil import copytree
+    from pydelity.pipeline import runner
+    changed=deepcopy(canned)
+    changed["answers"][0]["rotation"][0]["degrees"]=90
+    advanced={"survey":{"instructions":"Check the page orientation again."}}
+    def show(label,r):
+        print(label,r.record.status,[v.degrees for v in r.survey.profile.rotation],[v.rotation for v in r.pages],len(r.breaks),[getattr(r,k) is not None and getattr(r,k)==getattr(first,k) for k in ("document","schema_notes","domain","domain_coverage")])
+    show("original",first)
+    for folder in ("pause","interrupt"):
+        copytree("out",folder)
+        nextmock=start(**changed)
+        opts=dict(output_dir=folder,advanced=advanced)
+        if folder=="pause":
+            pydelity.run(scan,**opts)
+        else:
+            async def stop(**kwargs):
+                raise KeyboardInterrupt
+            with pytest.MonkeyPatch.context() as patch:
+                patch.setattr(runner,"prepare_prompts",stop)
+                try:
+                    pydelity.run(scan,pause=False,**opts)
+                except KeyboardInterrupt:
+                    pass
+                else:
+                    raise AssertionError
+        show(folder,pydelity.load(folder))
+        sent=len(nextmock.requests)
+        resumed=pydelity.run(scan,pause=False,**opts)
+        show("resume",resumed)
+        print([r.agent for r in nextmock.requests[sent:]])
+```
+
+**S. Cancel through the public API.** Use R through
+`show("original",first)` inclusive, then the following. Exit 0. The
+task accepted cancellation. The run was `interrupted`. A reload and
+another reload after a standalone survey both returned the same mixture
+as R. Standalone reuse made zero requests. Full resume gave the same
+result as R. Timing can vary. The test requires cancellation after the
+survey changes and before page selection. R fixes that point directly.
+
+```python
+    import asyncio,json
+    nextmock=start(**changed)
+    opts=dict(output_dir="out",advanced=advanced)
+    path=Path("out/current.json")
+    def published():
+        return json.loads(path.read_bytes())["outputs"].get("pdf_survey.json",{}).get("sha256")
+    async def cancel():
+        prior=published()
+        task=asyncio.create_task(pydelity.arun(scan,pause=False,**opts))
+        while not task.done() and published() in (prior,None):
+            await asyncio.sleep(0.001)
+        print("cancel",task.cancel())
+        try:
+            await task
+        except asyncio.CancelledError:
+            print("cancelled")
+    asyncio.run(cancel())
+    show("cancel",pydelity.load("out"))
+    sent=len(nextmock.requests)
+    pydelity.survey(scan,**opts)
+    show("survey only",pydelity.load("out"))
+    print("requests",len(nextmock.requests)-sent)
+    resumed=pydelity.run(scan,pause=False,**opts)
+    show("resume",resumed)
+    print([r.agent for r in nextmock.requests[sent:]])
+```
+
+**U and V. Controls.** I ran these two commands with `&&`. Both exited 0.
+
+- U repeats R omitting only the line setting `degrees` to 90. The
+  instructions changed but the profile stayed the same. Both resumes
+  returned both 0° pages with **zero** requests. The pause hid the pages
+  before validation. After interruption the original results were still
+  visible and in this case still matched.
+- V repeats N with `for stage in ("index",):`, ending after the
+  `print(resumed.record.status,...)` line. Insert
+  `print("at index",len(json.loads(index.read_bytes())["dependencies"]["document.json"]))`
+  immediately before the index branch's `raise KeyboardInterrupt` at
+  the same indentation. There were two hashes at the attempted write
+  as Tester observed, one after handling the exception and recording
+  interruption. N saw two after each of the other two interruptions.
+  This difference in observation time does not affect the variants or
+  zero-request resume.
 
 ### Reassessment at `b749645`
 
@@ -968,7 +1252,7 @@ assert not out.exists()'
 
 ### F-008 — Rechecking pages or page breaks drops saved translations and plain text
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
 
 - AC-030 and AC-028, design § Decisions and corrections and § Reuse and
   publication. The same PDF and unchanged texts should keep their existing
@@ -1003,10 +1287,18 @@ assert not out.exists()'
   damage checks and active translation settings. Check the completed and
   reloaded document and cited strings, including verification alone, with
   no need to buy the retained variants again.
+- **Resolved at `5172d82`.** The index retains candidate hashes across
+  withdrawal and replacement in `pipeline/current.py:229–241,374–405,502–545,772–792`.
+  Assembly checks the previous document before matching text, language
+  and styles in `assembling/assembly.py:2502–2527,3767–3769`. K kept
+  the variants on all 36 scan texts. L kept the whole cited note and
+  variants with either plain-text setting. N and P confirm interruption recovery, damage handling, edited
+  schema preservation and isolation. Tester also checked deletion,
+  overwrite and an end-to-end run in the separate recovery directory.
 
 ### F-009 — A pause shows translations made under superseded instructions
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
 
 - AC-028, design § Reuse and publication. At `b749645`, translate to
   French, then change assembly instructions and tell translation to
@@ -1035,31 +1327,85 @@ assert not out.exists()'
   reloaded document and report. Preserve the source, compatible reuse,
   disabled-option retention and saved answers. Check both branches in M
   through the pause and resume.
+- **Resolved at `5172d82`.** `pipeline/runner.py:3198–3223` checks the
+  assembled document before publishing it. The checks in
+  `translating/translation.py:1371–1404,1833–1890` consult compatible
+  saved answers and required reviews. The checks at `1028–1066,1891–1941`
+  keep the plain version available for matching wording and runs. In M,
+  a change of instructions hid `Rouge` from the return, reload and HTML.
+  Resume requested and kept the new wording. Unchanged instructions
+  kept `Rouge` and resumed without a request. The suite also checks
+  styled values and both outcomes for the withheld plain version.
+
+### F-010 — Reloading after cancellation pairs a new survey with obsolete pages
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-028, design § Reuse and publication. At `5172d82`, complete the
+  two-page scan at 0°. Change the survey instructions. The new accepted
+  survey sets both pages to 90°. With pauses off, cancel after the new
+  survey is published, before page planning completes. In R and S,
+  `pydelity.load` reports interruption and returns the new survey **with
+  both 0° pages**, their break, the entire previous document, schema
+  notes, extracted values and coverage. The run status does not identify
+  which of these objects are obsolete. A consumer reading the latest
+  result can use pages and cited outputs based on the wrong orientation.
+- S uses public asynchronous cancellation. Even a subsequent successful
+  standalone `survey` call with the same settings leaves this mixture on
+  reload. A normal pause in R hides the pages and break. Resuming the
+  changed survey in either case actually requests both extractions again
+  and returns two 90° pages. The unchanged-profile control U resumes
+  without any requests. No claim about which angle a real model would
+  choose is needed. The saved inputs disagree.
+- At this revision `surveying/facts.py:319–325` suspends pages for a
+  refresh of the facts. The facts here still match. In
+  `pipeline/runner.py:3892–3902,3939–3950` a new survey replaces the
+  previous one. `surveying/survey.py:1638–1639` writes it. Page entries
+  track their image crops independently of the survey in
+  `pipeline/current.py:148–166`. With no pause,
+  `pipeline/runner.py:3830–3837` starts preparing prompts before
+  `1731–1743` can hide invalid pages. That preparation awaits PDF work for
+  every page in `extracting/extraction.py:1592–1626`. The interruption
+  handler at `pipeline/runner.py:4676–4678` records the stop. On inspection,
+  `pipeline/current.py:674–690` still accepts the earlier page fingerprints.
+  `pipeline/runner.py:2197–2211,2304–2309` loads the chain when a survey is
+  present. The survey-only path at `4881–4884` suspends pages only for a
+  newly completed survey.
+- Keep previous page candidates private from inspection **before** a
+  replacement survey can become current, including during preparation,
+  interruption and failure. Restore only pages and dependents whose
+  effective inputs still match. Preserve reusable answers, judgments,
+  edits and compatible text variants. Check changed and unchanged
+  profiles, ordinary pauses, cancellation, standalone reuse, reload and
+  full resume. The existing page suspension and selection mechanisms
+  at `pipeline/current.py:919–949,989–999` distinguish inspection from
+  possible reuse.
 
 ## Questions, Limitations, and Later Dependencies
 
-- No blocking question, other material evidence gap or separate obligation.
-  The scope and design agree. The staged tests and Tester's variants
-  directly cover the three earlier failures. Their retention controls
-  change only assembly or the target. They cannot establish retention
-  across withdrawal of the document or validity under changed translation
-  instructions. The defects are in implementation. Tester owns formal
-  verification of corrected behavior. The local stand-ins establish what
-  is kept, displayed or sent, without predicting translation quality or
-  a future invoice.
+- No open user question, other material assessment gap or separate
+  obligation. Scope and design agree. The new tests directly cover
+  F-008 and F-009. The survey rerun tests check for a new request and
+  the new survey. Interruptions in Tester's N concern document writes.
+  Neither exercises a cancellation after a survey change but before
+  checking pages. R and S establish the implementation defect. Tester
+  owns formal verification of the correction. The local stand-ins
+  exercise what is sent, shown or reused. They cannot predict future
+  model choices, translation accuracy or invoices.
 - With matching schema inputs in J, the paused return omits notes for the
   skipped step while `load` can still return the valid earlier notes.
   No superseded schema was exposed. AC-028 permits valid reuse.
-- I reran the Python 3.13 offline suite. I relied on Tester's local 3.14,
-  doctest, lint, lock and packaging checks on these inputs. No CI ran on
-  `b749645`. Only the fresh-folder, pause-disabled wheel smoke checks
-  (run `50428819291`) and unchanged documentation build (`50428819357`)
-  carry forward from `0acf39c`. The packaging and docs inputs are
-  unchanged, and these smoke runs had no previous document or proposal
-  and no pause. The newer local checks replace earlier suite and lint
-  results. No live calls or new private recovery. Previously saved facts
-  and coverage can require a refresh before loading under AC-031.
-  No compatibility layer is needed.
+- I reran the offline suite on Python 3.13 and relied on Tester's local
+  3.14, doctest, lint, lock and packaging results for these sources and
+  tests. I have no new CI evidence for this revision. Only the earlier
+  fresh-folder, pause-disabled wheel smoke checks (run `50428819291`)
+  and documentation build (`50428819357`) carry forward from `0acf39c`.
+  Packaging and documentation inputs are unchanged. These smoke runs
+  had no saved document or proposal and no interruption. Current local
+  checks supersede earlier suite and lint results. No live model calls
+  or new recovery of private content in this assessment. A refresh of
+  saved facts and coverage can be needed under AC-031. I found no new
+  compatibility code for old versions.
 - Tester measured 14 visible spans dropped by the stricter hint filter
   out of about 120,000 checked, including four on `imnci` indexes 84 and
   86. Filtering took about 1.5–2.2 times as long. The ordinary page
@@ -1081,6 +1427,32 @@ assert not out.exists()'
   Generated reference changes alone do not establish this later outcome.
 
 ## Progress and Conclusion
+
+**Blocked before documentation at `5172d82`.** F-001 through F-009 are
+resolved. The 702 offline tests passed. F-010 is the sole open finding.
+The public cancellation check returned the previous pages, document
+and domain together with a new survey that changes both pages' rotation.
+This breaks AC-028. All 35 conditions and their technical criteria have
+a disposition above. AC-035 remains with Documenter after this gate.
+
+Developer owns F-010. Hide affected results across survey replacement
+until the effective page inputs have been checked. The finding and
+R, S and U give the trigger, controls and required behavior. On return,
+reconcile the current full development and verification records. Repeat
+the changed and unchanged survey controls, check interrupted reload and
+reuse, and recheck affected page selection, cost, permissions, edits
+and retention including K–N and P. No other area remains open
+for this handoff.
+
+I rechecked HEAD, working tree, staged and untracked files, change
+ranges, source and test diffs and the identities above. The macOS Git
+launcher warned that it could not write its temporary cache in the
+sandbox. The reads returned the expected hashes and status.
+`git diff --check`, `git diff --cached --check` and
+`node .standards/bin/check.mjs` passed before routing. This review
+changes only the report and workflow state.
+
+### Previous conclusion at `b749645`
 
 **Blocked before documentation at `b749645`.** All 35 conditions and
 their technical criteria have a disposition above. F-001 through F-007
