@@ -11,6 +11,33 @@ ReviewKind: IMPLEMENTATION
 
 ## Assessed Inputs and Scope
 
+### Resumption at `0550db9`
+
+- `STANDARD`, `FULL_DELIVERABLE`, AC-001 through AC-035, no retired IDs.
+  The frame for F-010 at `aaf372e` belonged to Developer and required
+  rerunning through Testing. Tester returned full verification and popped
+  the frame. The saved `RESUME` has no remaining frame, obligation,
+  pending decision or blocker. Project references loaded — `NONE`.
+- Compared the pre-audit installation `66d4bf6` with
+  `0550db990dbffef5b1bc635dd396462bb3a257ca` on `tz6/evals`.
+  No staged, unstaged or untracked changes at entry. Since the last
+  assessment at `5172d82`, only the review and coordination, plan,
+  verification and four files below changed. No deletions. Scope, design,
+  context and local decisions match **First assessment**. Fixtures,
+  guides, examples, CI, build inputs and dependency files are unchanged.
+- SHA-256 prefixes for the cycle's development, verification and prior
+  implementation review files are `e7908ae5a0c01586`, `10c830d55508460b`
+  and `aa1f4a110da31531`. The package diff from `5172d82` matches
+  `d1ac38c98e57f43a`. It covers `pipeline/current.py` (`01d9f253760fde34`),
+  `pipeline/runner.py` (`16297c4b783bdb08`) and `surveying/facts.py`
+  (`3dde3d35e3a8d4ce`). The two new scenarios in
+  `tests/pydelity/pipeline/test_runner.py` (`75a7c14817ef8c81`) are now
+  committed. The test diffs from `aaf372e` and `b749645` match Tester's
+  `2509e9d53caa9a8e` and `c8ce6f8c7b28b3a3`.
+- No upstream authoring history is visible in this chat. I cannot verify
+  other sessions or author models. A different model of equal or greater
+  capability is recommended when known. Offline review only.
+
 ### Resumption at `5172d82`
 
 - `STANDARD`, `FULL_DELIVERABLE`, AC-001 through AC-035. No retired IDs.
@@ -118,25 +145,26 @@ ReviewKind: IMPLEMENTATION
 
 ## Contract and Evidence Assessment
 
-At `5172d82` all 18 approved steps are DONE and no increment is active.
-Developer reopened DEV-003 and rechecked DEV-018. Tester completed FULL
-REVERIFY with target NONE. The five scenarios described as uncommitted
-in the handoff are now committed with matching hashes. I inspected the
-changes, fixtures, assertions, run and load paths, saved answers, current
-index, documents, notes, reports and citations. All 35 conditions and
-their design criteria remain in force. The previous failures in K–M are
-resolved. R and S expose a separate gap in AC-028 after a survey change.
+At `0550db9` all 18 approved steps are DONE. The plan is COMPLETE with
+AFTER_IMPLEMENTATION and no active increment. Developer reopened DEV-003
+and rechecked DEV-018. Tester completed FULL REVERIFY with target NONE.
+I checked the selected inputs, new assertions, controlled failures,
+recorded execution and reuse decisions. The records cover this checkout
+and all 35 conditions. The new scenarios establish the correction for
+F-010. They both replace the survey. Z and AA show why this leaves an
+unresolved AC-028 defect when a run reuses the survey.
 
-The four changed modules affect what assembly can reuse and publish,
-including after cancellation. I reran A–M and checked the new boundaries
-below. The survey and page preparation paths implicated in R and S were
-already present. The fixes to translation do not introduce that failure.
-The underlying inputs for the earlier page evidence, readings, links,
-pricing, provider selection and coverage checks have not changed. The
-suite and A–F corroborate those checks. The hint measurements, 23-window
-merge and five authorized runs on three folders apply to their recorded
-inputs only. The runs used matching proposals and no pauses. They give
-no evidence about cancelling during a changed survey.
+I compared the current scope, technical criteria, baseline and local
+decisions with the previous assessment. All still apply. Survey publication,
+page selection and break loading changed. I rechecked those paths and
+their effect on permission, interruption, estimates, edits, reuse and
+downstream output. The earlier request, geometry, reading, attribution and
+provider evidence still applies to its inputs. Their source, fixtures,
+dependencies and test setup match. The five approved runs in three folders
+completed with pauses off and did not replace a survey over old pages.
+The historical comparisons describe those runs only. The latest suite
+supersedes previous suite counts. R, S and U below supersede the old
+survey replacement results.
 
 The stricter filter kept zero of ten hints on `handwritten`. Tester's
 last offline merge of 23 windows (16 `imnci_p60`, five `get_photo_p7`,
@@ -170,8 +198,8 @@ criterion and evidence, subject to the limits below.
 | AC-014 | Shared evidence, outline decisions, pack and window serializers, Tester's saved window reconstruction | Supported. `u-p0056-001` keeps its omission reason. A title can still use the heading without implying section membership. |
 | AC-015 | Same section, container parents, pack and projection checks, reconstructed pages 55–56 | Supported. `u-p0056-002` retains direct box `c-p0055-c01` and section heading `u-p0055-017` in child `c-p0055-c03`. |
 | AC-016 | Same section, field serialization, equal-label radio and checkbox test, saved `get_photo_p7` | Supported. The five types survive into both request families and reviews. Tester confirmed both signatures on index 6 without widgets. |
-| AC-017 | Shared evidence, printed-text, enum, place and ordering checks, supplied and edited schema tests | Supported for metadata separation, ordinary same-PDF edits and explicit mapping on completion. The current output at a pause is assessed separately. |
-| AC-017 | Reuse and publication, proposal selection, A, G, H and J, new correction and schema tests, edit controls | Supported. F-001, F-005 and F-006 resolved. Resume publishes the saved correction. A change of schema hides the old notes. Genuine edits still reach mapping. |
+| AC-017 | Shared evidence, printed-text, enum, place and ordering checks, supplied and edited schema tests | Supported for metadata separation, ordinary same-PDF edits and explicit mapping on completion. AC-028 addresses which results remain visible on interruption. |
+| AC-017 | Reuse and publication, proposal selection, A, G, H and J, new correction and schema tests, edit controls | Supported. F-001, F-005 and F-006 resolved. Resume publishes the saved correction. At the tested translation pause a change of schema hides the old notes. W and P preserve genuine edits. See F-011 for an earlier failure. |
 | AC-018 | Support and coverage, contributors, fragments, DEV-016, DEV-017, C and Tester replays | Supported. F-003 resolved. Distinct amounts need distinct ranges. The 17 states and removal cases including false values still apply. The current replays shed redundant record support without changing values or gaps. |
 | AC-019 | Same section, per-component inventory, figure, link, checked and blank cases in replay and DEV-017 | Supported. All 60 cited description-only pictures get independent support. Removing support exposes the omission, as does an unrepresented state. Empty cells carry no obligation. |
 | AC-020 | Same section, leaf traversal, parent and partial quotes, equal-value and split contributor cases, C | Supported. F-003 resolved. The shorter number stays missing. Partial quotes, mark gaps, deliberate exclusions and placement reasons survive. |
@@ -182,16 +210,290 @@ criterion and evidence, subject to the limits below.
 | AC-025 | Same section, ledger, budget, retry, CLI and report tests, DEV-005 closed stream, E | Supported. Explicit zero, unknown subtotal, partial cumulative usage and one ledger line per response are distinct. Saved step, run and folder reconciliation is consistent with per-line rounding. |
 | AC-026 | Same section, Tester's independent calculation, E | Supported. Exact per-request agreement across 14 rows, step subtotals and total. Historical prices unchanged. |
 | AC-027 | Planning and spending, estimate and concurrency tests, DEV-006, DEV-018, B, F and G | Supported for allowances, retries, prior spend, reservations, estimates, cache assumptions and refusal. F-005 resolved. The interrupted correction resumed with zero requests. Tester also measured zero pending schema cost. |
-| AC-028 | Reuse and publication, API, load and verifier tests, DEV-018, A, B, G–N, P, R, S, U and V | **F-010 open.** A cancelled run can expose old pages and their dependent outputs alongside a new survey. F-001, F-002 and F-005 through F-009 resolved. Schema edits, cost stops, translation pauses, document replacement and compatible reuse pass their controls. |
+| AC-028 | Reuse and publication, DEV-003, DEV-018, runner tests, R, S, U, T, W, X | F-010 resolved. Replacing a survey hides unchecked pages and dependents. Changed hints prevent reuse of a stale break. |
+| AC-028 | Same section, A, B, G–N, P, Z and AA | **F-011 open.** After survey reuse an early interruption or failure can expose obsolete outputs under changed settings. The earlier fixes for schema edits, budget stops, translation pauses, document replacement and compatible reuse pass their controls. |
 | AC-029 | Decisions and corrections, measurements, strict failures, retry, retained-answer and correction tests, G | Supported. Hints alone do not require retries. Unusable results, repeated failures and rejected corrections retain their distinct outcomes. An accepted correction survives interruption in G. |
 | AC-030 | Same section, chain, heading, caption, styled and unstyled, translation and citation tests, saved values, I–N and P | Supported. F-008 resolved. The cited whole string retains all three variants and language after page, break or assembly changes. Joins, order, title conventions, fills and source citations remain supported. |
 | AC-031 | Same section, change comparison including version declarations, API and language tests | Supported. PDF-only use and model decisions remain. No compatibility shim or migration for replaced forms found. Version values and comments retained. |
 | AC-032 | Technical criteria, earlier four-document comparisons, current three acceptance replays, hint counts, DEV-018, E and F | Supported offline. Saved answers isolate deterministic changes. Verification, token, cache and cost comparisons distinguish estimates from recorded usage. No controlled model accuracy claim. |
-| AC-033 | Technical criteria, suite, doctest, CLI, sync, async, configuration, lint, packaging and platform checks | Supported for exercised paths. Reviewer reran 702 tests on 3.13. Tester recorded 702 on both 3.13 and 3.14, 123 doctests passed and one skipped on each, lint and build passed. Earlier wheel smoke evidence only for fresh runs. |
+| AC-033 | Technical criteria, suite, doctest, CLI, sync, async, configuration, lint, packaging and platform checks | Supported for exercised paths. Reviewer reran 704 tests on 3.13. Tester recorded 704 on both 3.13 and 3.14, 123 doctests passed and one skipped on each, lint and build passed. Earlier wheel smoke evidence only for fresh runs. |
 | AC-034 | Technical criteria, approval record Q1–Q5 in verification at `24617c7`, selected and complete runs, reports and E | Supported for five approved Claude Opus 5.5 runs across three folders. Tester checked source, actual verification, outstanding issues and spend. The full `imnci` run reused the verified survey and page 60 with verification then off. Other providers stayed offline for acceptance. |
 | AC-035 | Acceptance coverage, no architecture change | **Pending Documenter**. See later dependency below. |
 
 ## Checks and Results
+
+### Reassessment at `0550db9`
+
+I ran the checks from the repository root on macOS 27.2.1 arm64,
+Python 3.13.9, pytest 9.2.0, PyMuPDF 2.1, pydantic-ai-slim 2.82.0,
+genai-prices 0.4.0 and OpenAI 3.73.0. All 103 package files outside
+bytecode caches matched the strict editable install by file identity.
+`node .standards/bin/check.mjs` passed on entry. These diagnostics
+supplement the cycle verification report, especially **This pass**
+and **Scenario Budget**.
+
+- `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=short --disable-warnings tests`
+  exited 0 with **704 passed**, 34 warnings in 122.17 s. The autouse
+  fixture isolates keys, endpoints and working folders. I inspected the
+  scan answers, stand-ins and new tests at
+  `tests/pydelity/pipeline/test_runner.py:117–135,252–288,388–439`.
+  One stops before page prompts and checks the new orientation, hidden
+  outputs, actual resume requests and reload. The other changes only
+  continuation notes in the survey answer, confirms equal pages and
+  requires the break to be judged again. Tester's pre-fix failures and
+  separate disabled-check controls distinguish these cases.
+- I reran the saved commands for A–N and P, R, S and U. For B use the
+  two-cap version at `603c45e`. Use J and M with the optional attribute
+  prints recorded at `b749645` and `5172d82`. I also repeated S with
+  the rotation assignment omitted, as for U. Commands used `&&` in
+  groups (R, S, U, unchanged S), (K, L, M, N, P), (AA, A, B, G, H, I, J)
+  and (C, D, E, F). For commands using A's prefix I prepended
+  `print("<check letter>")` and labeled unchanged S `US`. All exited 0.
+- A proposed anew for the other PDF. B stopped without requests or
+  obsolete translations at both limits and resumed in Spanish. C left
+  [0,2) missing in both two-number cases. D excluded the invisible digits
+  from both prompts. E matched the four baseline identities, three saved
+  acceptance indexes, issue counts, join, links and ledger sums. The 14
+  historical Astra rows still give USD 2.189201 at the design's rates.
+  F reproduced the token counts, estimates and request limits with
+  verification both off and on. No live calls or new private recovery.
+- G published the corrected proposal without another request. H and J
+  hid the prior schema at a translation pause with a different schema.
+  I and J withheld French for Spanish. K kept 36 sets of variants. L kept
+  the cited note, its language and all variants in six cases. M hid
+  `Rouge` only on changed instructions. N recovered all 36 sets without
+  requests after each interrupted write and none from damaged bytes.
+  P isolated PDF and permission bindings and preserved the exact edit.
+- R and S at 90° now return **no pages or breaks** on pause, interrupt,
+  public cancellation and subsequent standalone survey reuse. All four
+  comparisons to the old downstream objects were false. Reusing the
+  survey sent nothing. Each full resume asked two extractors, the break
+  judge and the outliner, giving [90, 90]. U and unchanged S hid the
+  pages at the same points and resumed at [0, 0] with no requests.
+- T changed only the notes or markers in the survey answer. Both
+  extractions reused both pages and left zero loaded breaks. Each resume
+  asked only for the break and outline. An unchanged answer retained the
+  break and needed no requests. Each resumed result equaled its reload.
+- W failed preparation after survey replacement with an edited schema.
+  Both failed loads had no pages, breaks, document, notes, domain or
+  coverage. Estimates preserved the index. At a USD 0.01 limit both
+  stopped without requests. The unchanged profile restored both pages
+  and their break. Turning just page index 1 with neighbors off restored
+  only page 0. Selecting page 0 cost no requests. Full resume asked only
+  for page 1, the break and outline in addition to the mapper and
+  projector needed by both edits. Both kept the edit byte for byte and
+  all 36 sets of variants, matched reload and repeated with zero requests.
+- X checked the separate result folder with the supplemental renderer
+  stubbed to return no image. Direct replacement and copying a changed
+  survey from the ordinary folder both left a 90° survey with all old
+  results hidden. The copy required no survey request. Both resumed with
+  the four requests in R, matched reload and left the ordinary index
+  byte-identical.
+- Z and AA establish F-011. In Z all four public cancellations succeeded
+  with no requests, just the reused survey and all six prior results
+  equal on reload. The saved settings showed zero neighbors against one
+  in both pages, styles on against off, or Spanish against French.
+  Estimates preserved the index and reported pending work for each
+  change. Resume requested both pages and the break for zero neighbors,
+  re-extracted with styles on for the style change, and asked only the
+  translator and simplifier for Spanish. Unchanged resume sent nothing.
+  All completed results matched reload.
+- In AA all five reused-survey failures also returned all six old
+  results, including `proposed` notes when a different schema was
+  supplied. That resume used a mapper and returned `user` notes. The
+  new-survey control hid the previous results at the identical failure
+  point. The unchanged settings and new-survey controls both resumed
+  without requests. All six resumes matched reload. Z is timing
+  dependent. AA fixes the failure point.
+
+**Additional commands.** Use check A through
+`canned=b.canned_answers.__wrapped__()(name)` inclusive, with the label
+print above. Replace the rest inside the single quotes with each block
+and close the quote. All use separate temporary folders, the committed
+scan, dummy credentials and loopback stand-ins. Z and AA are the
+reproducers for Developer. T and W ran together first. T passed, then W
+exited 1 because my variable `original` replaced the socket callable
+with index bytes. W below uses `before` instead. W and X together and
+Z separately exited 0. The failed harness supplied no resume evidence.
+
+**Z. Cancel after the new run starts with a reused survey.**
+
+```python
+    import asyncio,json
+    from shutil import copytree
+    mock=start(**canned)
+    first=pydelity.run(scan,output_dir="out",pause=False,translate_to="fr")
+    for folder,settings in (("changed",{"advanced":{"extraction":{"neighbor_pages":0}}}),("same",{}),("language",{"translate_to":"es"}),("styles",{"styles":True})):
+        copytree("out",folder)
+        opts=dict(output_dir=folder,pause=False,translate_to="fr") | settings
+        path=Path(folder,"run.json")
+        sent=len(mock.requests)
+        async def cancel():
+            task=asyncio.create_task(pydelity.arun(scan,**opts))
+            while not task.done():
+                if json.loads(path.read_bytes())["status"]=="running":
+                    print("cancel",task.cancel())
+                    break
+                await asyncio.sleep(0.001)
+            try:
+                await task
+            except asyncio.CancelledError:
+                print("cancelled")
+        asyncio.run(cancel())
+        saved=pydelity.load(folder)
+        cfg=saved.record.settings
+        print(folder,saved.record.status,[(st.name,st.status) for st in saved.record.steps],len(mock.requests)-sent,cfg["advanced"]["extraction"]["neighbor_pages"],cfg["styles"],cfg["translate_to"])
+        print("old",[(v.inputs.context.neighbor_pages,v.inputs.context.styles) for v in saved.pages],saved.survey==first.survey,[getattr(saved,k)==getattr(first,k) for k in ("pages","breaks","document","schema_notes","domain","domain_coverage")],getattr(saved.domain,"translation_language",None))
+        index=Path(folder,"current.json")
+        before=index.read_bytes()
+        cost=pydelity.estimate(scan,**opts)
+        print("est",[(t.name,t.expected_usd) for t in cost.steps],index.read_bytes()==before)
+        resumed=pydelity.run(scan,**opts)
+        print("after",resumed.record.status,[(v.inputs.context.neighbor_pages,v.inputs.context.styles) for v in resumed.pages],resumed.domain.translation_language,[r.agent for r in mock.requests[sent:] if r.route=="model"],resumed==pydelity.load(folder))
+```
+
+**AA. Fail at prompt preparation with and without survey reuse.**
+
+```python
+    from pydelity.pipeline import runner
+    from shutil import copytree
+    from tests.pydelity.proposing.test_domain_schema import _write_user_schema
+    mock=start(**canned)
+    first=pydelity.run(scan,output_dir="out",pause=False,translate_to="fr")
+    schema=_write_user_schema()
+    async def fail(**kwargs):
+        raise RuntimeError("page preparation")
+    for folder,updates in (("same",{}),("neighbors",{"advanced":{"extraction":{"neighbor_pages":0}}}),("style",{"styles":True}),("language",{"translate_to":"es"}),("custom",{"schema":schema,"schema_only":True}),("new_survey",{"advanced":{"survey":{"instructions":"Check for rotation."}}})):
+        copytree("out",folder)
+        opts=dict(output_dir=folder,pause=False,translate_to="fr") | updates
+        sent=len(mock.requests)
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(runner,"prepare_prompts",fail)
+            with pytest.raises(RuntimeError,match="page preparation"):
+                pydelity.run(scan,**opts)
+        loaded=pydelity.load(folder)
+        print(folder,loaded.record.status,[(s.name,s.status) for s in loaded.record.steps],[r.agent for r in mock.requests[sent:] if r.route=="model"])
+        print("prior",[getattr(loaded,k)==getattr(first,k) for k in ("pages","breaks","document","schema_notes","domain","domain_coverage")],getattr(loaded.domain,"translation_language",None),getattr(loaded.schema_notes,"schema_source",None))
+        sent=len(mock.requests)
+        resumed=pydelity.run(scan,**opts)
+        print("resume",resumed.record.status,resumed.document.translation.language,resumed.schema_notes.schema_source,[(q.inputs.context.neighbor_pages,q.inputs.context.styles) for q in resumed.pages],[r.agent for r in mock.requests[sent:] if r.route=="model"],resumed==pydelity.load(folder))
+```
+
+**T. Check both kinds of break hints.**
+
+```python
+    mock=start(**canned)
+    first=pydelity.run(scan,output_dir="out",pause=False)
+    from copy import deepcopy
+    from shutil import copytree
+    from pydelity.pipeline import runner
+    changed=deepcopy(canned)
+    for what in ("continuation_notes","start_markers","same"):
+        copytree("out",what)
+        changed=deepcopy(canned)
+        if what!="same":
+            changed["answers"][0][what]=[]
+        localmock=start(**changed)
+        opts=dict(output_dir=what,advanced={"survey":{"instructions":"Check hints."}})
+        pydelity.extract(scan,**opts)
+        loaded=pydelity.load(what)
+        sent=len(localmock.requests)
+        print(what,[r.agent for r in localmock.requests],loaded.pages==first.pages,len(loaded.breaks),loaded.document is None)
+        resumed=pydelity.run(scan,pause=False,**opts)
+        print(resumed==pydelity.load(what),[r.agent for r in localmock.requests[sent:]])
+```
+
+**W. Keep matching pages, edits and whole-text variants.**
+
+```python
+    from tests.pydelity.proposing.test_domain_schema import _edit_proposed,_MAPPING
+    from shutil import copytree
+    from pydelity.assembling.chains import unit_texts
+    mock=start(**canned,mapping_answers=[_MAPPING])
+    fr=pydelity.run(scan,output_dir="out",pause=False,translate_to="fr",advanced={"extraction":{"neighbor_pages":0}})
+    texts=lambda r:[t for u in [*r.document.units,*r.document.furniture] for t in unit_texts(u)]
+    keys=lambda r:[(t.text,t.language,t.styles) for t in texts(r)]
+    def counts(items):
+        return [sum(getattr(t,k) is not None for t in items) for k in ("plain","translation","translation_plain")]
+    from pydelity.pipeline import runner
+    from copy import deepcopy
+    edited=_edit_proposed()
+    for folder in ("same","turn"):
+        copytree("out",folder)
+        changed=deepcopy(canned)
+        if folder=="turn":
+            changed["answers"][0]["rotation"]=[dict(first_page_index=i,last_page_index=i,degrees=90*i) for i in range(2)]
+        localmock=start(**changed,mapping_answers=[_MAPPING])
+        opts=dict(output_dir=folder,pause=False,plain_text=False,advanced={"survey":{"instructions":"Check the page turns."},"extraction":{"neighbor_pages":0}})
+        async def fail(**kwargs):
+            raise RuntimeError("test")
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(runner,"prepare_prompts",fail)
+            with pytest.raises(RuntimeError,match="test"):
+                pydelity.run(scan,**opts)
+        saved=pydelity.load(folder)
+        assert all(getattr(saved,k) is None for k in ("document","schema_notes","domain","domain_coverage"))
+        print(folder,saved.record.status,len(saved.pages),len(saved.breaks))
+        sent=len(localmock.requests)
+        index=Path(folder,"current.json")
+        before=index.read_bytes()
+        cost=pydelity.estimate(scan,**opts)
+        print("estimate",[(t.name,t.requests_max) for t in cost.steps],before==index.read_bytes())
+        with pytest.raises(pydelity.BudgetExceededError):
+            pydelity.run(scan,max_cost="0.01",**opts)
+        saved=pydelity.load(folder)
+        print(saved.record.status,[v.page_index for v in saved.pages],len(saved.breaks),saved.domain is None,len(localmock.requests)-sent)
+        if folder=="turn":
+            pydelity.extract(scan,pages="1",**(opts|{"pause":False}))
+            print("subset",[v.page_index for v in pydelity.load(folder).pages],len(localmock.requests)-sent)
+        resumed=pydelity.run(scan,**opts)
+        print("resume",resumed==pydelity.load(folder),[(r.agent,r.page_index) for r in localmock.requests[sent:]],counts(texts(resumed)),keys(fr)==keys(resumed),resumed.schema_notes.schema_source,Path(folder,"schema_proposed.json").read_bytes()==edited)
+        sent=len(localmock.requests)
+        again=pydelity.run(scan,**opts)
+        print("repeat",again==pydelity.load(folder),len(localmock.requests)-sent)
+```
+
+**X. Check survey replacement in the selected folder.**
+
+```python
+    from pydelity.extracting import rendering
+    p.setattr(rendering,"_supplement",lambda *args,**kwargs:None)
+    mock=start(**canned)
+    first=pydelity.run(scan,output_dir="out",pause=False)
+    from copy import deepcopy
+    from shutil import copytree
+    from pydelity.pipeline import runner
+    changed=deepcopy(canned)
+    changed["answers"][0]["rotation"][0]["degrees"]=90
+    advanced={"survey":{"instructions":"Check the page orientation again."}}
+    def show(label,r):
+        print(label,r.record.status,[v.degrees for v in r.survey.profile.rotation],[v.rotation for v in r.pages],len(r.breaks),[getattr(r,k) is not None and getattr(r,k)==getattr(first,k) for k in ("document","schema_notes","domain","domain_coverage")])
+    show("original",first)
+    import json
+    root=Path("out")
+    digest=json.loads((root/"current.json").read_bytes())["pdf_sha256"]
+    pydelity.run(scan,output_dir=root,recover_obscured=True,pause=False)
+    for folder in ("child","copy"):
+        copytree(root,folder)
+        localmock=start(**changed)
+        opts=dict(output_dir=folder,advanced=advanced,pause=False)
+        if folder=="copy":
+            pydelity.run(scan,**opts)
+        before=Path(folder,"current.json").read_bytes()
+        sent=len(localmock.requests)
+        async def stop(**kwargs):
+            raise KeyboardInterrupt
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(runner,"prepare_prompts",stop)
+            with pytest.raises(KeyboardInterrupt):
+                pydelity.run(scan,recover_obscured=True,**opts)
+        child=pydelity.load(folder,recover_obscured=digest)
+        print(folder,child.record.status,child.survey.profile.rotation[0].degrees,len(child.pages),len(child.breaks),[r.agent for r in localmock.requests[sent:] if r.route=="model"])
+        assert all(getattr(child,k) is None for k in ("document","schema_notes","domain","domain_coverage"))
+        sent=len(localmock.requests)
+        resumed=pydelity.run(scan,recover_obscured=True,**opts)
+        print([v.rotation for v in resumed.pages],resumed==pydelity.load(folder,recover_obscured=digest),before==Path(folder,"current.json").read_bytes(),[v.rotation for v in pydelity.load(folder).pages],[r.agent for r in localmock.requests[sent:] if r.route=="model"])
+```
 
 ### Reassessment at `5172d82`
 
@@ -1339,7 +1641,7 @@ assert not out.exists()'
 
 ### F-010 — Reloading after cancellation pairs a new survey with obsolete pages
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
 
 - AC-028, design § Reuse and publication. At `5172d82`, complete the
   two-page scan at 0°. Change the survey instructions. The new accepted
@@ -1380,21 +1682,70 @@ assert not out.exists()'
   full resume. The existing page suspension and selection mechanisms
   at `pipeline/current.py:919–949,989–999` distinguish inspection from
   possible reuse.
+- **Resolved at `0550db9`.** In `aaf372e`, the receiving folder hides
+  its pages before a survey is written or copied into it. See
+  `pipeline/current.py:374–391,923–954,968–1005`. `surveying/facts.py:319–325`
+  targets the folder being refreshed. `pipeline/runner.py:1707–1744`
+  restores checked pages and `2029–2056` checks the survey's break hints
+  as well as the two page hashes. R, S and U hid both pages and
+  the break until validation. W and X checked the absence of all four
+  later results. The 90° and 0° resumes respectively made four and
+  zero requests. T kept both pages but rejected an obsolete break.
+  F-011 occurs without a survey write.
+
+### F-011 — An interrupted run can show results for the previous settings
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-028, design § Reuse and publication and § Technical Acceptance
+  Criteria. At `0550db9`, run the two-page scan to completion in French.
+  Select Spanish on the same PDF and cancel `arun` during page preparation
+  after survey reuse. Z uses the public API. `load` gives an interrupted
+  Spanish run with the complete previous French document, domain and
+  coverage. The recorded step list contains only the reused survey.
+  There is no indication on the returned outputs that they are obsolete.
+- Changing only the neighbor count from one to zero or enabling styles
+  likewise returns two pages made with the prior settings, the old break
+  and the entire dependent result. AA reproduces the mismatch on a
+  deterministic preparation failure. With a supplied schema the old
+  proposed notes are still returned. Successful resumes use the new
+  inputs. The unchanged control needs no requests. A caller inspecting
+  progress can consume the wrong language, page readings or schema even
+  after the call has ended. This is wrong output under the major-only bar.
+- `pipeline/runner.py:4645–4672,3277–3305` resolves the schema and
+  publishes the new settings. At `3894–3900` reuse returns without
+  writing a survey, so `pipeline/current.py:384–387` never suspends
+  anything. At `pipeline/runner.py:3831–3837`, prompt preparation awaits
+  PDF work across all pages (`extracting/extraction.py:1592–1626`)
+  before page selection at `pipeline/runner.py:1707–1744` or later
+  checks can invalidate any result. The handlers at `4676–4681` and
+  `1845–1853` record the exit. `pipeline/current.py:679–695` and
+  `pipeline/runner.py:2267–2324` still accept the previous outputs as
+  a consistent set without reconciling them with the new settings.
+- Before exposing changed run settings, withhold incompatible or
+  unchecked results and their dependents from inspection. Cover reused
+  surveys and early failure as well as cancellation. Only restore
+  candidates after validating the inputs that actually affect them.
+  Preserve compatible answers, edits, variants and valid progress, with
+  zero extra requests on unchanged resume. Check Z and AA through reload
+  and resume, including the language-only and supplied-schema cases.
+  A fix limited to changed page fingerprints would miss both.
 
 ## Questions, Limitations, and Later Dependencies
 
-- No open user question, other material assessment gap or separate
-  obligation. Scope and design agree. The new tests directly cover
-  F-008 and F-009. The survey rerun tests check for a new request and
-  the new survey. Interruptions in Tester's N concern document writes.
-  Neither exercises a cancellation after a survey change but before
-  checking pages. R and S establish the implementation defect. Tester
-  owns formal verification of the correction. The local stand-ins
-  exercise what is sent, shown or reused. They cannot predict future
-  model choices, translation accuracy or invoices.
+- No open user question, other material gap or separate obligation.
+  The two new tests exercise survey replacement and changed continuation
+  notes. Neither checks changed settings in an interrupted run with a
+  reused survey. Tester owns formal re-verification after Developer fixes
+  F-011. Local stand-ins show request and reuse decisions. They cannot
+  predict future model choices, translation quality or invoices.
+- An unchanged replacement survey can temporarily hide matching pages
+  and cause local reassembly. Reuse after validation took no requests
+  in U. A changed assembly timestamp alone does not establish wrong output
+  or repeat spending.
 - With matching schema inputs in J, the paused return omits notes for the
   skipped step while `load` can still return the valid earlier notes.
-  No superseded schema was exposed. AC-028 permits valid reuse.
+  AA covers a different exit with changed inputs.
 - I reran the offline suite on Python 3.13 and relied on Tester's local
   3.14, doctest, lint, lock and packaging results for these sources and
   tests. I have no new CI evidence for this revision. Only the earlier
@@ -1427,6 +1778,30 @@ assert not out.exists()'
   Generated reference changes alone do not establish this later outcome.
 
 ## Progress and Conclusion
+
+**Blocked before documentation at `0550db9`.** F-001 through F-010
+are resolved. F-011 is the only open finding. All 704 tests passed,
+but cancelling a Spanish rerun after survey reuse left the French
+results available under the Spanish settings. Changing page settings
+or supplying a different schema exposed the same problem. AC-028
+requires valid results even after interruption.
+
+Developer needs to prevent inspection from mixing the new request with
+incompatible earlier results. On return check full Developer and Tester
+evidence against the current files, repeat Z and AA and recheck R, S,
+U, T, W and X. Retain the controls for costs, edits, isolation and text
+variants. Each current condition and technical criterion has a disposition
+above. AC-035 remains with Documenter after implementation review.
+No other implementation area remains open for this handoff.
+
+I rechecked HEAD and the assessed input hashes. Only the review report
+changed before routing. No staged, untracked or unmerged files.
+`git diff --check`, `git diff --cached --check` and
+`node .standards/bin/check.mjs` passed. The macOS Git launcher could
+not cache its lookup in the sandbox. The Git reads exited 0 and agreed
+with direct file hashes.
+
+### Previous conclusion at `5172d82`
 
 **Blocked before documentation at `5172d82`.** F-001 through F-009 are
 resolved. The 702 offline tests passed. F-010 is the sole open finding.
