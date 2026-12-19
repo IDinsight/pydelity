@@ -321,7 +321,7 @@ with ExitStack() as stack:
 
 ### DEV-004 — Protect schema edits and publish domain and coverage together
 
-`Status`: `PENDING` `Depends On`: `DEV-003` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-003` `Acceptance`:
 `AC-005, AC-017, AC-021, AC-028, AC-030, AC-031`
 
 **Goal**
@@ -389,6 +389,112 @@ including changes only to whole-text variants.
   Python 3.13.9. No paid requests or concealed views. Cross-process writes to
   one directory remain untested. DEV-007 and DEV-008 cover visible hints and
   authorized supplemental evidence.
+- Implementation review recovery, frame 1 (see Plan Notes). At `0176965`, review
+  check A sent an untouched schema from the first PDF to the mapper as `edited`
+  for the second PDF. On a PDF change, `current.json` now drops the old outputs
+  and keeps only the canonical schema hash for comparison in the selected
+  directory. During replacement, the index can hold up to two hashes under
+  `proposal_sha256` outside `outputs`. Either generated file can survive an
+  interruption. Publishing the new schema clears those temporary hashes. The
+  only package files changed were `src/pydelity/pipeline/current.py` (SHA-256
+  `315bdbe6876b58f5c8cfb204e317524a781119c604cadd4a74b0730acba3f850`) and
+  `src/pydelity/proposing/domain_schema.py` (SHA-256
+  `a595ec111fa6c2fe988717643a230c5bfe7b1772aa75b617b6cec314e358f1b4`).
+- From the repository root on macOS with Python 3.13.9,
+  `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=short --disable-warnings tests`
+  passed 689 tests with 34 warnings.
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --doctest-modules src/pydelity/pipeline/current.py src/pydelity/proposing/domain_schema.py src/pydelity/proposing/validators.py src/pydelity/utils/fingerprints.py --disable-warnings`
+  passed 11 with five warnings.
+  `.venv/bin/ruff check --no-cache src/pydelity/{pipeline/current.py,proposing/domain_schema.py} && .venv/bin/ruff format --check --no-cache src/pydelity/{pipeline/current.py,proposing/domain_schema.py} && .venv/bin/ty check src --output-format concise`,
+  `.venv/bin/interrogate src/pydelity/pipeline/current.py src/pydelity/proposing/domain_schema.py`
+  and `git diff --check` passed.
+- Ran `.venv/bin/python -B -c` from the root with the local setup below. Check A
+  now selects `proposed`. The old description never entered a new proposal
+  request. Estimation chose a proposal without changing the index. Checked
+  reordered JSON, a pause, a budget stop, measurement, extraction, document-only
+  runs, two consecutive PDF changes, a PDF replaced at the same path and
+  standalone async proposal. No prior schema, domain or coverage was current
+  after a change. Unchanged reruns made zero requests.
+- Explicit schemas took priority. Genuine edits before and after a pause
+  retained their bytes and modification times. An edit while awaiting a proposal
+  stopped replacement and mapped on resume. Invalid JSON stopped before any
+  request. The verifier's kept correction counted as generated. Restoring the
+  original proposal by hand counted as an edit. A simulated recovery directory
+  kept its schema separate from ordinary requests.
+- Forced a failure just before replacing the schema. Resume reused the saved
+  answer without a request. Failing the index write just after replacement
+  initially reproduced the wrong mapping on another PDF. After saving both
+  hashes before replacement, full and standalone calls passed that check. These
+  checks simulated write failures in one process. No power loss or simultaneous
+  writers in separate processes were tested. No live model calls, charges or
+  concealed views.
+
+**Implementation Notes**
+
+Run this example from the repository root. It uses temporary files and local
+stand-ins. Expect a warning about reusing the output folder. The second PDF
+pauses with no schema notes. Resume prints `Resumed proposed`,
+`Same schema False` and `Schema requests ['proposer']`. The unchanged rerun
+makes zero requests.
+
+```sh
+sed -n '/^# Begin offline schema change$/,/^# End offline schema change$/p' .standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md | .venv/bin/python -B -
+```
+
+```python
+# Begin offline schema change
+import socket
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import pydelity
+import pytest
+from tests import conftest as fixtures
+from tests.pydelity import conftest as pages
+
+connect = socket.socket.connect
+
+
+def local(sock, address):
+    if not isinstance(address, tuple) or address[0] not in ("127.0.0.1", "::1"):
+        raise RuntimeError("Only local requests are allowed")
+    return connect(sock, address)
+
+
+with ExitStack() as stack:
+    folder = Path(stack.enter_context(TemporaryDirectory()))
+    patch = stack.enter_context(pytest.MonkeyPatch.context())
+    patch.setattr(socket.socket, "connect", local)
+    isolate = contextmanager(fixtures._no_provider_access.__wrapped__)
+    stack.enter_context(isolate(patch, folder))
+    start = stack.enter_context(contextmanager(fixtures.mock_providers.__wrapped__)(patch))
+    name = "irs_form_1040a_1965_scan.pdf"
+    pdf = fixtures.pdf_path.__wrapped__()(name)
+    start(**fixtures.canned_answers.__wrapped__()(name))
+    options = dict(output_dir="out", pause=False, schema_only=True)
+    first = pydelity.run(pdf, **options)
+    print("First PDF", first.schema_notes.schema_source)
+
+    second = fixtures.blank_pdf.__wrapped__()(1)
+    item = pages.page_item.__wrapped__()("text", text="Different document")
+    mock = start(
+        answers=[fixtures.survey_answer.__wrapped__()()],
+        page_answers={0: {"extractor": pages.page_answer.__wrapped__()(item)}},
+    )
+    paused = pydelity.run(second, output_dir="out")
+    print("Second PDF", paused.record.status, pydelity.load("out").schema_notes)
+    result = pydelity.run(second, **options)
+    print("Resumed", result.schema_notes.schema_source)
+    same = result.schema_notes.domain_schema == first.schema_notes.domain_schema
+    print("Same schema", same)
+    agents = [r.agent for r in mock.requests if r.agent in {"proposer", "mapper"}]
+    print("Schema requests", agents)
+    before = len(mock.requests)
+    pydelity.run(second, **options)
+    print("Unchanged rerun requests", len(mock.requests) - before)
+# End offline schema change
+```
 
 ---
 
@@ -1674,9 +1780,9 @@ with ExitStack() as stack:
   match the reviewed inputs. The four corrections restore approved outcomes in
   dependency order. DEV-003 is done for
   `../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-002`
-  (withdraw stale translations). Next is DEV-004 for
+  (withdraw stale translations). DEV-004 is done for
   `../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-001`
-  (recognize generated proposals across PDFs), DEV-007 for
+  (recognize generated proposals across PDFs). Next is DEV-007 for
   `../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-004`
   (require visible glyph paint) and DEV-016 for
   `../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-003`

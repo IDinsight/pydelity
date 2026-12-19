@@ -6,11 +6,11 @@ applies:
 - ``schema`` is set: the user's file (``user``). ``schema_proposed.json`` is not read.
 - ``overwrite`` is set, or there is no ``schema_proposed.json``: a proposal
   (``proposed``).
-- ``schema_proposed.json`` holds the kept schema of a proposal saved in ``schema/``,
-  apart from spacing and key order: a proposal (``proposed``), since the user has not
-  edited it. The kept schema is the verifier's correction when it is used, and
-  otherwise the model's schema. So a file that holds the model's schema in place of a
-  used correction is the user's edit.
+- ``schema_proposed.json`` matches a saved proposal or the last proposal left by a
+  different PDF in this folder. Request or reuse a proposal for the current PDF
+  (``proposed``). Ignore spacing and key order. Compare against the verifier's
+  correction when it was kept. Restoring the model's original schema by hand
+  counts as an edit.
 - Anything else is the user's edit (``edited``), a file that does not read cleanly
   included.
 
@@ -782,7 +782,7 @@ def _prepare_proposal(*, config: Config, source: "SchemaSource") -> set[str]:
 
 
 def _proposed_schemas(output_folder: Path) -> set[str]:
-    """Find the canonical hashes of the kept schemas of the proposals in ``schema/``.
+    """Find the canonical hashes of generated schemas in this output folder.
 
     A proposal's kept schema is the verifier's correction when it is used, and
     otherwise the model's schema. The model's schema of a proposal whose correction is
@@ -796,8 +796,8 @@ def _proposed_schemas(output_folder: Path) -> set[str]:
     Returns
     -------
     set[str]
-        The canonical hash of each saved proposal's kept schema. A damaged answer file
-        is left out without a warning, which planning gives.
+        The hashes of the kept schemas, including the one left on disk when the
+        PDF changed. Planning warns about damaged answer files skipped here.
     """
 
     saved = load_answers(
@@ -808,7 +808,7 @@ def _proposed_schemas(output_folder: Path) -> set[str]:
         quiet=True,
         schema_version=SCHEMA_ANSWER_SCHEMA_VERSION,
     )
-    hashes = set()
+    hashes = set(publication.previous_proposals(output_folder))
     for answer_file in saved.values():
         # An answer file edited by hand can hold NaN, which no JSON file can.
         try:
@@ -834,9 +834,8 @@ def _protect_edit(folder: Path, *, known: set[str]) -> None:
 def _remove_unedited_proposed(output_folder: Path) -> None:
     """Remove ``schema_proposed.json`` when pydelity wrote it, for ``overwrite``.
 
-    The file is pydelity's when it holds the kept schema of a proposal saved in
-    ``schema/``. A file that does not read cleanly, or holds any other schema, is the
-    user's edit and stays. Nothing is raised for it.
+    Keep the user's edit if the file cannot be read or its content differs from
+    every known proposal in this folder.
 
     Parameters
     ----------
@@ -1480,11 +1479,10 @@ def plan_schema(
 def resolve_schema_source(config: Config) -> SchemaSource:
     """Settle which schema the domain schema uses, before any request.
 
-    The first rule that applies decides: ``schema`` set gives ``user``; ``overwrite``
-    set or no ``schema_proposed.json`` gives ``proposed``; a
-    ``schema_proposed.json`` holding the kept schema of a proposal saved in
-    ``schema/`` gives ``proposed``; anything else gives ``edited``.
-    A ``user`` or ``edited`` schema is read and checked here, and no file is written.
+    An explicit ``schema`` gives ``user``. Otherwise ``overwrite`` or a missing
+    ``schema_proposed.json`` gives ``proposed``. A file matching a known proposal
+    in this folder also gives ``proposed``, even after a PDF change. Any other
+    file gives ``edited``. Check user schemas and edits without writing files.
 
     Parameters
     ----------

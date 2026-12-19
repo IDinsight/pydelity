@@ -61,12 +61,17 @@ class _Output(BaseModel):
 
 
 class _Index(BaseModel):
-    """Describe only the files published for one PDF and decision."""
+    """Bind current outputs to one PDF and keep schema edit detection separate."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
     pdf_sha256: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
     recover_obscured: bool
     outputs: dict[str, _Output]
+    # Across a PDF change or interrupted replacement, either generated schema
+    # can remain on disk. These hashes identify them without publishing either.
+    proposal_sha256: tuple[_Hash, ...] = Field(
+        default=(), exclude_if=lambda hashes: not hashes, max_length=2
+    )
 
 
 @dataclass
@@ -88,6 +93,19 @@ class _Session:
 
 
 _ACTIVE = ContextVar[_Session | None]("pydelity_results", default=None)
+
+
+def _bound_index(folder: Path, *, authorized: bool, digest: str) -> _Index:
+    """Keep the previous proposal recognizable without publishing it for a new PDF."""
+
+    index = _index(folder, authorized=authorized)
+    if index is None:
+        return _Index(outputs={}, pdf_sha256=digest, recover_obscured=authorized)
+    if index.pdf_sha256 != digest:
+        index.proposal_sha256 = _schema_hashes(index)
+        index.outputs.clear()
+        index.pdf_sha256 = digest
+    return index
 
 
 def _check_folder(folder: Path) -> None:
@@ -333,15 +351,19 @@ def _publish(*, data: bytes, path: Path, snapshot: _Output | None = None) -> Non
     index, name = bound
     folder = path.parents[len(Path(name).parts) - 1]
     entry = snapshot or _entry(data=data, index=index, name=name)
-    _withdraw(folder=folder, index=index, names={name})
+    _withdraw(folder=folder, index=index, names={name}, replacement=entry)
     files.replace_bytes(data=data, path=path)
     index.outputs[name] = entry
+    if name == "schema_proposed.json":
+        index.proposal_sha256 = ()
     active = _ACTIVE.get()
     if active is None or not active.pairing:
         try:
             _save(folder=folder, index=index)
         except BaseException:
             # A later run-status write must not publish a failed replacement.
+            if name == "schema_proposed.json":
+                index.proposal_sha256 = _schema_hashes(index)
             index.outputs.pop(name, None)
             raise
 
@@ -431,11 +453,38 @@ def _save(*, folder: Path, index: _Index) -> None:
     )
 
 
-def _withdraw(*, folder: Path, index: _Index, names: set[str]) -> None:
+def _schema_hashes(index: _Index) -> tuple[str, ...]:
+    """Return the published schema's hash or the candidates left by an interruption."""
+
+    entry = index.outputs.get("schema_proposed.json")
+    if entry is not None and entry.proposal_sha256 is not None:
+        return (entry.proposal_sha256,)
+    return index.proposal_sha256
+
+
+def _withdraw(
+    *,
+    folder: Path,
+    index: _Index,
+    names: set[str],
+    replacement: _Output | None = None,
+) -> None:
     """Unpublish stale results before the first replacement or model call."""
 
     removed = _dependents(index=index, names=names).intersection(index.outputs)
-    if not removed:
+    if "schema_proposed.json" in names:
+        # Save both possible identities before replacing the file. A crash
+        # can occur on either side of the rename, before the next index write.
+        pending = None if replacement is None else replacement.proposal_sha256
+        previous = _schema_hashes(index)
+        index.proposal_sha256 = () if pending is None else (pending,)
+        for digest in previous:
+            if digest != pending and _same_schema(
+                folder / "schema_proposed.json", expected=digest
+            ):
+                index.proposal_sha256 += (digest,)
+                break
+    elif not removed:
         return
     for key in removed:
         del index.outputs[key]
@@ -492,11 +541,9 @@ def bind(*, digest: str, grant: str | bool, root: Path, schema: Path | None) -> 
     active.selected = folder
     _check_folder(folder)
     for place in {active.root, folder}:
-        child = place != active.root
-        index = _index(place, authorized=child)
-        if index is None or index.pdf_sha256 != digest:
-            index = _Index(outputs={}, pdf_sha256=digest, recover_obscured=child)
-        active.indexes[place] = index
+        active.indexes[place] = _bound_index(
+            authorized=place != active.root, digest=digest, folder=place
+        )
     return folder
 
 
@@ -670,6 +717,13 @@ def previous(folder: Path, *, digest: str) -> dict[str, str]:
         for name in ("run.json", "pdf_facts.json")
         if name in index.outputs
     }
+
+
+def previous_proposals(folder: Path) -> tuple[str, ...]:
+    """Identify generated schemas left in this directory outside current outputs."""
+
+    bound = _locate(folder / "schema_proposed.json")
+    return () if bound is None else bound[0].proposal_sha256
 
 
 def read(path: Path, *, validate: bool = False) -> bytes:
