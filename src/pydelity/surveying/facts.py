@@ -313,6 +313,33 @@ def _repeated_line_lines(facts: Facts) -> list[str]:
     return lines
 
 
+def _saved_facts(*, expected: str, path: Path, save: bool) -> PdfFacts | None:
+    """Check the facts and hide pages whose hints still need to be checked."""
+
+    source = publication.prerequisite(path)
+    saved = load_model(model_type=PdfFacts, path=source)
+    current = saved.model is not None and saved.model.fingerprint == expected
+    if save and (source != path or not current):
+        # A refreshed survey can reach disk before its pages are checked.
+        # Keep the old files available to the planner during that interval.
+        publication.suspend_pages()
+    if saved.damage is not None:
+        warn(
+            f"{saved.damage}; measuring the PDF again",
+            code="damaged_output",
+            details={"file": FACTS_FILE_NAME},
+        )
+        # Replacing facts withdraws the dependent survey before it can warn.
+        survey = path.parent / "pdf_survey.json"
+        if save and publication.damaged(survey):
+            warn(
+                "The saved survey is damaged",
+                code="damaged_output",
+                details={"file": survey.name},
+            )
+    return saved.model if current else None
+
+
 def _structure_line(facts: Facts) -> list[str]:
     """Summarize the structure tags.
 
@@ -397,15 +424,15 @@ def facts_fingerprint(pdf_sha256: str) -> str:
     Returns
     -------
     str
-        The ``sha256:`` fingerprint of the PDF's SHA-256, `PROBE_VERSION` and the
-        facts schema version.
+        The ``sha256:`` fingerprint of the PDF's SHA-256, visibility rule,
+        `PROBE_VERSION` and facts schema version.
     """
 
     return fingerprint(
         {
             "pdf_sha256": pdf_sha256,
             "probe_version": PROBE_VERSION,
-            "visibility": "displayed",
+            "visibility": "glyph coverage",
             "schema_version": FACTS_SCHEMA_VERSION,
         }
     )
@@ -441,33 +468,13 @@ async def measure_facts(
 
     path = output_folder / FACTS_FILE_NAME
     expected = facts_fingerprint(pdf.sha256)
-    saved = load_model(model_type=PdfFacts, path=publication.prerequisite(path))
-    if saved.damage is not None:
-        warn(
-            f"{saved.damage}; measuring the PDF again",
-            code="damaged_output",
-            details={"file": FACTS_FILE_NAME},
-        )
-
-    if (
-        saved.model is not None
-        and saved.model.fingerprint == expected
-        and not overwrite
-    ):
-        result = saved.model
+    saved = _saved_facts(expected=expected, path=path, save=save)
+    if saved is not None and not overwrite:
+        result = saved
         if save:
             publication.snapshot(path)
         logger.info("Facts reused from {path}", path=path)
     else:
-        if saved.damage is not None and save:
-            # Replacing facts withdraws the dependent survey before it can warn.
-            survey = output_folder / "pdf_survey.json"
-            if publication.damaged(survey):
-                warn(
-                    "The saved survey is damaged",
-                    code="damaged_output",
-                    details={"file": survey.name},
-                )
         facts = await asyncio.to_thread(probe_pdf, pdf.path)
         result = PdfFacts(
             facts=facts,

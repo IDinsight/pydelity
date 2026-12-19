@@ -2,6 +2,7 @@
 
 # Standard Library
 from collections import defaultdict
+from dataclasses import dataclass
 from typing import Any
 
 # Third Party Library
@@ -12,9 +13,12 @@ from pymupdf import mupdf
 # Package Library
 from pydelity.utils.pdf import TEXT_FLAGS
 
-_TILE = 32
-_MIN_CONTRAST = 24
+# Ignore near-transparent edge pixels where rounding can admit nearby marks.
+_MIN_COVERAGE = 16
 _MAX_SIDE = 20_000
+_MIN_CONTRAST = 24
+_SAMPLE_DPI = 144
+_TILE = 32
 
 type _Character = tuple[int, float, float]
 
@@ -24,6 +28,52 @@ VISIBLE_PAGE = (
 )
 
 
+@dataclass
+class _Glyph:
+    """Keep a single positioned glyph and the characters that share its ink."""
+
+    chars: list[_Character]
+    text: mupdf.FzText
+    transform: mupdf.FzMatrix
+    stroke: mupdf.FzStrokeState | None = None
+
+    def mask(self, *, box: pymupdf.IRect, scale: pymupdf.Matrix) -> bytes:
+        """Rasterize only the glyph's coverage at the displayed pixel positions."""
+        empty = mupdf.FzColorspace(None)
+        mask = mupdf.fz_new_pixmap_with_bbox(
+            alpha=1,
+            bbox=mupdf.FzIrect(*box),
+            colorspace=empty,
+            seps=mupdf.FzSeparations(),
+        )
+        mupdf.fz_clear_pixmap(mask)
+        draw = mupdf.fz_new_draw_device(dest=mask, transform=mupdf.FzMatrix(*scale))
+        try:
+            mupdf.fz_fill_text(
+                alpha=1,
+                color=(0,),
+                color_params=mupdf.FzColorParams(),
+                colorspace=pymupdf.csGRAY.this,
+                ctm=self.transform,
+                dev=draw,
+                text=self.text,
+            )
+            if self.stroke is not None:
+                mupdf.fz_stroke_text(
+                    alpha=1,
+                    color=None,
+                    color_params=mupdf.FzColorParams(),
+                    colorspace=empty,
+                    ctm=self.transform,
+                    dev=draw,
+                    stroke=self.stroke,
+                    text=self.text,
+                )
+        finally:
+            mupdf.fz_close_device(draw)
+        return bytes(mupdf.fz_pixmap_samples_memoryview(mask))
+
+
 class _Paint(pymupdf.JM_new_bbox_device_Device):
     """Collect glyph positions and intervening paint in unrotated points."""
 
@@ -31,7 +81,7 @@ class _Paint(pymupdf.JM_new_bbox_device_Device):
         """Start inside the page crop."""
         super().__init__([], False)
         self.clips = [bounds]
-        self.glyphs: dict[int, list[_Character]] = {}
+        self.glyphs: dict[int, _Glyph] = {}
         self._fill: mupdf.FzText | None = None
         for name in (
             "clip_path",
@@ -50,6 +100,7 @@ class _Paint(pymupdf.JM_new_bbox_device_Device):
 
     def _outline(self, *, ctm: mupdf.fz_matrix, stroke: mupdf.fz_stroke_state) -> None:
         """Include the stroke in each glyph's clip, overlap and contrast checks."""
+        outline = mupdf.FzStrokeState(mupdf.ll_fz_keep_stroke_state(stroke))
         for index in range(self._operation, len(self.result)):
             if index not in self.glyphs:
                 continue
@@ -62,6 +113,8 @@ class _Paint(pymupdf.JM_new_bbox_device_Device):
             box = (ink.x0, ink.y0, ink.x1, ink.y1)
             if not self.clips[-1].contains(box):
                 del self.glyphs[index]
+            else:
+                self.glyphs[index].stroke = outline
             self.result[index] = (self._operation, box)
 
     def _span(
@@ -79,7 +132,7 @@ class _Paint(pymupdf.JM_new_bbox_device_Device):
                 # at the end of its advance, even in a reordered line.
                 glyph = self.glyphs.get(len(self.result) - 1)
                 if pen is not None and glyph is not None:
-                    glyph.append((item.ucs, pen.x, pen.y))
+                    glyph.chars.append((item.ucs, pen.x, pen.y))
                 continue
 
             matrix.e, matrix.f = item.x, item.y
@@ -90,7 +143,21 @@ class _Paint(pymupdf.JM_new_bbox_device_Device):
                 advance=item.adv, pen=pen, placed=placed, vertical=vertical
             )
             if alpha == 1 and item.gid > 0 and self.clips[-1].contains(box):
-                self.glyphs[len(self.result)] = [(item.ucs, origin.x, origin.y)]
+                text = mupdf.fz_new_text()
+                mupdf.fz_show_glyph(
+                    bidi_level=span.m_internal.bidi_level,
+                    font=font,
+                    glyph=item.gid,
+                    language=span.m_internal.language,
+                    markup_dir=span.m_internal.markup_dir,
+                    text=text,
+                    trm=matrix,
+                    unicode=item.ucs,
+                    wmode=span.m_internal.wmode,
+                )
+                self.glyphs[len(self.result)] = _Glyph(
+                    chars=[(item.ucs, origin.x, origin.y)], text=text, transform=ctm
+                )
             self.result.append((self._operation, box))
 
     def begin_group(
@@ -162,6 +229,7 @@ class _Paint(pymupdf.JM_new_bbox_device_Device):
         outline = mupdf.FzText(mupdf.ll_fz_keep_text(text))
         paired = (
             self._fill is not None
+            and args[-2] == 1
             and self._fill.m_internal_value() == outline.m_internal_value()
             and self._transform == mupdf.FzMatrix(ctm)
             and len(self.result) > self._operation
@@ -175,13 +243,45 @@ class _Paint(pymupdf.JM_new_bbox_device_Device):
             self.result[-1] = (self._operation, self.result[-1][1])
 
 
-def _contrast(box: pymupdf.Rect, *, image: pymupdf.Pixmap) -> bool:
-    """Require contrasting pixels in the final visible image."""
-    colors = image.color_count(clip=(box.x0, box.y0, box.x1, box.y1), colors=True)
+def _box_contrast(box: pymupdf.Rect, *, image: pymupdf.Pixmap) -> bool:
+    """Skip a second sample if even the whole box has too little contrast."""
+    colors = image.color_count(clip=box, colors=True)
     return any(
         max(channel) - min(channel) >= _MIN_CONTRAST
         for channel in zip(*colors, strict=True)
     )
+
+
+def _contrast(
+    box: pymupdf.Rect,
+    *,
+    glyph: _Glyph,
+    image: pymupdf.Pixmap,
+    scale: pymupdf.Matrix,
+) -> bool:
+    """Check the displayed colors only where this glyph paints the page."""
+    pixels = (box * scale).irect & image.irect
+    if pixels.is_empty:
+        return False
+    mask = glyph.mask(box=pixels, scale=scale)
+    samples = image.samples_mv
+    channels, stride, width = image.n, image.stride, pixels.width
+    start = (pixels.y0 - image.y) * stride + (pixels.x0 - image.x) * channels
+    low, high = [255] * channels, [0] * channels
+    # Antialiased edges show the contrast between ink and paper. Ignore
+    # neighboring marks in holes and outside the outline, even inside the box.
+    for offset, coverage in enumerate(mask):
+        if coverage < _MIN_COVERAGE:
+            continue
+        row, col = divmod(offset, width)
+        pos = start + row * stride + col * channels
+        for channel in range(channels):
+            value = samples[pos + channel]
+            low[channel] = min(low[channel], value)
+            high[channel] = max(high[channel], value)
+            if high[channel] - low[channel] >= _MIN_CONTRAST:
+                return True
+    return False
 
 
 def _masked_widgets(page: pymupdf.Page) -> list[pymupdf.Rect]:
@@ -239,8 +339,37 @@ def _tiles(box: pymupdf.Rect) -> list[tuple[int, int]]:
     ]
 
 
+def _uncovered(
+    paint: _Paint, *, bounds: pymupdf.Rect
+) -> list[tuple[pymupdf.Rect, _Glyph]]:
+    """Walk backward to rule out glyphs under later marks and annotations."""
+    later = defaultdict(list)
+    candidates = []
+    for index in reversed(range(len(paint.result))):
+        kind, coords = paint.result[index]
+        box = pymupdf.Rect(coords) & bounds
+        if kind == "ignore-text" or box.is_empty:
+            continue
+        tiles = _tiles(box)
+        if index in paint.glyphs and not any(
+            (
+                kind != op
+                and box.x0 < other.x1
+                and other.x0 < box.x1
+                and box.y0 < other.y1
+                and other.y0 < box.y1
+            )
+            for tile in tiles
+            for op, other in later[tile]
+        ):
+            candidates.append((box, paint.glyphs[index]))
+        for tile in tiles:
+            later[tile].append((kind, box))
+    return candidates
+
+
 def _visible(page: pymupdf.Page) -> set[_Character]:
-    """Walk backward so each glyph is checked against later marks and annotations."""
+    """Match uncovered glyphs to contrast on the ordinary page image."""
     bounds = page.rect * page.derotation_matrix
     if max(bounds.width, bounds.height) > _MAX_SIDE:
         return set()
@@ -252,35 +381,28 @@ def _visible(page: pymupdf.Page) -> set[_Character]:
     if not paint.glyphs or len(paint.clips) != 1:
         return set()
 
-    zoom = min(2, 3000 / max(bounds.width, bounds.height))
-    matrix = page.derotation_matrix * pymupdf.Matrix(zoom, zoom)
-    image = page.get_pixmap(matrix=matrix)
-    later = defaultdict(list)
+    candidates = _uncovered(paint, bounds=bounds)
+    # A narrow stroke can land on whole pixels at 144 dpi. Check its edges
+    # at 200 dpi when the box has contrast but the mask is uniform.
     visible = set()
-    for index in reversed(range(len(paint.result))):
-        kind, coords = paint.result[index]
-        box = pymupdf.Rect(coords) & bounds
-        if kind == "ignore-text" or box.is_empty:
-            continue
-        tiles = _tiles(box)
-        if (
-            index in paint.glyphs
-            and not any(
-                (
-                    kind != op
-                    and box.x0 < other.x1
-                    and other.x0 < box.x1
-                    and box.y0 < other.y1
-                    and other.y0 < box.y1
-                )
-                for tile in tiles
-                for op, other in later[tile]
-            )
-            and _contrast(box * pymupdf.Matrix(zoom, zoom), image=image)
-        ):
-            visible.update(paint.glyphs[index])
-        for tile in tiles:
-            later[tile].append((kind, box))
+    limit = 3000 / max(bounds.width, bounds.height)
+    for dpi in (_SAMPLE_DPI, 200):
+        if not candidates:
+            break
+        zoom = min(dpi / 72, limit)
+        scale = pymupdf.Matrix(zoom, zoom)
+        image = page.get_pixmap(matrix=page.derotation_matrix * scale)
+        pending = []
+        for box, glyph in candidates:
+            if _contrast(box, glyph=glyph, image=image, scale=scale):
+                visible.update(glyph.chars)
+            elif (
+                dpi == _SAMPLE_DPI
+                and zoom < limit
+                and _box_contrast(box * scale, image=image)
+            ):
+                pending.append((box, glyph))
+        candidates = pending
     return visible
 
 
