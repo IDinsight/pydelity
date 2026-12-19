@@ -321,8 +321,53 @@ reviewed work. Pauses, stops and failures expose only valid progress.
   edited schema survived page-break review. Used the committed scan and
   generated blank PDFs with local stand-ins. No live model calls, charges or new
   views of concealed content.
+- Fourth review recovery, frame 1. From the repository root on Python 3.13.9,
+  ran `.venv/bin/python -B -u -` with the temporary folders, dummy keys,
+  loopback guard and 1965 scan from check A of the
+  [implementation review](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md).
+  Reproduced R and S at `3eb6a38`. After the survey changed to 90°, both a
+  keyboard interrupt at prompt preparation and cancellation of `arun` left the
+  two 0° pages, break, document, schema notes, domain and coverage visible on
+  reload. Reusing the survey alone left the mixture visible. Also reproduced a
+  stale break after standalone extraction when only the survey's continuation
+  notes or start markers changed.
+- Repeated R, S and the unchanged profile control U on the source identified in
+  Plan Notes. Also failed prompt preparation and ran the survey alone. For both
+  orientations, each pause, interruption, failure and standalone replacement hid
+  the previous pages, break, document, schema notes, domain and coverage.
+  Reusing the survey made no request and kept them hidden. Estimates left the
+  index unchanged. Full resume at 90° requested both pages, the break and the
+  outline. At 0° it sent nothing. Every repeat sent nothing and the completed
+  results matched reload. With only the notes or markers changed, extraction
+  reused both pages and reload hid the old verdict. Resume requested the break
+  and outline.
+- Inspected `load` during survey and index replacement, then interrupted each
+  write before and after the rename. Corrected the diagnostic to distinguish
+  survey publication from writing the interrupted status. No inspection paired
+  the new survey with old pages. Failed writes left the survey unpublished and
+  required another survey request. Cancellation after successful publication
+  reused the survey. Also interrupted preparation after copying the neutral
+  survey into a separate result folder and after replacing a missing root
+  survey. Each folder hid its own unchecked pages. A valid ordinary index stayed
+  byte-identical during the separate run. Stubbed the supplementary render to
+  return absent throughout these folder checks.
+- With neighbors off, rotated only the second page and canceled. A simulated USD
+  0.01 cap stopped resume without a request. Only the first page loaded.
+  Selecting just that page sent nothing. Full resume extracted only the second
+  page, mapped the byte-identical edit and retained all 36 plain, translated and
+  translated plain versions. With the same orientation the stop retained both
+  pages and the break and hid the superseded notes and domain. Repeated K–N and
+  P from the review with M's optional record print. The retained variants, cited
+  text, language changes, interrupted document writes, damaged document, PDF
+  isolation and edit results agreed with the review at `5172d82`. No live calls,
+  spend or recovery of concealed content.
 
 **Implementation Notes**
+
+Before publishing a survey, including a copy, suspend the pages in the folder
+receiving it. Extraction checks the saved bytes and effective inputs before
+restoring each page. A retained verdict also needs the new survey's continuation
+notes and start markers to match, even if both pages are unchanged.
 
 Withdrawal retains the document's own hash separately from published outputs in
 `current.json`. The two possible hashes during replacement cover either side of
@@ -2128,6 +2173,40 @@ with ExitStack() as stack:
 ---
 
 ## Plan Notes
+
+- Fourth implementation review recovery, frame 1 at `3eb6a38`. Reopened only
+  DEV-003 for
+  [F-010](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-010).
+  DEV-003 is done. Rechecked DEV-018 estimates and resume. All 18 steps are
+  done. The approved outcomes, dependencies, names, AUTONOMOUS mode and locked
+  tony style are unchanged. Only review and state changed between `5172d82` and
+  entry. No Developer assignment was interrupted.
+- SHA-256 of `git diff HEAD -- src/pydelity` on `3eb6a38` is
+  `d1ac38c98e57f43acf64303705d3c6fdb91c83b1fa8eb260e16175b2ec4a4ad7`. SHA-256
+  prefixes for `pipeline/current.py`, `pipeline/runner.py` and
+  `surveying/facts.py` are `01d9f253760fde34`, `16297c4b783bdb08` and
+  `3dde3d35e3a8d4ce`. Tests unchanged. The cumulative test diff from `b749645`
+  still hashes to `c2dfa9c6ec4537b6`.
+- From the root on macOS,
+  `.venv/bin/ruff check --no-cache examples scripts src tests`,
+  `.venv/bin/ruff format --check --no-cache examples scripts src tests`,
+  `.venv/bin/ty check examples scripts src tests --output-format concise`,
+  `uv lock --check --offline` and `git diff --check` passed. Ran
+  `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=short --disable-warnings tests`
+  and
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=short --disable-warnings --doctest-modules src`
+  on 3.13.9. Repeated on 3.14.10 using a temporary copy of the package and
+  metadata with `uv sync --offline --locked --python 3.14 --quiet`, the
+  checkout's tests and the copy's doctests. Each passed 702 tests with 34
+  warnings and 123 doctests with five warnings and one marked skip (`open_pdf`
+  needs `report.pdf`). In the copy, `.venv/bin/interrogate src` passed at 100%,
+  `uv build --offline --quiet --python 3.14` built both distributions and
+  `.venv/bin/twine check --strict dist/pydelity-*` passed. No Windows or CI run.
+- Survey publication and break inspection changed since full verification. Frame
+  1 requires full independent testing before implementation review resumes.
+  Reassess R, S and U, changed break hints, snapshots, page selection, costs,
+  edits and retained variants on the current files. Reviewer owns the finding.
+  AC-035 remains with Documenter.
 
 - Third implementation review recovery, frame 1 at `477384a`. Reopened only
   DEV-003 for

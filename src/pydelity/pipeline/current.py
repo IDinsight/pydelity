@@ -381,6 +381,10 @@ def _publish(*, data: bytes, path: Path, snapshot: _Output | None = None) -> Non
     index, name = bound
     folder = path.parents[len(Path(name).parts) - 1]
     entry = snapshot or _entry(data=data, index=index, name=name)
+    if name == "pdf_survey.json":
+        # Preparing the new page inputs can be interrupted after this write.
+        # A copied survey can change them just like a newly requested one.
+        suspend_pages(folder)
     _withdraw(folder=folder, index=index, names={name}, replacement=entry)
     files.replace_bytes(data=data, path=path)
     index.outputs[name] = entry
@@ -916,7 +920,7 @@ def root(folder: Path) -> Path:
     return folder if active is None else active.root
 
 
-def select_pages(expected: dict[str, str | None]) -> None:
+def select_pages(*, expected: dict[str, str | None], folder: Path) -> None:
     """Retain matching unselected files and hide inactive ones on inspection.
 
     A changed selection can use a previously inactive page after checking its
@@ -926,7 +930,7 @@ def select_pages(expected: dict[str, str | None]) -> None:
     active = _ACTIVE.get()
     if active is None:
         return
-    index = active.indexes[active.selected]
+    index = active.indexes[folder]
     changed = set()
     for name, key in expected.items():
         entry = index.outputs.get(name)
@@ -942,11 +946,11 @@ def select_pages(expected: dict[str, str | None]) -> None:
         # usable again only when both input pages and their hashes match.
         # Actual page replacement withdraws adjacent judgments before writing.
         _withdraw(
-            folder=active.selected,
+            folder=folder,
             index=index,
             names={key for key in dependents if not key.startswith("page_breaks/")},
         )
-        _save(folder=active.selected, index=index)
+        _save(folder=folder, index=index)
 
 
 @contextmanager
@@ -986,17 +990,18 @@ def snapshot(path: Path, *, source: Path | None = None) -> None:
             _publish(data=data, path=path, snapshot=entry)
 
 
-def suspend_pages() -> None:
+def suspend_pages(folder: Path) -> None:
     """Keep page candidates private until the new survey's inputs are checked."""
 
     active = _ACTIVE.get()
     if active is not None:
         select_pages(
-            {
+            expected={
                 name: None
-                for name in active.indexes[active.selected].outputs
+                for name in active.indexes[folder].outputs
                 if name.startswith("pages/")
-            }
+            },
+            folder=folder,
         )
 
 

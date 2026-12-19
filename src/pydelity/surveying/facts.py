@@ -322,7 +322,7 @@ def _saved_facts(*, expected: str, path: Path, save: bool) -> PdfFacts | None:
     if save and (source != path or not current):
         # A refreshed survey can reach disk before its pages are checked.
         # Keep the old files available to the planner during that interval.
-        publication.suspend_pages()
+        publication.suspend_pages(path.parent)
     if saved.damage is not None:
         warn(
             f"{saved.damage}; measuring the PDF again",

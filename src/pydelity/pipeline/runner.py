@@ -1732,12 +1732,13 @@ async def _extraction(
             *(f"{PAGES_FOLDER_NAME}/{page.page_index:04d}.json" for page in to_extract)
         )
         publication.select_pages(
-            {
+            expected={
                 f"{PAGES_FOLDER_NAME}/{page.page_index:04d}.json": (
                     page.fingerprint if page.saved is not None else None
                 )
                 for page in [*plan, *other]
-            }
+            },
+            folder=config.output_folder,
         )
         counts = PageCounts(
             extracted=0, reused=len(plan) - len(to_extract), selected=len(plan)
@@ -1999,9 +2000,9 @@ async def _judge_breaks(
 
 
 def _load_breaks(
-    folder: Path, *, pages: Sequence[PageFile], sha256: str | None
+    folder: Path, *, pages: Sequence[PageFile], survey: PdfSurvey | None
 ) -> list[BreakFile]:
-    """Read the verdict files made from the folder's PDF and page files for `load_run`.
+    """Read verdicts that match both the current pages and the survey's hints.
 
     Parameters
     ----------
@@ -2009,16 +2010,14 @@ def _load_breaks(
         The output folder.
     pages
         The page files `load_run` returns.
-    sha256
-        The SHA-256 of the PDF in ``pdf_facts.json``, or ``None`` when the folder has
-        no facts, so which PDF it holds is unknown.
+    survey
+        The survey that supplied the continuation notes and start markers.
 
     Returns
     -------
     list[BreakFile]
-        The verdict files in ``page_breaks/`` whose PDF hash is ``sha256`` and whose
-        two page-file hashes are those of the files of ``pages``, in break order,
-        or none when ``sha256`` is ``None``.
+        The verdicts for matching PDF and page hashes and survey hints, in
+        break order. A new survey can change the hints without changing a page.
 
     Raises
     ------
@@ -2027,7 +2026,7 @@ def _load_breaks(
         major schema version.
     """
 
-    if sha256 is None:
+    if survey is None or not pages:
         return []
     hashes = {
         page.page_index: _file_sha256(
@@ -2047,7 +2046,9 @@ def _load_breaks(
             continue
         inputs = break_file.inputs
         if (
-            inputs.pdf_sha256 == sha256
+            inputs.pdf_sha256 == survey.inputs.pdf_sha256
+            and inputs.context.continuation_notes == survey.profile.continuation_notes
+            and inputs.context.start_markers == survey.profile.start_markers
             and hashes.get(inputs.earlier.page_index) == inputs.earlier.page_file_sha256
             and hashes.get(inputs.later.page_index) == inputs.later.page_file_sha256
         ):
@@ -2303,7 +2304,7 @@ def _load_result(folder: Path) -> RunResult:
         _reconcile(record, ledger=ledger)
     sha256 = None if facts is None else facts.pdf.sha256
     pages = _load_pages(folder, sha256=sha256) if survey is not None else []
-    breaks = _load_breaks(folder, pages=pages, sha256=sha256)
+    breaks = _load_breaks(folder=folder, pages=pages, survey=survey)
     document = _load_document(folder, breaks=breaks, pages=pages, sha256=sha256)
     notes = _load_schema_notes(folder, document=document)
     domain, coverage = _load_domain(folder, document=document, notes=notes)
@@ -3830,7 +3831,6 @@ async def _steps(
     survey = await _survey(run, confirm=confirm, follows=follows)
     new_survey = run.steps[-1].status == "completed"
     if new_survey and pause:
-        publication.suspend_pages()
         _skip_steps(run, later)
         return "paused"
     await prepare_prompts(config=run.config, execute=True, survey=survey)
@@ -4878,10 +4878,7 @@ async def run_survey_step(
     run = _new_run(
         config=config, decide_over_max_cost=decide_over_max_cost, pdf=pdf, selected=[]
     )
-    result = await _survey(run, confirm=None, follows=())
-    if run.steps[-1].status == "completed":
-        publication.suspend_pages()
-    return result
+    return await _survey(run, confirm=None, follows=())
 
 
 async def run_translation_step(
