@@ -6,8 +6,9 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 # Development Plan
 
 `Cycle`: `improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c` `Mode`:
-`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `COMPLETE`
-`Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`: `NONE`
+`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
+`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
+`Current Increment`: `NONE`
 
 ## Implementation Contract
 
@@ -233,12 +234,94 @@ reviewed work. Pauses, stops and failures expose only valid progress.
 - The publication lock covers cooperating workers of one call. Separate
   processes writing the same folder simultaneously were not exercised. DEV-007
   and DEV-008 still own visible hint filtering and supplemental image preflight.
+- Implementation review recovery, frame 1 (see Plan Notes). At `24617c7`, review
+  check B with a simulated $0.25 limit reproduced the stopped Spanish run with
+  French results. All three files were still in `current.json`. Changed only
+  `src/pydelity/pipeline/runner.py` in the package, SHA-256
+  `3f03b0422db377861db43c54cfd2c49a5c3afbef59fc3093ceb08588266dec14`. When
+  translation cannot reuse the document, the runner now clears its in-memory
+  copy and withdraws the published document and dependent pair before model
+  setup, estimation or confirmation.
+- From the repository root on macOS with Python 3.13.9,
+  `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=short --disable-warnings tests/pydelity/{translating,pipeline/test_runner.py,assembling/test_reruns.py,test_api.py,test_cli.py,test_context_window.py,report/test_html.py,costs/test_budget.py}`
+  passed 170 tests with 31 warnings. Both
+  `.venv/bin/ruff check --no-cache src/pydelity/pipeline/runner.py` and
+  `.venv/bin/ruff format --check --no-cache src/pydelity/pipeline/runner.py`
+  passed, as did `.venv/bin/ty check src --output-format concise` and
+  `git diff --check`.
+- Ran `.venv/bin/python -B -c` from the root with the local setup below and
+  temporary copies of the French result. A Spanish estimate left the index
+  unchanged. Caps of $0.01 and $0.25, declined confirmation and a missing dummy
+  API key stopped or failed before any request. Checked the index and `load`
+  during confirmation and after each exit. No previous document, domain or
+  coverage was current. Reports omitted those sections. A standalone `translate`
+  setup failure also withdrew the old run and report. Pages, breaks and
+  independent answers stayed intact. Resuming after the $0.25 stop and both
+  setup failures requested only translation and simplification. The Spanish
+  domain matched its coverage. Repeating Spanish and switching back to French
+  made no requests. No live calls, charges or concealed views.
+
+**Implementation Notes**
+
+Run the budget-stop example from the repository root. The mock ledger triggers a
+warning. Expect `Before fr`, `stopped None None None`, `Resumed es` and requests
+only for `translator` and `simplifier`.
+
+```sh
+sed -n '/^# Begin offline translation$/,/^# End offline translation$/p' .standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md | .venv/bin/python -B -
+```
+
+```python
+# Begin offline translation
+import socket
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import pydelity
+import pytest
+from tests import conftest as fixtures
+
+connect = socket.socket.connect
+
+
+def local(sock, address):
+    if not isinstance(address, tuple) or address[0] not in ("127.0.0.1", "::1"):
+        raise RuntimeError("Only local requests are allowed")
+    return connect(sock, address)
+
+
+with ExitStack() as stack:
+    folder = Path(stack.enter_context(TemporaryDirectory()))
+    patch = stack.enter_context(pytest.MonkeyPatch.context())
+    patch.setattr(socket.socket, "connect", local)
+    isolate = contextmanager(fixtures._no_provider_access.__wrapped__)
+    stack.enter_context(isolate(patch, folder))
+    start = stack.enter_context(contextmanager(fixtures.mock_providers.__wrapped__)(patch))
+    name = "irs_form_1040a_1965_scan.pdf"
+    pdf = fixtures.pdf_path.__wrapped__()(name)
+    mock = start(**fixtures.canned_answers.__wrapped__()(name))
+    options = dict(output_dir="out", pause=False)
+    pydelity.run(pdf, **options)
+    french = pydelity.run(pdf, translate_to="fr", **options)
+    print("Before", french.domain.translation_language)
+    before = len(mock.requests)
+    try:
+        pydelity.run(pdf, max_cost="0.25", translate_to="es", **options)
+    except pydelity.BudgetExceededError:
+        saved = pydelity.load("out")
+        print(saved.record.status, saved.document, saved.domain, saved.domain_coverage)
+    spanish = pydelity.run(pdf, translate_to="es", **options)
+    print("Resumed", spanish.domain.translation_language)
+    print("Local requests", [r.agent for r in mock.requests[before:]])
+# End offline translation
+```
 
 ---
 
 ### DEV-004 — Protect schema edits and publish domain and coverage together
 
-`Status`: `DONE` `Depends On`: `DEV-003` `Acceptance`:
+`Status`: `PENDING` `Depends On`: `DEV-003` `Acceptance`:
 `AC-005, AC-017, AC-021, AC-028, AC-030, AC-031`
 
 **Goal**
@@ -449,7 +532,7 @@ allowance and no maximum price display.
 
 ### DEV-007 — Restrict stored hints to visible evidence
 
-`Status`: `DONE` `Depends On`: `DEV-003, DEV-006` `Acceptance`:
+`Status`: `PENDING` `Depends On`: `DEV-003, DEV-006` `Acceptance`:
 `AC-004, AC-005, AC-007, AC-027, AC-028, AC-029, AC-030, AC-031`
 
 **Goal**
@@ -1158,7 +1241,7 @@ PY
 
 ### DEV-016 — Trace final values to specific source components
 
-`Status`: `DONE` `Depends On`: `DEV-013, DEV-014, DEV-015` `Acceptance`:
+`Status`: `PENDING` `Depends On`: `DEV-013, DEV-014, DEV-015` `Acceptance`:
 `AC-017, AC-018, AC-019, AC-020, AC-021, AC-023, AC-027, AC-028, AC-030`
 
 **Goal**
@@ -1585,6 +1668,21 @@ with ExitStack() as stack:
 ---
 
 ## Plan Notes
+
+- Implementation review recovery, frame 1. The source and tests at `24617c7` and
+  the hashes of the scope, design, context, plan and full verification report
+  match the reviewed inputs. The four corrections restore approved outcomes in
+  dependency order. DEV-003 is done for
+  `../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-002`
+  (withdraw stale translations). Next is DEV-004 for
+  `../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-001`
+  (recognize generated proposals across PDFs), DEV-007 for
+  `../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-004`
+  (require visible glyph paint) and DEV-016 for
+  `../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-003`
+  (credit distinct source ranges). Recheck affected consumers with each fix.
+  Preserve the approved names, style, dependencies and remaining steps. Full
+  verification must cover the corrected implementation before review resumes.
 
 - F-5 recovery from full verification, frame 1. At `30e6af8` the source matched
   `4c83c57` and the committed tests reproduced Tester's digest

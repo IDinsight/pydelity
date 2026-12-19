@@ -1106,7 +1106,6 @@ async def _ask_translation_model(
                 )
             cost = _estimate_cost(config=config, guard=run.guard, steps=steps)
             await _ask_before_spending(confirm=confirm, estimate=cost, run=run)
-        publication.invalidate(DOCUMENT_FILE_NAME)
         return await translate_document(
             plan,
             config=config,
@@ -3980,7 +3979,9 @@ async def _translation(
         if plan.reused:
             step.end("reused")
             return
+        # Model setup or a spending decision can stop the run before translation.
         run.document = None
+        publication.invalidate(DOCUMENT_FILE_NAME)
         if plan.asks_model:
             result = await _ask_translation_model(
                 plan,
@@ -3990,7 +3991,6 @@ async def _translation(
                 run=run,
             )
         else:
-            publication.invalidate(DOCUMENT_FILE_NAME)
             result = await translate_document(plan, config=config, model=None)
         run.copied = result.copied
         run.document = result.document
