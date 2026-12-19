@@ -3615,6 +3615,20 @@ def _skip_steps(run: _Run, names: Sequence[str]) -> None:
         The steps, in order.
     """
 
+    # A new document can have the same evidence pack even when the selected
+    # schema or its settings changed. Check saved notes before publishing the pause.
+    if (
+        _SCHEMA_STEP in names
+        and run.document is not None
+        and run.schema_source is not None
+        and (run.config.output_folder / SCHEMA_NOTES_FILE_NAME).is_file()
+    ):
+        plan = plan_schema(
+            run.document, config=run.config, quiet=True, source=run.schema_source
+        )
+        if not plan.reused:
+            publication.invalidate(SCHEMA_NOTES_FILE_NAME)
+
     for name in names:
         step = _Step(name=name, started_at=datetime.now(UTC))
         step.end("skipped")

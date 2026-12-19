@@ -6,11 +6,10 @@ applies:
 - ``schema`` is set: the user's file (``user``). ``schema_proposed.json`` is not read.
 - ``overwrite`` is set, or there is no ``schema_proposed.json``: a proposal
   (``proposed``).
-- ``schema_proposed.json`` matches a saved proposal or the last proposal left by a
-  different PDF in this folder. Request or reuse a proposal for the current PDF
-  (``proposed``). Ignore spacing and key order. Compare against the verifier's
-  correction when it was kept. Restoring the model's original schema by hand
-  counts as an edit.
+- ``schema_proposed.json`` matches a saved proposal or a generated schema the
+  index identifies in this folder. Request or reuse a proposal for the current
+  PDF (``proposed``). Ignore spacing and key order. Once a verifier's correction
+  is published, restoring the model's original schema by hand counts as an edit.
 - Anything else is the user's edit (``edited``), a file that does not read cleanly
   included.
 
@@ -784,9 +783,9 @@ def _prepare_proposal(*, config: Config, source: "SchemaSource") -> set[str]:
 def _proposed_schemas(output_folder: Path) -> set[str]:
     """Find the canonical hashes of generated schemas in this output folder.
 
-    A proposal's kept schema is the verifier's correction when it is used, and
-    otherwise the model's schema. The model's schema of a proposal whose correction is
-    used is left out, so a user who puts it back by hand has edited the file.
+    A saved answer identifies only its kept schema. The index identifies what
+    pydelity wrote to disk, even across a PDF change or a review that stopped
+    before it could publish its correction.
 
     Parameters
     ----------
@@ -796,8 +795,8 @@ def _proposed_schemas(output_folder: Path) -> set[str]:
     Returns
     -------
     set[str]
-        The hashes of the kept schemas, including the one left on disk when the
-        PDF changed. Planning warns about damaged answer files skipped here.
+        The hashes of the indexed and kept schemas. Planning warns about damaged
+        answer files skipped here.
     """
 
     saved = load_answers(

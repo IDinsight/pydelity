@@ -6,8 +6,9 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 # Development Plan
 
 `Cycle`: `improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c` `Mode`:
-`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `COMPLETE`
-`Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`: `NONE`
+`AUTONOMOUS` `User Style`: `tony` `User Style Locked`: `true` `Status`:
+`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
+`NONE`
 
 ## Implementation Contract
 
@@ -259,6 +260,25 @@ reviewed work. Pauses, stops and failures expose only valid progress.
   setup failures requested only translation and simplification. The Spanish
   domain matched its coverage. Repeating Spanish and switching back to French
   made no requests. No live calls, charges or concealed views.
+- Second review recovery, frame 1. At `54ec791` the assembly pause with Spanish
+  selected kept 36 French translations and their plain versions. Assembly now
+  checks the requested language before copying any translation or its styles.
+  SHA-256 of `src/pydelity/assembling/assembly.py` is
+  `4511daae6a335caf35a2e5f401b86a5a32db45e8728b2b08053bb59b293c2429`. From the
+  root on macOS with Python 3.13.9,
+  `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=short --disable-warnings tests/pydelity/{assembling,translating,pipeline/test_runner.py,test_api.py,report/test_html.py}`
+  passed 190 tests with 30 warnings. Ruff check and format check with
+  `--no-cache` on that module and
+  `.venv/bin/ty check src --output-format concise` passed.
+- Ran `.venv/bin/python -B -` from the root with the local setup below for
+  review checks I and J. With new assembly instructions the returned and loaded
+  documents matched and kept the original text. French and unset targets kept
+  all 36 French translations. Spanish kept no translation record, translated
+  text, translated plain text or associated styles. Checked both style lists
+  with runs added in memory to the previous document. Estimation left the index
+  unchanged. Resume asked only the translator and simplifier for Spanish. After
+  projection, repeating Spanish and returning to French sent no requests. No
+  live calls or new recovery.
 
 **Implementation Notes**
 
@@ -427,6 +447,39 @@ including changes only to whole-text variants.
   checks simulated write failures in one process. No power loss or simultaneous
   writers in separate processes were tested. No live model calls, charges or
   concealed views.
+- Second review recovery, frame 1 at `54ec791`. Reproduced review checks G–J
+  from the repository root with `.venv/bin/python -B -`, the 1965 scan, local
+  stand-ins, temporary output and non-loopback sockets blocked. In G the saved
+  correction was ignored and two requests followed. In H and J, loading the
+  French pause returned the previous proposal alongside the new schema path. See
+  DEV-003 for the language cases.
+- The schema comparison now uses the published canonical hash until replacement
+  begins, the pending hashes during replacement and the saved kept proposals. A
+  pause after assembly or translation checks existing notes through the same
+  schema planner as resume. It withdraws mismatched notes and their dependents
+  before recording the pause. The proposal file and independent answers stay
+  intact.
+- Repeated G with the setup above. The interrupted answer and the uninterrupted
+  control gave identical corrected notes. Estimate and resume needed zero
+  requests. Tested reordered JSON, verification off, standalone proposal and
+  interruptions immediately before and after file replacement and during index
+  publication. All reused the correction without requests. Publishing cleared
+  the temporary hashes. Edits made during interruption and the original restored
+  by hand after success both mapped with unchanged bytes and modification times.
+  A supplied schema took priority. Removing it restored the saved correction.
+  Two synthetic publication indexes kept ordinary and recovered hashes separate.
+- Repeated H and J for full and schema-only runs. New and changed-in-place
+  supplied schemas, edits, new instructions and new verification requirements
+  hid previous notes on pause. Direct results and `load` retained the same new
+  document and no stale domain or coverage. Resume mapped the selected schema or
+  edit. Verification alone sent only the proposer review. Matching notes
+  remained available to `load` and resumed without requests. Checked consecutive
+  assembly and translation pauses too. An initial diagnostic reused the socket
+  guard variable for file bytes. Reran all cases after correcting the
+  diagnostic.
+- Reran the DEV-003 and DEV-004 offline examples from the root. The budget stop
+  exposed no document or domain pair and the changed PDF got a fresh proposal.
+  No live calls, new recovery, power loss or concurrent writers.
 
 **Implementation Notes**
 
@@ -2024,6 +2077,48 @@ with ExitStack() as stack:
 ---
 
 ## Plan Notes
+
+- Second implementation review recovery, frame 1 at `54ec791`. Only state and
+  review changed from the assessed `603c45e`. The scope, design, context, plan
+  and verification hashes matched the review on entry. The user selected
+  AUTONOMOUS and retained the locked tony style. Reopened DEV-003 for
+  [F-007](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-007)
+  (language change at the assembly pause), then DEV-004 for
+  [F-005](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-005)
+  (saved proposal correction) and
+  [F-006](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-006)
+  (schema inputs at a pause). Both steps are done. Rechecked affected DEV-018
+  estimates, resume and publication. Approved outcomes, dependencies and public
+  names are unchanged. All 18 steps are done. No live calls or new permission to
+  recover content.
+- Corrected implementation on `54ec791` has SHA-256
+  `d9f8188fbc08bbd9893194f7d7e7a0a8dfbc3e7f8355a6a1b794e939214afd7d` for
+  `git diff HEAD -- src/pydelity`. SHA-256 prefixes for
+  `assembling/assembly.py`, `pipeline/current.py`, `pipeline/runner.py` and
+  `proposing/domain_schema.py` are `4511daae6a335caf`, `3650578a12ce2174`,
+  `b5e7226eaf1f9242` and `a23e1aca8c9dc7b2`. Tests unchanged, with
+  `git diff 684636c -- tests` still at `579e1cdab7059f9e`.
+- From the root on macOS, `.venv/bin/ruff check --no-cache src`,
+  `.venv/bin/ruff format --check --no-cache src`,
+  `.venv/bin/ty check src --output-format concise`, `.venv/bin/interrogate` on
+  those four files (100%) and `git diff --check` passed.
+  `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=short --disable-warnings tests`
+  passed 693 with 34 warnings on 3.13.9. Repeated with six workers on 3.14.10
+  using a temporary copy of `src` and package metadata with
+  `uv sync --offline --locked --python 3.14`. All 693 passed with 44 warnings.
+  On both,
+  `python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=short --disable-warnings --doctest-modules src`
+  passed 123 with one skip and five warnings. Ran the 3.14 doctests in the
+  temporary copy. There `uv build --offline --quiet` and
+  `twine check --strict dist/pydelity-*` passed for wheel and source archive.
+  The first Twine invocation also selected the hidden `.gitignore`, so the
+  repeat selected only distributions. No Windows or CI run on these changes.
+- The previous verification and review describe earlier source. Changes to
+  published results, schema selection and pending requests require full
+  independent verification before resuming implementation review. Reassess
+  checks G–J, estimates, interruption, genuine edits, reuse and earlier
+  regression controls against the current files. Reviewer retains the findings.
+  AC-035 remains with Documenter, including the interrupted-write caveat.
 
 - Implementation review recovery, frame 1. The source and tests at `24617c7` and
   the hashes of the scope, design, context, plan and full verification report

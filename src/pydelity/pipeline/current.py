@@ -720,10 +720,14 @@ def previous(folder: Path, *, digest: str) -> dict[str, str]:
 
 
 def previous_proposals(folder: Path) -> tuple[str, ...]:
-    """Identify generated schemas left in this directory outside current outputs."""
+    """Identify the last published proposal or an interrupted replacement.
+
+    A saved review can already hold a correction while the file still holds
+    the proposal published before that review.
+    """
 
     bound = _locate(folder / "schema_proposed.json")
-    return () if bound is None else bound[0].proposal_sha256
+    return () if bound is None else _schema_hashes(bound[0])
 
 
 def read(path: Path, *, validate: bool = False) -> bytes:

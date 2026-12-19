@@ -50,10 +50,10 @@ nothing is asked, and each text keeps the plain version the previous
 ``document.json`` held for the same text, runs and language unless ``overwrite`` is
 set.
 
-Each text also keeps the translation, and the translation's plain version, that the
-previous ``document.json`` held for the same text and language, unless ``overwrite``
-is set. The document's translation record keeps their language and loses its
-fingerprint, so translation, when it runs, finds them again from its own answers.
+Each text keeps its previous translation and the translation's plain version
+unless ``overwrite`` is set or ``translate_to`` names a different language. The
+document's translation record keeps their language and loses its fingerprint,
+so translation, when it runs, finds them again from its own answers.
 
 While assembly's verifier is on, it reviews each decision, chain answer, outline and
 batch of plain versions right after the answer is accepted, and the answer file is
@@ -809,7 +809,7 @@ def _build(  # noqa: PLR0913 - document inputs and logging
     listed, with the headings the outline leaves out and the contents entries and
     bookmarks it matches to no heading. The problems the verifier found are listed
     when its correction is not used. Every unit gets its section path, and every
-    text its plain version and the translation the previous document held for it.
+    text gets its plain version and any translation it can keep.
 
     Parameters
     ----------
@@ -915,7 +915,7 @@ def _build(  # noqa: PLR0913 - document inputs and logging
         section_paths(joined.units, outline=found), config=config, plan=plan
     )
     units, translation = _hold_translations(
-        units, previous=plan.previous, styles=config.styles
+        units, config=config, previous=plan.previous
     )
     issues += plain_issues
     records += plain_records
@@ -1357,7 +1357,7 @@ def _held_plain(
 
 
 def _hold_translations(
-    units: Sequence[Unit], *, previous: DocumentFile | None, styles: bool
+    units: Sequence[Unit], *, config: Config, previous: DocumentFile | None
 ) -> tuple[list[Unit], TranslationRecord | None]:
     """Give each text the translation the previous ``document.json`` held for it.
 
@@ -1368,10 +1368,11 @@ def _hold_translations(
     ----------
     units
         Every unit, in reading order.
+    config
+        Keep translations when translation is off or the target is unchanged.
+        Keep their runs only when ``styles`` is on.
     previous
         The previous document, or ``None`` with ``overwrite`` or when there is none.
-    styles
-        The ``styles`` setting. While it is off, the held texts keep no runs.
 
     Returns
     -------
@@ -1384,6 +1385,9 @@ def _hold_translations(
     record = None if previous is None else previous.translation
     if previous is None or record is None:
         return list(units), None
+    if config.translate_to is not None and config.translate_to != record.language:
+        return list(units), None
+
     fields = (
         "translation",
         "translation_plain",
@@ -1395,7 +1399,7 @@ def _hold_translations(
         for text in unit_texts(unit):
             if text.translation is not None:
                 found = {name: getattr(text, name) for name in fields}
-                if not styles:
+                if not config.styles:
                     found |= {
                         "translation_plain_styles": [],
                         "translation_styles": [],
