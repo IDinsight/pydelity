@@ -67,6 +67,11 @@ class _Output(BaseModel):
     sha256: _Hash
     verification_fingerprint: _Hash | None
 
+    def suspended_fingerprint(self, name: str) -> str:
+        """Identify intact bytes whose inputs still need checking."""
+
+        return fingerprint([name, self.sha256, None])
+
 
 class _Index(BaseModel):
     """Bind published outputs and retained inputs to one PDF and permission."""
@@ -278,11 +283,9 @@ def _entry(*, data: bytes, index: _Index, name: str) -> _Output:
     if name == "domain_coverage.json":
         inputs = value["domain_fingerprint"]
     if name == "document.json":
-        inputs = fingerprint(
-            [
-                value["assembly"]["fingerprint"],
-                (value.get("translation") or {}).get("fingerprint"),
-            ]
+        inputs = document_fingerprint(
+            assembly=value["assembly"]["fingerprint"],
+            translation=(value.get("translation") or {}).get("fingerprint"),
         )
     previous_entry = index.outputs.get(name)
     prompt = active.prompts.get(inputs)
@@ -467,12 +470,15 @@ def _run_files(*, index: _Index, value: dict[str, Any]) -> set[str]:
     outputs = {path for step in value["steps"] for path in step["outputs"]}
     return {
         name
-        for name in index.outputs
-        if (name in outputs and name != "schema_proposed.json")
-        or (
-            name.startswith(("pages/", "page_breaks/"))
-            and name.split("/")[0] + "/" in outputs
+        for name, entry in index.outputs.items()
+        if (
+            (name in outputs and name != "schema_proposed.json")
+            or (
+                name.startswith(("pages/", "page_breaks/"))
+                and name.split("/")[0] + "/" in outputs
+            )
         )
+        and entry.fingerprint != entry.suspended_fingerprint(name)
     }
 
 
@@ -625,6 +631,12 @@ def damaged(path: Path) -> bool:
     return entry is not None and entry.sha256 != _digest(path.read_bytes())
 
 
+def document_fingerprint(*, assembly: str, translation: str | None) -> str:
+    """Identify the assembled document including its translation, if present."""
+
+    return fingerprint([assembly, translation])
+
+
 @contextmanager
 def inspection(path: Path, *, digest: str | None) -> Generator[Path]:
     """Read a bound directory without opening the PDF or writing anything."""
@@ -685,12 +697,11 @@ def matches(*, data: bytes, model: BaseModel, path: Path) -> bool:
     entry = index.outputs.get(name)
     if entry is None or entry.sha256 != _digest(data):
         return False
-    active = _ACTIVE.get()
-    if name.startswith("pages/") and active is not None and not active.inspecting:
-        # The planner compares the file's own fingerprint to this call's inputs.
-        return True
     if name in {"document.json", "schema_notes.json", "domain.json"}:
         _check_links(model.model_dump(mode="json"))
+    if entry.fingerprint == entry.suspended_fingerprint(name):
+        # Only planners can read these bytes. They check the file's own inputs.
+        return True
     return getattr(model, "fingerprint", entry.fingerprint) == entry.fingerprint
 
 
@@ -830,6 +841,13 @@ def read(path: Path, *, validate: bool = False) -> bytes:
     entry = index.outputs.get(name)
     if entry is None:
         raise FileNotFoundError(path)
+    active = _ACTIVE.get()
+    if (
+        active is not None
+        and active.inspecting
+        and entry.fingerprint == entry.suspended_fingerprint(name)
+    ):
+        raise FileNotFoundError(path)
     folder = path.parents[len(Path(name).parts) - 1]
     # The page and report readers check each asset separately so one missing
     # image can be named and replaced without discarding the others.
@@ -920,36 +938,33 @@ def root(folder: Path) -> Path:
     return folder if active is None else active.root
 
 
-def select_pages(*, expected: dict[str, str | None], folder: Path) -> None:
-    """Retain matching unselected files and hide inactive ones on inspection.
+def select_outputs(*, expected: dict[str, str | None], folder: Path) -> None:
+    """Expose saved results only after their planners confirm the inputs.
 
-    A changed selection can use a previously inactive page after checking its
-    published bytes and its original inputs again.
+    A suspended file keeps its byte hash and dependencies. Its original
+    fingerprint remains in the file for the next estimate or resume.
     """
 
     active = _ACTIVE.get()
     if active is None:
         return
     index = active.indexes[folder]
-    changed = set()
+    changed = False
     for name, key in expected.items():
         entry = index.outputs.get(name)
         if entry is None:
             continue
-        wanted = key or fingerprint([name, entry.sha256, None])
+        wanted = key or entry.suspended_fingerprint(name)
         if entry.fingerprint != wanted:
             entry.fingerprint = wanted
-            changed.add(name)
+            changed = True
     if changed:
-        dependents = _dependents(index=index, names=changed) - changed
-        # A pause can hide a page without replacing it. A saved judgment is
-        # usable again only when both input pages and their hashes match.
-        # Actual page replacement withdraws adjacent judgments before writing.
-        _withdraw(
-            folder=folder,
-            index=index,
-            names={key for key in dependents if not key.startswith("page_breaks/")},
-        )
+        # A standalone call can restore candidates under different settings.
+        # A running record has no output dependencies yet.
+        record = index.outputs.get("run.json")
+        if record is not None and record.dependencies:
+            _withdraw(folder=folder, index=index, names={"run.json"})
+            return
         _save(folder=folder, index=index)
 
 
@@ -990,16 +1005,18 @@ def snapshot(path: Path, *, source: Path | None = None) -> None:
             _publish(data=data, path=path, snapshot=entry)
 
 
-def suspend_pages(folder: Path) -> None:
-    """Keep page candidates private until the new survey's inputs are checked."""
+def suspend_pages(folder: Path, *, include_survey: bool = False) -> None:
+    """Hide unchecked results before publishing a survey or new run settings."""
 
     active = _ACTIVE.get()
     if active is not None:
-        select_pages(
+        select_outputs(
             expected={
                 name: None
                 for name in active.indexes[folder].outputs
-                if name.startswith("pages/")
+                if name.startswith(("pages/", "page_breaks/"))
+                or name in ("document.json", "schema_notes.json", *_PAIR)
+                or (include_survey and name == "pdf_survey.json")
             },
             folder=folder,
         )

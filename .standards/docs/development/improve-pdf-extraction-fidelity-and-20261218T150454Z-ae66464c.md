@@ -361,13 +361,74 @@ reviewed work. Pauses, stops and failures expose only valid progress.
   text, language changes, interrupted document writes, damaged document, PDF
   isolation and edit results agreed with the review at `5172d82`. No live calls,
   spend or recovery of concealed content.
+- Fifth review recovery. Before editing source, ran `.venv/bin/python -B -u -`
+  from the repository root on Python 3.13.9 using the review's check A setup, a
+  loopback guard, dummy keys and temporary copies of the French scan run. In Z,
+  canceled public `arun` on observing `running`. In AA, raised `RuntimeError` at
+  `runner.prepare_prompts`. Both paths reused the survey, sent nothing and
+  exposed all six prior results on `load` for Spanish, styles on, zero
+  neighbors, a supplied schema with `schema_only` and the unchanged control.
+  Only the replacement survey control hid them. Estimates left the index
+  unchanged. Resume applied the new inputs and every repeat sent nothing. Survey
+  reuse bypassed suspension because no survey was written. The runner published
+  new settings before awaiting preparation. At exit the old outputs still agreed
+  with each other and the index. Nothing had compared them with the new inputs.
+- Repeated both paths on the source in Plan Notes. Used the same five cases in
+  each, adding AA's supplied schema to Z. Polled `run.json` at 1 ms for Z. All
+  five cancellations and five exceptions recorded only the reused survey, with
+  status `interrupted` or `failed` and zero requests. All ten reloads had no
+  pages, breaks, document, notes, domain or coverage. The replacement survey
+  control made one survey request and hid the same outputs. Estimates left
+  `current.json` byte-identical. Both unchanged and replacement controls resumed
+  without requests. Spanish needed only translation and simplification, the
+  supplied schema only mapping with `user` notes, zero neighbors both pages and
+  the break. Styles on produced two styled readings and refreshed dependent
+  work. Every completed result equaled `load`. Every repeat sent nothing.
+- Using the same setup, called `load` after each `files.replace_bytes` rename of
+  `current.json`. Ran unchanged, Spanish, supplied schema, break review on,
+  changed schema or projection instructions and zero neighbors. Each running
+  record started with all six results hidden. No stale report or split domain
+  and coverage appeared. Unchanged execution restored pages, break, French
+  document, proposed notes and the pair in that order. All saved JSON except the
+  record and index stayed byte-identical. No requests.
+- Raised `RuntimeError` separately in `runner.prepare_prompts`, `plan_pages`,
+  `plan_breaks`, `plan_assembly`, `plan_translation` (Spanish), `plan_schema`
+  (supplied) and `plan_projection` (changed instructions). The first pass
+  exposed French text in the Spanish failure report when translation planning
+  raised. Kept the assembly out of the report during that check. On repeat, all
+  seven failures made zero requests, showed only checked predecessors on reload
+  and resumed to results equal to reload. No French marker in HTML through the
+  translation failure. Also interrupted Spanish preparation with
+  `KeyboardInterrupt` after editing the proposal. The interrupt and standalone
+  survey kept the outputs hidden, bytes intact and request count fixed. French
+  resume restored the original document and mapped the byte-identical edit. Only
+  the mapper and projector ran.
+- Related I-12 in `artifacts/issues_to_fix.md` and
+  `artifacts/issues_validation.md` reproduced before editing. In A's temporary
+  environment used `tests.pydelity.verifying.test_verification` helpers
+  `_start`, `_text(3)` and `_NOTHING_CONTINUES` for both pairs on a generated
+  three-page PDF. Saved `verify_breaks`, removed `pages/0002.json` in copies and
+  ran `run(..., document_only=True, advanced={"page_breaks": settings})` with
+  the default pause. All four reloads showed the first judgment. The pause
+  skipped break planning and page hashes and survey hints still matched. The
+  same correction now restores that judgment only for unchanged inputs.
+  Instructions `Look for links.`, model `openai:gpt-6.3-astra` and `verify=True`
+  each hid it. In order (unchanged first), break estimates allowed 3, 6, 6 and 9
+  requests. Resuming with `verify_breaks` made 1, 2, 2 and 3, keeping the
+  matching first reading for review. Both judgments matched reload each time.
+  The same publication change addresses this reported case.
 
 **Implementation Notes**
 
-Before publishing a survey, including a copy, suspend the pages in the folder
-receiving it. Extraction checks the saved bytes and effective inputs before
-restoring each page. A retained verdict also needs the new survey's continuation
-notes and start markers to match, even if both pages are unchanged.
+Before publishing run settings, suspend the survey and its results in the
+selected folder. Publishing a new or copied survey also suspends its results.
+The index keeps byte hashes and dependencies while inspection skips unchecked
+files. The planners can still compare saved inputs and answers. Restore the
+survey on reuse and the pages after checking their effective inputs. Use the
+break planner for adjacent current pages even when extraction can stop early. It
+checks continuation notes, start markers, model, instructions and review.
+Restore the document after checking assembly and translation, the notes after
+schema selection and the domain and coverage together after projection checks.
 
 Withdrawal retains the document's own hash separately from published outputs in
 `current.json`. The two possible hashes during replacement cover either side of
@@ -2173,6 +2234,101 @@ with ExitStack() as stack:
 ---
 
 ## Plan Notes
+
+- Fifth implementation review recovery, frame 1 at `d4563a3`. Reopened only
+  DEV-003 for
+  [F-011](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-011).
+  The defect concerns when the runner exposes saved work. The existing planners,
+  edit policy and publication contract still apply. DEV-003 is done. Rechecked
+  DEV-004 and DEV-018 as consumers. All 18 steps are done. No change to approved
+  intent, dependencies, names, AUTONOMOUS mode or locked tony style. No
+  Developer assignment was interrupted. No Developer project references are
+  installed.
+- On `tz6/evals`, only state, review and the two supplementary reports changed
+  between the reviewed `0550db9` and entry. Scope, design, context and incoming
+  plan SHA-256 prefixes were `3b46a2b06efc5746`, `f147feb7a3ce38f1`,
+  `3ca8d32462a98cf7` and `e7908ae5a0c01586`. The prior verification
+  (`10c830d55508460b`) and blocked review (`5177c7bd287b0e86`) remain intact.
+  Used the interruption and I-12 entries in `artifacts/issues_to_fix.md`
+  (`33af226c65e87237`) and `artifacts/issues_validation.md` (`2a5630af3517b70b`)
+  as supplementary evidence. Both files are unchanged.
+- SHA-256 of `git diff HEAD -- src/pydelity` on `d4563a3` is
+  `d0c8d12853acc15b8418e3e5bf6d33e6acb7f3d187df688aef473b4b76c91b8e`. Prefixes
+  for `pipeline/current.py` and `pipeline/runner.py` are `26b6992902f7613e` and
+  `d5466f2cfb87b63c`. No test changes. The cumulative test diff from `b749645`
+  still hashes to `c8ce6f8c7b28b3a3`.
+- See DEV-003 for Z, AA, I-12 and inspection during writes. From the root on
+  macOS with Python 3.13.9, repeated A, C and D from the review with
+  `.venv/bin/python -B -c` and B, G–N, P, R, S, T, U and W with
+  `.venv/bin/python -B -u -` using A's setup and the reassessment blocks.
+  Changed PDF proposed its own schema. Both two-number controls left the first
+  amount uncovered. Neither ordinary prompt included the invisible digits. Both
+  Spanish budget stops hid obsolete results and sent nothing. The saved proposal
+  correction resumed without a request. Schema and language changes at pauses,
+  six cited-text cases and changed translation instructions agreed with the
+  review. All three interrupted document writes resumed with all 36 sets of
+  variants at zero requests. Damaged bytes and a different binding yielded no
+  variants. P checked permission separation by binding only.
+- [F-010](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-010)
+  controls R and S hid all six results on pause, interrupt, cancellation and
+  standalone survey reuse. Resume at 90° requested two pages, the break and
+  outline. U and the unchanged cancellation control restored the original
+  results with zero requests. Changing continuation notes or start markers alone
+  kept both pages and hid the break. Resume requested the break and outline. W's
+  simulated USD 0.01 stops made no requests. The same orientation kept both
+  pages and the break. Turning only page index 1 with neighbors off kept only
+  page 0. Both resumes kept the edited proposal byte for byte and all 36 sets of
+  variants. Repeats sent nothing.
+- Ran the following in the checkout on 3.13.9 and with a temporary 3.14.10
+  environment on the same source. Each passed 694 tests (34 warnings), three
+  isolated API and CLI tests (one warning) and 123 doctests (five warnings, one
+  skip for `open_pdf` without `report.pdf`). The three isolated checks used an
+  absent supplement. Omitted the six replay tests and one test that sends a
+  supplemental image. Automatic approval review rejected the batch containing X
+  before execution because it requested `recover_obscured=True` without
+  permission for that PDF, even with a stub. Ran the ordinary checks separately.
+  Direct and copied survey interruption in a recovered folder remain unexercised
+  on this source. No live calls, charges, recovery of obscured content or
+  changes to private sources or saved runs.
+
+```sh
+.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=short --disable-warnings --ignore=tests/pydelity/extracting/test_replay.py --deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest tests
+.venv/bin/python -B -c 'import pytest,sys
+from pydelity.extracting import rendering
+rendering._supplement=lambda *a,**kw:None
+sys.exit(pytest.main(sys.argv[1:]))' -q -p no:cacheprovider -m 'not costs-money' --tb=short --disable-warnings tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=short --disable-warnings --doctest-modules src
+```
+
+- `uv lock --check --offline` passed. Copied `src/pydelity`, `pyproject.toml`,
+  `uv.lock`, README and LICENSE into a temporary directory. Ran
+  `uv sync --offline --locked --python 3.14 --quiet`, then the commands above
+  with that interpreter, checkout tests and copied source doctests.
+  `.venv/bin/interrogate src` passed at 100%. Description length 284 of 512.
+  `uv build --offline --quiet --python 3.14` and
+  `.venv/bin/twine check --strict dist/pydelity-*` passed for wheel and sdist.
+  No Windows or CI run. Did not regenerate docs or repository badges.
+- From the repository root,
+  `.venv/bin/ruff check --no-cache examples scripts src tests`,
+  `.venv/bin/ruff format --check --no-cache examples scripts src tests` (167
+  files),
+  `.venv/bin/ty check examples scripts src tests --output-format concise`,
+  `.venv/bin/zizmor --offline --persona=auditor .` and `git diff --check`
+  passed. Mixing absolute test paths with the temporary package included 17
+  excluded test initializers (99.5%). Confirmed with verbose output. From the
+  root,
+  `.venv/bin/interrogate -v --omit-covered-files -g <tempdir> examples scripts src tests`
+  passed 3,363 of 3,363. `markdownlint-cli2` 0.24.2 found zero issues across 253
+  files. The first `node .standards/bin/check.mjs` after writing the results
+  flagged bare finding IDs. Replaced them with links or descriptions. The check
+  then passed.
+- Frame 1 requires independent full verification on the changed source before
+  implementation review resumes. Reassess AC-028, including early exits after
+  survey reuse, partial page sets, checked results at each pause, reports,
+  edits, estimates, review settings, retained answers and survey replacement.
+  The earlier full report predates both source changes. Tester owns formal
+  evidence. The finding remains open for Reviewer. AC-035 remains with
+  Documenter.
 
 - Fourth implementation review recovery, frame 1 at `3eb6a38`. Reopened only
   DEV-003 for

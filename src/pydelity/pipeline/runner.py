@@ -1197,6 +1197,25 @@ def _breaks_ahead(
     return estimates
 
 
+def _breaks_between_saved_pages(
+    *, config: Config, pages: dict[int, CurrentPage], survey: PdfSurvey
+) -> list[PlannedBreak]:
+    """Plan only adjacent pairs that already have both current pages."""
+
+    return [
+        planned
+        for index in pages
+        if index + 1 in pages
+        for planned in plan_breaks(
+            config=config,
+            output_folder=config.output_folder,
+            pages=[pages[index], pages[index + 1]],
+            quiet=True,
+            survey=survey,
+        )
+    ]
+
+
 def _breaks_estimate(
     *,
     config: Config,
@@ -1245,18 +1264,11 @@ def _breaks_estimate(
     if any(index not in current and index not in extracting for index in range(count)):
         return [], False
     touched = [index for index in range(count - 1) if {index, index + 1} & extracting]
-    unchanged = [
-        planned
-        for index in range(count - 1)
-        if not {index, index + 1} & extracting
-        for planned in plan_breaks(
-            config=config,
-            output_folder=config.output_folder,
-            pages=[current[index], current[index + 1]],
-            quiet=True,
-            survey=survey,
-        )
-    ]
+    unchanged = _breaks_between_saved_pages(
+        config=config,
+        pages={i: page for i, page in current.items() if i not in extracting},
+        survey=survey,
+    )
     to_judge = [planned for planned in unchanged if planned.saved is None]
     sizes = break_request_sizes(to_judge) + request_sizes_before_pages(
         config=config, earlier_page_indexes=touched, facts=facts.facts, survey=survey
@@ -1673,7 +1685,11 @@ def _estimate_cost(
 
 
 async def _extraction(
-    run: _Run, *, confirm: SpendConfirmation | None, follows: Collection[str]
+    run: _Run,
+    *,
+    confirm: SpendConfirmation | None,
+    extract_only: bool,
+    follows: Collection[str],
 ) -> None:
     """Run page extraction: reuse page files, or extract the selected pages.
 
@@ -1691,6 +1707,8 @@ async def _extraction(
     confirm
         Called with the cost estimate; returns whether to continue. ``None``
         continues without asking.
+    extract_only
+        Whether this call ends after extraction without planning page breaks.
     follows
         The later steps that follow in this run without a pause, so an estimate made
         here covers them and checks their API keys.
@@ -1731,7 +1749,7 @@ async def _extraction(
         publication.invalidate(
             *(f"{PAGES_FOLDER_NAME}/{page.page_index:04d}.json" for page in to_extract)
         )
-        publication.select_pages(
+        publication.select_outputs(
             expected={
                 f"{PAGES_FOLDER_NAME}/{page.page_index:04d}.json": (
                     page.fingerprint if page.saved is not None else None
@@ -1740,6 +1758,20 @@ async def _extraction(
             },
             folder=config.output_folder,
         )
+        if (extract_only or len(run.pages) != run.pdf.page_count) and run.pages:
+            # Extraction can stop before the normal page-break plan runs.
+            current = current_pages(
+                config=config,
+                extracted=(),
+                output_folder=config.output_folder,
+                survey=survey,
+            )
+            _select_breaks(
+                folder=config.output_folder,
+                planned=_breaks_between_saved_pages(
+                    config=config, pages=current, survey=survey
+                ),
+            )
         counts = PageCounts(
             extracted=0, reused=len(plan) - len(to_extract), selected=len(plan)
         )
@@ -2764,6 +2796,7 @@ async def _page_breaks(
             pages=pages,
             survey=survey,
         )
+        _select_breaks(folder=config.output_folder, planned=planned)
         run.breaks = {
             one.earlier_page_index: one.saved
             for one in planned
@@ -2985,7 +3018,15 @@ async def _projection(run: _Run, *, confirm: SpendConfirmation | None) -> None:
             step.end("skipped")
             return
         plan = plan_projection(document, config=config, notes=notes)
-        if not plan.reused:
+        if plan.domain is not None:
+            publication.select_outputs(
+                expected={
+                    DOMAIN_FILE_NAME: plan.domain.fingerprint,
+                    DOMAIN_COVERAGE_FILE_NAME: plan.domain.fingerprint,
+                },
+                folder=config.output_folder,
+            )
+        else:
             publication.invalidate(DOMAIN_FILE_NAME, DOMAIN_COVERAGE_FILE_NAME)
         if plan.asks_model:
             result = await _ask_projection_model(plan, confirm=confirm, run=run)
@@ -3203,6 +3244,7 @@ def _publish_assembly(
 
     checked = current_translations(document, config=config)
     if reused and checked == document:
+        _select_document(config=config, document=document)
         return document
     publication.retain_plain(
         pending_plain_hashes(checked, config=config, previous=document)
@@ -3416,8 +3458,7 @@ async def _schema(
             step.end("skipped")
             return
         plan = plan_schema(document, config=config, source=source)
-        if not plan.reused:
-            publication.invalidate(SCHEMA_NOTES_FILE_NAME)
+        _select_notes(config=config, plan=plan)
         if plan.asks_model:
             result = await _ask_schema_model(
                 plan,
@@ -3603,6 +3644,49 @@ def _schema_summary(notes: SchemaNotesFile) -> str:
     )
 
 
+def _select_breaks(*, folder: Path, planned: Sequence[PlannedBreak]) -> None:
+    """Expose only judgments that already satisfy the requested review."""
+
+    publication.select_outputs(
+        expected={
+            break_file_path(
+                earlier_page_index=one.earlier_page_index, output_folder=folder
+            )
+            .relative_to(folder)
+            .as_posix(): one.fingerprint if one.saved is not None else None
+            for one in planned
+        },
+        folder=folder,
+    )
+
+
+def _select_document(*, config: Config, document: DocumentFile) -> None:
+    """Restore a saved document after checking assembly and translation."""
+
+    translation = document.translation
+    publication.select_outputs(
+        expected={
+            DOCUMENT_FILE_NAME: publication.document_fingerprint(
+                assembly=document.assembly.fingerprint,
+                translation=None if translation is None else translation.fingerprint,
+            )
+        },
+        folder=config.output_folder,
+    )
+
+
+def _select_notes(*, config: Config, plan: SchemaPlan) -> None:
+    """Check the chosen schema even when the document's text is unchanged."""
+
+    if plan.notes is None:
+        publication.invalidate(SCHEMA_NOTES_FILE_NAME)
+    else:
+        publication.select_outputs(
+            expected={SCHEMA_NOTES_FILE_NAME: plan.notes.fingerprint},
+            folder=config.output_folder,
+        )
+
+
 def _selected_pages(*, config: Config, pdf: PdfInfo) -> list[int]:
     """Turn the ``pages`` setting into the indexes of the selected pages.
 
@@ -3661,8 +3745,7 @@ def _skip_steps(run: _Run, names: Sequence[str]) -> None:
         plan = plan_schema(
             run.document, config=run.config, quiet=True, source=run.schema_source
         )
-        if not plan.reused:
-            publication.invalidate(SCHEMA_NOTES_FILE_NAME)
+        _select_notes(config=run.config, plan=plan)
 
     for name in names:
         step = _Step(name=name, started_at=datetime.now(UTC))
@@ -3834,7 +3917,9 @@ async def _steps(
         _skip_steps(run, later)
         return "paused"
     await prepare_prompts(config=run.config, execute=True, survey=survey)
-    await _extraction(run, confirm=confirm, follows=follows)
+    await _extraction(
+        run, confirm=confirm, extract_only=last == _EXTRACTION_STEP, follows=follows
+    )
     if last == _EXTRACTION_STEP:
         return "completed"
     new_pages = run.steps[-1].status == "completed"
@@ -3895,6 +3980,10 @@ async def _survey(
             config=config, facts=run.facts, output_folder=config.output_folder
         )
         if run.survey is not None:
+            publication.select_outputs(
+                expected={SURVEY_FILE_NAME: run.survey.fingerprint},
+                folder=config.output_folder,
+            )
             step.outputs.append(SURVEY_FILE_NAME)
             step.end("reused")
             return run.survey
@@ -4018,6 +4107,9 @@ async def _translation(
         if document is None:
             step.end("skipped")
             return
+        # A reused assembly can still hold the previous language. Keep it out
+        # of the review and report if planning itself fails.
+        run.document = None
         plan = plan_translation(document, config=config)
         held = document.translation
         if (
@@ -4029,10 +4121,11 @@ async def _translation(
             step.outputs.append(f"{TRANSLATION_FOLDER_NAME}/")
         step.outputs.append(DOCUMENT_FILE_NAME)
         if plan.reused:
+            _select_document(config=config, document=document)
+            run.document = document
             step.end("reused")
             return
         # Model setup or a spending decision can stop the run before translation.
-        run.document = None
         publication.invalidate(DOCUMENT_FILE_NAME)
         if plan.asks_model:
             result = await _ask_translation_model(
@@ -4659,6 +4752,7 @@ async def run_pipeline(
     with collect_warnings() as collected:
         run.warnings = collected
         _warn_other_pdf(folder=folder, sha256=pdf.sha256)
+        publication.suspend_pages(folder, include_survey=True)
         write_model_atomic(
             model=_record(run, error=None, status="running"),
             path=folder / RUN_FILE_NAME,
