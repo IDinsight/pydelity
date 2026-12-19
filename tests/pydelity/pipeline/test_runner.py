@@ -18,6 +18,7 @@ import pytest
 import pydelity
 
 from pydelity.errors import OutputError, PydelityWarning, SurveyError
+from pydelity.pipeline import runner
 from tests.fixtures.mock_providers import MockProviders
 
 # The 2-page scanned test PDF, with no text layer.
@@ -111,6 +112,27 @@ def _unstyled(value: object) -> bool:
         elif not _unstyled(item):
             return False
     return True
+
+
+def _with_survey(answers: dict[str, object], **fields: object) -> dict[str, object]:
+    """Copy canned answers with some fields of the survey's answer replaced.
+
+    Parameters
+    ----------
+    answers
+        The canned answers of one test PDF.
+    **fields
+        The survey answer's fields to replace, with their new values.
+
+    Returns
+    -------
+    dict[str, object]
+        The same answers, with the changed survey answer.
+    """
+
+    surveys = answers["answers"]
+    assert isinstance(surveys, list)
+    return {**answers, "answers": [{**surveys[0], **fields}]}
 
 
 def test_a_failed_survey_saves_no_survey_and_its_spend_counts_next_time(
@@ -227,6 +249,45 @@ def test_a_new_probe_version_measures_again_and_reruns_the_survey(
     assert second.survey.inputs.facts_fingerprint == second.facts.fingerprint
 
 
+def test_a_new_survey_with_other_continuation_notes_hides_the_old_page_break(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """A saved page break judged with other continuation notes is not loaded.
+
+    New survey instructions give a survey whose only change is its continuation
+    notes. Extracting the pages again reuses both page files, but loading the folder
+    leaves out the saved page break, which was judged with the old notes. The next
+    run asks about the page break again and extracts no page.
+    """
+
+    answers = canned_answers(_SCAN)
+    mock_providers(**answers)
+    first = pydelity.run(pdf_path(_SCAN), output_dir="out", pause=False)
+    notes = ["Item 12 on the back page follows item 11 on the front page."]
+    mock = mock_providers(**_with_survey(answers, continuation_notes=notes))
+    advanced = {"survey": {"instructions": "Check the continuation again."}}
+
+    pydelity.extract(pdf_path(_SCAN), advanced=advanced, output_dir="out")
+    extracted = pydelity.load("out")
+    sent = len(mock.requests)
+    resumed = pydelity.run(
+        pdf_path(_SCAN), advanced=advanced, output_dir="out", pause=False
+    )
+
+    assert len(first.breaks) == 1
+    assert extracted.survey is not None
+    assert extracted.survey.profile.continuation_notes == notes
+    assert extracted.pages == first.pages
+    assert extracted.breaks == []
+    model = [request for request in mock.requests[sent:] if request.route == "model"]
+    assert not any(request.agent == "extractor" for request in model)
+    assert [request.break_index for request in model if request.agent is None] == [0]
+    assert len(resumed.breaks) == 1
+    assert pydelity.load("out") == resumed
+
+
 def test_a_rerun_with_unchanged_inputs_reuses_everything(
     canned_answers: Callable[[str], dict[str, object]],
     mock_providers: Callable[..., MockProviders],
@@ -322,6 +383,60 @@ def test_a_rerun_with_unchanged_inputs_reuses_everything(
     assert second.domain == first.domain
     assert second.domain_coverage == first.domain_coverage
     assert second.record.cost.run_usd == 0
+
+
+def test_a_run_stopped_after_a_survey_that_turns_the_pages_hides_the_old_results(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    monkeypatch: pytest.MonkeyPatch,
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """A run stopped after a survey that turns the pages hides the old pages' results.
+
+    The first run reads both pages upright. New survey instructions then give a
+    survey that turns both pages, and the run stops while it prepares the page
+    prompts. Loading the folder gives the new survey with no page, page break,
+    document, schema notes, domain or coverage. The next run reads both pages again,
+    turned, and asks about the page break again.
+    """
+
+    answers = canned_answers(_SCAN)
+    mock_providers(**answers)
+    pydelity.run(pdf_path(_SCAN), output_dir="out", pause=False)
+    turned = [{"degrees": 90, "first_page_index": 0, "last_page_index": 1}]
+    mock = mock_providers(**_with_survey(answers, rotation=turned))
+    advanced = {"survey": {"instructions": "Check the page orientation again."}}
+
+    async def stop(**_: object) -> None:
+        """Stop the run as Ctrl+C would, before any page prompt is ready."""
+
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(runner, "prepare_prompts", stop)
+        with pytest.raises(KeyboardInterrupt):
+            pydelity.run(
+                pdf_path(_SCAN), advanced=advanced, output_dir="out", pause=False
+            )
+    stopped = pydelity.load("out")
+    sent = len(mock.requests)
+    resumed = pydelity.run(
+        pdf_path(_SCAN), advanced=advanced, output_dir="out", pause=False
+    )
+
+    assert stopped.record is not None
+    assert stopped.record.status == "interrupted"
+    assert stopped.survey is not None
+    assert [part.degrees for part in stopped.survey.profile.rotation] == [90]
+    assert (stopped.pages, stopped.breaks) == ([], [])
+    assert (stopped.document, stopped.schema_notes) == (None, None)
+    assert (stopped.domain, stopped.domain_coverage) == (None, None)
+    model = [request for request in mock.requests[sent:] if request.route == "model"]
+    pages = [request.page_index for request in model if request.agent == "extractor"]
+    assert sorted(index for index in pages if index is not None) == [0, 1]
+    assert [request.break_index for request in model if request.agent is None] == [0]
+    assert [page.rotation for page in resumed.pages] == [90, 90]
+    assert pydelity.load("out") == resumed
 
 
 def test_a_survey_saved_without_its_verification_is_damaged_and_made_again(
