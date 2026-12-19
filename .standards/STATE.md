@@ -1,7 +1,8 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `TESTING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
-`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `REVIEWING_IMPLEMENTATION` `CycleMode`: `STANDARD`
+`PendingCycleMode`: `UNSET` `PendingCycleRequest`: `UNSET`
+`PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -14,8 +15,7 @@
 `.standards/docs/specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Tester needs CI on the current source for AC-033: commit the four new tests, push tz6/evals and open or reopen a pull request to main so CI runs (Windows, macOS and Ubuntu wheel installs, 3.13 lint and tests, 3.14 tests), then tell Tester when it has finished.`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
@@ -28,19 +28,12 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `DEVELOPING` `FailureType`: `NONE` `Reason`:
-`Run full verification of the four corrections and their affected dependencies before resuming implementation review.`
+`Kind`: `RESUME` `From`: `TESTING` `FailureType`: `NONE` `Reason`:
+`Full verification of the four corrections passed at 0acf39c on draft PR 54. Resume implementation review (review kind IMPLEMENTATION).`
 
 ## Recovery
 
-`Active`: `true`
-
-### Frame 1
-
-`From`: `REVIEWING_IMPLEMENTATION` `Owner`: `DEVELOPING` `FailureType`:
-`IMPLEMENTATION` `Reason`:
-`Fix F-001 through F-004 in the implementation review. A new PDF inherits a generated schema, a stopped language change exposes stale results, one number hides another missing value, and invisible text reaches ordinary prompts.`
-`ResumeAt`: `REVIEWING_IMPLEMENTATION` `RerunThrough`: `TESTING`
+`Active`: `false`
 
 ## Outstanding Obligations
 

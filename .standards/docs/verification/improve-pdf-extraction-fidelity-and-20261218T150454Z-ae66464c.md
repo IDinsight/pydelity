@@ -6,7 +6,7 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 # Verification Report
 
 `Cycle`: `improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c` `Mode`:
-`REVERIFY` `Status`: `BLOCKED` `User Style`: `tony` `Assessment Purpose`:
+`REVERIFY` `Status`: `COMPLETE` `User Style`: `tony` `Assessment Purpose`:
 `FULL` `Assessment Target`: `NONE`
 
 ## Assessed Inputs
@@ -34,7 +34,7 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
   `e1a7bbafbf03bd6b`. `git diff 8c9b942 684636c -- src/pydelity` hashes to
   `03a099ca…`, the working tree the plan records for DEV-016. No version
   constant changed. `tests/` is unchanged from `24617c7` to `684636c`.
-- Tests: this pass adds four scenarios, not yet committed, on top of
+- Tests: this pass adds four scenarios, committed as `0acf39c` on top of
   `684636c`: `test_projection.py`, `test_domain_schema.py`,
   `test_translation.py` and `test_visibility.py` (+180 lines). SHA-256 prefix
   of `git diff` against `684636c`: `579e1cdab7059f9e`.
@@ -89,7 +89,7 @@ not touch; Execution Evidence gives the reason for each reuse.
 | AC-030 | Hint retention, old against new filter; acceptance replays; full suites | VERIFIED. Every fixture PDF keeps the same spans with both filters. The three acceptance replays keep every value. Losses on four local documents are listed in Open Findings. |
 | AC-031 | `test_a_visible_arabic_title_and_subtitle_are_kept`; version inspection | VERIFIED. Arabic keeps 200 of 204 spans with both filters. No probe, prompt or output version value changed. The facts and domain fingerprints gained a rule name, so old outputs are refreshed, not migrated. |
 | AC-032 | Replays, hint retention, old-output resume | VERIFIED offline. The corrections change hints and support, not model answers. |
-| AC-033 | Full suites and doctests on 3.13 and 3.14; `just lint`; `just test`; build, `twine check --strict`, lock check | BLOCKED on CI for the current source. Every local check passes: 693 tests on both interpreters, 123 doctests with 1 skipped, coverage 94% with the badge unchanged, and `just lint` leaves every file unchanged. CI last ran on draft PR 53 at `70ff076`, before the four fixes, and that PR is closed. Windows wheel install and smoke tests, the Ubuntu 3.13 lint and test job and the 3.14 job need a run on the current head. |
+| AC-033 | Full suites and doctests on 3.13 and 3.14; `just lint`; `just test`; build, `twine check --strict`, lock check | VERIFIED. Every local check passes: 693 tests on both interpreters, 123 doctests with 1 skipped, coverage 94% with the badge unchanged, and `just lint` leaves every file unchanged. CI on draft PR 54 at `0acf39c`, the assessed source and tests, passes every job: lint and test on 3.13, test on 3.14, and wheel install and smoke tests on Windows, macOS and Ubuntu. |
 | AC-034 | Earlier pass: three approved live runs, reports and spend | VERIFIED. Report and spend code are unchanged. The fixes do not change the live-run evidence: replays keep every value and gap, `handwritten` hints are empty either way, `get_photo` has no text layer, and the `imnci` hint losses are on indexes 84 and 86, not page 60. With the new source, `load` on these folders asks for the PDF to be measured again. The folders remain historical evidence. |
 | AC-035 | None | PENDING Documenter. Guides, examples and reference. |
 
@@ -228,10 +228,15 @@ into the session scratch folder and put first on `PYTHONPATH`.
 - **Package.** `uv lock --check --offline`, `uv build --offline` and
   `uv run --locked --offline twine check --strict dist/*` pass for the wheel and
   sdist.
-- **Not run: CI on the current head.** `gh pr view 53` shows PR 53 closed at
-  `70ff076` with every check passed there. CI runs on pull requests to `main`,
-  and the four fix commits and these tests have not been pushed. Windows has no
-  local run.
+- **CI on draft PR 54.** Read with
+  `gh pr view 54 --json headRefOid,statusCheckRollup` after the runs
+  finished. Head `0acf39c`: `src/`, `pyproject.toml`, `uv.lock` and
+  `.github/` match `684636c`, and its `tests/` diff from `684636c` hashes to
+  `579e1cdab7059f9e`. CI run `50428819291`, all passed: wheel install on
+  `windows-latest`, `macos-latest` and `ubuntu-latest`; lint and test on
+  Python 3.13; test on Python 3.14; the summary `Lint and test` job. Also
+  passed: docs build (run `50428819357`) and the TruffleHog secret scan.
+  Skipped: GitHub Pages publish, which runs only on `main`.
 
 ### Earlier passes (source up to `6777a44`, tests up to `fe43b67`)
 
@@ -263,10 +268,6 @@ and superseded where they do.
 
 ## Open Findings and Dependencies
 
-- **Blocking: CI on the current head, AC-033.** The fixes and the four new tests
-  need a CI run before the full gate can pass, above all the Windows wheel
-  install and smoke test, which exercises the new MuPDF calls in
-  `visibility.py`. `Active Work.BlockedOn` holds the question.
 - **Observation: the stricter filter drops some visible text.** Not routed as a
   defect. The spec asks for one conservative filter that drops a hint when
   visibility cannot be established. Only hints change, the page image is
@@ -306,18 +307,14 @@ and superseded where they do.
 
 ## Resume or Handoff
 
-Next action: once the user has committed the four tests, pushed `tz6/evals` and
-CI has run on a pull request to `main`, read that run's results with
-`gh pr view <n> --json headRefOid,statusCheckRollup`. Confirm its head contains
-`684636c` and the tests digest above, and record each job's result under AC-033.
-If every check passes, set `Status` to `COMPLETE`, run
-`node .standards/bin/check.mjs`, pop Recovery Frame 1 and resume
-`REVIEWING_IMPLEMENTATION` with `Handoff.Kind` `RESUME`. A CI failure is
-diagnosed first: a test or configuration mistake is Tester's, and an
-implementation defect goes to Developer with a new frame.
+Full verification passed for source `684636c` and tests `0acf39c`, with every
+CI job on draft PR 54 passing. Recovery Frame 1 reached its rerun boundary at
+`TESTING`, so it was popped and the workflow resumes at
+`REVIEWING_IMPLEMENTATION` with `Handoff.Kind` `RESUME`. No Tester assignment
+is suspended.
 
-For the Reviewer, after that: the new tests and scratch checks are listed under
-This pass. The visible-text observation is the one new finding to weigh against
-[F-004](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-004) at the major-only bar. The live-run outputs remain under
+For the Reviewer: the new tests and scratch checks are listed under This pass.
+The visible-text observation is the one new finding to weigh against [F-004](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-004)
+at the major-only bar. The live-run outputs remain under
 `pydelity-output/acceptance/`; do not transcribe the recovered contact
 details.
