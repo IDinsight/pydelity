@@ -527,7 +527,15 @@ def _check_replacement(*, path: Path, planning: bool = False) -> _File | None:
         _check_index(active=active, folder=folder)
     if not _generated(name=name, shared=folder == active.root):
         raise OutputError("Unrecognized output destination.")._for_display()
-    return _check_output(active=active, folder=folder, name=name, planning=planning)
+    previous = _check_output(active=active, folder=folder, name=name, planning=planning)
+    # The HTML can outlive its index entry. Check even an absent image path
+    # since creating it can make a link in a preserved report resolve.
+    if _is_asset(name) and name != "report.html" and _report_protected(folder):
+        raise OutputError(
+            "Cannot change images for an unrecognized report. "
+            "Choose a separate output folder."
+        )._for_display()
+    return previous
 
 
 def _check_report(folder: Path) -> None:
@@ -1484,11 +1492,20 @@ def _remove_old_crops(*, folder: Path, page_index: int) -> list[Path]:
             path = folder / name
             if _matches_asset(path):
                 _check_destination(path)
+                if _report_protected(folder):
+                    continue
                 path.unlink(missing_ok=True)
                 removed.append(path)
             index.owned_files.pop(name, None)
         _persist_writes(folder=folder, index=index)
         return removed
+
+
+def _report_protected(folder: Path) -> bool:
+    """Return whether existing HTML must stay in place with its linked images."""
+
+    path = folder / "report.html"
+    return _check_destination(path) is not None and not _matches_asset(path)
 
 
 def _review(

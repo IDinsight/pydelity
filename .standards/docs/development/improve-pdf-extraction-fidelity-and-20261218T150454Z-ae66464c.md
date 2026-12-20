@@ -32,9 +32,10 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Thirteen of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Fourteen of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
-The [report check](#major-report-issue-found-after-dev-005) reopened DEV-024.
+DEV-024 now preserves the linked images identified by the
+[report check](#major-report-issue-found-after-dev-005).
 DEV-021 now covers both the linked ledger from the
 [first check](#developer-self-check-before-dev-005) and the unrecognized
 file from the [second check](#major-issues-after-the-ledger-link-correction).
@@ -42,13 +43,13 @@ All four requested repairs are complete. DEV-004 protects schema permission
 at read time and verifies the original proposal folder. DEV-025 tracks
 explicit local selections across aliases and directory renames.
 DEV-005 records durable dispatch intents and response receipts.
-DEV-026 reconciles interrupted ledger writes. Seven of 32 findings and
-16 of 77 primary cases have their assigned implementation. Formal
+DEV-026 reconciles interrupted ledger writes. Eight of 32 findings and
+17 of 77 primary cases have their assigned implementation. Formal
 disposition remains with Reviewer. All 18 batches and resolved controls
 remain in the plan.
-Pause for explicit continuation of group 3 with DEV-027 only, then pause
-again. DEV-024 remains open. A protected report for one PDF can display
-another PDF's page images. Keep that correction separate.
+The user selected the DEV-024 correction after DEV-026. It is complete.
+Pause for explicit continuation with DEV-027 only. Retain a pause after
+each step.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -2089,7 +2090,7 @@ reuse.
 
 ### DEV-024 — Withdraw the old report while ownership is known
 
-`Status`: `PENDING` `Depends On`: `DEV-023` `Acceptance`: `AC-028, AC-034`
+`Status`: `DONE` `Depends On`: `DEV-023` `Acceptance`: `AC-028, AC-034`
 
 Batch 13 · I-13
 
@@ -2265,6 +2266,118 @@ identity.
   editable schema handling in DEV-025. No private PDFs, saved runs,
   supplementary reports or other roles' artifacts changed. Suggested
   commit `fix: withdraw stale reports before replacing PDF outputs`.
+
+**Developer correction after DEV-026**
+
+- The user selected the [reopened case](#major-report-issue-found-after-dev-005)
+  next. DEV-024, batch 13, I-13 and
+  [F-043](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-043)
+  passed the Developer checks. The earlier results describe the original
+  correction. Keep Reviewer disposition and independent Tester
+  verification pending. No new contract, public name or dependency.
+- **Inputs.** Repository root on macOS, Python 3.13.9, `tz6/evals`.
+  Clean HEAD `f8a02bde8707b541d61a15cb31a1de90ff402034`, `src` tree
+  `b24e21cb5ec36921ba40fc163d85afdaabdbce4f`, `tests` tree
+  `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan and state SHA-256
+  prefixes `5659726e05995e6a` and `0a79167ee6495f20`. Scope, design,
+  context, decisions, verification, review and both issue reports matched
+  the DEV-007 digests. Rechecked AC-028 and AC-034, design lines 190–247,
+  988–1029 and 1137–1156, AK and its finding, `artifacts/issues_to_fix.md`
+  lines 559–572 and `artifacts/issues_validation.md` lines 710–725.
+  Final `git diff HEAD -- src/pydelity | shasum -a 256` gave
+  `b727b91b7fa4a494db7f3a7c9a9141aa8bb310e1f72e233d0634778fa32f8320`.
+- **Reproduction.** Used `PYTHONPATH=src .venv/bin/python -B -` from
+  the root with the public scan and synthetic PDFs described in the
+  reopened case, disposable folders, dummy keys, loopback stand-ins,
+  external connections blocked and replay disabled. Compared each B
+  with an independent B run. Before the fix both JPEGs became B's
+  while A's HTML survived an edit, byte-identical substitution, hard
+  link, missing output entry, copy into an empty root, missing ownership
+  or conflicting recorded hash. All seven repeats sent zero requests
+  and retained the mismatch. An untouched A switched completely to B.
+- **Cause and change.** Withdrawal protected the HTML but retired its
+  index entry. Asset checks covered each destination in isolation. The
+  later HTML check came after render and could only reject publication.
+  In `src/pydelity/pipeline/current.py`, check the normal HTML path
+  independently of index membership. Use the existing identity, single
+  link, ownership and digest checks before changing images or their
+  manifest. Check even absent destinations since a new file can satisfy
+  an existing link. Apply this to the group before the first image and
+  again through the atomic writer before replacement. Retain linked
+  crops on cleanup. In `src/pydelity/report/images.py`, defer creating
+  the page directory until the group passes and recheck its path.
+  Keep original withdrawal, selected folder, output formats, report
+  order, public interfaces, prices and permissions unchanged.
+- **Results.** All seven protected cases preserved HTML and linked
+  files by bytes, identity, link count and modification time. Copied
+  HTML alone gained no report directory. B completed, matched `load`
+  and published no HTML. Estimate changed no files. A repeat and
+  regeneration after clearing the test collision each sent zero requests.
+  Validated B's digest, manifest, JPEG hashes, links, index and recovery
+  notice. During a pause the log reported the failure and offered no
+  report link. Overwrite, budget stop and HTTP 400 kept A intact.
+- **Figures.** Generated one-page PDFs of 460 and 320 by 500 points.
+  Before correction, standalone extraction with overwrite replaced or
+  recreated `figures/p0000-001.png` under protected HTML. A text-only
+  replacement page deleted it. Now required conflicting writes raise
+  `OutputError` after two simulated requests, leaving the path intact
+  or absent. A text-only replacement succeeds and preserves the crop.
+  Both ordinary replacement and ordinary removal still succeed.
+- **AK and failures.** Copying the complete folder lost ownership.
+  Measurement of either PDF raised `OutputError`, and the missing
+  manifest repeat raised `ConfigError`. All preserved evidence without
+  dispatch. In independent roots same-source measurement and survey
+  retained the report for free. Explicit measurement overwrite followed
+  by a run used one request. A missing manifest alone regenerated for
+  free. Switching through measurement or survey withdrew owned HTML,
+  left no stale pages or record on load and kept protected evidence.
+  Forced failure and cancellation after B's JPEGs and manifest left
+  B's completed record and no HTML. Both rebuilt for free.
+- **Ownership and schema controls.** Inserted HTML after the group check
+  and during the first JPEG write, including a missing JPEG. No image
+  changed. Checked a hard-linked or substituted second JPEG, unrecognized
+  manifest, unrelated files, linked HTML, denied removal and a directory
+  link inserted after preflight. No unrelated target changed. A UTF-16
+  proposal hid stale results and blocked reuse before dispatch. Restoring
+  the proposal preserved protected files. A valid edit invalidated stale
+  results, survived estimation and regenerated the report as edited.
+- **Regression controls.** All 17 Z, AA and AF observations matched
+  before and after. Six cancellations and eight preparation failures
+  covered unchanged settings, neighbors, language, styles, instructions,
+  supplied schema, survey and rotation. No stale document or domain.
+  Compatible resumes sent nothing. Each partial run restored one missing
+  page in one request. Only unchanged break settings kept the first
+  judgment. With verification and French translation across seven stages,
+  Opus 5.5, Astra and Gemini 4 Neon each gave 20 simulated receipts,
+  USD 0.480, 0.960 and 0.360 respectively. With a protected report and
+  missing manifest, then on regeneration, the ledger stayed identical
+  and no requests were added. Unselected result markers were unchanged.
+- **Repository checks.** Ran both pytest commands above verbatim with
+  the same paid, replay and recovery exclusions. Final focused exit 1,
+  35 passed, one failed and nine warnings in 45.18 seconds. All report
+  tests passed. Independently reproduced the existing temporary file
+  expectation above. Both damaged outputs were repaired with warnings
+  and reloaded correctly. The untracked file survived. Final wider exit
+  1, 671 passed, 24 failed and 34 warnings in 125.03 seconds. Sorted
+  failure IDs matched the DEV-026 baseline and the earlier run
+  of 125.61 seconds. No new failed tests.
+- Ran `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check` on both changed sources,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`.
+  All passed with 100% docstring coverage. `.venv/bin/python -B -c`
+  using `find_spec` and `Path.samefile` confirmed the installed current,
+  images, extraction, runner and files modules. Checked
+  `node .standards/bin/check.mjs`, `markdownlint-cli2 --no-globs` on the
+  plan and state and `git diff --check`.
+- **Limits and resumption.** Use a separate folder to keep both reports.
+  No repair of previously mixed evidence. Only the normal report name
+  is known. A required crop conflict can surface after provider work.
+  One writer per folder. No power-loss, native Windows or Python 3.14
+  checks. No live calls, obscured content recovery, private PDFs or saved
+  runs. No test, issue report or other role's artifact edits. Preserve
+  frame 1 and pause for DEV-027 only. Suggested commit
+  `fix(report): preserve linked images when HTML cannot be withdrawn`.
 
 ---
 

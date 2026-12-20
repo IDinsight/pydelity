@@ -145,7 +145,6 @@ def render_pages(
 
     folder = output_folder / REPORT_FOLDER_NAME
     publication._check_destination(folder / "pages")
-    (folder / "pages").mkdir(exist_ok=True, parents=True)
     manifest_path = folder / MANIFEST_FILE_NAME
     known = _known_images(
         manifest_path=manifest_path,
@@ -162,6 +161,8 @@ def render_pages(
     }
     if pending:
         publication._check_image_writes([manifest_path, *pending.values()])
+        publication._check_destination(folder / "pages")
+        (folder / "pages").mkdir(exist_ok=True, parents=True)
     images = [
         _render_page(document=document, index=index, path=pending[index])
         if index in pending

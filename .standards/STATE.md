@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-027 only to preserve proof of missing spend history? DEV-024 remains open because a protected report for one PDF can display another PDF’s page images.`
+`Continue with DEV-027 only to preserve proof of missing spend history?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
