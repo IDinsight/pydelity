@@ -11,6 +11,33 @@ ReviewKind: IMPLEMENTATION
 
 ## Assessed Inputs and Scope
 
+### Resumption at `3bf3db2`
+
+- `STANDARD`, `FULL_DELIVERABLE`. All 35 ACs and the linked criteria still
+  apply. No retired IDs. The F-011 frame saved at `f1c4219` ran through
+  Testing. Its full `RESUME` closed that frame. No open frame, user
+  decision, pending change or outstanding obligation. Project references
+  loaded — `NONE`.
+- Compared the installed baseline `66d4bf6` to
+  `3bf3db2a7ecb6939b7de9f295b948bcc3abe91c1` on `tz6/evals` and isolated
+  the changes since `0550db9`. No staged, unstaged, untracked or deleted
+  files at entry. Scope, design, context, decisions, guides, examples,
+  CI, toolchain, lock and fixtures match the previous review.
+- SHA-256 prefixes for the cycle plan, verification and incoming report
+  are `ed12444340f22379`, `36867857342dd76a` and `5177c7bd287b0e86`.
+  The package diff since `d4563a3` is `d0c8d12853acc15b`. Only
+  `pipeline/current.py` (`26b6992902f7613e`) and `pipeline/runner.py`
+  (`d5466f2cfb87b63c`) changed. Tester's new scenario is committed in
+  `tests/pydelity/pipeline/test_runner.py` (`b40690aad931f9da`). Test
+  diffs from `f1c4219` and `b749645` match `e7c7b799e47008e6` and
+  `e26c411af886d66d`. The supplementary `artifacts/issues_to_fix.md`
+  (`33af226c65e87237`) and `artifacts/issues_validation.md`
+  (`2a5630af3517b70b`) were added at `d4563a3`. They supply candidate
+  cases for independent review. The cycle contract still governs.
+- No upstream authoring conversation visible. I cannot verify other
+  sessions or author models. A different model of equal or higher
+  capability is recommended when known. Offline only.
+
 ### Resumption at `0550db9`
 
 - `STANDARD`, `FULL_DELIVERABLE`, AC-001 through AC-035, no retired IDs.
@@ -145,26 +172,36 @@ ReviewKind: IMPLEMENTATION
 
 ## Contract and Evidence Assessment
 
-At `0550db9` all 18 approved steps are DONE. The plan is COMPLETE with
-AFTER_IMPLEMENTATION and no active increment. Developer reopened DEV-003
-and rechecked DEV-018. Tester completed FULL REVERIFY with target NONE.
-I checked the selected inputs, new assertions, controlled failures,
-recorded execution and reuse decisions. The records cover this checkout
-and all 35 conditions. The new scenarios establish the correction for
-F-010. They both replace the survey. Z and AA show why this leaves an
-unresolved AC-028 defect when a run reuses the survey.
+**Blocked at `3bf3db2`.** All 18 approved steps are DONE, and Developer
+records COMPLETE, AFTER_IMPLEMENTATION and no active increment. DEV-003
+was reopened and completed for F-011. Tester records COMPLETE, REVERIFY,
+FULL and target NONE. These records and the checked-in test match the
+assessed sources. The full return meets the review entry requirement.
 
-I compared the current scope, technical criteria, baseline and local
-decisions with the previous assessment. All still apply. Survey publication,
-page selection and break loading changed. I rechecked those paths and
-their effect on permission, interruption, estimates, edits, reuse and
-downstream output. The earlier request, geometry, reading, attribution and
-provider evidence still applies to its inputs. Their source, fixtures,
-dependencies and test setup match. The five approved runs in three folders
-completed with pauses off and did not replace a survey over old pages.
-The historical comparisons describe those runs only. The latest suite
-supersedes previous suite counts. R, S and U below supersede the old
-survey replacement results.
+The prior F-010 scenarios replaced the survey. The new test instead fails
+before page prompts after reusing the survey. It checks the inspection
+result, the specific requests on resume and equality with reload. Tester's
+pre-fix and disabled-check controls and my Z and AA reruns support closing
+F-011. AF also clears the partial break case. The checked settings changes
+withhold invalid results and preserve matching work on normal resume.
+
+I reconciled all 35 conditions against the same scope, design, decisions
+and baseline. The previous request, geometry, reading, attribution and
+provider comparisons still apply to their particular inputs. Dependencies,
+fixtures, versions and the relevant serializers and computations match.
+I rechecked the changed publication and selection code and its downstream
+effects. The five approved runs in three folders had pauses off. They did
+not exercise the interruption and source-replacement cases below.
+The current suite and reruns supersede earlier counts and observations
+for the same checks.
+
+The matrix distinguishes passing controls from open failures. The new
+findings narrow the earlier Developer and Tester claims. For example, the
+visibility tests cover invisible text and missing appearances, but AB
+uses one widget to cover another. Successful saved merges do not test all
+source ranges. A normal ledger has no failed append. These are demonstrated
+implementation defects. No change to the acceptance IDs, planned scope,
+model authority or compatibility policy is needed.
 
 The stricter filter kept zero of ten hints on `handwritten`. Tester's
 last offline merge of 23 windows (16 `imnci_p60`, five `get_photo_p7`,
@@ -183,44 +220,737 @@ criterion and evidence, subject to the limits below.
 | --- | --- | --- |
 | AC-001 | From source to request, all nine Open entries, Auditor traces and four baseline identities (E) | Supported. Traced the missing views, relationships, context, support and rates to the first affected request or computation. The layout and quote examples separate model choices from deterministic omissions. |
 | AC-002 | Alternatives, Risks and follow-up, plan decisions and approved names | Supported. Paired views, fragment ranges, shared evidence, attribution and upstream prices address distinct losses. Alternatives account for disclosure, tokens, reuse and regressions. No Postponed dependency or new private fixture needed. |
-| AC-003 | Permission and saved results, CLI, configuration, sync and async entry points, `current.bind`, CLI and API tests | Supported. Defaults, short forms, digest checks, explicit denial and the separate spend decision agree. A grant for another PDF is rejected. |
-| AC-004 | Same section, ordinary run notice, log and report assertions in `test_cli.py` | Supported. The notice covers intentional concealment without identifying values, detecting redactions or promising sanitization. |
-| AC-005 | Same section, directory selection, index and asset checks, API recovery isolation | Supported for cross-mode reuse and guarded reads. Recovered answers and edits stay separate from ordinary results. Both modes count root spend. |
-| AC-005 | What reaches a page request, visibility, facts, prompt and correction paths, D, visibility and refresh tests | Supported in the checked cases. F-004 resolved. Neither prompt contains the invisible digits. Hidden modes, later paint, visible lines and saved results have controls. See limits on hint retention. |
+| AC-003 | Permission and saved results, CLI, configuration, sync and async entry points, `current.bind`, CLI and API tests | Controls passed. Defaults, short forms, digest checks, explicit denial and the separate spend decision agree. A grant for another PDF is rejected. **Open.** F-013 leaves replacement during the run open. |
+| AC-004 | Same section, ordinary run notice, log and report assertions in `test_cli.py` | Controls passed. The notice covers intentional concealment without identifying values, detecting redactions or promising sanitization. **Open.** F-018 concerns verbose diagnostics outside that notice. |
+| AC-005 | Same section, directory selection, index and asset checks, API recovery isolation | Supported for cross-mode reuse and guarded reads. Recovered answers and edits stay separate from ordinary results. Both modes count root spend. **Open.** F-013 and F-018 affect other disclosure paths. |
+| AC-005 | What reaches a page request, visibility, facts, prompt and correction paths, D, visibility and refresh tests | **F-012 open.** A covered checkbox state reaches both prompts in AB. F-004 remains resolved for the invisible digit case. |
 | AC-006 | Authorized view, extraction content ordering and supplement hash tests, Tester's authorized index 0 comparison and saved run E | Supported. Both agents received the paired evidence. Tester confirmed six numbers and email characters were legible and 14 cited strings survived. I checked the indexed files without viewing private contacts. |
-| AC-007 | Authorized view, `replay.py`, six replay tests, Tester's redaction and clip controls | Supported. Placed scans, turns, clips, annotations, cropped and absent detail exercise isolation and visible-only fallback. |
+| AC-007 | Authorized view, `replay.py`, six replay tests, Tester's redaction and clip controls | Tested cases passed. Placed scans, turns, clips, annotations, cropped and absent detail exercise isolation and visible-only fallback. **Open.** F-019 blocks the tiled fallback case. |
 | AC-008 | Page verifier overlays, `mark_proposals`, extraction request checks, Tester pixel and correction comparisons | Supported. Both sheets and clean page are available. The scan's low heading and short table were identified and corrected on indexes 2 and 7. |
 | AC-009 | Same design, `test_overlays.py`, turned-page and extraction image pricing cases | Supported. Reference, invalid bounds, collision and overlap cases, grid alignment and no sheet or charge when disabled. |
-| AC-010 | A reading that crosses cells, `resolve_readings`, styled and text-only answers, `test_readings.py` | Supported. Ordered slices can revisit a cell. Missing, single-cell or overlapping sequences cannot replace the grid. Ordinary adjacent answers stay independent. |
+| AC-010 | A reading that crosses cells, `resolve_readings`, styled and text-only answers, `test_readings.py` | Controls passed. Ordered slices can revisit a cell. Missing, single-cell or overlapping sequences cannot replace the grid. Ordinary adjacent answers stay independent. **Open.** F-023 affects the grid on which these readings depend. |
 | AC-011 | Same section, `chains._readings`, `checked_reading`, `_reading_string`, chain and quote tests, DEV-012 and E | Supported. The baseline join is row 12. The new join is row 13, still page 1 item `p0001-002` row 7. Five pieces retain cells 1,2,1,2,2. Tester observed one ordered quote excluding the unchecked option, with both states. |
-| AC-012 | Shared evidence, `assembling/evidence.py`, pack, window and reviewer inputs, joined-table test and E | Supported. Five page 59 cells have 2,3,3,2,2 linked figures. Tester traced independent records, pages and citations. All 69 figure supports and 12 associations remain distinct. |
-| AC-013 | Window ownership and citations, `local_places`, merge and retry validation, exclusion, conflict and span tests | Supported. Linked pictures follow placed tables once. Broken, conflicting and excluded edges are distinguished. Unseen places cannot be credited. |
+| AC-012 | Shared evidence, `assembling/evidence.py`, pack, window and reviewer inputs, joined-table test and E | Controls passed. Five page 59 cells have 2,3,3,2,2 linked figures. Tester traced independent records, pages and citations. All 69 figure supports and 12 associations remain distinct. **Open.** F-021 loses the edge on a repeated label. |
+| AC-013 | Window ownership and citations, `local_places`, merge and retry validation, exclusion, conflict and span tests | Controls passed. Linked pictures follow placed tables once. Broken, conflicting and excluded edges are distinguished. Unseen places cannot be credited. **Open.** F-021 and F-023 affect repeated cells and invalid spans. |
 | AC-014 | Shared evidence, outline decisions, pack and window serializers, Tester's saved window reconstruction | Supported. `u-p0056-001` keeps its omission reason. A title can still use the heading without implying section membership. |
-| AC-015 | Same section, container parents, pack and projection checks, reconstructed pages 55–56 | Supported. `u-p0056-002` retains direct box `c-p0055-c01` and section heading `u-p0055-017` in child `c-p0055-c03`. |
-| AC-016 | Same section, field serialization, equal-label radio and checkbox test, saved `get_photo_p7` | Supported. The five types survive into both request families and reviews. Tester confirmed both signatures on index 6 without widgets. |
-| AC-017 | Shared evidence, printed-text, enum, place and ordering checks, supplied and edited schema tests | Supported for metadata separation, ordinary same-PDF edits and explicit mapping on completion. AC-028 addresses which results remain visible on interruption. |
-| AC-017 | Reuse and publication, proposal selection, A, G, H and J, new correction and schema tests, edit controls | Supported. F-001, F-005 and F-006 resolved. Resume publishes the saved correction. At the tested translation pause a change of schema hides the old notes. W and P preserve genuine edits. See F-011 for an earlier failure. |
-| AC-018 | Support and coverage, contributors, fragments, DEV-016, DEV-017, C and Tester replays | Supported. F-003 resolved. Distinct amounts need distinct ranges. The 17 states and removal cases including false values still apply. The current replays shed redundant record support without changing values or gaps. |
-| AC-019 | Same section, per-component inventory, figure, link, checked and blank cases in replay and DEV-017 | Supported. All 60 cited description-only pictures get independent support. Removing support exposes the omission, as does an unrepresented state. Empty cells carry no obligation. |
-| AC-020 | Same section, leaf traversal, parent and partial quotes, equal-value and split contributor cases, C | Supported. F-003 resolved. The shorter number stays missing. Partial quotes, mark gaps, deliberate exclusions and placement reasons survive. |
-| AC-021 | Same section, coverage sections, issues, load, CLI, escaped HTML tests and refresh evidence | Supported. The corrected range, gap and issue agree. Saved window answers can rebuild coverage without a projection request or coverage retry. |
+| AC-015 | Same section, container parents, pack and projection checks, reconstructed pages 55–56 | Controls passed. `u-p0056-002` retains direct box `c-p0055-c01` and section heading `u-p0055-017` in child `c-p0055-c03`. **Open.** F-033 loses a later parent when only the inner box continues. |
+| AC-016 | Same section, field serialization, equal-label radio and checkbox test, saved `get_photo_p7` | Controls passed. The five types survive into both request families and reviews. Tester confirmed both signatures on index 6 without widgets. **Open.** F-041 exposes an inconsistent signature state. |
+| AC-017 | Shared evidence, printed-text, enum, place and ordering checks, supplied and edited schema tests | Supported for metadata separation, ordinary same-PDF edits and explicit mapping on completion. AC-028 addresses which results remain visible on interruption. **Open.** F-014 and F-015 affect schema provenance and protection. F-024 to F-026 and F-031 to F-033 affect printed evidence, styles, identity, choices or context. |
+| AC-017 | Reuse and publication, proposal selection, A, G, H and J, new correction and schema tests, edit controls | Supported. F-001, F-005 and F-006 resolved. Resume publishes the saved correction. At the tested translation pause a change of schema hides the old notes. W and P preserve genuine edits. F-011 is resolved. |
+| AC-018 | Support and coverage, contributors, fragments, DEV-016, DEV-017, C and Tester replays | Controls passed. F-003 resolved. C exposes a missing distinct amount. The 17 states and removal cases including false values still apply. The current replays shed redundant record support without changing values or gaps. **Open.** F-024, F-027, F-028 and F-031 show incorrect credit. |
+| AC-019 | Same section, per-component inventory, figure, link, checked and blank cases in replay and DEV-017 | Controls passed. All 60 cited description-only pictures get independent support. Removing support exposes the omission, as does an unrepresented state. Empty cells carry no obligation. **Open.** F-021 and F-028 lose an association or hide a missing state. |
+| AC-020 | Same section, leaf traversal, parent and partial quotes, equal-value and split contributor cases, C | Controls passed. F-003 resolved. The shorter number stays missing. Partial quotes, mark gaps, deliberate exclusions and placement reasons survive. **Open.** F-024, F-025, F-027, F-028 and F-031 leave other omissions hidden or misattributed. |
+| AC-021 | Same section, coverage sections, issues, load, CLI, escaped HTML tests and refresh evidence | Controls passed. The corrected range, gap and issue agree. Saved window answers can rebuild coverage without a projection request or coverage retry. **Open.** F-029 can prevent coverage publication. |
 | AC-022 | Providers and prices, `pyproject.toml`, lock, installed packages and Tester's lock check | Supported. Both minimums resolve exactly. Model profiles and default prices come from upstream. |
-| AC-023 | Same section, ledger model and upload tests, projection output and streaming cases, DEV-018 mixed matrix | Supported offline. Seven steps, step overrides and verifiers across Claude, Astra and Gemini, native vs prompted formats, free-form strictness, upload and fallback, effort, streaming and cache boundaries. |
+| AC-023 | Same section, ledger model and upload tests, projection output and streaming cases, DEV-018 mixed matrix | Supported offline. Seven steps, step overrides and verifiers across Claude, Astra and Gemini, native vs prompted formats, free-form strictness, upload and fallback, effort, streaming and cache boundaries. **Open.** F-013 affects attachment identity during replacement. |
 | AC-024 | Same section, pricing implementation and tier tests, Astra response assertions, E | Supported. Requested estimates and returned-model spend use distinct inputs. The whole-request switch at 272000/272001, cache deductions, source and absence of unknown warnings agree. |
-| AC-025 | Same section, ledger, budget, retry, CLI and report tests, DEV-005 closed stream, E | Supported. Explicit zero, unknown subtotal, partial cumulative usage and one ledger line per response are distinct. Saved step, run and folder reconciliation is consistent with per-line rounding. |
+| AC-025 | Same section, ledger, budget, retry, CLI and report tests, DEV-005 closed stream, E | Controls passed. Explicit zero, unknown subtotal, partial cumulative usage and one ledger line per response are distinct. Intact entries reconcile across step, run and folder with per-line rounding. **Open.** F-016 breaks reconciliation on a damaged or failed append. |
 | AC-026 | Same section, Tester's independent calculation, E | Supported. Exact per-request agreement across 14 rows, step subtotals and total. Historical prices unchanged. |
-| AC-027 | Planning and spending, estimate and concurrency tests, DEV-006, DEV-018, B, F and G | Supported for allowances, retries, prior spend, reservations, estimates, cache assumptions and refusal. F-005 resolved. The interrupted correction resumed with zero requests. Tester also measured zero pending schema cost. |
-| AC-028 | Reuse and publication, DEV-003, DEV-018, runner tests, R, S, U, T, W, X | F-010 resolved. Replacing a survey hides unchecked pages and dependents. Changed hints prevent reuse of a stale break. |
-| AC-028 | Same section, A, B, G–N, P, Z and AA | **F-011 open.** After survey reuse an early interruption or failure can expose obsolete outputs under changed settings. The earlier fixes for schema edits, budget stops, translation pauses, document replacement and compatible reuse pass their controls. |
-| AC-029 | Decisions and corrections, measurements, strict failures, retry, retained-answer and correction tests, G | Supported. Hints alone do not require retries. Unusable results, repeated failures and rejected corrections retain their distinct outcomes. An accepted correction survives interruption in G. |
-| AC-030 | Same section, chain, heading, caption, styled and unstyled, translation and citation tests, saved values, I–N and P | Supported. F-008 resolved. The cited whole string retains all three variants and language after page, break or assembly changes. Joins, order, title conventions, fills and source citations remain supported. |
-| AC-031 | Same section, change comparison including version declarations, API and language tests | Supported. PDF-only use and model decisions remain. No compatibility shim or migration for replaced forms found. Version values and comments retained. |
+| AC-027 | Planning and spending, estimate and concurrency tests, DEV-006, DEV-018, B, F and G | Supported for allowances, retries, prior spend, reservations, estimates, cache assumptions and refusal. F-005 resolved. The interrupted correction resumed with zero requests. Tester also measured zero pending schema cost. **Open.** F-016, F-017, F-039 and F-042 affect prior spend, reuse and confirmed counts. |
+| AC-028 | Reuse and publication, DEV-003, DEV-018, runner tests, R, S, U, T, W, X, X2 and AF | F-010 resolved. Replacing a survey hides unchecked pages and dependents. Changed hints prevent reuse of a stale break. |
+| AC-028 | Same section, A, B, G–N, P, Z and AA | F-011 resolved. Z and AA withhold unchecked results until resume validates them. AF confirms correct break selection after one missing page. The earlier fixes for schema edits, budget stops, translation pauses, document replacement and compatible reuse pass their controls. **Open.** F-013 to F-015, F-017, F-019, F-020, F-022, F-025, F-029, F-030, F-040, F-042 and F-043 affect binding, retention, restart, cost or inspection. |
+| AC-029 | Decisions and corrections, measurements, strict failures, retry, retained-answer and correction tests, G | Controls passed. Hints alone do not require retries. Unusable results, repeated failures and rejected corrections retain their distinct outcomes. An accepted correction survives interruption in G. **Open.** F-020, F-022, F-023, F-029, F-030, F-032, F-034 to F-036, F-038 and F-041 affect retained decisions and corrections. |
+| AC-030 | Same section, chain, heading, caption, styled and unstyled, translation and citation tests, saved values, I–N and P | Controls passed. F-008 resolved. The cited whole string retains all three variants and language after page, break or assembly changes. The tested joins, order, title conventions, fills and source citations pass. **Open.** F-020, F-025, F-026, F-031 and F-034 to F-038 affect variants, attribution and joined content. |
+| AC-031 | Same section, change comparison including version declarations, API and language tests | Controls passed. PDF-only use and model decisions remain. No compatibility shim or migration for replaced forms found. Version values and comments retained. **Open.** F-026 and F-037 affect language independence. |
 | AC-032 | Technical criteria, earlier four-document comparisons, current three acceptance replays, hint counts, DEV-018, E and F | Supported offline. Saved answers isolate deterministic changes. Verification, token, cache and cost comparisons distinguish estimates from recorded usage. No controlled model accuracy claim. |
-| AC-033 | Technical criteria, suite, doctest, CLI, sync, async, configuration, lint, packaging and platform checks | Supported for exercised paths. Reviewer reran 704 tests on 3.13. Tester recorded 704 on both 3.13 and 3.14, 123 doctests passed and one skipped on each, lint and build passed. Earlier wheel smoke evidence only for fresh runs. |
-| AC-034 | Technical criteria, approval record Q1–Q5 in verification at `24617c7`, selected and complete runs, reports and E | Supported for five approved Claude Opus 5.5 runs across three folders. Tester checked source, actual verification, outstanding issues and spend. The full `imnci` run reused the verified survey and page 60 with verification then off. Other providers stayed offline for acceptance. |
+| AC-033 | Technical criteria, suite, doctest, CLI, sync, async, configuration, lint, packaging and platform checks | Supported for exercised paths. Reviewer ran 702 on 3.13, omitting the three fixture recovery tests below. Tester recorded 705 on both 3.13 and 3.14, 123 doctests passed and one skipped on each, lint and build passed. Earlier wheel smoke evidence only for fresh runs. |
+| AC-034 | Technical criteria, approval record Q1–Q5 in verification at `24617c7`, selected and complete runs, reports and E | Supported for five approved Claude Opus 5.5 runs across three folders. Tester checked source, actual verification, outstanding issues and spend. The full `imnci` run reused the verified survey and page 60 with verification then off. Other providers stayed offline for acceptance. **Open.** F-013 and F-043 affect source and report identity in other runs. |
 | AC-035 | Acceptance coverage, no architecture change | **Pending Documenter**. See later dependency below. |
 
 ## Checks and Results
+
+### Reassessment at `3bf3db2`
+
+I ran the checks from the repository root on macOS 27.2.1 arm64 with
+Python 3.13.9, pytest 9.2.0, PyMuPDF 2.1, pydantic-ai-slim 2.82.0,
+genai-prices 0.4.0 and OpenAI 3.73.0. The strict editable install
+matched all 103 package files by file identity. The entry check passed.
+These are Reviewer diagnostics. Tester supplies formal verification.
+
+- Ran Z, AA, R, S, U, T and W from the earlier report, joined with
+  `&&`, each using A through the canned answers line and prefixing
+  `print("<letter>")`. Exit 0. All four public cancellations in Z
+  recorded a reused survey and zero requests. Reload withheld pages,
+  breaks, document, notes, domain and coverage. Estimates left the
+  index unchanged. AA produced the same result on all five early
+  failures after reuse, including a supplied schema. The replacement
+  control made only the survey request before failure. Unchanged resume
+  sent nothing. Spanish needed only translation and simplification,
+  the supplied schema only mapping. Zero neighbors needed both pages
+  and the break. Enabling styles refreshed pages and dependents.
+  Every completed resume matched reload.
+- R, S and U withheld the previous pages after survey replacement on
+  pause, interruption, cancellation and standalone survey reuse. The
+  90° and unchanged resumes made four and zero requests respectively.
+  T retained both pages and suppressed the old break for changed hints.
+  W preserved the exact schema edit, source keys and all 36 sets of
+  variants. Both budget stops made zero requests. Only the turned page
+  needed extraction. Both repeats made zero requests.
+- **AB. Visible and covered checkbox controls.** Use the same shell
+  prefix as Z with label AB, then the following block inside its quote.
+  Exit 0. The uncovered pair had different samples, the covered pair
+  identical samples. With recovery false all four requests for the
+  covered pair included the corresponding checked or unchecked state.
+
+```python
+    import pymupdf as m, json
+    from tests.pydelity.extracting.test_extraction import _PASSED
+    for cover in (False,True):
+        images=[]
+        for state in (False,True):
+            label=f"case{cover}{state}"
+            path=Path(label+".pdf")
+            with m.open() as doc:
+                page=doc.new_page(width=200,height=150)
+                w=m.Widget()
+                w.field_type=m.PDF_WIDGET_TYPE_CHECKBOX
+                w.field_name="consent"
+                w.field_value=state
+                w.rect=m.Rect(50,50,80,80)
+                page.add_widget(w)
+                if cover:
+                    t=m.Widget()
+                    t.field_type=m.PDF_WIDGET_TYPE_TEXT
+                    t.field_name="cover"
+                    t.field_value="NO"
+                    t.fill_color=(1,1,1)
+                    t.text_fontsize=14
+                    t.rect=m.Rect(48,48,82,82)
+                    page.add_widget(t)
+                doc.save(path)
+            with m.open(path) as doc:
+                images.append([doc[0].get_pixmap(dpi=z).samples for z in (72,144,200,300)])
+            mock=start(answers=[b.survey_answer.__wrapped__()()],page_answers={0:{"extractor":d.page_answer.__wrapped__()(d.page_item.__wrapped__()("text",text="NO")),"verifier":_PASSED}})
+            pages=pydelity.extract(path,output_dir=label,advanced={"extraction":{"verify":True}})
+            ctx=pages[0].inputs.context
+            print(label,pages[0].inputs.recover_obscured,[(f.name,f.checked) for f in ctx.form_fields])
+            for r in mock.requests:
+                if r.agent in ("extractor","verifier"):
+                    msg=json.dumps(r.body)
+                    print(r.agent,[part[:60] for part in msg.split("\\n") if "consent" in part])
+        print("same pixels",images[0]==images[1])
+```
+
+- `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=short --disable-warnings --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest tests`
+  exited 0 with **702 passed**, three deselected, 34 warnings in
+  117.92 s. I left the three fixture recovery cases to Tester's full
+  suite. The added test at `tests/pydelity/pipeline/test_runner.py:442–500`
+  exercises a preparation failure after reuse, inspection, resume and
+  exact requests. Z separately exercises public cancellation.
+- Ran A, B, G, H, I, J, K, L, M, N, P together and C, D, E, F together
+  with `&&`, same variants as at `0550db9` and labels except for A
+  and C–F. Exit 0 for both groups. The observations in the next
+  reassessment for these controls repeated, including the two budget
+  stops, 36 retained sets, interrupted writes, PDF and permission
+  separation, invisible digits, six variant controls, saved indexes
+  and all 14 Astra rows for USD 2.189201. E checks saved records and
+  hashes. F blocked network access and left no output directory.
+- X2 used X with label X2 and `scan=b.blank_pdf.__wrapped__()(2)`
+  inserted after the canned answers line. Supplement disabled as in X.
+  Exit 0. Interrupted child results withheld pages, breaks and all four
+  later outputs. Resumes restored both pages at 90°, matched reload and
+  left the ordinary index byte-identical in both cases.
+- **AC. Spend, edits and output paths.** Same invocation as AB with
+  label AC and the body below. Exit 0. All edits, truncations, cleanup
+  and path collisions concern disposable copies in the temporary folder.
+  Ten simulated responses cost USD 0.240. A torn row gave USD 0.216
+  before and 0.264 after two further responses, with nine then eleven
+  entries. Removing the row gave the same counts. The intact final row
+  without newline gave USD 0.240 then 0.288 and ten then twelve entries.
+  All reported zero unknowns. See the findings for other results.
+
+```python
+    from shutil import copytree
+    from tests.pydelity.proposing.test_domain_schema import _write_user_schema
+    from pydelity.providers import ledger_model
+    mock=start(**canned)
+    def complete(folder,**kw):
+        return pydelity.run(scan,output_dir=folder,pause=False,**kw)
+    def spent(folder):
+        z=pydelity.load(folder)
+        return (z.record.cost.output_folder_usd,z.record.cost.output_folder_unpriced_requests,len(z.ledger))
+    first=complete("out",translate_to="fr")
+    print("first",spent("out"))
+    for change in ("survey","extraction"):
+        copytree("out",change)
+        sent=len(mock.requests)
+        advanced={change:{"verify":True} if change=="extraction" else {"instructions":"Check rotation."}}
+        with pytest.raises(pydelity.BudgetExceededError):
+            complete(change,translate_to="fr",advanced=advanced,max_cost="0.01")
+        denied=len(mock.requests)
+        done=complete(change,translate_to="fr")
+        print(change,denied-sent,[r.agent for r in mock.requests[denied:] if r.route=="model"],done==pydelity.load(change))
+    for mode in ("torn","lost","valid"):
+        copytree("out",mode)
+        f=Path(mode,"cost.jsonl")
+        lines=f.read_bytes().splitlines()
+        lines[-1]={"torn":lines[-1][:35],"lost":b"","valid":lines[-1]}[mode]
+        f.write_bytes(b"\n".join(lines))
+        before=spent(mode)
+        sent=len(mock.requests)
+        done=complete(mode,translate_to="es",max_cost="100")
+        print(mode,before,spent(mode),len(mock.requests)-sent)
+    for stage in ("before","after"):
+        charges=[]
+        append=ledger_model.append_entry
+        def fail(*,entry,path):
+            charges.append(entry.cost_usd)
+            if stage=="after":
+                append(entry=entry,path=path)
+            raise OSError("mock append failure")
+        with pytest.MonkeyPatch.context() as q:
+            q.setattr(ledger_model,"append_entry",fail)
+            try:
+                complete(stage)
+            except Exception as exc:
+                print(stage,type(exc).__name__,charges,spent(stage))
+    folder=Path("alias")
+    folder.mkdir()
+    source=folder/"run.json"
+    data=_write_user_schema().read_bytes()
+    source.write_bytes(data)
+    sent=len(mock.requests)
+    with pytest.raises(pydelity.BudgetExceededError):
+        complete(folder,schema=source,max_cost="0.01")
+    print("user schema intact",source.read_bytes()==data,len(mock.requests)-sent)
+    folder=Path("overwrite")
+    (folder/"schema").mkdir(parents=True)
+    sample=folder/"schema"/"scan.pdf"
+    sample.write_bytes(scan.read_bytes())
+    print("overwrite",pydelity.run(sample,output_dir=folder,pause=False,overwrite=True).record.status,sample.exists())
+    Path("out/current.json").unlink()
+    second=b.blank_pdf.__wrapped__()(1)
+    body=d.page_item.__wrapped__()("text",text="Different document")
+    new=start(answers=[b.survey_answer.__wrapped__()()],page_answers={0:{"extractor":d.page_answer.__wrapped__()(body)}})
+    result=pydelity.run(second,output_dir="out",pause=False,schema_only=True)
+    print("new",result.schema_notes.schema_source,result.schema_notes.domain_schema==first.schema_notes.domain_schema,[e.agent for e in result.ledger if e.run_id==result.record.run_id])
+```
+
+- **AD. Source changes.** Same invocation as AB with label AD and the
+  body below. Exit 0. Independent changes on local synthetic files gave
+  a one-page count with a two-page digest, a measured width of 320
+  instead of 460, and replacement bytes at the mocked upload. The
+  manifest had the original digest but aspect ratio 0.640 instead of
+  0.920. On restoring the source the same survey was returned for free.
+
+```python
+    import hashlib,json,pymupdf as m
+    from pydelity.utils import pdf as identity
+    from pydelity.surveying import facts
+    from pydelity.providers import uploads
+    from pydelity.pipeline import runner
+    def create(n,w):
+        with m.open() as doc:
+            for _ in range(n):
+                doc.new_page(width=w,height=500)
+            return doc.tobytes()
+    a,b2=create(1,460),create(2,320)
+    sha=lambda data:hashlib.sha256(data).hexdigest()
+    path=Path("source.pdf")
+    path.write_bytes(a)
+    count=identity._count_pages
+    def swap(src):
+        num=count(src)
+        path.write_bytes(b2)
+        return num
+    with pytest.MonkeyPatch.context() as q:
+        q.setattr(identity,"_count_pages",swap)
+        info=identity.open_pdf(path)
+        print("count",info.page_count,info.sha256==sha(b2),count(path))
+    other=create(1,320)
+    path.write_bytes(a)
+    def during(fn):
+        def call(*args,**kw):
+            path.write_bytes(other)
+            try:
+                return fn(*args,**kw)
+            finally:
+                path.write_bytes(a)
+        return call
+    with pytest.MonkeyPatch.context() as q:
+        q.setattr(facts,"probe_pdf",during(facts.probe_pdf))
+        measured=pydelity.measure(path,output_dir="measure")
+        print("facts",measured.pdf.sha256==sha(a),measured.facts.pages[0].width_pt)
+    mock=start(answers=[b.survey_answer.__wrapped__()()])
+    ask=runner._ask_before_spending
+    upload=uploads._upload
+    async def confirm(**kw):
+        await ask(**kw)
+        path.write_bytes(other)
+    async def receive(**kw):
+        print("attachment",kw["pdf"].sha256==sha(a),sha(kw["data"])==sha(other))
+        path.write_bytes(a)
+        return await upload(**kw)
+    with pytest.MonkeyPatch.context() as q:
+        q.setattr(runner,"_ask_before_spending",confirm)
+        q.setattr(uploads,"_upload",receive)
+        q.setattr(runner,"render_pages",during(runner.render_pages))
+        result=pydelity.run(path,output_dir="swap")
+    root=Path("swap")
+    manifest=json.loads((root/"report/manifest.json").read_text())
+    page=manifest["pages"][0]
+    print(result.record.status,sha(a) in (root/"uploads.json").read_text(),manifest["pdf_sha256"]==sha(a),page["width_px"]/page["height_px"])
+    sent=len(mock.requests)
+    print(pydelity.survey(path,output_dir="swap")==result.survey,len(mock.requests)-sent)
+```
+
+- **AE. Quote, attribution, variant and diagnostic controls.** Ran
+  `.venv/bin/python -B -c '<body>'` with the following literal body.
+  Exit 0. The bad quote produced a verbatim failure and both sample
+  values appeared at debug level for both outcomes. The overlapping
+  citation passed, as did the sign and checkbox additions. The quantity
+  passed only with the unrelated marker. The partial signed quote
+  inherited FULL despite its reported gap. Attached punctuation,
+  incomplete combining groups, a boolean over two amounts and a blank
+  answer all left no gap. The intact sign, complete glyph, spaced
+  percentage and genuine false state distinguish the cases.
+
+```python
+from pydelity.projecting.places import Place,Window
+from pydelity.assembling.schemas import Text
+from pydelity.projecting.merging import merge_answers
+from pydelity.projecting.validators import run_projection_checks
+from pydelity.projecting.support import unsupported
+from loguru import logger
+from types import SimpleNamespace
+from dataclasses import replace
+from pydelity.utils.check_retries import RetryRule
+logs=[]
+logger.remove()
+logger.add(logs.append,level="DEBUG")
+logger.enable("pydelity")
+def leaf(i,text):
+    t=Text(language="en",text=text,styles=[],plain=None,plain_styles=[],translation="FULL",translation_styles=[],translation_plain=None,translation_plain_styles=[])
+    return Place(furniture=False,holders=(),id=f"u/r0/c{i}",lines=(text,),pages=(0,),position=(0,1,0,i),texts=(t,),within=("u","u/r0"))
+w=Window(chars=60,chunk=1,chunks=1,context=(),id="w",nodes={},shared_headings=(),units=("u",))
+for text,q,kind in [("SOURCE-MARKER","NOT-IN-SOURCE","quote"),("North","South North","overlap"),("100","− 100","quote"),("Consent","☑ Consent","quote"),("cartons","12 cartons","quote"),("cartons","12 cartons","marker"),("− 100","100","quote"),("− 100","− 100","quote"),("-100","100","quote"),("75%","75","quote"),("75 %","75","quote"),("1.25",125,"integer"),("1.25",12.5,"number"),("☐\u0338","☐","quote"),("☐\u0338","☐\u0338","quote"),("10 100",True,"boolean"),("☑"," ","string"),("☐",False,"boolean")]:
+    p=leaf(0,text)
+    places={p.id:p}
+    field={"type":kind}
+    value={"$cites":[p.id],"answer":q}
+    if kind in ("boolean","string"):
+        value["$supports"]=[dict(place=p.id,pointer="/answer",text=text,occurrence=0)]
+    if kind in ("overlap","marker","quote"):
+        field={"type":"string","x-verbatim":True}
+        refs=[p.id]
+        if kind=="overlap":
+            other=leaf(1,"South")
+            row=replace(p,id="u/r0",within=("u",),position=(0,1,0),lines=(text,"South"),texts=p.texts+other.texts,leaves=(p.id,other.id))
+            places.update({other.id:other,row.id:row})
+            refs.append(row.id)
+        value["answer"]={"quote":q,"from":refs}
+    schema={"type":"object","properties":{"answer":field},"required":["answer"],"additionalProperties":False}
+    kw=dict(markers=("12",) if kind=="marker" else (),places=places,schema=schema)
+    checks=run_projection_checks(value,window=w,**kw)
+    if text=="SOURCE-MARKER":
+        for last in (False,True):
+            logs.clear()
+            r=RetryRule().decide(checks,run=SimpleNamespace(run_id="z",retry=0,last_attempt=last),subject="demo",kept="kept")
+            print(r.outcome,"SOURCE-MARKER" in "".join(logs),"NOT-IN-SOURCE" in "".join(logs))
+    m=merge_answers([(w,value)],styles=False,**kw)
+    print(text,repr(q),[k for k,v in checks.items() if v],[(s.whole,s.translation) for s in m.strings],[(s.place,s.component,s.start,s.end) for s in m.support],[(g.start,g.end) for g in unsupported(p,support=[s for s in m.support if s.place==p.id])])
+```
+
+- **AF. Partial page work and retained review.** Same invocation as
+  AB with label AF and this body. Exit 0. With page three missing, each
+  pause made one extraction, with three pages on reload. Only unchanged
+  settings exposed the first break. This independently clears I-12
+  at `pipeline/runner.py:1761–1774`. Reassembly kept all nine translations
+  after one joiner call. Switching plain text off kept all nine versions
+  of each kind without requests. In both cases all verifier objections
+  disappeared from review and stayed absent on reload.
+
+```python
+    from tests.pydelity.translating import test_translation as tr
+    from tests.pydelity.verifying import test_verification as br
+    from shutil import copytree
+    answer=b.survey_answer.__wrapped__()
+    pdf=b.blank_pdf.__wrapped__()(3)
+    mock=br._start(start,answer,break_answers=dict.fromkeys(range(2),br._NOTHING_CONTINUES),pages=br._text(3))
+    first=pydelity.verify_breaks(pdf,output_dir="pairs")
+    for key,cfg in [("same",{}),("notes",{"instructions":"Check both pages."}),("verify",{"verify":True})]:
+        copytree("pairs",key)
+        Path(key,"pages/0002.json").unlink()
+        before=len(mock.requests)
+        r=pydelity.run(pdf,output_dir=key,document_only=True,advanced={"page_breaks":cfg})
+        saved=pydelity.load(key)
+        print(key,r.record.status,[v.earlier_page_index for v in saved.breaks],len(saved.pages),[x.agent for x in mock.requests[before:]])
+    pdf=b.blank_pdf.__wrapped__()(2)
+    def objection(kind):
+        return {"corrected":None,"passed":False,"problems":[{"description":"Check "+kind,"ref":"t1"}]}
+    def show(result):
+        return ([s.translation for s in tr._texts(result.document)],[s.plain for s in tr._texts(result.document)],[s.translation_plain for s in tr._texts(result.document)])
+    def problems(r):
+        return [i.message for i in r.record.review if i.check=="verifier"]
+    for key in ("translator","simplifier"):
+        mock=tr._start(start,answer,answer_verdicts={key:objection(key)})
+        adv={"translation":{"verify":True}}
+        if key=="simplifier":
+            adv["assembly"]={"verify":True}
+        first=pydelity.run(pdf,output_dir=key,pause=False,plain_text=key=="simplifier",translate_to="fr",advanced=adv)
+        before=len(mock.requests)
+        if key=="translator":
+            adv={"assembly":{"instructions":"Keep each list entry whole."}}
+        result=pydelity.run(pdf,output_dir=key,pause=False,plain_text=False,translate_to="fr" if key=="simplifier" else None,advanced=adv)
+        reload=pydelity.load(key)
+        print(key,problems(first),problems(result),problems(reload),[sum(t is not None for t in v) for v in show(first)],show(first)==show(result)==show(reload),[x.agent for x in mock.requests[before:]])
+```
+
+- **AG. Grid and source relationships.** Same invocation as AB with
+  label AG and this body. Exit 0 including a caught application
+  `IndexError`. Both physical rows passed. The control joined A/10,
+  B/90 and C/30. The altered answers passed with swapped amounts,
+  a zero span or no picture link and no review issue. A negative
+  header count reached an invalid list index.
+
+```python
+    from tests.pydelity.assembling import test_chains as ch
+    from pydelity.extracting.validators import AnswerTable,_table_problems
+    page,item,piece,cont,table=(x.__wrapped__() for x in (d.page_answer,d.page_item,d.piece,d.continuing,d.table))
+    assemble=d.assemble_pdf.__wrapped__(b.blank_pdf.__wrapped__(),start,b.survey_answer.__wrapped__())
+    for i in (["B","90"],["B"]):
+        grid=table([["A","10","yes"],i],header_rows=0)
+        grid["rows"][0][2]["row_span"]=2
+        print(i,_table_problems(AnswerTable.model_validate(grid)))
+    for key in ("base","swap","span","repeat","negative"):
+        split=key in ("repeat","negative")
+        left=[["A","10"],["B","90"]]
+        right=[["B","continued"]] if split else [["C","30"]]
+        extra=[item("figure",figure={"cell":{"cell":0,"row":0,"table":"t1"},"description":"A drawing.","description_language":"en","text":None},label="Figure")] if split else []
+        pages=[page(item("table",table=table(left,header_rows=0))),page(item("table",table=table(right,header_rows=0)),*extra)]
+        join="merge_split_row" if split else "append_rows"
+        verdict=cont(piece(join,"p0000-001","p0001-001",repeated_header_rows=-2 if key=="negative" else 0,**({"cell_joins":["repeat","newline"]} if split else {})))
+        cell=ch._cell
+        if split:
+            rows=[{"source":"p0000-001/r0"},{"cells":[cell("p0000-001/r1/c0"),cell("p0000-001/r1/c1","p0001-001/r0/c1")]}]
+        else:
+            flip=key=="swap"
+            rows=[{"cells":[cell(f"p0000-001/r{n}/c0"),cell(f"p0000-001/r{1-n if flip else n}/c1")]} for n in (0,1)]
+            rows.append({"cells":[cell("p0001-001/r0/c0"),cell("p0001-001/r0/c1",col_span=int(key!="span"))]})
+        chain=ch._chain(ch._table_unit(rows,header_rows=0))
+        try:
+            mock,doc=assemble(pages,{0:verdict},run={"output_dir":key,"document_only":True},chain_answers={"u-p0000-001":chain})
+            print(key,[(u.id,u.kind) for u in doc.units],[(c.text.text if c.text else None,c.col_span,c.figures) for row in doc.units[0].table.rows for c in row],[i.check for i in doc.issues],[i.check for i in pydelity.load(key).record.review])
+        except Exception as err:
+            import traceback
+            print(key,type(err).__name__,str(err)[:80],traceback.extract_tb(err.__traceback__)[-1])
+```
+
+- **AH and AH2. Tiled fill.** Same invocation as AB with label AH
+  and this body. The only source was the generated pattern. The first
+  control returned no supplemental image and finished on the third
+  call. The fourth needed no request. Repeated as AH2, replacing
+  `140 40 re f` with `140 40 re f 0 0 1 rg 24 88 80 18 re f` to
+  overlap another rectangle. Each quarter turn now raised
+  `Incomplete display replay` despite successful ordinary rendering.
+  Each of three calls after the survey bought another extraction,
+  saved failed supplement status and paused. Both scripts exited 0.
+
+```python
+    import pymupdf as m
+    from pydelity.extracting.rendering import _supplement
+    pdf=Path("pattern.pdf")
+    with m.open() as doc:
+        page=doc.new_page(width=180,height=200)
+        tile=doc.get_new_xref()
+        doc.update_object(tile,"<< /Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 8 8] /XStep 8 /YStep 8 /Resources << >> >>")
+        doc.update_stream(tile,b"0 0 0 rg 0 0 4 4 re f")
+        doc.xref_set_key(page.xref,"Resources",f"<< /Pattern << /P {tile} 0 R >> >>")
+        stream=doc.get_new_xref()
+        doc.update_object(stream,"<< >>")
+        doc.update_stream(stream,b"q /Pattern cs /P scn 10 10 160 180 re f Q 1 0 0 rg 20 80 140 40 re f")
+        page.set_contents(stream)
+        doc.save(pdf)
+    with m.open(pdf) as doc:
+        print(doc[0].get_pixmap().width)
+        for angle in (0,90,180,270):
+            try:
+                print(angle,_supplement(doc,page_index=0,rotation=angle) is None)
+            except ValueError as e:
+                print(angle,str(e))
+    mock=start(answers=[b.survey_answer.__wrapped__()()],page_answers={0:{"extractor":d.page_answer.__wrapped__()(d.page_item.__wrapped__()("text",text="Pattern"))}})
+    for n in range(4):
+        sent=len(mock.requests)
+        r=pydelity.run(pdf,output_dir="out",recover_obscured=True,document_only=True)
+        print(n,r.record.status,[a.inputs.supplement.status for a in r.pages],[req.agent for req in mock.requests[sent:]])
+```
+
+- **AI. Record identity, schema and style controls.** Same command as
+  AE. Use AE up to but excluding `for text,q,kind`, then append this
+  body. Exit 0 including the caught duplicate-key exception. All
+  window checks passed except shape for the copy under `anyOf`.
+  Nested arrays emitted one object with two supports where flat arrays
+  emitted two. Reversing the three plan contributors gave three steps
+  instead of two. Numerically equal keys split. Equivalent Hangul and
+  Bengali quotes lost their entire styled span including 100 while
+  the unchanged and accented Latin controls kept it.
+
+```python
+from tests.pydelity.projecting.test_projection import _PLAN_SCHEMA
+from pydelity.styles import StyleRun
+import unicodedata
+def obj(fields):
+    return dict(type="object",properties=fields,additionalProperties=False)
+def arr(items,key=None):
+    return dict(type="array",items=items)|({"x-key":key} if key else {})
+def go(schema,values,words=("B","B"),order=None,styled=False):
+    pairs=[]
+    places={}
+    for i,(value,word) in enumerate(zip(values,words)):
+        ref=f"u{i}"
+        p=leaf(i,word)
+        if styled:
+            run=StyleRun(start=0,end=len(word),strikethrough=True,underline=False,bold=False,italic=False,color="#aa0000")
+            p.texts[0].styles.append(run)
+        places[ref]=replace(p,within=(),id=ref,position=(0,i))
+        pairs.append((replace(w,id=f"w{i}",units=(ref,)),value))
+    kw=dict(schema=schema,places=places,markers=())
+    checks=[[k for k,x in run_projection_checks(v,window=z,**kw).items() if x] for z,v in pairs]
+    try:
+        m=merge_answers([pairs[i] for i in order] if order else pairs,styles=styled,**kw)
+        print(checks,m.value,[i.check for i in m.issues],[(s.whole,len(s.styles)) for s in m.strings],[(c.place,c.pointer) for c in m.support])
+    except Exception as e:
+        print(checks,type(e).__name__,str(e)[:80])
+copied={"type":"string","x-verbatim":True}
+for key in ("position",["sku"],["sku","sku"]):
+    items=obj({"sku":{"type":"integer","enum":[1]}})
+    vals=[{"items":[{"$cites":[f"u{i}"],"sku":n}]} for i,n in enumerate((1,1.0) if key==["sku"] else (1,1))]
+    go(obj({"items":arr(items,key)}),vals,("1","1"))
+for nested in (True,False):
+    items=arr(obj({"name":copied}),"position")
+    records=[[{"$cites":[f"u{i}"],"name":{"copy":f"u{i}"}}] for i in range(2)]
+    go(obj({"items":arr(items) if nested else items}),[{"items":[r] if nested else r} for r in records])
+for order in ((0,1,2),(2,1,0)):
+    values=[]
+    for i in range(3):
+        v={"$cites":[f"u{i}"],"title":{"copy":f"u{i}"},"steps":[{"$cites":[f"u{i}"],"name":{"copy":f"u{i}"}}]}
+        if i<2:
+            v["level"]=1
+        values.append({"plan":v})
+    go(_PLAN_SCHEMA,values,("B","B","B"),order)
+for alternatives in ({"enum":["Rejected","Approved"]},{"anyOf":[{"type":"string","enum":[v]} for v in ("Rejected","Approved")]}):
+    go(obj({"v":copied|alternatives}),[{"v":{"copy":"u0"}}],("Rejected",))
+for word in ("가 100","e\u0301 100","\u09C7\u09BE 100"):
+    for q in (word,unicodedata.normalize("NFC",word)):
+        go(obj({"v":copied}),[{"v":{"from":["u0"],"quote":q}}],(word,),styled=True)
+```
+
+- **AJ and AK. Continued text and recovery controls.** Use AB's
+  invocation with labels AJ and AK. The two bodies below each begin
+  after the common start of AG through `assemble=...`. Exit 0 for
+  each, with caught application errors. In AJ the caption and signature
+  probes produced unrelated survey label issues. AK provided matching
+  labels and checked a valid local link. Neither off-page direction on
+  a one-page PDF then produced any issue. The signature retained a
+  checked state. The mixed field and table produced a content warning,
+  then four texts with only two source leaves. Coverage failed both
+  directly and in the public run. AJ also compared a correctly carried
+  list, a second occurrence of 125 and a fully French join with their
+  altered cases. AK reproduced a paid survey after only a timestamp
+  change, loss of an unrelated JPEG and stale HTML after standalone
+  measurement of another PDF. The latter warned about folder reuse.
+
+```python
+    import traceback
+    from pydelity.projecting.places import document_places
+    from pydelity.projecting.support import unsupported
+    for k in ("before","after","mixed","signature","ordered","squash","omit","keep","lang","same"):
+        opts={"output_dir":k,"document_only":True,"plain_text":False}
+        verdicts={}
+        chains={}
+        if k in ("before","after"):
+            pages=[page(item("figure",**ch._figure("Chart")),item(text="Caption",label="other",role="caption",caption_of_page=k))]
+        if k in ("mixed","signature"):
+            field=dict(checked=True if k=="signature" else None,field_type="signature" if k=="signature" else "text",fillable_name=None,options=[],option_styles=[],prompt="Label",prompt_styles=None,value="Name",value_styles=None)
+            a=item("table",table=table([["A","10"]],header_rows=0),field=field) if k=="mixed" else item("field",field=field)
+            pages=[page(a)]
+        if k in ("ordered","squash"):
+            pages=[page(item("list",entries=ch._entries(("1.",0,"Start"),("a.",1,"First")))),page(item("list",entries=ch._entries(("b.",1,"Next"),("2.",0,"End"))))]
+            verdicts[0]=cont(piece("new_entry","p0000-001","p0001-001",level_change=0))
+            u=ch._list_unit("p0000-001.1","p0000-001.2","p0001-001.1","p0001-001.2")
+            if k=="squash":
+                last=u["entries"].pop()
+                u["entries"][-1].update(separator="space",sources=["p0001-001.1","p0001-001.2"])
+            chains["u-p0000-001"]=ch._chain(u)
+        if k in ("omit","keep"):
+            pages=[page(item(text="A"),item(text="125"),item(text="Start")),page(item(text="end."),item(text="B"),item(text="125"))]
+            verdicts[0]=cont(piece("continue_text","p0000-003","p0001-001",text_join="space",repeated_items=["p0001-003"] if k=="omit" else []))
+            chains["u-p0000-003"]=ch._chain(ch._text_unit("p0000-003","p0001-001"))
+        if k in ("lang","same"):
+            pages=[page(item(text="Bonjour",language="fr")),page(item(text="world" if k=="lang" else "monde",language="en" if k=="lang" else "fr"))]
+            opts["translate_to"]="fr"
+            verdicts[0]=cont(piece("continue_text","p0000-001","p0001-001",text_join="space"))
+            chains["u-p0000-001"]=ch._chain(ch._text_unit("p0000-001","p0001-001"))
+        try:
+            mock,doc=assemble(pages,verdicts,run=opts,chain_answers=chains)
+            print(k,[i.check for i in pydelity.load(k).record.review],[u.caption_of for u in doc.units],[(e.marker,e.level,e.text.text) for u in doc.units for e in u.entries or []],[(u.text.text,u.text.language,u.text.translation) for u in doc.units if u.text],len(doc.left_out),sum(r.agent=="translator" for r in mock.requests))
+            if k=="mixed":
+                parent=document_places(doc)[doc.units[0].id]
+                print(len(parent.texts),len(parent.leaves))
+                print(list(unsupported(parent,support=[])))
+            if k=="signature":
+                print(doc.units[0].field.checked)
+        except Exception as err:
+            print(k,type(err).__name__,str(err)[:100],traceback.extract_tb(err.__traceback__)[-1])
+```
+
+```python
+    import traceback
+    from pydelity.projecting.places import document_places
+    from pydelity.projecting.support import unsupported
+    labels=d._LABELS+[dict(name="Caption",role="caption",kinds=["text"],description="Caption"),dict(name="Form",role="body",kinds=["field"],description="Field")]
+    for key in ("local","before","after","signature","mixed"):
+        if key=="mixed" or key=="signature":
+            field=dict(checked=True if key=="signature" else None,field_type="signature" if key=="signature" else "text",fillable_name=None,options=[],option_styles=[],prompt="Label",prompt_styles=None,value="Name",value_styles=None)
+            a=item("table",table=table([["A","10"]],header_rows=0),field=field) if key=="mixed" else item("field",label="Form",field=field)
+            pages=[page(a)]
+        else:
+            target={"caption_of":["t1"]} if key=="local" else {"caption_of_page":key}
+            pages=[page(item("figure",**ch._figure("Chart")),item(text="Chart 1",label="Caption",role="caption",**target))]
+        try:
+            mock,doc=assemble(pages,run={"output_dir":key,"document_only":key!="mixed","plain_text":False},survey={"labels":labels})
+            print(key,[i.check for i in pydelity.load(key).record.review],[u.caption_of for u in doc.units],[u.field.checked for u in doc.units if u.field])
+        except Exception as err:
+            print(key,type(err).__name__,str(err)[:100],traceback.extract_tb(err.__traceback__)[-1])
+    from shutil import copytree
+    mock=start(**canned)
+    orig=pydelity.run(scan,output_dir="out",pause=False)
+    for key in ("measure","manifest","newpdf"):
+        copytree("out",key)
+        before=len(mock.requests)
+        f=Path(key,"report.html")
+        html=f.read_bytes()
+        if key=="newpdf":
+            pydelity.measure(b.blank_pdf.__wrapped__()(1),output_dir=key)
+            print(key,f.exists(),f.exists() and html==f.read_bytes())
+            continue
+        if key=="measure":
+            import json
+            facts=Path(key,"pdf_facts.json")
+            prev=json.loads(facts.read_bytes())
+            pydelity.measure(scan,output_dir=key,overwrite=True)
+            print(key,[k for k,v in json.loads(facts.read_bytes()).items() if prev.get(k)!=v])
+        if key=="manifest":
+            Path(key,"report/manifest.json").unlink()
+            jpg=Path(key,"report/pages/photo.jpg")
+            jpg.write_bytes(b"disposable")
+        done=pydelity.run(scan,output_dir=key,pause=False)
+        print(key,[r.agent for r in mock.requests[before:]],done==pydelity.load(key),key!="manifest" or jpg.exists())
+```
+
+- **AL3. Confirmation after a change of wording.** Same invocation
+  as AB, label AL3. Exit 0. The first call made eight model requests
+  under 23. Enabling verification showed two, made four and recorded
+  four charges of USD 0.024. The repeat asked nothing and charged
+  nothing. Initial diagnostic AL used `tr._red(r) if hasattr(tr,"_red")
+  else r.record.status` instead of the last two print arguments. It
+  exited 1 because the helper takes a document. AL2 used
+  `tr._red(r.document)` alone in their place, exited 0 and reproduced
+  the counts. AL3 adds the charge check.
+
+```python
+    from tests.pydelity.translating import test_translation as tr
+    pdf=b.blank_pdf.__wrapped__()(2)
+    fixes={"texts":[{"id":f"t{n}","translation":f"Corrected {n}"} for n in range(1,tr._SENT_COUNT+1)]}
+    verdict={"corrected":fixes,"passed":False,"problems":[{"description":"Change","ref":"t1"}]}
+    mock=tr._start(start,b.survey_answer.__wrapped__(),answer_verdicts={"translator":verdict})
+    for verify in (False,True,True):
+        before=len(mock.requests)
+        settings={"translate_to":"fr","pause":False,"document_only":True,"advanced":{"translation":{"check_retries":0,"verify":verify}}}
+        r,asked=tr._run_asking(pdf,config=settings)
+        print(verify,[sum(s.requests_max for s in a.steps) for a in asked],[(x.agent,x.reviews) for x in mock.requests[before:] if x.route=="model"],tr._red(r.document),[(e.agent,e.cost_usd) for e in r.ledger if e.run_id==r.record.run_id])
+```
+
+- **AM and AN. Source styles and schema validity.** Same command as
+  AI, with AM replacing the portion starting at `for key in ("position"`
+  with the following body. Exit 0. The single key passed and merged.
+  The repeated key raised one schema problem and a caught merge error.
+  Both list quotes passed with two supports. Omitting the markers lost
+  both strike runs.
+
+```python
+from pydelity.proposing.validators import check_keys
+for keys in (["sku"],["sku","sku"]):
+    schema=obj({"items":arr(obj({"sku":{"type":"integer"}})|{"required":["sku"]},keys)})
+    print(keys,len(check_keys(schema)))
+    go(schema,[{"items":[{"$cites":[f"u{i}"],"sku":1}]} for i in range(2)],("1","1"))
+p,q=leaf(0,"Red"),leaf(1,"Blue")
+for x in (p,q):
+    x.texts[0].styles.append(StyleRun(start=0,end=len(x.text),strikethrough=True,underline=False,bold=False,italic=False,color="#aa0000"))
+p=replace(p,lines=("- Red",),id="u.1",within=("u",))
+q=replace(q,lines=("- Blue",),id="u.2",within=("u",))
+for phrase in ("- Red\n- Blue","Red\nBlue"):
+    kw=dict(places={p.id:p,q.id:q},schema=obj({"v":{"type":"string","x-verbatim":True}}),markers=("-",))
+    v={"v":{"from":[p.id,q.id],"quote":phrase}}
+    checks=run_projection_checks(v,window=w,**kw)
+    m=merge_answers([(w,v)],styles=True,**kw)
+    print(repr(phrase),[k for k,v in checks.items() if v],len(m.strings[0].styles),len(m.support))
+```
+
+  AN ran AI up to but excluding `for word in ("ᄀ`, adding
+  `|{"required":["sku"]}` to the end of `items=obj({"sku":...})`
+  and inserting these lines before `pairs=[]`. Exit 0. Only the
+  repeated key failed these three schema checks. The valid numeric,
+  nested, plan and verbatim cases retained the same outcomes.
+
+```python
+    from pydelity.proposing.validators import check_keywords,check_keys,check_verbatim
+    print("schema",[f.message[:160] for fn in (check_keywords,check_keys,check_verbatim) for f in fn(schema)])
+```
+
+- **AO and AO2. Ancestry, captions and wording.** Use AK with label
+  AO through `labels=...`, then this body. Exit 0. The joined caption
+  lost its second local target. Both space-only corrections were saved,
+  with no issue even on reload. The box cases raised unrelated label
+  warnings. AO2 repeated them with the loop header replaced by
+  the two lines following this body. Exit 0. No label or other issues.
+  For separate outer boxes only the first appeared in the child's
+  ancestry, covering page 0 only. With both parents linked that same
+  parent actually covered pages 0 and 1.
+
+```python
+    for key in ("boxes","linked","captions","blank","plain"):
+        opts={"output_dir":key,"document_only":True,"plain_text":False}
+        kwargs={}
+        verdicts={}
+        if key in ("boxes","linked"):
+            pages=[page(item(text="Start",container="b"),containers=[("a","Outside"),("b","Box")]),page(item(text="end",container="b"),item(text="Later",container="b"),containers=[("a","Outside"),("b","Box")])]
+            for a in pages:
+                a["containers"][0]["box"]=[10,10,990,990]
+                a["containers"][1]["container"]="a"
+            links=[{"earlier":"p0000-c02","later":"p0001-c02"}]
+            if key=="linked":
+                links.append({"earlier":"p0000-c01","later":"p0001-c01"})
+            verdicts[0]=cont(piece("continue_text","p0000-001","p0001-001",text_join="space"),containers=links)
+            kwargs["chain_answers"]={"u-p0000-001":ch._chain(ch._text_unit("p0000-001","p0001-001"))}
+        elif key=="captions":
+            pages=[page(item("figure",**ch._figure("Chart")),item(text="Figure",role="caption",label="Caption",caption_of=["t1"])),page(item(text="continued",role="caption",label="Caption",caption_of=["t2"]),item("figure",**ch._figure("Chart 2")))]
+            verdicts[0]=cont(piece("continue_text","p0000-002","p0001-001",text_join="space"))
+            kwargs["chain_answers"]={"u-p0000-002":ch._chain(ch._text_unit("p0000-002","p0001-001"))}
+        else:
+            pages=[page(item(text="Keep all words."))]
+            agent="translator" if key=="blank" else "simplifier"
+            field="translation" if key=="blank" else "plain"
+            if key=="blank":
+                opts["translate_to"]="fr"
+            else:
+                opts["plain_text"]=True
+            opts["advanced"]={"translation" if key=="blank" else "assembly":{"verify":True}}
+            kwargs["answer_verdicts"]={agent:{"passed":False,"corrected":{"texts":[{"id":"t1",field:" "}]},"problems":[{"description":"Change","ref":"t1"}]}}
+        try:
+            mock,doc=assemble(pages,verdicts,run=opts,survey={"labels":labels},**kwargs)
+            saved=pydelity.load(key)
+            print(key,[i.check for i in saved.record.review],[(u.id,u.container,u.caption_of) for u in doc.units],[(u.text.plain,u.text.translation) for u in doc.units if u.text],[(v.id,v.container,v.pages) for v in doc.containers],doc==saved.document)
+            if doc.containers:
+                print(Evidence(doc).box_lines(["c-p0000-c02"]))
+        except Exception as err:
+            print(key,type(err).__name__,str(err)[:100],traceback.extract_tb(err.__traceback__)[-1])
+```
+
+```python
+    labels+=[dict(name=t,role="body",kinds=["text"],description=t+" content") for t in ("Box","Outside")]
+    for key in ("boxes","linked"):
+```
 
 ### Reassessment at `0550db9`
 
@@ -1695,7 +2425,7 @@ assert not out.exists()'
 
 ### F-011 — An interrupted run can show results for the previous settings
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
 
 - AC-028, design § Reuse and publication and § Technical Acceptance
   Criteria. At `0550db9`, run the two-page scan to completion in French.
@@ -1730,15 +2460,613 @@ assert not out.exists()'
   zero extra requests on unchanged resume. Check Z and AA through reload
   and resume, including the language-only and supplied-schema cases.
   A fix limited to changed page fingerprints would miss both.
+- **Resolved at `3bf3db2`.** `pipeline/runner.py:4755–4759` suspends the
+  survey and dependent results before recording the new settings.
+  `pipeline/current.py:697–705,839–851,941–968,1008–1023` permits planning
+  against intact candidates and keeps them out of inspection. The runner
+  restores the survey, pages, break decisions, checked document, notes
+  and pair at lines 3983, 1752, 1769, 2799, 3247, 4124, 3461, 3748 and
+  3022. Z and AA hid all six results and each completed resume matched
+  reload, including language and schema changes. The unchanged control
+  required no requests. See the current checks below the matrix.
+
+### F-012 — A covered checkbox discloses its state with recovery off
+
+`Severity`: `P0` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-005, design § What reaches a page request, visible evidence.
+  At `3bf3db2`, `surveying/probe.py:591–629` checks ordinary annotations
+  but misses a covering widget. Text from the cover qualifies as evidence
+  of an underlying check. An Off appearance needs no text at all.
+  `extracting/extraction.py:1413–1420` admits this field and
+  `extracting/prompts.py:355–362,493–500` spells out its stored state.
+- In AB the two covered pages looked identical at four resolutions.
+  The actual requests sent to both local agents differed on the concealed
+  consent decision. The ordinary page records retained it as well.
+  Removing the cover made the drawings different and preserved both
+  legitimate readings. This confirms the I-01 case independently of
+  whole-PDF transmission. No real document or provider was involved.
+  A user can disclose a concealed choice just by running the default
+  extraction. The missing-appearance test in
+  `tests/pydelity/surveying/test_probe.py:359–388` has no overlapping widget.
+- Require visible evidence attributable to the specific control. Withhold
+  both positive and negative states when obscured or uncertain, including
+  from facts, comparisons and correction messages. Check radio controls
+  on the same path. Invalidate affected saved measurements and dependents
+  so reuse cannot reintroduce the disclosure. Preserve the visible controls.
+
+### F-013 — Different PDFs can supply the identity, request and report for one run
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-003, AC-005, AC-023, AC-028 and AC-034. At `3bf3db2`,
+  `utils/pdf.py:250–256` counts and hashes separate reads. Later
+  `pipeline/runner.py:2688–2695,3366–3370,4030,4738–4742`,
+  `surveying/facts.py:469–495`, `providers/uploads.py:494–535` and
+  `report/images.py:117–148` can reopen a replaced path. The check
+  in `extracting/rendering.py:113–120` cannot protect those reads.
+- AD changed a file between counting and hashing, then independently
+  during measurement, after confirmation and during rendering. The
+  mocked upload received the replacement bytes under the original PDF's
+  digest. Restoring the original left its cache pointing to that upload.
+  Survey reuse took no requests. The report also labeled a page from
+  the replacement as original. This can send the wrong file and present
+  evidence for another document. No live disclosure or unauthorized
+  supplementary image was needed to show it.
+- Use one verified source throughout a run or reject any different bytes
+  before they are used, sent, cached or published. Include worker reads,
+  inline fallback and report assets. Check replacement and restoration
+  as well as stable ordinary and authorized inputs.
+
+### F-014 — Losing the index turns another PDF’s proposal into a user edit
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-017 and AC-028. At `3bf3db2`, `pipeline/current.py:117–128,667–673,
+  839–851` withholds unbound files on inspection but starts an empty index
+  on a new run. `proposing/domain_schema.py:802–817,1518–1534` can no
+  longer identify the generated file. `pipeline/runner.py:4742` adopts
+  it as a user choice.
+- AC removed only `current.json` from a completed run and used a different
+  PDF with no supplied schema. The mapper received the first PDF's
+  unchanged proposal as an edit. A with an intact binding still proposes
+  anew. This is a separate failure from the resolved F-001 and can put
+  new data into an unrelated schema.
+- Preserve the ambiguous file. Require reliable provenance or an explicit
+  choice before adopting or replacing it. Retain same-PDF edits and the
+  intact different-PDF control.
+
+### F-015 — A run can replace its supplied schema or delete its source PDF
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-017 and AC-028. At `3bf3db2`, `pipeline/runner.py:4738–4759`
+  reads a supplied schema before writing the run record to the same
+  destination. Under overwrite, `proposing/domain_schema.py:778`
+  calls `utils/answers.py:74–94`, which unlinks every direct file.
+- AC supplied valid JSON at `alias/run.json`. Even with overwrite off
+  and no requests before a budget stop, the original was replaced.
+  A separate overwrite run completed and deleted its active input
+  `overwrite/schema/scan.pdf`. These exact collisions are uncommon
+  but can cost the only copy. The cleanup described in
+  `docs/src/content/docs/guides/reruns.md:222` does not protect active inputs or meet
+  `docs/src/content/docs/guides/domain-schema.md:296–300` for the supplied schema.
+- Check active input identities against output destinations and intended
+  cleanup before modifying files or spending. Reject unsafe overlaps.
+  Preserve the supported editable proposal and ordinary answer cleanup.
+
+### F-016 — A failed or incomplete ledger write understates spend on resume
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-025 and AC-027. At `3bf3db2`, `providers/ledger_model.py:514–541`
+  has a priced response before appending. `costs/ledger.py:61–68,90–120,
+  142–161` skips a torn tail and discards it on append. Only parsed
+  entries contribute to cost or uncertainty. The warning at
+  `pipeline/runner.py:1664–1676` leaves `costs/budget.py:512–520`
+  able to approve spending using a known underestimate.
+- AC failed a write before or after a simulated USD 0.024 append. Only
+  the latter counted the response. A damaged final row in a completed
+  run gave a warning but understated both the previous and resumed
+  totals by USD 0.024 with zero unpriced requests. A user can exceed
+  a cap without the required decision. The large cap in the probe
+  demonstrates continued spending, not an actual invoice or overrun.
+- Keep unresolved usage durable across failure and restart. Reconcile
+  confirmed entries exactly once and account for outstanding uncertainty
+  in displayed totals, estimates and the budget decision before further
+  spend. Preserve valid final rows without newlines. This does not
+  require detecting arbitrary edits to a valid ledger.
+
+### F-017 — Refusing a new budget destroys reuse of valid paid answers
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-027 and AC-028. At `3bf3db2`, `pipeline/runner.py:1749–1752,1822,
+  3991,4029` invalidates work before the spending decision.
+  `pipeline/current.py:540–552,676–687` removes the entries needed
+  to reuse it even if nothing replaces the files.
+- AC changed survey instructions or enabled page verification with a
+  USD 0.01 cap. Both attempts stopped without requests. Returning to
+  the exact original settings on unchanged files bought another survey
+  or two extractions and a break judgment. The ordinary unchanged
+  control in AA costs nothing. Hiding incompatible outputs is necessary.
+  Making users buy the original answers again after refusal is avoidable.
+- Keep validated candidates available privately through refusal until
+  replacement or explicit discard. Check both refusal paths for no stale
+  public results and zero requests on return to the original inputs.
+
+### F-018 — Verbose retry logs expose source text and rejected values
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-004 and AC-005, design § Permission and saved results. At
+  `3bf3db2`, `projecting/validators.py:1098–1117` includes both the
+  quote and the printed lines in its correction. `utils/check_retries.py:
+  315–322` logs that message before either ruling. `cli.py:152–155`
+  enables this sink for verbose runs.
+- AE found both synthetic markers in the log for retry and exhaustion.
+  This path also handles authorized text, so logging can expose values
+  to anyone collecting stderr even when a later correction succeeds.
+  The ordinary startup notice itself was clean.
+- Log the check, location, counts and disposition without answer or
+  source values. Keep needed correction evidence in the permitted
+  request. Check ordinary and verbose output for both rulings.
+
+### F-019 — A tiled page makes paused runs pay for extraction indefinitely
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-007 and AC-028. At `3bf3db2`, AH2 takes the incomplete replay
+  path in `extracting/replay.py:167–184,282–307`. The ordinary image
+  works. `extracting/rendering.py:497–518` records failure. Even with
+  identical evidence `extracting/extraction.py:989–995,1604–1619`
+  never reuses such a page. `pipeline/runner.py:3919–3935` pauses
+  again after the replacement.
+- A checkerboard with two overlapping rectangles produced three
+  successive mock extractor calls and no progress after the survey.
+  AH with only one rectangle finished. This requires recovery enabled
+  and normal pauses. No real document or spending was involved.
+- Preserve visible-only output for effects that cannot be isolated.
+  Recheck transient failures locally and avoid purchasing the same
+  reading repeatedly for the same unavailable evidence. Never mark
+  a failed replay as a successful supplement.
+
+### F-020 — Retained translations and plain wording lose their verifier warnings
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-028 through AC-030. At `3bf3db2`, `assembling/assembly.py:426–440,
+  1397–1425` retains text without its answer records or issues.
+  `translating/translation.py:252–257,606–627,1876–1887` can skip
+  registration for held wording and discard translation review.
+- AF changed assembly instructions with translation off. The objected-to
+  translation remained but its unresolved issue vanished. Switching
+  plain text off separately dropped both simplification warnings without
+  replacing either wording. Reload agreed. A reviewer can no longer
+  tell which surviving text was disputed. The checks at
+  `tests/pydelity/translating/test_translation.py:894–947,1367–1427`
+  cover initial objections and clean retention separately.
+- Carry the unresolved decision and source with each retained variant
+  through reassembly, pauses and disabled steps. Retire it when the
+  wording is discarded or the issue resolved. Check on, off, on again,
+  changed wording and unchanged reuse.
+
+### F-021 — A repeated label discards its new picture association
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-012, AC-013 and AC-019. At `3bf3db2`, `assembling/chains.py:
+  2102–2106` drops the repeated cell. Lines 839–843 and 3481–3487
+  only find placements via retained sources or offered IDs and excuse
+  left-out sources. `assembling/validators.py:369–375` disallows
+  offering that already placed figure again.
+- AG repeated B in the first column and continued the second column.
+  The new picture belonged to the later B. The joined row kept both
+  texts and the independent figure survived, yet every figures list was
+  empty and review was clear. Downstream models and coverage lose the
+  association entirely. The joined-picture fixture at
+  `tests/pydelity/assembling/test_chains.py:4523–4591` keeps its cells.
+- Preserve the explicit placement when the repeat has a known destination.
+  Otherwise surface the unresolved association. Keep one independently
+  citable figure and avoid inferring a destination from proximity.
+
+### F-022 — A malformed break decision stops assembly with an indexing error
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-028 and AC-029. At `3bf3db2`, AG gave one later row, a split-row
+  join and −2 repeated headers. `assembling/chains.py:2025–2039,2068–2070`
+  limits only excessive positive counts, then indexes outside the list.
+  This raised `IndexError` from the ordinary public pipeline. A retained
+  decision can hit the same path again.
+- Validate the bounds before applying the join, including retained
+  decisions. Keep usable pieces with the unresolved problem when the
+  join cannot be applied. Preserve zero and valid positive counts.
+
+### F-023 — Table checks accept missing cells, zero spans and reassigned amounts
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-010, AC-013, AC-029 and AC-030. At `3bf3db2`,
+  `extracting/validators.py:1585–1609,2068–2075` compares the furthest
+  occupied column. In AG a final column spanning both rows hid a hole
+  in the middle of row two. Both the complete and deficient rows passed.
+- `assembling/validators.py:1708–1712,1769–1776,1844–1872` counts
+  references and checks page order without enforcing the reconstructed
+  grid and source row membership. `assembling/chains.py:371–397` copies
+  the result. AG published a zero column span and, separately, A/90
+  and B/10 in place of A/10 and B/90 for a simple append. Each review
+  was empty. These contradictions require no reading of the PDF.
+- Check occupied positions and legal spans in extraction and rebuilt
+  grids. Validate source membership and relative order for simple row
+  appends before accepting replacements. Preserve explicit empty
+  cells, genuine split rows and valid column expansion such as
+  `tests/pydelity/assembling/test_chains.py:4063–4121`.
+
+### F-024 — Citing a row and one of its cells can reverse a quote
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-017, AC-018 and AC-020. At `3bf3db2`, `projecting/validators.py:
+  1103–1113` deduplicates identifiers and joins lines.
+  `projecting/support.py:248–260,634–658` can visit a source again
+  through its parent. In AE, citing the row North, South and its first
+  cell made South North pass as verbatim with both cells fully credited.
+  A correction can therefore assert an order absent from the source.
+- Walk each contributing source position once in order, including shared
+  ancestors, before checking and resolving the quote. Retain identical
+  text at distinct positions and explicit cross-cell readings.
+
+### F-025 — Added markers pass as printed and incomplete quotes inherit whole translations
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-017, AC-020, AC-028 and AC-030. At `3bf3db2`,
+  `projecting/validators.py:1111–1113,1897–1919` uses all entry markers
+  and removes prefixes from both sides. `projecting/support.py:662–670`
+  and `projecting/merging.py:1594–1600,1767–1780` also apply a relaxed
+  comparison. `projecting/projection.py:191–196` hashes global markers.
+- AE accepted an added minus before 100, a checked box before Consent
+  and, with an unrelated marker, 12 before cartons. Quoting 100 from
+  − 100 left the sign uncovered but attached the complete signed text's
+  translation. These are observable additions and a contradictory
+  whole-text claim. No interpretation of the symbol is required.
+- Limit marker allowances to the printed source and keep legitimate
+  omissions of actual entry markers. Require evidence for additions.
+  Decide completeness from actual contributing positions and attach
+  variants only for a complete single text. Retain the permitted
+  substring with its gap. The symmetric comparison in
+  `docs/src/content/docs/reference/projection-checks.md:164–184`
+  explains the result. Preserve the design's entry-marker allowance
+  without extending that rule to invented content or to variant identity.
+
+### F-026 — Validated quotes can lose the strike over an entire amount
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-017, AC-030 and AC-031. At `3bf3db2`,
+  `projecting/merging.py:1374–1405,1590` builds marked lines for
+  `styles.py:198–209,692–708`. Its separate character grouping and
+  search cannot align some equivalent strings or omitted list prefixes.
+  In AI the Hangul and Bengali equivalents kept full support yet lost
+  the strike and color through the trailing 100. Identical spelling
+  and composed accented Latin retained them. AM lost both strikes only
+  when the quote omitted list markers. A struck amount can look active.
+- Use verified source positions including normalization and actual marker
+  boundaries when copying styles. Check both spelling directions,
+  retained or omitted prefixes, the suffix and disabled styles.
+
+### F-027 — Partial marks and changed numeric scale can leave no coverage gap
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-018 and AC-020. At `3bf3db2`, `projecting/support.py:279–289,
+  299–308` credits an entire combining group to a partial match.
+  In AE the box without its combining slash and the complete box each
+  got [0,2) with no gap. The unquoted stroke can reverse the reading.
+- Lines 321–346 and 525–540 also skip attached punctuation and collapse
+  digit groups. A quote of 100 from -100 or 75 from 75% left no gap.
+  Both 125 and 12.5 covered all digits of 1.25. The separated percent
+  and minus controls exposed omissions. This differs from reusing one
+  occurrence to cover two separate amounts in F-003.
+- Attribute only matched positions, preserving canonical equivalence
+  and real split evidence. Keep omitted strokes, numeric signs,
+  separators and scale marks discoverable. Preserve ordinary word
+  comparison without imposing a locale or interpreting quantities.
+
+### F-028 — An empty answer or one boolean can cover missing cell content
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-018 through AC-020. At `3bf3db2`,
+  `projecting/support.py:159–178,193–208,227–236,476–484,610–619`
+  accepts blank payloads and treats a boolean's whole attributed
+  fragment as a mark. AE attributed a single true flag to the six
+  characters of 10 100. Neither amount appeared in the answer.
+  A space attributed to a checked box also passed. Neither left a gap.
+- Require a surviving representation for credit. Bound mark attribution
+  to actual mark components, keeping ordinary text independently
+  accountable. Preserve legitimate blank properties, real false and
+  zero values, and mixed cells. Check both fragment and state or picture
+  qualifiers. Do not make missing coverage itself a retry condition.
+
+### F-029 — A retained table with additional field content crashes coverage
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-021, AC-028 and AC-029. At `3bf3db2`, AJ retained the content
+  discrepancy and four texts from a two-cell table and a field.
+  `projecting/places.py:828–832,1137–1153` assigned two leaves.
+  `projecting/support.py:142–145` indexed once per text. AK reproduced
+  the `IndexError` in a full run via `projecting/merging.py:1925–1933`.
+  The normal retained-answer path cannot finish.
+- Construct content and source associations together. Preserve the
+  discrepancy, usable child content and any unassigned evidence without
+  a positional overrun. Exercise first publication and resume.
+
+### F-030 — A repeated field in a retained schema key crashes the merge
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-028 and AC-029. At `3bf3db2`, `proposing/validators.py:679,1710`
+  screens supplied schemas. A generated proposal can remain with the
+  problem in `proposing/domain_schema.py:534–540,580–595`.
+  `projecting/merging.py:1120–1129` pops the same field twice.
+  AI, AM and AN show the key warning and a `KeyError` merging two
+  matching records with a repeated sku key. A single key merges normally.
+  This is a merge check on a retained rule, not a claim that supplied
+  malformed schemas pass input validation.
+- Keep the warning. Treat an invalid identity rule as unusable before
+  mutating any contributor. Keep separate records unless a valid rule
+  supports combining them. Check retained and reloaded proposals.
+
+### F-031 — Record identity changes with nesting, numeric spelling and window order
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-017, AC-018, AC-020 and AC-030. At `3bf3db2`, AI and AN used
+  accepted schemas and window answers. `projecting/merging.py:887–901,
+  1656–1660` treats inner arrays as plain values. Equal B records from
+  distinct places became one nested object with two supports. Flat
+  position-keyed records remained distinct.
+- Lines 980–984 and 1634–1636 compare serialized values. The numeric
+  keys 1 and 1.0 pass the same integer enum at
+  `projecting/validators.py:869–873,944` but create separate records.
+  Lines 439–440, 1180–1186 and 2026 combine before knowing the final
+  rule. With the plan schema in `tests/pydelity/projecting/test_projection.py:69`,
+  the same three contributors gave two steps or three depending on
+  which end held the ambiguous choice. No issue explained the loss.
+- Apply the common identity rule to original contributors before
+  collapsing them. Preserve nested record identities. Use consistent
+  numeric equality for keys and IDs, keeping booleans distinct.
+  Preserve one answer's separate items, order and attribution.
+
+### F-032 — A valid verbatim correction fails under a schema choice
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-017 and AC-029. At `3bf3db2`,
+  `projecting/validators.py:443–449,636–650` trials the choices
+  without their outer verbatim setting. In AI and AN, copying Rejected
+  passed a flat string enum but failed shape under two equivalent
+  string alternatives. Both schemas passed input checks and the
+  emitted value validated. A valid correction can be retried and
+  discarded solely because it used the requested copy form.
+- Carry inherited verbatim context through choice and reference
+  checks. Preserve the existing distinction between checking the
+  answer form and validating resolved domain values.
+
+### F-033 — A continued box hides the enclosing box on its later page
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-015 and AC-017. At `3bf3db2`, AO2 continued an inner box
+  across two distinct parents. A unit wholly on page 1 was inside
+  the second parent. The shared request evidence named only the
+  page 0 parent. Explicitly continuing both parents gave the correct
+  two-page ancestor. Neither case reported a problem.
+- `assembling/chains.py:3857–3865,3892–3914` uses the first parent
+  for an entire group. `assembling/evidence.py:83–99,170–184` now
+  sends it as the ancestor. `projecting/places.py:286–295` can use
+  that chain for placement. A merged ID does not establish identical
+  physical ancestry for all pieces.
+- Preserve the merged identity. Carry supported parent relationships
+  through assembly, request evidence and lookup. Expose conflicting
+  ancestry instead of asserting the first parent everywhere. Keep the
+  working two-parent continuation and independent outline path.
+
+### F-034 — A caption can lose its target without a review issue
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-029 and AC-030. At `3bf3db2`, AO joined two caption fragments,
+  each with its own local figure. Both figures survived but only the
+  first link did. `assembling/chains.py:3802–3817` reads local targets
+  from the first piece only.
+- AK's one-page local caption linked correctly. Changing the reference
+  to the page before or after left no target and no issue.
+  `extracting/validators.py:560–562,2301–2333` accepts either direction
+  without checking the page bounds. There is no adjacent judgment to
+  recover the missing link.
+- Check directions against actual page bounds and keep valid earlier
+  links on a failed correction. Collect local targets from every kept
+  fragment with explicit cross-page links in source order. Deduplicate
+  resolved unit IDs without moving the figures.
+
+### F-035 — A continued list loses a numbered entry and its depth
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-029 and AC-030. At `3bf3db2`, AJ kept four entries in the
+  control. Combining the later subentry and following numbered item
+  into one slot left three, turning the last top-level entry into
+  part of the subentry and dropping its marker. Review was clear.
+- `assembling/validators.py:854–858,1844–1872` checks the boundary
+  pair and source counts. `assembling/chains.py:320–334` uses only
+  the first source's marker and depth. Check distinct marked entries
+  and order before accepting a chain. Preserve explicit continuing
+  entries and real level changes. The page extraction in AJ was intact.
+
+### F-036 — A repeat verdict can silently remove an amount after a continuation
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-029 and AC-030. At `3bf3db2`, AJ listed a second 125 after B
+  as a repeated item. The document kept A, 125, the joined sentence
+  and B. The other 125 was omitted with no issue. The control kept both.
+  The later amount follows the continuation, contrary to
+  `verifying/schemas.py:292–295`.
+- `verifying/validators.py:2993–3037` and
+  `assembling/chains.py:1893–1903` do not enforce that order.
+  Validate against the actual continuation start. Skip impossible
+  omissions with a review issue even after retry exhaustion. Preserve
+  real preceding repeats and the model's authority over meaning.
+
+### F-037 — A mixed-language join skips the requested translation
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-030 and AC-031. At `3bf3db2`, AJ joined a French start and a
+  separately tagged English continuation. The French translation was
+  the unchanged mixed text with zero translator requests, just like
+  the all-French control.
+- `assembling/chains.py:1401–1424` assigns only the first language.
+  `translating/translation.py:831–841,1240–1243,1560–1562` skips
+  and copies on that basis. Use the explicit evidence from all
+  nonempty contributing texts for copy eligibility. Send a mixed
+  unresolved text as one whole. Keep the existing equivalence for
+  compatible languages and scripts.
+
+### F-038 — A blank verifier correction can replace a usable text
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-029 and AC-030. At `3bf3db2`, AO used a complete batch with
+  a single space as the correction for a substantive sentence.
+  Both the translation and original-language plain version were
+  reduced to one space in separate runs. Reload agreed and both
+  review lists were clear.
+- `translating/validators.py:107–144` and
+  `assembling/validators.py:2134–2159` validate identifiers and any
+  style pieces, allowing the blank. `assembling/assembly.py:2206–2216`
+  treats only null as a copy. Reject a blank correction that would
+  erase substantive text. Preserve the usable version and flag the
+  unresolved problem. Retain null copies and genuinely empty inputs.
+
+### F-039 — The confirmed maximum can be lower than the charged request count
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-027. At `3bf3db2`, AL3 kept translation retries at zero and
+  enabled review of saved answers. The sole confirmation offered two
+  requests. The correction changed the wording. Translation review,
+  simplification and two simplification reviews produced four recorded
+  charges. Repeating the run produced none. This demonstrates extra
+  simulated charges beyond the stated count. This check used no
+  dollar cap and establishes no breach of a configured dollar limit.
+- `pipeline/runner.py:570–578,2424–2433,2966–2970` confirms the initial
+  plan and describes its request count as an upper bound.
+  `costs/budget.py:1363` counts work known then.
+  `docs/src/content/docs/guides/costs.md:75–78` gives the same promise.
+  Account for changes when presenting that bound, or make the uncertain
+  count explicit and reconcile extra work before spending under the
+  applicable confirmation policy. Retain per-request budget checks
+  and noninteractive Python behavior.
+
+### F-040 — A free resume deletes unrelated images with overwrite off
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-028. At `3bf3db2`, AK removed the report manifest from a
+  disposable copy and added `report/pages/photo.jpg`. A normal resume
+  completed without requests and removed that file.
+  `report/images.py:117–125` unlinks every JPEG without a matching
+  manifest. The failure is limited to the generated image directory.
+- Limit stale cleanup to identifiable generated outputs. Keep the
+  ability to regenerate missing images. Protect unrelated files and
+  active inputs. Check matching, missing and other-PDF manifests.
+
+### F-041 — A signature can acquire an invalid checked state
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-016 and AC-029. At `3bf3db2`, AK provided a signature with
+  checked set to true and the appropriate survey label. The document
+  retained the state and the review list was empty.
+  `extracting/schemas.py:143–161` reserves this attribute for checkboxes
+  and radios. `extracting/validators.py:1213–1219` checks only the
+  converse. The resulting form evidence is inconsistent. This does
+  not establish how a later model would interpret the signature.
+- Check that recorded attributes fit the field type before accepting
+  replacements. Keep valid false and true states, non-widget fields
+  and genuine signatures. Do not infer approval from a mark.
+
+### F-042 — Refreshing identical measurements buys another survey
+
+`Severity`: `P2` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-027 and AC-028. At `3bf3db2`, AK requested standalone measurement
+  overwrite, then an ordinary run. Only `measured_at` changed. One
+  additional survey request was made. No other request was needed.
+  The extra cost is bounded to a survey on this path.
+- `surveying/facts.py:478–495` rewrites the timestamp.
+  `pipeline/current.py:152–157,377–393` withdraws the dependent survey
+  on file replacement. Revalidate against effective survey inputs when
+  only measurement metadata changes. Preserve changed facts handling
+  and explicit full-run overwrite.
+
+### F-043 — Measuring another PDF leaves the previous report in place
+
+`Severity`: `P2` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- AC-028 and AC-034. At `3bf3db2`, AK reused an ordinary folder for
+  standalone measurement of a different PDF. The call warned about
+  replacing results. The normal review file `report.html` remained
+  byte-identical for the original PDF. A reviewer opening that path
+  gets the previous document. The HTML identifies that earlier run
+  and is outside the new index, limiting the scope.
+- `pipeline/current.py:117–128` clears the entries before withdrawal
+  at lines 521 and 549–555 can see the HTML. Withdraw the stale report
+  on identity change even if the step produces no replacement. Check
+  both standalone measurement and interrupted report generation.
 
 ## Questions, Limitations, and Later Dependencies
 
-- No open user question, other material gap or separate obligation.
-  The two new tests exercise survey replacement and changed continuation
-  notes. Neither checks changed settings in an interrupted run with a
-  reused survey. Tester owns formal re-verification after Developer fixes
-  F-011. Local stand-ins show request and reuse decisions. They cannot
-  predict future model choices, translation quality or invoices.
+- No blocking user decision or separate obligation. Tester owns formal
+  verification of affected behavior after corrections. Local stand-ins
+  show request contents, counts, selection and saved results. They cannot
+  establish provider incidence, linguistic accuracy or actual invoices.
+- I used the supplementary catalogues to choose concrete controls. Their
+  rankings and suggested remedies have no independent gate effect.
+  The findings above give current reproductions, owners and boundaries.
+  F-011 and the related I-12 no longer reproduce. The historical I-01
+  measurement issue is confirmed through both requests in F-012.
+  I-06 still lacks a supported final provider response with only total
+  usage. I found no basis for calling ordinary Astra pricing zero.
+  The unsupported configuration inputs in I-54 and L-02 do not show
+  a bypass with valid options.
+- The remaining catalogue examples are leads for related rechecks.
+  I did not independently establish all variants or infer their severity
+  from the catalogue. Reviewer should reassess them where the repairs
+  touch the same behavior, using the corresponding sections of
+  `artifacts/issues_validation.md`. In particular, check failed saves,
+  simultaneous edits, cleanup and extra work after confirmation
+  (I-08, I-11, I-14, I-44, I-45, I-55, I-59, I-72 under AC-017
+  and AC-025 to AC-028). Check contradictory figure, field and join
+  evidence (I-16, I-41, I-57, I-61, I-81, I-83, I-86 under AC-009,
+  AC-010, AC-012, AC-013, AC-016, AC-029 and AC-030). Check retained
+  invalid values, alternate keys, heading order and conflict attribution
+  (I-27, I-29, I-34, I-35, I-47, I-48, I-53, I-58, I-67, I-68, I-78,
+  I-80, I-85 under AC-013, AC-017 to AC-021 and AC-028 to AC-030).
+  The linked controls above take precedence over older counts.
+  No parallel recovery or additional test quota follows from these leads.
+- The smaller usability and reporting observations in the catalogue's
+  L entries remain limitations on the tested evidence. Local-only
+  credential checks, wording and traceability details merit attention
+  when related paths change. The evidence does not establish a separate
+  major failure for these on the accepted workflows. Preserve deliberate
+  comparison, repeat and review decisions where they apply. Neither
+  speculative meaning nor the absence of a model guarantee is a defect.
 - An unchanged replacement survey can temporarily hide matching pages
   and cause local reassembly. Reuse after validation took no requests
   in U. A changed assembly timestamp alone does not establish wrong output
@@ -1746,9 +3074,8 @@ assert not out.exists()'
 - With matching schema inputs in J, the paused return omits notes for the
   skipped step while `load` can still return the valid earlier notes.
   AA covers a different exit with changed inputs.
-- I reran the offline suite on Python 3.13 and relied on Tester's local
-  3.14, doctest, lint, lock and packaging results for these sources and
-  tests. I have no new CI evidence for this revision. Only the earlier
+- I ran the stated subset on Python 3.13. I relied on Tester's full
+  3.13 and 3.14 suites, doctest, lint, lock and packaging results. I have no new CI evidence for this revision. Only the earlier
   fresh-folder, pause-disabled wheel smoke checks (run `50428819291`)
   and documentation build (`50428819357`) carry forward from `0acf39c`.
   Packaging and documentation inputs are unchanged. These smoke runs
@@ -1778,6 +3105,40 @@ assert not out.exists()'
   Generated reference changes alone do not establish this later outcome.
 
 ## Progress and Conclusion
+
+**Blocked before documentation at `3bf3db2`.** F-001 through F-011
+are resolved. F-012 through F-043 remain open, all owned by Developer
+under IMPLEMENTATION. The first priority is F-012. With recovery off,
+an opaque widget hid the difference between a checked and an unchecked
+box in every rendered view. Both local page agents still received the
+actual state. No live provider was used and no private recovery was run.
+
+The other findings cover source identity, saving and resuming work,
+spending, review warnings, joined content, quotes, schema handling
+and coverage. Each gives the trigger and smallest correction. The
+original language-change failure is independently fixed. It does not
+establish privacy, cost or fidelity for the new cases.
+
+Route one recovery for F-012 to Developer. Preserve the other findings
+in this report. The correcting owner determines affected reruns. On
+return, reconcile the then-current full plan and verification against
+the files. Repeat AB with visible, covered and uncertain controls and
+check both initial and correction evidence, persisted facts, reuse,
+reports and denial. Recheck the other open cases against any repairs
+and retain Z, AA, R, S, U, T, W, X and the earlier positive controls.
+All 35 conditions have a disposition. AC-035 remains with Documenter
+after implementation review passes.
+
+I rechecked the assessed revision, contract, records, source, tests,
+catalogues and dirty tree. Only the implementation review changed
+before routing. No staged, untracked or unmerged files. The macOS Git
+launcher could not write its lookup cache in the sandbox. Git reads
+succeeded and agreed with direct hashes. `git diff --check`,
+`git diff --cached --check` and `node .standards/bin/check.mjs`
+passed before handoff. No code, fixture, test or user documentation
+changes, staging or commit by Reviewer.
+
+### Previous conclusion at `0550db9`
 
 **Blocked before documentation at `0550db9`.** F-001 through F-010
 are resolved. F-011 is the only open finding. All 704 tests passed,
