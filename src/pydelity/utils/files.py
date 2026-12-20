@@ -58,6 +58,12 @@ def _describe(error: ValidationError) -> str:
     return ". ".join(parts)
 
 
+def _model_bytes(model: BaseModel) -> bytes:
+    """Serialize once so the recorded hash covers the exact bytes written."""
+
+    return (model.model_dump_json(indent=2) + "\n").encode("utf-8")
+
+
 def _temporary_paths(folder: Path) -> Generator[Path]:
     """Visit direct temporary names when checking for input conflicts."""
 
@@ -231,7 +237,7 @@ def write_model_atomic(*, model: BaseModel, path: Path) -> None:
         The file to write; its folder must exist.
     """
 
-    write_text_atomic(path=path, text=model.model_dump_json(indent=2) + "\n")
+    write_bytes_atomic(data=_model_bytes(model), path=path)
 
 
 def write_text_atomic(*, path: Path, text: str) -> None:

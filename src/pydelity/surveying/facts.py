@@ -536,6 +536,9 @@ async def measure_facts(
         result = saved
         if save:
             publication.snapshot(path)
+            publication.select_outputs(
+                expected={FACTS_FILE_NAME: expected}, folder=output_folder
+            )
         logger.info("Facts reused from {path}", path=path)
     else:
         async with PdfWorker(digest=pdf.sha256, path=pdf.path) as worker:

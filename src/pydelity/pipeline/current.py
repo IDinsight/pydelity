@@ -156,6 +156,14 @@ class _Output(BaseModel):
         )
 
 
+class _Replacement(BaseModel):
+    """Keep both possible contents of a destination until publication commits."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    previous: _Output | None
+    intended: _Output
+
+
 class _Index(BaseModel):
     """Bind published outputs and retained inputs to one PDF and permission."""
 
@@ -164,6 +172,7 @@ class _Index(BaseModel):
     recover_obscured: bool
     candidates: dict[str, _Output]
     outputs: dict[str, _Output]
+    replacements: dict[str, _Replacement]
     # These records can authorize a write or cleanup, never a read.
     owned_files: dict[str, _File] = Field(default_factory=dict)
     pending_writes: dict[str, _File] = Field(default_factory=dict)
@@ -210,7 +219,6 @@ class _Session:
     ledger_entries: list["LedgerEntry"] | None = field(default=None, repr=False)
     ledger_versions: dict[Path, tuple[int, ...]] = field(default_factory=dict)
     overwrite: bool = False
-    pairing: bool = False
     page_prompts: dict[int, "PageEvidence"] = field(default_factory=dict)
     pending_plain: dict[str, str] = field(default_factory=dict)
     planned: set[Path] = field(default_factory=set)
@@ -280,9 +288,10 @@ def _answers(folder: Path) -> dict[Path, _Output]:
         or folder.name not in _ANSWER_FOLDERS
     ):
         return {}
+    index = active.indexes[active.selected]
     return {
         active.selected / name: entry
-        for name, entry in active.indexes[active.selected].outputs.items()
+        for name, entry in (index.outputs | index.candidates).items()
         if Path(name).parent == Path(folder.name)
     }
 
@@ -317,26 +326,40 @@ def _bind_index(*, active: _Session, digest: str, folder: Path) -> None:
     index = _index(assets=hashes, authorized=authorized, folder=folder)
     if index is None:
         active.indexes[folder] = _Index(
-            candidates={}, outputs={}, pdf_sha256=digest, recover_obscured=authorized
+            candidates={},
+            outputs={},
+            pdf_sha256=digest,
+            recover_obscured=authorized,
+            replacements={},
         )
         return
 
     # A completed rename belongs to the binding that recorded the write.
     # Keep the old report identifiable until the first actual replacement.
     active.indexes[folder] = index
-    _recover_writes(folder=folder, index=index)
-    if index.pdf_sha256 != digest:
-        index.proposal_sha256 = _schema_hashes(index)
-        index.candidates.clear()
-        index.dependencies = {}
-        index.pdf_sha256 = digest
-        index.outputs = {
-            name: entry
-            for name, entry in index.outputs.items()
-            if _is_asset(name) and name != "report.html"
-        }
-        for name in index.outputs:
-            _suspend_asset(index=index, name=name)
+    renamed = _recover_writes(folder=folder, index=index)
+    if index.pdf_sha256 == digest:
+        if folder == active.selected and index.replacements:
+            _recover_replacements(folder=folder, index=index, renamed=renamed)
+        return
+    index.proposal_sha256 = _schema_hashes(index)
+    index.candidates.clear()
+    index.replacements.clear()
+    index.dependencies = {}
+    index.pdf_sha256 = digest
+    index.outputs = {
+        name: entry
+        for name, entry in index.outputs.items()
+        if _is_asset(name) and name != "report.html"
+    }
+    for name in index.outputs:
+        _suspend_asset(index=index, name=name)
+
+
+def _can_recover(name: str) -> bool:
+    """Include only files that have a planner to validate the saved inputs."""
+
+    return name == "pdf_facts.json" or _can_suspend(name) or _is_answer(name)
 
 
 def _can_suspend(name: str) -> bool:
@@ -553,6 +576,21 @@ def _check_replacement(*, path: Path, planning: bool = False) -> _File | None:
     return previous
 
 
+def _check_replacements(index: _Index) -> None:
+    """Validate journal destinations and both dependency lists before reading."""
+
+    names = index.replacements.keys()
+    if not names.isdisjoint(_PAIR) and not set(_PAIR).issubset(names):
+        raise OutputError("Incomplete domain replacement.")._for_display()
+    for name, change in index.replacements.items():
+        if not _can_recover(name) or name in index.outputs or name in index.candidates:
+            raise OutputError("Unexpected replacement in current.json.")._for_display()
+        for entry in (change.previous, change.intended):
+            if entry is not None:
+                for key in entry.dependencies:
+                    _relative(key)
+
+
 def _check_report(folder: Path) -> None:
     """Verify the links and the exact HTML file before recommending it."""
 
@@ -637,7 +675,12 @@ def _dependencies(*, index: _Index, name: str, value: dict[str, Any]) -> dict[st
         names.update(image["file"] for image in value["pages"])
     elif name == "report.html":
         names.update(_REPORT_INPUTS)
-    dependencies = {key: index.outputs[key].sha256 for key in sorted(names)}
+    dependencies = {}
+    for key in sorted(names):
+        entry = index._lookup(key) if _is_answer(key) else index.outputs.get(key)
+        if entry is None:
+            raise OutputError("Missing input for a saved result.")._for_display()
+        dependencies[key] = entry.sha256
     if name == "schema_notes.json":
         active = _ACTIVE.get()
         if value["schema_source"] != "user" or (
@@ -902,13 +945,14 @@ def _filter_visibility(index: _Index) -> None:
     removed = _dependents(entries=entries, names=unsafe)
     # Retained answers and reviews need not have a direct file dependency.
     # Keep independent pages and the hashes needed to replace report assets.
-    for name in entries:
+    for name in entries.keys() | index.replacements.keys():
         if name in removed or not (
             name in _NEUTRAL
             or name.startswith(("pages/", "figures/", "page_breaks/", "report/"))
         ):
             index.outputs.pop(name, None)
             index.candidates.pop(name, None)
+            index.replacements.pop(name, None)
 
 
 def _finish_ledger(*, descriptor: int, entry: "LedgerEntry | None", path: Path) -> None:
@@ -946,7 +990,10 @@ def _finish_write(
         active.bindings[folder] = entry, data
         return
     index = active.indexes[folder]
-    del index.pending_writes[temporary.relative_to(folder).as_posix()]
+    # A new review can have the same bytes as its predecessor. Keep proof of
+    # which file reached the destination until the result commits.
+    if name not in index.replacements:
+        del index.pending_writes[temporary.relative_to(folder).as_posix()]
     index.owned_files[name] = entry
     if name == "schema_proposed.json":
         _watch_schema(_proposal_digest(data))
@@ -1008,8 +1055,9 @@ def _index(
         raise OutputError(
             f"PDF or recovery permission conflicts with {path}"
         )._for_display()
+    _check_replacements(index)
     if any(
-        name in index.outputs or not _can_suspend(name) for name in index.candidates
+        name in index.outputs or not _can_recover(name) for name in index.candidates
     ):
         raise OutputError(f"Unexpected candidate in {path}")._for_display()
     for name, entry in (index.outputs | index.candidates).items():
@@ -1043,6 +1091,15 @@ def _input(*, label: str, path: Path) -> _Input:
     # Check its current identity so a recycled inode cannot block a later write.
     original = None if label == "editable proposal" else _stat(path)
     return _Input(label=label, path=path, resolved=path.resolve(), stat=original)
+
+
+def _is_answer(name: str) -> bool:
+    """Recognize only the fingerprinted answer files of downstream steps."""
+
+    return (
+        name.partition("/")[0] in _ANSWER_FOLDERS
+        and _GENERATED.fullmatch(name) is not None
+    )
 
 
 def _is_asset(name: str) -> bool:
@@ -1274,6 +1331,7 @@ def _persist_writes(*, folder: Path, index: _Index) -> None:
             outputs={},
             pdf_sha256=index.pdf_sha256,
             recover_obscured=index.recover_obscured,
+            replacements={},
         )
     )
     published.owned_files = index.owned_files
@@ -1383,31 +1441,26 @@ def _publish(*, data: bytes, path: Path, snapshot: _Output | None = None) -> Non
         # Preparing the new page inputs can be interrupted after this write.
         # A copied survey can change them just like a newly requested one.
         suspend_pages(folder)
+    if _can_recover(name):
+        _replace_results(
+            data={name: data}, entries={name: entry}, folder=folder, index=index
+        )
+        return
     _withdraw(folder=folder, index=index, names={name}, replacement=entry)
     files.replace_bytes(data=data, path=path)
-    active = _ACTIVE.get()
     if name == "schema_proposed.json":
         # Only the completed rename establishes the proposal's file identity.
         entry.fingerprint = _schema_fingerprint(entry=entry, index=index)
         index.proposal_sha256 = ()
-    elif name == "document.json":
-        index.dependencies = {}
-        if active is not None and active.pending_plain:
-            index.dependencies["translation"] = active.pending_plain
-            active.pending_plain = {}
-    index.candidates.pop(name, None)
     index.outputs[name] = entry
-    if active is None or not active.pairing:
-        try:
-            _save(folder=folder, index=index)
-        except BaseException:
-            # A later run-status write must not publish a failed replacement.
-            if name == "schema_proposed.json":
-                index.proposal_sha256 = _schema_hashes(index)
-            elif name == "document.json":
-                index.dependencies["document.json"] = (entry.sha256,)
-            index.outputs.pop(name, None)
-            raise
+    try:
+        _save(folder=folder, index=index)
+    except BaseException:
+        # A later run-status write must not publish a failed replacement.
+        if name == "schema_proposed.json":
+            index.proposal_sha256 = _schema_hashes(index)
+        index.outputs.pop(name, None)
+        raise
 
 
 def _publish_report(*, data: bytes, folder: Path, index: _Index) -> None:
@@ -1429,12 +1482,39 @@ def _publish_report(*, data: bytes, folder: Path, index: _Index) -> None:
         raise
 
 
-def _recover_writes(*, folder: Path, index: _Index) -> None:
+def _recover_replacements(*, folder: Path, index: _Index, renamed: set[str]) -> None:
+    """Offer only intact sides to the planners, without publishing or writing."""
+
+    recovered = {}
+    for name in index.replacements:
+        saved = _surviving_output(
+            folder=folder, index=index, name=name, renamed=name in renamed
+        )
+        if saved is not None:
+            recovered[name] = saved
+    if any(name in recovered for name in _PAIR) and not _same_pair(
+        index=index, recovered=recovered
+    ):
+        for name in _PAIR:
+            recovered.pop(name, None)
+
+    index.candidates.update(recovered)
+    index.replacements.clear()
+    _filter_visibility(index)
+    for name in recovered:
+        if name in index.candidates and not _dependencies_match(
+            folder=folder, index=index, name=name
+        ):
+            del index.candidates[name]
+
+
+def _recover_writes(*, folder: Path, index: _Index) -> set[str]:
     """Recognize a completed rename without publishing the interrupted result."""
 
     active = _ACTIVE.get()
+    renamed = set()
     if active is None:
-        return
+        return renamed
     for key, entry in list(index.pending_writes.items()):
         if not _pending_name(entry=entry, key=key, shared=folder == active.root):
             continue
@@ -1449,6 +1529,7 @@ def _recover_writes(*, folder: Path, index: _Index) -> None:
         if stat is not None and _matches_file(
             expected=entry, folder=folder, key=key, renamed=True
         ):
+            renamed.add(entry.file)
             index.owned_files[entry.file] = _file_record(
                 folder=folder,
                 key=entry.file,
@@ -1459,6 +1540,7 @@ def _recover_writes(*, folder: Path, index: _Index) -> None:
             if entry.file == "report.html":
                 active.asset_hashes.setdefault(path, entry.sha256)
         del index.pending_writes[key]
+    return renamed
 
 
 def _reject_link(path: Path) -> None:
@@ -1521,6 +1603,30 @@ def _remove_old_crops(*, folder: Path, page_index: int) -> list[Path]:
         return removed
 
 
+def _replace_results(
+    *, data: dict[str, bytes], entries: dict[str, _Output], folder: Path, index: _Index
+) -> None:
+    """Journal the whole selection before replacing the first file."""
+
+    for name, entry in entries.items():
+        index.replacements[name] = _Replacement(
+            intended=entry, previous=index._lookup(name)
+        )
+        index.candidates.pop(name, None)
+    _withdraw(
+        folder=folder,
+        index=index,
+        names=set(entries),
+        replacement=entries.get("document.json"),
+    )
+    pending = index.pending_writes.copy()
+    for name, content in data.items():
+        files.replace_bytes(data=content, path=folder / name)
+    if any(name in entries for name in _SCHEMA_OUTPUTS):
+        _check_schema()
+    _restore(folder=folder, index=index, pending=pending, ready=entries)
+
+
 def _report_protected(folder: Path) -> bool:
     """Return whether existing HTML must stay in place with its linked images."""
 
@@ -1528,17 +1634,34 @@ def _report_protected(folder: Path) -> bool:
     return _check_destination(path) is not None and not _matches_asset(path)
 
 
-def _restore(*, folder: Path, index: _Index, ready: dict[str, _Output]) -> None:
+def _restore(
+    *,
+    folder: Path,
+    index: _Index,
+    pending: dict[str, _File],
+    ready: dict[str, _Output],
+) -> None:
     """Recheck bytes and published dependencies before committing a selection."""
 
+    # A validated document, mapping or window can use an interrupted answer.
+    # Include just those answers in the same commit as their consumer.
+    ready = ready | {
+        key: index.candidates[key]
+        for entry in ready.values()
+        for key in entry.dependencies
+        if key in index.candidates and _is_answer(key)
+    }
     selected = index.model_copy()
     selected.outputs = index.outputs | ready
+    selected.pending_writes = pending
     selected.candidates = {
         name: entry for name, entry in index.candidates.items() if name not in ready
     }
+    selected.replacements = {
+        name: change for name, change in index.replacements.items() if name not in ready
+    }
     if "document.json" in ready:
-        selected.dependencies = index.dependencies.copy()
-        selected.dependencies.pop("document.json", None)
+        selected.dependencies = _retained_inputs(index)
     for name, entry in ready.items():
         path = folder / name
         if not _matches_bytes(entry=entry, path=path) or not _dependencies_match(
@@ -1549,6 +1672,11 @@ def _restore(*, folder: Path, index: _Index, ready: dict[str, _Output]) -> None:
     index.outputs = selected.outputs
     index.candidates = selected.candidates
     index.dependencies = selected.dependencies
+    index.pending_writes = selected.pending_writes
+    index.replacements = selected.replacements
+    active = _ACTIVE.get()
+    if active is not None and "document.json" in ready:
+        active.pending_plain = {}
 
 
 def _result_files(*, name: str, value: dict[str, Any]) -> set[str]:
@@ -1597,6 +1725,19 @@ def _result_matches(*, entry: _Output, name: str, value: dict[str, Any]) -> bool
     if names != entry.dependencies.keys():
         return False
     return _review_matches(entry=entry, name=name, value=value)
+
+
+def _retained_inputs(index: _Index) -> _Retained:
+    """Carry held plain versions only for the document being published."""
+
+    if "document.json" in index.replacements:
+        active = _ACTIVE.get()
+        if active is not None and active.pending_plain:
+            return {"translation": active.pending_plain}
+        return {}
+    retained = index.dependencies.copy()
+    retained.pop("document.json", None)
+    return retained
 
 
 def _review(
@@ -1655,16 +1796,21 @@ def _reviews_current(answers: Iterable["AnswerRecord"]) -> bool:
         return True
     index = active.indexes[active.selected]
     for record in answers:
-        # Chain windows can have individual reviews and no joint verdict.
-        if record.verification is None and record.kind != "chain":
-            continue
         name = record.file
-        entry = index.outputs.get(name)
+        # Chain windows can have individual reviews and no joint verdict.
+        # Reusing an entire document also bypasses individual answer loading.
+        if (
+            record.verification is None
+            and record.kind != "chain"
+            and name not in index.candidates
+        ):
+            continue
+        entry = index._lookup(name)
         if entry is None or name.partition("/")[0] not in active.reviewers:
             return False
         try:
             value = json.loads(read(active.selected / name))
-            if not _review_matches(entry=entry, name=name, value=value):
+            if not _result_matches(entry=entry, name=name, value=value):
                 return False
         except (
             AttributeError,
@@ -1707,13 +1853,15 @@ def _run_files(*, index: _Index, value: dict[str, Any]) -> set[str]:
     }
 
 
-def _save(*, folder: Path, index: _Index) -> None:
-    """Replace the complete index in one atomic write."""
+def _same_pair(*, index: _Index, recovered: dict[str, _Output]) -> bool:
+    """Require both sides of the pair to belong to one complete generation."""
 
-    if "report.html" not in index.outputs:
-        _withdraw_report(folder)
-    files.replace_bytes(
-        data=(index.model_dump_json(indent=2) + "\n").encode(), path=folder / _INDEX
+    if not set(_PAIR).issubset(recovered):
+        return False
+    domain, coverage = _PAIR
+    return recovered[domain].fingerprint == recovered[coverage].fingerprint and (
+        all(recovered[key] == index.replacements[key].intended for key in _PAIR)
+        or all(recovered[key] == index.replacements[key].previous for key in _PAIR)
     )
 
 
@@ -1730,6 +1878,16 @@ def _same_schema_source() -> bool:
     notes = active.indexes[active.selected]._lookup("schema_notes.json")
     return notes is not None and (active.editable is not None) == (
         "schema_proposed.json" in notes.dependencies
+    )
+
+
+def _save(*, folder: Path, index: _Index) -> None:
+    """Replace the complete index in one atomic write."""
+
+    if "report.html" not in index.outputs:
+        _withdraw_report(folder)
+    files.replace_bytes(
+        data=(index.model_dump_json(indent=2) + "\n").encode(), path=folder / _INDEX
     )
 
 
@@ -2016,6 +2174,24 @@ def _supplied_schema_matches(entry: _Output, *, index: _Index) -> bool:
     )
 
 
+def _surviving_output(
+    *, folder: Path, index: _Index, name: str, renamed: bool
+) -> _Output | None:
+    """Match the owned destination against the saved hashes after a rename."""
+
+    _locate(folder / name)
+    owned = index.owned_files.get(name)
+    if (
+        owned is None
+        or owned.file != name
+        or not _matches_file(expected=owned, folder=folder, key=name)
+    ):
+        return None
+    change = index.replacements[name]
+    side = change.intended if renamed else change.previous
+    return side if side is not None and side.sha256 == owned.sha256 else None
+
+
 def _suspend_asset(*, index: _Index, name: str) -> None:
     """Keep the exact previous bytes identifiable across standalone calls."""
 
@@ -2085,6 +2261,7 @@ def _withdraw(
     removed = _dependents(entries=index.outputs, names=names).intersection(
         index.outputs
     )
+    discarded = {key for key in names.intersection(index.candidates) if _is_answer(key)}
     if "document.json" in removed:
         index.dependencies["document.json"] = (index.outputs["document.json"].sha256,)
     if (
@@ -2101,13 +2278,20 @@ def _withdraw(
         index.proposal_sha256 = _schema_replacement(
             folder=folder, index=index, replacement=replacement
         )
-    elif not removed and not stale_report:
+    elif (
+        not removed
+        and not discarded
+        and not stale_report
+        and names.isdisjoint(index.replacements)
+    ):
         return
+    for key in discarded:
+        del index.candidates[key]
     for key in removed:
         if key == "report/manifest.json" and key not in names:
             # Replacing a JPEG can be interrupted before the new manifest.
             _suspend_asset(index=index, name=key)
-        elif _can_suspend(key):
+        elif _can_suspend(key) and key not in index.replacements:
             index.candidates[key] = index.outputs.pop(key)
         else:
             del index.outputs[key]
@@ -2282,7 +2466,11 @@ def matches(*, data: bytes, model: BaseModel, path: Path) -> bool:
     entry = index._lookup(name)
     if entry is None or entry.sha256 != _digest(data):
         return False
-    if _can_suspend(name):
+    if name in index.candidates and _is_answer(name):
+        value = model.model_dump(mode="json")
+        if entry.dependencies or entry.proposal_sha256 != _answer_proposal(value):
+            return False
+    if _can_suspend(name) or name == "pdf_facts.json":
         value = model.model_dump(mode="json")
         if name in {"document.json", "schema_notes.json", "domain.json"}:
             _check_links(value)
@@ -2316,35 +2504,28 @@ def page_prompts() -> dict[int, "PageEvidence"]:
     return active.page_prompts
 
 
-@contextmanager
-def pair(folder: Path) -> Generator[None]:
-    """Publish domain and coverage together after both replacements succeed."""
+def pair(*, coverage: BaseModel, domain: BaseModel, folder: Path) -> None:
+    """Bind both output hashes before writing the domain and its coverage."""
 
+    result, report = _PAIR
+    data = {result: files._model_bytes(domain), report: files._model_bytes(coverage)}
     active = _ACTIVE.get()
     if active is None:
-        yield
+        for name, content in data.items():
+            files.replace_bytes(data=content, path=folder / name)
         return
     with active.lock:
         index = active.indexes[folder]
+        for name in _PAIR:
+            _check_replacement(path=folder / name, planning=True)
+        entries = {
+            name: _entry(data=content, index=index, name=name)
+            for name, content in data.items()
+        }
+        entries[result].dependencies[report] = entries[report].sha256
+        entries[report].dependencies[result] = entries[result].sha256
+        _replace_results(data=data, entries=entries, folder=folder, index=index)
         _check_schema()
-        invalidate(*_PAIR)
-        active.pairing = True
-        try:
-            yield
-            domain, coverage = _PAIR
-            index.outputs[domain].dependencies[coverage] = index.outputs[
-                coverage
-            ].sha256
-            index.outputs[coverage].dependencies[domain] = index.outputs[domain].sha256
-            _check_schema()
-            _save(folder=folder, index=index)
-            _check_schema()
-        except BaseException:
-            for key in _PAIR:
-                index.outputs.pop(key, None)
-            raise
-        finally:
-            active.pairing = False
 
 
 def prerequisite(path: Path) -> Path:
@@ -2507,7 +2688,9 @@ def reviewed[ModelT: BaseModel](model: ModelT, *, path: Path) -> ModelT:
     if bound is None:
         return model
     index, name = bound
-    entry = index.outputs[name]
+    entry = index._lookup(name)
+    if entry is None:
+        raise FileNotFoundError(path)
     value = model.model_dump(mode="json")
     if _review_matches(entry=entry, name=name, value=value):
         return model
@@ -2560,7 +2743,9 @@ def select_outputs(*, expected: dict[str, str | None], folder: Path) -> None:
         if hidden:
             _withdraw(folder=folder, index=index, names=hidden)
         if ready:
-            _restore(folder=folder, index=index, ready=ready)
+            _restore(
+                folder=folder, index=index, pending=index.pending_writes, ready=ready
+            )
 
 
 @contextmanager

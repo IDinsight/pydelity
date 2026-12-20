@@ -123,7 +123,7 @@ from pydelity.utils.answers import (
 )
 from pydelity.utils.check_retries import mark_kept
 from pydelity.utils.coroutines import warn
-from pydelity.utils.files import load_model, write_model_atomic
+from pydelity.utils.files import load_model
 from pydelity.utils.fingerprints import fingerprint, prompt_hash
 from pydelity.utils.prompts import PromptPair
 from pydelity.utils.text import page_span
@@ -889,11 +889,7 @@ def _write_outputs(
             ]
         ),
     )
-    with publication.pair(output_folder):
-        write_model_atomic(model=domain, path=output_folder / DOMAIN_FILE_NAME)
-        write_model_atomic(
-            model=coverage, path=output_folder / DOMAIN_COVERAGE_FILE_NAME
-        )
+    publication.pair(coverage=coverage, domain=domain, folder=output_folder)
     logger.info("Projection: wrote {name}", name=DOMAIN_FILE_NAME)
     logger.info("Projection: wrote {name}", name=DOMAIN_COVERAGE_FILE_NAME)
     return domain, coverage

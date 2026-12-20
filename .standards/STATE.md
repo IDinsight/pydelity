@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-029 only to recover either proven side of an interrupted publication?`
+`Continue with DEV-030 only to preserve survey reuse when just the measurement timestamp changes?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

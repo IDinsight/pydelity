@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Seventeen of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Eighteen of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -47,10 +47,11 @@ DEV-026 reconciles interrupted ledger writes. The user selected the
 DEV-024 correction after DEV-026, then continued with DEV-027.
 DEV-027 preserves proof of missing spend history. DEV-028 now reports
 incomplete accounting and checks it before spending. DEV-003 preserves
-validated paid work through suspension and refusal. Nine of 32 findings
-and 19 of 77 primary cases have their assigned implementation. Formal
+validated paid work through suspension and refusal. DEV-029 reuses
+intact answers after interrupted publication. Nine of 32 findings
+and 20 of 77 primary cases have their assigned implementation. Formal
 disposition remains with Reviewer. All 18 batches and resolved controls
-remain in the plan. Pause for explicit continuation with DEV-029 only.
+remain in the plan. Pause for explicit continuation with DEV-030 only.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -3712,7 +3713,7 @@ changed breaks and both verification directions.
 
 ### DEV-029 — Recover either proven side of an interrupted publication
 
-`Status`: `PENDING` `Depends On`: `DEV-003` `Acceptance`: `AC-028`
+`Status`: `DONE` `Depends On`: `DEV-003` `Acceptance`: `AC-028`
 
 Batch 12 · I-08
 
@@ -3740,6 +3741,174 @@ Run `pipeline/test_runner.py`. Inject failure on both sides of byte replacement
 and index save for a break verifier, downstream answer and domain pair. Inspect
 before retry. Check old, new, neither and stale-dependency cases, concurrent
 page completions and no repurchase of a valid original.
+
+**Developer results for the approved revision**
+
+- **Assignment.** Group 3, DEV-029 only, batch 12, I-08, P2, AC-028.
+  This is supplementary user rework. It adds one primary case and no
+  formal finding. The approved step mapping supersedes the historical
+  DEV-003 label in Suspended Assignment 1. No new names or plan revision.
+- **Inputs.** Clean entry on `tz6/evals`, macOS, Python 3.13.9, HEAD
+  `eeaf5527ced5c6a9fcd74bf31b25828c2bc95d0d`, `src` tree
+  `830e74908eeff97192319afb3377b5584085a8ce`, `tests` tree
+  `d491308ce053cc437ee51470c42d296182dedc99`. Incoming source diff
+  from `0cb7eb8` matched DEV-003. Entry plan and state SHA-256 prefixes
+  `7bdab3f7b6b8c798` and `3c8cacda3a3c5e03`. Scope, design, context,
+  decisions, verification, implementation review and both issue reports
+  matched DEV-007. Assessed scope lines 253–279, design lines 948–1026,
+  1135–1144 and 1201–1212, context lines 181–204 and 460–476, decisions
+  lines 79–92 and 267–283, review AC-028, G, N, AC, Z, AA, AF and
+  supplementary coverage, verification of interruption and reuse,
+  `artifacts/issues_to_fix.md` lines 348–360 and
+  `artifacts/issues_validation.md` lines 525–541. Final
+  `git diff HEAD -- src/pydelity | shasum -a 256` gave
+  `e61f0e524d63172f1da430b247424eb5db54bafa57a9b774b702ac768694188e`.
+- **Reproduction.** From the repository root ran
+  `PYTHONPATH=src .venv/bin/python -B -` using review A's stand-ins,
+  disposable roots, dummy keys, loopback only, replay blocked, synthetic
+  pages and the approved `irs_form_1040a_1965_scan.pdf` fixture. Ran
+  French translation with pause and plain text off. Enabled verification
+  separately for page breaks, assembly, translation, schema and projection.
+  Each failed save followed one verifier response. Before the write,
+  DEV-003 already preserved the break judgment. The four downstream
+  answers required both original and verifier again. Immediately after
+  the file rename all five repeated both requests. Withdrawal removed
+  answer metadata before replacement. The existing temporary file record
+  could establish ownership after a rename but had no answer or review
+  identity to authorize reuse.
+- **Correction.** In `pipeline/current.py` serialize reusable result
+  publication under the existing run lock. Before replacing any bytes,
+  persist both `previous` and `intended` entries in the required
+  `current.json` mapping `replacements`. Each side carries its own hash,
+  inputs, dependencies, proposal and review proof. A first write has no
+  previous entry. Withhold both sides and dependent outputs. Retain the
+  temporary file identity until the result commits. On matching PDF and
+  permission, use the rename evidence to select the possible side and
+  check its ownership, confinement and actual bytes. Offer an intact
+  side privately through `candidates` for normal planner validation.
+  Only published entries are visible to inspection. Recheck bytes and
+  dependency closure at commit. Preserve unrelated pending writes.
+- **Consumers.** Include recovered answers only with validated consumers.
+  Check the whole-document reuse path as well as individual answer
+  loading. An intermediate probe found that an unreviewed document
+  could bypass altered proposal, fingerprint or dependency metadata.
+  All three now leave assembly pending. Keep the existing typed readers
+  and filename checks. Discard private answers on explicit overwrite.
+  In `surveying/facts.py` publish a revalidated measurement on a saving
+  call. Keep the existing measurement identity. In `utils/files.py`
+  share the model serialization used for atomic writes. In
+  `projecting/projection.py` submit domain and coverage together.
+  Bind both hashes and cross-links before either write. Recheck the
+  editable schema and commit both entries together.
+- **Verifier interruptions.** With the same Python command, raised
+  `OSError` before and after `files.replace_bytes`, its `os.replace` and
+  the final `_save` for each of the five answers. All 30 cases passed.
+  In the ten cuts before rename, the estimate allowed three attempts
+  for review and retry made one verifier request. The 20 cuts after
+  rename estimated and sent zero. Failed runs hid affected results.
+  Estimates and loads preserved bytes, file identities and timestamps.
+  Reload matched successful resume and the receipts matched the ledger.
+- **Equal bytes.** Changed verifier instructions alone in each of the
+  four downstream steps. The new verifier returned identical answers
+  under different review fingerprints. The first implementation
+  repeated both requests in all 12 probes. Keeping the exact
+  pending rename proof through publication distinguished both sides.
+  All 24 checks across the six positions passed. Eight retries required
+  only the verifier and 16 required nothing. Restoring the former rules
+  left review pending after the new review committed.
+- **Index and pair.** Interrupted the actual `current.json` rename on
+  either side of both journal and final commit for break, outline and
+  pair. All 12 retries agreed with the durable state. An exception just
+  after index rename can leave the record at `running`. A fully committed
+  break or pair remained visible then. No partial pair was visible.
+  Ten further cuts across both pair writes and final save hid both
+  results on failure. Six rebuilt locally and four reused the new pair.
+  With identical coverage bytes and different domain hashes, three local
+  refreshes recovered the previous pair before either write, rebuilt
+  between writes and recovered the intended pair after both. No pair
+  retry needed a model request.
+- **Independent work.** Synchronized five synthetic page completions
+  with five workers. Failed the last before or after rename or final
+  save. Four completed siblings kept their entries in each case.
+  Only the pre-rename case needed one extractor. First writes of facts
+  and survey passed the same eight checks. Only the missing survey
+  needed a request. With each of the Anthropic, OpenAI and Google
+  stand-ins, interrupted seven successive first writes after rename,
+  from survey through projection. Each finished with the same 16
+  responses, step and agent counts and receipts as a clean run. Totals
+  were USD 0.384, 0.768 and 0.288 respectively. No open attempts,
+  history gaps or unfinished replacements remained.
+- **Rejection and return.** Altered answer bytes separately at all five
+  stages. Neither identity authorized reuse. Each required its original
+  and verifier. A changed page needed one extraction and the affected
+  break and review. Missing or stale dependencies, visibility proof,
+  proposal and verification changes stayed pending where required.
+  A stale assembly review alone needed just its verifier. Ten malformed
+  bindings blocked inspection, estimate and run. These covered overlaps,
+  unsupported and escaping destinations or inputs, permission mismatch,
+  a missing journal and a half pair. A copy, hard link, symbolic link
+  or absent destination gave no reusable answer. No sends under the
+  low limit. A different PDF inherited no results. Budget refusal at
+  USD 0.01 and reversion after a failed write sent nothing at each of
+  five stages. Interrupting the next review after rename then resuming
+  cost only that one review. Schema edits after notes, domain or coverage
+  replacement stopped publication, preserved the edit and hid stale
+  results. Restoring the original schema needed zero requests.
+- **Regression controls.** Recreated G and N in independent original
+  directories to respect ownership. G kept the accepted correction
+  across proposal and answer publication failures. Only a missing
+  review needed a request. N retained 36 plain, 36 translated and
+  36 translated plain versions across four document cuts. A damaged
+  document supplied none. Repeated DEV-003 refusal, reviewer rules,
+  standalone, Z, AA and AF controls. Unchanged resumes stayed free.
+  The separate objection issue remains with DEV-047. Repeated the
+  DEV-028 20-response accounting checks on all three providers and
+  DEV-024's seven protected reports and clean replacement. No extra
+  requests on reuse or accounting restoration.
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=no --disable-warnings -n 4 \
+  tests/pydelity/pipeline/test_runner.py \
+  tests/pydelity/verifying/test_verification.py \
+  tests/pydelity/assembling/test_reruns.py \
+  tests/pydelity/translating/test_translation.py \
+  tests/pydelity/proposing/test_domain_schema.py \
+  tests/pydelity/test_context_window.py \
+  tests/pydelity/projecting/test_projection.py \
+  tests/pydelity/utils/test_files.py
+```
+
+- **Existing tests.** The three focused runs exited 1 with 173 passed,
+  six failed and 31 warnings in 52.57, 54.73 and 61.53 seconds. Repeated
+  DEV-024's wider command with the same paid, replay and recovery
+  exclusions. Both runs exited 1 with 670 passed, 25 failed and 42
+  warnings in 125.82 and 130.10 seconds. Sorted failed node IDs matched
+  DEV-003 in both selections. Reran the six focused and three API
+  failures by node ID with `--tb=short`. All nine failed in 5.98 seconds.
+  Three expect original provider messages, three expect detailed logs,
+  two omit the accounting checkpoint and one expects removal of an
+  unowned temporary file. Kept the established protections.
+- **Source and records.** Passed
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache` on the four changed sources,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  with 100% coverage. Used Ruff format without cache and
+  `.venv/bin/python -B -c` with `find_spec` and `Path.samefile` for the
+  package and 12 modules. Verified identical function bodies with
+  `ast.dump` when ordering the index save helper. Checked
+  `node .standards/bin/check.mjs`, `markdownlint-cli2 --no-globs` on
+  plan and state and `git diff --check`.
+- **Limits and resumption.** One writer per root. Additional index
+  writes precede reusable output replacement. Older indexes without
+  `replacements` fail validation. No migration or version change.
+  Fault injection did not simulate power loss, native Windows or
+  Python 3.14. No live calls, paid requests, obscured content recovery,
+  private PDF or saved run access, issue report edits, changes to
+  other roles' artifacts or automatic commit. Retain frame 1. Pause
+  for explicit continuation with DEV-030 only, equivalent measurement
+  reuse. Suggested commit
+  `fix(pipeline): recover validated answers after interrupted publication`.
 
 ---
 
