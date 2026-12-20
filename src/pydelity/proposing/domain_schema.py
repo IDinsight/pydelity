@@ -870,8 +870,13 @@ def _remove_unedited_proposed(output_folder: Path) -> None:
     schema, _ = read_schema_file(path)
     if schema is None or _proposal_hash(schema) not in _proposed_schemas(output_folder):
         return
+    publication._check_destination(path)
+    if not publication._owns_file(path=path):
+        return
     publication.invalidate(SCHEMA_PROPOSED_FILE_NAME)
     publication._check_destination(path)
+    if not publication._owns_file(path=path):
+        return
     path.unlink(missing_ok=True)
     logger.debug("Removed {path}, for overwrite", path=path)
 

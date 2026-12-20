@@ -50,6 +50,12 @@ _FOLDERS = (
     "report",
     "report/pages",
 )
+_GENERATED = re.compile(
+    r"(?:pages/[0-9]{4,}\.json|page_breaks/[0-9]{4,}-[0-9]{4,}\.json"
+    r"|figures/p[0-9]{4,}-[0-9]{3,}\.png|report/pages/[0-9]{4,}\.jpg"
+    r"|(?:assembly/(?:chain|decision|outline|plain)|schema/(?:proposal|mapping)"
+    r"|projection/window|translation/(?:plain|translation))-[0-9a-f]{16}\.json)"
+)
 _INDEX = "current.json"
 _NEUTRAL = ("pdf_facts.json", "pdf_survey.json")
 _PAIR = ("domain.json", "domain_coverage.json")
@@ -72,6 +78,15 @@ _Retained = TypedDict(
     },
     total=False,
 )
+
+
+class _File(BaseModel):
+    """Identify one file and the destination for which it was written."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    file: str
+    file_id: _Hash
+    sha256: _Hash
 
 
 @dataclass(frozen=True)
@@ -147,6 +162,9 @@ class _Index(BaseModel):
     pdf_sha256: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
     recover_obscured: bool
     outputs: dict[str, _Output]
+    # These records can authorize a write or cleanup, never a read.
+    owned_files: dict[str, _File] = Field(default_factory=dict)
+    pending_writes: dict[str, _File] = Field(default_factory=dict)
     # Keep the identity of a withdrawn document and any plain versions that
     # depend on a pending translation. Neither is a published output.
     dependencies: _Retained = Field(
@@ -167,6 +185,9 @@ class _Session:
     direct: bool | None
     neutral: bool
     asset_hashes: dict[Path, str] = field(default_factory=dict)
+    # Keep the last committed bytes separate from in-progress changes such
+    # as the first half of a domain and coverage pair.
+    bindings: dict[Path, tuple[_File, bytes]] = field(default_factory=dict, repr=False)
     indexes: dict[Path, _Index] = field(default_factory=dict)
     inputs: list[_Input] = field(default_factory=list, repr=False)
     lock: RLock = field(default_factory=RLock)
@@ -175,6 +196,7 @@ class _Session:
     pairing: bool = False
     page_prompts: dict[int, "PageEvidence"] = field(default_factory=dict)
     pending_plain: dict[str, str] = field(default_factory=dict)
+    planned: set[Path] = field(default_factory=set)
     reviewers: dict[str, str] = field(default_factory=dict)
     prompts: dict[str, str] = field(default_factory=dict)
     proposals: dict[str, list[str]] = field(default_factory=dict)
@@ -236,6 +258,25 @@ def _answers(folder: Path) -> dict[Path, _Output]:
         for name, entry in active.indexes[active.selected].outputs.items()
         if Path(name).parent == Path(folder.name)
     }
+
+
+def _begin_write(
+    *, data: bytes, opened: os.stat_result, path: Path, temporary: Path
+) -> None:
+    """Record the flushed file before its rename can be interrupted."""
+
+    active = _ACTIVE.get()
+    if active is None or path.name == _INDEX:
+        return
+    folder = _write_folder(active=active, path=path)
+    index = active.indexes[folder]
+    key = temporary.relative_to(folder).as_posix()
+    name = path.relative_to(folder).as_posix()
+    record = _file_record(
+        folder=folder, key=key, name=name, sha256=_digest(data), stat=opened
+    )
+    index.pending_writes[key] = record
+    _persist_writes(folder=folder, index=index)
 
 
 def _bound_index(folder: Path, *, authorized: bool, digest: str) -> _Index:
@@ -327,6 +368,16 @@ def _check_folder(folder: Path) -> None:
         _reject_link(folder / name)
 
 
+def _check_index(*, active: _Session, folder: Path) -> _File | None:
+    """Compare the index with the snapshot retained when it was read or written."""
+
+    saved = active.bindings.get(folder)
+    expected = saved[0] if saved else None
+    if not _matches_file(expected=expected, folder=folder, key=_INDEX):
+        raise OutputError("The output index changed during this call.")._for_display()
+    return expected
+
+
 def _check_links(value: dict[str, Any]) -> None:
     """Confine references in records even when no report is requested."""
 
@@ -338,6 +389,78 @@ def _check_links(value: dict[str, Any]) -> None:
     for unit in [*value.get("units", []), *value.get("furniture", [])]:
         if unit.get("figure") and unit["figure"]["crop"] is not None:
             _relative(unit["figure"]["crop"])
+
+
+def _check_replacement(*, path: Path, planning: bool = False) -> _File | None:
+    """Reject unknown destinations and capture the version about to be replaced.
+
+    Noneditable JSON outputs can be repaired in place on the same file.
+    Deletion, images and interrupted writes also require the recorded bytes.
+    """
+
+    active = _ACTIVE.get()
+    if active is None:
+        return None
+    if active.inspecting:
+        raise OutputError("Cannot replace files during inspection.")._for_display()
+    _check_destination(path)
+    folder = _write_folder(active=active, path=path)
+    name = path.relative_to(folder).as_posix()
+    if name == _INDEX:
+        return _check_index(active=active, folder=folder)
+    if not planning:
+        _check_index(active=active, folder=folder)
+    if not _generated(name=name, shared=folder == active.root):
+        raise OutputError("Unrecognized output destination.")._for_display()
+    stat = _stat(path)
+    if stat is None:
+        return None
+    if not _single_file(stat):
+        raise OutputError("An output requires an independent file.")._for_display()
+    expected = active.indexes[folder].owned_files.get(name)
+    if not (name == "schema_proposed.json" and active.overwrite) and not _owned(
+        expected=expected, folder=folder, name=name, stat=stat
+    ):
+        raise OutputError(
+            "Cannot replace an unrecognized output. Choose a separate output folder."
+        )._for_display()
+    if planning:
+        return expected
+    return _file_record(
+        folder=folder, key=name, name=name, sha256=_digest(path.read_bytes()), stat=stat
+    )
+
+
+def _clean_writes(folder: Path) -> list[Path]:
+    """Remove only interrupted writes recorded for this exact folder."""
+
+    active = _ACTIVE.get()
+    if active is None or active.inspecting:
+        return []
+    if folder != active.root and not folder.is_relative_to(active.selected):
+        return []
+    with active.lock:
+        root = active.root if folder == active.root else active.selected
+        index = active.indexes[root]
+        removed = []
+        for key, entry in sorted(index.pending_writes.items()):
+            if not _pending_name(entry=entry, key=key, shared=root == active.root):
+                continue
+            if root != active.selected and entry.file != "uploads.json":
+                continue
+            path = root / key
+            if path.parent != folder:
+                continue
+            _check_replacement(path=root / _INDEX)
+            _check_destination(path)
+            if _matches_file(expected=entry, folder=root, key=key):
+                _check_destination(path)
+                path.unlink()
+                removed.append(path)
+                del index.pending_writes[key]
+        if removed:
+            _persist_writes(folder=root, index=index)
+        return removed
 
 
 def _dependencies(*, index: _Index, name: str, value: dict[str, Any]) -> dict[str, str]:
@@ -534,6 +657,41 @@ def _entry(*, data: bytes, index: _Index, name: str) -> _Output:
     )
 
 
+def _file_record(
+    *, folder: Path, key: str, name: str, sha256: str, stat: os.stat_result
+) -> _File:
+    """Bind a file to its output tree, destination and exact temporary name.
+
+    The birth time, where available, distinguishes recycled file numbers.
+    A pending file also belongs to one selected PDF. A committed output may
+    need replacement when a different PDF uses the same output directory.
+    """
+
+    active = _ACTIVE.get()
+    if active is None:
+        raise RuntimeError("Missing output session")
+    directory = folder.stat()
+    source = active.indexes[folder].pdf_sha256 if key != name else None
+    return _File(
+        file=name,
+        file_id=fingerprint(
+            [
+                directory.st_dev,
+                directory.st_ino,
+                folder != active.root,
+                source,
+                key,
+                name,
+                sha256,
+                stat.st_dev,
+                stat.st_ino,
+                getattr(stat, "st_birthtime_ns", getattr(stat, "st_birthtime", None)),
+            ]
+        ),
+        sha256=sha256,
+    )
+
+
 def _filter_report(index: _Index) -> None:
     """Keep hashes of older images for replacement without publishing them."""
 
@@ -599,6 +757,39 @@ def _filter_visibility(index: _Index) -> None:
     }
 
 
+def _finish_write(
+    *, data: bytes, opened: os.stat_result, path: Path, temporary: Path
+) -> None:
+    """Transfer the new identity to its destination only after the rename."""
+
+    active = _ACTIVE.get()
+    if active is None:
+        return
+    folder = _write_folder(active=active, path=path)
+    name = path.relative_to(folder).as_posix()
+    entry = _file_record(
+        folder=folder, key=name, name=name, sha256=_digest(data), stat=opened
+    )
+    if name == _INDEX:
+        active.bindings[folder] = entry, data
+        return
+    index = active.indexes[folder]
+    del index.pending_writes[temporary.relative_to(folder).as_posix()]
+    index.owned_files[name] = entry
+    if name in _SHARED:
+        _persist_writes(folder=folder, index=index)
+
+
+def _generated(name: str, *, shared: bool) -> bool:
+    """Allow only exact relative names produced by atomic writers."""
+
+    return (
+        name in (*_NEUTRAL, *_RESULT_FILES)
+        or (shared and name == "uploads.json")
+        or _GENERATED.fullmatch(name) is not None
+    )
+
+
 def _in_recovered(path: Path) -> bool:
     """Recognize reserved paths even when their index is missing."""
 
@@ -624,7 +815,10 @@ def _index(
     path = folder / _INDEX
     _reject_link(path)
     try:
-        index = _Index.model_validate_json(path.read_bytes())
+        with path.open("rb") as handle:
+            stat = os.fstat(handle.fileno())
+            data = handle.read()
+        index = _Index.model_validate_json(data)
     except FileNotFoundError:
         return None
     except (OSError, ValidationError):
@@ -645,6 +839,14 @@ def _index(
         # withheld. Their hashes grant no permission to reuse the images.
         if assets is not None and _is_asset(name):
             assets[folder / name] = entry.sha256
+    active = _ACTIVE.get()
+    if active is not None:
+        active.bindings[folder] = (
+            _file_record(
+                folder=folder, key=_INDEX, name=_INDEX, sha256=_digest(data), stat=stat
+            ),
+            data,
+        )
     _filter_schema(index)
     _filter_visibility(index)
     _filter_report(index)
@@ -700,7 +902,62 @@ def _matches_asset(path: Path) -> bool:
     if active is None or path not in active.asset_hashes:
         return False
     _reject_link(path)
-    return path.is_file() and _digest(path.read_bytes()) == active.asset_hashes[path]
+    return _owns_file(digest=active.asset_hashes[path], path=path)
+
+
+def _matches_file(
+    *, expected: _File | None, folder: Path, key: str, renamed: bool = False
+) -> bool:
+    """Check the exact path, file identity and bytes, including after a rename."""
+
+    path = folder / (expected.file if renamed and expected else key)
+    stat = _stat(path)
+    if stat is None or expected is None:
+        return stat is None and expected is None
+    if not _single_file(stat):
+        return False
+    actual = _file_record(
+        folder=folder, key=key, name=expected.file, sha256=expected.sha256, stat=stat
+    )
+    if actual != expected:
+        return False
+    with path.open("rb") as handle:
+        if not os.path.samestat(s1=stat, s2=os.fstat(handle.fileno())):
+            return False
+        if _digest(handle.read()) != expected.sha256:
+            return False
+    return os.path.samestat(s1=stat, s2=path.lstat())
+
+
+def _owned(
+    *, expected: _File | None, folder: Path, name: str, stat: os.stat_result
+) -> bool:
+    """Identify an existing output independently of whether its contents are usable."""
+
+    return expected is not None and expected == _file_record(
+        folder=folder, key=name, name=name, sha256=expected.sha256, stat=stat
+    )
+
+
+def _owns_file(*, digest: str | None = None, path: Path) -> bool:
+    """Require the original file and contents before removing an output."""
+
+    active = _ACTIVE.get()
+    if active is None or active.inspecting:
+        return False
+    bound = _locate(path)
+    if bound is None:
+        return False
+    index, name = bound
+    entry = index.owned_files.get(name)
+    _check_replacement(path=active.selected / _INDEX)
+    return (
+        entry is not None
+        and entry.file == name
+        and (digest is None or entry.sha256 == digest)
+        and _generated(name=name, shared=False)
+        and _matches_file(expected=entry, folder=active.selected, key=name)
+    )
 
 
 def _owns_schema(index: _Index) -> bool:
@@ -719,6 +976,53 @@ def _owns_schema_edit(folder: Path) -> bool:
     return bound is not None and _owns_schema(bound[0])
 
 
+def _pending_name(*, entry: _File, key: str, shared: bool) -> bool:
+    """Validate the destination and suffix before using a path from the index."""
+
+    return (
+        _generated(name=entry.file, shared=shared)
+        and key.startswith(entry.file)
+        and files._TEMP_NAME.fullmatch(key[len(entry.file) :]) is not None
+    )
+
+
+def _persist_writes(*, folder: Path, index: _Index) -> None:
+    """Commit only ownership metadata, leaving all published results unchanged.
+
+    A pair may be half written. The shared upload cache may also be changing
+    while the root still describes an ordinary run for a different PDF.
+    """
+
+    active = _ACTIVE.get()
+    if active is None:
+        raise RuntimeError("Missing output session")
+    saved = active.bindings.get(folder)
+    published = (
+        _Index.model_validate_json(saved[1])
+        if saved
+        else _Index(
+            outputs={},
+            pdf_sha256=index.pdf_sha256,
+            recover_obscured=index.recover_obscured,
+        )
+    )
+    published.owned_files = index.owned_files
+    published.pending_writes = index.pending_writes
+    files.replace_bytes(
+        data=(published.model_dump_json(indent=2) + "\n").encode(), path=folder / _INDEX
+    )
+
+
+def _plan_write(path: Path) -> None:
+    """Check a known destination before spending and again after confirmation."""
+
+    active = _ACTIVE.get()
+    if active is not None and not active.inspecting:
+        with active.lock:
+            _check_replacement(path=path, planning=True)
+            active.planned.add(path)
+
+
 def _preflight() -> None:
     """Check the selected destinations before reading output or allowing spend."""
 
@@ -732,13 +1036,19 @@ def _preflight() -> None:
     ):
         active.inputs.append(_input(label="editable proposal", path=proposal))
     for path in _destinations(active):
-        _check_destination(path, planning=True)
+        _check_destination(path=path, planning=True)
+    with active.lock:
+        for folder in active.indexes:
+            _check_replacement(path=folder / _INDEX)
+        for path in active.planned:
+            _check_replacement(path=path, planning=True)
 
 
 def _publish(*, data: bytes, path: Path, snapshot: _Output | None = None) -> None:
     """Commit a file and publish its hash only after replacement succeeds."""
 
     bound = _locate(path)
+    _check_replacement(path=path, planning=True)
     if bound is None:
         files.replace_bytes(data=data, path=path)
         return
@@ -772,6 +1082,36 @@ def _publish(*, data: bytes, path: Path, snapshot: _Output | None = None) -> Non
                 index.dependencies["document.json"] = (entry.sha256,)
             index.outputs.pop(name, None)
             raise
+
+
+def _recover_writes(*, folder: Path, index: _Index) -> None:
+    """Recognize a completed rename without publishing the interrupted result."""
+
+    active = _ACTIVE.get()
+    if active is None:
+        return
+    for key, entry in list(index.pending_writes.items()):
+        if not _pending_name(entry=entry, key=key, shared=folder == active.root):
+            continue
+        if folder != active.selected and entry.file != "uploads.json":
+            continue
+        path = folder / entry.file
+        _check_destination(folder / key)
+        if (folder / key).exists():
+            continue
+        _check_destination(path=path, planning=True)
+        stat = _stat(path)
+        if stat is not None and _matches_file(
+            expected=entry, folder=folder, key=key, renamed=True
+        ):
+            index.owned_files[entry.file] = _file_record(
+                folder=folder,
+                key=entry.file,
+                name=entry.file,
+                sha256=entry.sha256,
+                stat=stat,
+            )
+        del index.pending_writes[key]
 
 
 def _reject_link(path: Path) -> None:
@@ -927,6 +1267,12 @@ def _schema_replacement(
     return (pending,)
 
 
+def _single_file(stat: os.stat_result) -> bool:
+    """Require a regular file with a usable file number and no hard-link aliases."""
+
+    return S_ISREG(stat.st_mode) and stat.st_nlink == 1 and stat.st_ino != 0
+
+
 def _source(path: Path) -> _Snapshot | None:
     """Look up a worker's input before dispatching to its dedicated thread.
 
@@ -1067,6 +1413,16 @@ def _withdraw_report(folder: Path) -> None:
         del active.asset_hashes[path]
 
 
+def _write_folder(*, active: _Session, path: Path) -> Path:
+    """Confine metadata and replacements to the selected output or shared root."""
+
+    if path.is_relative_to(active.selected):
+        return active.selected
+    if path.parent == active.root and path.name in (_INDEX, *_NEUTRAL, "uploads.json"):
+        return active.root
+    raise OutputError("Cannot write outside the selected output.")._for_display()
+
+
 def asset(*, folder: Path, name: str, sha256: str | None = None) -> bool:
     """Check a relative image link and the bytes of its target."""
 
@@ -1125,6 +1481,7 @@ def bind(
         active.indexes[place] = _bound_index(
             authorized=place != active.root, digest=digest, folder=place
         )
+        _recover_writes(folder=place, index=active.indexes[place])
     return folder
 
 

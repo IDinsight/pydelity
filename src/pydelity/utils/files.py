@@ -27,8 +27,8 @@ _MAX_PROBLEMS_SHOWN = 3
 # A temporary file is named `<target name>.tmp-<16 hex digits>`.
 _TEMP_INFIX = ".tmp-"
 
-# Matches only the temporary files that `write_bytes_atomic` creates, so cleanup does
-# not delete a user's file that happens to have ".tmp-" in its name.
+# This pattern identifies possible collisions. Only the output index and
+# the original file identity can authorize cleanup.
 _TEMP_NAME = re.compile(rf"{re.escape(_TEMP_INFIX)}[0-9a-f]{{16}}$")
 
 
@@ -59,12 +59,23 @@ def _describe(error: ValidationError) -> str:
 
 
 def _temporary_paths(folder: Path) -> Generator[Path]:
-    """Visit only direct temporary names when checking inputs and cleaning up."""
+    """Visit direct temporary names when checking for input conflicts."""
 
     if folder.is_dir():
         for path in folder.iterdir():
             if _TEMP_NAME.search(path.name):
                 yield path
+
+
+def _unchanged(*, data: bytes, opened: os.stat_result, path: Path) -> bool:
+    """Check identity and bytes before renaming or removing a temporary file."""
+
+    stat = path.lstat()
+    return (
+        stat.st_nlink == 1
+        and os.path.samestat(s1=opened, s2=stat)
+        and path.read_bytes() == data
+    )
 
 
 @dataclass(frozen=True)
@@ -129,8 +140,8 @@ def load_model[ModelT: BaseModel](
 def remove_stale_temp_files(folder: Path) -> list[Path]:
     """Delete temporary files that an interrupted write left in a folder.
 
-    Only the folder itself is searched, not its subfolders, and only names that
-    `write_bytes_atomic` creates are removed.
+    Check only recorded writes in this folder. An unrecorded temporary file
+    stays in place, including one left before the index could be updated.
 
     Parameters
     ----------
@@ -143,21 +154,16 @@ def remove_stale_temp_files(folder: Path) -> list[Path]:
         The files removed, sorted by path.
     """
 
-    removed = []
-    for candidate in sorted(_temporary_paths(folder)):
-        if candidate.is_file():
-            publication._check_destination(candidate)
-            candidate.unlink(missing_ok=True)
-            removed.append(candidate)
-    return removed
+    return publication._clean_writes(folder)
 
 
 def replace_bytes(*, data: bytes, path: Path) -> None:
     """Write bytes to a file atomically.
 
     The bytes go to a temporary file in the same folder, which is flushed, synced to
-    disk and then moved over the target with `os.replace`. If anything fails, the
-    temporary file is removed and the target is left as it was.
+    disk and then moved over the target with `os.replace`. Before the rename,
+    an interrupted write leaves the target intact. Remove the temporary file
+    only if it still has its original identity and contents.
 
     Parameters
     ----------
@@ -172,7 +178,7 @@ def replace_bytes(*, data: bytes, path: Path) -> None:
     # from turning "\n" into "\r\n". Mode 0o666 lets the umask set the permissions, as
     # for any newly created file.
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
-    publication._check_destination(path)
+    previous = publication._check_replacement(path=path)
     publication._check_destination(temp_path)
     descriptor = os.open(temp_path, flags, 0o666)
     opened = None
@@ -183,17 +189,25 @@ def replace_bytes(*, data: bytes, path: Path) -> None:
             handle.flush()
             os.fsync(handle.fileno())
         publication._check_destination(temp_path)
-        if not os.path.samestat(s1=opened, s2=temp_path.lstat()):
+        publication._begin_write(
+            data=data, opened=opened, path=path, temporary=temp_path
+        )
+        publication._check_destination(temp_path)
+        if not _unchanged(data=data, opened=opened, path=temp_path):
             raise OutputError(
                 "The temporary output changed before replacement."
             )._for_display()
-        publication._check_destination(path)
+        if publication._check_replacement(path=path) != previous:
+            raise OutputError("The output changed before replacement.")._for_display()
         os.replace(temp_path, path)
+        publication._finish_write(
+            data=data, opened=opened, path=path, temporary=temp_path
+        )
     except BaseException:
         if (
             opened is not None
             and temp_path.exists()
-            and os.path.samestat(s1=opened, s2=temp_path.lstat())
+            and _unchanged(data=data, opened=opened, path=temp_path)
         ):
             publication._check_destination(temp_path)
             temp_path.unlink(missing_ok=True)

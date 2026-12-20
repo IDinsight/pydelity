@@ -72,7 +72,7 @@ def answer_file_name(*, fingerprint: str, kind: str) -> str:
 
 
 def clear_answers(folder: Path) -> list[Path]:
-    """Remove only indexed, unchanged answers for ``overwrite``.
+    """Remove only owned, unchanged answers for ``overwrite``.
 
     Parameters
     ----------
@@ -85,6 +85,8 @@ def clear_answers(folder: Path) -> list[Path]:
         The files deleted, sorted by path.
     """
 
+    for leftover in remove_stale_temp_files(folder):
+        logger.debug("Removed {path}, left by an interrupted write", path=leftover)
     answers = {
         path: entry.sha256
         for path, entry in publication._answers(folder).items()
@@ -97,7 +99,7 @@ def clear_answers(folder: Path) -> list[Path]:
     removed = []
     for path, digest in sorted(answers.items()):
         publication._check_destination(path)
-        if path.is_file() and publication._digest(path.read_bytes()) == digest:
+        if publication._owns_file(digest=digest, path=path):
             publication._check_destination(path)
             path.unlink(missing_ok=True)
             removed.append(path)

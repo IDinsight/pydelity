@@ -578,6 +578,11 @@ async def _ask_before_spending(
         If ``confirm`` answers no.
     """
 
+    # Check the actual spending plan without delaying validation of a
+    # reusable survey when an interrupted run is inspected.
+    await asyncio.to_thread(
+        _check_outputs, follows={step.name for step in estimate.steps}, run=run
+    )
     run.estimated = True
     if estimate.over_max_cost:
         await run.guard.check(check="plan", upper_bound_usd=estimate.expected_usd)
@@ -1389,6 +1394,33 @@ def _chain_windows(
         if loaded.model is not None and loaded.model.windows:
             found[answer.file] = loaded.model.windows
     return found
+
+
+def _check_outputs(*, follows: Collection[str], run: _Run) -> None:
+    """Check predictable destinations before the first request of a run."""
+
+    folder = run.config.output_folder
+    publication._plan_write(folder / FACTS_FILE_NAME)
+    publication._plan_write(folder / SURVEY_FILE_NAME)
+    if _EXTRACTION_STEP in follows:
+        for index in run.selected:
+            publication._plan_write(
+                page_file_path(output_folder=folder, page_index=index)
+            )
+    if _BREAKS_STEP in follows and run.config.verify_page_breaks:
+        selected = set(run.selected)
+        for index in run.selected:
+            if index + 1 in selected:
+                publication._plan_write(
+                    break_file_path(earlier_page_index=index, output_folder=folder)
+                )
+    if _ASSEMBLY_STEP in follows or _TRANSLATION_STEP in follows:
+        publication._plan_write(folder / DOCUMENT_FILE_NAME)
+    if _SCHEMA_STEP in follows:
+        publication._plan_write(folder / SCHEMA_NOTES_FILE_NAME)
+    if _PROJECTION_STEP in follows:
+        publication._plan_write(folder / DOMAIN_FILE_NAME)
+        publication._plan_write(folder / DOMAIN_COVERAGE_FILE_NAME)
 
 
 def _check_pending(
@@ -2973,8 +3005,8 @@ def _planned_translation_estimate(
 def _prepare_folder(folder: Path) -> None:
     """Create the output folder and remove files left by interrupted writes.
 
-    Temporary files are removed from the output folder and from the report's page
-    images; page extraction clears its own folders when it starts.
+    Check recorded writes in the output and report folders. A separate
+    shared root permits cleanup of interrupted upload cache writes only.
 
     Parameters
     ----------
@@ -2984,7 +3016,11 @@ def _prepare_folder(folder: Path) -> None:
 
     publication._check_destination(folder)
     folder.mkdir(exist_ok=True, parents=True)
-    for place in (folder, folder / REPORT_FOLDER_NAME / "pages"):
+    report = folder / REPORT_FOLDER_NAME
+    places = [folder, report, report / "pages"]
+    if publication.authorized():
+        places.append(publication.root(folder))
+    for place in places:
         for leftover in remove_stale_temp_files(place):
             logger.debug("Removed {path}, left by an interrupted write", path=leftover)
 
@@ -4746,6 +4782,7 @@ async def run_pipeline(
     selected = _selected_pages(config=config, pdf=pdf)
     folder = config.output_folder
     source = None if config.document_only else resolve_schema_source(config)
+    publication._plan_write(folder / RUN_FILE_NAME)
     _prepare_folder(folder)
 
     run = _new_run(

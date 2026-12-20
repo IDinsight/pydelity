@@ -33,8 +33,8 @@ together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
 Of 62 approved steps, DEV-001 and DEV-010 carried forward. DEV-007,
-DEV-019, DEV-002, DEV-020, DEV-021 and DEV-004 are complete for this revision.
-The next step is DEV-022, pending explicit continuation.
+DEV-019, DEV-002, DEV-020, DEV-021, DEV-004 and DEV-022 are complete for this
+revision. The next step is DEV-023, pending explicit continuation.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -1252,7 +1252,7 @@ identity, damaged-pair withdrawal and a free rebuild from matching answers.
 
 ### DEV-022 — Identify owned writes before cleaning up
 
-`Status`: `PENDING` `Depends On`: `DEV-004` `Acceptance`: `AC-017, AC-028`
+`Status`: `DONE` `Depends On`: `DEV-004` `Acceptance`: `AC-017, AC-028`
 
 Batch 13 · I-55
 
@@ -1278,6 +1278,180 @@ cleanup and exclude unrelated roots and modes.
 Run `utils/test_files.py`. Simulate a recorded interrupted temporary write
 beside a matching-suffix backup, input alias and foreign entry. Only the proven
 orphan can be removed. Exercise normal retry and estimate with no cleanup.
+
+**Developer results for the approved revision**
+
+- Implemented I-55, user rework P2 in batch 13, under AC-017 and AC-028.
+  The implementation review lists this as a supporting case. It has no
+  separate formal finding. Five of 32 formal findings and eleven of 77
+  primary catalogue entries have their assigned corrections. Reviewer
+  retains formal disposition. Nine of 62 steps are done including the two
+  carried forward. Keep the recovery frame open and await explicit
+  continuation to DEV-023. No material revision or additional name.
+- Assessed at repository root on macOS with Python 3.13.9, clean HEAD
+  `74fe13de1e0311f7a04476c19463ad80eba1933f`. The source diff since
+  `6b23ede` matched DEV-004. SHA-256 of `git diff HEAD -- src/pydelity`
+  is `542ba31c3c0130c668b09dca45b474bb61c9db61507095b1cdabf7d34abacf80`.
+  Scope, design, decisions, context, review, verification and both issue
+  reports matched the DEV-007 hashes. Reconciled the input, ownership,
+  permission and publication rules with the review, `artifacts/issues_to_fix.md`
+  lines 679–702 and `artifacts/issues_validation.md` lines 801–815.
+- Used `PYTHONPATH=src .venv/bin/python -B -` with disposable folders,
+  synthetic PDFs, the approved `irs_form_1040a_1965_scan.pdf`, dummy keys,
+  loopback stand-ins and a nonlocal socket guard. Used a blank PDF and an
+  absent supplement stub for permission checks. Disabled replay. Compared
+  file numbers, times, hashes, request routes and output visibility.
+  No live requests, charges or recovery of obscured content.
+- **Reproduction.** Put `backup.tmp-0123456789abcdef` and a matching
+  temporary output name in each of ten folders. Cleanup used only the
+  suffix. Measurement and a budget stop each deleted four untracked
+  files, a full run deleted 16 and overwrite deleted ten. Estimate
+  deleted none. An unowned `pdf_facts.json` was replaced. DEV-021 already
+  protected active PDF and schema inputs with that suffix. Reran all
+  cases. Every set of 20 files stayed unchanged. Both conflicting inputs
+  still raised `ConfigError` before requests. The unowned output now
+  raises `OutputError` and stays intact.
+- **Orphans.** Interrupted survey replacement after recording the flushed
+  temporary file. Estimate preserved the entire tree. Measurement removed
+  only the recorded orphan and kept 21 unrelated files including one with
+  a record from another folder. An escaping key authorized nothing.
+  Changed bytes, substituted identity with identical bytes, a hard link,
+  a different PDF, a mismatched destination and missing proof all kept the
+  remnant. An active schema alias stopped the call unchanged. A substituted
+  index before cleanup also protected the orphan. A completed rename
+  before publication restored ownership on retry while the interrupted
+  survey stayed out of load. Valid survey reuse needed zero requests.
+- **Process exits.** Ran `.venv/bin/python -B -c` children with sockets
+  disabled and `os._exit(67)` immediately before and after the facts
+  rename and before the first index rename. Neither facts case published
+  the result. Estimate left the tree unchanged. Measurement retried locally,
+  preserving the backup. Before the index commit, both uncertain files
+  remained, one for the facts and one for the index. Corrected the probe
+  to count both and expect `OutputError` on load with no published output.
+- **Replacement and spend.** Initial checks rejected unowned files late
+  on some routes. Moved predictable checks to run setup, the spending
+  decision and original upload. All nine collisions now stopped with zero
+  uploads or model requests even on overwrite. Covered run, facts, survey,
+  uploads, page, document, notes, domain and coverage. Introducing a survey
+  collision during either spending confirmation or cap approval also
+  stopped before a request. Nine more probes rejected foreign proof, a
+  same-byte swap, a copied folder, a wrong destination, a hard link and
+  substitutions of destination, temporary file, index or bytes during sync.
+  Answer cleanup kept an identical substitute and an untracked lookalike.
+- **Retry.** Ordinary and simulated authorized calls each cleaned only
+  their own page or survey orphan. With a different PDF in the child,
+  only shared upload ownership changed in the ordinary index. Interrupted
+  facts, uploads, page, domain and coverage writes resumed and repeated
+  for free after completion. Both domain retries used zero requests.
+  The translated scan produced 22 matching ownership records including
+  uploads and no pending writes. Six cases of missing, malformed or
+  changed pair members and three interrupted saves withheld both members.
+  All nine rebuilt from saved answers with zero requests.
+- **Regression controls.** AD, Z, AA, AF, T, W, R, S and U matched all
+  93 baseline observations, including
+  [F-011](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-011)
+  and I-12. An earlier await before survey validation hid reusable work
+  on immediate cancellation. Moving the check to the spending decision
+  restored the baseline. Six public cancellations and eight preparation
+  failures kept matching and subset resumes free. Repeated 20 permission
+  mismatches, CLI switches, neutral reuse, direct veto and gated load.
+  Explicit and edited schema paths worked, six generated answers refreshed
+  on overwrite and 16 unrelated files stayed intact.
+- **Offline costs.** The six proposal and mapping estimates, holds and
+  ledger values matched the DEV-004 table. Each allowed three requests
+  and used one response with 3,000 input and 600 output tokens, no cache
+  or separate images. Simulated totals per response were USD 0.024,
+  0.048 and 0.018 for Claude Opus 5.5, GPT-6.2 Astra and Gemini 4 Neon.
+  Repeats were free. HTTP 400 details stayed suppressed. The saved document
+  survived and resume requested only proposal and projection.
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=no --disable-warnings \
+  tests/pydelity/utils/test_files.py
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=no --disable-warnings \
+  tests/pydelity/utils/test_files.py \
+  tests/pydelity/pipeline/test_runner.py \
+  tests/pydelity/providers/test_uploads.py \
+  tests/pydelity/extracting/test_extraction.py \
+  --deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=no --disable-warnings -n 4 \
+  --ignore=tests/pydelity/extracting/test_replay.py \
+  --deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models \
+  --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant \
+  --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results \
+  --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest tests
+```
+
+- **Existing tests.** The atomic write test passed with five warnings in
+  0.86 seconds. The focused run exited 1 with 72 passes, five failures,
+  one deselection and nine warnings in 56.23 seconds. The wider run
+  exited 1 with 673 passes, 22 failures and 34 warnings in 123.06 seconds.
+  The 19 DEV-004 failures remain, 17 sanitized diagnostic expectations
+  and two radio expectations. Two of those diagnostics are in the focused
+  run. Retained live and recovery exclusions.
+- **Three changed expectations.** Repeated the three added failures with
+  `pytest.main` and an inline location-only hook. The runner and extraction
+  tests at `pipeline/test_runner.py:578` and `extracting/test_extraction.py:937`
+  expect deletion of manually created temporary names with no write
+  record. The cache test at `providers/test_uploads.py:424` expects
+  replacement of an untracked malformed `uploads.json`. The approved
+  ownership rule requires preservation in all three cases. Independent
+  checks rebuilt tracked facts and survey with one survey request,
+  regenerated a missing crop with one extraction and repaired a damaged
+  tracked upload cache. The untracked cache stopped before upload. Tester
+  retains ownership of tests and verification. The step self-check passed.
+- **Interruption limits.** Combined diagnostics completed their assertions
+  but waited at interpreter shutdown and were interrupted. Compared
+  `git archive --format=tar HEAD src/pydelity` in a disposable directory
+  with the changed tree using isolated Python subprocesses. Injecting
+  `KeyboardInterrupt` directly into a page task at rename left one AnyIO
+  worker waiting in each. Terminated both probes after their 14-second
+  limit. Injecting `CancelledError` in that child alone yielded `KeyError`
+  in both trees. Public cancellation behaved normally. Reran the ownership
+  and retry checks in separate processes with `OSError` at the five write
+  boundaries. All exited cleanly. The same 93 observations matched, with
+  two additional expected cap warnings when run separately.
+- `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache` on the six changed sources,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed with 100% docstring coverage. `.venv/bin/python -B -c` with
+  `find_spec` and `Path.samefile` confirmed all six installed sources.
+  `node .standards/bin/check.mjs`, `markdownlint-cli2 --no-globs` on
+  plan and state and `git diff --check` passed.
+
+**Implementation Notes**
+
+- Under `src/pydelity/`, `pipeline/current.py` records `pending_writes`
+  and `owned_files` in `current.json`. Confined relative keys and strict
+  `file`, `sha256` and `file_id` entries bind the destination, bytes,
+  physical folder and file, and mode. Pending writes also bind the PDF
+  and exact temporary name. `utils/files.py` records the flushed file
+  before rename and transfers identity afterward. Recheck the index,
+  input aliases, destination and temporary file before replacement.
+  Persist ownership separately from result publication using the last
+  committed index. This preserves shared root results and prevents
+  half-written pairs from appearing in `outputs`.
+- `pipeline/runner.py` limits cleanup to selected folders and shared
+  uploads. It checks predictable destinations before spending.
+  `providers/uploads.py` checks the original upload cache before upload.
+  `utils/answers.py` and `proposing/domain_schema.py` require exact
+  identity and bytes for deletion. Same-file damage to noneditable JSON
+  remains repairable. Preserve explicit schema selection and deliberate
+  overwrite reaching schema under DEV-004.
+- No public setting, version bump, dependency or migration. Older and
+  copied outputs without ownership proof can block replacement even on
+  overwrite. Choose a separate folder. Leave unrecorded remnants intact.
+  Identity uses device and file numbers plus birth time when available.
+  Concurrent external writers and actual power loss remain unverified.
+  DEV-023 covers asset cleanup, DEV-024 report withdrawal and DEV-003
+  and DEV-029 later publication recovery. Ledger append remains separate.
+  No private PDF, saved run, supplementary report or other role's artifact
+  changed. Suggested commit
+  `fix: verify output ownership before cleanup and replacement`.
 
 ---
 

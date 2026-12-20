@@ -581,6 +581,10 @@ async def _upload_or_fall_back(  # noqa: PLR0913 - the step's model, the PDF and
     is_range = isinstance(pdf, PdfRange)
     if is_range:
         pdf = pdf.pdf
+    else:
+        await asyncio.to_thread(
+            publication._plan_write, publication.root(output_folder) / UPLOADS_FILE_NAME
+        )
     try:
         file_id, expires_at = await _upload(
             choice=choice,
