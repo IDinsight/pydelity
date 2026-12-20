@@ -1340,6 +1340,7 @@ def _reusable(
         and saved.fingerprint == _document_fingerprint(inputs)
         and not config.overwrite
         and (saved.verified or not config.verify_translation)
+        and publication._reviews_current(saved.answers)
     )
 
 
@@ -1373,14 +1374,6 @@ def _saved_answers(
 ) -> tuple[dict[str, TranslationAnswerFile], dict[str, PlainAnswerFile]]:
     """Read translation and plain answers without scheduling any requests."""
 
-    publication.reviewer(
-        folder=TRANSLATION_FOLDER_NAME,
-        rules=verifier_instructions(
-            "",
-            instructions=config.advanced.translation.instructions,
-            subject="translation",
-        ),
-    )
     if config.overwrite:
         return {}, {}
     folder = config.output_folder / TRANSLATION_FOLDER_NAME
@@ -1607,6 +1600,14 @@ def _translation_inputs(document: DocumentFile, *, config: Config) -> Translatio
         The inputs, as stored in ``document.json``.
     """
 
+    publication.reviewer(
+        folder=TRANSLATION_FOLDER_NAME,
+        rules=verifier_instructions(
+            "",
+            instructions=config.advanced.translation.instructions,
+            subject="translation",
+        ),
+    )
     return TranslationInputs(
         assembly_fingerprint=document.assembly.fingerprint,
         instructions=config.advanced.translation.instructions,

@@ -2503,8 +2503,8 @@ def _previous_document(
 ) -> DocumentFile | None:
     """Find the source of held variants after a page or verdict changed.
 
-    Only a published document can satisfy the reuse check for the whole
-    assembly. A withdrawn one can supply variants for matching texts.
+    An intact document whose inputs have changed can still supply variants
+    for matching texts after the planner rules out whole-document reuse.
     """
 
     if config.overwrite:
@@ -3638,6 +3638,7 @@ def plan_assembly(
         and saved.assembly.fingerprint == _document_fingerprint(inputs)
         and not config.overwrite
         and (saved.assembly.verified or not config.verify_assembly)
+        and publication._reviews_current(saved.assembly.answers)
     ):
         if not quiet:
             logger.info("Assembly: {name} reused", name=DOCUMENT_FILE_NAME)

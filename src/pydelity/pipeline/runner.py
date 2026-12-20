@@ -1853,9 +1853,6 @@ async def _extraction(
         run.pages.update(
             {page.page_index: page.saved for page in other if page.saved is not None}
         )
-        publication.invalidate(
-            *(f"{PAGES_FOLDER_NAME}/{page.page_index:04d}.json" for page in to_extract)
-        )
         publication.select_outputs(
             expected={
                 f"{PAGES_FOLDER_NAME}/{page.page_index:04d}.json": (
@@ -2749,7 +2746,7 @@ def _new_run(
     pdf: PdfInfo,
     selected: list[int],
 ) -> _Run:
-    """Start a run's record, with a new run ID and its ``max_cost`` guard.
+    """Suspend unchecked results and start a run with its ``max_cost`` guard.
 
     Parameters
     ----------
@@ -2770,6 +2767,8 @@ def _new_run(
         such as ``20261118T141500Z-9f86d081``.
     """
 
+    # Standalone calls also prepare the survey and can stop before selection.
+    publication.suspend_pages(config.output_folder, include_survey=True)
     return _Run(
         config=config,
         guard=SpendGuard(
@@ -2967,19 +2966,6 @@ async def _page_breaks(
         if len(run.breaks) == len(planned):
             step.end("reused")
             return "completed"
-        publication.invalidate(
-            DOCUMENT_FILE_NAME,
-            *(
-                break_file_path(
-                    earlier_page_index=one.earlier_page_index,
-                    output_folder=config.output_folder,
-                )
-                .relative_to(config.output_folder)
-                .as_posix()
-                for one in planned
-                if one.saved is None and one.unverified is None
-            ),
-        )
         await _judge_breaks(
             planned, confirm=confirm, counts=counts, follows=follows, run=run
         )
@@ -4225,7 +4211,6 @@ async def _survey(
             step.end("reused")
             return run.survey
 
-        publication.invalidate(SURVEY_FILE_NAME)
         async with _step_model(
             choice=config.survey_model,
             pdf=run.pdf,
@@ -5019,7 +5004,6 @@ async def run_pipeline(
     with collect_warnings() as collected, _guard_schema(run, record=True):
         run.warnings = collected
         _warn_other_pdf(folder=folder, sha256=pdf.sha256)
-        publication.suspend_pages(folder, include_survey=True)
         write_model_atomic(
             model=_record(run, error=None, status="running"),
             path=folder / RUN_FILE_NAME,

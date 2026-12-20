@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Sixteen of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Seventeen of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -46,11 +46,11 @@ DEV-005 records durable dispatch intents and response receipts.
 DEV-026 reconciles interrupted ledger writes. The user selected the
 DEV-024 correction after DEV-026, then continued with DEV-027.
 DEV-027 preserves proof of missing spend history. DEV-028 now reports
-incomplete accounting and checks it before spending. Eight of 32 findings
-and 18 of 77 primary cases have their assigned implementation. Formal
+incomplete accounting and checks it before spending. DEV-003 preserves
+validated paid work through suspension and refusal. Nine of 32 findings
+and 19 of 77 primary cases have their assigned implementation. Formal
 disposition remains with Reviewer. All 18 batches and resolved controls
-remain in the plan. Pause for explicit continuation with DEV-003 only.
-Keep a pause after each step.
+remain in the plan. Pause for explicit continuation with DEV-029 only.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -3530,7 +3530,7 @@ approval.
 
 ### DEV-003 — Suspend incompatible outputs without discarding paid candidates
 
-`Status`: `PENDING` `Depends On`: `DEV-028` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-028` `Acceptance`:
 `AC-005, AC-027, AC-028, AC-029, AC-030, AC-031, AC-034`
 
 Batch 5 · I-09
@@ -3559,6 +3559,154 @@ Run `pipeline/test_runner.py`. AC with a USD 0.01 limit. Decline a changed
 survey or review, inspect while stopped, then revert for zero requests. A real
 input change keeps affected work pending. Run Z, AA and AF with partial pages,
 changed breaks and both verification directions.
+
+**Developer results for the approved revision**
+
+- **Assignment.** Group 3, DEV-003 only. Implemented the correction for
+  [F-017](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-017)
+  (P1, batch 5, I-09). Retained
+  [F-011](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-011)
+  and I-12 as resolved regression controls. Reviewer retains formal
+  disposition. No additional catalogue credit, name or plan revision.
+- **Inputs.** Worked from the repository root on macOS with Python
+  3.13.9 on `tz6/evals`. Clean entry HEAD
+  `0cb7eb86a3177d4c4a3909d8d766fa128c305391`, `src` tree
+  `f39fead2b9f327e2334abf04766b3e656e21ae58`, `tests` tree
+  `d491308ce053cc437ee51470c42d296182dedc99`. Incoming source diff
+  from `ed0ed98` matched DEV-028. Entry plan and state SHA-256
+  prefixes `08274a585aa3bf97` and `cdc2880225c27100`. Scope, design,
+  context, decisions, verification, formal review and both supplementary
+  reports matched DEV-007. Assessed the listed criteria, scope lines
+  90–94 and 253–279, design lines 948–1026, 1135–1144 and 1201–1210,
+  decisions lines 79–92 and 267–283, context lines 185–197 and 461–476,
+  review AC, Z, AA, AF and the findings, verification of reuse and
+  interruption, `artifacts/issues_to_fix.md` lines 361–383 and
+  `artifacts/issues_validation.md` lines 542–557. Final
+  `git diff HEAD -- src/pydelity | shasum -a 256` gave
+  `e1a5304e267035109aaadc8c36b52730c89d9b0b9bb09d146051b69ad90e8554`.
+- **Before.** Ran `PYTHONPATH=src .venv/bin/python -B -` with review
+  A's loopback stand-ins, dummy keys, external sockets blocked, replay
+  disabled, disposable roots, synthetic pages and the approved
+  `irs_form_1040a_1965_scan.pdf` fixture. Reproduced AC in independent
+  French runs with pause off. At USD 0.01, changing survey instructions
+  or requiring page reviews stopped before sending. Reverting repeated
+  one survey or two extractions and a break judgment. A reviewed survey
+  repeated both requests. The bytes survived. Withdrawal before the
+  spending decision removed the entries needed to validate them.
+  Some suspensions also replaced the original input fingerprint.
+- **Correction.** In `pipeline/current.py`, the required `candidates`
+  mapping in `current.json` holds suspended entries under the same PDF
+  and permission. Only planners can consult them. The original inputs,
+  hashes, dependencies and review proof stay intact. A change of PDF
+  clears eligibility. Restrict names, reject overlapping publication,
+  check visibility in both sets and keep ownership separate. Confirm
+  the complete dependency list and matching fingerprints. Recheck bytes
+  and published inputs under the writer lock before restoring a selection
+  in one index write. Treat domain and coverage as a pair. Successful
+  replacement retires the old entry. Keep independent answer files
+  available by their own keys. Estimates never publish candidates.
+- **Startup and review.** In `pipeline/runner.py` suspend before full
+  or standalone survey preparation. An intermediate check failed before
+  standalone survey selection and still showed the previous run. Moving
+  suspension to shared startup hid all seven results and the old record
+  in that check. Removed redundant page and break invalidations. In
+  `utils/answers.py` check the answer filename against its fingerprint.
+  Recompute proposal hashes for breaks and downstream answers, including
+  chain windows. Use the recorded original for corrected surveys and
+  pages. An intermediate probe found that a whole translation bypassed
+  its review checks. In `assembling/assembly.py` and
+  `translating/translation.py` check the reviews used by each saved
+  result before accepting it. Register translation rules before reuse.
+- **Refusal and rollback.** With the same command, all eight full-run
+  cases stopped with zero sends and kept changed work pending. This
+  covered survey instructions with review off and on, plus enabling
+  verification separately from extraction through projection. Returning
+  to the original inputs estimated and sent zero requests. Reload,
+  accounting and results agreed. The USD 0.000001 reviewed survey also
+  passed. Each of seven standalone refusals hid unchecked dependents
+  without publishing a record or report. During explicit refusal of a
+  survey or page review the callback saw no pages or later results.
+  Only the latter retained the survey. Reload after refusal agreed.
+  Five successive refusals and both single-page selections retained all
+  ten original responses worth USD 0.240. Estimates preserved hashes,
+  file identities and modification times.
+- **Ownership.** Review AC's literal directory copies now reject implicit
+  schema use. Document-only execution also rejects replacement of the
+  copied run record. Both changes left both copies intact with zero sends.
+  Used runs in their original directories to exercise the budget decision.
+  An edited schema survived refusal, with mapping and projection pending.
+  Restoring the original schema reused everything. A different PDF
+  inherited no candidate. Overlap, an ineligible candidate, an escaping
+  dependency, a permission mismatch and a missing candidate field each
+  blocked inspection and estimation.
+- **Negative controls.** Altered prompt, original proposal and review
+  hashes separately at all seven stages. Each affected stage stayed
+  pending. Altered verifier instructions in memory at assembly,
+  translation, schema and projection. Refusal then reversion sent
+  nothing. Invalidating one review in each of those stages separately
+  required just its verifier. Enabling verification in pipeline order
+  added 2, 5, 1, 2, 2, 1 and 1 responses. Each switch back added zero.
+  Removed recorded dependencies in six results and changed bytes in
+  eleven files separately. Changed paid inputs stayed pending. Damaged
+  document, notes and either member of the domain pair rebuilt locally
+  from intact answers. Both cross-links matched. Changing a page between
+  planning and publication failed without exposing it. Restoring the
+  bytes required no request. Successful survey replacement required one
+  request, paused, then resumed free. Earlier instructions became pending.
+- **Regressions.** Z cancellation and AA preparation failure hid pages,
+  breaks and all later results. Same-input resumes cost nothing. Changed
+  neighbors, language, styles, extraction instructions and supplied
+  schema required 3, 2, 8, 3 and 1 responses on resume. A fresh survey
+  and a changed rotation resumed with zero and four. AF extracted the
+  missing third page once per pause. Only unchanged settings exposed
+  the first break. Reassembly kept nine translations after one joiner
+  request. Disabling plain text kept all nine sets without a request.
+  AF's separate loss of verifier objections still reproduces and stays
+  assigned to DEV-047. Repeated DEV-024's seven protected reports and
+  clean replacement. Repeated DEV-028's three verified provider checks
+  with 20 simulated responses each. Refusal, free reuse and accounting
+  restoration added none.
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=no --disable-warnings -n 4 \
+  tests/pydelity/pipeline/test_runner.py \
+  tests/pydelity/verifying/test_verification.py \
+  tests/pydelity/assembling/test_reruns.py \
+  tests/pydelity/translating/test_translation.py \
+  tests/pydelity/proposing/test_domain_schema.py \
+  tests/pydelity/test_context_window.py
+```
+
+- **Existing tests.** Focused exit 1 twice with 122 passed, six failed
+  and 31 warnings in 43.49 and 44.63 seconds. Reran the six failed
+  node IDs with the same options except `--tb=short`. All six failed
+  in 7.55 seconds. Three expect original provider messages, two expect
+  detailed break logs and the runner expects deletion of an unowned
+  temporary file. Kept the privacy and ownership safeguards. Repeated
+  the wider DEV-024 command verbatim with the same paid, replay and
+  recovery exclusions. Both runs exited 1 with 670 passed, 25 failed
+  and 42 warnings in 123.98 and 125.78 seconds. Sorted failed node IDs
+  matched DEV-028 in both runs. No new failing test.
+- **Source and record checks.** Used `.venv/bin/ruff format --no-cache`
+  on the changed sources. Passed
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache` on the five sources,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  with 100% docstring coverage. Verified the five imports, API, survey,
+  break, schema and projection with `.venv/bin/python -B -c`,
+  `find_spec` and `Path.samefile`. Checked
+  `node .standards/bin/check.mjs`, `markdownlint-cli2 --no-globs` on
+  plan and state and `git diff --check`.
+- **Limits and resumption.** One writer per root. Older indexes without
+  `candidates` fail validation. No migration or version change. Keep
+  interrupted publication in DEV-029 and equivalent measurements in
+  DEV-030. No power-loss, native Windows or Python 3.14 check. No live
+  calls, real charges, obscured content recovery, private PDF or saved
+  run access, issue report edits, changes to other roles' artifacts or
+  automatic commit. Retain frame 1 and pause for explicit continuation
+  with DEV-029 only. Suggested commit
+  `fix(pipeline): preserve validated paid work across refused plans`.
 
 ---
 

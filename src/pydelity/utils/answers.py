@@ -159,15 +159,18 @@ def load_answers[FileT: BaseModel](  # noqa: PLR0913 - answer and review options
         damage, model = loaded.damage, loaded.model
         if model is not None:
             answer_fingerprint, version = _shared(model)
-            if version.split(".", maxsplit=1)[0] == major:
+            if path.name != answer_file_name(fingerprint=answer_fingerprint, kind=kind):
+                damage = f"{path.name} does not match the saved answer's fingerprint"
+            elif version.split(".", maxsplit=1)[0] == major:
                 found[answer_fingerprint] = (
                     publication.reviewed(model, path=path) if check_review else model
                 )
                 continue
-            damage = (
-                f"{path.name} has schema version {version}; this pydelity reads "
-                f"version {major}.x"
-            )
+            else:
+                damage = (
+                    f"{path.name} has schema version {version}; this pydelity reads "
+                    f"version {major}.x"
+                )
         if not quiet and damage is not None:
             warn(
                 f"{damage}; asking for its answer again",
