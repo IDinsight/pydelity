@@ -30,8 +30,8 @@ from pydelity.surveying.schemas import (
 )
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import load_model, write_model_atomic
-from pydelity.utils.fingerprints import fingerprint
 from pydelity.utils.pdf import PdfInfo
+from pydelity.utils.visibility import VISIBILITY_SHA256
 
 # How much of a repeated line the summary quotes.
 _QUOTED_CHARS = 60
@@ -428,13 +428,14 @@ def facts_fingerprint(pdf_sha256: str) -> str:
         `PROBE_VERSION` and facts schema version.
     """
 
-    return fingerprint(
-        {
+    return publication.request(
+        inputs={
             "pdf_sha256": pdf_sha256,
             "probe_version": PROBE_VERSION,
-            "visibility": "glyph coverage",
             "schema_version": FACTS_SCHEMA_VERSION,
-        }
+        },
+        prompt=None,
+        visibility_sha256=VISIBILITY_SHA256,
     )
 
 

@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydelity.errors import ConfigError, OutputError
 from pydelity.utils import files
 from pydelity.utils.fingerprints import fingerprint
+from pydelity.utils.visibility import VISIBILITY_SHA256
 
 if TYPE_CHECKING:
     # Package Library
@@ -70,7 +71,23 @@ class _Output(BaseModel):
     def suspended_fingerprint(self, name: str) -> str:
         """Identify intact bytes whose inputs still need checking."""
 
+        if name in _NEUTRAL or name.startswith("pages/"):
+            return fingerprint(
+                [name, self.sha256, self.prompt_sha256, VISIBILITY_SHA256]
+            )
         return fingerprint([name, self.sha256, None])
+
+    def visible_inputs(self, name: str) -> bool:
+        """Check the visibility rule even while the saved answer is suspended."""
+
+        if self.prompt_sha256 is None:
+            return False
+        return self.fingerprint in {
+            self.suspended_fingerprint(name),
+            _visible_fingerprint(
+                prompt_sha256=self.prompt_sha256, visibility_sha256=VISIBILITY_SHA256
+            ),
+        }
 
 
 class _Index(BaseModel):
@@ -321,6 +338,37 @@ def _entry(*, data: bytes, index: _Index, name: str) -> _Output:
     )
 
 
+def _filter_visibility(index: _Index) -> None:
+    """Withhold unproven inputs before inspection, planning or neutral copies.
+
+    Drop only in-memory references. Estimates and loads do not write the index.
+    Keep proposal hashes to distinguish a user edit from a generated schema.
+    """
+
+    unsafe = {
+        name
+        for name, entry in index.outputs.items()
+        if (name in _NEUTRAL or name.startswith("pages/"))
+        and not entry.visible_inputs(name)
+    }
+    if not unsafe:
+        return
+
+    index.proposal_sha256 = _schema_hashes(index)
+    index.dependencies = {}
+    removed = _dependents(index=index, names=unsafe)
+    # Retained answers and reviews need not have a direct file dependency.
+    # Only proven prerequisites and independent pages can survive this boundary.
+    index.outputs = {
+        name: entry
+        for name, entry in index.outputs.items()
+        if name not in removed
+        and (
+            name in _NEUTRAL or name.startswith(("pages/", "figures/", "page_breaks/"))
+        )
+    }
+
+
 def _in_recovered(path: Path) -> bool:
     """Recognize reserved paths even when their index is missing."""
 
@@ -348,6 +396,7 @@ def _index(folder: Path, *, authorized: bool) -> _Index | None:
             _relative(dependency)
         if name in (_INDEX, *_SHARED):
             raise OutputError(f"Unexpected result in {path}")
+    _filter_visibility(index)
     return index
 
 
@@ -507,6 +556,14 @@ def _schema_hashes(index: _Index) -> tuple[str, ...]:
     if entry is not None and entry.proposal_sha256 is not None:
         return (entry.proposal_sha256,)
     return index.proposal_sha256
+
+
+def _visible_fingerprint(*, prompt_sha256: str, visibility_sha256: str) -> str:
+    """Bind the complete request digest to the filter used to prepare it."""
+
+    return fingerprint(
+        {"prompt_sha256": prompt_sha256, "visibility_sha256": visibility_sha256}
+    )
 
 
 def _withdraw(
@@ -874,11 +931,20 @@ def remember(*, key: str, proposal: BaseModel) -> None:
         )
 
 
-def request(*, inputs: dict[str, Any], prompt: object) -> str:
+def request(
+    *, inputs: dict[str, Any], prompt: object, visibility_sha256: str | None = None
+) -> str:
     """Hash the stable prompt independently of runtime cost and concurrency."""
 
     digest = fingerprint(prompt)
     key = fingerprint(inputs | {"prompt_sha256": digest})
+    if visibility_sha256 is not None:
+        # Keep the full request digest in the index. This lets a reader verify
+        # the filter before opening any saved hints, corrections or reviews.
+        digest = key
+        key = _visible_fingerprint(
+            prompt_sha256=digest, visibility_sha256=visibility_sha256
+        )
     active = _ACTIVE.get()
     if active is not None:
         active.prompts[key] = digest

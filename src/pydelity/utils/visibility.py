@@ -11,17 +11,53 @@ import pymupdf
 from pymupdf import mupdf
 
 # Package Library
+from pydelity.utils.fingerprints import fingerprint
 from pydelity.utils.pdf import TEXT_FLAGS
 
-# Ignore near-transparent edge pixels where rounding can admit nearby marks.
-_MIN_COVERAGE = 16
+# Sample ordinary controls at the same resolution as glyphs. Ignore a printed
+# outline up to one point wide when comparing the interiors of the two states.
+_CONTROL_MARGIN = 1
+_CONTROL_STATES = 2
+# A malformed widget or appearance can prevent PyMuPDF from parsing the
+# dictionary, computing its placement or drawing the control.
+_FIELD_ERRORS = (
+    ArithmeticError,
+    AttributeError,
+    LookupError,
+    RuntimeError,
+    TypeError,
+    ValueError,
+    mupdf.FzErrorBase,
+)
+_MAX_CONTROL_SIDE = 1024
 _MAX_SIDE = 20_000
 _MIN_CONTRAST = 24
+_MIN_COVERAGE = 16
 _SAMPLE_DPI = 144
 _TILE = 32
 
 type _Character = tuple[int, float, float]
 
+VISIBILITY_SHA256 = fingerprint(
+    {
+        "controls": [
+            "isolated widget, normal appearances, displayed ink and distinct interiors",
+            "reject overlap and extra clips, count visible spans",
+            _CONTROL_MARGIN,
+            _CONTROL_STATES,
+            _MAX_CONTROL_SIDE,
+        ],
+        "glyphs": [
+            "uncovered glyph coverage with displayed contrast and complete spans",
+            _MAX_SIDE,
+            _MIN_COVERAGE,
+            TEXT_FLAGS | pymupdf.TEXT_IGNORE_ACTUALTEXT,
+        ],
+        "minimum_contrast": _MIN_CONTRAST,
+        "renderer": [pymupdf.VersionBind, pymupdf.VersionFitz],
+        "sample_dpi": _SAMPLE_DPI,
+    }
+)
 VISIBLE_PAGE = (
     "Use only the displayed pages and supplied evidence. Never search the PDF for "
     "hidden layers, covered text or undisplayed form values."
@@ -243,6 +279,38 @@ class _Paint(pymupdf.JM_new_bbox_device_Device):
             self.result[-1] = (self._operation, self.result[-1][1])
 
 
+def _appearance(*, box: pymupdf.Rect, shape: mupdf.PdfObj) -> bytes:
+    """Compare control graphics on white without ever removing page paint.
+
+    The temporary page contains just a reference copy of one normal appearance.
+    Its rectangle has the same subpixel alignment as the displayed widget.
+    """
+
+    bounds = box.irect
+    rect = box * pymupdf.Matrix(1, 0, 0, -1, -bounds.x0, bounds.y1)
+    with pymupdf.open() as sample:
+        page = sample.new_page(height=bounds.height, width=bounds.width)
+        copied = mupdf.pdf_graft_object(
+            dst=mupdf.pdf_document_from_fz_document(sample.this), obj=shape
+        )
+        xref = sample.get_new_xref()
+        sample.update_object(
+            text=(
+                f"<</Type/Annot/Subtype/Stamp/Rect [{' '.join(map(str, rect))}]"
+                f"/AP<</N {copied.pdf_to_num()} 0 R>>>>"
+            ),
+            xref=xref,
+        )
+        sample.xref_set_key(key="Annots", value=f"[{xref} 0 R]", xref=page.xref)
+        page = sample.reload_page(page)
+        # MuPDF clips the form once to its own box. A second clip or a
+        # transparency group can mask just the mark.
+        paths = page.get_drawings(extended=True)
+        if [p["type"] for p in paths if p["type"] in {"clip", "group"}] != ["clip"]:
+            return b""
+        return page.get_pixmap(colorspace=pymupdf.csGRAY).samples
+
+
 def _box_contrast(box: pymupdf.Rect, *, image: pymupdf.Pixmap) -> bool:
     """Skip a second sample if even the whole box has too little contrast."""
     colors = image.color_count(clip=box, colors=True)
@@ -284,6 +352,129 @@ def _contrast(
     return False
 
 
+def _control_shapes(
+    *, page: pymupdf.Page, widget: pymupdf.Widget
+) -> tuple[bool, mupdf.PdfObj, mupdf.PdfObj] | None:
+    """Find the declared normal states before checking their displayed paint."""
+
+    if page.parent is None:
+        return None
+    doc = mupdf.pdf_document_from_fz_document(page.parent.this)
+    field = mupdf.pdf_load_object(doc=doc, num=widget.xref)
+    normal = field.pdf_dict_getp("AP/N")
+    state = field.pdf_dict_gets("AS")
+    if (
+        not state.pdf_is_name()
+        or normal.pdf_dict_len() != _CONTROL_STATES
+        or not field.pdf_dict_gets("OC").pdf_is_null()
+        or field.pdf_dict_gets("F").pdf_to_int()
+        & (
+            pymupdf.PDF_ANNOT_IS_INVISIBLE
+            | pymupdf.PDF_ANNOT_IS_NO_VIEW
+            | pymupdf.PDF_ANNOT_IS_HIDDEN
+            | pymupdf.PDF_ANNOT_IS_TOGGLE_NO_VIEW
+        )
+    ):
+        return None
+
+    shapes = {
+        normal.pdf_dict_get_key(i).pdf_to_name(): normal.pdf_dict_get_val(i)
+        for i in range(_CONTROL_STATES)
+    }
+    shown = state.pdf_to_name()
+    if shown not in shapes or "Off" not in shapes:
+        return None
+    active = shapes.pop(shown)
+    other = next(iter(shapes.values()))
+    if active.pdf_to_num() == other.pdf_to_num() or not all(
+        shape.pdf_is_stream()
+        and shape.pdf_dict_gets("Subtype").pdf_to_name() == "Form"
+        and shape.pdf_dict_gets("OC").pdf_is_null()
+        and not mupdf.pdf_xobject_bbox(shape).fz_is_empty_rect()
+        for shape in (active, other)
+    ):
+        return None
+
+    return shown != "Off", active, other
+
+
+def _control_state(*, page: pymupdf.Page, widget: pymupdf.Widget) -> bool | None:
+    """Match a displayed control to its active normal appearance only."""
+
+    shapes = _control_shapes(page=page, widget=widget)
+    if shapes is None:
+        return None
+    checked, active, other = shapes
+    scale = pymupdf.Matrix(_SAMPLE_DPI / 72, _SAMPLE_DPI / 72)
+    rect = pymupdf.Rect(widget.rect)
+    box = rect * scale
+    if max(box.width, box.height) > _MAX_CONTROL_SIDE:
+        return None
+    displayed = page.get_pixmap(
+        clip=rect * page.rotation_matrix,
+        colorspace=pymupdf.csGRAY,
+        matrix=page.derotation_matrix * scale,
+    )
+    if displayed.irect != box.irect or not _box_contrast(box, image=displayed):
+        return None
+    ink = _appearance(box=box, shape=active)
+    if not ink or max(ink) - min(ink) < _MIN_CONTRAST:
+        return None
+    if _distinct(
+        active=ink,
+        displayed=displayed,
+        other=_appearance(box=box, shape=other),
+    ):
+        return checked
+    return None
+
+
+def _distinct(*, active: bytes, displayed: pymupdf.Pixmap, other: bytes) -> bool:
+    """Require agreement with the displayed interior and a visible difference."""
+
+    if len(active) != len(other):
+        return False
+    margin = round(_CONTROL_MARGIN * _SAMPLE_DPI / 72)
+    pixels = displayed.samples_mv
+    width = displayed.width
+    differs = False
+    for row in range(margin, displayed.height - margin):
+        for col in range(margin, width - margin):
+            i = row * width + col
+            if abs(pixels[i] - active[i]) >= _MIN_CONTRAST:
+                return False
+            if abs(pixels[i] - other[i]) >= _MIN_CONTRAST:
+                differs = True
+    return differs
+
+
+def _isolated(
+    *,
+    annotations: list[pymupdf.Rect],
+    box: pymupdf.Rect,
+    page: pymupdf.Page,
+    paint: list[tuple[str, pymupdf.Rect]],
+    widgets: list[pymupdf.Widget],
+) -> bool:
+    """Allow a narrow printed frame, with separate checks on its interior."""
+
+    if box.is_empty or not page.rect.contains(box * page.rotation_matrix):
+        return False
+    if any(box.intersects(rect) for rect in annotations):
+        return False
+    if sum(box.intersects(peer.rect) for peer in widgets) != 1:
+        return False
+    margin = _CONTROL_MARGIN
+    frame = pymupdf.Rect(
+        box.x0 - margin, box.y0 - margin, box.x1 + margin, box.y1 + margin
+    )
+    return not any(
+        box.intersects(rect)
+        and not (kind == "stroke-path" and rect.contains(box) and frame.contains(rect))
+        for kind, rect in paint
+    )
+
+
 def _masked_widgets(page: pymupdf.Page) -> list[pymupdf.Rect]:
     """Exclude unreadable and masked fields without losing other fields."""
     masked = []
@@ -307,6 +498,23 @@ def _masked_widgets(page: pymupdf.Page) -> list[pymupdf.Rect]:
         ):
             masked.append(widget.rect)
     return masked
+
+
+def _page_paint(page: pymupdf.Page) -> list[tuple[str, pymupdf.Rect]]:
+    """Collect only the bounds of page marks, without rendering a background."""
+
+    marks = []
+    device = pymupdf.JM_new_bbox_device(inc_layers=False, rc=marks)
+    try:
+        mupdf.fz_run_page_contents(
+            cookie=mupdf.FzCookie(),
+            dev=device,
+            page=page.this,
+            transform=mupdf.FzMatrix(*page.derotation_matrix),
+        )
+    finally:
+        mupdf.fz_close_device(device)
+    return [(kind, pymupdf.Rect(box)) for kind, box in marks if kind != "ignore-text"]
 
 
 def _positions(
@@ -437,3 +645,49 @@ def visible_blocks(page: pymupdf.Page, *, styles: bool = False) -> list[dict[str
         # Malformed appearances and unsupported device operations cost only hints.
         return []
     return blocks
+
+
+def visible_controls(page: pymupdf.Page) -> dict[int, bool]:
+    """Return only states with visible ink attributable to one control.
+
+    A printed outline can surround a widget. Any other intersecting page mark,
+    annotation or widget makes the state uncertain. Never sample a covered field.
+    """
+
+    try:
+        widgets = list(page.widgets())
+        controls = [
+            widget
+            for widget in widgets
+            if widget.field_type
+            in {pymupdf.PDF_WIDGET_TYPE_CHECKBOX, pymupdf.PDF_WIDGET_TYPE_RADIOBUTTON}
+            and widget.field_display not in {1, 3}
+            and not widget.field_flags & pymupdf.PDF_TX_FIELD_IS_PASSWORD
+        ]
+        if not controls or any(not ref for ref, *_ in page.annot_xrefs()):
+            return {}
+        paint = _page_paint(page)
+        annotations = [annotation.rect for annotation in page.annots()]
+    except _FIELD_ERRORS:
+        # Without the other bounds no control on this page is proven isolated.
+        return {}
+
+    states = {}
+    for widget in controls:
+        box = widget.rect
+        try:
+            if not _isolated(
+                annotations=annotations,
+                box=box,
+                page=page,
+                paint=paint,
+                widgets=widgets,
+            ):
+                continue
+            state = _control_state(page=page, widget=widget)
+        except _FIELD_ERRORS:
+            # Unsupported or broken appearances cost only this measurement.
+            state = None
+        if state is not None:
+            states[widget.xref] = state
+    return states

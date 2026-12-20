@@ -95,6 +95,7 @@ from pydelity.utils.coroutines import warn
 from pydelity.utils.files import load_model, write_model_atomic
 from pydelity.utils.fingerprints import prompt_hash
 from pydelity.utils.pdf import PdfInfo, PdfRange, cut_pages
+from pydelity.utils.visibility import VISIBILITY_SHA256
 
 # The label for content that no other label fits, which every profile has.
 _OTHER_LABEL = Label(
@@ -1711,7 +1712,6 @@ def survey_fingerprint(inputs: SurveyInputs) -> str:
     """
 
     return publication.request(
-        prompt=inputs.prompt_sha256,
         inputs=inputs.model_dump(
             include={
                 "facts_fingerprint",
@@ -1725,6 +1725,8 @@ def survey_fingerprint(inputs: SurveyInputs) -> str:
             mode="json",
         )
         | {"schema_version": SURVEY_SCHEMA_VERSION},
+        prompt=inputs.prompt_sha256,
+        visibility_sha256=VISIBILITY_SHA256,
     )
 
 

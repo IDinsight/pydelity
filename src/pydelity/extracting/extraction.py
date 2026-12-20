@@ -124,6 +124,7 @@ from pydelity.utils.files import (
     write_model_atomic,
 )
 from pydelity.utils.fingerprints import prompt_hash
+from pydelity.utils.visibility import VISIBILITY_SHA256
 
 # Instructions and a small profile before the survey is available. Count the
 # answer or verdict format separately, along with each available neighbor.
@@ -1482,6 +1483,7 @@ def page_fingerprint(inputs: PageInputs) -> str:
             "recover_obscured": publication.authorized(),
         },
         prompt=publication.page_prompts()[inputs.context.page_index].prompt,
+        visibility_sha256=VISIBILITY_SHA256,
     )
 
 
