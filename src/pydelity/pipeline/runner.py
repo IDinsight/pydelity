@@ -184,7 +184,7 @@ from pydelity.proposing.schemas import MappingAnswer, ProposalAnswer, SchemaNote
 from pydelity.providers.factory import build_model, output_mode
 from pydelity.providers.ledger_model import LedgerContext, LedgerModel
 from pydelity.providers.profiles import ModelChoice, PdfTransport, parse_model
-from pydelity.report.html import REPORT_FILE_NAME, ReportInputs, write_report
+from pydelity.report.html import ReportInputs, write_report
 from pydelity.report.images import REPORT_FOLDER_NAME, render_pages
 from pydelity.report.schemas import ReportManifest
 from pydelity.review import ReviewIssue
@@ -2464,7 +2464,7 @@ def _log_estimate(estimate: CostEstimate) -> None:
     )
 
 
-def _log_pause(record: RunRecord, *, overwrite: bool) -> None:
+def _log_pause(record: RunRecord, *, overwrite: bool, report: Path | None) -> None:
     """Log why the run paused and how to go on.
 
     The step the run paused after is the last one that was not skipped. The lines
@@ -2476,6 +2476,8 @@ def _log_pause(record: RunRecord, *, overwrite: bool) -> None:
         The run's final record.
     overwrite
         Whether the run had ``overwrite`` set.
+    report
+        The report written for this run, if available.
     """
 
     summary = logger.bind(**{SUMMARY_LOG_KEY: True})
@@ -2511,11 +2513,10 @@ def _log_pause(record: RunRecord, *, overwrite: bool) -> None:
         wrote = "translation wrote new translations"
         check, then = DOCUMENT_FILE_NAME, "make the domain schema"
     summary.info(
-        "Paused after {wrote}. Check {check} and {report}, then run pydelity again "
+        "Paused after {wrote}. Check {check}, then run pydelity again "
         "to {then}, or pass --no-pause (pause=False in Python) to run every step at "
         "once.",
-        check=check,
-        report=REPORT_FILE_NAME,
+        check=check if report is None else f"{check} and {report.name}",
         then=then,
         wrote=wrote,
     )
@@ -2611,7 +2612,7 @@ def _log_summary(record: RunRecord, *, report: Path | None, run: _Run) -> None:
             "spend so far still counts toward max_cost."
         )
     if record.status == "paused":
-        _log_pause(record, overwrite=run.config.overwrite)
+        _log_pause(record, overwrite=run.config.overwrite, report=report)
     outputs = [name for step in record.steps for name in step.outputs]
     files = [RUN_FILE_NAME, *dict.fromkeys(outputs)]
     if report is not None:

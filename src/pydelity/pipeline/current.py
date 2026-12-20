@@ -59,6 +59,7 @@ _GENERATED = re.compile(
 _INDEX = "current.json"
 _NEUTRAL = ("pdf_facts.json", "pdf_survey.json")
 _PAIR = ("domain.json", "domain_coverage.json")
+_REPORT_INPUTS = ("report/manifest.json", "run.json")
 _RESULT_FILES = (
     "document.json",
     "report.html",
@@ -277,20 +278,27 @@ def _begin_write(
     )
     index.pending_writes[key] = record
     _persist_writes(folder=folder, index=index)
+    if name == "report.html":
+        # Check links before the final checks of both sides of the rename.
+        _check_report_inputs(folder)
 
 
-def _bound_index(folder: Path, *, authorized: bool, digest: str) -> _Index:
-    """Keep prior proposal and image hashes only for safe replacement."""
+def _bind_index(*, active: _Session, digest: str, folder: Path) -> None:
+    """Keep ownership proof separate from results for the selected PDF."""
 
-    active = _ACTIVE.get()
-    hashes = (
-        active.asset_hashes
-        if active is not None and folder == active.selected
-        else None
-    )
+    authorized = folder != active.root
+    hashes = active.asset_hashes if folder == active.selected else None
     index = _index(assets=hashes, authorized=authorized, folder=folder)
     if index is None:
-        return _Index(outputs={}, pdf_sha256=digest, recover_obscured=authorized)
+        active.indexes[folder] = _Index(
+            outputs={}, pdf_sha256=digest, recover_obscured=authorized
+        )
+        return
+
+    # A completed rename belongs to the binding that recorded the write.
+    # Keep the old report identifiable until the first actual replacement.
+    active.indexes[folder] = index
+    _recover_writes(folder=folder, index=index)
     if index.pdf_sha256 != digest:
         index.proposal_sha256 = _schema_hashes(index)
         index.dependencies = {}
@@ -302,7 +310,6 @@ def _bound_index(folder: Path, *, authorized: bool, digest: str) -> _Index:
         }
         for name in index.outputs:
             _suspend_asset(index=index, name=name)
-    return index
 
 
 def _check_asset(*, active: _Session, folder: Path, name: str) -> _File:
@@ -417,9 +424,12 @@ def _check_output(
 ) -> _File | None:
     """Check the particular output's ownership and replacement rules."""
 
-    if planning and name == "report.html":
-        # Recheck the manifest and all linked JPEGs before publishing HTML.
-        read(folder / "report/manifest.json")
+    if (
+        planning
+        and name == "report.html"
+        and not all(key in active.indexes[folder].outputs for key in _REPORT_INPUTS)
+    ):
+        raise OutputError("The report inputs are no longer available.")._for_display()
     path = folder / name
     stat = _stat(path)
     if stat is None:
@@ -464,6 +474,21 @@ def _check_replacement(*, path: Path, planning: bool = False) -> _File | None:
     if not _generated(name=name, shared=folder == active.root):
         raise OutputError("Unrecognized output destination.")._for_display()
     return _check_output(active=active, folder=folder, name=name, planning=planning)
+
+
+def _check_report(folder: Path) -> None:
+    """Verify the links and the exact HTML file before recommending it."""
+
+    _check_report_inputs(folder)
+    if not _matches_asset(folder / "report.html"):
+        raise OutputError("The report changed during publication.")._for_display()
+
+
+def _check_report_inputs(folder: Path) -> None:
+    """Check the manifest's JPEGs and the run's page files and crops."""
+
+    for name in _REPORT_INPUTS:
+        read(folder / name)
 
 
 def _clean_writes(folder: Path) -> list[Path]:
@@ -527,7 +552,7 @@ def _dependencies(*, index: _Index, name: str, value: dict[str, Any]) -> dict[st
     elif name == "report/manifest.json":
         names.update(image["file"] for image in value["pages"])
     elif name == "report.html":
-        names.update(("run.json", "report/manifest.json"))
+        names.update(_REPORT_INPUTS)
     return {key: index.outputs[key].sha256 for key in sorted(names)}
 
 
@@ -731,14 +756,21 @@ def _filter_report(index: _Index) -> None:
     """Keep hashes of older images for replacement without publishing them."""
 
     manifest = index.outputs.get("report/manifest.json")
-    if manifest is not None and manifest.fingerprint == _snapshot_sha256(
-        index.pdf_sha256
-    ):
+    if manifest is None or manifest.fingerprint != _snapshot_sha256(index.pdf_sha256):
+        index.outputs.pop("report.html", None)
+        for name in index.outputs:
+            if name.startswith("report/"):
+                _suspend_asset(index=index, name=name)
         return
-    index.outputs.pop("report.html", None)
-    for name in index.outputs:
-        if name.startswith("report/"):
-            _suspend_asset(index=index, name=name)
+
+    # Missing links would prevent a later change from withdrawing the HTML.
+    report = index.outputs.get("report.html")
+    if report is not None and any(
+        name not in index.outputs
+        or report.dependencies.get(name) != index.outputs[name].sha256
+        for name in _REPORT_INPUTS
+    ):
+        del index.outputs["report.html"]
 
 
 def _filter_schema(index: _Index) -> None:
@@ -811,6 +843,9 @@ def _finish_write(
     index = active.indexes[folder]
     del index.pending_writes[temporary.relative_to(folder).as_posix()]
     index.owned_files[name] = entry
+    if name == "report.html":
+        active.asset_hashes[path] = entry.sha256
+        _check_report(folder)
     if name in _SHARED:
         _persist_writes(folder=folder, index=index)
 
@@ -1118,6 +1153,25 @@ def _publish(*, data: bytes, path: Path, snapshot: _Output | None = None) -> Non
             raise
 
 
+def _publish_report(*, data: bytes, folder: Path, index: _Index) -> None:
+    """Keep a failed report write out of the index and the normal review path."""
+
+    try:
+        _publish(data=data, path=folder / "report.html")
+    except BaseException:
+        # The rename may have succeeded before the index write failed.
+        if "report.html" not in index.outputs:
+            _recover_writes(folder=folder, index=index)
+            _withdraw_report(folder)
+        raise
+    try:
+        _check_report(folder)
+    except BaseException:
+        # An input or the report itself changed during the index write.
+        _withdraw(folder=folder, index=index, names={"report.html"})
+        raise
+
+
 def _recover_writes(*, folder: Path, index: _Index) -> None:
     """Recognize a completed rename without publishing the interrupted result."""
 
@@ -1145,6 +1199,8 @@ def _recover_writes(*, folder: Path, index: _Index) -> None:
                 sha256=entry.sha256,
                 stat=stat,
             )
+            if entry.file == "report.html":
+                active.asset_hashes.setdefault(path, entry.sha256)
         del index.pending_writes[key]
 
 
@@ -1454,6 +1510,14 @@ def _withdraw(
 ) -> None:
     """Unpublish stale results before the first replacement or model call."""
 
+    active = _ACTIVE.get()
+    # On a PDF switch the in-memory index already excludes the old HTML.
+    # Commit its withdrawal before changing even the first file on disk.
+    stale_report = (
+        active is not None
+        and "report.html" not in index.outputs
+        and folder / "report.html" in active.asset_hashes
+    )
     removed = _dependents(index=index, names=names).intersection(index.outputs)
     if "document.json" in removed:
         index.dependencies["document.json"] = (index.outputs["document.json"].sha256,)
@@ -1465,14 +1529,13 @@ def _withdraw(
         index.dependencies["document.json"] = _document_hashes(
             folder=folder, index=index, replacement=replacement
         )
-        active = _ACTIVE.get()
         if active is not None and active.pending_plain:
             index.dependencies["translation"] = active.pending_plain
     elif "schema_proposed.json" in names:
         index.proposal_sha256 = _schema_replacement(
             folder=folder, index=index, replacement=replacement
         )
-    elif not removed:
+    elif not removed and not stale_report:
         return
     for key in removed:
         if key == "report/manifest.json" and key not in names:
@@ -1493,6 +1556,7 @@ def _withdraw_report(folder: Path) -> None:
             _check_destination(path)
             path.unlink(missing_ok=True)
         del active.asset_hashes[path]
+        active.indexes[folder].owned_files.pop("report.html", None)
 
 
 def _write_folder(*, active: _Session, path: Path) -> Path:
@@ -1560,10 +1624,7 @@ def bind(
     active.overwrite = overwrite
     _preflight()
     for place in {active.root, folder}:
-        active.indexes[place] = _bound_index(
-            authorized=place != active.root, digest=digest, folder=place
-        )
-        _recover_writes(folder=place, index=active.indexes[place])
+        _bind_index(active=active, digest=digest, folder=place)
     return folder
 
 
@@ -1740,8 +1801,13 @@ def prerequisite(path: Path) -> Path:
 def previous(folder: Path, *, digest: str) -> dict[str, str]:
     """Identify replaced outputs without opening a different PDF's files."""
 
-    index = _index(folder, authorized=authorized())
-    if index is None or index.pdf_sha256 == digest:
+    active = _ACTIVE.get()
+    if active is None or folder not in active.bindings:
+        return {}
+    # Warning about the old PDF must not adopt an index swapped after binding.
+    _check_index(active=active, folder=folder)
+    index = _Index.model_validate_json(active.bindings[folder][1])
+    if index.pdf_sha256 == digest:
         return {}
     return {
         name: index.pdf_sha256
@@ -2026,4 +2092,9 @@ def write(*, data: bytes, path: Path) -> None:
                 and "pdf_facts.json" in active.indexes[active.root].outputs
             ):
                 _publish(data=data, path=shared)
-        _publish(data=data, path=path)
+        if path == active.selected / "report.html":
+            _publish_report(
+                data=data, folder=active.selected, index=active.indexes[active.selected]
+            )
+        else:
+            _publish(data=data, path=path)

@@ -33,8 +33,9 @@ together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
 Of 62 approved steps, DEV-001 and DEV-010 carried forward. DEV-007,
-DEV-019, DEV-002, DEV-020, DEV-021, DEV-004, DEV-022 and DEV-023 are complete
-for this revision. The next step is DEV-024, pending explicit continuation.
+DEV-019, DEV-002, DEV-020, DEV-021, DEV-004, DEV-022, DEV-023 and DEV-024
+are complete for this revision. The next step is
+DEV-025, pending explicit continuation.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -1634,7 +1635,7 @@ reuse.
 
 ### DEV-024 — Withdraw the old report while ownership is known
 
-`Status`: `PENDING` `Depends On`: `DEV-023` `Acceptance`: `AC-028, AC-034`
+`Status`: `DONE` `Depends On`: `DEV-023` `Acceptance`: `AC-028, AC-034`
 
 Batch 13 · I-13
 
@@ -1661,6 +1662,155 @@ Run `report/test_html.py`, `pipeline/test_runner.py`. AK with a standalone
 source switch, same-source resume and interruption after images but before HTML.
 Inspect the normal path and load at each stop, then check regeneration and asset
 identity.
+
+**Developer results for the approved revision**
+
+- Implemented [F-043](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-043)
+  and I-13 in batch 13. Review and validation both assign P2. Seven of 32
+  formal findings and 13 of 77 primary catalogue entries have their
+  assigned corrections. Reviewer retains formal disposition. Eleven of 62
+  steps are done including the two carried forward. Keep frame 1 open and
+  wait for explicit continuation to DEV-025. No material revision or new
+  public name.
+- Assessed from the repository root on macOS with Python 3.13.9. Clean
+  HEAD `bd129e69a0ce1fc80229ef199b9e525abfe4203c` included the DEV-023
+  source diff from `a4f07b1`. SHA-256 of `git diff HEAD -- src/pydelity`
+  after this step is
+  `19041f6074532655fa60f779299fd8bdae160797d025411bffc2d52f0ce377ce`.
+  Scope, design, decisions, context, review, verification and both issue
+  reports matched the DEV-007 hashes. Reconciled AC-028 and AC-034,
+  ownership, source identity and publication rules, review AK,
+  `artifacts/issues_to_fix.md` lines 559–572 (also AC-004) and
+  `artifacts/issues_validation.md` lines 710–725.
+- Used `PYTHONPATH=src .venv/bin/python -B -` at the root with review A's
+  loopback stand-ins, dummy credentials, external connections blocked,
+  disposable folders, `irs_form_1040a_1965_scan.pdf` and synthetic PDFs.
+  Disabled replay. Simulated mode checks used blank pages and a stub
+  returning no supplemental view. Compared normal paths, identities,
+  digests, index entries, `load`, log markers and request counts. No live
+  calls, charges or recovery of obscured content.
+- **Baseline.** AK originally left A's HTML after measuring B. A literal
+  copy of the completed scan now stops with `OutputError` because the
+  copied identities differ. It retained the scan and sent no request.
+  A freshly completed scan already lost the old HTML after a successful
+  switch. Used fresh roots and one-page PDFs A and B (460 × 500 and
+  320 × 500 points) to observe each `os.replace`. At HEAD the first
+  facts or run rename still saw A's HTML and publication entry. Raising
+  `OSError` on either side of either rename left A's report at the usual
+  path in all four cases. The in-memory index had already dropped A, so
+  withdrawal returned early and deletion waited for the next index save.
+- **Switch and interruption.** With the change, both the file and entry
+  disappeared before the first rename during measurement, survey and full
+  execution. All four forced failures left no report, no old or new
+  results in `load` and zero requests. Same-source sync and async measure
+  and survey kept the identical report, images, index, facts and record.
+  Estimating B or failing its probe preserved A. A matching full repeat
+  cost zero. A different index substituted before the old-PDF warning
+  raised `OutputError` and survived unchanged.
+- **Publication.** Inspected the manifest, JPEG hashes, normal path and
+  `load` immediately before HTML in a complete run, budget stop, provider
+  rejection, canceled write and error after assets. Only B was visible.
+  Successful HTML matched B. Cancellation and write failure left no HTML.
+  Retrying each reused the images and saved results with zero requests.
+  Failure just after HTML rename or at index save previously left
+  unindexed bytes that blocked regeneration. Both now clean up the
+  proven file and rebuild without requests. A pause suggested the report
+  only on success. Neither a failed render nor a collision produced that
+  hint.
+- **Late changes.** Checked missing dependency links, run and manifest,
+  invalidated inputs, altered JPEGs, crops and run records, and an image
+  changed inside the HTML rename. The old code could publish stale links.
+  A first correction still overwrote a file inserted during input checks
+  and could recommend a substitute on return. Restored the shared writer's
+  original final checks and checked HTML and inputs again after saving the
+  index. Substitutions before, during and after rename and during index
+  publication, plus an image change during index publication, all survived
+  without publication or a link. The unchanged control published and linked.
+  All six repeats sent zero requests.
+- **Ownership.** Edited, same-byte substituted, hard-linked, unowned and
+  conflicting files survived. An input alias, symlink or denied unlink
+  stopped the switch with the old index intact. Verified isolated ordinary
+  and simulated digest folders, including failure and free retry in one
+  child while preserving its sibling and the ordinary report. Repeated the
+  DEV-022 interrupted write cases and DEV-023 mixed image controls.
+- **Process exits.** Used `.venv/bin/python -B -c` children with sockets
+  disabled and `os._exit(67)` around the first facts rename or the HTML
+  rename. All six exits left HTML unpublished. Estimate changed no bytes.
+  Retry cleared pending writes, kept images and sent zero requests. After
+  the HTML rename, a new file can exist before the index save. Repeating
+  A restored a valid report. Switching to B withdrew the interrupted file
+  and preserved a same-byte substitute. All four JPEG and manifest exit
+  controls also recovered without requests.
+- **Regression controls.** AD, Z, AA, AF, T, W, R, S and U matched all 93
+  pre-change observations, including
+  [F-011](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-011)
+  and I-12. Repeated 20 grant mismatches, CLI choices, veto, neutral reuse,
+  gated load and untracked-file cases. Repeated the DEV-023 offline cost
+  comparison with the same single figure, recovery off, document-only
+  output, 3/3/6 request limits, one surveyor, extractor and simplifier
+  response each, 3,000 input and 600 output tokens per response, one
+  1848 × 2009 extractor image, no cache use and no retries. All three
+  estimates, holds and ledger totals matched the preceding table. Holds
+  returned to zero. Repeat and missing-manifest repair were free.
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=no --disable-warnings \
+  tests/pydelity/report/test_html.py \
+  tests/pydelity/pipeline/test_runner.py \
+  tests/pydelity/utils/test_files.py
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=no --disable-warnings -n 4 \
+  --ignore=tests/pydelity/extracting/test_replay.py \
+  --deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models \
+  --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant \
+  --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results \
+  --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest tests
+```
+
+- **Repository checks.** Focused run exited 1 with 35 passes, one failure
+  and nine warnings in 44.73 seconds. All report tests passed.
+  `test_damaged_outputs_and_leftover_temp_files_are_replaced` still
+  expects deletion of a file identified only by its suffix. Repeating
+  directly repaired tracked facts and survey and kept that untracked
+  file as required by the ownership rules. The wider run exited 1 with
+  673 passes, 22 failures and 34 warnings in 122.57 seconds. The failed
+  node set matched DEV-023 exactly, including 17 diagnostic assertions,
+  two radio cases and three untracked-file cases. Kept live, replay and
+  recovery exclusions. The step self-check passed. Tester retains formal
+  verification.
+- `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache` on both changed sources,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed with 100% docstring coverage. `.venv/bin/python -B -c` using
+  `find_spec` and `Path.samefile` confirmed both installed sources.
+  `node .standards/bin/check.mjs`, `markdownlint-cli2 --no-globs` on
+  plan and state and `git diff --check` passed.
+
+**Implementation Notes**
+
+- In `src/pydelity/pipeline/current.py`, account for any completed rename
+  under the original binding. Keep proven ownership separate from current
+  results. Withdraw HTML and retire its ownership before the first actual
+  replacement even when the in-memory index already excludes it. Use the
+  checked binding for the previous-PDF warning. Require matching report
+  links to the run and manifest. Check their inputs through pages, crops
+  and JPEGs before rename, after rename and after saving the index.
+  Clean up only the proven file on failure.
+- `src/pydelity/pipeline/runner.py` now recommends only a successfully
+  written report on pause. Existing `surveying/facts.py`, `report/images.py`
+  and `report/html.py` already use the guarded publication path and write
+  assets first. No change to persisted fields, public interfaces, versions,
+  permission, pricing or spending rules. No migration.
+- Reports remain best effort. A copied or older folder lacking proof can
+  keep an unrecognized file at the normal path and need a separate output
+  folder. Checking linked files again adds local reads. Separate renames
+  cannot exclude every change by independent writers. Actual power loss
+  was not tested. Keep general interrupted publication in DEV-029 and
+  editable schema handling in DEV-025. No private PDFs, saved runs,
+  supplementary reports or other roles' artifacts changed. Suggested
+  commit `fix: withdraw stale reports before replacing PDF outputs`.
 
 ---
 
