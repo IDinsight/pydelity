@@ -10,6 +10,7 @@ import os
 import re
 import secrets
 
+from collections.abc import Generator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from pathlib import Path
 from pydantic import BaseModel, ValidationError
 
 # Package Library
+from pydelity.errors import OutputError
 from pydelity.pipeline import current as publication
 
 # Limit the schema field names listed for a damaged output.
@@ -54,6 +56,15 @@ def _describe(error: ValidationError) -> str:
             if len(parts) > _MAX_PROBLEMS_SHOWN:
                 break
     return ". ".join(parts)
+
+
+def _temporary_paths(folder: Path) -> Generator[Path]:
+    """Visit only direct temporary names when checking inputs and cleaning up."""
+
+    if folder.is_dir():
+        for path in folder.iterdir():
+            if _TEMP_NAME.search(path.name):
+                yield path
 
 
 @dataclass(frozen=True)
@@ -132,12 +143,10 @@ def remove_stale_temp_files(folder: Path) -> list[Path]:
         The files removed, sorted by path.
     """
 
-    if not folder.is_dir():
-        return []
-
     removed = []
-    for candidate in sorted(folder.iterdir()):
-        if _TEMP_NAME.search(candidate.name) and candidate.is_file():
+    for candidate in sorted(_temporary_paths(folder)):
+        if candidate.is_file():
+            publication._check_destination(candidate)
             candidate.unlink(missing_ok=True)
             removed.append(candidate)
     return removed
@@ -163,15 +172,31 @@ def replace_bytes(*, data: bytes, path: Path) -> None:
     # from turning "\n" into "\r\n". Mode 0o666 lets the umask set the permissions, as
     # for any newly created file.
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    publication._check_destination(path)
+    publication._check_destination(temp_path)
     descriptor = os.open(temp_path, flags, 0o666)
+    opened = None
     try:
         with os.fdopen(descriptor, "wb") as handle:
+            opened = os.fstat(handle.fileno())
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
+        publication._check_destination(temp_path)
+        if not os.path.samestat(s1=opened, s2=temp_path.lstat()):
+            raise OutputError(
+                "The temporary output changed before replacement."
+            )._for_display()
+        publication._check_destination(path)
         os.replace(temp_path, path)
     except BaseException:
-        temp_path.unlink(missing_ok=True)
+        if (
+            opened is not None
+            and temp_path.exists()
+            and os.path.samestat(s1=opened, s2=temp_path.lstat())
+        ):
+            publication._check_destination(temp_path)
+            temp_path.unlink(missing_ok=True)
         raise
 
 

@@ -1216,6 +1216,7 @@ async def _write_page(
     figures_folder = run.output_folder / FIGURES_FOLDER_NAME
     for old in figures_folder.glob(f"p{page_file.page_index:04d}-*.png"):
         if old.name not in named and publication._matches_asset(old):
+            publication._check_destination(old)
             old.unlink(missing_ok=True)
             logger.debug("Removed {path}, which the page no longer has", path=old)
 
@@ -1313,6 +1314,7 @@ async def extract_pages(
         output_folder / PAGES_FOLDER_NAME,
         output_folder / FIGURES_FOLDER_NAME,
     ):
+        publication._check_destination(folder)
         folder.mkdir(exist_ok=True, parents=True)
         for leftover in remove_stale_temp_files(folder):
             logger.debug("Removed {path}, left by an interrupted write", path=leftover)

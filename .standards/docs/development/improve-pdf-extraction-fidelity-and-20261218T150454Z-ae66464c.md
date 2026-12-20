@@ -33,8 +33,8 @@ together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
 Of 62 approved steps, DEV-001 and DEV-010 carried forward. DEV-007,
-DEV-019, DEV-002 and DEV-020 are complete for this revision. The next step
-is DEV-021, pending explicit continuation.
+DEV-019, DEV-002, DEV-020 and DEV-021 are complete for this revision.
+The next step is DEV-004, pending explicit continuation.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -879,7 +879,7 @@ transport.
 
 ### DEV-021 — Protect inputs before any output operation
 
-`Status`: `PENDING` `Depends On`: `DEV-020` `Acceptance`: `AC-017, AC-028`
+`Status`: `DONE` `Depends On`: `DEV-020` `Acceptance`: `AC-017, AC-028`
 
 Batch 4 · I-37, I-40
 
@@ -908,6 +908,156 @@ roots. Try ordinary and overwrite runs, standalone calls and limit denial with
 direct, hard-linked, symlinked and aliased inputs. Compare pre/post hashes and
 zero writes or sends on collision. Exercise legitimate proposal and
 separate-output controls.
+
+**Developer results for the approved revision**
+
+- Implemented [F-015](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-015)
+  in batch 4. I-37 covers overwrite cleanup and I-40 covers direct replacement,
+  including budget stops and configuration files. Reviewer retains formal
+  disposition. Four of 32 findings and nine of 77 primary catalogue entries
+  have their assigned corrections. Seven of 62 steps are done, including
+  two carried forward. Keep the recovery frame open and pause before
+  DEV-004. No material plan change or new public name.
+- Worked from the repository root on macOS with Python 3.13.9, starting
+  clean at `b9d5173e83bd24d0e47a0a85b48fed5e306de4de`. The source diff
+  from `6882cd4` matched DEV-020. SHA-256 of
+  `git diff HEAD -- src/pydelity` is
+  `f662340ceabb1a6bc5faabde6c969f07c225164429c763182f3d111e37cedbc8`.
+  The scope, design, decisions, context, review, verification and both
+  supplementary reports matched the DEV-007 hashes. Checked AC-017 and
+  AC-028, the design's input, permission, proposal and cleanup rules,
+  review AC, the original reports and independent validation. Traced all
+  public writers, the two confirmation paths, the ledger and file removal.
+- Ran `PYTHONPATH=src .venv/bin/python -B -` with the review A setup,
+  dummy keys, loopback-only stand-ins, synthetic PDFs and the approved
+  `irs_form_1040a_1965_scan.pdf`. All writes used disposable folders.
+  Compared hashes, file IDs, timestamps, directory entries and request
+  counts. Blocked replay and stubbed supplemental views as absent for
+  simulated grants. No live calls, actual recovery or provider charges.
+- **Reproduction.** The original AC run replaced a supplied schema at
+  `run.json` before the cap stopped it, with zero requests. The same
+  happened to a JSON configuration. A normal run replaced a schema at
+  `domain.json` after eight stand-in requests including upload. Overwrite
+  removed a PDF and a YAML configuration from `schema/` in separate
+  successful runs with nine requests each. Measurement replaced its
+  own PDF at `pdf_facts.json` without a request. Configuration loading
+  discarded the file location, binding checked links without checking
+  input identity and overwrite deleted every direct file. All six cases
+  now raise `ConfigError` without a write or request. The separate
+  `config.json` and explicit `schema_proposed.json` controls still
+  completed and preserved their inputs.
+- **Preflight.** 170 rejected cases left the file trees unchanged and
+  sent zero requests. Tested 26 destinations each by direct path, hard
+  link, input symlink and output symlink. Covered root files, report,
+  step directories, temporary names, pauses, overwrite and limit denial.
+  Repeated 12 hard-link cases each for configuration and schema. Checked
+  a resolved Config, 20 sync and async calls including estimate, the
+  question path, absolute, parent and case aliases on this filesystem,
+  seven linked folder escapes and nine simulated child or shared-root
+  collisions. The CLI separately exited 2 before writing or sending.
+- **Late changes.** Injected an alias on ordinary and over-limit approval.
+  Both stopped before upload or request. At `os.fsync` introduced a
+  hard-linked destination, substituted temporary file, symlink, old or
+  replacement input identity and linked parent. No input was removed or
+  overwritten. Checked ledger aliases before and during append opening.
+  Protected a temporary input, a proposal and an answer during cleanup.
+  A changed indexed answer was left intact. The checks protect writes
+  still to come. They cannot undo output written before a late change.
+- **Valid paths.** Ran with translation, an edited proposal and supplied
+  schemas, including the exact proposal path and a parent-relative path.
+  Edits and explicit schemas remained unchanged. Matching resumes made
+  zero requests. Reused Config retained its private path without adding
+  a setting to `run.json`. Six indexed answers across all four answer
+  folders were retired and regenerated on overwrite. Sixteen unrelated
+  files survived. Two separate-output controls reloaded correctly.
+  A PDF, YAML and supplied schema together in `schema/` worked normally
+  and resumed for free. Overwrite stopped before cleanup. Eight aliases
+  of an implicit editable proposal were rejected before sending.
+- **Regression controls.** Repeated Z, AA, AF, T, W, R, S and U before and
+  after the change. Retained
+  [F-011](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-011)
+  and I-12. Six cancellations and eight preparation failures withheld
+  unchecked results. Matching and subset resumes made zero requests.
+  Changed language, instructions, styles, neighbors, schema, survey hints
+  and rotations refreshed the affected results. AF fetched only the
+  missing page. W preserved the schema edit and all 36 text variants
+  through both stops. Twenty grant mismatches and the CLI controls
+  retained denial, neutral reuse, separated modes and digest-gated load.
+- **Transport and cost.** Repeated AD, both directions of the confirmation
+  swap, lost upload and inline fallback on all three stand-ins. Verified
+  original bytes and matching reports, ten rejected cache records, mixed
+  cache reuse, eleven free upload reuses and ten report image controls.
+  The initial survey and review matched DEV-020's estimates, holds and
+  ledger totals for each provider. Each allowed six requests, returned
+  two first-attempt responses with 6,000 input and 1,200 output tokens
+  and no cache reads or writes. Holds returned to zero.
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=no --disable-warnings tests/pydelity/utils/test_files.py \
+  tests/pydelity/pipeline/test_runner.py tests/pydelity/config/test_loading.py
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=no --disable-warnings -n 4 \
+  --ignore=tests/pydelity/extracting/test_replay.py \
+  --deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models \
+  --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant \
+  --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results \
+  --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest tests
+```
+
+- **Repository checks.** The final focused run exited 0 with 49 passes
+  and six warnings in 27.05 seconds. The wider installed suite
+  exited 1 with 676 passes, 19 failures and 34 warnings in 117.56 seconds.
+  Compared the failed node IDs against DEV-020. All 17 diagnostic and
+  two radio expectations were unchanged. The run before keyword-only
+  style edits had the same result in 117.51 seconds. Kept live and
+  recovery exclusions. The direct checks satisfy the implementation
+  self-check. Formal verification remains with Tester.
+- `.venv/bin/python -B -c` with `find_spec` and `Path.samefile` confirmed
+  all 15 installed modules use the edited sources. Ruff initially flagged
+  complexity, repeated comparisons and nesting. Separated configuration
+  parsing and step path selection and simplified the conditions.
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache` on those 15 sources,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed with 100% docstring coverage. `node .standards/bin/check.mjs`,
+  `markdownlint-cli2 --no-globs` on plan and state and
+  `git diff --check` passed.
+
+**Implementation Notes**
+
+- Under `src/pydelity/`, `config/loading.py` and `config/schemas.py`
+  retain the configuration path privately across resolution. All CLI,
+  sync and async entry points reach `pipeline/runner.py`. The call
+  captures the PDF, configuration and supplied schema paths and file
+  identities before output. `pipeline/current.py` checks the shared
+  files, selected results, dynamic names and temporary paths before
+  opening the index. It checks original and current identities, guards
+  the proposal and rejects output links and junctions. Overwrite reserves
+  the four answer folders. Other inputs nearby can remain on disk.
+- `pipeline/runner.py` and `costs/budget.py` recheck after user approval.
+  `costs/ledger.py` also checks the open file before appending.
+  `utils/files.py` checks temporary and final destinations through
+  replacement. `utils/answers.py` limits cleanup to answers whose names
+  and exact bytes match the selected index. Updated the overwrite
+  descriptions in `assembling/assembly.py`, `translating/translation.py`,
+  `projecting/projection.py` and `proposing/domain_schema.py`. Guarded
+  the proposal removal there and directory or crop operations in
+  `extracting/extraction.py`, `verifying/verification.py` and
+  `report/images.py`.
+- No new file, public setting, persisted field, dependency or price change.
+  Rejected collisions require separate input or output locations. Checked
+  case aliases on macOS. Windows junctions were not exercised natively.
+  Rechecking cannot serialize an unrelated process across the final
+  filesystem operation. Preflight scans direct output names and does
+  not prove ownership of unrelated remnants. General temporary cleanup
+  still uses the name pattern until DEV-022. Include the new root
+  checkpoint when DEV-005 adds it. Schema provenance remains
+  with DEV-004 and image cleanup and report withdrawal with DEV-023 and
+  DEV-024. No other role's artifacts, private PDFs, saved runs or issue
+  reports changed. Suggested commit
+  `fix: protect active inputs before output writes and overwrite cleanup`.
 
 ---
 
@@ -3221,7 +3371,9 @@ relevant dirty changes, observations and limits before marking a step `DONE`.
 Stop with the next step’s continuation request in `BlockedOn` unless a gate
 requires handoff. From DEV-020 onward the user requests **How to run the step**
 only when explicitly asked. In that case include root commands, files, observable
-results, sends, approximate charge and a free route. Always finish the step report
+results, sends, approximate charge and a free route. From DEV-021 onward also
+omit **Files modified** unless explicitly requested. Keep recording affected
+paths in this plan. Always finish the step report
 with **The next step’s plan** including changes, paths, checks and approvals.
 Keep the locked style and record self-check commands here. No automatic commits.
 

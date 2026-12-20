@@ -21,6 +21,7 @@ from pydantic import ValidationError
 # Package Library
 from pydelity.costs.schemas import LedgerEntry
 from pydelity.errors import OutputError
+from pydelity.pipeline import current as publication
 
 # Requests can finish at the same time, so appends hold this lock.
 _APPEND_LOCK = threading.Lock()
@@ -113,11 +114,14 @@ def append_entry(*, entry: LedgerEntry, path: Path) -> None:
     """
 
     line = entry.model_dump_json() + "\n"
-    with _APPEND_LOCK, path.open("a+b") as handle:
-        _finish_last_line(handle)
-        handle.write(line.encode("utf-8"))
-        handle.flush()
-        os.fsync(handle.fileno())
+    with _APPEND_LOCK:
+        publication._check_destination(path)
+        with path.open("a+b") as handle:
+            publication._check_destination(descriptor=handle.fileno(), path=path)
+            _finish_last_line(handle)
+            handle.write(line.encode("utf-8"))
+            handle.flush()
+            os.fsync(handle.fileno())
 
 
 def read_ledger(path: Path) -> Ledger:

@@ -1211,6 +1211,7 @@ async def verify_breaks(
     """
 
     folder = output_folder / BREAKS_FOLDER_NAME
+    publication._check_destination(folder)
     folder.mkdir(exist_ok=True, parents=True)
     for leftover in remove_stale_temp_files(folder):
         logger.debug("Removed {path}, left by an interrupted write", path=leftover)

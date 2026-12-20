@@ -28,7 +28,7 @@ every answer they were taken from.
 
 Each answer file is written as soon as its answer is accepted, and again with its
 review, so a run that stops keeps the answers it has. With ``overwrite`` set,
-``translation/`` is emptied before the first request. ``document.json`` is then written
+saved answers are removed before the first request. ``document.json`` is then written
 again, with translation's review issues after assembly's.
 """
 
@@ -2018,7 +2018,7 @@ async def translate_document(
     The translations come first. Once they are made, the translations with no
     plain version are found again and asked for. While translation's verifier is on,
     each answer, new or saved without a review, is reviewed right after it is
-    accepted. With ``overwrite`` set, ``translation/`` is emptied before the first
+    accepted. With ``overwrite`` set, saved answers are removed before the first
     request. A request that fails stops the step before ``document.json`` is
     written, and the answers already saved are kept.
 

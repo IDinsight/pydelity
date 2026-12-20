@@ -8,6 +8,7 @@ file replacement and index updates within that call.
 import asyncio
 import hashlib
 import json
+import os
 import re
 
 from collections.abc import Generator
@@ -15,6 +16,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
+from stat import S_ISREG
 from threading import RLock
 from typing import TYPE_CHECKING, Annotated, Any, TypedDict
 
@@ -37,21 +39,29 @@ if TYPE_CHECKING:
     # Package Library
     from pydelity.extracting.extraction import PageEvidence
 
+_ANSWER_FILE = re.compile(flags=re.IGNORECASE, pattern=r"[a-z]+-[0-9a-f]{16}\.json")
+_ANSWER_FOLDERS = ("assembly", "projection", "schema", "translation")
 _DIGEST = re.compile("[0-9a-f]{64}")
 _FOLDERS = (
-    "assembly",
+    *_ANSWER_FOLDERS,
     "figures",
     "page_breaks",
     "pages",
-    "projection",
     "report",
     "report/pages",
-    "schema",
-    "translation",
 )
 _INDEX = "current.json"
 _NEUTRAL = ("pdf_facts.json", "pdf_survey.json")
 _PAIR = ("domain.json", "domain_coverage.json")
+_RESULT_FILES = (
+    "document.json",
+    "report.html",
+    "report/manifest.json",
+    "run.json",
+    "schema_notes.json",
+    "schema_proposed.json",
+    *_PAIR,
+)
 _SHARED = ("cost.jsonl", "uploads.json")
 type _Hash = Annotated[str, Field(pattern=r"^sha256:[a-f0-9]{64}$")]
 _Retained = TypedDict(
@@ -62,6 +72,28 @@ _Retained = TypedDict(
     },
     total=False,
 )
+
+
+@dataclass(frozen=True)
+class _Input:
+    """Keep the selected path, its target and the original file identity."""
+
+    label: str
+    path: Path
+    resolved: Path
+    stat: os.stat_result | None
+
+    def matches(self, *, path: Path, stat: os.stat_result | None) -> bool:
+        """Recognize the input even after it moves or its link changes."""
+
+        if path in (self.path, self.resolved):
+            return True
+        if stat is None:
+            return False
+        if self.stat is not None and os.path.samestat(s1=self.stat, s2=stat):
+            return True
+        live = _stat(self.path)
+        return live is not None and os.path.samestat(s1=live, s2=stat)
 
 
 class _Output(BaseModel):
@@ -135,8 +167,10 @@ class _Session:
     neutral: bool
     asset_hashes: dict[Path, str] = field(default_factory=dict)
     indexes: dict[Path, _Index] = field(default_factory=dict)
+    inputs: list[_Input] = field(default_factory=list, repr=False)
     lock: RLock = field(default_factory=RLock)
     inspecting: bool = False
+    overwrite: bool = False
     pairing: bool = False
     page_prompts: dict[int, "PageEvidence"] = field(default_factory=dict)
     pending_plain: dict[str, str] = field(default_factory=dict)
@@ -151,13 +185,19 @@ class _Session:
 _ACTIVE = ContextVar[_Session | None]("pydelity_results", default=None)
 
 
-async def _acquire(path: Path) -> _Snapshot:
+async def _acquire(
+    path: Path, *, config_path: Path | None = None, schema: Path | None = None
+) -> _Snapshot:
     """Capture the call's only PDF before opening any output.
 
     Parameters
     ----------
     path
         The selected PDF.
+    config_path
+        The file used to load the settings, if any.
+    schema
+        The supplied schema, if any.
 
     Returns
     -------
@@ -168,8 +208,33 @@ async def _acquire(path: Path) -> _Snapshot:
     active = _ACTIVE.get()
     if active is None or active.inspecting or active.source is not None:
         raise RuntimeError("PDF acquisition requires a new output session")
+    for label, source in (
+        ("PDF", path),
+        ("configuration", config_path),
+        ("schema", schema),
+    ):
+        if source is not None:
+            active.inputs.append(_input(label=label, path=source))
     active.source = await asyncio.to_thread(_read_snapshot, path)
     return active.source
+
+
+def _answers(folder: Path) -> dict[Path, _Output]:
+    """List indexed answers directly in this step's selected folder."""
+
+    active = _ACTIVE.get()
+    if (
+        active is None
+        or active.inspecting
+        or folder.parent != active.selected
+        or folder.name not in _ANSWER_FOLDERS
+    ):
+        return {}
+    return {
+        active.selected / name: entry
+        for name, entry in active.indexes[active.selected].outputs.items()
+        if Path(name).parent == Path(folder.name)
+    }
 
 
 def _bound_index(folder: Path, *, authorized: bool, digest: str) -> _Index:
@@ -208,6 +273,49 @@ def _check_asset(*, folder: Path, name: str, path: Path) -> None:
     if name == "report.html":
         # Recheck the manifest and all linked JPEGs before publishing HTML.
         read(folder / "report/manifest.json")
+
+
+def _check_destination(
+    path: Path, *, descriptor: int | None = None, planning: bool = False
+) -> None:
+    """Reject an escaped path or an alias of an input before changing a file.
+
+    Parameters
+    ----------
+    path
+        An absolute path under the selected result or its shared root.
+    descriptor
+        The open ledger descriptor, when checking the actual append target.
+    planning
+        Allow an explicitly supplied proposal in place during preflight.
+        A writer can never replace a supplied schema.
+    """
+
+    active = _ACTIVE.get()
+    if active is None or active.inspecting:
+        return
+    _reject_link(path)
+    if path.resolve() != path or not path.is_relative_to(active.root):
+        raise OutputError("An output path leaves its selected folder.")._for_display()
+    stat = _stat(path)
+    if planning and stat is not None and not S_ISREG(stat.st_mode):
+        raise OutputError("An output path requires a regular file.")._for_display()
+    if descriptor is not None and (
+        stat is None or not os.path.samestat(s1=stat, s2=os.fstat(descriptor))
+    ):
+        raise OutputError("The ledger changed before the append.")._for_display()
+    for source in active.inputs:
+        if not source.matches(path=path, stat=stat):
+            continue
+        if path == active.selected / "schema_proposed.json" and (
+            source.label == "editable proposal"
+            or (planning and source.label == "schema" and source.resolved == path)
+        ):
+            continue
+        raise ConfigError(
+            f"The {source.label} conflicts with an output path. "
+            "Choose a separate output folder."
+        )._for_display()
 
 
 def _check_folder(folder: Path) -> None:
@@ -305,6 +413,25 @@ def _dependents(*, index: _Index, names: set[str]) -> set[str]:
         if more.issubset(removed):
             return removed
         removed.update(more)
+
+
+def _destinations(active: _Session) -> Generator[Path]:
+    """Include existing aliases of files whose final names depend on answers."""
+
+    root, folder = active.root, active.selected
+    for name in (*_SHARED, _INDEX, *_NEUTRAL):
+        yield root / name
+    if folder != root:
+        for path in files._temporary_paths(root):
+            if path.name.startswith((*_SHARED, _INDEX, *_NEUTRAL)):
+                yield path
+        for name in (_INDEX, *_NEUTRAL):
+            yield folder / name
+    for name in _RESULT_FILES:
+        yield folder / name
+    yield from files._temporary_paths(folder)
+    for name in _FOLDERS:
+        yield from _step_paths(folder=folder / name, overwrite=active.overwrite)
 
 
 def _digest(data: bytes) -> str:
@@ -491,6 +618,15 @@ def _index(
     return index
 
 
+def _input(*, label: str, path: Path) -> _Input:
+    """Remember a path before an output or user callback could change it."""
+
+    # A generated proposal may be deliberately replaced during overwrite.
+    # Check its current identity so a recycled inode cannot block a later write.
+    original = None if label == "editable proposal" else _stat(path)
+    return _Input(label=label, path=path, resolved=path.resolve(), stat=original)
+
+
 def _is_asset(name: str) -> bool:
     """Recognize image and report destinations that need a replacement check."""
 
@@ -532,6 +668,22 @@ def _matches_asset(path: Path) -> bool:
         return False
     _reject_link(path)
     return path.is_file() and _digest(path.read_bytes()) == active.asset_hashes[path]
+
+
+def _preflight() -> None:
+    """Check the selected destinations before reading output or allowing spend."""
+
+    active = _ACTIVE.get()
+    if active is None or active.inspecting:
+        return
+    _check_folder(active.selected)
+    proposal = active.selected / "schema_proposed.json"
+    if proposal.exists() and not any(
+        source.path == proposal for source in active.inputs
+    ):
+        active.inputs.append(_input(label="editable proposal", path=proposal))
+    for path in _destinations(active):
+        _check_destination(path, planning=True)
 
 
 def _publish(*, data: bytes, path: Path, snapshot: _Output | None = None) -> None:
@@ -576,8 +728,10 @@ def _publish(*, data: bytes, path: Path, snapshot: _Output | None = None) -> Non
 def _reject_link(path: Path) -> None:
     """Refuse symbolic links before following them."""
 
-    if path.is_symlink():
-        raise OutputError(f"Unsafe symbolic link in output path {path}")._for_display()
+    if path.is_symlink() or path.is_junction():
+        raise OutputError(f"Unsafe symbolic link in output path {path}")._for_display(
+            "Unsafe symbolic link in an output path."
+        )
 
 
 def _relative(name: str) -> None:
@@ -702,6 +856,43 @@ def _source(path: Path) -> _Snapshot | None:
     return active.source
 
 
+def _stat(path: Path) -> os.stat_result | None:
+    """Treat only an absent file as a free path."""
+
+    try:
+        return path.stat()
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise OutputError(
+            "Cannot check an input or output path."
+        )._for_display() from None
+
+
+def _step_paths(*, folder: Path, overwrite: bool) -> Generator[Path]:
+    """Check existing destinations before requests determine the final names.
+
+    Overwrite reserves each answer folder. Ordinary runs can still read a
+    separate input there unless it shares a generated or temporary name.
+    """
+
+    if not folder.exists():
+        return
+    if not folder.is_dir():
+        raise ConfigError("An output folder conflicts with a file.")._for_display()
+    if folder.name == "report":
+        yield from files._temporary_paths(folder)
+        return
+    for path in folder.iterdir():
+        if files._TEMP_NAME.search(path.name) or _ANSWER_FILE.fullmatch(path.name):
+            yield path
+        elif folder.name in _ANSWER_FOLDERS:
+            if overwrite and not path.is_dir(follow_symlinks=False):
+                yield path
+        elif path.suffix.casefold() in {".json", ".png", ".jpg"}:
+            yield path
+
+
 def _suspend_asset(*, index: _Index, name: str) -> None:
     """Keep the exact previous bytes identifiable across standalone calls."""
 
@@ -781,6 +972,7 @@ def _withdraw_report(folder: Path) -> None:
     path = folder / "report.html"
     if active is not None and path in active.asset_hashes:
         if _matches_asset(path):
+            _check_destination(path)
             path.unlink(missing_ok=True)
         del active.asset_hashes[path]
 
@@ -803,7 +995,9 @@ def authorized() -> bool:
     return active is not None and active.root != active.selected
 
 
-def bind(*, digest: str, grant: str | bool, root: Path, schema: Path | None) -> Path:
+def bind(
+    *, digest: str, grant: str | bool, overwrite: bool, root: Path, schema: Path | None
+) -> Path:
     """Select a result directory only after hashing the opened PDF."""
 
     active = _ACTIVE.get()
@@ -835,7 +1029,8 @@ def bind(*, digest: str, grant: str | bool, root: Path, schema: Path | None) -> 
         _reject_link(folder / "recovered")
         folder = folder / "recovered" / digest
     active.selected = folder
-    _check_folder(folder)
+    active.overwrite = overwrite
+    _preflight()
     for place in {active.root, folder}:
         active.indexes[place] = _bound_index(
             authorized=place != active.root, digest=digest, folder=place

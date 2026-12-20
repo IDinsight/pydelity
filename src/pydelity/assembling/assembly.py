@@ -20,7 +20,7 @@ pages that share a page, one request each, and its answer combines theirs. Each
 decision and chain answer is saved in ``assembly/`` as soon as it is accepted. A
 saved answer whose fingerprint matches is reused, so a page file or verdict made
 again only asks again about the decisions and chains that depend on it. With
-``overwrite`` set, the folder is emptied before the first request.
+``overwrite`` set, saved answers are removed before the first request.
 
 A chain whose answer passes every check joins into the units the answer gives, and
 the content its verdicts leave out as repeats is listed apart. A chain whose answer
@@ -3195,7 +3195,7 @@ async def assemble_document(
     batches of plain versions are found again from the joined units, and asked for
     together when they have no saved answer. While assembly's verifier is on, each
     answer used that has no review is reviewed, the new ones right after they are
-    accepted. With ``overwrite`` set, ``assembly/`` is emptied before the first
+    accepted. With ``overwrite`` set, saved answers are removed before the first
     request. A request that fails stops the step before ``document.json`` is
     written, and the answers already saved are kept.
 

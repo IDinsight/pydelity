@@ -72,7 +72,7 @@ def answer_file_name(*, fingerprint: str, kind: str) -> str:
 
 
 def clear_answers(folder: Path) -> list[Path]:
-    """Delete every file in a step's folder, for ``overwrite``.
+    """Remove only indexed, unchanged answers for ``overwrite``.
 
     Parameters
     ----------
@@ -85,12 +85,22 @@ def clear_answers(folder: Path) -> list[Path]:
         The files deleted, sorted by path.
     """
 
-    if not folder.is_dir():
-        return []
-    removed = sorted(path for path in folder.iterdir() if path.is_file())
-    publication.invalidate(*(f"{folder.name}/{path.name}" for path in removed))
-    for path in removed:
-        path.unlink(missing_ok=True)
+    answers = {
+        path: entry.sha256
+        for path, entry in publication._answers(folder).items()
+        if path.name
+        == answer_file_name(
+            fingerprint=entry.fingerprint, kind=path.name.partition("-")[0]
+        )
+    }
+    publication.invalidate(*(f"{folder.name}/{path.name}" for path in answers))
+    removed = []
+    for path, digest in sorted(answers.items()):
+        publication._check_destination(path)
+        if path.is_file() and publication._digest(path.read_bytes()) == digest:
+            publication._check_destination(path)
+            path.unlink(missing_ok=True)
+            removed.append(path)
     return removed
 
 
@@ -185,6 +195,7 @@ def save_answer(answer_file: BaseModel, *, folder: Path, kind: str) -> str:
     """
 
     name = answer_file_name(fingerprint=_shared(answer_file)[0], kind=kind)
+    publication._check_destination(folder)
     folder.mkdir(exist_ok=True, parents=True)
     write_model_atomic(model=answer_file, path=folder / name)
     return f"{folder.name}/{name}"

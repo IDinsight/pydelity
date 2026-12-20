@@ -31,8 +31,8 @@ used as they are when ``domain.json``'s fingerprint matches, the coverage report
 describes that ``domain.json``, ``overwrite`` is not set, and while the verifier is on,
 a verifier reviewed every answer. ``domain.json``'s fingerprint covers
 ``document.json``'s bytes, so a new translation or plain version writes both again
-from the saved answers, with no request. With ``overwrite`` set, ``projection/`` is
-emptied when the step runs, before its requests.
+from the saved answers, with no request. With ``overwrite`` set, the step removes
+its saved answers before making requests.
 """
 
 # Standard Library

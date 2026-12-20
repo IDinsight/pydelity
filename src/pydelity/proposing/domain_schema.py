@@ -43,8 +43,8 @@ a matching fingerprint and source, ``overwrite`` is not set, and for a proposal
 Otherwise a saved answer with a matching fingerprint is written out again with no
 request. A ``schema_notes.json`` that cannot be read is warned about and written
 again. With ``overwrite`` set, when the step runs and before its request, a
-``schema_proposed.json`` that pydelity wrote is removed, and then ``schema/`` is
-emptied. A run that stops after that leaves no ``schema_proposed.json`` of pydelity's
+``schema_proposed.json`` that pydelity wrote is removed along with the saved
+answers. A run that stops after that leaves no ``schema_proposed.json`` of pydelity's
 for the next run to take for the user's edit. An edit stays until a new proposal
 replaces it.
 
@@ -851,6 +851,7 @@ def _remove_unedited_proposed(output_folder: Path) -> None:
     ):
         return
     publication.invalidate(SCHEMA_PROPOSED_FILE_NAME)
+    publication._check_destination(path)
     path.unlink(missing_ok=True)
     logger.debug("Removed {path}, for overwrite", path=path)
 
@@ -1300,7 +1301,7 @@ async def make_schema(
     """Ask for the proposal or mapping when none is saved, then write the outputs.
 
     With ``overwrite`` set, a ``schema_proposed.json`` that pydelity wrote is removed
-    first, and then ``schema/`` is emptied. While the verifier is on, it reviews the
+    first, then the saved answers are removed. While the verifier is on, it reviews the
     answer when no verifier has, and the answer file is written again. A proposal's
     schema is then written to ``schema_proposed.json``, then the notes to
     ``schema_notes.json``. A mapping writes only the notes.

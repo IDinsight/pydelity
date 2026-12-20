@@ -40,6 +40,7 @@ from pydelity.costs.schemas import (
     StepEstimate,
 )
 from pydelity.errors import BudgetExceededError, PydelityError
+from pydelity.pipeline import current as publication
 from pydelity.providers.profiles import parse_model
 from pydelity.utils.coroutines import run_in_daemon_thread, warn
 
@@ -539,6 +540,7 @@ class SpendGuard:
         self.warnings.append(warning.model_copy(update={"allowed": allowed}))
         if not allowed:
             raise _stopped_error(max_cost)
+        await asyncio.to_thread(publication._preflight)
         self._declined = False
         self.allowed = True
 

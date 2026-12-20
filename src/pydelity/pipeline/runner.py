@@ -581,13 +581,13 @@ async def _ask_before_spending(
     run.estimated = True
     if estimate.over_max_cost:
         await run.guard.check(check="plan", upper_bound_usd=estimate.expected_usd)
-    elif confirm is not None and not await run_in_daemon_thread(
-        lambda: confirm(estimate)
-    ):
-        raise SpendDeclinedError(
-            "Stopped before any model request, so nothing was spent. The measured "
-            "facts are saved and will be reused next time."
-        )._for_display()
+    elif confirm is not None:
+        if not await run_in_daemon_thread(lambda: confirm(estimate)):
+            raise SpendDeclinedError(
+                "Stopped before any model request, so nothing was spent. The measured "
+                "facts are saved and will be reused next time."
+            )._for_display()
+        await asyncio.to_thread(publication._preflight)
 
 
 async def _assembly(
@@ -2670,13 +2670,17 @@ async def _open(config: Config) -> PdfInfo:
         If the PDF is empty, password-protected or cannot be opened.
     """
 
-    source = await publication._acquire(config.pdf)
+    source = await publication._acquire(
+        config_path=config._config_path, path=config.pdf, schema=config.schema
+    )
     async with PdfWorker(config.pdf) as worker:
         pdf = await worker.call(source._identity)
     del source
-    config.output_dir = publication.bind(
+    config.output_dir = await asyncio.to_thread(
+        publication.bind,
         digest=pdf.sha256,
         grant=config.recover_obscured,
+        overwrite=config.overwrite,
         root=config.output_folder,
         schema=config.schema,
     )
@@ -2970,6 +2974,7 @@ def _prepare_folder(folder: Path) -> None:
         The output folder.
     """
 
+    publication._check_destination(folder)
     folder.mkdir(exist_ok=True, parents=True)
     for place in (folder, folder / REPORT_FOLDER_NAME / "pages"):
         for leftover in remove_stale_temp_files(place):

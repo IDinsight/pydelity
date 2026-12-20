@@ -23,6 +23,7 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    PrivateAttr,
     SecretStr,
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -648,6 +649,9 @@ with warnings.catch_warnings():
         """
 
         model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True)
+
+        # Protect a file used to load these settings without persisting its path.
+        _config_path: Path | None = PrivateAttr(default=None)
 
         advanced: AdvancedConfig = Field(default_factory=AdvancedConfig)
         """Settings most runs never need to change."""

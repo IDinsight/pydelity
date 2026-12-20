@@ -326,8 +326,10 @@ def _setting_path(location: tuple[int | str, ...]) -> str:
     return path
 
 
-def _source_settings(config: ConfigSource | None) -> dict[str, object]:
-    """Turn the ``config`` argument into a dictionary of settings.
+def _source_settings(
+    config: ConfigSource | None,
+) -> tuple[dict[str, object], Path | None]:
+    """Read settings and retain the source file for output checks.
 
     Parameters
     ----------
@@ -336,18 +338,19 @@ def _source_settings(config: ConfigSource | None) -> dict[str, object]:
 
     Returns
     -------
-    dict[str, object]
-        The settings it holds. A `Config` gives only the settings it was given, so
-        its defaults do not override a keyword.
+    tuple[dict[str, object], Path | None]
+        The settings and the path of the configuration file, if any.
+        A `Config` gives only the settings it was given.
     """
 
     if config is None:
-        return {}
+        return {}, None
     if isinstance(config, Config):
-        return config.model_dump(exclude_unset=True)
+        return config.model_dump(exclude_unset=True), config._config_path
     if isinstance(config, Mapping):
-        return dict(config)
-    return _load_file(Path(config))
+        return dict(config), None
+    path = Path(config)
+    return _load_file(path), path.absolute()
 
 
 def read_api_key(provider: ProviderName) -> SecretStr:
@@ -429,7 +432,8 @@ def resolve_config(
     overrides = dict(settings or {})
     if pdf is not None:
         overrides["pdf"] = os.fspath(pdf)
-    data = _merge(_source_settings(config), overrides)
+    base, config_path = _source_settings(config)
+    data = _merge(base=base, overrides=overrides)
 
     problems: list[tuple[str, str]] = []
     locations: list[tuple[str, str]] = []
@@ -469,4 +473,5 @@ def resolve_config(
         raise ConfigError(_format_problems(problems))._for_display(
             _format_problems(locations)
         )
+    resolved._config_path = config_path
     return resolved
