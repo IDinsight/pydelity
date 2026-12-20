@@ -6,8 +6,8 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 # Development Plan
 
 `Cycle`: `improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c` `Mode`:
-`AUTONOMOUS` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
+`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
+`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
 `NONE`
 
 ## Implementation Contract
@@ -17,7 +17,7 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 - `Architecture`:
   `.standards/docs/specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 - `Request`:
-  `Preserve PDF evidence through cited domain values across the nine open issues. Bind recovery to explicit PDF permission, show accurate coverage and account for Astra and mixed-provider spend.`
+  `Preserve PDF evidence through cited domain values across the nine open issues. Bind recovery to explicit PDF permission, show accurate coverage and account for Astra and mixed-provider spend. Reconcile all 32 open implementation findings and 27 additional user-requested cases across 18 batches. Preserve resolved controls. Obtain explicit approval for the material plan revision before implementation.`
 
 ## Build Steps
 
@@ -129,7 +129,7 @@ answers and a passing survey verdict. No test files changed.
 
 ### DEV-002 — Bind every run and saved result to one PDF and permission
 
-`Status`: `DONE` `Depends On`: `NONE` `Acceptance`:
+`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`:
 `AC-003, AC-004, AC-005, AC-027, AC-028, AC-031, AC-033, AC-034`
 
 **Goal**
@@ -185,7 +185,7 @@ results. No hidden view is generated yet.
 
 ### DEV-003 — Resume only current pages and decisions
 
-`Status`: `DONE` `Depends On`: `DEV-002` `Acceptance`:
+`Status`: `PENDING` `Depends On`: `DEV-002` `Acceptance`:
 `AC-005, AC-028, AC-029, AC-030, AC-031, AC-034`
 
 **Goal**
@@ -497,7 +497,7 @@ with ExitStack() as stack:
 
 ### DEV-004 — Protect schema edits and publish domain and coverage together
 
-`Status`: `DONE` `Depends On`: `DEV-003` `Acceptance`:
+`Status`: `PENDING` `Depends On`: `DEV-003` `Acceptance`:
 `AC-005, AC-017, AC-021, AC-028, AC-030, AC-031`
 
 **Goal**
@@ -709,7 +709,7 @@ with ExitStack() as stack:
 
 ### DEV-005 — Reconcile each response with recorded spend
 
-`Status`: `DONE` `Depends On`: `DEV-001, DEV-002` `Acceptance`:
+`Status`: `PENDING` `Depends On`: `DEV-001, DEV-002` `Acceptance`:
 `AC-024, AC-025, AC-026, AC-032, AC-034`
 
 **Goal**
@@ -771,7 +771,7 @@ pending and actual unknowns. Never rewrite historical prices.
 
 ### DEV-006 — Estimate pending requests and reserve their cost
 
-`Status`: `DONE` `Depends On`: `DEV-005` `Acceptance`:
+`Status`: `PENDING` `Depends On`: `DEV-005` `Acceptance`:
 `AC-023, AC-024, AC-025, AC-027, AC-028, AC-029`
 
 **Goal**
@@ -847,7 +847,7 @@ allowance and no maximum price display.
 
 ### DEV-007 — Restrict stored hints to visible evidence
 
-`Status`: `DONE` `Depends On`: `DEV-003, DEV-006` `Acceptance`:
+`Status`: `PENDING` `Depends On`: `DEV-003, DEV-006` `Acceptance`:
 `AC-004, AC-005, AC-007, AC-027, AC-028, AC-029, AC-030, AC-031`
 
 **Goal**
@@ -1035,7 +1035,7 @@ with pymupdf.open(filetype="pdf", stream=data) as pdf:
 
 ### DEV-008 — Supply one aligned view when recovery is authorized
 
-`Status`: `DONE` `Depends On`: `DEV-007` `Acceptance`:
+`Status`: `PENDING` `Depends On`: `DEV-007` `Acceptance`:
 `AC-003, AC-004, AC-005, AC-006, AC-007, AC-023, AC-027, AC-028, AC-029, AC-032`
 
 **Goal**
@@ -1132,7 +1132,7 @@ execution.
 
 ### DEV-009 — Keep invalid geometry and ambiguous references visible
 
-`Status`: `DONE` `Depends On`: `DEV-003` `Acceptance`:
+`Status`: `PENDING` `Depends On`: `DEV-003` `Acceptance`:
 `AC-008, AC-009, AC-028, AC-029, AC-030`
 
 **Goal**
@@ -1296,7 +1296,7 @@ EXAMPLE
 
 ### DEV-011 — Carry crossing handwriting through table joins
 
-`Status`: `DONE` `Depends On`: `DEV-007, DEV-009` `Acceptance`:
+`Status`: `PENDING` `Depends On`: `DEV-007, DEV-009` `Acceptance`:
 `AC-010, AC-011, AC-023, AC-027, AC-028, AC-029, AC-030`
 
 **Goal**
@@ -1354,7 +1354,7 @@ the `handwritten` index 1 to row 12 layout with stand-in text and
 
 ### DEV-012 — Show outline decisions and physical groups together
 
-`Status`: `DONE` `Depends On`: `DEV-004, DEV-006, DEV-011` `Acceptance`:
+`Status`: `PENDING` `Depends On`: `DEV-004, DEV-006, DEV-011` `Acceptance`:
 `AC-014, AC-015, AC-017, AC-023, AC-027, AC-028, AC-030, AC-032`
 
 **Goal**
@@ -1408,7 +1408,7 @@ agent and verifier inputs, routing and print-only checks.
 
 ### DEV-013 — Retain field types without relying on widgets
 
-`Status`: `DONE` `Depends On`: `DEV-012` `Acceptance`:
+`Status`: `PENDING` `Depends On`: `DEV-012` `Acceptance`:
 `AC-016, AC-017, AC-023, AC-028, AC-030, AC-032`
 
 **Goal**
@@ -1454,7 +1454,7 @@ schemas.
 
 ### DEV-014 — Keep linked pictures with their cells in projection
 
-`Status`: `DONE` `Depends On`: `DEV-012` `Acceptance`:
+`Status`: `PENDING` `Depends On`: `DEV-012` `Acceptance`:
 `AC-012, AC-013, AC-017, AC-023, AC-027, AC-028, AC-029, AC-030, AC-032`
 
 **Goal**
@@ -1519,7 +1519,7 @@ and saved stand-in answers.
 
 ### DEV-015 — Quote a complete crossing answer in reading order
 
-`Status`: `DONE` `Depends On`: `DEV-011, DEV-014` `Acceptance`:
+`Status`: `PENDING` `Depends On`: `DEV-011, DEV-014` `Acceptance`:
 `AC-006, AC-010, AC-011, AC-017, AC-023, AC-027, AC-028, AC-030, AC-032`
 
 **Goal**
@@ -1657,7 +1657,7 @@ PY
 
 ### DEV-016 — Trace final values to specific source components
 
-`Status`: `DONE` `Depends On`: `DEV-013, DEV-014, DEV-015` `Acceptance`:
+`Status`: `PENDING` `Depends On`: `DEV-013, DEV-014, DEV-015` `Acceptance`:
 `AC-017, AC-018, AC-019, AC-020, AC-021, AC-023, AC-027, AC-028, AC-030`
 
 **Goal**
@@ -1916,7 +1916,7 @@ with ExitStack() as stack:
 
 ### DEV-017 — Report unsupported content consistently
 
-`Status`: `DONE` `Depends On`: `DEV-016` `Acceptance`:
+`Status`: `PENDING` `Depends On`: `DEV-016` `Acceptance`:
 `AC-012, AC-013, AC-018, AC-019, AC-020, AC-021, AC-029, AC-032, AC-034`
 
 **Goal**
@@ -1985,7 +1985,7 @@ missing edge and escaped text.
 
 ### DEV-018 — Reconcile the full run with its estimate and saved work
 
-`Status`: `DONE` `Depends On`: `DEV-010, DEV-017` `Acceptance`:
+`Status`: `PENDING` `Depends On`: `DEV-010, DEV-017` `Acceptance`:
 `AC-005, AC-006, AC-011, AC-013, AC-021, AC-023, AC-025, AC-027, AC-028, AC-029, AC-030, AC-031, AC-032, AC-033, AC-034`
 
 **Goal**
@@ -2234,6 +2234,920 @@ with ExitStack() as stack:
 ---
 
 ## Plan Notes
+
+### Suspended Assignment 1
+
+`Recovery Frame`: `2` `Recovery Reason`:
+`The requested rework needs design decisions on durable spend uncertainty, request bounds, record IDs and continued box ancestry before Developer can revise the plan.`
+`Purpose`: `CORRECTION` `Target`:
+`Frame 1. Prevent covered control disclosure first and reconcile all 32 open implementation findings with the 27 additional requested cases in 18 batches.`
+`Assessed Inputs`:
+`11491c68f0c1b4dfb041f8862bac879f7950419b. Reviewed code 3bf3db2. Incoming SHA-256 prefixes for scope 3b46a2b06efc5746, design f147feb7a3ce38f1, context 3ca8d32462a98cf7, plan ed12444340f22379, verification 36867857342dd76a, implementation review 1efaaa02ad1a5b42, decisions 3ad365ffa85105a0, original catalogue 33af226c65e87237 and validation 2a5630af3517b70b.`
+`Next Action`:
+`On return to Developer, restore frame 1 and compare the corrected design and affected evidence with these inputs. Revise this plan, split independent outcomes, list new names, present the full proposal and stop for explicit approval. Start with control privacy only after approval.`
+
+#### Scope of this recovery
+
+Developer still owns [F-012](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-012) through [F-043](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-043) under IMPLEMENTATION. The additional
+27 cases are user rework. One nested design decision interrupts this assignment.
+No change to finding ownership, full delivery, the major-only review standard or
+earlier evidence. The requested outcomes fit the existing acceptance conditions
+and audited pipeline. I found no missing baseline fact or change of product
+scope that must precede design. No project references loaded (`NONE`).
+
+The user clarified STEPWISE. Keep `tony` locked, AFTER_IMPLEMENTATION and no
+increment. This plan is reopened for correction only. Prior self-checks describe
+the earlier implementation. They do not establish the corrected outcomes. The
+build steps and their earlier dependencies have not yet been materially revised.
+Do not execute that graph or ask for approval of these notes. Keep DEV-001
+(upstream packages) and DEV-010 (marked verifier views) done. Neither result
+was disproved. Recheck both as consumers. The remaining steps have open
+problems in the outcomes identified below.
+
+On return, use the [batch notes](#reconciliation-for-resumption), the
+[dependency order](#order-to-preserve-when-revising) and the
+[current observations](#developer-observations-before-handoff).
+[Earlier recoveries](#earlier-recovery-history) and the
+[approved names](#approved-names) follow this assignment.
+
+#### Decisions needed from Architect
+
+The Developer skill's Pre-Implementation Sufficiency Gate requires an
+established contract for public and saved behavior. The design's allowance for
+equivalent internal representations does not determine these choices.
+
+- **Spend after interruption.** I-59 joins [F-016](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-016). Under *Permission and saved
+  results* and *Providers and prices*, root `cost.jsonl` holds one row per
+  returned response in both modes. `current.json` is per result directory.
+  `run.json` can be absent for standalone steps, replaced on startup or hidden
+  by a binding change. A response lost before the first byte and a run with no
+  response can leave the same ledger. Even a valid prefix can contradict a
+  trusted earlier total. Reading other result trees would break isolation.
+  Specify what durable evidence may exist at the root, when uncertainty begins
+  and clears, how to reconcile an ambiguous append exactly once, and how
+  unresolved charges reach inspection, estimates and the guard. Compare
+  retaining an independently verifiable boundary with extending the ledger's
+  transaction model. A total alone misses a first append failure. A pending
+  request is not a returned response. Keep legitimate zero, actual unpriced
+  usage, interrupted attempts and missing history distinct. Require no
+  reconstruction of arbitrary edits or unreported provider activity.
+- **What the user confirms.** [F-039](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-039) with I-44 and I-72 makes the difference
+  between a bound and an estimate observable. `costs/schemas.py:52` promises
+  the most requests. `guides/costs.md` promises one ordinary confirmation per
+  run. *Planning and spending* counts retries per pending invocation. The set
+  can grow after that confirmation. Establish how the CLI and Python represent
+  the bound and what may proceed when the plan grows. A true conservative
+  ceiling can overstate work. A conditional count needs a defined decision
+  before extra spend. A second prompt changes the one-confirmation behavior.
+  Keep the separate once-per-run limit decision, per-request holds, no maximum
+  price and noninteractive Python. Do not assume new consent from a correction.
+- **Published identity.** I-29 with [F-031](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-031). Under *Window ownership and
+  citations*, respect key fields, local positions and stable order. The public
+  `objects[].key_path` contains actual keys, and `id` serializes that path.
+  The occurrence member `$n` cannot hold both the user's key and the counter.
+  The approved suffix convention for answer metadata applies to `$cites` and
+  `$supports`. Decide the collision-safe public encoding and equality across
+  nested arrays, unresolved values and numeric spellings. Consider a distinct
+  occurrence representation versus a consistently escaped member. Keep IDs
+  stable for unaffected inputs. Never reserve user keys or change a schema.
+  For I-85 reconcile the earliest-citation fallback in
+  `reference/projection-checks.md` with the no-context-movement guarantee in
+  `guides/projection.md`. The existing stable neighbor rule is a candidate
+  when no local ordering evidence exists. Support remains outside ordering.
+- **Ancestry across pages.** [F-033](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-033) with the placement and link work.
+  `DocumentContainer.container` has one parent. `ContainerPiece.container`
+  identifies the page box itself. No parent for that piece survives in the
+  document. *Shared evidence for schema and projection* describes a single
+  parent chain and nearest mapped enclosing box. Specify what survives assembly
+  and reload and how placement, holder fills and evidence handle a unit spanning
+  disagreeing mapped parents. Compare carrying piece relationships in the
+  document with using verified page relationships at every consumer. The
+  latter changes input dependencies. Preserve the merged ID, visible conflict,
+  supported local ancestry and independent outline. Do not split the model's
+  group or impose the first parent everywhere.
+
+Also confirm the boundary for I-47, I-48 and I-68 if maintaining exact numeric
+tokens would change `JsonValue`, saved verdicts or output modes. A finite
+lossless value and rejection of a lossy conversion have different effects on
+retries and valid records. No new file, field, setting, option, issue, hint or
+other public name is selected here. Bring every additional name back for
+explicit approval before building. The earlier approved names below remain
+historical authority for their existing uses.
+
+#### Reconciliation for resumption
+
+I checked the review headings and status fields against both catalogues.
+Validation retained 79 priority entries including [F-011](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-011) and I-12. Both are
+resolved. The 77 remaining catalogue IDs comprise 50 covered by 32 open
+findings and 27 additional P2 cases. Formal priorities are one P0, 29 P1 and
+two P2. At catalogue level the original remaining 1 / 40 / 36 becomes
+1 / 47 / 29 when the review's P1 priority applies to I-10, I-15, I-20, I-21,
+I-25, I-38 and I-63. This is scheduling priority only. Reviewer determines
+formal status. The only primary entry for [F-034](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-034) is in batch 7 with both
+catalogue IDs, including I-20 from batch 15.
+
+The batch notes identify affected approved outcomes and where further work must
+attach. Each open catalogue ID has one primary assignment. A DEV reference locates the
+existing behavior to reconcile. It does not expand that step's approved
+intent. Where the step lacks the stated behavior, split out a new atomic step
+on return. References to review checks identify the reproduction and positive
+controls. The observations below distinguish current probes from prior
+evidence. Source paths are relative to `src/pydelity/` unless specified.
+
+##### Batch 1 — Visible controls
+
+*What reaches a page request · Reuse and publication*
+
+**[F-012](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-012) · P0 · I-01** — DEV-007
+
+AC-005, AC-028, AC-029
+
+AB. `surveying/probe.py` tests ordinary annotations and accepts any nearby
+text or an Off appearance. `extracting/extraction.py` and `prompts.py` forward
+both states. Require visible paint attributable to that control. Withhold both
+states on overlap, clipping, missing or uncertain appearance. Exercise checkboxes and
+radio buttons, visible marks and blanks, filtered facts, both agents, retry
+evidence, comparisons, review and reused pages. Invalidate unsafe hint inputs
+before read, including neutral snapshots and dependents. Keep safe geometry
+and advisory behavior.
+
+##### Batch 2 — Resolved interruption controls
+
+*Reuse and publication*
+
+**[F-011](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-011) and I-12 · resolved controls only** — DEV-003 · AC-028
+
+Keep the existing suspension and revalidation on survey reuse. Run Z, AA and
+AF with matching settings, public cancellation, forced preparation failure,
+partial extraction, changed breaks, language, styles, neighbors and supplied
+schema. Inspect before resuming. Estimates leave the index intact. Expose only
+revalidated pages, matching adjacent breaks and dependents. Restore compatible
+paid work with no extra requests. A fresh survey and rotation are separate
+controls. No fix assigned or counted here.
+
+##### Batch 3 — PDF identity
+
+*Permission and saved results · Providers and prices*
+
+**[F-013](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-013) · P1 · I-02, I-04, I-64, I-65, I-77** — DEV-002
+
+AC-003, AC-005, AC-007, AC-009, AC-023, AC-028, AC-034
+
+AD. `utils/pdf.py` counts and hashes separate reads. Facts, upload, inline
+fallback, range, break and chain workers and `report/images.py` reopen paths.
+Restoring the file can conceal the mismatch. Bind size, count, hash and every
+consumer to verified bytes, or fail before use. Compare two sizes and counts,
+swaps in both directions, same-count replacements and restoration at each
+boundary. Inspect upload reuse, JPEGs, ranges, crops, manifest, partial pages
+and stable reuse. Exclude tainted cache entries. Keep worker isolation.
+
+##### Batch 4 — Disclosure and input protection
+
+*Permission and saved results · Reuse and publication*
+
+**[F-018](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-018) · P1 · I-03** — DEV-007
+
+AC-004, AC-005, AC-029
+
+AE. `utils/check_retries.py` logs full failure messages containing proposed
+and source text from `projecting/validators.py` before either ruling. Trace
+both debug and ordinary output on retry, success, refusal and exhaustion. Keep
+only safe location, counts and outcome in diagnostics. Preserve necessary
+correction evidence inside the permitted request. Avoid data-bearing refs and
+exception details in logs.
+
+**[F-015](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-015) · P1 · I-37, I-40** — DEV-002
+
+AC-017, AC-028
+
+AC. `pipeline/runner.py` prepares outputs before protecting inputs. A run
+record can replace a supplied schema before spending. `utils/answers.py`
+clears all direct files on overwrite. Before cleanup, writes or spend, compare
+file identities and intended destinations for PDF, schema and config,
+including aliases and links. Check a schema at `run.json`, a disposable input
+under `schema/`, cap denial, standalone calls, editable proposal and normal
+regeneration.
+
+**[F-014](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-014) · P1 · I-76** — DEV-004
+
+AC-005, AC-017, AC-028
+
+AC vs A. Missing `current.json` erases proposal provenance in
+`pipeline/current.py`. `proposing/domain_schema.py` treats an unknown file as
+edited and can send it to a mapper. Keep ambiguous files intact and require
+trustworthy provenance or explicit selection before adoption or replacement.
+Contrast missing, corrupt and intact binding on a PDF switch with a genuine
+same-PDF edit and supplied schema. Inspect estimates, mapping calls and mode
+isolation.
+
+##### Batch 5 — Spend and paid answers
+
+*Providers and prices · Planning and spending · Reuse and publication*
+
+**[F-016](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-016) · P1 · I-05, I-74** — DEV-005
+
+AC-024, AC-025, AC-027, AC-028
+
+AC. `providers/ledger_model.py` prices before append. `costs/ledger.py` skips
+a torn tail and drops it at the next append. `costs/budget.py` relies on
+parsed rows. Apply the design decision above. Inject failures before bytes,
+mid-line, after append and during sync, then restart. Verify one charge or
+durable uncertainty, valid unterminated rows, hard interior errors, cumulative
+partial streams, retries, concurrency, zero rates, unknowns and no duplicated
+charge across CLI, load, report, estimate and guard.
+
+**[F-017](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-017) · P1 · I-09** — DEV-003
+
+AC-027, AC-028
+
+AC. `pipeline/runner.py` invalidates the survey or pages before consent.
+`pipeline/current.py` deletes the only reusable binding. Withhold incompatible
+outputs immediately but preserve intact private candidates until replacement
+or explicit discard. Decline changed survey or verification at USD 0.01.
+Inspect during refusal, return to the old settings with no calls, then change
+inputs for real. Keep the batch 2 protections.
+
+**[F-019](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-019) · P1 · I-07** — DEV-008
+
+AC-005, AC-007, AC-027, AC-028
+
+AH2 vs AH. `extracting/replay.py` can reject tiling consistently.
+`rendering.py` stores failure, `extraction.py` always rejects reuse and
+another paid extraction pauses again. Use simulated unavailable, transient and
+changing evidence. Ensure identical unisolatable input makes progress on the
+visible path or stops before another purchase. Retry transient rendering
+locally. Never claim success or render during estimate or denial. No new
+recovery authorized.
+
+##### Batch 6 — Malformed retained answers
+
+*Decisions and corrections · Support and coverage*
+
+**[F-022](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-022) · P1 · I-18** — DEV-011
+
+AC-010, AC-028, AC-029
+
+AG. `assembling/chains.py` bounds only excess positive repeated headers. A
+retained count of −2 selects a nonexistent row. Check bounds before any join,
+indexing or omission, including retained verdicts. Keep usable rows and the
+diagnostic. Exercise negative, zero, valid positive, excess and absent rows on
+assembly and resume.
+
+**[F-029](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-029) · P1 · I-33** — DEV-016
+
+AC-018, AC-021, AC-028, AC-029
+
+AJ and AK. `projecting/places.py` builds four texts but two leaves on a mixed
+table and field. `support.py` indexes them as parallel lists. Associate each
+component with its actual source during construction. Keep unmatched content
+and the discrepancy visible. Check mixed field, list, table, figure and clean
+inputs through merge, first publication and resume. Truncating both lists
+would lose evidence.
+
+**[F-030](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-030) · P1 · I-28** — DEV-016
+
+AC-017, AC-028, AC-029
+
+AI, AM and AN. A retained duplicate generated `x-key` makes
+`projecting/merging.py` pop the same property twice. Supplied schemas already
+reject it. Keep the warning and disable the invalid rule before mutating
+contributors. Check two matching items on first load and retry, a valid single
+key and supplied-input rejection. Keep items separate without supported
+identity. Share the decision with batches 10 and 17.
+
+##### Batch 7 — Tables, lists, payments and picture links
+
+*A reading that crosses cells · Shared evidence for schema and projection · Decisions and corrections*
+
+**[F-023](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-023) · P1 · I-17, I-56, I-60** — DEV-011
+
+AC-010, AC-011, AC-013, AC-029, AC-030
+
+AG. `extracting/validators.py` tests rightmost extent, missing an interior
+hole. `assembling/validators.py` checks references and page order but accepts
+zero spans and swaps 10 and 90 across rows. Check occupied positions, span
+bounds, source row membership and relative order on simple appends before
+accepting a replacement. Retain printed blanks, legal expansion, different
+widths, splits and crossings. Include I-51 as a duplicate control and
+`test_chains.py` column expansion.
+
+**[F-021](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-021) · P1 · I-19** — DEV-014
+
+AC-012, AC-013, AC-019, AC-021
+
+AG. `assembling/chains.py` drops a repeated label and its edge, then exempts
+omitted sources. The independently kept picture cannot be offered again. Carry
+the link only to an explicit destination. Surface unresolved edges otherwise.
+Check later picture on repeated label, joined cells, spans and separate
+endpoints. Trace both directions into packs, windows, citations and
+missing-link reports.
+
+**[F-034](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-034) · P1 · I-82, I-20** — DEV-014
+
+AC-009, AC-012, AC-013, AC-029, AC-030
+
+AK and AO. `extracting/validators.py` accepts impossible adjacent directions.
+`assembling/chains.py` reads local targets only from the first caption piece.
+Own both halves here. Validate real page bounds on initial and corrected
+answers. Gather local links from all fragments in source order and explicit
+cross-page links, deduplicating resolved IDs. Check first, last, single page,
+multiple fragments, valid adjacent targets, retained links and unchanged unit
+order.
+
+**[F-035](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-035) · P1 · I-62** — DEV-011
+
+AC-029, AC-030
+
+AJ. `assembling/validators.py` counts sources and checks the boundary pair.
+`chains.py` takes only the first marker and level from a combined slot.
+Protect distinct numbered entries, order and nesting before accepting the
+chain. Compare four entries against three after a squash, explicit
+continuation, genuine level changes and a sub-list spanning several breaks.
+Preserve same-role joins.
+
+**[F-036](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-036) · P1 · I-84** — DEV-011
+
+AC-029, AC-030
+
+AJ. `verifying/validators.py` and `assembling/chains.py` permit omission of a
+second 125 after the continuation starts. Enforce the actual start boundary in
+checks and application. Even after exhaustion retain impossible repeats with
+an issue. Contrast two payments with a valid preceding repeat. Keep similarity
+decisions with the model.
+
+##### Batch 8 — Quoted positions and styles
+
+*Window ownership and citations · Support and coverage · Decisions and corrections*
+
+**[F-024](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-024) · P1 · I-22** — DEV-015
+
+AC-011, AC-017, AC-018, AC-020, AC-030
+
+AE. `projecting/validators.py` deduplicates IDs but a row and child revisit
+the same positions in `support.py`. The reversed quote passes. Use an ordered
+traversal of unique contributing leaf ranges in validation, resolution and
+credit. Reject reversal and doubling one occurrence. Keep genuinely repeated
+text at distinct places, narrower citations and explicit readings.
+
+**[F-025](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-025) · P1 · I-23, I-79, I-73** — DEV-015
+
+AC-017, AC-020, AC-027, AC-028, AC-029, AC-030
+
+AE. Global markers and symmetric prefix removal admit invented minus,
+selection or quantity. `merging.py` gives a partial amount the full signed
+variants. `projection.py` hashes unrelated markers. Allow omission only of an
+actual marker from a cited entry. Check added signs and ticks, an excluded or
+separately projected list, a real printed quantity and marker-only changes
+elsewhere. Keep valid substrings with gaps. Attach variants only to a complete
+single source and avoid unrelated window retries.
+
+**[F-026](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-026) · P1 · I-26, I-52** — DEV-015
+
+AC-017, AC-030, AC-031
+
+AI and AM. `styles.py` and `projecting/merging.py` search a separate
+normalized string. Omitted bullets and composition boundaries lose runs
+through the suffix. Use the verified source offsets for runs. Check both
+normalization directions, Hangul, Indic vowel signs, accented Latin, both
+bullet forms, bold, strike, color, following digits and styles off. Preserve
+fills and ambiguity handling.
+
+##### Batch 9 — False coverage
+
+*Support and coverage*
+
+**[F-027](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-027) · P1 · I-31, I-43** — DEV-017
+
+AC-018, AC-020, AC-021
+
+AE. `projecting/support.py` credits an entire source group for a partial
+normalized hit and removes numeric punctuation while matching words. Credit
+proven positions only. Compare partial and complete combining groups, split
+evidence, attached and spaced signs, percent and per mille, moved decimal or
+comma, slash and colon via quote, record and explicit support. Keep ordinary
+word comparison, no locale assumptions.
+
+**[F-028](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-028) · P1 · I-32, I-36** — DEV-016
+
+AC-018, AC-019, AC-020, AC-021, AC-029
+
+AE. `support.py` grants a boolean a whole fragment as a mark and accepts
+blanks as payload even for missing non-text evidence. Check actual mark
+boundaries and surviving payload, including picture, cell-link and state
+qualifiers. Leave sentences and both amounts visible. Keep real false, zero,
+blank properties, empty cells and a mark beside copied words. Separate invalid
+attributions from missing coverage.
+
+##### Batch 10 — Record identity and schema choices
+
+*Window ownership and citations · Decisions and corrections*
+
+**[F-031](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-031) · P1 · I-30, I-39, I-75** — DEV-016
+
+AC-017, AC-018, AC-020, AC-030
+
+AI and AN. `projecting/merging.py` treats nested records as plain, compares
+numeric JSON spellings and merges before all contributors establish the common
+rule. Use original contributors to determine identity before information is
+lost. Check flat and nested equal records on distinct pages, identical states
+and marks, 1 versus 1.0, booleans, all permutations of mixed branches,
+unanimous keys and two items from one answer. Inspect IDs, pointers, order and
+actual support.
+
+**[F-032](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-032) · P1 · I-66** — DEV-015
+
+AC-017, AC-029
+
+AI and AN. `projecting/validators.py` trials branches without inherited
+`x-verbatim`. A copy accepted under a flat enum fails equivalent `anyOf`.
+Preserve inherited copy and quote forms through references and alternatives.
+Check both legitimate corrections, missing evidence and unsupported structure.
+Validate resolved domain values at the established later boundary. Keep the
+intentional I-24 distinction.
+
+##### Batch 11 — Translation and retained warnings
+
+*Reuse and publication · Decisions and corrections*
+
+**[F-020](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-020) · P1 · I-70, I-71** — DEV-003
+
+AC-028, AC-029, AC-030
+
+AF. `assembling/assembly.py` retains wording while clearing answer metadata.
+`translating/translation.py` can skip registering the held version for review.
+Bind unresolved decisions and provenance to the surviving text and variant.
+Check objections for translation and both plain versions, reassembly, off/on,
+changed instructions, pauses, load and free resume. Remove stale warnings on
+resolution or replacement. Do not reintroduce superseded text.
+
+**[F-037](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-037) · P1 · I-42** — DEV-011
+
+AC-027, AC-028, AC-030, AC-031
+
+AJ. `assembling/chains.py` assigns the first source language.
+`translating/translation.py` copies a mixed join as if every part matched.
+Consider every nonempty contributing tag for copy eligibility. Check both
+orders, compatible scripts, unknown tags, mixed list, text and cell joins and
+all-target controls. Translate a mixed unresolved whole once. Account for
+changed batches and reuse.
+
+##### Batch 12 — Estimates, ledger integrity and reuse
+
+*Planning and spending · Reuse and publication*
+
+**[F-039](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-039) · P1 · I-10** — DEV-006
+
+AC-025, AC-027, AC-028
+
+AL3. `pipeline/runner.py` confirms once. `costs/budget.py` counts known
+invocations. A translation correction changes the pending simplification and
+reviews. Apply the agreed request contract before extra work. Check zero and
+positive retries, unchanged and corrected variants, changed mapping and
+projection, missing override key only when needed, refusal and independent
+holds. Include I-11 as the disagreement versus agreement control. No
+demonstrated dollar-cap breach.
+
+**[F-042](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-042) · P2 · I-69** — DEV-003
+
+AC-027, AC-028
+
+AK. `surveying/facts.py` changes `measured_at` alone. `pipeline/current.py`
+withdraws a survey on the file hash. Revalidate the survey and review using
+effective evidence. Check standalone refresh followed by zero requests, a real
+evidence change, changed rules and deliberate full overwrite. Never restore
+unsafe old visibility facts.
+
+**User rework · P2 · I-59** — DEV-005
+
+AC-025, AC-027
+
+A parseable prefix or absent ledger can contradict the last trustworthy
+record. `pipeline/runner.py:_reconcile` overwrites the contrary totals. Check
+loss of a whole row and missing file against reliable evidence before refresh.
+Preserve uncertainty on restart. Include a fresh folder, valid later appends
+and no proof of loss. Share the batch 5 accounting decision.
+
+**User rework · P2 · I-08** — DEV-003
+
+AC-028
+
+`pipeline/current.py:_publish` withdraws the old binding before replacement.
+An intact original can become unusable after a failed verifier save. Exercise
+both sides of file replacement and index save on a break and downstream
+answer. Reuse only validated intact candidates and never publish failed work.
+Pair with refusal and interruption.
+
+**User rework · P2 · I-44, I-72** — DEV-006
+
+AC-027
+
+`projecting/projection.py` estimates without mapped furniture.
+`assembling/assembly.py` allows one chain per break. Mapping or five actual
+continuations add work. Under the same decision as AL3, compare one versus two
+windows with a mapped header, four estimated versus ten reviewed chain calls,
+zero retries, verification off and warm reuse. Reconcile actual placement and
+chains before spend.
+
+##### Batch 13 — Cleanup, reports and schema freshness
+
+*Permission and saved results · Reuse and publication*
+
+**[F-040](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-040) · P1 · I-63** — DEV-002
+
+AC-028, AC-034
+
+AK. `report/images.py` removes all JPEGs when the manifest is unavailable.
+`extracting/extraction.py` similarly sweeps page-prefixed PNG crops. Constrain
+cleanup to identifiable generated assets after input protection. Check
+unrelated JPEG and lookalike PNG survival, matching, missing and foreign
+manifests, rewritten page, valid regeneration, interruption and no-cost
+resume.
+
+**[F-043](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-043) · P2 · I-13** — DEV-002
+
+AC-028, AC-034
+
+AK. `pipeline/current.py` clears the old index before withdrawal sees the
+previous HTML. A standalone measurement leaves stale HTML at its normal path.
+Withdraw the owned old report on source switch before replacing bindings.
+Compare standalone measurement, new assets interrupted before HTML,
+same-source reuse, successful regeneration and reload. Keep unrelated files.
+
+**User rework · P2 · I-55** — DEV-002
+
+AC-017, AC-028
+
+`utils/files.py` matches the temporary suffix alone before schema selection in
+`pipeline/runner.py`. Check a non-owned backup with matching suffix, an active
+input and a real interrupted temporary output. Combine ownership and alias
+checks with batch 4. Preserve ordinary safe cleanup.
+
+**User rework · P2 · I-14, I-45** — DEV-004
+
+AC-017, AC-028
+
+`proposing/domain_schema.py` protects the proposal write but a later edit can
+race publication. `pipeline/current.py:_same_schema` accepts UTF-16 and
+repeated keys that `proposing/validators.py` rejects. Use consistent strict
+parsing and recheck the editable source before spending and publication.
+Compare mid-projection edit, malformed or duplicate members, harmless key
+reordering and explicit supplied input. Preserve the edit. Estimate, returned
+results, reload and report must agree.
+
+##### Batch 14 — Fields, repetitions and explicit joins
+
+*Shared evidence for schema and projection · Decisions and corrections*
+
+**[F-041](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-041) · P1 · I-15** — DEV-013
+
+AC-016, AC-029, AC-030
+
+AK. `extracting/validators.py` checks marked types for missing states but
+accepts a checked signature despite `extracting/schemas.py`. Check
+type-specific states and choice options on original and corrected answers.
+Compare true and false checkbox and radio, genuine signatures, text, choice
+and printed controls without widgets. Preserve the good original and visible
+issue. No inference of approval.
+
+**User rework · P2 · I-41** — DEV-013
+
+AC-016, AC-029, AC-030
+
+`verifying/validators.py` checks only nonempty item text. A changed checked
+state can be omitted without a discrepancy. Expose comparable structural
+contradictions. Contrast opposite and equal states before a continuation with
+no comparable content. Keep the non-strict repeat policy. Do not classify
+images or infer meaning.
+
+**User rework · P2 · I-57** — DEV-013
+
+AC-012, AC-016, AC-017
+
+`projecting/places.py:place_furniture` deduplicates by path and printed text
+even when that text is empty. Compare two mapped unlabeled states and
+independent pictures at one path. Keep distinct non-text evidence while
+preserving genuine repeated printed headers and the existing furniture
+coverage boundary.
+
+**User rework · P2 · I-83** — DEV-013
+
+AC-016, AC-027, AC-029, AC-030
+
+`extracting/validators.py:_item_text` omits printed options. Language and line
+evidence can be lost and translation can become unnecessary. Exercise options
+alone, with a prompt, with a value and without text. Carry tags to the
+whole-text translation decision. Compare translated tokens and requests
+separately. Keep measurement hints advisory.
+
+**User rework · P2 · I-86** — DEV-011
+
+AC-010, AC-011, AC-029, AC-030
+
+`assembling/validators.py` checks order only within a slot. `chains.py`
+applies explicit joins only to neighbors, allowing an unambiguous 1 and 25 to
+stay separate. Check adjacent paired sources for an explicit join. Compare 125
+with two cells in one- and two-column cases, valid space and newline joins,
+ambiguous spans and expansion. Preserve model discretion where pairing is
+unclear.
+
+##### Batch 15 — Pictures, captions and physical groups
+
+*Shared evidence for schema and projection · Window ownership and citations*
+
+For captions see the single assignment in batch 7, including the later fragment.
+
+**[F-033](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-033) · P1 · I-21** — DEV-012
+
+AC-014, AC-015, AC-017, AC-028, AC-030
+
+AO2. `assembling/chains.py` retains the first parent. `assembling/evidence.py`
+and `projecting/places.py` follow it for the later unit. Apply the ancestry
+decision above. Compare separate versus genuinely linked parents, a unit on
+the second page and one spanning the break. Inspect mapping, proposal,
+projection and reviews, cycle protection, fills, omitted headings, independent
+outline and reload. Batch 7 owns all caption targets.
+
+**User rework · P2 · I-16, I-81** — DEV-009
+
+AC-009, AC-012, AC-013, AC-029
+
+`extracting/schemas.py` coerces booleans to indexes.
+`extracting/validators.py` checks listed bounds but accepts a figure entirely
+outside its proposed table. Check raw boolean versus integer zero, both
+coordinates, disjoint valid proposed boxes, corrected box or link, overlap and
+invalid geometry. Avoid measurement thresholds, nearest links and silent
+reassignment.
+
+**User rework · P2 · I-61** — DEV-014
+
+AC-012, AC-013, AC-029
+
+`assembling/validators.py` checks offered figure kind and prior placement
+without connecting its page to its destination. Compare an unchanged earlier
+row with a legitimate continuing or spanning cell. Reject only provably
+impossible page relationships. Check both independently citable endpoints and
+retained valid links.
+
+##### Batch 16 — Wording and numeric safety
+
+*Providers and prices · Decisions and corrections · Reuse and publication*
+
+**[F-038](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-038) · P1 · I-25, I-38** — DEV-003
+
+AC-028, AC-029, AC-030
+
+AO. `translating/validators.py` and `assembling/validators.py` check IDs and
+pieces but accept whitespace that erases a usable version. Exercise full
+translation and both simplifiers with empty, whitespace, valid replacement,
+genuinely empty input and permitted null copy. Preserve originals, issues and
+whole-text variants on rejection through reload and resume. Check retries and
+both style settings.
+
+**User rework · P2 · I-47, I-48, I-68** — DEV-016
+
+AC-017, AC-028, AC-029, AC-030
+
+`projecting/agents.py` receives decoded `WindowAnswer` or verdict. Duplicate
+names and numeric precision may already be lost. `llm.py` rejects infinity but
+`projection.py` hashes the whole rejected verdict. Check raw nested
+duplicates, 1e400, adjacent integers above 2^53 as integers and with .0,
+near-integer decimal and ordinary finite values on answer and review. Preserve
+usable originals, finite diagnostics and equal file and fingerprint semantics
+on first publication and reuse. Verify where raw text exists per adapter.
+
+##### Batch 17 — Schema, identity and order
+
+*Window ownership and citations · Decisions and corrections*
+
+**User rework · P2 · I-27, I-29, I-58, I-85** — DEV-016
+
+AC-017, AC-018, AC-020, AC-030
+
+`projecting/merging.py` keys failed copies as null, overwrites `$n`, keys
+arrays before sorting and falls back to all citations. Different supported
+records can merge, split, collide or reverse. Together with batch 10 check
+valid null versus unresolved, key 1/1/2 with user `$n`, reversed copies for
+equal and unequal codes, and heading-only context versus local order. Check
+nested copies, unique IDs, stable ties, pointers and contributors. Keep
+support out of identity.
+
+**User rework · P2 · I-53, I-78** — DEV-016
+
+AC-017, AC-027, AC-029, AC-030
+
+`projecting/validators.py` constructs parent and branch defaults separately
+and consults only `$cites` for locality. Merge also sees identifying copies
+and quotes. Check inherited and branch required arrays inline and via
+references, explicit empties and impossible defaults. Correct a partial record
+sharing a copied heading with and without a repeated heading citation. Keep
+genuine local missing-field checks and avoid needless requests.
+
+##### Batch 18 — Coverage and conflict diagnostics
+
+*Support and coverage*
+
+**User rework · P2 · I-34** — DEV-017
+
+AC-013, AC-019, AC-020, AC-021
+
+`projecting/places.py:_outcome` treats a null path without a reason as
+intentional. `merging.py` suppresses a missing edge. Compare missing, blank
+and valid reasons, unknown path and no placement. Preserve the warning and
+show an actionable picture link when exclusion is unproven. Compare both
+endpoints in coverage, review and HTML.
+
+**User rework · P2 · I-35, I-67** — DEV-016
+
+AC-017, AC-018, AC-020, AC-021, AC-029
+
+`projecting/support.py` allows malformed verbatim scalars into inference and
+checks explicit fragments independently. A single 10 covers both halves of
+1010. Keep unsupported bare strings out of credit. Compare valid copies,
+quotes and ordinary scalars. Check one, both and overlapping occurrences, full
+values and genuine separate evidence. Count each contributing occurrence once.
+Preserve missing digits and the earlier direct citation control.
+
+**User rework · P2 · I-80** — DEV-017
+
+AC-018, AC-021, AC-030
+
+`projecting/merging.py` uses record citations for conflict alternatives
+despite more precise value sources. Trace retained and discarded alternatives
+to their own verified pages and cells. Compare heading-only, direct and empty
+record citations. Review, coverage and HTML must point to the two amounts.
+Only the winner contributes final support.
+
+#### Order to preserve when revising
+
+1. Start with batch 1. Make the control filter and invalidation observable
+   together. The original DEV-003 and DEV-006 foundations already exist.
+   Separate their later corrective work from the prerequisites of DEV-007 in
+   the revised graph. Avoid postponing privacy behind unrelated spending work.
+   Run the batch 2 controls before changing currentness and after each such
+   change.
+2. Bind all reads to the source in batch 3. Bring the diagnostic fix forward
+   with privacy. Protect inputs and schema selection in batch 4 before cleanup
+   and asset work in batch 13. Include P1 image loss now. Put report withdrawal
+   and schema freshness at those same publication boundaries.
+3. Address batch 5 with batch 12. Durable spend precedes budget admission.
+   Candidate retention precedes refusal, failed replacement and identical
+   refresh. Reconcile request growth early because [F-039](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-039) is P1. Repeat counts
+   after the actual chain, translation and projection planners change.
+4. Make retained answers safe in batch 6. Then establish source membership in
+   batch 7 with batch 14 fields, repeat constraints, explicit joins and batch
+   15 physical relationships. Bring P1 signature, ancestry and both caption
+   cases forward. Combine language evidence and retained warnings in batch 11
+   with P1 blank corrections from batch 16 before checking whole-text variants.
+5. Check raw response safety from batch 16 before relying on numeric equality.
+   Establish batch 8 positions before styles and support. Resolve batch 10
+   identity, schema alternatives and batch 17 ordering together before
+   attributing final pointers. Apply batches 9 and 18 to the surviving
+   contributions. Close with DEV-018 across the full dependency chain.
+
+Separate new steps where there are independent exits or checks, especially
+pre-write input protection, review retention, list and repeat decisions,
+translation eligibility, raw answer handling, grouping and branch validation.
+DEV-016 expressly assumed unchanged record matching. It cannot by itself
+authorize a new ID format. The notes follow the user's batch numbering.
+Allocate new DEV identifiers only while preparing the material revision
+against the returned design. Use the protocol ID helper for each. Keep prior
+step IDs, history and unaffected evidence.
+
+#### Developer observations before handoff
+
+From the repository root, `git diff --stat 3bf3db2 HEAD` showed only workflow
+state and the implementation review. Source and tests match the reviewed
+revision. Both catalogue files and the decisions file were read in full. The
+observations below are pre-fix Developer diagnostics on Python 3.13.9.
+Reproduction labels refer to the implementation review at the recorded hash.
+
+- Used `.venv/bin/python -B -c` with the review's A setup through canned
+  answers, a new temporary directory per case, dummy credentials, loopback-only
+  sockets and the repository stand-ins. Replayed AB, Z, AA, AF, AG and AL3.
+  For AB compared exact positive and negative hint markers rather than
+  printing message contents. The covered pair had equal pixels at 72, 144,
+  200 and 300 dpi. Both ordinary saved contexts and both agents distinguished
+  the two states. The uncovered pair differed visually and each request kept
+  its proper state. This isolates the hint channel from original PDF upload.
+- Z's four cancellations and AA's six preparation failures withheld all six
+  old outputs. The five reused-survey failures made no requests. Resumes
+  matched load. The unchanged resume was free. AF re-extracted exactly one
+  missing page in each case and restored the first break only with matching
+  settings. Retaining nine translations or nine sets of all variants lost the
+  verifier objections on the changed run and reload. That is a separate defect.
+- AG accepted both grids, swapped two amounts, kept a zero span, dropped the
+  repeated label's picture edge and raised `IndexError` for −2 in `_row_drops`.
+  AL3 confirmed two requests with retries disabled, charged four simulated
+  responses of USD 0.024 each, then reused everything. The historical three-call
+  example is not a ceiling. No monetary limit was set.
+- Ran the review's AE, AI, AM and AN in memory with the same Python command.
+  Both retry outcomes logged synthetic values. The out-of-order parent quote,
+  invented markers and partial signed variant passed. The combining slash,
+  attached signs, changed scale, attributed flag and blank had no gap.
+  Canonical Hangul and Bengali variants and both markerless entries lost styles.
+  The numeric split, one nested versus two flat records, two versus three
+  records under reversed contributors, repeated-key exception and inherited
+  choice rejection all reproduced. Matched spellings, complete marks, a flat
+  enum and a single key differentiated the controls.
+- Extended the review's `leaf`, `Window`, `run_projection_checks` and
+  `merge_answers` examples in memory. Two failed copies merged as one null key.
+  User keys 1, 1, 2 produced three pointers but two distinct IDs. Reversing
+  copies caused either two identical published array keys or one record for
+  different ordered codes. Changing only a local citation to the context
+  heading reversed two instructions with unchanged support. Sharing a heading
+  by copy allowed merge but the missing-field check still objected. A schema
+  repeating its permitted properties in each `anyOf` branch passed all three
+  schema screens. Missing details failed shape and final validation while
+  supplying both allowed empty arrays passed. A branch missing its own property
+  declaration was screened out and supplies no evidence for that case.
+- A malformed verbatim string received full scalar support despite a shape
+  failure. Two fragments of 10 credited both halves of 1010. Conflict
+  alternatives pointed to pages 1 and 3 while the amounts were on 2 and 4.
+  A missing exclusion reason still yielded `left_out`. `AnswerFigureCell`
+  converted booleans into indexes. Synthetic `merge_containers`, `box_lines`
+  and `_box_entry` lost the second parent unless both parents continued.
+- `WindowAnswer.model_validate_json` kept only the last duplicate member,
+  rounded 9007199254740993.0 down and kept the integer token intact.
+  `WindowVerifierVerdict` turned the near-integer into 20.0. For 1e400 its
+  serialized correction held null while hashing its JSON-mode dump raised
+  `ValueError`. This shows a decoder boundary. It establishes no live provider
+  incidence. With in-memory reads, `_same_schema` accepted equivalent UTF-16
+  and duplicate-member bytes that `read_schema_file` rejected. Reformatting
+  valid JSON passed both.
+- Compared `read_ledger`, `_cost` and `_finish_last_line` using mocked text
+  and `BytesIO`. Empty input gave zero with no unknowns. A complete row without
+  a newline survived. A torn second row warned but had the same subtotal and
+  zero unknowns as a lost row. Tail cleanup reduced both to the same prefix.
+  Simulated independent readers also let `open_pdf` combine the first size and
+  count with the second digest. The cleanup pattern matched a non-owned
+  temporary suffix. Automatic approval review declined a combined replay
+  involving file deletion and overwrite because the destinations looked
+  repository-relative. No part of that command ran. Used non-mutating probes
+  and source inspection for those paths. Other observations rely on the
+  cited formal or validation controls checked against current code. No new
+  supplement rendering, live calls, or full test matrix in this investigation.
+- Compared SHA-256 of each local PDF with its saved ordinary facts and run
+  record. `handwritten`, `handwritten_indic_astra`, `imnci` and `get_photo`
+  matched with 10, 4, 94 and 9 page files respectively. No measured form
+  controls in those four baselines. Use synthetic AB for that gap. Retain the
+  5 / 6 / 6 cell control, 90 nested boxes among 182, picture counts
+  2 / 3 / 3 / 2 / 2, 60 pictures without printed text and two signatures on
+  index 6. Recalculated the 14 historical unpriced Astra rows with Decimal,
+  the design's per-request tier and 30-minute write assumptions, subtracting
+  reads and writes once and rounding per row. Total USD 2.189201. No repricing,
+  invoice claim, content logging or writes to the originals.
+
+#### Controls and gates on return
+
+- [F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-001) through [F-011](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-011) and I-12 stay resolved. Keep A through J, K through N,
+  P, R, S, T, U, V, W, X, X2, Z, AA and AF where applicable. Exercise changed
+  PDF, permission and edits, invalid or mixed bindings, invisible glyphs,
+  10 beside 100, accepted corrections during writes, partial selection, survey
+  replacement and rotation, break hints, wording and instruction changes,
+  pauses, stops, interruption on both sides of publication and restoration.
+  Use synthetic binding controls without concealed rendering. No old grant
+  authorizes a new recovery.
+- Keep I-11 and I-51 only as duplicate controls. Preserve the answer-form
+  versus final enum boundary (I-24), grouped widget hint (I-46), flattened
+  named header comparison (I-49) and substring repeat rule (I-50). Contradictory
+  configuration (I-54) is unsupported. I-06 needs a supported final Gemini
+  response with the missing breakdown. A double alone is insufficient.
+  L-01 through L-19 are excluded. Do not discount a proven contract violation
+  merely because a similar example is excluded.
+- Apply *Decisions and corrections* across all rows. Check originals and
+  corrections, retry and exhaustion, repeated non-strict decisions, strict
+  failures, unusable output, refusal and provider errors separately. Preserve a
+  usable original and diagnostic. No semantic rules, new model stages,
+  post-merge retries, or retries for hints or coverage. Keep measurements,
+  approvals and evidence local to the permitted PDF. Do not change probe,
+  prompt or output versions or comments. No compatibility code, aliases or
+  migrations.
+- For each revised step include a runnable offline self-check and the first
+  observable result. Check both sides of failure, prior versus kept answer,
+  actual prompts, affected hashes, tokens, cache assumptions, holds, ledger,
+  publication, sync `load` and an unchanged resume. Scope invalidation to actual
+  changed inputs and unsafe evidence. Compare model-generated variability
+  separately. Repeat metadata may increase tokens or windows. Local validation
+  and re-merge alone should cost no requests. Keep rendered evidence out of
+  logs. Prevent disclosure from stale facts even with unchanged version fields.
+- Recommend independent Tester coverage of each row's failing and working
+  controls across CLI, configuration, sync and async calls, verification off,
+  on and changed, mixed overrides and all seven steps. Include prompted
+  Anthropic and Gemini, native OpenAI including Astra with supported fallback,
+  non-strict projection, streaming and ranges. Use temporary outputs, approved
+  public fixtures under 500 KB and offline doubles. Check AC-022 through
+  AC-026, AC-031 through AC-034, Python 3.13 and 3.14, Windows, lint, typing,
+  unpaid tests, doctests, package and installation. Respect existing test
+  approvals. Tester owns new tests and verification. Reviewer owns resolution.
+  AC-035 stays with Documenter. No rerun boundary is selected in these notes.
+- On return, reconcile changed inputs and present the complete material
+  revision as PROPOSED with a persisted approval request. Include ordering,
+  one primary assignment per case, names, alternatives, costs, risks and
+  independent checks. No implementation until explicit approval. Then pause
+  after each approved step per STEPWISE unless an assignment gate requires a
+  handoff. Retain full verification and fresh independent implementation review.
+
+### Earlier recovery history
 
 - Fifth implementation review recovery, frame 1 at `d4563a3`. Reopened only
   DEV-003 for
