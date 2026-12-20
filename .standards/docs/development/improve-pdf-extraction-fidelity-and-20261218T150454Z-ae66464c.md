@@ -33,15 +33,22 @@ together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
 Thirteen of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
-DEV-007, DEV-019, DEV-002, DEV-020 and DEV-022 through DEV-024 remain
-complete. DEV-021 now covers both the linked ledger from the
+DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
+The [report check](#major-report-issue-found-after-dev-005) reopened DEV-024.
+DEV-021 now covers both the linked ledger from the
 [first check](#developer-self-check-before-dev-005) and the unrecognized
 file from the [second check](#major-issues-after-the-ledger-link-correction).
 All four requested repairs are complete. DEV-004 protects schema permission
 at read time and verifies the original proposal folder. DEV-025 tracks
 explicit local selections across aliases and directory renames.
-DEV-005 now records durable dispatch intents and response receipts.
-The next step is DEV-026, pending explicit continuation.
+DEV-005 records durable dispatch intents and response receipts.
+DEV-026 reconciles interrupted ledger writes. Seven of 32 findings and
+16 of 77 primary cases have their assigned implementation. Formal
+disposition remains with Reviewer. All 18 batches and resolved controls
+remain in the plan.
+Pause for explicit continuation of group 3 with DEV-027 only, then pause
+again. DEV-024 remains open. A protected report for one PDF can display
+another PDF's page images. Keep that correction separate.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -2082,7 +2089,7 @@ reuse.
 
 ### DEV-024 — Withdraw the old report while ownership is known
 
-`Status`: `DONE` `Depends On`: `DEV-023` `Acceptance`: `AC-028, AC-034`
+`Status`: `PENDING` `Depends On`: `DEV-023` `Acceptance`: `AC-028, AC-034`
 
 Batch 13 · I-13
 
@@ -2832,7 +2839,7 @@ holds. Contrast priced zero, missing rates and no response.
 
 ### DEV-026 — Reconcile ambiguous and torn appends once
 
-`Status`: `PENDING` `Depends On`: `DEV-005` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-005` `Acceptance`:
 `AC-024, AC-025, AC-027, AC-028`
 
 Batch 5 · I-05
@@ -2861,6 +2868,156 @@ Run `providers/test_ledger_model.py`. Inject zero-byte, mid-row, post-append,
 sync and checkpoint failures in AC. Restart twice, inspect without mutation,
 then append a distinct response. Assert one settlement or recorded uncertainty
 and hard failure on each corruption control.
+
+**Developer results for the approved revision**
+
+- **Assignment.** The user continued group 3 with DEV-026 only. Batch 5,
+  I-05 (P1), second primary case for
+  [F-016](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-016).
+  I-74 in DEV-005 remains a regression control. DEV-027 covers I-59.
+  DEV-028 covers public accounting and the remaining admission checks.
+  Reviewer retains disposition. No change of contract, names or order.
+- **Assessed inputs.** Ran from the repository root on macOS, Python
+  3.13.9, branch `tz6/evals`, HEAD
+  `2bd3d64c007743c61fd0c0425d95d8f4897adaa5`. The `src` and `tests` trees
+  matched the [report check](#major-report-issue-found-after-dev-005).
+  Preserved the only incoming edits, this plan and state, with respective
+  SHA-256 prefixes `417e3f1ba3b8b95e` and `cb2d339701ef1444`. Scope, design,
+  context, decisions, verification, implementation review and the two
+  issue reports matched the DEV-007 digests. Rechecked AC-024, AC-025,
+  AC-027 and AC-028, design lines 776–855, review experiment AC and the
+  finding, `artifacts/issues_to_fix.md` lines 298–311 and 516–539 and
+  `artifacts/issues_validation.md` lines 466–481 and 668–687. Final
+  `git diff HEAD -- src/pydelity | shasum -a 256` gave
+  `0f47fbb6ab8b58ed8bba90fae219bc091745ed0bdbf0d2192554db7b984aae08`.
+- **Reproduction.** Used `PYTHONPATH=src .venv/bin/python -B -` with
+  disposable roots, dummy keys, loopback stand-ins, external connections
+  blocked, replay disabled, synthetic rows and the approved public scan
+  `irs_form_1040a_1965_scan.pdf`. A copied result failed schema ownership,
+  so generated each AC control independently. At the reviewed revision
+  the next append discarded a torn row. On entry DEV-005 already blocked
+  the next send, but only at the later receipt check. Cutting the tenth
+  French run row to 35 bytes gave nine rows, USD 0.216 of 0.240, zero
+  unpriced and a negative over-limit flag for Spanish at USD 100. Even
+  a complete tenth row with its intent still open failed to resume.
+  Inspection missed a row whose bytes disagreed with its receipt. A first
+  80-byte cut blocked inspection. A complete first append followed by
+  failure left one open ID beside the USD 0.024 response on restart.
+- **Cause and correction.** The journal required a one-to-one receipt
+  list before writing. The ledger and guard read the complete prefix
+  without matching attempts. Under `src/pydelity/`, `costs/accounting.py`
+  now matches unique IDs, run, step, exact row digest, amount and order.
+  It inserts a matching response at its ledger position. An attempt stays
+  open when its row is absent or incomplete. A torn row without an open match
+  leaves a gap backed by the surviving ID, independent last receipt or
+  fragment digest. Keep receipts as evidence, never as additional charges.
+  The checkpoint contains no fragment bytes or second copy of usage.
+- `costs/ledger.py` validates the writer's unfinished fields and checks
+  for duplicate keys and IDs. A first fragment needs a complete ID in
+  the independent checkpoint. Under the shared lock, check the pinned
+  file, sync complete rows, atomically save and sync the checkpoint,
+  recheck both destinations, then remove only the recognized fragment
+  or add a missing LF and sync. Direct appends refuse an unfinished
+  boundary. `pipeline/current.py` accepts the synchronized file version
+  without adding a response for maintenance. No change to currentness,
+  reports, result selection or permission.
+- `pipeline/runner.py` completes interrupted writes before preparing
+  outputs and defers cancellation through the operation. Load and
+  estimate derive the same matches and gaps without writes.
+  `costs/budget.py` uses the existing limit decision for unresolved
+  spend with pending work. Live holds are already reserved. A previous
+  uncertainty survives a grant or uncapped append. An abandoned request
+  in the current run still stops new sends. `providers/ledger_model.py`
+  already uses this journal for both request paths and needed no edit.
+  Pricing, retry policy, provider boundaries and output versions remain
+  unchanged.
+- **AC and I-05.** The 35-byte cut now leaves the exact prefix, ten
+  receipts, one gap and a null spend projection. Declining sent nothing.
+  An explicit override added only two Spanish responses. Reload counted
+  eleven rows, USD 0.264 and the gap persisted. French and Spanish had
+  no pending work and needed no override. A new German translation did.
+  With an intact final row missing LF, including with an open intent,
+  USD 0.240 became 0.288 for twelve rows after those two requests. With
+  5,000,000 input and 600 output tokens at USD 1 per million on Astra,
+  intact and unseparated rows retained USD 5.0006. Removing 29 bytes
+  left no complete row, one receipt and a gap. All three stopped under
+  the USD 1 limit with zero sends. A first 35-byte fragment without
+  a provable ID stayed untouched and raised `OutputError` per DEV-021.
+- **Interruption controls.** After a survey, stopped one extractor before
+  append, at zero, 35 or 95 bytes, after append, before LF, during ledger
+  sync and before, after or during directory sync of receipt replacement.
+  All ten sent once and released their holds. Two load and estimate
+  passes preserved file hashes, identities and modification times. Two
+  writable restarts sent nothing. Four cases retained USD 0.024 and an
+  open ID, with a gap too for the short cut. Six retained two receipts
+  and USD 0.048. A distinct page added one response and its repeat added
+  none. Repeated I-74 at USD 18 per response. After lowering rates, both
+  the USD 18 plus open attempt and the confirmed USD 36 stopped twice
+  at USD 27 with no new sends.
+- **Recovery controls.** Interrupted repair of two fragments and one
+  unseparated response at seven points each, including ineffective
+  replacement. All 21 retained proof before any tail change and converged
+  on retry. Fourteen path changes, including links, edits, replacements
+  and checkpoint swaps, failed safely. Two edits outside a bound session
+  also failed. Repeated cancellation during checkpoint replacement waited
+  for completion. The next measurement changed neither accounting file.
+  Used the pipeline session and canonical temporary path to exercise
+  replacement ownership. Without that session a simulated no-op rename
+  in the helper probe left an unowned temporary file in the disposable
+  root. No change to cleanup rules.
+- **Parsing and ordering.** `.venv/bin/python -B -c` with six serialized
+  rows and every interior byte cut after a good row initially exposed
+  five failures within decimal values. Fixed the incomplete number check.
+  All 2,486 cuts passed, including Unicode, escapes, cache fields, zero
+  and null prices. A pending row between two receipts exposed an ordering
+  error. All 16 open and settled combinations of four rows now reconcile
+  in order. Sixteen cost and terminator combinations retained exact
+  hashes and amounts. Matching restoration cleared the corresponding
+  gap. All 32 conflicting identity, amount, digest, duplicate, malformed
+  checkpoint, invalid line and interior damage cases gave `OutputError`
+  without mutation. Four unsafe direct appends also failed unchanged.
+- **Neighboring behavior.** Eight USD 0.025 holds plus USD 5.0006 of
+  recovered spend admitted eight requests under USD 5.2006. A ninth
+  was refused. Reverse settlement released every hold and gave USD
+  5.1926. Another live response could settle after a peer became
+  ambiguous. Canceled streams recorded the closing 201 input and 23
+  output tokens once for USD 0.001264, including after receipt failure.
+  An empty interruption kept one open ID. HTTP 400 retired its intent
+  without recording the injected message. HTTP 429 then 200 gave one
+  receipt. With verification and French translation the seven stages
+  gave 20 receipts each for Opus 5.5, Astra and Gemini 4 Neon, USD 0.480,
+  0.960 and 0.360. Restoring the final open receipt and LF reproduced
+  the original bytes. Two unchanged runs per model sent nothing.
+  CLI refusal exited 3 with no sends. For both complete variants the
+  CLI added two responses and the ledger, reload and HTML agreed on
+  USD 0.072 before display rounding.
+- **Repository checks.** Ran both pytest commands under DEV-005 verbatim
+  from the root. The wider selection before edits and on the final
+  sources exited 1 with 671 passed, 24 failed and 34 warnings in 123.60
+  and 123.84 seconds. Compared sorted failed node IDs. None added or
+  removed. The same 17 diagnostic, two radio, two temporary file, one
+  upload cache and two exact file list expectations remain for Tester.
+  Focused exit 1 with 57 passed, two failed and 27 warnings in 18.70
+  seconds. Both the provider error and temporary file failures are in
+  that baseline. Retained the paid, replay and four recovery exclusions.
+- `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/ruff format --no-cache --check` on the five changed sources
+  passed. `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  via a temporary directory gave 100% coverage. `.venv/bin/python -B -c`
+  using `find_spec` and `Path.samefile` confirmed the five installed
+  modules and provider wrapper resolve to the working sources. Checked
+  `git diff --check`, `node .standards/bin/check.mjs` and
+  `markdownlint-cli2 --no-globs` on the plan and state.
+- **Limits and resumption.** Removing a whole final row still gave
+  USD 0.216 and no over-limit flag in AC, then `OutputError` before
+  dispatch. Preserve this as the DEV-027 control. Full public reporting
+  of incomplete subtotals remains for DEV-028. Single writer per root.
+  No power-loss, native Windows or Python 3.14 check. All spend was
+  simulated. No live calls, obscured content recovery, private PDF,
+  saved run, test, issue report or other role's artifact changes.
+  Suggested commit
+  `fix(costs): reconcile interrupted ledger appends before dispatch`.
 
 ---
 
@@ -4816,6 +4973,71 @@ in scope. At this check nine of 62 steps were done including two carried
 forward. Five of 32 findings and ten of 77 primary catalogue entries had
 their assigned implementation. Keep the existing step definitions, approved ordering
 and mappings. Resume only after explicit continuation, one step at a time.
+
+### Major report issue found after DEV-005
+
+The user requested a major-issues-only check of groups 1 and 2. This is
+Developer evidence. One failed outcome reopens DEV-024, batch 13,
+[F-043](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-043)
+and I-13. The earlier results still describe the original cases. Reviewer
+retains disposition. Twelve of 62 steps remain done including two carried
+forward. Six of 32 formal findings and 15 of 77 primary cases have their
+assigned implementation. The ledger work in DEV-005 remains valid.
+
+- **Inputs.** Clean HEAD `2bd3d64c007743c61fd0c0425d95d8f4897adaa5`,
+  `src` tree `c7b60e3c49e71b92fba7f114a438498fe5e44047` and `tests` tree
+  `d491308ce053cc437ee51470c42d296182dedc99`. Rechecked the approved
+  outcomes for DEV-007, DEV-019, DEV-002, DEV-020, DEV-021, DEV-004
+  and DEV-022 through DEV-025 against the design, implementation review
+  and both issue reports. Ran `PYTHONPATH=src .venv/bin/python -B -`
+  in temporary roots with loopback providers, dummy credentials, external
+  connections blocked, synthetic inputs and the public scan fixture.
+- **Reproduction.** Run `irs_form_1040a_1965_scan.pdf` as A with
+  `pause=False`. Append one HTML comment to `report.html`. Run B, two
+  synthetic blank pages of 262 by 420 points, in the same output root
+  with default overwrite and recovery off. Compare both linked JPEGs
+  against a separate B run. A's unchanged HTML still names A and prints
+  A's digest, but `report/pages/0000.jpg` and `0001.jpg` both match B.
+  The B run reports `completed`, logs a failed report write and omits
+  the HTML from `current.json` outputs. A repeat sends zero requests
+  and leaves the mismatch. Opening the ordinary file can expose B's
+  pages to someone reading A's report.
+- **Controls.** The same mismatch occurred after replacing A's HTML
+  with a byte-identical copy, adding a hard link, removing only its
+  outputs entry, or starting with copied HTML in a fresh root. Untouched
+  A switched completely to B, including the HTML, index and both images.
+  Standalone measurement withdrew the ordinary owned report on a PDF
+  change. Checked interrupted publication and repeat runs.
+- **Cause and required correction.** `pipeline/current.py` can leave
+  protected HTML in place during `_withdraw_report`. `report/images.py`
+  checks the manifest and JPEGs before replacing them. Only afterward
+  does `pipeline/runner.py` attempt HTML publication, which can fail the
+  ownership check. Before changing linked assets, establish whether the
+  report can be safely withdrawn or published. Preserve unrecognized
+  HTML and its evidence together. Check all cases above, standalone
+  measurement, interruption, unchanged resume and regeneration. Recheck
+  DEV-023 ownership and DEV-025 invalidation as controls. The failure
+  does not disprove their outcomes or require new names or contracts.
+- **Other checks.** Opposite covered checkbox and radio states produced
+  identical facts and request text. Visible controls retained their
+  states. Retry, upload and provider errors excluded the injected markers.
+  Source swaps during open, confirmation, fallback and render retained
+  the bound PDF. Schema edits through an alias hid stale results on load.
+  Invalid edits blocked reuse. Repeated the wider pytest command under
+  DEV-005 with the same paid, replay and recovery exclusions. Exit 1,
+  671 passed, 24 failed and 34 warnings in 126.24 seconds. The failure
+  groups match DEV-005. The mixed report was found separately. No live
+  calls, obscured content recovery, private PDF or saved run access,
+  implementation edits, test edits or formal assessment.
+
+Keep the same-state implementation failure in DEVELOPING and preserve
+recovery frame 1. The user requested continuation of group 3 and later
+groups in a new Codex Developer session. DEV-005 is done. Resume group 3
+with DEV-026 only, then pause. Keep the DEV-024 correction open and
+visible at the pause. No waiver of the report requirement or change
+to the approved dependencies. Retain STEPWISE, locked `tony`,
+AFTER_IMPLEMENTATION and FULL_DELIVERABLE. Omit the files modified and
+how to run sections unless requested. No automatic commits.
 
 ### Primary assignments
 

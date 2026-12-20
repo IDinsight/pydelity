@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-026 to reconcile interrupted ledger appends?`
+`Continue with DEV-027 only to preserve proof of missing spend history? DEV-024 remains open because a protected report for one PDF can display another PDF’s page images.`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
@@ -29,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `IMPLEMENTATION` `Reason`:
-`Developer self-check found loss of an unrecognized ledger file. Reopen DEV-021 and retain DEV-004 and DEV-025 for schema selection and stale results.`
+`Developer self-check reopened DEV-024. Preserved HTML for one PDF can display another PDF's page images. Retain the correction while continuing group 3 from DEV-026.`
 
 ## Recovery
 

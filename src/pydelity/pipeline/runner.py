@@ -1708,12 +1708,13 @@ def _estimate_cost(
         The estimate, also logged with any warnings.
     """
 
-    ledger = read_ledger(publication.root(config.output_folder) / LEDGER_FILE_NAME)
-    if ledger.damage is not None:
-        warn(ledger.damage, code="damaged_output", details={"file": LEDGER_FILE_NAME})
+    state, ledger = _inspect_ledger(
+        publication.root(config.output_folder) / LEDGER_FILE_NAME
+    )
 
     estimate = estimate_run(
         config=config,
+        incomplete=state._incomplete(),
         output_folder_unpriced_requests=ledger.unpriced_requests,
         spent_usd=ledger.spent_usd,
         steps=steps,
@@ -2003,6 +2004,19 @@ def _has_page_file(*, output_folder: Path, page_index: int, sha256: str) -> bool
         path=page_file_path(output_folder=output_folder, page_index=page_index),
     ).model
     return page_file is not None and page_file.inputs.pdf_sha256 == sha256
+
+
+def _inspect_ledger(path: Path) -> tuple[accounting._State, Ledger]:
+    """Check prior attempts without modifying the inspected output folder."""
+
+    state, ledger = accounting._reconcile(ledger_path=path, repair=False)
+    if ledger.damage is not None:
+        warn(ledger.damage, code="damaged_output", details={"file": LEDGER_FILE_NAME})
+    if state._incomplete():
+        logger.warning(
+            "Prior spend is incomplete. The ledger shows only confirmed responses."
+        )
+    return state, ledger
 
 
 async def _judge_breaks(
@@ -2389,10 +2403,7 @@ def _load_result(folder: Path) -> RunResult:
         if not _same_survey_source(facts=facts, survey=survey):
             raise OutputError("Survey the PDF again to refresh its page measurements.")
     ledger_path = publication.root(folder) / LEDGER_FILE_NAME
-    accounting._read(ledger_path)
-    ledger = read_ledger(ledger_path)
-    if ledger.damage is not None:
-        warn(ledger.damage, code="damaged_output", details={"file": LEDGER_FILE_NAME})
+    _, ledger = _inspect_ledger(ledger_path)
     if record is None and facts is None and survey is None and not ledger_path.exists():
         raise OutputError(
             f"{folder} holds none of {RUN_FILE_NAME}, {FACTS_FILE_NAME}, "
@@ -2734,13 +2745,15 @@ def _new_translations_planned(plan: TranslationPlan) -> bool:
     return any(batch.saved is None for batch in plan.translation_batches)
 
 
-async def _open(config: Config) -> PdfInfo:
+async def _open(config: Config, *, read_only: bool = False) -> PdfInfo:
     """Open the PDF off the event loop and log its size, pages and SHA-256.
 
     Parameters
     ----------
     config
         The run's settings, for the PDF's path.
+    read_only
+        Inspect the accounting files without completing interrupted writes.
 
     Returns
     -------
@@ -2769,7 +2782,11 @@ async def _open(config: Config) -> PdfInfo:
     )
     # Validate the ledger before any folder preparation, cleanup or spend.
     ledger_path = publication.root(config.output_folder) / LEDGER_FILE_NAME
-    await asyncio.to_thread(_prepare_ledger, path=ledger_path)
+    canceled = await accounting._wait(
+        asyncio.to_thread(_prepare_ledger, path=ledger_path, repair=not read_only)
+    )
+    if canceled is not None:
+        raise canceled
     logger.bind(**{SUMMARY_LOG_KEY: True}).info(publication.notice())
     logger.info(
         "Opened {name}: {pages}, {size:,} bytes, SHA-256 {sha256}",
@@ -3079,11 +3096,11 @@ def _prepare_folder(folder: Path) -> None:
             logger.debug("Removed {path}, left by an interrupted write", path=leftover)
 
 
-def _prepare_ledger(path: Path) -> None:
+def _prepare_ledger(*, path: Path, repair: bool) -> None:
     """Keep the validated prefix for failure reporting if the file changes."""
 
-    accounting._read(path)
-    publication._remember_ledger(entries=read_ledger(path).entries, path=path)
+    _, ledger = accounting._reconcile(ledger_path=path, repair=repair)
+    publication._remember_ledger(entries=ledger.entries, path=path)
 
 
 async def _projection(run: _Run, *, confirm: SpendConfirmation | None) -> None:
@@ -4599,7 +4616,7 @@ async def run_estimate(*, config: Config) -> CostEstimate:
         If the PDF is empty, password-protected or cannot be opened.
     """
 
-    pdf = await _open(config)
+    pdf = await _open(config=config, read_only=True)
     selected = _selected_pages(config=config, pdf=pdf)
     source = None if config.document_only else resolve_schema_source(config)
     facts = await measure_facts(

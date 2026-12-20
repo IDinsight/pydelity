@@ -31,8 +31,7 @@ from pydantic_ai.profiles.openai import openai_model_profile
 
 # Package Library
 from pydelity.config.schemas import Config
-from pydelity.costs.accounting import _Journal
-from pydelity.costs.ledger import read_ledger
+from pydelity.costs.accounting import _Journal, _reconcile
 from pydelity.costs.pricing import price_usage
 from pydelity.costs.schemas import (
     CostEstimate,
@@ -522,11 +521,15 @@ class SpendGuard:
 
         if self._declined:
             raise _stopped_error(max_cost)
-        ledger = await asyncio.to_thread(read_ledger, self._ledger_path)
+        state, ledger = await asyncio.to_thread(
+            _reconcile, ledger_path=self._ledger_path, repair=False
+        )
         spent = ledger.spent_usd
         projected = (
             None
-            if upper_bound_usd is None or ledger.unpriced_requests
+            if upper_bound_usd is None
+            or ledger.unpriced_requests
+            or state._incomplete(frozenset(self._journal._live))
             else spent + self._reserved + upper_bound_usd
         )
         if projected is not None and projected <= max_cost:
@@ -1053,6 +1056,7 @@ def estimate_projection(
 def estimate_run(
     *,
     config: Config,
+    incomplete: bool,
     output_folder_unpriced_requests: int,
     spent_usd: Decimal,
     steps: Sequence[StepEstimate],
@@ -1067,6 +1071,8 @@ def estimate_run(
     ----------
     config
         The run's settings.
+    incomplete
+        Whether a previous attempt or interrupted write is still unresolved.
     output_folder_unpriced_requests
         Earlier responses with unknown prices in the shared ledger.
     spent_usd
@@ -1091,7 +1097,8 @@ def estimate_run(
         config.max_cost is not None
         and bool(sending)
         and (
-            output_folder_unpriced_requests > 0
+            incomplete
+            or output_folder_unpriced_requests > 0
             or expected is None
             or spent_usd + expected > config.max_cost
         )

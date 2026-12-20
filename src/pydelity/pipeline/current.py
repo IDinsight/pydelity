@@ -930,14 +930,14 @@ def _filter_visibility(index: _Index) -> None:
     }
 
 
-def _finish_ledger(*, descriptor: int, entry: "LedgerEntry", path: Path) -> None:
-    """Accept the synchronized file only while the append lock is held."""
+def _finish_ledger(*, descriptor: int, entry: "LedgerEntry | None", path: Path) -> None:
+    """Accept a synchronized append or tail repair under the ledger lock."""
 
     stat = _ledger_file(descriptor=descriptor, path=path)
     active = _ACTIVE.get()
     if active is not None:
         active.ledger_versions[path] = _ledger_version(stat)
-        if active.ledger_entries is not None:
+        if active.ledger_entries is not None and entry is not None:
             active.ledger_entries.append(entry)
 
 

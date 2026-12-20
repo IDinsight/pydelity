@@ -1,22 +1,26 @@
 """The ``cost.jsonl`` ledger, with one line per model request that returned a response.
 
-Each response is synced before the next append. Only an unfinished final
-object following a valid ledger row can be a repairable tail. Preserve
-unrecognized files and complete records that fail validation.
+Each response is synced before the next append. Only a cut through a
+recognizable final row can be repaired. A cut through the first row also
+needs independent evidence of its attempt.
 """
 
 # Standard Library
 import codecs
+import json
 import os
+import re
 
-from dataclasses import dataclass, field
+from collections.abc import Generator, Set
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import BinaryIO, get_args
 
 # Third Party Library
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 from pydantic_core import from_json
 
 # Package Library
@@ -26,6 +30,17 @@ from pydelity.pipeline import current as publication
 
 # The ledger's name in the output folder.
 LEDGER_FILE_NAME = "cost.jsonl"
+
+
+@dataclass(frozen=True)
+class _Fragment:
+    """Keep only the boundary and complete identifiers from a torn response."""
+
+    attempt_id: str | None
+    digest: str
+    run_id: str | None
+    size: int
+    step: str | None
 
 
 def _append_bytes(*, data: bytes, handle: BinaryIO, offset: int) -> None:
@@ -40,9 +55,16 @@ def _append_bytes(*, data: bytes, handle: BinaryIO, offset: int) -> None:
         raise OutputError("Cannot confirm the appended ledger row.")._for_display()
 
 
-def _incomplete_row(
-    *, error: ValidationError, line: bytes, previous: LedgerEntry
-) -> bool:
+def _distinct(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Reject duplicate accounting fields, including escaped spellings."""
+
+    values = dict(pairs)
+    if len(values) != len(pairs):
+        raise ValueError("Duplicate accounting field")
+    return values
+
+
+def _incomplete_row(*, error: ValidationError, line: bytes) -> _Fragment | None:
     """Accept only a cut through a row in the writer's format.
 
     Parameters
@@ -51,53 +73,55 @@ def _incomplete_row(
         The validation failure for the final line.
     line
         The bytes after the last complete response.
-    previous
-        A validated response used to fill fields beyond the cut.
 
     Returns
     -------
-    bool
-        Whether the writer could have stopped at this byte.
+    _Fragment | None
+        Evidence of an interrupted write if the writer could stop at this byte.
     """
 
     if line.endswith(b"\n") or not line.startswith(b"{"):
-        return False
+        return None
     problem = error.errors(include_input=False, include_url=False)[0]
     if problem["type"] != "json_invalid" or not str(
         problem.get("ctx", {}).get("error", "")
     ).startswith("EOF while parsing"):
-        return False
+        return None
 
     # Partial parsing alone can ignore a malformed suffix. Reconstruct the
     # complete fields and require the next key to match the writer as well.
     try:
         codecs.getincrementaldecoder("utf-8")().decode(line)
         partial = from_json(allow_partial=True, data=line)
-        if not isinstance(partial, dict):
-            return False
-        candidate = LedgerEntry.model_validate(previous.model_dump() | partial)
+        fields = LedgerEntry.model_fields
+        if (
+            not isinstance(partial, dict)
+            or tuple(partial) != tuple(fields)[: len(partial)]
+        ):
+            return None
+        values = {
+            key: TypeAdapter(fields[key].rebuild_annotation()).validate_python(value)
+            for key, value in partial.items()
+        }
+        candidate = LedgerEntry.model_construct(**values)
     except ValueError:
-        return False
-    if candidate.model_dump_json().encode().startswith(line):
-        return True
+        return None
+    if not _partial_value(candidate=candidate, line=line, names=tuple(partial)):
+        return None
+    return _Fragment(
+        attempt_id=values.get("attempt_id"),
+        digest=publication._digest(line),
+        run_id=values.get("run_id"),
+        size=len(line),
+        step=values.get("step"),
+    )
 
-    return _partial_value(candidate=candidate, line=line, names=tuple(partial))
 
+def _partial_scalar(*, name: str, value: bytes) -> bool:
+    """Check a cut inside a value against its declared field type."""
 
-def _partial_value(
-    *, candidate: LedgerEntry, line: bytes, names: tuple[str, ...]
-) -> bool:
-    """Check a cut inside the next value against its declared field type."""
-
-    fields = tuple(LedgerEntry.model_fields)
-    if len(names) >= len(fields) or names != fields[: len(names)]:
-        return False
-    prefix = candidate.model_dump_json(include=set(names)).encode()[:-1]
-    name = fields[len(names)]
-    key = prefix + (b"," if names else b"") + f'"{name}":'.encode()
-    if not line.startswith(key):
-        return False
-    value = line[len(key) :]
+    if name == "attempt_id":
+        return re.fullmatch(rb'"[0-9a-f]{0,32}', value) is not None
     annotation = LedgerEntry.model_fields[name].annotation
     if value.startswith(b'"'):
         return annotation in (datetime, str, str | None)
@@ -106,20 +130,46 @@ def _partial_value(
     return name == "cost_usd" and value[:1].isdigit()
 
 
-def _read_rows(handle: BinaryIO, *, path: Path) -> tuple["Ledger", int, bytes]:
+def _partial_value(
+    *, candidate: LedgerEntry, line: bytes, names: tuple[str, ...]
+) -> bool:
+    """Verify the writer's bytes up to the cut, including an unfinished key."""
+
+    fields = tuple(LedgerEntry.model_fields)
+    # A partial parser reads the first digits of 5.0006 as the number 5.00.
+    # Serializing that number loses a zero while the next digit is still unknown.
+    if names and names[-1] == "cost_usd" and line[-1:].isdigit():
+        names = names[:-1]
+    prefix = candidate.model_dump_json(include=set(names)).encode()[:-1]
+    if len(names) == len(fields):
+        return line == prefix
+    name = fields[len(names)]
+    key = prefix + (b"," if names else b"") + f'"{name}":'.encode()
+    if key.startswith(line):
+        return True
+    if not line.startswith(key):
+        return False
+    return _partial_scalar(name=name, value=line[len(key) :])
+
+
+def _read_rows(
+    handle: BinaryIO, *, first_attempts: Set[str] = frozenset(), path: Path
+) -> "Ledger":
     """Validate complete records and locate the safe append boundary.
 
     Parameters
     ----------
     handle
         The open ledger at the start of the file.
+    first_attempts
+        Attempt IDs independently recorded at this root.
     path
         The ledger path for safe diagnostics.
 
     Returns
     -------
-    tuple[Ledger, int, bytes]
-        The parsed rows, size of the valid prefix and any needed separator.
+    Ledger
+        The complete responses and any unfinished last line.
 
     Raises
     ------
@@ -129,34 +179,76 @@ def _read_rows(handle: BinaryIO, *, path: Path) -> tuple["Ledger", int, bytes]:
 
     entries = []
     hashes: dict[str, str] = {}
-    prefix = 0
     separator = b""
     damage = None
+    fragment = None
     for number, line in enumerate(iterable=handle, start=1):
-        if line in (b"\n", b"\r\n") and entries:
-            prefix += len(line)
-            continue
         try:
-            entry = LedgerEntry.model_validate_json(line)
-        except ValidationError as error:
-            if not entries or not _incomplete_row(
-                error=error, line=line, previous=entries[-1]
+            entry = LedgerEntry.model_validate_json(
+                extra="forbid", json_data=line, strict=True
+            )
+            json.loads(object_pairs_hook=_distinct, s=line)
+        except (RecursionError, ValueError) as error:
+            if isinstance(error, ValidationError):
+                fragment = _incomplete_row(error=error, line=line)
+            if fragment is None or (
+                not entries and fragment.attempt_id not in first_attempts
             ):
                 raise OutputError(
                     f"{path.name}: line {number} is damaged or in an unknown "
                     "format. Choose a separate output folder."
                 )._for_display() from None
-            damage = f"{path.name}: skipped its damaged last line (line {number})"
+            damage = f"{path.name}: incomplete last response (line {number})"
             break
         if entry.attempt_id in hashes:
             raise OutputError("Duplicate attempt in cost.jsonl.")._for_display()
         hashes[entry.attempt_id] = publication._digest(
-            line.removesuffix(b"\r\n").removesuffix(b"\n")
+            line.removesuffix(b"\n").removesuffix(b"\r")
         )
         entries.append(entry)
-        prefix += len(line)
         separator = b"" if line.endswith(b"\n") else b"\n"
-    return Ledger(_hashes=hashes, damage=damage, entries=entries), prefix, separator
+    return Ledger(
+        _fragment=fragment,
+        _hashes=hashes,
+        _separator=separator,
+        damage=damage,
+        entries=entries,
+    )
+
+
+@contextmanager
+def _sync_rows(*, ledger: "Ledger", path: Path) -> Generator[None]:
+    """Sync recognized responses, then wait for proof before touching the tail."""
+
+    publication._check_ledger(path)
+    flags = os.O_RDWR | getattr(os, "O_BINARY", 0)
+    flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    descriptor = os.open(flags=flags, path=path)
+    with os.fdopen(fd=descriptor, mode="r+b") as handle:
+        publication._ledger_file(descriptor=descriptor, path=path)
+        opened = os.fstat(descriptor)
+        if publication._ledger_version(opened) != ledger._version:
+            raise OutputError("The ledger changed before syncing.")._for_display()
+        os.fsync(descriptor)
+        yield
+
+        # A receipt or a durable record of uncertainty now covers the last line.
+        publication._check_ledger(path.with_name(publication._CHECKPOINT))
+        publication._ledger_file(descriptor=descriptor, path=path)
+        if publication._ledger_version(os.fstat(descriptor)) != ledger._version:
+            raise OutputError(
+                "The ledger changed during reconciliation."
+            )._for_display()
+        if ledger._fragment is not None:
+            end = opened.st_size - ledger._fragment.size
+            handle.truncate(end)
+            os.fsync(descriptor)
+            if os.fstat(descriptor).st_size != end:
+                raise OutputError("Cannot confirm the ledger boundary.")._for_display()
+        elif ledger._separator:
+            handle.seek(0, os.SEEK_END)
+            _append_bytes(data=ledger._separator, handle=handle, offset=opened.st_size)
+        publication._finish_ledger(descriptor=descriptor, entry=None, path=path)
 
 
 @dataclass(frozen=True)
@@ -173,7 +265,10 @@ class Ledger:
 
     damage: str | None
     entries: list[LedgerEntry]
+    _fragment: _Fragment | None = field(default=None, compare=False, repr=False)
     _hashes: dict[str, str] = field(default_factory=dict, compare=False, repr=False)
+    _separator: bytes = field(default=b"", compare=False, repr=False)
+    _version: tuple[int, ...] = field(default=(), compare=False, repr=False)
 
     @property
     def spent_usd(self) -> Decimal:
@@ -235,15 +330,16 @@ def append_entry(*, entry: LedgerEntry, path: Path) -> str:
                 raise OutputError("The ledger changed before opening.")._for_display()
             publication._ledger_file(descriptor=descriptor, path=path)
 
-            # Read the rows again only if the checked ledger lacks its final
-            # newline. Direct appends outside a run always check existing rows.
-            separator = b""
+            # Reconciliation supplies the separator after saving the checkpoint.
+            # A direct append cannot safely repair either kind of interruption.
             end = opened.st_size
             if end:
                 handle.seek(end - 1)
-                if publication._ledger_entries() is None or handle.read(1) != b"\n":
+                if handle.read(1) != b"\n":
+                    raise OutputError("The ledger needs reconciliation.")._for_display()
+                if publication._ledger_entries() is None:
                     handle.seek(0)
-                    prior, end, separator = _read_rows(handle=handle, path=path)
+                    prior = _read_rows(handle=handle, path=path)
                     if entry.attempt_id in prior._hashes:
                         raise OutputError(
                             "Duplicate attempt in cost.jsonl."
@@ -256,20 +352,20 @@ def append_entry(*, entry: LedgerEntry, path: Path) -> str:
                 raise OutputError(
                     "The ledger changed before the append."
                 )._for_display()
-            if end < opened.st_size:
-                raise OutputError("The ledger needs reconciliation.")._for_display()
-            _append_bytes(data=separator + line + b"\n", handle=handle, offset=end)
+            _append_bytes(data=line + b"\n", handle=handle, offset=end)
             publication._finish_ledger(descriptor=descriptor, entry=entry, path=path)
         return publication._digest(line)
 
 
-def read_ledger(path: Path) -> Ledger:
+def read_ledger(path: Path, *, first_attempts: Set[str] = frozenset()) -> Ledger:
     """Read ``cost.jsonl``, skipping a verified partial final response.
 
     Parameters
     ----------
     path
         The ledger file. A missing file counts as an empty ledger.
+    first_attempts
+        The checkpoint identities that can prove a partial first row.
 
     Returns
     -------
@@ -297,8 +393,13 @@ def read_ledger(path: Path) -> Ledger:
                     raise OutputError(
                         "cost.jsonl changed before reading."
                     )._for_display()
-                rows, _, _ = _read_rows(handle=handle, path=path)
+                rows = _read_rows(
+                    first_attempts=first_attempts, handle=handle, path=path
+                )
         except OSError:
             raise OutputError("Cannot read cost.jsonl.")._for_display() from None
-        publication._check_ledger(path=path, reading=True)
-        return rows
+        current = publication._check_ledger(path=path, reading=True)
+        version = publication._ledger_version(stat)
+        if publication._ledger_version(current) != version:
+            raise OutputError("cost.jsonl changed while reading.")._for_display()
+        return replace(rows, _version=version)
