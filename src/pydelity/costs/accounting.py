@@ -15,10 +15,10 @@ from collections.abc import AsyncGenerator, Callable, Coroutine
 from contextlib import asynccontextmanager
 from decimal import Decimal
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 # Third Party Library
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 # Package Library
 from pydelity.costs.ledger import Ledger, _distinct, _sync_rows, read_ledger
@@ -26,6 +26,10 @@ from pydelity.costs.schemas import LedgerEntry, Money
 from pydelity.errors import OutputError
 from pydelity.pipeline import current as publication
 from pydelity.utils import files
+
+if TYPE_CHECKING:
+    # Package Library
+    from pydelity.pipeline.schemas import RunRecord
 
 
 class _Attempt(BaseModel):
@@ -38,10 +42,10 @@ class _Attempt(BaseModel):
 
 
 class _Gap(BaseModel):
-    """Identify a torn response by its attempt or a digest of the fragment."""
+    """Refer to an unmatched receipt, an orphan row or a torn fragment."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
-    reason: Literal["torn_row"]
+    reason: Literal["missing_row", "orphan_row", "torn_row"]
     proof: Annotated[str, Field(pattern=r"^([0-9a-f]{32}|sha256:[0-9a-f]{64})$")]
 
 
@@ -62,25 +66,89 @@ class _Receipt(_Attempt):
         )
 
 
+class _RunProof(BaseModel):
+    """Keep the saved lower bounds without any PDF or request content."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    run_id: str
+    step: str | None
+    requests: Annotated[int, Field(ge=0)]
+    cost_usd: Money
+    unpriced_requests: Annotated[int, Field(ge=0)]
+    output_folder_usd: Money
+    output_folder_unpriced_requests: Annotated[int, Field(ge=0)]
+
+    def _covered(self, receipts: list[_Receipt]) -> bool:
+        """Require the recorded count and both kinds of spend in the same run."""
+
+        return (
+            len(receipts) >= self.requests
+            and _priced(receipts) >= self.cost_usd
+            and _unpriced(receipts) >= self.unpriced_requests
+        )
+
+    @field_validator(
+        "requests",
+        "unpriced_requests",
+        "output_folder_unpriced_requests",
+        mode="before",
+    )
+    @classmethod
+    def _count(cls, value: object) -> object:
+        """Accept integer counts from the exact decimal checkpoint decoder."""
+
+        if isinstance(value, Decimal) and value.as_tuple().exponent == 0:
+            return int(value)
+        return value
+
+
+class _Shortfall(BaseModel):
+    """Retain contrary totals that receipts alone cannot establish."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    reason: Literal["run_shortfall", "folder_shortfall"]
+    proof: _RunProof
+
+    def _resolved(self, receipts: list[_Receipt]) -> bool:
+        """Require proof for this run and step, never a later folder total."""
+
+        if self.reason == "folder_shortfall":
+            # Only restoring the independent history can resolve a lower
+            # bound with no attributable run.
+            return False
+        return self.proof._covered(
+            [
+                item
+                for item in receipts
+                if item.run_id == self.proof.run_id
+                and (self.proof.step is None or item.step == self.proof.step)
+            ]
+        )
+
+
 class _State(BaseModel):
     """The open requests and completed responses in ledger order."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
     open_attempts: list[_Attempt]
     receipts: list[_Receipt]
-    history_gaps: list[_Gap]
+    history_gaps: list[_Gap | _Shortfall]
 
-    def _check(self, ledger: Ledger) -> None:
-        """Require proof of each response or interrupted append before writing."""
+    def _clear_restored(self, ledger: Ledger) -> None:
+        """Clear only gaps explained by returning rows or independent receipts."""
 
-        gaps = {gap.proof for gap in self.history_gaps}
-        expected = [
-            receipt.attempt_id
-            for receipt in self.receipts
-            if receipt.attempt_id not in gaps
-        ]
-        if expected != list(ledger._hashes):
-            raise _uncertain()
+        if not self.history_gaps:
+            return
+        orphans = {gap.proof for gap in self.history_gaps if gap.reason == "orphan_row"}
+        verified = [item for item in self.receipts if item.attempt_id not in orphans]
+        pending: list[_Gap | _Shortfall] = []
+        for gap in self.history_gaps:
+            if isinstance(gap, _Shortfall):
+                if not gap._resolved(verified):
+                    pending.append(gap)
+            elif gap.reason == "orphan_row" or gap.proof not in ledger._hashes:
+                pending.append(gap)
+        self.history_gaps = pending
 
     def _incomplete(self, live: frozenset[str] = frozenset()) -> bool:
         """Exclude requests already covered by active reservations."""
@@ -89,14 +157,36 @@ class _State(BaseModel):
             item.attempt_id not in live for item in self.open_attempts
         )
 
-    def _match(self, ledger: Ledger) -> bool:
-        """Reconcile on a private copy before syncing or changing either file."""
+    def _match(self, ledger: Ledger, *, record: "RunRecord | None" = None) -> bool:
+        """Keep receipts for missing rows in order across later appends."""
+
+        old = self.history_gaps.copy()
+        count = len(self.receipts)
+        self._match_rows(ledger)
+        self._clear_restored(ledger)
+        self._preserve_tail(ledger)
+        marked = {
+            gap.proof
+            for gap in self.history_gaps
+            if isinstance(gap, _Gap) and gap.reason != "orphan_row"
+        }
+        for receipt in self.receipts:
+            key = receipt.attempt_id
+            if key not in ledger._hashes and key not in marked:
+                self.history_gaps.append(_Gap(proof=key, reason="missing_row"))
+        if record is not None:
+            self._preserve_record(record)
+        return len(self.receipts) != count or self.history_gaps != old
+
+    def _match_rows(self, ledger: Ledger) -> None:
+        """Bind every intact row, marking any without independent evidence."""
 
         attempts = {item.attempt_id: item for item in self.open_attempts}
         positions = {item.attempt_id: i for i, item in enumerate(self.receipts)}
-        # Insert recovered receipts before the next confirmed response. Walking
-        # backward keeps earlier positions valid and exposes reordered receipts.
+        # Merge from the end so an additional row follows all earlier
+        # receipts, even those whose rows have disappeared.
         before = len(self.receipts)
+        merged: list[_Receipt] = []
         for row in reversed(ledger.entries):
             key = row.attempt_id
             digest = ledger._hashes[key]
@@ -106,28 +196,82 @@ class _State(BaseModel):
                     digest=digest, row=row
                 ):
                     raise _uncertain()
+                merged.extend(reversed(self.receipts[index:before]))
                 before = index
-            elif key in attempts:
-                attempt = attempts.pop(key)
-                if attempt.run_id != row.run_id or attempt.step != row.step:
-                    raise _uncertain()
-                receipt = _Receipt(
-                    attempt_id=key,
-                    cost_usd=row.cost_usd,
-                    row_sha256=digest,
-                    run_id=row.run_id,
-                    step=row.step,
-                )
-                self.receipts.insert(before, receipt)
+                continue
+            attempt = attempts.pop(key, None)
+            if attempt is None:
+                # A new receipt protects these bytes on the next call. It
+                # cannot establish what else the lost checkpoint contained.
+                self.history_gaps.append(_Gap(proof=key, reason="orphan_row"))
+            elif attempt.run_id != row.run_id or attempt.step != row.step:
+                raise _uncertain()
+            receipt = _Receipt(
+                attempt_id=key,
+                cost_usd=row.cost_usd,
+                row_sha256=digest,
+                run_id=row.run_id,
+                step=row.step,
+            )
+            merged.append(receipt)
+        merged.extend(reversed(self.receipts[:before]))
+        merged.reverse()
+        self.receipts = merged
         self.open_attempts = list(attempts.values())
-        old = self.history_gaps
-        self.history_gaps = [
-            gap
-            for gap in old
-            if gap.proof not in positions or gap.proof not in ledger._hashes
-        ]
-        self._preserve_tail(ledger)
-        return len(self.receipts) != len(positions) or self.history_gaps != old
+
+    def _preserve_record(self, record: "RunRecord") -> None:
+        """Compare the last selected record before any of its totals change.
+
+        A missing row already has a gap if its receipt survived. Compare
+        against all receipts so that one loss does not create two claims.
+        """
+
+        cost = record.cost
+        run = [item for item in self.receipts if item.run_id == record.run_id]
+        steps = {step.name: step for step in record.steps}
+        for name in sorted(steps.keys() | cost.by_step.keys()):
+            step = steps.get(name)
+            proof = _RunProof(
+                cost_usd=max(
+                    cost.by_step.get(name, Decimal(0)),
+                    step.cost_usd if step else Decimal(0),
+                ),
+                output_folder_unpriced_requests=cost.output_folder_unpriced_requests,
+                output_folder_usd=cost.output_folder_usd,
+                requests=step.requests if step else 0,
+                run_id=record.run_id,
+                step=name,
+                unpriced_requests=step.unpriced_requests if step else 0,
+            )
+            if not proof._covered([item for item in run if item.step == name]):
+                self._shortfall(_Shortfall(proof=proof, reason="run_shortfall"))
+
+        proof = _RunProof(
+            cost_usd=cost.run_usd,
+            output_folder_unpriced_requests=cost.output_folder_unpriced_requests,
+            output_folder_usd=cost.output_folder_usd,
+            requests=sum(step.requests for step in record.steps),
+            run_id=record.run_id,
+            step=None,
+            unpriced_requests=cost.unpriced_requests,
+        )
+        # Step bounds already cover their own shortfalls. The run can
+        # provide additional evidence for steps missing from its summary.
+        if not proof._covered(run) and (
+            cost.run_usd > sum(cost.by_step.values(), start=Decimal(0))
+            or cost.unpriced_requests
+            > sum(step.unpriced_requests for step in record.steps)
+        ):
+            self._shortfall(_Shortfall(proof=proof, reason="run_shortfall"))
+        # A folder bound can also describe an earlier run we cannot inspect.
+        # Later spending cannot settle an unidentified loss.
+        earlier = [item for item in self.receipts if item.run_id != record.run_id]
+        if (
+            _priced(earlier) + max(cost.run_usd, _priced(run)) < cost.output_folder_usd
+            or _unpriced(earlier) + max(cost.unpriced_requests, _unpriced(run))
+            < cost.output_folder_unpriced_requests
+        ):
+            self._shortfall(_Shortfall(proof=proof, reason="folder_shortfall"))
 
     def _preserve_tail(self, ledger: Ledger) -> None:
         """Keep attributable intents open and record any other torn boundary."""
@@ -158,6 +302,12 @@ class _State(BaseModel):
         if gap not in self.history_gaps:
             self.history_gaps.append(gap)
 
+    def _shortfall(self, gap: _Shortfall) -> None:
+        """Retain the original proof across multiple calls using the same record."""
+
+        if gap not in self.history_gaps:
+            self.history_gaps.append(gap)
+
 
 class _Journal:
     """Share the spend guard's lock across admission and response settlement."""
@@ -183,8 +333,7 @@ class _Journal:
             if self._blocked:
                 raise _uncertain()
             try:
-                state, ledger = _reconcile(ledger_path=self._ledger_path, repair=True)
-                state._check(ledger)
+                state, _ = _reconcile(ledger_path=self._ledger_path, repair=True)
                 # A request abandoned during this run still stops new sends.
                 # Other live requests can finish against their own IDs.
                 if live is not None and live != {
@@ -293,6 +442,15 @@ class _Journal:
         self._change(remove)
 
 
+def _priced(receipts: list[_Receipt]) -> Decimal:
+    """Sum only recorded amounts when comparing earlier evidence."""
+
+    return sum(
+        (item.cost_usd for item in receipts if item.cost_usd is not None),
+        start=Decimal(0),
+    )
+
+
 def _read(ledger_path: Path) -> _State:
     """Read an independent checkpoint without adopting a changed destination."""
 
@@ -326,10 +484,18 @@ def _read(ledger_path: Path) -> _State:
     ids = [item.attempt_id for item in (*state.open_attempts, *state.receipts)]
     if len(set(ids)) != len(ids):
         raise OutputError("Duplicate attempt in cost_state.json.")._for_display()
+    receipts = {item.attempt_id for item in state.receipts}
+    if any(
+        isinstance(gap, _Gap) and gap.reason != "torn_row" and gap.proof not in receipts
+        for gap in state.history_gaps
+    ):
+        raise _uncertain()
     return state
 
 
-def _reconcile(*, ledger_path: Path, repair: bool) -> tuple[_State, Ledger]:
+def _reconcile(
+    *, ledger_path: Path, record: "RunRecord | None" = None, repair: bool
+) -> tuple[_State, Ledger]:
     """Match the durable pair without resending or reconstructing a request.
 
     Read-only callers derive the same receipts and gaps without writing them.
@@ -345,9 +511,8 @@ def _reconcile(*, ledger_path: Path, repair: bool) -> tuple[_State, Ledger]:
             },
             path=ledger_path,
         )
-        changed = state._match(ledger)
+        changed = state._match(ledger, record=record)
         if repair and (changed or ledger.damage or ledger._separator):
-            state._check(ledger)
             try:
                 with _sync_rows(ledger=ledger, path=ledger_path):
                     _write(ledger_path=ledger_path, state=state)
@@ -375,6 +540,12 @@ def _uncertain() -> OutputError:
         "Cannot confirm model spend. Reconcile cost.jsonl and cost_state.json "
         "before sending another request."
     )._for_display()
+
+
+def _unpriced(receipts: list[_Receipt]) -> int:
+    """Count responses with unknown prices separately from free responses."""
+
+    return sum(item.cost_usd is None for item in receipts)
 
 
 async def _wait[ResultT](

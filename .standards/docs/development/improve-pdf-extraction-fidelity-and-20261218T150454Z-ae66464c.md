@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Fourteen of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Fifteen of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -43,13 +43,13 @@ All four requested repairs are complete. DEV-004 protects schema permission
 at read time and verifies the original proposal folder. DEV-025 tracks
 explicit local selections across aliases and directory renames.
 DEV-005 records durable dispatch intents and response receipts.
-DEV-026 reconciles interrupted ledger writes. Eight of 32 findings and
-17 of 77 primary cases have their assigned implementation. Formal
+DEV-026 reconciles interrupted ledger writes. The user selected the
+DEV-024 correction after DEV-026, then continued with DEV-027.
+DEV-027 preserves proof of missing spend history. Eight of 32 findings
+and 18 of 77 primary cases have their assigned implementation. Formal
 disposition remains with Reviewer. All 18 batches and resolved controls
-remain in the plan.
-The user selected the DEV-024 correction after DEV-026. It is complete.
-Pause for explicit continuation with DEV-027 only. Retain a pause after
-each step.
+remain in the plan. Pause for explicit continuation with DEV-028 only.
+Retain a pause after each step.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -3136,7 +3136,7 @@ and hard failure on each corruption control.
 
 ### DEV-027 — Preserve proof of missing spend history
 
-`Status`: `PENDING` `Depends On`: `DEV-026` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-026` `Acceptance`:
 `AC-025, AC-027, AC-028`
 
 Batch 12 · I-59
@@ -3166,6 +3166,146 @@ tail, ledger or checkpoint only in simulated storage. Compare trusted and absent
 run records, restored history and later higher totals. Check reordered receipts,
 mixed modes, no-run standalone use and a change of binding. Only restoration or
 matching proof clears the corresponding uncertainty.
+
+**Developer results for the approved revision**
+
+- **Assignment.** Group 3, DEV-027 only. I-59 is user rework in batch
+  12, P2 after validation. The related
+  [F-016](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-016)
+  and its two primary cases in DEV-005 and DEV-026 remain controls.
+  No new formal finding or contract change. Preserve frame 1, the
+  STEPWISE pause and independent verification and review.
+- **Inputs.** Repository root on macOS, Python 3.13.9, `tz6/evals`.
+  Clean HEAD `e02b0b98e533529d98377c6e2aa520071f70d8e3`, `src` tree
+  `0a53e54b65cf0a21c745aa81dc6dff858ed81f24`, `tests` tree
+  `d491308ce053cc437ee51470c42d296182dedc99`. The incoming source diff
+  matched the DEV-024 correction. Entry plan and state SHA-256 prefixes
+  `40a0c41abb263337` and `822b5ee285e999ee`. Scope, design, context,
+  decisions, verification, review and both issue reports matched DEV-007.
+  Assessed AC-025, AC-027 and AC-028, design lines 185–253 and 776–855,
+  review AC and the related finding, `artifacts/issues_to_fix.md` lines
+  434–460 and `artifacts/issues_validation.md` lines 614–629. Final
+  `git diff HEAD -- src/pydelity | shasum -a 256` gave
+  `7691ba01f354224aaa830af4658a1a144d561d1ee57c786b075a7ce4123a07b3`.
+- **Reproduction.** Ran `PYTHONPATH=src .venv/bin/python -B -` from the
+  root with review A's loopback stand-ins, dummy keys, external sockets
+  blocked, replay disabled, disposable roots, synthetic pages and the
+  approved `irs_form_1040a_1965_scan.pdf` fixture. Generated each result
+  independently. A first synthetic proposal omitted `other_text` and
+  retried twice. Supplying its required schema reproduced I-59 with
+  one blank page, one text item, one projection window, pause and plain
+  text off, `openai:gpt-6.2-astra`, 3,000 input and 600 output tokens
+  each at USD 5,000 per million. Survey, extraction, schema and projection
+  cost USD 18 each.
+- **Before.** Remove the final complete line, change projection
+  instructions, reduce both rates to USD 0.01 per million and set a
+  USD 63 cap. Load and estimate gave USD 54 of 72, no gap and no
+  over-limit decision. An empty or absent ledger gave zero. The receipt
+  check introduced earlier stopped dispatch with `OutputError` only
+  after the run had overwritten the contrary total. Losing both files
+  let a new response through at USD 0.000036 despite the saved USD 72.
+  An intact ledger stopped on the cap.
+- **Cause and correction.** Under `src/pydelity/`, the earlier
+  `costs/accounting.py` matched returned attempts and fragments but
+  checked missing or extra complete rows only at write time. It never
+  consulted the selected run. Merge rows and receipts in relative order,
+  retain absent receipts and mark each missing response by ID. An intact
+  orphan counts once. Save its exact receipt and preserve the gap in
+  independent proof. Reject conflicting rows, order and duplicate IDs.
+  `costs/ledger.py` now permits saving that proof while the ledger is
+  absent, before creating a new one. Keep the sync and atomic replacement
+  rules. A failed checkpoint write cannot authorize a send.
+- `pipeline/current.py` checks the selected folder's committed index
+  and exact published run bytes, even on a PDF switch or when dependencies
+  hide the old result. `pipeline/runner.py` checks its original PDF,
+  permission and schema before reconciliation. Compare response counts,
+  priced sums and unpriced counts by step and run. Earlier folder amounts
+  and unpriced counts are lower bounds. Surviving receipts already
+  establish the amounts of missing rows. Preserve any additional
+  contrary bounds in `history_gaps` before replacing outputs. Store
+  only identifiers, counts and amounts in the run evidence.
+  Keep public response lists literal and charges separate from proof.
+- **Loss and restoration.** Checked first, middle and last loss, a
+  shorter prefix, no ledger, empty ledger, no checkpoint, neither file,
+  an individual orphan, a missing LF and intact history. Inspection and
+  estimates left bytes, identities and modification times unchanged.
+  All eleven stopped at USD 63 with zero requests. The nine loss cases
+  retained gaps. The two complete cases exceeded the cap on known spend.
+  An explicit grant added one USD 90 response. Later totals of USD 90
+  through 162 left the nine gaps effective even at a USD 9,999 cap.
+  Free repeats sent nothing. Restoring matching history in order while
+  retaining the new response gave five rows, USD 162 and zero gaps in
+  every case. Partial restoration cleared one missing ID at a time.
+- **Bounds.** Isolated zero cost, unpriced responses, count alone,
+  step prices, run prices, independent folder bounds, reassigned rows,
+  untrusted or absent records, a PDF switch and a matching open request.
+  An early implementation kept a run discrepancy after the matching
+  response settled. Recheck the same run and step against independently
+  verified receipts. The restored case now clears its open attempt and
+  shortfall. A higher unrelated total cannot clear prior evidence.
+  All 625 combinations of four rows paired, missing, open with a row,
+  unresolved or orphaned gave the expected counts and order. All 23
+  nonidentity permutations failed in read-only and writable checks.
+- **Failures and isolation.** Sixteen cases covered reordered receipts
+  or rows, duplicate IDs and keys, mismatched bytes, invalid and
+  unreadable proof, links and aliases, refusal before and after checkpoint
+  replacement, interrupted directory sync, a binding change and failed
+  run reads. No dispatch. The previous binding and record survived write
+  failures. Retry established proof before continuing. Fresh measurement
+  created neither accounting file. Standalone survey and extraction
+  worked without a record. In each direction a blank PDF and a stub
+  returning no supplemental image exercised separate mode metadata.
+  Seven shared rows became six. A guard against opening the other
+  result's run never fired. Both modes saw the persisted gap.
+- **Regression controls.** Review AC on the public scan gave ten
+  responses at USD 0.240. Losing or tearing the final row gave nine
+  at USD 0.216 and stopped new work under USD 100. A complete final
+  response without LF, including one awaiting its receipt, settled once
+  and reached USD 0.288 with two more requests. Repeated I-05 and
+  failures before, during and after append. CLI rejection of torn,
+  missing-ledger, missing-checkpoint and both-missing cases exited 3
+  with null projection and no sends. Both complete CLI cases reached
+  USD 0.072. All 17 Z, AA and AF observations matched the prior controls.
+  All seven protected reports and the clean replacement passed again.
+- **Providers.** With verification and French translation over seven
+  stages, 20 simulated responses for each of Opus 5.5, Astra and Gemini
+  4 Neon cost USD 0.480, 0.960 and 0.360. Losing the fifth response
+  gave 0.456, 0.912 and 0.342. The USD 100 decision stopped changed work.
+  Unchanged reuse and exact restoration agreed with reload and sent
+  nothing. No price, provider, authorization or result-selection changes.
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=no --disable-warnings tests/pydelity/pipeline/test_runner.py \
+  tests/pydelity/providers/test_ledger_model.py \
+  tests/pydelity/costs/test_budget.py
+```
+
+- **Repository checks.** Focused exit 1 before and after, 54 passed,
+  two failed and seven warnings in 44.41 and 45.36 seconds. The same
+  provider message and temporary file assertions failed. Ran the wider
+  pytest command under DEV-024 verbatim, keeping paid, replay and
+  recovery exclusions. Exit 1 with 671 passed, 24 failed and 34 warnings
+  in 123.75 seconds. Compared sorted failed node IDs with the final
+  DEV-024 run. None added or removed.
+- `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache` on the four sources,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed with 100% docstring coverage. `.venv/bin/python -B -c` using
+  `find_spec` and `Path.samefile` confirmed those four modules, budget
+  and provider wrapper resolve to the working sources. Checked
+  `node .standards/bin/check.mjs`, `markdownlint-cli2 --no-globs` on plan
+  and state and `git diff --check`.
+- **Limits and resumption.** A root without surviving proof can look
+  unused. Orphans and unattributed folder bounds need independent
+  history restored. One writer per root. No power-loss, native Windows
+  or Python 3.14 check. No live calls, real spend, obscured content
+  recovery, private PDF or saved run access. No test, issue report or
+  other role's artifact edits. Leave public accounting, warnings and
+  admission integration for DEV-028 only after explicit continuation.
+  Suggested commit
+  `fix(costs): preserve missing spend evidence before replacing run results`.
 
 ---
 

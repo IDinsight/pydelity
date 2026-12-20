@@ -64,7 +64,7 @@ from pathlib import Path
 
 # Third Party Library
 from loguru import logger
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 # Package Library
 from pydelity.assembling.assembly import (
@@ -2009,7 +2009,9 @@ def _has_page_file(*, output_folder: Path, page_index: int, sha256: str) -> bool
 def _inspect_ledger(path: Path) -> tuple[accounting._State, Ledger]:
     """Check prior attempts without modifying the inspected output folder."""
 
-    state, ledger = accounting._reconcile(ledger_path=path, repair=False)
+    state, ledger = accounting._reconcile(
+        ledger_path=path, record=_previous_record(), repair=False
+    )
     if ledger.damage is not None:
         warn(ledger.damage, code="damaged_output", details={"file": LEDGER_FILE_NAME})
     if state._incomplete():
@@ -3099,8 +3101,32 @@ def _prepare_folder(folder: Path) -> None:
 def _prepare_ledger(*, path: Path, repair: bool) -> None:
     """Keep the validated prefix for failure reporting if the file changes."""
 
-    _, ledger = accounting._reconcile(ledger_path=path, repair=repair)
+    _, ledger = accounting._reconcile(
+        ledger_path=path, record=_previous_record(), repair=repair
+    )
     publication._remember_ledger(entries=ledger.entries, path=path)
+
+
+def _previous_record() -> RunRecord | None:
+    """Validate the saved run against its own PDF and permission before reuse."""
+
+    saved = publication._previous_run()
+    if saved is None:
+        return None
+    data, digest = saved
+    try:
+        record = RunRecord.model_validate_json(data)
+    except ValidationError:
+        raise OutputError(
+            "Cannot validate prior spend in run.json."
+        )._for_display() from None
+    if (
+        record.pdf.sha256 != digest
+        or record.settings.get("recover_obscured") is not publication.authorized()
+        or record.schema_version.split(".", 1)[0] != RUN_SCHEMA_VERSION.split(".", 1)[0]
+    ):
+        raise OutputError("Cannot verify prior spend in run.json.")._for_display()
+    return record
 
 
 async def _projection(run: _Run, *, confirm: SpendConfirmation | None) -> None:

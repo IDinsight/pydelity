@@ -220,7 +220,12 @@ def _read_rows(
 def _sync_rows(*, ledger: "Ledger", path: Path) -> Generator[None]:
     """Sync recognized responses, then wait for proof before touching the tail."""
 
-    publication._check_ledger(path)
+    if publication._check_ledger(path) is None:
+        if ledger._version:
+            raise OutputError("The ledger disappeared before syncing.")._for_display()
+        # Record the loss before allowing an append to create a new ledger.
+        yield
+        return
     flags = os.O_RDWR | getattr(os, "O_BINARY", 0)
     flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     descriptor = os.open(flags=flags, path=path)

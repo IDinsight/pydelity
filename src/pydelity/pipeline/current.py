@@ -1329,6 +1329,37 @@ def _preflight() -> None:
             _check_replacement(path=path, planning=True)
 
 
+def _previous_run() -> tuple[bytes, str] | None:
+    """Read spend evidence only from the selected folder's committed binding.
+
+    A PDF switch or a changed dependency can hide the old run from the
+    planner. Its indexed bytes can still prove a lower bound on charges.
+    """
+
+    active = _ACTIVE.get()
+    if active is None or active.selected not in active.bindings:
+        return None
+    folder = active.selected
+    _check_index(active=active, folder=folder)
+    index = _Index.model_validate_json(active.bindings[folder][1])
+    entry = index.outputs.get("run.json")
+    if entry is None:
+        return None
+    path = folder / "run.json"
+    _locate(path)
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise OutputError(
+            "Cannot read prior spend from run.json."
+        )._for_display() from None
+    if _digest(data) != entry.sha256:
+        return None
+    return data, index.pdf_sha256
+
+
 def _proposal_current(*, path: Path, sha256: str) -> bool:
     """Avoid rewriting a matching proposal already published for this PDF."""
 
