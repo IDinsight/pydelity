@@ -193,19 +193,19 @@ async def _run[OutputT](
             event_stream_handler=ignore_events,
             model_settings=_model_settings(model.choice),
         )
-    except ContentFilterError as error:
-        raise ExtractionError(f"{where}: the model refused. {error.message}") from error
-    except OutputTokenLimitExceeded as error:
+    except ContentFilterError:
+        raise ExtractionError(f"{where}: the model refused.")._for_display() from None
+    except OutputTokenLimitExceeded:
         raise ExtractionError(
             f"{where}: the model used all {model.settings.max_output_tokens:,} output "
             "tokens before finishing its answer. Raise "
             "advanced.extraction.max_output_tokens, or lower "
             "advanced.extraction.effort."
-        ) from error
-    except UnexpectedModelBehavior as error:
+        )._for_display() from None
+    except UnexpectedModelBehavior:
         raise ExtractionError(
-            f"{where}: the model gave no usable answer: {error.message}"
-        ) from error
+            f"{where}: the model gave no usable answer."
+        )._for_display() from None
 
 
 @dataclass(frozen=True)

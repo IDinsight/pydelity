@@ -14,6 +14,8 @@ accepted as it is, and the caller keeps the answer.
 """
 
 # Standard Library
+import re
+
 from collections.abc import Callable, Mapping, Sequence
 
 # Third Party Library
@@ -99,10 +101,10 @@ def chain_label(context: ChainContext) -> str:
     """
 
     chain = context.chain
-    return (
-        f"Chain {chain.unit_id} across pages {chain.pages[0] + 1} to "
-        f"{chain.pages[-1] + 1}"
-    )
+    pages = f"across pages {chain.pages[0] + 1} to {chain.pages[-1] + 1}"
+    if re.fullmatch(r"u-p[0-9]{4,}-[0-9]{3,}", chain.unit_id):
+        return f"Chain {chain.unit_id} {pages}"
+    return f"Chain {pages}"
 
 
 def create_chain_agent(  # noqa: PLR0913 - the request's parts and checks

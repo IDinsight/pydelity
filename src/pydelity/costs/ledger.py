@@ -143,8 +143,8 @@ def read_ledger(path: Path) -> Ledger:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return Ledger(damage=None, entries=[])
-    except UnicodeDecodeError as error:
-        raise OutputError(f"{path}: not UTF-8 text ({error.reason})") from error
+    except UnicodeDecodeError:
+        raise OutputError(f"{path}: not UTF-8 text")._for_display() from None
 
     lines = [(number, line) for number, line in enumerate(text.splitlines(), 1) if line]
     entries = []
@@ -152,10 +152,10 @@ def read_ledger(path: Path) -> Ledger:
     for position, (number, line) in enumerate(lines):
         try:
             entries.append(LedgerEntry.model_validate_json(line))
-        except ValidationError as error:
+        except ValidationError:
             if position < len(lines) - 1:
                 raise OutputError(
                     f"{path}: line {number} is damaged, and it is not the last line"
-                ) from error
+                )._for_display() from None
             damage = f"{path.name}: skipped its damaged last line (line {number})"
     return Ledger(damage=damage, entries=entries)

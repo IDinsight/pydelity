@@ -22,6 +22,8 @@ accepted as it is, and the caller keeps the answer.
 """
 
 # Standard Library
+import re
+
 from collections.abc import Callable, Mapping
 
 # Third Party Library
@@ -296,7 +298,12 @@ def window_label(window: Window) -> str:
     Returns
     -------
     str
-        ``Projection window`` and the window's ID.
+        The numbered section or the chunk's position within its section.
     """
 
-    return f"Projection window {window.id}"
+    if re.fullmatch(
+        r"(?:section:u-p[0-9]{4,}-[0-9]{3,}|before_first_heading)(?:#[0-9]+)?",
+        window.id,
+    ):
+        return f"Projection window {window.id}"
+    return f"Projection window {window.chunk} of {window.chunks}"

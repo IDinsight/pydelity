@@ -155,13 +155,15 @@ def _load_file(path: Path) -> dict[str, object]:
         raise ConfigError(
             f"config file {path}: use a .json, .yaml or .yml file, "
             f"not {path.suffix or 'a file with no extension'}"
-        )
+        )._for_display()
     try:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError as error:
-        raise ConfigError(f"config file {path}: no such file") from error
-    except (OSError, UnicodeDecodeError) as error:
-        raise ConfigError(f"config file {path}: cannot be read ({error})") from error
+        raise ConfigError(f"config file {path}: no such file")._for_display() from error
+    except (OSError, UnicodeDecodeError):
+        raise ConfigError(
+            f"config file {path}: cannot be read"
+        )._for_display() from None
 
     data = _parse_file_text(path=path, text=text)
     folder = path.expanduser().absolute().parent
@@ -224,10 +226,14 @@ def _parse_file_text(*, path: Path, text: str) -> dict[str, object]:
             data = json.loads(text)
         else:
             data = yaml.safe_load(text)
-    except json.JSONDecodeError as error:
-        raise ConfigError(f"config file {path}: not valid JSON ({error})") from error
-    except yaml.YAMLError as error:
-        raise ConfigError(f"config file {path}: not valid YAML ({error})") from error
+    except json.JSONDecodeError:
+        raise ConfigError(
+            f"config file {path}: not valid JSON"
+        )._for_display() from None
+    except yaml.YAMLError:
+        raise ConfigError(
+            f"config file {path}: not valid YAML"
+        )._for_display() from None
 
     if data is None:
         return {}
@@ -235,7 +241,7 @@ def _parse_file_text(*, path: Path, text: str) -> dict[str, object]:
         raise ConfigError(
             f"config file {path}: must hold settings by name, "
             f"not a {type(data).__name__}"
-        )
+        )._for_display()
     return data
 
 
@@ -377,7 +383,7 @@ def read_api_key(provider: ProviderName) -> SecretStr:
         variable = _API_KEY_VARIABLES[provider]
         raise MissingApiKeyError(
             f"{variable} is not set; pydelity needs it to use {provider} models"
-        )
+        )._for_display()
     return key
 
 
@@ -426,11 +432,20 @@ def resolve_config(
     data = _merge(_source_settings(config), overrides)
 
     problems: list[tuple[str, str]] = []
+    locations: list[tuple[str, str]] = []
     resolved: Config | None = None
     try:
         resolved = Config.model_validate(data)
     except ValidationError as error:
         problems = _problems(error)
+        for detail in error.errors(include_input=False, include_url=False):
+            # Both unknown keys and the model price table can have arbitrary names.
+            location = detail["loc"]
+            if detail["type"] in {"extra_forbidden", "invalid_key"}:
+                location = location[:-1]
+            if location[:2] == ("advanced", "models"):
+                location = location[:2]
+            locations.append((_setting_path(location) or "(settings)", "invalid"))
 
     # The allowed expiry range depends on the provider, so Pydantic cannot check it.
     # Check it here against the survey's model, using the raw values if validation
@@ -448,7 +463,10 @@ def resolve_config(
         )
     if expiry is not None and expiry_path not in {path for path, _ in problems}:
         problems.append((expiry_path, expiry))
+        locations.append((expiry_path, "invalid"))
 
     if problems or resolved is None:
-        raise ConfigError(_format_problems(problems))
+        raise ConfigError(_format_problems(problems))._for_display(
+            _format_problems(locations)
+        )
     return resolved

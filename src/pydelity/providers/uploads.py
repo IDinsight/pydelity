@@ -44,7 +44,7 @@ from pydantic_ai.models.openai import OpenAIResponsesModel
 
 # Package Library
 from pydelity.config.schemas import Config
-from pydelity.errors import ProviderError
+from pydelity.errors import ProviderError, _http_status
 from pydelity.pipeline import current as publication
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.providers.profiles import ModelChoice, PdfTransport
@@ -273,18 +273,18 @@ def _provider_error(
     Returns
     -------
     ProviderError
-        The error, naming the provider and model, the provider's message, the PDF
+        The error, naming the provider and model, the outcome, the PDF
         and, for a temporary failure, the retries made. A connection error from
         Google gets no such count, since Google's SDK does not retry every request
         of an upload.
     """
 
     provider_message, status_code, temporary = _error_facts(error)
-    ending = "" if provider_message.endswith((".", "!", "?")) else "."
+    status = "" if status_code is None else f" with {_http_status(status_code)}"
     pages = f"{pdf.page_count} page" + ("" if pdf.page_count == 1 else "s")
     sentences = [
-        f"{choice.setting}: {provider_message}{ending}",
-        f"The upload of {pdf.name} ({pages}, {pdf.bytes:,} bytes) failed.",
+        f"{choice.setting}: The upload of {pdf.name} ({pages}, {pdf.bytes:,} bytes) "
+        f"failed{status}.",
     ]
     if temporary and not isinstance(error, httpx2.TransportError):
         retries = config.advanced.provider_retries
@@ -299,7 +299,7 @@ def _provider_error(
         provider_message=provider_message,
         status_code=status_code,
         temporary=temporary,
-    )
+    )._for_display()
 
 
 @cache
@@ -510,17 +510,17 @@ async def _upload_or_fall_back(  # noqa: PLR0913 - the step's model, the PDF and
     ) as error:
         failure = _provider_error(error, choice=choice, config=config, pdf=pdf)
         if _stops_run(error):
-            raise failure from error
+            raise failure from None
         warn(
             f"Uploading {pdf.name} to {choice.provider} failed, so the PDF is sent "
-            f"inside each request instead. {failure}",
+            f"inside each request instead. {failure._diagnostic}",
             code="upload_fallback",
-            details={"provider": choice.provider, "upload_error": str(failure)},
+            details={"provider": choice.provider, "upload_error": failure._diagnostic},
         )
         return PdfAttachment(
             content=BinaryContent(data=data, media_type=_PDF_MEDIA_TYPE),
             transport="request",
-            upload_error=str(failure),
+            upload_error=failure._diagnostic,
         )
 
     upload = Upload(
@@ -534,9 +534,8 @@ async def _upload_or_fall_back(  # noqa: PLR0913 - the step's model, the PDF and
     )
     _record_upload(publication.root(output_folder) / UPLOADS_FILE_NAME, upload)
     logger.info(
-        "Uploaded {name} to {provider}: file {file_id}, {expiry}",
+        "Uploaded {name} to {provider}, {expiry}",
         expiry=_describe_expiry(expires_at),
-        file_id=file_id,
         name=pdf.name,
         provider=choice.provider,
     )
@@ -692,9 +691,8 @@ async def attach_pdf(  # noqa: PLR0913 - the step's model, the PDF and the timeo
             continue
         if record.expires_at is None or record.expires_at - now >= REUSE_MIN_REMAINING:
             logger.info(
-                "Reusing upload {file_id} of {name} on {provider}, {expiry}",
+                "Reusing upload of {name} on {provider}, {expiry}",
                 expiry=_describe_expiry(record.expires_at),
-                file_id=record.file_id,
                 name=pdf.name,
                 provider=provider,
             )
@@ -788,10 +786,8 @@ async def replace_missing_upload(  # noqa: PLR0913 - the step's model, the PDF a
         If the provider rejects the upload for an invalid API key or as too large.
     """
 
-    file_id = getattr(attachment.content, "file_id", "the uploaded file")
     logger.info(
-        "{provider} no longer has {file_id}; uploading {name} again",
-        file_id=file_id,
+        "{provider} no longer has the upload. Uploading {name} again.",
         name=pdf.name,
         provider=choice.provider,
     )
@@ -818,12 +814,11 @@ def with_upload_error(error: ProviderError, upload_error: str) -> ProviderError:
     Returns
     -------
     ProviderError
-        A copy of ``error`` whose message also gives the upload error, with
-        ``upload_error`` set and whether the request was too long kept.
+        A copy of ``error`` with the upload failure recorded separately.
     """
 
     return ProviderError(
-        f"{error} The upload had failed before: {upload_error}",
+        f"{error._diagnostic} The upload had failed before.",
         context_window_exceeded=error.context_window_exceeded,
         model=error.model,
         provider=error.provider,
@@ -831,4 +826,4 @@ def with_upload_error(error: ProviderError, upload_error: str) -> ProviderError:
         status_code=error.status_code,
         temporary=error.temporary,
         upload_error=upload_error,
-    )
+    )._for_display()

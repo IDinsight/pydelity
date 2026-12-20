@@ -1742,11 +1742,10 @@ def _log_chain(chain: Chain, *, reused: bool) -> None:
         else f"page {numbers[0]}"
     )
     logger.info(
-        "Assembly: chain {unit} across {pages}: {items}; {outcome}",
-        items=", ".join(chain.items),
+        "Assembly: chain across {pages} with {items} items, {outcome}",
+        items=len(chain.items),
         outcome="answer reused" if reused else "asking the model",
         pages=pages,
-        unit=chain.unit_id,
     )
 
 
@@ -2559,11 +2558,11 @@ def _read_breaks(
         try:
             data = publication.read(path)
             break_file = BreakFile.model_validate_json(data)
-        except (FileNotFoundError, ValidationError) as error:
+        except (FileNotFoundError, ValidationError):
             raise AssemblyError(
                 f"Assembly needs a valid {name}, which is missing or damaged. Run "
                 "pydelity again to verify the page breaks"
-            ) from error
+            )._for_display() from None
         inputs = break_file.inputs
         if (
             inputs.earlier.page_file_sha256 != hashes[earlier]
@@ -2573,7 +2572,7 @@ def _read_breaks(
                 f"{name} was not made from the current page files of pages "
                 f"{earlier + 1} and {earlier + 2}. Run pydelity again to verify the "
                 "page breaks"
-            )
+            )._for_display()
         breaks.append(
             _CurrentBreak(
                 break_file=break_file,

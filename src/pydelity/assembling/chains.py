@@ -3564,6 +3564,8 @@ def check_atoms(
             "The assembled document does not hold every piece of page content once: "
             + "; ".join(named)
             + ". This is a fault in pydelity, so no document.json was written"
+        )._for_display(
+            "Assembly could not account for every piece. No document.json was written."
         )
 
 

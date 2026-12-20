@@ -54,14 +54,14 @@ def _count_pages(path: Path) -> int:
         # filetype="pdf" parses the file as a PDF whatever its extension, instead of
         # letting PyMuPDF open images, e-books or text files as documents.
         document = pymupdf.open(path, filetype="pdf")
-    except (pymupdf.FileDataError, pymupdf.FileNotFoundError) as error:
-        raise PdfError(f"{path}: cannot be opened as a PDF ({error})") from error
+    except (pymupdf.FileDataError, pymupdf.FileNotFoundError):
+        raise PdfError(f"{path}: cannot be opened as a PDF")._for_display() from None
 
     with document:
         if document.needs_pass:
-            raise PdfError(f"{path}: the PDF is password-protected")
+            raise PdfError(f"{path}: the PDF is password-protected")._for_display()
         if document.page_count == 0:
-            raise PdfError(f"{path}: the PDF has no pages")
+            raise PdfError(f"{path}: the PDF has no pages")._for_display()
         return document.page_count
 
 
@@ -243,13 +243,13 @@ def open_pdf(path: Path) -> PdfInfo:
     """
 
     if not path.exists():
-        raise PdfError(f"{path}: no such file")
+        raise PdfError(f"{path}: no such file")._for_display()
     if not path.is_file():
-        raise PdfError(f"{path}: not a file")
+        raise PdfError(f"{path}: not a file")._for_display()
 
     size = path.stat().st_size
     if size == 0:
-        raise PdfError(f"{path}: the file is empty")
+        raise PdfError(f"{path}: the file is empty")._for_display()
 
     return PdfInfo(
         bytes=size, page_count=_count_pages(path), path=path, sha256=_sha256(path)

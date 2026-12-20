@@ -384,18 +384,20 @@ def _index(folder: Path, *, authorized: bool) -> _Index | None:
         index = _Index.model_validate_json(path.read_bytes())
     except FileNotFoundError:
         return None
-    except (OSError, ValidationError) as error:
-        raise OutputError(f"Cannot validate {path}") from error
+    except (OSError, ValidationError):
+        raise OutputError(f"Cannot validate {path}")._for_display() from None
     if index.recover_obscured != authorized or (
         authorized and index.pdf_sha256 != folder.name
     ):
-        raise OutputError(f"PDF or recovery permission conflicts with {path}")
+        raise OutputError(
+            f"PDF or recovery permission conflicts with {path}"
+        )._for_display()
     for name, entry in index.outputs.items():
         _relative(name)
         for dependency in entry.dependencies:
             _relative(dependency)
         if name in (_INDEX, *_SHARED):
-            raise OutputError(f"Unexpected result in {path}")
+            raise OutputError(f"Unexpected result in {path}")._for_display()
     _filter_visibility(index)
     return index
 
@@ -411,7 +413,9 @@ def _locate(path: Path) -> tuple[_Index, str] | None:
     elif path.parent == active.root and path.name in (*_NEUTRAL, *_SHARED):
         folder = active.root
     else:
-        raise OutputError("Output path leaves the selected result directory")
+        raise OutputError(
+            "Output path leaves the selected result directory"
+        )._for_display()
     name = path.relative_to(folder).as_posix()
     _relative(name)
     place = folder
@@ -465,7 +469,7 @@ def _reject_link(path: Path) -> None:
     """Refuse symbolic links before following them."""
 
     if path.is_symlink():
-        raise OutputError(f"Unsafe symbolic link in output path {path}")
+        raise OutputError(f"Unsafe symbolic link in output path {path}")._for_display()
 
 
 def _relative(name: str) -> None:
@@ -474,7 +478,7 @@ def _relative(name: str) -> None:
     if not re.fullmatch(r"[a-zA-Z0-9_./-]+", name) or any(
         part.casefold() in {"", ".", "..", "recovered"} for part in name.split("/")
     ):
-        raise OutputError("Unsafe relative output path")
+        raise OutputError("Unsafe relative output path")._for_display()
 
 
 def _review(
@@ -509,7 +513,9 @@ def _root(path: Path) -> Path:
     _reject_link(path)
     folder = path.resolve()
     if _in_recovered(folder) or _in_recovered(path.absolute()):
-        raise OutputError("A recovered directory cannot be an ordinary output root")
+        raise OutputError(
+            "A recovered directory cannot be an ordinary output root"
+        )._for_display()
     return folder
 
 
@@ -637,7 +643,9 @@ def bind(*, digest: str, grant: str | bool, root: Path, schema: Path | None) -> 
     if active is None:
         raise RuntimeError("Missing output session")
     if grant is not False and grant != digest:
-        raise ConfigError("recover_obscured must match the SHA-256 of the selected PDF")
+        raise ConfigError(
+            "recover_obscured must match the SHA-256 of the selected PDF"
+        )._for_display()
     authorized = not active.neutral and (active.direct is True or grant == digest)
     active.root = _root(root)
     for name in _SHARED:
@@ -650,7 +658,9 @@ def bind(*, digest: str, grant: str | bool, root: Path, schema: Path | None) -> 
             or not schema.resolve().is_relative_to(active.root / "recovered" / digest)
         )
     ):
-        raise ConfigError("A recovered schema requires permission for its own PDF")
+        raise ConfigError(
+            "A recovered schema requires permission for its own PDF"
+        )._for_display()
     folder = active.root
     if authorized:
         _reject_link(folder / "recovered")
@@ -674,7 +684,7 @@ def check_identity(*, digest: str, recovered: object = None) -> None:
     ):
         raise OutputError(
             "Saved PDF or recovery permission disagrees with current.json"
-        )
+        )._for_display()
 
 
 def damaged(path: Path) -> bool:
@@ -704,13 +714,13 @@ def inspection(path: Path, *, digest: str | None) -> Generator[Path]:
         ):
             raise OutputError(
                 "Reading recovered results requires a matching SHA-256 digest"
-            )
+            )._for_display()
         _reject_link(path)
         if digest is not None and path.absolute().parent.name == "recovered":
             if path.name != digest.lower():
                 raise OutputError(
                     "The requested digest does not match the result directory"
-                )
+                )._for_display()
             path = path.absolute().parent.parent
         active.root = _root(path)
         _reject_link(active.root / "cost.jsonl")
@@ -720,10 +730,14 @@ def inspection(path: Path, *, digest: str | None) -> Generator[Path]:
             folder = folder / "recovered" / digest.lower()
         _check_folder(folder)
         if not folder.is_dir():
-            raise OutputError(f"{folder} does not exist or is not a folder")
+            raise OutputError(
+                f"{folder} does not exist or is not a folder"
+            )._for_display()
         index = _index(folder, authorized=digest is not None)
         if index is None:
-            raise OutputError(f"Missing PDF and recovery binding in {folder / _INDEX}")
+            raise OutputError(
+                f"Missing PDF and recovery binding in {folder / _INDEX}"
+            )._for_display()
         active.selected = folder
         active.indexes[folder] = index
         active.inspecting = True
@@ -1057,7 +1071,9 @@ def snapshot(path: Path, *, source: Path | None = None) -> None:
             or path.name not in _NEUTRAL
             or source != active.root / path.name
         ):
-            raise OutputError("Only matching neutral prerequisites may be copied")
+            raise OutputError(
+                "Only matching neutral prerequisites may be copied"
+            )._for_display()
         with active.lock:
             data = read(source)
             index = active.indexes[active.selected]

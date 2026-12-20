@@ -306,7 +306,7 @@ def _stopped_error(max_cost: Decimal) -> BudgetExceededError:
         f"Stopped before spending more: this run could go over max_cost "
         f"({format_usd(max_cost)}). To continue, raise max_cost, pass --yes on the "
         "command line, or call with allow_over_max_cost=True."
-    )
+    )._for_display()
 
 
 def _sum_or_none(costs: Sequence[Decimal | None]) -> Decimal | None:

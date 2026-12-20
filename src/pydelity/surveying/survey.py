@@ -523,7 +523,7 @@ def _cannot_cut(error: ProviderError) -> ProviderError:
     """
 
     return ProviderError(
-        f"{error} One page is the smallest range the survey can send. Set "
+        f"{error._diagnostic} One page is the smallest range the survey can send. Set "
         "model to a model with a larger context window.",
         context_window_exceeded=True,
         model=error.model,
@@ -532,7 +532,7 @@ def _cannot_cut(error: ProviderError) -> ProviderError:
         status_code=error.status_code,
         temporary=error.temporary,
         upload_error=error.upload_error,
-    )
+    )._for_display()
 
 
 def _clipped[RangeT: (DirectionRange, PageNumberingRange, RotationRange)](
@@ -579,13 +579,10 @@ def _describe(survey: PdfSurvey) -> str:
     Returns
     -------
     str
-        Such as ``labels heading, body, other; languages en; rotation none; 0 review
-        issues``.
+        Counts of labels, languages and issues, with any page rotations.
     """
 
     profile = survey.profile
-    labels = ", ".join(label.name for label in profile.labels)
-    languages = ", ".join(profile.languages) or "none"
     rotation = (
         ", ".join(
             f"pages {turn.first_page_index}-{turn.last_page_index} by {turn.degrees} "
@@ -596,8 +593,8 @@ def _describe(survey: PdfSurvey) -> str:
     )
     issues = len(survey.issues)
     return (
-        f"labels {labels}; languages {languages}; rotation {rotation}; {issues} review "
-        f"issue{'' if issues == 1 else 's'}"
+        f"{len(profile.labels)} labels, {len(profile.languages)} languages, "
+        f"rotation {rotation}, {issues} review issue{'' if issues == 1 else 's'}"
     )
 
 

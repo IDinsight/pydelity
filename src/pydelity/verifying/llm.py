@@ -144,19 +144,19 @@ async def _run(
     where = f"Break after page {number} (pages {number} and {number + 1}), {agent_name}"
     try:
         return await agent.run(content, model_settings=_model_settings(model.choice))
-    except ContentFilterError as error:
-        raise PageBreakError(f"{where}: the model refused. {error.message}") from error
-    except OutputTokenLimitExceeded as error:
+    except ContentFilterError:
+        raise PageBreakError(f"{where}: the model refused.")._for_display() from None
+    except OutputTokenLimitExceeded:
         raise PageBreakError(
             f"{where}: the model used all {model.settings.max_output_tokens:,} output "
             "tokens before finishing its answer. Raise "
             "advanced.page_breaks.max_output_tokens, or lower "
             "advanced.page_breaks.effort."
-        ) from error
-    except UnexpectedModelBehavior as error:
+        )._for_display() from None
+    except UnexpectedModelBehavior:
         raise PageBreakError(
-            f"{where}: the model gave no usable answer: {error.message}"
-        ) from error
+            f"{where}: the model gave no usable answer."
+        )._for_display() from None
 
 
 @dataclass(frozen=True)

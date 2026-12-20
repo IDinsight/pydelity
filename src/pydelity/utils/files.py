@@ -19,7 +19,7 @@ from pydantic import BaseModel, ValidationError
 # Package Library
 from pydelity.pipeline import current as publication
 
-# How many validation problems a damage message names before counting the rest.
+# Limit the schema field names listed for a damaged output.
 _MAX_PROBLEMS_SHOWN = 3
 
 # A temporary file is named `<target name>.tmp-<16 hex digits>`.
@@ -41,18 +41,19 @@ def _describe(error: ValidationError) -> str:
     Returns
     -------
     str
-        Up to `_MAX_PROBLEMS_SHOWN` problems as ``location: message``, separated by
-        semicolons, then how many more there are.
+        The number of problems and any missing fields declared by the model.
     """
 
-    problems = error.errors(include_input=False, include_url=False)
-    parts = [
-        f"{'.'.join(str(key) for key in problem['loc']) or '(file)'}: {problem['msg']}"
-        for problem in problems[:_MAX_PROBLEMS_SHOWN]
-    ]
-    if len(problems) > _MAX_PROBLEMS_SHOWN:
-        parts.append(f"and {len(problems) - _MAX_PROBLEMS_SHOWN} more")
-    return "; ".join(parts)
+    count = error.error_count()
+    parts = [f"{count} validation problem{'' if count == 1 else 's'}"]
+    # A missing field's final key comes from the model. Other location parts
+    # and validator messages can contain keys or values from the document.
+    for problem in error.errors(include_input=False, include_url=False):
+        if problem["type"] == "missing" and problem["loc"]:
+            parts.append(f"{problem['loc'][-1]}: Field required")
+            if len(parts) > _MAX_PROBLEMS_SHOWN:
+                break
+    return ". ".join(parts)
 
 
 @dataclass(frozen=True)
@@ -102,8 +103,8 @@ def load_model[ModelT: BaseModel](
         text = data.decode("utf-8")
     except FileNotFoundError:
         return LoadResult()
-    except UnicodeDecodeError as error:
-        return LoadResult(damage=f"{path.name} is not UTF-8 text ({error.reason})")
+    except UnicodeDecodeError:
+        return LoadResult(damage=f"{path.name} is not UTF-8 text")
 
     try:
         model = model_type.model_validate_json(text)

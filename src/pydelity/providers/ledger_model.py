@@ -16,6 +16,7 @@ pages.
 # Standard Library
 import json
 import math
+import re
 
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
@@ -57,7 +58,7 @@ from pydelity.costs.budget import PROMPT_CHARS_PER_TOKEN, SpendGuard, format_usd
 from pydelity.costs.ledger import append_entry
 from pydelity.costs.pricing import price_response, price_usage
 from pydelity.costs.schemas import LedgerEntry
-from pydelity.errors import ProviderError
+from pydelity.errors import ProviderError, _http_status
 from pydelity.providers.profiles import ModelChoice
 from pydelity.schema_versions import LEDGER_SCHEMA_VERSION
 from pydelity.utils.pdf import PdfInfo, PdfRange
@@ -237,23 +238,6 @@ def _schema_chars(parameters: ModelRequestParameters) -> int:
     return chars
 
 
-def _sentence(text: str) -> str:
-    """End a piece of text with a period, unless it already ends a sentence.
-
-    Parameters
-    ----------
-    text
-        The text.
-
-    Returns
-    -------
-    str
-        The text, ending with ``.``, ``!`` or ``?``.
-    """
-
-    return text if text.endswith((".", "!", "?")) else f"{text}."
-
-
 def _user_content_size(content: str | Sequence[UserContent]) -> _ContentSize:
     """Measure a user prompt: its text characters, documents and images.
 
@@ -404,7 +388,13 @@ class LedgerModel(WrapperModel):
             parts.append(f"page {context.page_index + 1} (index {context.page_index})")
         if context.agent is not None:
             parts.append(context.agent)
-        if context.target is not None:
+        if context.pdf_range is not None:
+            parts.append(context.pdf_range.label)
+        elif context.target is not None and re.fullmatch(
+            r"u-p[0-9]{4,}-[0-9]{3,}(?:, page indexes [0-9]+ to [0-9]+)?"
+            r"|batch [0-9]+|break [0-9]+|mapping|outline|proposal",
+            context.target,
+        ):
             parts.append(context.target)
         return ", ".join(parts)
 
@@ -457,12 +447,8 @@ class LedgerModel(WrapperModel):
         Returns
         -------
         ProviderError
-            The error, with a message that names the provider and model, then the
-            provider's message, the page, agent and target when the request was
-            about one page or target, the PDF or its pages when the request carried
-            them, and either that the answer stopped part way or, for a temporary
-            failure, the retries made. ``context_window_exceeded`` is true when the
-            provider rejected the request as longer than the model's context window.
+            The message gives the outcome, location and retry count. The original
+            provider message stays available for handling missing uploads.
         """
 
         choice = self._choice
@@ -470,7 +456,13 @@ class LedgerModel(WrapperModel):
         status_code = error.status_code if isinstance(error, ModelHTTPError) else None
         temporary = _is_temporary(error)
 
-        sentences = [f"{choice.setting}: {_sentence(provider_message)}"]
+        if isinstance(error, ModelContextWindowExceededError):
+            outcome = "The request exceeded the context window."
+        elif status_code is not None:
+            outcome = f"The request failed with {_http_status(status_code)}."
+        else:
+            outcome = "The request failed without an HTTP status."
+        sentences = [f"{choice.setting}: {outcome}"]
         if self._context.page_index is not None or self._context.target is not None:
             sentences.append(f"The request was for {self._label().lower()}.")
         pdf = self._context.pdf
@@ -500,7 +492,7 @@ class LedgerModel(WrapperModel):
             provider_message=provider_message,
             status_code=status_code,
             temporary=temporary,
-        )
+        )._for_display()
 
     def _record(self, response: ModelResponse) -> None:
         """Price a response and append its line to ``cost.jsonl``.
@@ -792,7 +784,7 @@ class LedgerModel(WrapperModel):
             except ModelAPIError as error:
                 raise self._provider_error(
                     error, messages, answer_started=False
-                ) from error
+                ) from None
             self._record(response)
         return response
 
@@ -857,7 +849,7 @@ class LedgerModel(WrapperModel):
             except ModelAPIError as error:
                 raise self._provider_error(
                     error, messages, answer_started=stream is not None
-                ) from error
+                ) from None
             finally:
                 # The provider can update cumulative usage while closing the stream.
                 if stream is not None:

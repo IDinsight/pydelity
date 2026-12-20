@@ -221,17 +221,16 @@ def _page_line(page: PageFacts) -> str:
     Returns
     -------
     str
-        The page's text quality, orientation, direction and printed number.
+        The page's text quality, orientation and direction.
     """
 
     orientation = page.orientation
     angle = "-" if orientation.dominant is None else str(orientation.dominant)
     sure = "" if orientation.confident else "?"
-    number = page.printed_number.text if page.printed_number else "-"
     return (
         f"page {page.index}: {page.text.chars} characters ({page.text.quality}), "
         f"orientation {angle}{sure}, direction {page.direction.inline}, "
-        f"vertical {page.direction.vertical_share:.0%}, printed number {number}"
+        f"vertical {page.direction.vertical_share:.0%}"
     )
 
 
@@ -498,11 +497,12 @@ async def measure_facts(
         else:
             logger.info("Facts measured, not saved")
 
-    for line in result.summary:
+    # The saved summary includes source lines for the survey request.
+    for line in _text_lines(result.facts.pages):
         logger.info("  {line}", line=line)
     for error in result.facts.probe_errors:
         warn(
-            f"Could not read the PDF's {error.fact}: {error.message}",
+            f"Could not read the PDF's {error.fact}.",
             code="probe_unavailable",
             details={"fact": error.fact},
         )
@@ -582,10 +582,9 @@ def range_facts(facts: Facts, *, first: int, last: int, lines_through: int) -> F
 def summarize(facts: Facts) -> list[str]:
     """Describe the facts as plain-text lines.
 
-    The same facts always give the same lines. They are logged, sent to the model with
-    the survey request and placed at the top of the report's facts section. The facts
-    of a range of pages, from `range_facts`, give the lines sent with a request about
-    the range.
+    The survey request and the report's facts section use these lines. They
+    include source text, so the log uses separate counts and page locations.
+    `range_facts` supplies the facts for a request about a page range.
 
     Parameters
     ----------

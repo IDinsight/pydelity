@@ -8,7 +8,8 @@ each kind of `PydelityWarning` as ``run.json`` records it, and `ExitCode` gives 
 
 # Standard Library
 from enum import IntEnum
-from typing import Literal
+from http.client import responses
+from typing import Literal, Self
 
 # The kinds of user-facing warning, as ``run.json`` records them.
 type WarningCode = Literal[
@@ -22,8 +23,48 @@ type WarningCode = Literal[
 ]
 
 
+def _http_status(code: int) -> str:
+    """Describe an HTTP result from its code alone.
+
+    Parameters
+    ----------
+    code
+        The HTTP status from the provider.
+
+    Returns
+    -------
+    str
+        The status code with its standard reason phrase when one exists.
+    """
+
+    reason = responses.get(code)
+    return f"HTTP {code} ({reason})" if reason else f"HTTP {code}"
+
+
 class PydelityError(Exception):
     """Base class for every error pydelity raises deliberately."""
+
+    # Only an error's producer knows which facts are safe to publish. An
+    # exception from a caller or dependency can contain an entire request.
+    _diagnostic = "The operation failed."
+
+    def _for_display(self, diagnostic: str | None = None) -> Self:
+        """Choose the message for logs and run errors at the point of creation.
+
+        Parameters
+        ----------
+        diagnostic
+            A separate summary when the exception includes private details.
+            Omit it only for a message built entirely from safe facts.
+
+        Returns
+        -------
+        Self
+            This error with its diagnostic set.
+        """
+
+        self._diagnostic = str(self) if diagnostic is None else diagnostic
+        return self
 
 
 class AssemblyError(PydelityError):
@@ -118,7 +159,7 @@ class ProviderError(PydelityError):
     Parameters
     ----------
     message
-        The error's text: the provider and model, then the provider's message.
+        The request outcome, with its safe location and retry count.
     context_window_exceeded
         Whether the provider rejected the request as longer than the model's context
         window.
@@ -128,7 +169,7 @@ class ProviderError(PydelityError):
         The provider, ``anthropic``, ``google`` or ``openai``.
     provider_message
         The provider's own error message, unchanged, or the exception's text when the
-        provider sent none.
+        provider sent none. Keep this field out of diagnostics.
     status_code
         The HTTP status code, or ``None`` for a connection error or timeout.
     temporary

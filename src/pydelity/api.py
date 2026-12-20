@@ -35,7 +35,6 @@ any model is asked, since pydelity's agents are its own.
 """
 
 # Standard Library
-import json
 import os
 
 from pathlib import Path
@@ -105,7 +104,7 @@ def _resolve(
     recover_obscured: bool | None,
     settings: dict[str, object],
 ) -> Config:
-    """Turn PydanticAI's banner off, then combine and check the settings, and log them.
+    """Turn PydanticAI's banner off, then combine and check the settings.
 
     Parameters
     ----------
@@ -134,19 +133,13 @@ def _resolve(
     pydantic_ai.BANNER_ENABLED = False  # ty: ignore[invalid-assignment]
     if recover_obscured is not None:
         if not isinstance(recover_obscured, bool):
-            raise ConfigError("recover_obscured must be a boolean for a single call")
+            raise ConfigError(
+                "recover_obscured must be a boolean for a single call"
+            )._for_display()
         # A direct decision supersedes even a malformed reusable grant.
         settings["recover_obscured"] = False
     resolved = resolve_config(config=config, pdf=pdf, settings=settings)
     logger.info("Settings OK")
-    logger.debug(
-        "Settings: {settings}",
-        settings=json.dumps(
-            resolved.model_dump(exclude={"recover_obscured", "advanced"}, mode="json")
-            | {"output_folder": str(resolved.output_folder)},
-            indent=2,
-        ),
-    )
     return resolved
 
 

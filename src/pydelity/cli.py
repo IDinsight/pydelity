@@ -129,8 +129,7 @@ def _enable_logging(*, verbose: bool) -> None:
     """Send pydelity's log messages to stderr.
 
     By default only warnings, errors, the cost estimate and the end-of-run summary
-    are shown. With ``--verbose`` every message is shown, including progress and
-    details such as the settings and the prompt.
+    are shown. With ``--verbose`` the log also shows progress and check counts.
 
     Parameters
     ----------
@@ -377,7 +376,7 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
         typer.Option(
             "--verbose",
             "-v",
-            help="Also show progress and details, such as the settings in use.",
+            help="Also show progress, request counts and check outcomes.",
         ),
     ] = False,
     version: Annotated[
@@ -476,7 +475,7 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
         if recover_obscured and no_recover_obscured:
             raise ConfigError(
                 "Choose only one of --recover-obscured and --no-recover-obscured"
-            )
+            )._for_display()
         asyncio.run(
             arun_with_questions(
                 pdf,
@@ -490,17 +489,20 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
             )
         )
     except (ConfigError, MissingApiKeyError, PdfError) as error:
-        logger.error(str(error))
-        raise typer.Exit(code=ExitCode.INVALID_INPUT) from error
+        logger.error(error._diagnostic)
+        raise typer.Exit(code=ExitCode.INVALID_INPUT) from None
     except (BudgetExceededError, SpendDeclinedError) as error:
-        logger.error(str(error))
-        raise typer.Exit(code=ExitCode.STOPPED) from error
+        logger.error(error._diagnostic)
+        raise typer.Exit(code=ExitCode.STOPPED) from None
     except PydelityError as error:
-        logger.error(str(error))
-        raise typer.Exit(code=ExitCode.FAILED) from error
-    except KeyboardInterrupt as error:
+        logger.error(error._diagnostic)
+        raise typer.Exit(code=ExitCode.FAILED) from None
+    except KeyboardInterrupt:
         logger.error("Interrupted")
-        raise typer.Exit(code=ExitCode.INTERRUPTED) from error
+        raise typer.Exit(code=ExitCode.INTERRUPTED) from None
+    except Exception:
+        logger.error("The run failed unexpectedly.")
+        raise typer.Exit(code=ExitCode.FAILED) from None
 
 
 def main() -> None:

@@ -29,17 +29,33 @@ kept answer only when no retries were left.
 
 # Standard Library
 import json
+import re
 
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
 # Third Party Library
 from loguru import logger
+from pydantic import TypeAdapter, ValidationError
 from pydantic_ai import RunContext
 
 # Package Library
-from pydelity.review import CheckFailure
+from pydelity.review import CheckFailure, IssueName
+
+# Only the project's check names can appear in diagnostic output.
+_ISSUE_NAME = TypeAdapter(IssueName)
+
+# Extract only generated locations. A caller's full label may carry data.
+_LOCATION = re.compile(
+    r"Projection window (?:section:u-p[0-9]{4,}-[0-9]{3,}|before_first_heading)"
+    r"(?:#[0-9]+)?|Projection window [0-9]+ of [0-9]+"
+    r"|Page [0-9]+|Break after page [0-9]+"
+    r"|Chain (?:u-p[0-9]{4,}-[0-9]{3,} )?across pages [0-9]+ to [0-9]+"
+    r"|Plain versions, batch [0-9]+ of [0-9]+"
+    r"|Survey|The survey verifier|Domain schema|Outline|Translation"
+)
 
 # What makes two failures the same: the check's name, the page index and the
 # details as canonical JSON.
@@ -85,6 +101,31 @@ def _key(name: str, failure: CheckFailure) -> _Key:
         failure.details, ensure_ascii=False, separators=(",", ":"), sort_keys=True
     )
     return name, failure.page_index, details
+
+
+def _log_failures[NameT: str](failures: Mapping[NameT, Sequence[CheckFailure]]) -> None:
+    """Count failures by check and page without reading their evidence.
+
+    Parameters
+    ----------
+    failures
+        The failures of one attempt, grouped by check.
+    """
+
+    for name, listed in failures.items():
+        if not listed:
+            continue
+        try:
+            check = _ISSUE_NAME.validate_python(name)
+        except ValidationError:
+            check = "unknown"
+        for index, count in Counter(f.page_index for f in listed).items():
+            logger.debug(
+                "  {check}{page} failures: {count}",
+                check=check,
+                count=count,
+                page="" if index is None else f" on page {index + 1}",
+            )
 
 
 def failure_groups[NameT: str](
@@ -296,14 +337,12 @@ class RetryRule[NameT: str]:
         failures
             Each check's failures on the answer, in check order.
         kept
-            What happens to an answer kept with check failures, for the log, such
-            as ``keeping it and recording each failure for review``.
+            How the caller handles failures left on an answer.
         run
             The run's context. An answer from another run than the last answer
             judged has no answer before.
         subject
-            What the answer is, for the log, before its number from 1, such as
-            ``Page 4 (index 3): answer``.
+            The caller's label for the answer or verdict.
 
         Returns
         -------
@@ -316,24 +355,29 @@ class RetryRule[NameT: str]:
             self._before, self._kept, self._run_id = set(), None, run.run_id
         ruling = self.judge(failures, last_attempt=run.last_attempt)
         count = sum(len(listed) for listed in failures.values())
-        for listed in failures.values():
-            for failure in listed:
-                logger.debug("  {message}", message=failure.message)
+        _log_failures(failures)
         sent = sum(len(listed) for listed in ruling.send_back.values())
-        text = {
+
+        location = _LOCATION.match(subject)
+        kind = "verdict" if subject.endswith(": verdict") else "answer"
+        action = "keeping the answer for review"
+        if kept == "the correction is not applied":
+            kind, action = "correction", "leaving the original answer in place"
+        elif kept == "the chain stays split":
+            action = "leaving the chain split"
+        outcome = {
             "accepted": "passed the checks",
-            "model_kept": f"has {count} check failures, each non-strict and given "
-            f"again after the model was told about it; {kept}",
-            "retries_ran_out": f"has {count} check failures and no retries are left; "
-            f"{kept}",
-            "sent_back": f"has {count} check failures; sending it back with the "
-            f"{sent} that are strict or new",
+            "model_kept": f"only repeated non-strict failures, {action}",
+            "retries_ran_out": f"no retries left, {action}",
+            "sent_back": f"sending back {sent} strict or new",
         }[ruling.outcome]
         logger.info(
-            "{subject} {number} {text}",
+            "{where}{kind} {number}, check failures {count}, {outcome}",
+            count=count,
+            kind=kind,
             number=run.retry + 1,
-            subject=subject,
-            text=text,
+            outcome=outcome,
+            where=f"{location.group()}, " if location else "",
         )
         return ruling
 

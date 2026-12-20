@@ -32,9 +32,9 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Of 62 approved steps, DEV-001 and DEV-010 carried forward and DEV-007 is
-complete for this revision. The next step is DEV-019, pending explicit
-continuation. Read [Build Steps](#build-steps) in file order, skipping completed
+Of 62 approved steps, DEV-001 and DEV-010 carried forward and DEV-007 and
+DEV-019 are complete for this revision. The next step is DEV-002, pending
+explicit continuation. Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
 Batch numbers preserve the original grouping. They grant no grouped execution.
@@ -302,7 +302,7 @@ locally, then confirm clean reuse.
 
 ### DEV-019 — Limit diagnostics to safe facts
 
-`Status`: `PENDING` `Depends On`: `DEV-007` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-007` `Acceptance`:
 `AC-004, AC-005, AC-029`
 
 Batch 4 · I-03
@@ -330,6 +330,144 @@ Run `utils/test_check_retries.py`. Repeat AE with distinct synthetic sentinels
 in text, refs and exceptions. Assert absence from captured diagnostics on retry,
 success, refusal, provider failure and exhaustion. Confirm correction evidence
 reaches only the intended stand-in.
+
+**Developer results for the approved revision**
+
+- Implemented [F-018](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-018)
+  and I-03 in batch 4. The Reviewer retains formal disposition. DEV-007 and
+  DEV-019 now cover two of 32 findings and two of 77 primary entries. Four of
+  62 steps are done including the two carried forward. Keep the recovery frame
+  open and wait for explicit continuation to DEV-002.
+- Assessed at the repository root on macOS, Python 3.13.9, HEAD
+  `5494444c9e930d72c8d7af5608c9a8f1fe5de33d`. Its source changes since
+  `9121b0a` matched the DEV-007 digest above. The SHA-256 of
+  `git diff HEAD -- src/pydelity` for this step is
+  `7635c75d7d7051df8158bc1e89f4e377acb510b04c0ab7fa3eacacc628c025e5`.
+  Scope, design, decisions, context, implementation review, verification
+  and both issue reports retained the DEV-007 hashes. Reconciled AC-004,
+  AC-005 and AC-029 with the permission and saved results contract, the
+  formal AE reproduction and both I-03 accounts. No material revision.
+- Used `PYTHONPATH=src .venv/bin/python -B -` and `-c` for in-memory probes
+  from the root. Used the review A isolation setup, disposable working
+  directories, dummy credentials, loopback stand-ins and a socket guard.
+  Used blank synthetic pages, the grades fixture and
+  `irs_form_1040a_1965_scan.pdf`. No live calls, provider charges or recovery.
+  Checked the on notice only with a stubbed policy and no PDF.
+- **Baseline**. Repeated AE with a mismatched verbatim quote. The validator
+  supplied the proposed and source strings for correction. The retry rule
+  copied the message to debug on send-back and exhaustion. Its free labels
+  also leaked on repeated non-strict failure and acceptance. Review logging
+  exposed both values and the item and unit references. Run errors copied
+  raw exception text. In the CLI, changed the second grades window's
+  subject quote and added a bad citation. Verbose success, refusal, output
+  limit and exhaustion printed source, quote, ref and instruction markers.
+  Ordinary exhaustion and reuse exposed the first three. All three
+  transports copied both upload and request bodies to errors.
+- **After correction**. Captured Loguru messages and extras. Accepted,
+  sent back, model kept, exhausted and repeated strict cases contained no
+  markers. An unrecognized check, free labels, chain, window and ledger
+  target contributed no private strings. Checked the original error and
+  failure objects separately. The retry still contained the correction.
+  Replayed the CLI matrix in both modes with the Anthropic stand-in. Also
+  ran verbose retry success, exhaustion and refusal with Google and OpenAI
+  Astra projection. Only the projector for the failing window received the
+  rejected quote in a follow-up, once for success or refusal and twice for
+  exhaustion. Source and citation were present there. The successful review
+  had none of the three markers. The exhausted review kept all three.
+  Eight repeats reused results with zero requests. The notice remained
+  visible. The CLI still identified the window, check, attempt and outcome.
+- Checked stdout, stderr, warning details, step errors and run errors. Six
+  upload HTTP 500 to inline HTTP 400 cases across three transports showed
+  safe status and no provider text. HTTP 529 with one retry made two attempts
+  in each mode. Injected refusal, unusable answer and output limit with
+  distinct request, body and message markers into eight agent paths. All 24
+  kept the expected outcome and suppressed markers in formatted tracebacks
+  and run errors. Unexpected preparation errors exited 1 without a traceback.
+- Checked new and reused synthetic facts with a printed label, repeated
+  source, ref and probe failure. Six invalid setting and schema cases, a
+  damaged model with arbitrary keys, two report failures, eight CLI exits
+  including interruption and both review summaries with 15 issues emitted
+  no markers. No requests. A first preparation probe hit the preceding
+  stand-in's fault. Replaced it with a clean stand-in before injecting the
+  preparation exception and verified the intended failure.
+- **Resume controls**. After independent failures, requested only missing
+  pages 1 and 2 by index, break 1 or the second chain for their respective
+  stages. A lost upload was replaced once after 404. The schema failure
+  left the document unchanged. Resume asked the proposer then projector.
+  Corrected an initial probe assertion that counted only the proposer,
+  since the fixture helper excludes projection. Survey verifier rejection
+  preserved the prior survey bytes and the ledger included both successful
+  survey responses. The scan paused five times, completed and then reused
+  all outputs. Each log and HTML report showed the recovery-off notice.
+  The last repeat made zero requests and retained three review issues.
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' tests/pydelity/utils/test_check_retries.py
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=no --disable-warnings -n 4 \
+  --ignore=tests/pydelity/extracting/test_replay.py \
+  --deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models \
+  --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant \
+  --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results \
+  --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest tests
+```
+
+- **Repository checks**. The named retry tests passed, three tests and
+  five warnings. The first wider run gave 670 passes and 25 failures.
+  Restored safe missing-field locations, standard HTTP status phrases
+  and the survey retry limit. The final installed run exited 1 with 676
+  passes, 19 failures and 34 warnings in 114.93 seconds. Used the DEV-007
+  recovery exclusions. Replaced `--tb=no` with `--tb=line` on the 17
+  affected node IDs in isolation and retained only assertion locations.
+  Their older expectations conflict with the approved privacy boundary.
+- **Tester follow-up**. Relative to `tests/pydelity/`, eight expect review
+  text, refs, schema keys or the entire facts summary at
+  `test_cli.py:221,266,484,1106`, `test_api.py:639`,
+  `surveying/test_survey.py:702` and `verifying/test_verification.py:511,608`.
+  Nine expect provider text or the SDK cause at `test_cli.py:566,1198`,
+  `providers/test_ledger_model.py:117`, `providers/test_uploads.py:175`,
+  `extracting/test_extraction.py:728`, `verifying/test_verification.py:681`,
+  `assembling/test_reruns.py:225`, `proposing/test_domain_schema.py:556`
+  and `surveying/test_survey.py:268`. The other two failures are the
+  DEV-007 radio cases. Leave reconciliation to Tester at full verification.
+  The independent checks above satisfied this step's self-check. No formal
+  verification pass claimed. No tests or other roles' evidence changed.
+- `.venv/bin/python -B -c` with `find_spec` and `Path.samefile` confirmed
+  all 24 installed modules resolve to the edited sources.
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache` on those files and
+  `.venv/bin/ty check src --output-format concise` passed.
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed at 100% with a disposable badge. `git diff --check`,
+  `node .standards/bin/check.mjs` and Markdown lint passed.
+
+**Implementation Notes**
+
+- Under `src/pydelity/`, `utils/check_retries.py` logs check counts and
+  generated locations separately from the ruling. Kept `projecting/validators.py`,
+  failure grouping, requests, review content and retry decisions intact.
+  `projecting/agents.py`, `assembling/agents.py` and `assembling/assembly.py`
+  limit location labels. `surveying/facts.py` and `surveying/survey.py`
+  derive counts directly. `api.py` and `pipeline/runner.py` omit settings,
+  prompts and review bodies. The latter points to the selected `run.json`.
+- `errors.py` separates diagnostics from exceptions. `cli.py` uses those
+  diagnostics and handles unexpected failures. `providers/ledger_model.py`
+  and `providers/uploads.py` use HTTP outcomes, retain missing-file
+  detection and omit file IDs. `llm.py` in `surveying/`, `extracting/`,
+  `verifying/` and `assembling/` preserves refusal, token limit and invalid
+  answer outcomes. Suppressed exception chains that carried response bodies.
+- `config/loading.py`, `proposing/domain_schema.py`, `assembling/chains.py`,
+  `utils/files.py`, `utils/pdf.py`, `pipeline/current.py`, `costs/budget.py`
+  and `costs/ledger.py` distinguish safe failures from arbitrary exception
+  text. No change to the permission check, cost decisions, stored format,
+  reuse keys or public signatures. No new file or dependency.
+- The Python provider exception still carries `provider_message` for
+  in-process handling. Keep it private. Review files, request evidence,
+  older logs and saved runs can still contain sensitive information. There
+  is no retroactive cleanup. Applications matching previous error wording
+  or chained SDK exceptions can observe a change. New diagnostic producers
+  must select safe facts explicitly. Whole-PDF exposure is unchanged.
+  Suggested commit `fix: keep correction evidence out of diagnostics`.
 
 ---
 

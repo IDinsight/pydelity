@@ -106,18 +106,21 @@ async def _run_agent[OutputT](
     except ProviderError as error:
         if attachment.upload_error is None:
             raise
-        raise with_upload_error(error, attachment.upload_error) from error.__cause__
-    except ContentFilterError as error:
-        raise SurveyError(f"{who} refused to {task}. {error.message}") from error
-    except OutputTokenLimitExceeded as error:
+        raise with_upload_error(error, attachment.upload_error) from None
+    except ContentFilterError:
+        raise SurveyError(f"{who} refused to {task}.")._for_display() from None
+    except OutputTokenLimitExceeded:
         raise SurveyError(
             f"{who} used all "
             f"{config.advanced.survey.max_output_tokens:,} output tokens before "
             "finishing its answer. Raise advanced.survey.max_output_tokens, or lower "
             "advanced.survey.effort."
-        ) from error
-    except UnexpectedModelBehavior as error:
-        raise SurveyError(f"{who} gave no usable {answer}: {error.message}") from error
+        )._for_display() from None
+    except UnexpectedModelBehavior:
+        retries = config.advanced.survey.check_retries
+        raise SurveyError(
+            f"{who} gave no usable {answer}: retry limit {retries}."
+        )._for_display() from None
 
 
 async def _run_with_upload[OutputT](  # noqa: PLR0913 - the run's parts and its PDF

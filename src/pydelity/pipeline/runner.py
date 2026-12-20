@@ -119,6 +119,7 @@ from pydelity.errors import (
     BudgetExceededError,
     ConfigError,
     OutputError,
+    PydelityError,
 )
 from pydelity.extracting.extraction import (
     FIGURES_FOLDER_NAME,
@@ -576,7 +577,7 @@ async def _ask_before_spending(
         raise SpendDeclinedError(
             "Stopped before any model request, so nothing was spent. The measured "
             "facts are saved and will be reused next time."
-        )
+        )._for_display()
 
 
 async def _assembly(
@@ -1479,7 +1480,7 @@ def _current_page_files(run: _Run, *, survey: PdfSurvey) -> list[CurrentPage] | 
 
 
 def _describe_error(error: BaseException) -> str:
-    """Describe an error for ``run.json``: its type and, when it has one, its message.
+    """Describe a failed step or run without copying exception text.
 
     Parameters
     ----------
@@ -1489,11 +1490,14 @@ def _describe_error(error: BaseException) -> str:
     Returns
     -------
     str
-        Such as ``ProviderError: anthropic:claude-opus-5-5: ...``.
+        The safe diagnostic for this outcome.
     """
 
-    text = str(error)
-    return f"{type(error).__name__}: {text}" if text else type(error).__name__
+    if isinstance(error, PydelityError):
+        return f"{type(error).__name__}: {error._diagnostic}"
+    if isinstance(error, (KeyboardInterrupt, asyncio.CancelledError)):
+        return "Interrupted"
+    return "Unexpected error"
 
 
 def _document_ahead(
@@ -1908,40 +1912,6 @@ def _has_page_file(*, output_folder: Path, page_index: int, sha256: str) -> bool
         path=page_file_path(output_folder=output_folder, page_index=page_index),
     ).model
     return page_file is not None and page_file.inputs.pdf_sha256 == sha256
-
-
-def _issue_place(issue: ReviewIssue) -> str:
-    """Name where a review issue is, for the summary.
-
-    The issue message of a break, assembly or translation already names the pages it
-    is about, so its place leaves them out.
-
-    Parameters
-    ----------
-    issue
-        The review issue.
-
-    Returns
-    -------
-    str
-        Such as ``extraction, page 4, item p0003-012`` or ``page_breaks, item
-        p0003-012``. The place also names the unit the issue's details give, such
-        as ``assembly, unit u-p0003-007``.
-    """
-
-    where = [issue.step]
-    if issue.page_index is not None and issue.step not in {
-        _ASSEMBLY_STEP,
-        _BREAKS_STEP,
-        _TRANSLATION_STEP,
-    }:
-        where.append(f"page {issue.page_index + 1}")
-    unit = issue.details.get("unit")
-    if unit is not None:
-        where.append(f"unit {unit}")
-    if issue.item_id is not None:
-        where.append(f"item {issue.item_id}")
-    return ", ".join(where)
 
 
 async def _judge_breaks(
@@ -2530,18 +2500,19 @@ def _log_review(issues: Sequence[ReviewIssue]) -> None:
         "Review issues by check: {counts}",
         counts=", ".join(f"{check} {count}" for check, count in counts.items()),
     )
-    if publication.authorized():
-        summary.info("See the authorized run.json for review details.")
-        return
     for issue in issues[:_REVIEW_ISSUES_LISTED]:
         summary.info(
-            "  {where}: {message}", message=issue.message, where=_issue_place(issue)
+            "  {step}{page}, {check}",
+            check=issue.check,
+            page="" if issue.page_index is None else f", page {issue.page_index + 1}",
+            step=issue.step,
         )
     if len(issues) > _REVIEW_ISSUES_LISTED:
-        summary.info(
-            "  ...and {more} more in run.json",
-            more=len(issues) - _REVIEW_ISSUES_LISTED,
-        )
+        summary.info("  ...and {more} more", more=len(issues) - _REVIEW_ISSUES_LISTED)
+    if publication.authorized():
+        summary.info("See the authorized run.json for review details.")
+    else:
+        summary.info("See run.json for review details.")
 
 
 def _log_summary(record: RunRecord, *, report: Path | None, run: _Run) -> None:
@@ -3199,11 +3170,10 @@ def _prompt_chars(*, config: Config, facts: PdfFacts) -> tuple[int, int]:
         repeated_lines=facts.facts.repeated_lines,
     )
     logger.debug(
-        "Survey instructions (prompt version {version}):\n{instructions}",
-        instructions=prompts.system_message,
+        "Survey prompt version {version}, {characters} characters",
+        characters=len(prompts.system_message) + len(prompts.user_message),
         version=PROMPT_VERSION,
     )
-    logger.debug("Survey text sent with the PDF:\n{text}", text=prompts.user_message)
     empty = SurveyAnswer(
         artifacts=[],
         continuation_notes=[],
@@ -3719,7 +3689,7 @@ def _selected_pages(*, config: Config, pdf: PdfInfo) -> list[int]:
         raise ConfigError(
             f"1 invalid setting:\n- pages: {config.pages} goes past the last page; "
             f"{pdf.name} has {count} {noun}"
-        )
+        )._for_display()
     return [index for first, last in ranges for index in range(first - 1, last)]
 
 
@@ -4297,8 +4267,8 @@ async def _write_report(record: RunRecord, *, run: _Run) -> Path | None:
 
     try:
         path = await asyncio.to_thread(_report_files, record, run=run)
-    except (OSError, RuntimeError, ValueError) as error:
-        logger.error("The report could not be written: {error}", error=error)
+    except (OSError, RuntimeError, ValueError):
+        logger.error("The report could not be written.")
         return None
     logger.info("Report written: {path}", path=path)
     return path
@@ -5035,7 +5005,7 @@ async def run_translation_step(
         raise ConfigError(
             "1 invalid setting:\n- translate_to: not set; translation needs the "
             'language to translate into, as a BCP-47 tag such as "fr"'
-        )
+        )._for_display()
     run = await _open_run(config=config, decide_over_max_cost=decide_over_max_cost)
     await _steps(run, confirm=None, last=_TRANSLATION_STEP, pause=False)
     return run.document

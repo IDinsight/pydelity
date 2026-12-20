@@ -827,7 +827,7 @@ def _protect_edit(folder: Path, *, known: set[str]) -> None:
     if schema is None or canonical_sha256(schema) not in known:
         raise ConfigError(
             "schema_proposed.json changed during the run. Run again to map the edit."
-        )
+        )._for_display()
 
 
 def _remove_unedited_proposed(output_folder: Path) -> None:
@@ -1086,7 +1086,19 @@ def _unusable(path: Path, *, edited: bool, problems: list[str]) -> ConfigError:
     lines += [f"- {problem}" for problem in problems]
     if edited:
         lines.append(_EDITED_WAYS_ON)
-    return ConfigError("\n".join(lines))
+    # User-defined schema paths and validator messages can contain source text.
+    checks = [
+        name
+        for name in ("keywords", "keys", "verbatim")
+        if any(problem.startswith(f"{name}:") for problem in problems)
+    ]
+    count = len(problems)
+    summary = f"{lines[0]} {count} validation problem{'' if count == 1 else 's'}."
+    if checks:
+        summary += f" Failed checks: {', '.join(checks)}."
+    if edited:
+        summary += f"\n{_EDITED_WAYS_ON}"
+    return ConfigError("\n".join(lines))._for_display(summary)
 
 
 def _verifier_issues(record: AnswerRecord) -> list[ReviewIssue]:
