@@ -16,6 +16,7 @@ import unicodedata
 
 from collections import Counter, defaultdict
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -1591,15 +1592,16 @@ def line_boxes(page: pymupdf.Page) -> list[tuple[str, pymupdf.Rect]]:
     return [(line.text, line.rect) for line in _lines(page)]
 
 
-def probe_pdf(path: Path) -> Facts:
+def probe_pdf(path: Path | pymupdf.Document) -> Facts:
     """Measure the facts about a PDF that need no model.
 
-    This reads the whole PDF, so async code should call it with `asyncio.to_thread`.
+    Pipeline calls supply their worker's open document. A standalone probe can
+    open a local file for the duration of the measurement.
 
     Parameters
     ----------
     path
-        A PDF that `pydelity.utils.pdf.open_pdf` has already checked.
+        A path or the open PDF on the calling thread.
 
     Returns
     -------
@@ -1609,7 +1611,12 @@ def probe_pdf(path: Path) -> Facts:
         could not be read.
     """
 
-    with pymupdf.open(path, filetype="pdf") as document:
+    source = (
+        pymupdf.open(filename=path, filetype="pdf")
+        if isinstance(path, Path)
+        else nullcontext(path)
+    )
+    with source as document:
         label_styles = _label_styles(document)
         pages: list[PageFacts] = []
         lines_by_page: list[list[_Line]] = []

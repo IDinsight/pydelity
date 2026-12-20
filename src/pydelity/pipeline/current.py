@@ -5,6 +5,7 @@ file replacement and index updates within that call.
 """
 
 # Standard Library
+import asyncio
 import hashlib
 import json
 import re
@@ -21,9 +22,10 @@ from typing import TYPE_CHECKING, Annotated, Any, TypedDict
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 # Package Library
-from pydelity.errors import ConfigError, OutputError
+from pydelity.errors import ConfigError, OutputError, PdfError
 from pydelity.utils import files
 from pydelity.utils.fingerprints import fingerprint
+from pydelity.utils.pdf import _read_snapshot, _Snapshot, _snapshot_sha256
 from pydelity.utils.visibility import VISIBILITY_SHA256
 
 if TYPE_CHECKING:
@@ -68,24 +70,32 @@ class _Output(BaseModel):
     sha256: _Hash
     verification_fingerprint: _Hash | None
 
-    def suspended_fingerprint(self, name: str) -> str:
+    def suspended_fingerprint(self, name: str, *, pdf_sha256: str) -> str:
         """Identify intact bytes whose inputs still need checking."""
 
         if name in _NEUTRAL or name.startswith("pages/"):
             return fingerprint(
-                [name, self.sha256, self.prompt_sha256, VISIBILITY_SHA256]
+                [
+                    name,
+                    self.sha256,
+                    self.prompt_sha256,
+                    VISIBILITY_SHA256,
+                    _snapshot_sha256(pdf_sha256),
+                ]
             )
         return fingerprint([name, self.sha256, None])
 
-    def visible_inputs(self, name: str) -> bool:
-        """Check the visibility rule even while the saved answer is suspended."""
+    def visible_inputs(self, name: str, *, pdf_sha256: str) -> bool:
+        """Check the source and visibility rules even for a suspended answer."""
 
         if self.prompt_sha256 is None:
             return False
         return self.fingerprint in {
-            self.suspended_fingerprint(name),
+            self.suspended_fingerprint(name=name, pdf_sha256=pdf_sha256),
             _visible_fingerprint(
-                prompt_sha256=self.prompt_sha256, visibility_sha256=VISIBILITY_SHA256
+                pdf_sha256=pdf_sha256,
+                prompt_sha256=self.prompt_sha256,
+                visibility_sha256=VISIBILITY_SHA256,
             ),
         }
 
@@ -126,9 +136,31 @@ class _Session:
     proposals: dict[str, list[str]] = field(default_factory=dict)
     root: Path = field(init=False)
     selected: Path = field(init=False)
+    source: _Snapshot | None = field(default=None, repr=False)
 
 
 _ACTIVE = ContextVar[_Session | None]("pydelity_results", default=None)
+
+
+async def _acquire(path: Path) -> _Snapshot:
+    """Capture the call's only PDF before opening any output.
+
+    Parameters
+    ----------
+    path
+        The selected PDF.
+
+    Returns
+    -------
+    _Snapshot
+        The same immutable source used by the call's workers.
+    """
+
+    active = _ACTIVE.get()
+    if active is None or active.inspecting or active.source is not None:
+        raise RuntimeError("PDF acquisition requires a new output session")
+    active.source = await asyncio.to_thread(_read_snapshot, path)
+    return active.source
 
 
 def _bound_index(folder: Path, *, authorized: bool, digest: str) -> _Index:
@@ -349,7 +381,7 @@ def _filter_visibility(index: _Index) -> None:
         name
         for name, entry in index.outputs.items()
         if (name in _NEUTRAL or name.startswith("pages/"))
-        and not entry.visible_inputs(name)
+        and not entry.visible_inputs(name=name, pdf_sha256=index.pdf_sha256)
     }
     if not unsafe:
         return
@@ -533,7 +565,8 @@ def _run_files(*, index: _Index, value: dict[str, Any]) -> set[str]:
                 and name.split("/")[0] + "/" in outputs
             )
         )
-        and entry.fingerprint != entry.suspended_fingerprint(name)
+        and entry.fingerprint
+        != entry.suspended_fingerprint(name=name, pdf_sha256=index.pdf_sha256)
     }
 
 
@@ -564,11 +597,44 @@ def _schema_hashes(index: _Index) -> tuple[str, ...]:
     return index.proposal_sha256
 
 
-def _visible_fingerprint(*, prompt_sha256: str, visibility_sha256: str) -> str:
-    """Bind the complete request digest to the filter used to prepare it."""
+def _source(path: Path) -> _Snapshot | None:
+    """Look up a worker's input before dispatching to its dedicated thread.
+
+    Parameters
+    ----------
+    path
+        The PDF requested by the worker.
+
+    Returns
+    -------
+    _Snapshot | None
+        The call's source. Standalone workers have no output session.
+
+    Raises
+    ------
+    PdfError
+        If a worker requests a different PDF or the session has no input.
+    """
+
+    active = _ACTIVE.get()
+    if active is None:
+        return None
+    if active.source is None or active.source.path != path:
+        raise PdfError("The PDF does not match this call.")._for_display()
+    return active.source
+
+
+def _visible_fingerprint(
+    *, pdf_sha256: str, prompt_sha256: str, visibility_sha256: str
+) -> str:
+    """Bind the complete request to the source bytes and visibility rule."""
 
     return fingerprint(
-        {"prompt_sha256": prompt_sha256, "visibility_sha256": visibility_sha256}
+        {
+            "prompt_sha256": prompt_sha256,
+            "snapshot_sha256": _snapshot_sha256(pdf_sha256),
+            "visibility_sha256": visibility_sha256,
+        }
     )
 
 
@@ -642,6 +708,8 @@ def bind(*, digest: str, grant: str | bool, root: Path, schema: Path | None) -> 
     active = _ACTIVE.get()
     if active is None:
         raise RuntimeError("Missing output session")
+    if active.source is None or active.source.sha256 != digest:
+        raise PdfError("The PDF does not match this call.")._for_display()
     if grant is not False and grant != digest:
         raise ConfigError(
             "recover_obscured must match the SHA-256 of the selected PDF"
@@ -770,7 +838,9 @@ def matches(*, data: bytes, model: BaseModel, path: Path) -> bool:
         return False
     if name in {"document.json", "schema_notes.json", "domain.json"}:
         _check_links(model.model_dump(mode="json"))
-    if entry.fingerprint == entry.suspended_fingerprint(name):
+    if entry.fingerprint == entry.suspended_fingerprint(
+        name=name, pdf_sha256=index.pdf_sha256
+    ):
         # Only planners can read these bytes. They check the file's own inputs.
         return True
     return getattr(model, "fingerprint", entry.fingerprint) == entry.fingerprint
@@ -916,7 +986,8 @@ def read(path: Path, *, validate: bool = False) -> bytes:
     if (
         active is not None
         and active.inspecting
-        and entry.fingerprint == entry.suspended_fingerprint(name)
+        and entry.fingerprint
+        == entry.suspended_fingerprint(name=name, pdf_sha256=index.pdf_sha256)
     ):
         raise FileNotFoundError(path)
     folder = path.parents[len(Path(name).parts) - 1]
@@ -954,10 +1025,12 @@ def request(
     key = fingerprint(inputs | {"prompt_sha256": digest})
     if visibility_sha256 is not None:
         # Keep the full request digest in the index. This lets a reader verify
-        # the filter before opening any saved hints, corrections or reviews.
+        # both rules before opening any saved hints, corrections or reviews.
         digest = key
         key = _visible_fingerprint(
-            prompt_sha256=digest, visibility_sha256=visibility_sha256
+            pdf_sha256=inputs["pdf_sha256"],
+            prompt_sha256=digest,
+            visibility_sha256=visibility_sha256,
         )
     active = _ACTIVE.get()
     if active is not None:
@@ -1034,7 +1107,9 @@ def select_outputs(*, expected: dict[str, str | None], folder: Path) -> None:
         entry = index.outputs.get(name)
         if entry is None:
             continue
-        wanted = key or entry.suspended_fingerprint(name)
+        wanted = key or entry.suspended_fingerprint(
+            name=name, pdf_sha256=index.pdf_sha256
+        )
         if entry.fingerprint != wanted:
             entry.fingerprint = wanted
             changed = True
@@ -1057,6 +1132,7 @@ def session(*, direct: bool | None, neutral: bool) -> Generator[_Session]:
     try:
         yield active
     finally:
+        active.source = None
         _ACTIVE.reset(token)
 
 

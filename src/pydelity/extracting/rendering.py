@@ -38,6 +38,7 @@ from pydelity.extracting.schemas import RenderingSettings, Supplement
 from pydelity.pipeline import current as publication
 from pydelity.providers.profiles import PROFILES
 from pydelity.surveying.schemas import Angle
+from pydelity.utils.pdf import _read_snapshot, _Snapshot
 
 # PDF points per inch.
 _POINTS_PER_INCH = 72
@@ -108,16 +109,6 @@ def _fits_every_provider(*, height_px: int, width_px: int) -> bool:
         ):
             return False
     return True
-
-
-def _open_snapshot(path: Path, *, digest: str | None) -> pymupdf.Document:
-    """Only replay the immutable buffer verified for this call."""
-    if digest is None:
-        return pymupdf.open(path)
-    data = path.read_bytes()
-    if hashlib.sha256(data).hexdigest() != digest:
-        raise PdfError("The PDF changed after permission was checked.")
-    return pymupdf.open(stream=data, filetype="pdf")
 
 
 def _render_crop(
@@ -357,7 +348,9 @@ class PdfWorker:
     Parameters
     ----------
     path
-        The PDF.
+        The PDF selected for the call, or a standalone input.
+    digest
+        An expected SHA-256 to check before opening the bytes.
 
     Examples
     --------
@@ -368,7 +361,7 @@ class PdfWorker:
     """
 
     def __init__(self, path: Path, *, digest: str | None = None) -> None:
-        """Hold the PDF's path; nothing is opened until the block starts."""
+        """Hold the PDF path until the block starts."""
 
         self._document: pymupdf.Document | None = None
         self._executor = ThreadPoolExecutor(
@@ -386,10 +379,15 @@ class PdfWorker:
             The worker.
         """
 
-        loop = asyncio.get_running_loop()
-        self._document = await loop.run_in_executor(
-            self._executor, lambda: _open_snapshot(self._path, digest=self._digest)
-        )
+        try:
+            source = publication._source(self._path)
+            loop = asyncio.get_running_loop()
+            await loop.run_in_executor(self._executor, self._open, source)
+        except BaseException:
+            # A canceled wait can leave the open running. Queue the close on
+            # the same thread so it runs even if the caller never enters.
+            await self._finish()
+            raise
         return self
 
     async def __aexit__(
@@ -410,13 +408,45 @@ class PdfWorker:
             Its traceback, if one did.
         """
 
+        await self._finish()
+
+    def _close(self) -> None:
+        """Release the handle on the thread that opened it."""
+
         document, self._document = self._document, None
+        if document is not None:
+            document.close()
+
+    async def _finish(self) -> None:
+        """Close after the last queued operation, even on cancellation."""
+
         try:
-            if document is not None:
-                loop = asyncio.get_running_loop()
-                await loop.run_in_executor(self._executor, document.close)
+            loop = asyncio.get_running_loop()
+            closing = loop.run_in_executor(executor=self._executor, func=self._close)
+            canceled = None
+            while not closing.done():
+                try:
+                    await asyncio.shield(closing)
+                except asyncio.CancelledError as error:
+                    canceled = error
+            closing.result()
+            if canceled is not None:
+                raise canceled
         finally:
             self._executor.shutdown(wait=False)
+
+    def _open(self, source: _Snapshot | None) -> None:
+        """Open a worker-local handle without rereading a bound path.
+
+        Parameters
+        ----------
+        source
+            The call's immutable input, or None for a standalone worker.
+        """
+
+        if source is None:
+            source = _read_snapshot(self._path)
+        self._document = source._open(digest=self._digest)
 
     async def call[ResultT](
         self, function: Callable[[pymupdf.Document], ResultT]

@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-002 to bind the call and permission to one immutable PDF?`
+`Continue with DEV-020 to bind the remaining PDF transports and images to the snapshot?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

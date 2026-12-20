@@ -9,7 +9,7 @@ carries only those pages.
 # Standard Library
 import hashlib
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 # Third Party Library
@@ -17,6 +17,7 @@ import pymupdf
 
 # Package Library
 from pydelity.errors import PdfError
+from pydelity.utils.fingerprints import fingerprint
 
 # How a page's stored text is read: ligatures and whitespace as written, only text
 # inside the page's CropBox (PyMuPDF clips to the page's displayed area, despite the
@@ -30,57 +31,153 @@ TEXT_FLAGS = (
 )
 
 
-def _count_pages(path: Path) -> int:
-    """Open a file as a PDF with PyMuPDF and count its pages.
+@dataclass(frozen=True)
+class _Snapshot:
+    """Keep a call's immutable PDF bytes separate from its output metadata."""
+
+    data: bytes = field(repr=False)
+    path: Path
+    sha256: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        """Derive the digest from the buffer that the workers will open."""
+
+        object.__setattr__(self, "sha256", hashlib.sha256(self.data).hexdigest())
+
+    def _identity(self, document: pymupdf.Document) -> "PdfInfo":
+        """Measure the opened document on the thread that owns it.
+
+        Parameters
+        ----------
+        document
+            An open handle over these bytes.
+
+        Returns
+        -------
+        PdfInfo
+            The identity used for permission, planning and publication.
+        """
+
+        return PdfInfo(
+            bytes=len(self.data),
+            page_count=_count_pages(document=document, path=self.path),
+            path=self.path,
+            sha256=self.sha256,
+        )
+
+    def _open(self, *, digest: str | None = None) -> pymupdf.Document:
+        """Open a separate handle after verifying any expected identity.
+
+        Parameters
+        ----------
+        digest
+            The SHA-256 expected by the consumer, if already known.
+
+        Returns
+        -------
+        pymupdf.Document
+            A document to close on the same thread.
+
+        Raises
+        ------
+        PdfError
+            If the digest differs or the bytes cannot be opened as a PDF.
+        """
+
+        if digest is not None and self.sha256 != digest:
+            raise PdfError(
+                "The PDF changed after permission was checked."
+            )._for_display()
+        try:
+            return pymupdf.open(filetype="pdf", stream=self.data)
+        except (pymupdf.FileDataError, pymupdf.FileNotFoundError):
+            raise PdfError(
+                f"{self.path}: cannot be opened as a PDF"
+            )._for_display() from None
+
+
+def _count_pages(document: pymupdf.Document, *, path: Path) -> int:
+    """Count the pages of a readable PDF.
 
     Parameters
     ----------
+    document
+        A handle opened on the captured bytes.
     path
-        The file to open.
+        The original path for error messages.
 
     Returns
     -------
     int
-        The page count, at least 1.
+        The number of pages, at least one.
 
     Raises
     ------
     PdfError
-        If PyMuPDF cannot open the file as a PDF, or the PDF needs a password or has no
-        pages.
+        If the input is not a PDF, needs a password or has no pages.
     """
 
-    try:
-        # filetype="pdf" parses the file as a PDF whatever its extension, instead of
-        # letting PyMuPDF open images, e-books or text files as documents.
-        document = pymupdf.open(path, filetype="pdf")
-    except (pymupdf.FileDataError, pymupdf.FileNotFoundError):
-        raise PdfError(f"{path}: cannot be opened as a PDF")._for_display() from None
-
-    with document:
-        if document.needs_pass:
-            raise PdfError(f"{path}: the PDF is password-protected")._for_display()
-        if document.page_count == 0:
-            raise PdfError(f"{path}: the PDF has no pages")._for_display()
-        return document.page_count
+    if not document.is_pdf:
+        raise PdfError(f"{path}: cannot be opened as a PDF")._for_display()
+    if document.needs_pass:
+        raise PdfError(f"{path}: the PDF is password-protected")._for_display()
+    if document.page_count == 0:
+        raise PdfError(f"{path}: the PDF has no pages")._for_display()
+    return document.page_count
 
 
-def _sha256(path: Path) -> str:
-    """Return the SHA-256 hex digest of a file, read in chunks.
+def _read_snapshot(path: Path) -> _Snapshot:
+    """Read a PDF once without taking its size from a separate stat.
 
     Parameters
     ----------
     path
-        The file to hash.
+        The file to read.
+
+    Returns
+    -------
+    _Snapshot
+        The bytes and their digest.
+
+    Raises
+    ------
+    PdfError
+        If the input is missing, unreadable, empty or not a regular file.
+    """
+
+    if not path.exists():
+        raise PdfError(f"{path}: no such file")._for_display()
+    if not path.is_file():
+        raise PdfError(f"{path}: not a file")._for_display()
+    try:
+        data = path.read_bytes()
+    except OSError:
+        raise PdfError(f"{path}: cannot be read")._for_display() from None
+    if not data:
+        raise PdfError(f"{path}: the file is empty")._for_display()
+    return _Snapshot(data=data, path=path)
+
+
+def _snapshot_sha256(pdf_sha256: str) -> str:
+    """Bind a saved input to both the PDF and its acquisition rule.
+
+    Parameters
+    ----------
+    pdf_sha256
+        The digest of the bytes used for the call.
 
     Returns
     -------
     str
-        The 64-character lowercase hex digest.
+        The proof used by writers and by inspection without opening the PDF.
     """
 
-    with path.open("rb") as handle:
-        return hashlib.file_digest(handle, "sha256").hexdigest()
+    return fingerprint(
+        {
+            "acquisition": "one buffer for size, count, digest, facts and page views",
+            "pdf_sha256": pdf_sha256,
+        }
+    )
 
 
 @dataclass(frozen=True)
@@ -242,15 +339,6 @@ def open_pdf(path: Path) -> PdfInfo:
     (42, '9f86d081884c')
     """
 
-    if not path.exists():
-        raise PdfError(f"{path}: no such file")._for_display()
-    if not path.is_file():
-        raise PdfError(f"{path}: not a file")._for_display()
-
-    size = path.stat().st_size
-    if size == 0:
-        raise PdfError(f"{path}: the file is empty")._for_display()
-
-    return PdfInfo(
-        bytes=size, page_count=_count_pages(path), path=path, sha256=_sha256(path)
-    )
+    snapshot = _read_snapshot(path)
+    with snapshot._open() as document:
+        return snapshot._identity(document)

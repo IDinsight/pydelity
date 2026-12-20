@@ -42,7 +42,7 @@ from pydelity.providers.ledger_model import LedgerModel
 from pydelity.providers.profiles import PdfTransport
 from pydelity.review import CheckFailure, ReviewIssue, SurveyCheckName, SurveyHintName
 from pydelity.schema_versions import SURVEY_SCHEMA_VERSION
-from pydelity.surveying.facts import range_facts, summarize
+from pydelity.surveying.facts import _same_survey_source, range_facts, summarize
 from pydelity.surveying.llm import (
     ModelSurvey,
     ModelVerdict,
@@ -1679,7 +1679,7 @@ def saved_survey(
         survey = _matching_survey(
             config=config, expected=expected, path=source, quiet=quiet
         )
-        if survey is None:
+        if survey is None or not _same_survey_source(facts=facts, survey=survey):
             continue
         if not quiet:
             publication.snapshot(path, source=source)

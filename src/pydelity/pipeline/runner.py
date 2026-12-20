@@ -132,6 +132,7 @@ from pydelity.extracting.extraction import (
     request_sizes_before_survey,
 )
 from pydelity.extracting.llm import StepModel
+from pydelity.extracting.rendering import PdfWorker
 from pydelity.extracting.schemas import PageFile
 from pydelity.pipeline import current as publication
 from pydelity.pipeline.schemas import (
@@ -195,7 +196,13 @@ from pydelity.schema_versions import (
     SCHEMA_NOTES_SCHEMA_VERSION,
     SURVEY_SCHEMA_VERSION,
 )
-from pydelity.surveying.facts import FACTS_FILE_NAME, facts_fingerprint, measure_facts
+from pydelity.surveying.facts import (
+    FACTS_FILE_NAME,
+    _same_pages,
+    _same_survey_source,
+    facts_fingerprint,
+    measure_facts,
+)
 from pydelity.surveying.prompts import PROMPT_VERSION, survey_pdf, verify_survey
 from pydelity.surveying.schemas import (
     PdfFacts,
@@ -230,7 +237,7 @@ from pydelity.utils.coroutines import (
     warn,
 )
 from pydelity.utils.files import load_model, remove_stale_temp_files, write_model_atomic
-from pydelity.utils.pdf import PdfInfo, open_pdf
+from pydelity.utils.pdf import PdfInfo
 from pydelity.verifying.llm import StepModel as BreakStepModel
 from pydelity.verifying.prompts import json_line
 from pydelity.verifying.schemas import BreakFile
@@ -2289,10 +2296,14 @@ def _load_result(folder: Path) -> RunResult:
         )
     if facts is not None:
         publication.check_identity(digest=facts.pdf.sha256)
-        if facts.fingerprint != facts_fingerprint(facts.pdf.sha256):
+        if facts.fingerprint != facts_fingerprint(facts.pdf.sha256) or not _same_pages(
+            facts=facts.facts, page_count=facts.pdf.page_count
+        ):
             raise OutputError("Measure the PDF again to refresh the visible hints.")
     if survey is not None:
         publication.check_identity(digest=survey.inputs.pdf_sha256)
+        if not _same_survey_source(facts=facts, survey=survey):
+            raise OutputError("Survey the PDF again to refresh its page measurements.")
     ledger_path = publication.root(folder) / LEDGER_FILE_NAME
     ledger = read_ledger(ledger_path)
     if ledger.damage is not None:
@@ -2656,7 +2667,10 @@ async def _open(config: Config) -> PdfInfo:
         If the PDF is empty, password-protected or cannot be opened.
     """
 
-    pdf = await asyncio.to_thread(open_pdf, config.pdf)
+    source = await publication._acquire(config.pdf)
+    async with PdfWorker(config.pdf) as worker:
+        pdf = await worker.call(source._identity)
+    del source
     config.output_dir = publication.bind(
         digest=pdf.sha256,
         grant=config.recover_obscured,

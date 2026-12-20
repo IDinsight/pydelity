@@ -32,9 +32,10 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Of 62 approved steps, DEV-001 and DEV-010 carried forward and DEV-007 and
-DEV-019 are complete for this revision. The next step is DEV-002, pending
-explicit continuation. Read [Build Steps](#build-steps) in file order, skipping completed
+Of 62 approved steps, DEV-001 and DEV-010 carried forward. DEV-007,
+DEV-019 and DEV-002 are complete for this revision. The next step is
+DEV-020, pending explicit continuation.
+Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
 Batch numbers preserve the original grouping. They grant no grouped execution.
@@ -473,7 +474,7 @@ reaches only the intended stand-in.
 
 ### DEV-002 — Bind the call and permission to one immutable PDF
 
-`Status`: `PENDING` `Depends On`: `DEV-019` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-019` `Acceptance`:
 `AC-003, AC-004, AC-005, AC-007, AC-009, AC-023, AC-027, AC-028, AC-031, AC-033, AC-034`
 
 Batch 3 · I-65, I-64
@@ -503,6 +504,184 @@ and same-count swaps between reads, including restoration. Inspect identity,
 fact markers, range limits, selected and remaining page counts and stable reuse.
 Exercise bad grants, direct denial, exceptions and cleanup. Stub all authorized
 paths.
+
+**Developer results for the approved revision**
+
+- Implemented the identity, permission, measurement and page preparation
+  portion of [F-013](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-013)
+  in batch 3. I-65 and I-64 are covered at those boundaries. Keep the
+  finding open for DEV-020, including I-02, I-04 and I-77. The Reviewer
+  retains formal disposition. Two of 32 findings have all their assigned
+  corrections, one is partial and 29 have yet to start. Four of 77 primary
+  catalogue entries are covered, with 73 remaining. Five of 62 steps are
+  done, including the two carried forward. Keep the recovery frame open
+  and wait for explicit continuation to DEV-020.
+- Assessed from the repository root on macOS with Python 3.13.9. Started
+  clean at `834ac0dc7e040c07334178bbd6d179a7b83293b6`. Source changes
+  since `5494444` matched the DEV-019 digest. SHA-256 of the final
+  `git diff HEAD -- src/pydelity` is
+  `f65d87cbd52668419153ec4e4f2cc97d4e0cd0701f4f1318b474db8648387368`.
+  The scope, design, decisions, context, review, verification and both
+  supplementary reports retain the DEV-007 hashes. Checked the acceptance
+  criteria above against the permission, reuse and publication contracts,
+  the original AD reproduction, both reports and the validation of both
+  swap cases. No material revision or new public name.
+- Ran `PYTHONPATH=src .venv/bin/python -B -` from the root with the review A
+  setup, synthetic blank and visible-form PDFs and the approved
+  `irs_form_1040a_1965_scan.pdf`. Used isolated temporary folders, dummy
+  credentials, a loopback guard and local stand-ins. Compared hashes,
+  counts and marker presence. Stubbed supplementary views as absent or
+  failed the probe if requested. No concealed content recovered, live
+  provider requests, real charges or changes to existing runs.
+- **Reproduction and cause.** AD paired a one-page count with the two-page
+  replacement's digest. The original code checked size, count and hash in
+  separate operations. Measurement opened the path again. Replacing a
+  460-point page with a 320-point page only during measurement kept the
+  original digest but saved width 320. After the change the count, length
+  and hash all identified the first file and the width stayed 460. Adapted
+  the count hook to receive the open document and path.
+- **Page selection.** Swapped one and two pages in both directions and two
+  same-count pairs after counting. Measurement, load and estimate kept the
+  first input's size, digest, widths and page count. The extraction maximum
+  was three or six requests. Page 2 was rejected for one page and selected
+  alone for two. Estimates left the output untouched. Four swaps restored
+  before upload completed with all original pages, matching documents on
+  reload and zero requests on repeat. Selecting either page alone reported
+  the other missing. Resume estimated one pending page and extracted only
+  that page. The range and PDF utility tests also passed.
+- **Form evidence.** Ran the 460- and 320-point originals clean and with
+  replacements during measurement or worker opening, six cases. Matching
+  visible values, bookmarks, facts, extractor and verifier body hashes,
+  HTML markers and boxes agreed with each clean control. Horizontal bounds
+  were 46 to 414 and 32 to 288 points respectively. Repeat measurement,
+  load, zero-request estimate and unchanged run agreed.
+- **Permission.** Bad digests failed before root selection, schema lookup,
+  questions or requests in all ten synchronous functions and their async
+  forms, the question path and CLI. Checked invalid values, opposite flags,
+  JSON, YAML, mappings, Config, uppercase hashes, direct grants and vetoes.
+  A veto also overrode an invalid blanket grant. Measurement and survey
+  stayed neutral. Only a matching simulated call selected the child under
+  `recovered/<pdf-sha256>/`. It reused the root facts and survey. The
+  ordinary run left that child unchanged. Checked notices in normal logs,
+  cached calls, CLI and HTML and both loads with the original PDF absent.
+- **Workers and saved data.** Verified two distinct handles over the same
+  bytes and rejected a mismatched path, digest and standalone reread.
+  A first cancellation experiment showed the close could outlive the
+  caller. After the fix, repeated cancellation during open, probe and close
+  waited for cleanup. All 15 opened handles closed on their owning threads.
+  Nine sessions released their snapshots with zero live weak references.
+  Four concurrent measurements made one acquisition each. Unreadable and
+  invalid files left prior output intact. An injected exception, missing
+  measurement or wrong index could not publish facts. Seven inconsistent
+  saved cases with updated file hashes failed inspection and refreshed
+  correctly. These covered reordered pages, missing pages, wrong count,
+  length, digest and facts fingerprint. Estimates left files unchanged.
+- **Existing outputs.** Loaded committed modules in memory with
+  `git show 834ac0d:src/pydelity/<module>.py` and generated complete and
+  suspended scan runs in disposable folders. A local probe variable first
+  shadowed the socket guard's connect function. Corrected the probe and
+  reran both revisions on the same local server. Both old indexes withheld
+  facts, survey, pages, breaks, run, document, schema notes, domain and
+  coverage. Inspection and estimation preserved every file and USD 0.192
+  of simulated spend. Each refresh estimated USD 1.3768525 across the
+  pending steps, recorded eight mock responses with 24,000 input and
+  4,800 output tokens, no cache use and USD 0.192 more. Unchanged repeats
+  sent nothing. With only page index 0 missing current or suspended proof,
+  index 1 remained visible. Only index 0 needed extraction, followed by the
+  break and dependent work. A simulated child estimate skipped stale root
+  evidence. Standalone measurement refreshed the facts without a request.
+- **Regression controls.** Compared the committed sources in memory with
+  the final tree using Z, AA, AF's partial-page case, T and W. Preserved
+  [F-011](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-011)
+  and I-12. Six public cancellations and eight preparation failures hid
+  unchecked results. Estimates preserved the index. Matching and subset
+  resumes made no requests. Changed language called translation and
+  simplification, supplied schema called mapping and changed extraction
+  instructions, neighbors or styles refreshed the affected pages.
+  Resumes matched reload. AF fetched only the absent page and kept the
+  first break only with unchanged settings. T hid breaks for changed
+  hints. W preserved 36 sets of text variants and the schema edit,
+  stopped without spending and only re-extracted the turned page.
+  Final R, S and U also withheld unvalidated pages after pause, interrupt,
+  cancellation and standalone survey. Unchanged rotations resumed for free.
+- **Provider controls.** Ran a one-page measurement swap with page review,
+  recovery off, document only and plain text off. Each stand-in saw one
+  PDF page at survey, one image at extraction and two at review. The
+  ordinary page image was 1,848 by 2,009 pixels. Estimated maxima were
+  three, six and three requests across survey, extraction and assembly.
+  Each run had three first-attempt responses, 9,000 input and 1,800 output
+  tokens and zero cache reads and writes. Each hold returned to zero.
+  Estimates, largest holds and ledger totals in simulated USD were
+  0.571621, 2.642555 and 0.072 for Claude Opus 5.5,
+  1.32745, 5.42943 and 0.144 for GPT-6.2 Astra and
+  0.337389, 1.947549 and 0.054 for Gemini 4 Neon.
+  Each unchanged repeat made zero requests and estimated zero pending cost.
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=no --disable-warnings tests/pydelity/utils/test_pdf.py tests/pydelity/surveying/test_survey.py
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=no --disable-warnings -n 4 \
+  --ignore=tests/pydelity/extracting/test_replay.py \
+  --deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models \
+  --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant \
+  --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results \
+  --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest tests
+```
+
+- **Repository checks.** The final focused run exited 1 with 21 passes,
+  two failures and five warnings in 22.18 seconds. The failures at
+  `tests/pydelity/surveying/test_survey.py:268,702` are the two existing
+  diagnostic expectations from DEV-019. The wider installed suite exited
+  1 with 676 passes, 19 failures and 34 warnings in 116.98 seconds.
+  Compared all failed node IDs with DEV-019. The same 17 diagnostic and
+  two radio cases failed. No additional failure. Kept the replay and
+  recovery exclusions. Leave the older assertions for Tester at full
+  verification. The direct checks above satisfy this step's self-check.
+  No formal verification pass claimed.
+- `.venv/bin/python -B -c` with `find_spec` and `Path.samefile` confirmed all
+  seven installed modules point at the edited files. Ran
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache` on the seven files,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`.
+  All passed, including 100% docstring coverage with a disposable badge.
+  The offline demo swapped the file inside `probe_pdf`. The original
+  digest, 460-point width and reload comparison gave `True 460.0 True`.
+  `node .standards/bin/check.mjs` and `git diff --check` passed.
+  `markdownlint-cli2 --no-globs` on the plan and state flagged one extra
+  blank line in the plan. Removed it and rechecked both files.
+
+**Implementation Notes**
+
+- Under `src/pydelity/`, `utils/pdf.py` captures immutable bytes separately
+  from `PdfInfo`. `pipeline/current.py` holds them for the call and clears
+  the reference on exit. `pipeline/runner.py` obtains identity through a
+  worker before binding permission and opening output. All public calls
+  already converge here. Kept public arguments, configuration, selection,
+  notices, root accounting, consent and the neutral prerequisite policy.
+  The buffer can retain one PDF's worth of memory for the call.
+- `extracting/rendering.py` opens and closes each handle on its own worker
+  thread. Standalone workers verify an expected digest before parsing.
+  `surveying/probe.py` measures the worker's document. `surveying/facts.py`,
+  `surveying/survey.py` and `pipeline/runner.py` check identity, cardinality
+  and page order on the relevant measurement, reuse and inspection paths.
+- `snapshot_sha256` binds the acquisition rule and PDF digest alongside
+  visibility and request inputs. Current and suspended entries use existing
+  fingerprint slots. No schema bump, aliases, migration, dependency or new
+  file. Older outputs can disappear from selection without being deleted.
+  A later rebuild can require paid calls. Inspection and estimation do not
+  clean old files or recall earlier disclosures.
+- **Open boundary for DEV-020.** AD still delivered the replacement to the
+  upload stand-in and wrote an image ratio of 0.640 instead of 0.920 under
+  the original digest. In four persistent swaps the record, measurements
+  and extracted page indexes matched the first PDF. Uploads took the second
+  file. A one-page original produced two report images, and the reverse
+  produced one. Restoring the path left a zero estimate. Treat this step's
+  proof as covering identification, measurement and page preparation only.
+  Check uploads, report assets and dependent results separately in DEV-020.
+  Keep the input stable until then. No Tester or Reviewer artifacts changed.
+  Suggested commit `fix: bind PDF identity and page preparation to one snapshot`.
 
 ---
 
