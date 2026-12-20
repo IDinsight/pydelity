@@ -11,8 +11,8 @@ import json
 import os
 import secrets
 
-from collections.abc import AsyncGenerator, Callable, Coroutine
-from contextlib import asynccontextmanager
+from collections import Counter, defaultdict
+from collections.abc import Callable, Coroutine
 from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Literal
@@ -22,7 +22,13 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 # Package Library
 from pydelity.costs.ledger import Ledger, _distinct, _sync_rows, read_ledger
-from pydelity.costs.schemas import LedgerEntry, Money
+from pydelity.costs.schemas import (
+    Accounting,
+    AccountingSummary,
+    LedgerEntry,
+    Money,
+    _RunAccounting,
+)
 from pydelity.errors import OutputError
 from pydelity.pipeline import current as publication
 from pydelity.utils import files
@@ -134,6 +140,33 @@ class _State(BaseModel):
     receipts: list[_Receipt]
     history_gaps: list[_Gap | _Shortfall]
 
+    def _accounting(
+        self, ledger: Ledger, *, live: frozenset[str] = frozenset()
+    ) -> Accounting:
+        """Count confirmed rows once and report contrary evidence separately.
+
+        A live request already has a reservation. Only the spend guard excludes
+        those IDs while pricing another request under the same lock.
+        """
+
+        result = Accounting(**_empty().model_dump(), by_run={}, by_step={})
+        present = set()
+        for row in ledger.entries:
+            present.add(row.attempt_id)
+            for group in _groups(result, run_id=row.run_id, step=row.step):
+                group.requests += 1
+                if row.cost_usd is None:
+                    group.unpriced_requests += 1
+                else:
+                    group.cost_usd += row.cost_usd
+
+        for attempt in self.open_attempts:
+            if attempt.attempt_id not in live and attempt.attempt_id not in present:
+                for group in _groups(result, run_id=attempt.run_id, step=attempt.step):
+                    group.unresolved_attempts += 1
+        self._history(result, present=present)
+        return result
+
     def _clear_restored(self, ledger: Ledger) -> None:
         """Clear only gaps explained by returning rows or independent receipts."""
 
@@ -150,12 +183,34 @@ class _State(BaseModel):
                 pending.append(gap)
         self.history_gaps = pending
 
-    def _incomplete(self, live: frozenset[str] = frozenset()) -> bool:
-        """Exclude requests already covered by active reservations."""
+    def _history(self, result: Accounting, *, present: set[str]) -> None:
+        """Attribute gaps only where a receipt or saved run identifies them."""
 
-        return bool(self.history_gaps) or any(
-            item.attempt_id not in live for item in self.open_attempts
-        )
+        result.history_incomplete = bool(self.history_gaps)
+        orphans = {gap.proof for gap in self.history_gaps if gap.reason == "orphan_row"}
+        for item in self.receipts:
+            missing = item.attempt_id not in present
+            if missing or item.attempt_id in orphans:
+                for group in _groups(result, run_id=item.run_id, step=item.step):
+                    group.history_incomplete = True
+                    if missing:
+                        group.missing_responses += 1
+                        if item.cost_usd is None:
+                            group.missing_unpriced_requests += 1
+                        else:
+                            group.missing_cost_usd += item.cost_usd
+
+        # A run bound can include the same loss as a step or receipt. Apply
+        # the specific evidence first. An unattributed folder bound can
+        # establish a gap without identifying any missing responses.
+        bounds = [
+            gap.proof
+            for gap in self.history_gaps
+            if isinstance(gap, _Shortfall)
+            and (gap.reason == "run_shortfall" or gap.proof.step is not None)
+        ]
+        for proof in sorted(bounds, key=lambda item: item.step is None):
+            _lower_bound(result, proof=proof)
 
     def _match(self, ledger: Ledger, *, record: "RunRecord | None" = None) -> bool:
         """Keep receipts for missing rows in order across later appends."""
@@ -219,6 +274,36 @@ class _State(BaseModel):
         self.receipts = merged
         self.open_attempts = list(attempts.values())
 
+    def _preserve_history(self, history: Accounting) -> None:
+        """Keep earlier evidence in a selected run even after a free rerun.
+
+        If an intent disappears with its checkpoint, its saved count warns
+        of incomplete history. A count alone cannot identify an attempt.
+        """
+
+        groups: defaultdict[tuple[str, str], list[_Receipt]] = defaultdict(list)
+        for receipt in self.receipts:
+            groups[receipt.run_id, receipt.step].append(receipt)
+        pending = Counter((item.run_id, item.step) for item in self.open_attempts)
+        for run_id, run in history.by_run.items():
+            for name, step in run.by_step.items():
+                proof = _RunProof(
+                    cost_usd=step.cost_usd + step.missing_cost_usd,
+                    output_folder_unpriced_requests=history.unpriced_requests,
+                    output_folder_usd=history.cost_usd,
+                    requests=step.requests + step.missing_responses,
+                    run_id=run_id,
+                    step=name,
+                    unpriced_requests=step.unpriced_requests
+                    + step.missing_unpriced_requests,
+                )
+                receipts = groups[run_id, name]
+                if not proof._covered(receipts):
+                    self._shortfall(_Shortfall(proof=proof, reason="run_shortfall"))
+                settled = max(0, len(receipts) - step.requests)
+                if pending[run_id, name] + settled < step.unresolved_attempts:
+                    self._shortfall(_Shortfall(proof=proof, reason="folder_shortfall"))
+
     def _preserve_record(self, record: "RunRecord") -> None:
         """Compare the last selected record before any of its totals change.
 
@@ -227,6 +312,7 @@ class _State(BaseModel):
         """
 
         cost = record.cost
+        self._preserve_history(cost.accounting)
         run = [item for item in self.receipts if item.run_id == record.run_id]
         steps = {step.name: step for step in record.steps}
         for name in sorted(steps.keys() | cost.by_step.keys()):
@@ -266,10 +352,28 @@ class _State(BaseModel):
         # A folder bound can also describe an earlier run we cannot inspect.
         # Later spending cannot settle an unidentified loss.
         earlier = [item for item in self.receipts if item.run_id != record.run_id]
+        attributed = [
+            step
+            for group in cost.accounting.by_run.values()
+            for step in group.by_step.values()
+        ]
         if (
-            _priced(earlier) + max(cost.run_usd, _priced(run)) < cost.output_folder_usd
-            or _unpriced(earlier) + max(cost.unpriced_requests, _unpriced(run))
+            max(
+                _priced(earlier) + max(cost.run_usd, _priced(run)),
+                sum(step.cost_usd for step in attributed),
+            )
+            < cost.output_folder_usd
+            or max(
+                _unpriced(earlier) + max(cost.unpriced_requests, _unpriced(run)),
+                sum(step.unpriced_requests for step in attributed),
+            )
             < cost.output_folder_unpriced_requests
+            or (
+                cost.accounting.history_incomplete
+                and not self.receipts
+                and not self.open_attempts
+                and not self.history_gaps
+            )
         ):
             self._shortfall(_Shortfall(proof=proof, reason="folder_shortfall"))
 
@@ -303,10 +407,25 @@ class _State(BaseModel):
             self.history_gaps.append(gap)
 
     def _shortfall(self, gap: _Shortfall) -> None:
-        """Retain the original proof across multiple calls using the same record."""
+        """Keep the original proof when only the enclosing folder totals change."""
 
-        if gap not in self.history_gaps:
-            self.history_gaps.append(gap)
+        proof = gap.proof
+        for saved in self.history_gaps:
+            if not isinstance(saved, _Shortfall) or saved.reason != gap.reason:
+                continue
+            prior = saved.proof
+            if prior.step is None and saved.reason == "folder_shortfall":
+                if prior == proof:
+                    return
+            elif (
+                prior.run_id == proof.run_id
+                and prior.step == proof.step
+                and prior.requests >= proof.requests
+                and prior.cost_usd >= proof.cost_usd
+                and prior.unpriced_requests >= proof.unpriced_requests
+            ):
+                return
+        self.history_gaps.append(gap)
 
 
 class _Journal:
@@ -316,6 +435,7 @@ class _Journal:
         """Use one journal for all models and steps of this run."""
 
         self._blocked = False
+        self._last = _State(history_gaps=[], open_attempts=[], receipts=[])
         self._ledger_path = ledger_path
         self._live: set[str] = set()
         self._lock = lock
@@ -347,50 +467,10 @@ class _Journal:
                 self._blocked = True
                 change(state)
                 _write(ledger_path=self._ledger_path, state=state)
+                self._last = state
             except OSError:
                 raise _uncertain() from None
             self._blocked = False
-
-    @asynccontextmanager
-    async def _dispatch(
-        self, *, check: Callable[[], None], run_id: str, step: str
-    ) -> AsyncGenerator[_Attempt]:
-        """Persist a unique intent after reservation and release the lock to send."""
-
-        attempt = _Attempt(attempt_id=secrets.token_hex(16), run_id=run_id, step=step)
-
-        def register(state: _State) -> None:
-            """Reserve an ID that has never been used at this root."""
-
-            if any(
-                item.attempt_id == attempt.attempt_id
-                for item in (*state.open_attempts, *state.receipts)
-            ) or any(gap.proof == attempt.attempt_id for gap in state.history_gaps):
-                raise _uncertain()
-            state.open_attempts.append(attempt)
-
-        async with self._lock:
-            await asyncio.to_thread(check)
-            live = frozenset(self._live)
-            canceled = await _wait(
-                asyncio.to_thread(self._change, register, live=live, run_id=run_id)
-            )
-            try:
-                if canceled is not None:
-                    raise canceled
-                # The schema or destination may have changed during the sync.
-                await asyncio.to_thread(check)
-                if self._live != live:
-                    raise _uncertain()
-            except BaseException:
-                await _wait(asyncio.to_thread(self._retire, attempt))
-                raise
-            self._live.add(attempt.attempt_id)
-
-        try:
-            yield attempt
-        finally:
-            self._live.discard(attempt.attempt_id)
 
     async def _finish(
         self,
@@ -431,6 +511,58 @@ class _Journal:
         if interrupted is not None:
             raise interrupted
 
+    def _inspect(self, *, failed: bool) -> Accounting:
+        """Use the last verified rows and intents if storage failed during a run."""
+
+        try:
+            state, ledger = _reconcile(ledger_path=self._ledger_path, repair=False)
+        except OutputError:
+            saved = publication._ledger_entries()
+            if not failed or saved is None:
+                raise
+            # The failed writer may have lost access to either destination.
+            # Never adopt a replacement or authorize spending from this view.
+            result = self._last._accounting(Ledger(damage=None, entries=saved))
+            result.history_incomplete = True
+            return result
+        self._last = state
+        return state._accounting(ledger)
+
+    async def _register(
+        self, *, check: Callable[[], None], run_id: str, step: str
+    ) -> _Attempt:
+        """Persist a unique intent while the guard still holds the admission lock."""
+
+        attempt = _Attempt(attempt_id=secrets.token_hex(16), run_id=run_id, step=step)
+
+        def register(state: _State) -> None:
+            """Reserve an ID that has never been used at this root."""
+
+            if any(
+                item.attempt_id == attempt.attempt_id
+                for item in (*state.open_attempts, *state.receipts)
+            ) or any(gap.proof == attempt.attempt_id for gap in state.history_gaps):
+                raise _uncertain()
+            state.open_attempts.append(attempt)
+
+        await asyncio.to_thread(check)
+        live = frozenset(self._live)
+        canceled = await _wait(
+            asyncio.to_thread(self._change, register, live=live, run_id=run_id)
+        )
+        try:
+            if canceled is not None:
+                raise canceled
+            # The schema or destination may have changed during the sync.
+            await asyncio.to_thread(check)
+            if self._live != live:
+                raise _uncertain()
+        except BaseException:
+            await _wait(asyncio.to_thread(self._retire, attempt))
+            raise
+        self._live.add(attempt.attempt_id)
+        return attempt
+
     def _retire(self, attempt: _Attempt) -> None:
         """Close an unsent request while still holding the admission lock."""
 
@@ -440,6 +572,69 @@ class _Journal:
             state.open_attempts.remove(attempt)
 
         self._change(remove)
+
+    def _unresolved(self, attempt: _Attempt) -> bool:
+        """Check for a newly abandoned request, including after an append error."""
+
+        if attempt not in self._last.open_attempts:
+            return False
+        # A writer can fail after confirming the row and before retiring its ID.
+        return not any(
+            row.attempt_id == attempt.attempt_id
+            for row in publication._ledger_entries() or ()
+        )
+
+
+def _empty() -> AccountingSummary:
+    """Start a new group before attributing any responses or evidence to it."""
+
+    return AccountingSummary(
+        cost_usd=Decimal(0),
+        history_incomplete=False,
+        missing_cost_usd=Decimal(0),
+        missing_responses=0,
+        missing_unpriced_requests=0,
+        requests=0,
+        unpriced_requests=0,
+        unresolved_attempts=0,
+    )
+
+
+def _groups(
+    result: Accounting, *, run_id: str, step: str | None
+) -> tuple[AccountingSummary, ...]:
+    """Find each affected subtotal, ending with the most specific one."""
+
+    if run_id not in result.by_run:
+        result.by_run[run_id] = _RunAccounting(**_empty().model_dump(), by_step={})
+    run = result.by_run[run_id]
+    if step is None:
+        return result, run
+    if step not in result.by_step:
+        result.by_step[step] = _empty()
+    if step not in run.by_step:
+        run.by_step[step] = _empty()
+    return result, run, result.by_step[step], run.by_step[step]
+
+
+def _lower_bound(result: Accounting, *, proof: _RunProof) -> None:
+    """Add only the part of a saved run's shortfall still unexplained."""
+
+    groups = _groups(result, run_id=proof.run_id, step=proof.step)
+    known = groups[-1]
+    missing = max(0, proof.requests - known.requests - known.missing_responses)
+    cost = max(Decimal(0), proof.cost_usd - known.cost_usd - known.missing_cost_usd)
+    unpriced = max(
+        0,
+        proof.unpriced_requests
+        - known.unpriced_requests
+        - known.missing_unpriced_requests,
+    )
+    for group in groups:
+        group.history_incomplete = True
+        group.missing_responses += missing
+        group.missing_cost_usd += cost
+        group.missing_unpriced_requests += unpriced
 
 
 def _priced(receipts: list[_Receipt]) -> Decimal:

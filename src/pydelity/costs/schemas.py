@@ -27,6 +27,58 @@ class _Record(BaseModel):
     model_config = ConfigDict(use_attribute_docstrings=True)
 
 
+class AccountingSummary(_Record):
+    """Confirmed responses and separate evidence of possible or missing charges."""
+
+    cost_usd: Money
+    """Known subtotal of the confirmed responses, including zero charges."""
+
+    history_incomplete: bool
+    """Whether some response history is missing or cannot be verified."""
+
+    missing_cost_usd: Money
+    """Previously recorded charges for missing responses, excluded from the subtotal."""
+
+    missing_responses: int
+    """How many missing responses can be established from surviving records."""
+
+    missing_unpriced_requests: int
+    """Missing responses previously recorded without a known price."""
+
+    requests: int
+    """Complete, distinct responses in the ledger."""
+
+    unpriced_requests: int
+    """Confirmed responses without a known price."""
+
+    unresolved_attempts: int
+    """Possible charges with neither a confirmed response nor a definitive rejection."""
+
+    def _incomplete(self) -> bool:
+        """Return whether confirmed responses can leave out charges."""
+
+        return self.history_incomplete or self.unresolved_attempts > 0
+
+    def _uncertain(self) -> bool:
+        """Return whether a spending limit requires a decision for new work."""
+
+        return self._incomplete() or self.unpriced_requests > 0
+
+
+class _RunAccounting(AccountingSummary):
+    """Attribute one run's responses and outstanding evidence to its steps."""
+
+    by_step: dict[str, AccountingSummary]
+    """Amounts and counts for each identifiable step."""
+
+
+class Accounting(_RunAccounting):
+    """Output folder accounting, including earlier runs and standalone requests."""
+
+    by_run: dict[str, _RunAccounting]
+    """Amounts and counts by run ID, with step details within each run."""
+
+
 class StepEstimate(_Record):
     """The cost estimate for one step."""
 
@@ -62,6 +114,9 @@ class StepEstimate(_Record):
 
 class CostEstimate(_Record):
     """A run's likely cost, estimated before it spends anything."""
+
+    accounting: Accounting
+    """Earlier responses and unresolved charges in the shared output folder."""
 
     cache_assumptions: list[str]
     """How pending requests count cache reads, writes and retention."""
@@ -182,8 +237,8 @@ class MaxCostWarning(_Record):
     projected_usd: Money | None
     """The spend the run could reach: the folder's spend so far, plus the most that
     requests still waiting for an answer can cost, plus the run's expected cost
-    (``plan``) or the request's maximum (``request``); ``None`` when no price is known
-    for a prior or pending charge."""
+    (``plan``) or the request's maximum (``request``). It is ``None`` when history
+    is incomplete or a prior or pending charge is unknown."""
 
     spent_usd: Money
     """What the output folder's ledger had recorded before the check."""

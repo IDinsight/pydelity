@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Fifteen of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Sixteen of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -45,11 +45,12 @@ explicit local selections across aliases and directory renames.
 DEV-005 records durable dispatch intents and response receipts.
 DEV-026 reconciles interrupted ledger writes. The user selected the
 DEV-024 correction after DEV-026, then continued with DEV-027.
-DEV-027 preserves proof of missing spend history. Eight of 32 findings
+DEV-027 preserves proof of missing spend history. DEV-028 now reports
+incomplete accounting and checks it before spending. Eight of 32 findings
 and 18 of 77 primary cases have their assigned implementation. Formal
 disposition remains with Reviewer. All 18 batches and resolved controls
-remain in the plan. Pause for explicit continuation with DEV-028 only.
-Retain a pause after each step.
+remain in the plan. Pause for explicit continuation with DEV-003 only.
+Keep a pause after each step.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -3311,7 +3312,7 @@ matching proof clears the corresponding uncertainty.
 
 ### DEV-028 — Expose incomplete accounting and enforce it at admission
 
-`Status`: `PENDING` `Depends On`: `DEV-027` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-027` `Acceptance`:
 `AC-024, AC-025, AC-026, AC-027, AC-028, AC-032, AC-033, AC-034`
 
 Batches 5 and 12 · Accounting integration
@@ -3342,6 +3343,188 @@ ledger, load, estimate and guard with and without a record or cap. Include zero,
 unknown returned model, quantified and unquantified gaps, concurrent holds, free
 reuse and later grants. Do not double-count rows or clear uncertainty on
 approval.
+
+**Developer results for the approved revision**
+
+- **Assignment.** Group 3, DEV-028 only. Public accounting and admission
+  for [F-016](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-016)
+  (P1, batch 5, I-74 and I-05) and related user rework I-59 (P2, batch
+  12). Primary assignments stay with DEV-005, DEV-026 and DEV-027.
+  No additional catalogue credit or formal disposition.
+- **Inputs.** Ran from the repository root on macOS with Python 3.13.9
+  on `tz6/evals`. Clean entry HEAD
+  `ed0ed984ef98caec9f8dedbaa5cb37dae4788254`, `src` tree
+  `b149a00261a8b3614c4921a2be65739660b3d661`, `tests` tree
+  `d491308ce053cc437ee51470c42d296182dedc99`. The incoming source
+  diff from `e02b0b9` matched DEV-027. Entry plan and state SHA-256
+  prefixes `158a778a814480e0` and `5135b2654e1d6ae8`. Scope, design,
+  context, decisions, verification, formal review and both issue reports
+  matched DEV-007. Assessed the listed criteria, design lines 776–855
+  and 935–946, review AC and the finding, decisions lines 63–66 and
+  193–212, context lines 424–440, `artifacts/issues_to_fix.md` lines
+  298–311, 434–460 and 516–539 and `artifacts/issues_validation.md`
+  lines 466–481, 614–629 and 668–687. Final
+  `git diff HEAD -- src/pydelity | shasum -a 256` gave
+  `e65b1df5e02f5b3af8a3f6fd02e755abd3f97a2c49c8aeb09366a1141ef32d9d`.
+- **Before.** Used `PYTHONPATH=src .venv/bin/python -B -` with review
+  A's loopback stand-ins, dummy keys, external sockets blocked, replay
+  disabled, disposable roots, synthetic pages and the approved
+  `irs_form_1040a_1965_scan.pdf` fixture. Repeated DEV-027's four
+  USD 18 responses. Removed the last complete row, both files or the
+  checkpoint, or added an open intent. Changed projection at USD 0.01
+  per million with a USD 999 limit. The previous guard required a
+  decision in all four cases. Load and estimate exposed USD 54, 0, 72
+  and 72 respectively without public accounting or Python warnings.
+  A free repeat sent nothing and its record and HTML gave no warning.
+  The same omission affected a standalone survey with USD 0.024 in
+  rows and no checkpoint. The intact USD 72 control needed no decision.
+- **Cause and correction.** The guard saw private uncertainty while
+  run summaries counted ledger rows alone. The incomplete-history log
+  did not reach Python warnings, saved records or HTML. In
+  `src/pydelity/costs/accounting.py` derive a single shared summary
+  by folder, run, step and step within run. Count only reconciled
+  literal rows. Preserve zero prices and separate missing rates, open
+  attempts and unverified history. Missing receipt amounts and proven
+  shortfalls remain outside the subtotal. Apply specific bounds
+  before broader ones and retain the original proof if only the
+  enclosing total changes.
+- **Public behavior.** Required `accounting` on `RunResult`, `RunCost`
+  and `CostEstimate` in the cost and pipeline schemas. Exported
+  `Accounting` and `AccountingSummary` and updated API docstrings.
+  In `pipeline/runner.py`, `errors.py` and `report/html.py` refresh
+  warnings and counts on inspection, even without a run record.
+  Keep model-specific and limit decisions. Report
+  `incomplete_accounting` separately from `unpriced_model`. The CLI
+  already displays runner warnings and summaries. Keep its existing
+  questions and filters. Show only recognized step names and generated
+  run IDs in the warning. A failed destination check uses only the
+  last verified rows and intents for failure reporting and flags the
+  uncertainty. Reopening still validates the pair.
+- **Admission.** In `costs/budget.py` and the provider ledger wrapper,
+  estimate and guard use the same projection. Pending work under a
+  limit requires the existing decision for any uncertain history or
+  charge. A live ID counts only through its hold. Forced settlement of
+  an unknown price between reservation and registration originally let
+  the next send through. Holding the lock across both initially
+  allowed a break request to start before a queued refusal, leaving
+  an unresolved cancellation. Retained the original reservation
+  order. Recheck a changed journal under the registration lock with
+  this request already reserved. The forced sequence now stops before
+  the second send with one null projection, one row and no holds.
+  Registration still precedes sending. No lock spans a provider call.
+- **Contrary evidence.** The six reproductions now give one warning
+  per affected view and none when intact. The missing row gives
+  three responses, USD 54 known, one missing and USD 18 excluded.
+  An absent checkpoint with intact rows gives a gap with no invented
+  loss. Missing both files gave four missing and USD 72 separately
+  using the bound record. Repeated loss after free reuse initially
+  hid zero-price history and loss of a failed request's only intent.
+  Check the selected record's saved step evidence too. Preserve a gap
+  if the intent count survives without its ID. Verified those cases,
+  a second loss after a missing row, a later grant and exact restoration.
+  A changing folder subtotal initially duplicated a proof. Rechecking
+  the same original step bounds now keeps one.
+- **Storage and pricing.** I-74 failure before append left USD 18 and
+  one unresolved extraction. After append, two confirmed rows gave
+  USD 36. Both stopped at USD 27. Only the unresolved case had a null
+  projection. Grant added three responses at USD 0.000036 each and
+  preserved prior uncertainty. A partial append or replacement never
+  supplied an unverified row. On a changed file the failed record
+  flags history conservatively. A fresh read of an attributable cut
+  retained the open attempt alone. I-05 intact and unseparated rows
+  kept USD 5.0006. A 29-byte cut left a gap and zero confirmed rows.
+  All three stopped at USD 1 without sending. The unprovable 35-byte
+  first fragment stayed untouched with `OutputError`.
+- **Limits and reuse.** In AC, loss or a torn final response gave
+  USD 0.216 of 0.240 and no sends on refusal. Async grant for Spanish
+  added two translation responses, eleven rows totaling USD 0.264,
+  with the omitted projection still attributed to its original run.
+  Reuse asked nothing. A complete row without LF, also against an
+  open intent, led to twelve rows totaling USD 0.288. Conflicting,
+  duplicate and interior damage blocked reads and sends unchanged.
+  CLI refusal exited 3 and sent nothing. Grant and uncapped consent
+  each sent two. Free reuse warned with neither question nor send.
+  API, CLI, HTML, saved record and ledger agreed. Load and estimates
+  preserved hashes, file identities and modification times.
+- **Controls.** Checked 625 four-response combinations at all levels,
+  23 reorderings, nine bounds controls, sixteen storage and ownership
+  faults, standalone and fresh folders, a binding change, partial
+  restoration and later higher spending. Zero charges remained priced.
+  An unknown returned model stopped the next request with a null
+  projection. Its removed row became one missing unpriced response.
+  Unknown pending rates with a prior gap retained both warnings.
+  Eight USD 0.025 holds over USD 5.0006 fit USD 5.2006. The ninth
+  projected USD 5.2256 and stopped. Reverse settlement left zero
+  holds and USD 5.1926. Canceled streams retained only closing usage
+  of 201 input and 23 output tokens at USD 0.001264, even after receipt
+  failure. An empty cancellation left one unresolved intent.
+- **Downstream.** With verification, each of Claude Opus 5.5, GPT-6.3
+  Astra and Gemini 4 Neon returned 20 simulated responses worth
+  USD 0.480, 0.960 and 0.360 respectively. Removing one left 19 rows
+  worth USD 0.456, 0.912 and 0.342. Refusal, free reuse and restoration
+  added no requests. Repeated DEV-024's seven protected reports and
+  clean replacement, plus Z, AA and AF with interrupted, failed and
+  partial results. Protected HTML and images stayed intact. Two
+  probe errors required reruns. A local variable shadowed the socket
+  guard and a check assumed translation for a missing projection.
+  Renamed the variable and checked the actual omitted row's step.
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=no --disable-warnings \
+  tests/pydelity/pipeline/test_runner.py \
+  tests/pydelity/providers/test_ledger_model.py \
+  tests/pydelity/costs/test_budget.py \
+  tests/pydelity/report/test_html.py \
+  tests/pydelity/test_api.py \
+  tests/pydelity/test_cli.py \
+  -n 4 \
+  --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant \
+  --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results \
+  --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest
+```
+
+- **Existing tests.** Focused before and after, exit 1. Entry 132
+  passed, 11 failed and 30 warnings in 33.46 seconds. Final 131
+  passed, 12 failed and 34 warnings in 37.14 seconds. Ran the wider
+  DEV-024 command verbatim with the same paid, replay and recovery
+  exclusions. The intermediate concurrency regression yielded 669
+  passed and 26 failed. Isolated the two new failures with
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=short --disable-warnings`
+  on the estimate field assertion and
+  `test_break_requests_sent_at_once_are_held_to_max_cost_together`.
+  After correcting admission, that break test and
+  `test_requests_running_at_once_are_held_to_max_cost_together`
+  both passed. Final wider exit 1, 670 passed, 25 failed and 42
+  warnings in 127.37 seconds. Compared failed node IDs with DEV-027's
+  671 passes and 24 failures and the focused entry run.
+- **Tester follow-up.** The sole new failure in both selections was
+  `tests/pydelity/costs/test_budget.py:328`,
+  `test_an_estimate_and_a_run_s_confirmation_hold_no_maximum_cost`.
+  The exact serialized key assertion omits required `accounting`.
+  Independently checked the ten keys, unchanged six step shapes,
+  serialization round trip, identical sync, async and confirmation
+  estimates and no send upon decline. Kept the approved public field.
+  No changes to Tester-owned assertions or formal evidence.
+- **Source checks.** Passed
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache` on all ten changed
+  sources, `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  with 100% docstring coverage. Formatted the accounting, budget and
+  runner modules with Ruff. Used `.venv/bin/python -B -c`,
+  `find_spec` and `Path.samefile` to check the ten sources and
+  CLI, ledger and publication imports. Checked
+  `node .standards/bin/check.mjs`, `markdownlint-cli2 --no-globs`
+  on state and plan and `git diff --check`.
+- **Limits and resumption.** One writer per root. No inference when
+  every trace is lost. Older run records without required accounting
+  can fail validation. No migration, power-loss, native Windows or
+  Python 3.14 check. No live calls, real charges, obscured content
+  recovery, private PDF or saved run access, issue report edits,
+  changes to other roles' artifacts or automatic commit. Retain frame
+  1 and pause for explicit continuation with DEV-003 only. Suggested
+  commit
+  `fix(costs): report incomplete spend consistently before dispatch`.
 
 ---
 

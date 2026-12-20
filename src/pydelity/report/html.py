@@ -50,7 +50,7 @@ from pydelity.assembling.schemas import (
     UnitTable,
     VerifierOutcome,
 )
-from pydelity.costs.budget import format_usd
+from pydelity.costs.budget import _format_accounting
 from pydelity.extracting.schemas import (
     Container,
     Entry,
@@ -917,33 +917,20 @@ def _cost_section(record: RunRecord) -> str:
         The section's HTML.
     """
 
-    cost = record.cost
+    history = record.cost.accounting
+    run = history.by_run.get(record.run_id)
     rows = [
         [
             step.name,
             step.status,
             str(step.requests),
-            format_usd(
-                step.cost_usd, requests=step.requests, unpriced=step.unpriced_requests
-            ),
+            _format_accounting(run.by_step.get(step.name) if run else None),
         ]
         for step in record.steps
     ]
     lines = [
-        (
-            "This run",
-            format_usd(
-                cost.run_usd,
-                requests=sum(step.requests for step in record.steps),
-                unpriced=cost.unpriced_requests,
-            ),
-        ),
-        (
-            "Output folder, every run",
-            format_usd(
-                cost.output_folder_usd, unpriced=cost.output_folder_unpriced_requests
-            ),
-        ),
+        ("This run", _format_accounting(run)),
+        ("Output folder, every run", _format_accounting(history, folder=True)),
     ]
     return _section(
         "cost",

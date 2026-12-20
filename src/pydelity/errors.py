@@ -14,6 +14,7 @@ from typing import Literal, Self
 # The kinds of user-facing warning, as ``run.json`` records them.
 type WarningCode = Literal[
     "damaged_output",
+    "incomplete_accounting",
     "max_cost_exceeded",
     "missing_page_files",
     "other_pdf_in_folder",

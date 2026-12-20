@@ -31,9 +31,11 @@ from pydantic_ai.profiles.openai import openai_model_profile
 
 # Package Library
 from pydelity.config.schemas import Config
-from pydelity.costs.accounting import _Journal, _reconcile
+from pydelity.costs.accounting import _Attempt, _Journal, _reconcile
 from pydelity.costs.pricing import price_usage
 from pydelity.costs.schemas import (
+    Accounting,
+    AccountingSummary,
     CostEstimate,
     MaxCostCheck,
     MaxCostWarning,
@@ -182,6 +184,54 @@ def _cache_retention(model: str) -> str | None:
     return None
 
 
+def _format_accounting(group: AccountingSummary | None, *, folder: bool = False) -> str:
+    """Identify an incomplete subtotal even when the ledger has no rows."""
+
+    if group is None:
+        return "no requests"
+    if not group._incomplete():
+        return format_usd(
+            group.cost_usd,
+            requests=None if folder else group.requests,
+            unpriced=group.unpriced_requests,
+        )
+
+    amount = format_usd(group.cost_usd, unpriced=group.unpriced_requests)
+    parts = [
+        f"known subtotal {amount}",
+        f"{group.requests} confirmed response{'' if group.requests == 1 else 's'}",
+    ]
+    if group.unresolved_attempts:
+        count = group.unresolved_attempts
+        parts.append(f"{count} unresolved attempt{'' if count == 1 else 's'}")
+    if group.history_incomplete:
+        parts.append("incomplete history")
+    if group.missing_responses:
+        count = group.missing_responses
+        parts.append(f"{count} missing response{'' if count == 1 else 's'}")
+    if (
+        group.missing_responses
+        or group.missing_cost_usd
+        or group.missing_unpriced_requests
+    ):
+        parts.append(_missing_charges(group))
+    return ", ".join(parts)
+
+
+def _missing_charges(group: AccountingSummary) -> str:
+    """Keep the recorded precision of evidence excluded from confirmed spend."""
+
+    evidence = []
+    if (
+        group.missing_cost_usd
+        or group.missing_responses > group.missing_unpriced_requests
+    ):
+        evidence.append(f"${group.missing_cost_usd:,.6f} previously recorded")
+    if group.missing_unpriced_requests:
+        evidence.append(f"{group.missing_unpriced_requests} without a known price")
+    return f"{' and '.join(evidence)} for missing responses (excluded from subtotal)"
+
+
 def _over_message(
     *, max_cost: Decimal, projected: Decimal | None, spent: Decimal
 ) -> str:
@@ -261,6 +311,16 @@ def _price(  # noqa: PLR0913 - expected usage and cache policy
         output_tokens=output_tokens,
         overrides=config.advanced.models,
     )
+
+
+def _projection(
+    history: Accounting, *, pending: Decimal | None, reserved: Decimal = Decimal(0)
+) -> Decimal | None:
+    """Project spend only when both the earlier and pending charges are known."""
+
+    if history._uncertain() or pending is None:
+        return None
+    return history.cost_usd + reserved + pending
 
 
 def _share_of(cost: Decimal | None, share: Decimal) -> Decimal | None:
@@ -442,9 +502,8 @@ class SpendDeclinedError(PydelityError):
 class SpendGuard:
     """Enforce ``max_cost`` for one run, asking for a decision at most once.
 
-    Each model request goes through `reserve`, which holds the request's highest
-    possible cost while it runs, so requests sent at the same time are checked
-    together.
+    Each model request holds its highest possible cost while it runs, so
+    requests sent at the same time are checked together.
 
     Parameters
     ----------
@@ -495,6 +554,48 @@ class SpendGuard:
         if self._declined and self._max_cost is not None:
             raise _stopped_error(self._max_cost)
 
+    @asynccontextmanager
+    async def _dispatch(
+        self,
+        *,
+        check: Callable[[], None],
+        run_id: str,
+        step: str,
+        upper_bound_usd: Decimal | None,
+    ) -> AsyncGenerator[_Attempt]:
+        """Recheck any settlement between the initial reservation and dispatch."""
+
+        async with self.reserve(upper_bound_usd):
+            # Give queued requests a chance to reserve before any of them
+            # sends. A denial can then stop the whole group without a charge.
+            prior = self._journal._last
+            async with self._lock:
+                if (
+                    prior is not self._journal._last
+                    and self._max_cost is not None
+                    and not self.allowed
+                ):
+                    # The outstanding holds already include this request.
+                    await self._pass_or_ask(
+                        check="request",
+                        max_cost=self._max_cost,
+                        upper_bound_usd=Decimal(0),
+                    )
+                attempt = await self._journal._register(
+                    check=check, run_id=run_id, step=step
+                )
+            try:
+                yield attempt
+            finally:
+                self._journal._live.discard(attempt.attempt_id)
+                if self._journal._unresolved(attempt):
+                    warn(
+                        "Spend history is incomplete. A request ended without a "
+                        "confirmed response or rejection.",
+                        code="incomplete_accounting",
+                        details={"unresolved_attempts": 1},
+                    )
+
     async def _pass_or_ask(
         self, *, check: MaxCostCheck, max_cost: Decimal, upper_bound_usd: Decimal | None
     ) -> None:
@@ -524,13 +625,10 @@ class SpendGuard:
         state, ledger = await asyncio.to_thread(
             _reconcile, ledger_path=self._ledger_path, repair=False
         )
-        spent = ledger.spent_usd
-        projected = (
-            None
-            if upper_bound_usd is None
-            or ledger.unpriced_requests
-            or state._incomplete(frozenset(self._journal._live))
-            else spent + self._reserved + upper_bound_usd
+        history = state._accounting(ledger, live=frozenset(self._journal._live))
+        spent = history.cost_usd
+        projected = _projection(
+            history, pending=upper_bound_usd, reserved=self._reserved
         )
         if projected is not None and projected <= max_cost:
             return
@@ -1055,28 +1153,22 @@ def estimate_projection(
 
 def estimate_run(
     *,
+    accounting: Accounting,
     config: Config,
-    incomplete: bool,
-    output_folder_unpriced_requests: int,
-    spent_usd: Decimal,
     steps: Sequence[StepEstimate],
 ) -> CostEstimate:
     """Add up the estimates of the steps a run will perform.
 
     The run is over ``max_cost`` when it is set and the folder's spend plus the
-    expected cost exceeds it, or an earlier or pending response has no known
-    price. When nothing is pending the run needs no spending decision.
+    expected cost exceeds it, history is incomplete or a charge is unknown.
+    When nothing is pending the run needs no spending decision.
 
     Parameters
     ----------
+    accounting
+        Confirmed responses and unresolved evidence in the shared output folder.
     config
         The run's settings.
-    incomplete
-        Whether a previous attempt or interrupted write is still unresolved.
-    output_folder_unpriced_requests
-        Earlier responses with unknown prices in the shared ledger.
-    spent_usd
-        What the output folder has recorded so far.
     steps
         Each step's estimate, in the order the steps run.
 
@@ -1093,24 +1185,21 @@ def estimate_run(
         dict.fromkeys(step.model for step in sending if step.expected_usd is None)
     )
     expected = _sum_or_none([step.expected_usd for step in sending])
+    projected = _projection(accounting, pending=expected)
     over = (
         config.max_cost is not None
         and bool(sending)
-        and (
-            incomplete
-            or output_folder_unpriced_requests > 0
-            or expected is None
-            or spent_usd + expected > config.max_cost
-        )
+        and (projected is None or projected > config.max_cost)
     )
     return CostEstimate(
+        accounting=accounting,
         cache_assumptions=_cache_assumptions(sending),
         expected_usd=expected,
         max_cost=config.max_cost,
         over_max_cost=over,
-        output_folder_unpriced_requests=output_folder_unpriced_requests,
+        output_folder_unpriced_requests=accounting.unpriced_requests,
         priced=not unpriced,
-        spent_usd=spent_usd,
+        spent_usd=accounting.cost_usd,
         steps=list(steps),
         warnings=[_unpriced_message(model) for model in unpriced],
     )

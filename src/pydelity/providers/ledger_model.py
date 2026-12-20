@@ -413,12 +413,12 @@ class LedgerModel(WrapperModel):
         """Keep the request reserved through the durable end of its attempt."""
 
         context = self._context
-        async with (
-            context.guard.reserve(upper_bound),
-            context.guard._journal._dispatch(
-                check=self._check_dispatch, run_id=context.run_id, step=context.step
-            ) as attempt,
-        ):
+        async with context.guard._dispatch(
+            check=self._check_dispatch,
+            run_id=context.run_id,
+            step=context.step,
+            upper_bound_usd=upper_bound,
+        ) as attempt:
             yield attempt
 
     def _label(self) -> str:

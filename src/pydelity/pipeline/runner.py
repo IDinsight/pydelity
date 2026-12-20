@@ -49,6 +49,7 @@ summary of how it ended, what it cost and the review issues.
 import asyncio
 import hashlib
 import json
+import re
 import secrets
 
 from collections import Counter
@@ -105,6 +106,7 @@ from pydelity.costs.budget import (
     OverMaxCostDecision,
     SpendDeclinedError,
     SpendGuard,
+    _format_accounting,
     estimate_assembly,
     estimate_extraction,
     estimate_page_breaks,
@@ -116,7 +118,7 @@ from pydelity.costs.budget import (
     format_usd,
 )
 from pydelity.costs.ledger import LEDGER_FILE_NAME, Ledger, read_ledger
-from pydelity.costs.schemas import CostEstimate, StepEstimate
+from pydelity.costs.schemas import Accounting, CostEstimate, StepEstimate
 from pydelity.errors import (
     BudgetExceededError,
     ConfigError,
@@ -491,6 +493,60 @@ class _Run:
     translations_asked: int = 0
     windows_asked: int = 0
     windows_reviewed: int = 0
+
+
+def _accounting_warnings(history: Accounting) -> list[WarningItem]:
+    """Describe gaps separately from responses whose model has no price."""
+
+    items: list[WarningItem] = []
+    if history._incomplete():
+        message = (
+            "Spend history is incomplete. "
+            f"The output folder has a {_format_accounting(history)}."
+        )
+        affected = _affected_runs(history)
+        if affected:
+            message += f" Affected runs include {affected}."
+        items.append(
+            WarningItem(
+                code="incomplete_accounting",
+                details=history.model_dump(exclude={"by_run", "by_step"}, mode="json"),
+                message=message,
+                step=None,
+            )
+        )
+    if history.unpriced_requests:
+        count = history.unpriced_requests
+        items.append(
+            WarningItem(
+                code="unpriced_model",
+                details={"unpriced_requests": history.unpriced_requests},
+                message=(
+                    f"The price is unknown for {count} recorded "
+                    f"response{'' if count == 1 else 's'} in this output folder."
+                ),
+                step=None,
+            )
+        )
+    return items
+
+
+def _affected_runs(history: Accounting) -> str:
+    """Show only generated run IDs and recognized step names in warnings."""
+
+    labels = []
+    for run_id, run in history.by_run.items():
+        if not run._incomplete() or not re.fullmatch(
+            r"[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}", run_id
+        ):
+            continue
+        steps = ", ".join(
+            name
+            for name, group in run.by_step.items()
+            if name in _TITLES and group._incomplete()
+        )
+        labels.append(f"{run_id} ({steps})" if steps else run_id)
+    return ", ".join(labels)
 
 
 def _after_assembly(
@@ -1436,26 +1492,28 @@ def _check_pending(
     return included
 
 
-def _cost(*, ledger: Ledger, run_id: str) -> tuple[RunCost, Counter[str], Counter[str]]:
-    """Sum recorded charges and count responses and unknown prices by step."""
+def _cost(
+    *, history: Accounting, run_id: str
+) -> tuple[RunCost, Counter[str], Counter[str]]:
+    """Select the confirmed responses for the current run and its steps."""
 
     requests: Counter[str] = Counter()
     unknown: Counter[str] = Counter()
     by_step: dict[str, Decimal] = {}
-    for entry in ledger.entries:
-        if entry.run_id != run_id:
-            continue
-        requests[entry.step] += 1
-        if entry.cost_usd is None:
-            unknown[entry.step] += 1
-        else:
-            by_step[entry.step] = by_step.get(entry.step, Decimal(0)) + entry.cost_usd
+    run = history.by_run.get(run_id)
+    if run is not None:
+        for name, step in run.by_step.items():
+            requests[name] = step.requests
+            unknown[name] = step.unpriced_requests
+            if step.requests > step.unpriced_requests:
+                by_step[name] = step.cost_usd
     cost = RunCost(
+        accounting=history,
         by_step=by_step,
-        output_folder_unpriced_requests=ledger.unpriced_requests,
-        output_folder_usd=ledger.spent_usd,
-        run_usd=sum(by_step.values(), start=Decimal(0)),
-        unpriced_requests=unknown.total(),
+        output_folder_unpriced_requests=history.unpriced_requests,
+        output_folder_usd=history.cost_usd,
+        run_usd=run.cost_usd if run else Decimal(0),
+        unpriced_requests=run.unpriced_requests if run else 0,
     )
     return cost, requests, unknown
 
@@ -1713,10 +1771,8 @@ def _estimate_cost(
     )
 
     estimate = estimate_run(
+        accounting=state._accounting(ledger),
         config=config,
-        incomplete=state._incomplete(),
-        output_folder_unpriced_requests=ledger.unpriced_requests,
-        spent_usd=ledger.spent_usd,
         steps=steps,
     )
     # One warning per model with no known price, in step order.
@@ -1728,6 +1784,9 @@ def _estimate_cost(
             warn(message, code="unpriced_model", details={"model": model})
         else:
             guard.warn_unpriced(message=message, model=model)
+    estimate.warnings.extend(
+        item.message for item in _accounting_warnings(estimate.accounting)
+    )
     _log_estimate(estimate)
     return estimate
 
@@ -2014,10 +2073,6 @@ def _inspect_ledger(path: Path) -> tuple[accounting._State, Ledger]:
     )
     if ledger.damage is not None:
         warn(ledger.damage, code="damaged_output", details={"file": LEDGER_FILE_NAME})
-    if state._incomplete():
-        logger.warning(
-            "Prior spend is incomplete. The ledger shows only confirmed responses."
-        )
     return state, ledger
 
 
@@ -2405,14 +2460,22 @@ def _load_result(folder: Path) -> RunResult:
         if not _same_survey_source(facts=facts, survey=survey):
             raise OutputError("Survey the PDF again to refresh its page measurements.")
     ledger_path = publication.root(folder) / LEDGER_FILE_NAME
-    _, ledger = _inspect_ledger(ledger_path)
-    if record is None and facts is None and survey is None and not ledger_path.exists():
+    state, ledger = _inspect_ledger(ledger_path)
+    history = state._accounting(ledger)
+    if (
+        record is None
+        and facts is None
+        and survey is None
+        and not ledger_path.exists()
+        and not history._incomplete()
+    ):
         raise OutputError(
             f"{folder} holds none of {RUN_FILE_NAME}, {FACTS_FILE_NAME}, "
             f"{SURVEY_FILE_NAME} and {LEDGER_FILE_NAME}"
         )
+    _warn_accounting(history)
     if record is not None:
-        _reconcile(record, ledger=ledger)
+        _reconcile(record, history=history)
     sha256 = None if facts is None else facts.pdf.sha256
     pages = _load_pages(folder, sha256=sha256) if survey is not None else []
     breaks = _load_breaks(folder=folder, pages=pages, survey=survey)
@@ -2420,6 +2483,7 @@ def _load_result(folder: Path) -> RunResult:
     notes = _load_schema_notes(folder, document=document)
     domain, coverage = _load_domain(folder, document=document, notes=notes)
     return RunResult(
+        accounting=history,
         breaks=breaks,
         document=document,
         domain=domain,
@@ -2521,9 +2585,7 @@ def _log_estimate(estimate: CostEstimate) -> None:
     summary.info(
         "Spent so far in this output folder: {spent}; max_cost: {limit}",
         limit=limit,
-        spent=format_usd(
-            estimate.spent_usd, unpriced=estimate.output_folder_unpriced_requests
-        ),
+        spent=_format_accounting(estimate.accounting, folder=True),
     )
 
 
@@ -2641,30 +2703,23 @@ def _log_summary(record: RunRecord, *, report: Path | None, run: _Run) -> None:
     """
 
     summary = logger.bind(**{SUMMARY_LOG_KEY: True})
-    cost = record.cost
+    history = record.cost.accounting
+    current = history.by_run.get(record.run_id)
     steps = ", ".join(_step_summary(step, run=run) for step in record.steps)
     by_step = ", ".join(
-        f"{step.name} "
-        + format_usd(
-            step.cost_usd, requests=step.requests, unpriced=step.unpriced_requests
-        )
+        f"{step.name} {_format_accounting(current.by_step[step.name])}"
         for step in record.steps
-        if step.requests
+        if current and step.name in current.by_step
     )
-    requests = sum(step.requests for step in record.steps)
     issues = len(record.review)
     summary.info(
         "Run {status}: {steps}; cost {run_usd} this run{by_step}, "
         "{folder} in the output folder; {issues} review issue{plural}",
         by_step=f" ({by_step})" if by_step else "",
-        folder=format_usd(
-            cost.output_folder_usd, unpriced=cost.output_folder_unpriced_requests
-        ),
+        folder=_format_accounting(history, folder=True),
         issues=issues,
         plural="" if issues == 1 else "s",
-        run_usd=format_usd(
-            cost.run_usd, requests=requests, unpriced=cost.unpriced_requests
-        ),
+        run_usd=_format_accounting(current),
         status=record.status,
         steps=steps,
     )
@@ -3101,10 +3156,11 @@ def _prepare_folder(folder: Path) -> None:
 def _prepare_ledger(*, path: Path, repair: bool) -> None:
     """Keep the validated prefix for failure reporting if the file changes."""
 
-    _, ledger = accounting._reconcile(
+    state, ledger = accounting._reconcile(
         ledger_path=path, record=_previous_record(), repair=repair
     )
     publication._remember_ledger(entries=ledger.entries, path=path)
+    _warn_accounting(state._accounting(ledger))
 
 
 def _previous_record() -> RunRecord | None:
@@ -3407,10 +3463,11 @@ def _publish_assembly(
     return checked
 
 
-def _reconcile(record: RunRecord, *, ledger: Ledger) -> None:
+def _reconcile(record: RunRecord, *, history: Accounting) -> None:
     """Refresh the in-memory totals from the shared ledger without repricing."""
 
-    record.cost, requests, unknown = _cost(ledger=ledger, run_id=record.run_id)
+    record.cost, requests, unknown = _cost(history=history, run_id=record.run_id)
+    record.warnings = _record_warnings(history, previous=record.warnings)
     for step in record.steps:
         step.cost_usd = record.cost.by_step.get(step.name, Decimal(0))
         step.requests = requests[step.name]
@@ -3436,15 +3493,8 @@ def _record(run: _Run, *, error: BaseException | None, status: RunStatus) -> Run
     """
 
     ended_at = None if status == "running" else datetime.now(UTC)
-    # A failed append can leave the destination unreadable or unrelated.
-    # Use only the confirmed rows when recording that failure.
-    saved = publication._ledger_entries() if status == "failed" else None
-    ledger = (
-        Ledger(damage=None, entries=saved)
-        if saved is not None
-        else read_ledger(publication.root(run.config.output_folder) / LEDGER_FILE_NAME)
-    )
-    cost, requests, unknown = _cost(ledger=ledger, run_id=run.run_id)
+    history = run.guard._journal._inspect(failed=error is not None)
+    cost, requests, unknown = _cost(history=history, run_id=run.run_id)
     steps = [
         StepRecord(
             breaks=step.breaks,
@@ -3491,8 +3541,26 @@ def _record(run: _Run, *, error: BaseException | None, status: RunStatus) -> Run
         started_at=run.started_at,
         status=status,
         steps=steps,
-        warnings=warnings,
+        warnings=_record_warnings(history, previous=warnings),
     )
+
+
+def _record_warnings(
+    history: Accounting, *, previous: list[WarningItem]
+) -> list[WarningItem]:
+    """Refresh folder warnings and preserve specific model and limit decisions."""
+
+    items = [
+        item
+        for item in previous
+        if item.code != "incomplete_accounting"
+        and (item.code != "unpriced_model" or "model" in item.details)
+    ]
+    codes = {item.code for item in items}
+    items.extend(
+        item for item in _accounting_warnings(history) if item.code not in codes
+    )
+    return items
 
 
 def _report_files(*, manifest: ReportManifest, record: RunRecord, run: _Run) -> Path:
@@ -4424,6 +4492,13 @@ def _translation_summary(document: DocumentFile, *, reused: bool, run: _Run) -> 
     return text + ")"
 
 
+def _warn_accounting(history: Accounting) -> None:
+    """Notify callers even on free reuse or inspection without a run record."""
+
+    for item in _accounting_warnings(history):
+        warn(item.message, code=item.code, details=item.details)
+
+
 def _warn_other_pdf(*, folder: Path, sha256: str) -> None:
     """Warn when the output folder holds results for another PDF.
 
@@ -4970,6 +5045,7 @@ async def run_pipeline(
         record = await _finish(run, error=None, status=status)
 
         return RunResult(
+            accounting=record.cost.accounting,
             breaks=[run.breaks[index] for index in sorted(run.breaks)],
             document=run.document,
             domain=run.domain,

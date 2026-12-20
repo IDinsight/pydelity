@@ -263,8 +263,8 @@ async def aestimate(
     Returns
     -------
     CostEstimate
-        The expected cost, the output folder's spend so far, and whether the run
-        would go over ``max_cost``.
+        The expected cost, the folder's accounting and whether pending work
+        requires a decision under ``max_cost``, including when history is incomplete.
 
     Raises
     ------
@@ -647,7 +647,7 @@ async def arun(
     RunResult
         The run's record, facts, survey, selected pages' page files, verdict files,
         document, domain schema notes, filled domain, coverage report and the
-        output folder's ledger.
+        output folder's ledger and accounting, including any unresolved charges.
 
     Raises
     ------
@@ -737,7 +737,7 @@ async def arun_with_questions(
     RunResult
         The run's record, facts, survey, selected pages' page files, verdict files,
         document, domain schema notes, filled domain, coverage report and the
-        output folder's ledger.
+        output folder's ledger and accounting, including any unresolved charges.
 
     Raises
     ------
@@ -1113,8 +1113,8 @@ def estimate(
     Returns
     -------
     CostEstimate
-        The expected cost, the output folder's spend so far, and whether the run
-        would go over ``max_cost``.
+        The expected cost, the folder's accounting and whether pending work
+        requires a decision under ``max_cost``, including when history is incomplete.
 
     Raises
     ------
@@ -1221,7 +1221,11 @@ def load(
     Returns
     -------
     RunResult
-        The folder's ``run.json``, ``pdf_facts.json``, ``pdf_survey.json``,
+        The folder's accounting is available even without ``run.json``.
+        The ledger lists confirmed responses only. Missing amounts and
+        unresolved attempts appear separately in ``accounting``.
+
+        The result includes ``run.json``, ``pdf_facts.json``, ``pdf_survey.json``,
         ``cost.jsonl``, the page files in ``pages/`` made from the PDF in
         ``pdf_facts.json``, in page order, the verdict files in ``page_breaks/``
         made from that PDF and from two of those page files as written, in break
@@ -1483,7 +1487,7 @@ def run(
     RunResult
         The run's record, facts, survey, selected pages' page files, verdict files,
         document, domain schema notes, filled domain, coverage report and the
-        output folder's ledger.
+        output folder's ledger and accounting, including any unresolved charges.
 
     Raises
     ------

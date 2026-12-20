@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict
 
 # Package Library
 from pydelity.assembling.schemas import DocumentFile
-from pydelity.costs.schemas import LedgerEntry, Money
+from pydelity.costs.schemas import Accounting, LedgerEntry, Money
 from pydelity.errors import WarningCode
 from pydelity.extracting.schemas import PageFile
 from pydelity.projecting.schemas import DomainCoverageFile, DomainFile
@@ -84,6 +84,9 @@ class PdfRecord(_Output):
 
 class RunCost(_Output):
     """What a run's model requests cost, from ``cost.jsonl``."""
+
+    accounting: Accounting
+    """Confirmed subtotals and outstanding evidence across the output folder."""
 
     by_step: dict[str, Money]
     """This run's priced requests, summed by step."""
@@ -211,6 +214,9 @@ class RunResult(BaseModel):
     """
 
     model_config = ConfigDict(use_attribute_docstrings=True)
+
+    accounting: Accounting
+    """Current output folder accounting, also available without ``run.json``."""
 
     breaks: list[BreakFile]
     """Verdict files, in break order. A run returns its verdicts, none when
