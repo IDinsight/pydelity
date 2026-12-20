@@ -57,6 +57,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
+from functools import partial
 from importlib.metadata import version
 from itertools import groupby
 from pathlib import Path
@@ -119,6 +120,7 @@ from pydelity.errors import (
     BudgetExceededError,
     ConfigError,
     OutputError,
+    PdfError,
     PydelityError,
 )
 from pydelity.extracting.extraction import (
@@ -184,6 +186,7 @@ from pydelity.providers.ledger_model import LedgerContext, LedgerModel
 from pydelity.providers.profiles import ModelChoice, PdfTransport, parse_model
 from pydelity.report.html import REPORT_FILE_NAME, ReportInputs, write_report
 from pydelity.report.images import REPORT_FOLDER_NAME, render_pages
+from pydelity.report.schemas import ReportManifest
 from pydelity.review import ReviewIssue
 from pydelity.schema_versions import (
     BREAK_SCHEMA_VERSION,
@@ -3331,11 +3334,13 @@ def _record(run: _Run, *, error: BaseException | None, status: RunStatus) -> Run
     )
 
 
-def _report_files(record: RunRecord, *, run: _Run) -> Path:
-    """Render the page images that are missing and write ``report.html``.
+def _report_files(*, manifest: ReportManifest, record: RunRecord, run: _Run) -> Path:
+    """Write the HTML after every image has been checked.
 
     Parameters
     ----------
+    manifest
+        The images of the verified PDF.
     record
         The run's final record.
     run
@@ -3347,11 +3352,6 @@ def _report_files(record: RunRecord, *, run: _Run) -> Path:
         The report's path.
     """
 
-    manifest = render_pages(
-        output_folder=run.config.output_folder,
-        pdf_path=run.pdf.path,
-        pdf_sha256=run.pdf.sha256,
-    )
     return write_report(
         ReportInputs(
             break_pages=run.break_pages,
@@ -4280,8 +4280,18 @@ async def _write_report(record: RunRecord, *, run: _Run) -> Path | None:
     """
 
     try:
-        path = await asyncio.to_thread(_report_files, record, run=run)
-    except (OSError, RuntimeError, ValueError):
+        async with PdfWorker(digest=run.pdf.sha256, path=run.pdf.path) as worker:
+            manifest = await worker.call(
+                partial(
+                    render_pages,
+                    output_folder=run.config.output_folder,
+                    pdf_sha256=run.pdf.sha256,
+                )
+            )
+        path = await asyncio.to_thread(
+            _report_files, manifest=manifest, record=record, run=run
+        )
+    except (OSError, OutputError, PdfError, RuntimeError, ValueError):
         logger.error("The report could not be written.")
         return None
     logger.info("Report written: {path}", path=path)

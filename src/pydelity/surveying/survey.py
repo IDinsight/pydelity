@@ -26,7 +26,6 @@ from dataclasses import dataclass
 from decimal import Decimal
 from functools import partial
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 # Third Party Library
 from loguru import logger
@@ -316,7 +315,7 @@ class _InRanges:
         request = _range_request(
             step, cut_through=reviewed.last, earlier=self.so_far, pages=pages
         )
-        attachment = await attach(step, pdf=pages.pdf)
+        attachment = await attach(pdf=pages, step=step)
         try:
             verified = await ask_verifier(
                 step, answer=answer, attachment=attachment, request=request
@@ -835,8 +834,7 @@ async def _page_cutter(
 ) -> AsyncGenerator[Callable[[int, int], Awaitable[PdfRange]]]:
     """Open the PDF to cut ranges of its pages into PDFs of their own.
 
-    The ranges are cut on a `PdfWorker` into a temporary folder, which is removed
-    with them when the block ends.
+    A `PdfWorker` cuts each requested range directly into memory.
 
     Parameters
     ----------
@@ -849,23 +847,16 @@ async def _page_cutter(
         Cuts the pages from a first to a last page, inclusive.
     """
 
-    with TemporaryDirectory(prefix="pydelity-survey-") as folder:
-        async with PdfWorker(pdf.path) as worker:
+    async with PdfWorker(digest=pdf.sha256, path=pdf.path) as worker:
 
-            async def cut(first: int, last: int) -> PdfRange:
-                """Cut pages ``first`` to ``last`` into a PDF of their own."""
+        async def cut(first: int, last: int) -> PdfRange:
+            """Cut pages ``first`` to ``last`` into a PDF of their own."""
 
-                return await worker.call(
-                    partial(
-                        cut_pages,
-                        first=first,
-                        folder=Path(folder),
-                        last=last,
-                        source=pdf,
-                    )
-                )
+            return await worker.call(
+                partial(cut_pages, first=first, last=last, source=pdf)
+            )
 
-            yield cut
+        yield cut
 
 
 def _marked(
@@ -1723,6 +1714,7 @@ def survey_fingerprint(inputs: SurveyInputs) -> str:
         )
         | {"schema_version": SURVEY_SCHEMA_VERSION},
         prompt=inputs.prompt_sha256,
+        transport=True,
         visibility_sha256=VISIBILITY_SHA256,
     )
 

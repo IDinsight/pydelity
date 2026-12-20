@@ -33,8 +33,8 @@ together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
 Of 62 approved steps, DEV-001 and DEV-010 carried forward. DEV-007,
-DEV-019 and DEV-002 are complete for this revision. The next step is
-DEV-020, pending explicit continuation.
+DEV-019, DEV-002 and DEV-020 are complete for this revision. The next step
+is DEV-021, pending explicit continuation.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -687,7 +687,7 @@ paths.
 
 ### DEV-020 — Use the verified bytes for every transport and image
 
-`Status`: `PENDING` `Depends On`: `DEV-002` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-002` `Acceptance`:
 `AC-003, AC-005, AC-007, AC-009, AC-023, AC-028, AC-034`
 
 Batch 3 · I-02, I-04, I-77
@@ -716,6 +716,164 @@ render boundary. Swap in both directions and restore the path. Compare stand-in
 byte hashes, page identities, image hashes and manifest on partial and complete
 runs. Reject tainted caches, reuse a proven upload and keep original-only
 transport.
+
+**Developer results for the approved revision**
+
+- Completed the remaining implementation for
+  [F-013](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-013)
+  in batch 3. I-02 covers upload identity, I-04 report images and I-77
+  range, break and chain requests. DEV-002 covers I-64 and I-65. Reviewer
+  retains formal disposition. Three of 32 findings and seven of 77 primary
+  catalogue entries have their assigned corrections. There are 29 findings,
+  70 primary cases and 56 of 62 steps left. Keep the recovery frame open.
+  Pause before DEV-021. No change to scope, approved names or dependencies.
+- Assessed from the repository root on macOS, Python 3.13.9, starting clean
+  at `6882cd47bbe8e454ceeee9207a5641c47da41a78`. The source diff from
+  `834ac0d` matched the DEV-002 digest. SHA-256 of
+  `git diff HEAD -- src/pydelity` is
+  `82fef1ce156fe695d958775479da6fb1e9bac8a27379c903db76e01b9c566e59`.
+  The scope, design, decisions, context, review, verification and both
+  supplementary reports match the DEV-007 hashes. Rechecked the listed
+  criteria against permission, transport, reuse and publication rules,
+  AD, both accounts of all three cases and the completed DEV-002 work.
+- Ran `PYTHONPATH=src .venv/bin/python -B -` using the review A setup,
+  `tests/fixtures/mock_providers.py`, dummy credentials, a loopback guard,
+  temporary outputs, synthetic PDFs and the approved
+  `irs_form_1040a_1965_scan.pdf`. Compared digests, page positions, counts
+  and dimensions locally. Disabled replay and used absent-view stubs in
+  permission simulations. No live calls, recovery, real charges or changes
+  to private PDFs, existing runs or either issue report.
+- **Reproduction and cause.** At `6882cd4` the upload and report opened
+  the path again after identification. AD sent the substitute under the
+  original digest. A 460 by 500 page had a report width to height ratio
+  of 0.640. Four persistent swaps, one to two pages, the reverse and two
+  equal-count swaps, all uploaded the replacement. The report took its
+  page count from that file. Restoring the path left zero pending cost.
+  DEV-002 already protected break, chain and crop workers in a bound call. The range file was still reopened for transport.
+  Final AD used the original bytes, ratio 0.920 and original page counts.
+  Restored inputs reused the verified work.
+- **Transport.** Swapped two marked PDFs in both directions at confirmation.
+  Claude Opus 5.5, GPT-6.2 Astra and Gemini 4 Neon stand-ins received
+  the original bytes. Each survey and verifier reused the proven file.
+  Losing it produced one replacement after 403 or 404. On 503 the inline
+  bytes matched the original for both agents and after a failed replacement.
+  The fallback rejection retained details locally, omitted the synthetic
+  marker from display and `run.json` and made one model attempt. Three
+  providers in one folder kept three distinct references and reused each.
+  Wrong path, digest and changed standalone source failed before attachment.
+  Ten invalid or expiring entries caused fresh uploads. A mixed cache kept
+  its valid record. Eleven unchanged repeats reused the proven reference.
+- **Ranges and images.** Forced context overflow separately in survey and
+  verification. Compared both ordered single pages with the original after
+  swaps at range cutting. Each provider repeated the same bytes after a
+  missing range and sent matching inline ranges to both agents on failure.
+  Adjusted the probe for URL-safe base64 and for two providers that receive
+  multipart bodies before a 503. Google rejects the upload initiation.
+  Only original uploads were recorded. Compared clean controls with swaps
+  at break, chain, crop and report workers, including equal, shorter and
+  longer replacements. Each break judgment, join and corresponding review
+  saw two matching images. Partial runs wrote both matching JPEGs and only
+  the selected crop. Resume extracted only the other page. PNGs, JPEGs,
+  ordered manifests, dimensions, reload and unchanged repeats matched.
+- **Saved work.** Loaded the previous sources in memory with
+  `git show 6882cd4:src/pydelity/<module>.py`. Produced tainted, suspended
+  and standalone-refresh cases. Load retained valid facts and withheld
+  survey and dependents. Estimate preserved all files. Refresh sent one
+  original upload and one survey request each. Matching pages and breaks
+  survived revalidation. The earlier ledger remained intact. Each new
+  report matched the source. Repeating made no requests.
+- **Publication.** A first refresh after standalone survey or measurement
+  lost the hashes needed to replace old images. Kept them suspended across
+  calls. All five PDF switches now publish the right report, including
+  direct, survey-first, measure-first, budget-stop and interrupted runs.
+  Suspended assets were unavailable to readers. In ten image controls a
+  missing JPEG or wrong JPEG digest refreshed one page. A missing manifest,
+  bad proof or reordered pages refreshed both. A clean repeat rendered none.
+  An unrelated JPEG survived every case. Unrecognized JPEG, manifest or
+  HTML bytes and an image changed during publication stayed intact and
+  prevented HTML publication. Canceled rendering and three second-page
+  failures left no stale HTML. All four rebuilt without a model request.
+- **Regression controls.** Compared Z, AA, AF, T and W before and after
+  the changes. Retained
+  [F-011](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-011)
+  and I-12. Six public cancellations and eight preparation failures hid
+  unchecked results. Unchanged and subset resumes needed no requests.
+  Language, schema, instructions, neighbors, styles and survey changes
+  refreshed affected work. AF fetched only the missing page and retained
+  the first break only for matching settings. T withheld break judgments
+  when hints changed. W preserved 36 text variants and the schema edit. Both budget
+  stops made zero requests. R, S and U withheld stale rotations on pause,
+  interruption, cancellation and standalone survey. Unchanged turns
+  resumed for free. Twenty sync and async mismatch cases, CLI and question
+  paths rejected invalid grants before output or requests. Explicit denial
+  held. Simulated modes shared one original upload and kept separate
+  reports. Ordinary overwrite left the simulated child unchanged.
+- **Accounting.** For the initial survey and review each estimate allowed
+  six requests. Observed two first-attempt responses, 6,000 input and
+  1,200 output tokens, zero cache reads and writes. Estimated cost,
+  largest hold and ledger total in simulated USD were 0.514075, 2.658395
+  and 0.048 for Claude, 0.95679, 5.28111 and 0.096 for Astra, and
+  0.270477, 1.939053 and 0.036 for Gemini. Holds returned to zero.
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=no --disable-warnings tests/pydelity/providers/test_uploads.py \
+  tests/pydelity/report/test_html.py tests/pydelity/test_context_window.py
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=no --disable-warnings -n 4 \
+  --ignore=tests/pydelity/extracting/test_replay.py \
+  --deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models \
+  --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant \
+  --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results \
+  --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest tests
+```
+
+- **Repository checks.** The final installed focused run exited 1 with
+  38 passes, one failure and eight warnings in 35.40 seconds.
+  `tests/pydelity/providers/test_uploads.py:175` still expects the raw
+  rejection in the displayed error. Kept the DEV-019 protection. The
+  wider run exited 1 with 676 passes, 19 failures and 34 warnings in
+  117.35 seconds. Compared all failed node IDs against DEV-002. The same
+  17 diagnostic and two radio expectations failed. No new failure.
+  Retained live and recovery exclusions. Left tests and formal verification
+  to Tester. The direct offline checks satisfy this step's self-check.
+- `.venv/bin/python -B -c` with `find_spec` and `Path.samefile` confirmed
+  the installed imports for all 13 changed sources.
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache` on the 13 files,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed with 100% docstring coverage and a disposable badge.
+  `node .standards/bin/check.mjs`, `markdownlint-cli2 --no-globs` on
+  this plan and state, and `git diff --check` passed.
+
+**Implementation Notes**
+
+- Under `src/pydelity/`, `utils/pdf.py` and `surveying/survey.py` cut
+  ranges in memory from the worker document. `surveying/llm.py` passes
+  them intact to `providers/uploads.py` through retry and inline fallback.
+  `providers/schemas.py` requires `Upload.snapshot_sha256`. Check source
+  digest and length, provider, file ID, upload time and expiry. Reject
+  unproven entries individually. Keep the one-hour minimum remaining life.
+- `verifying/verification.py` and `assembling/assembly.py` supply the
+  expected digest explicitly. `extracting/rendering.py` carries the call
+  context onto the worker. `pipeline/runner.py` renders via that worker.
+  `report/images.py` and `report/schemas.py` require the manifest's
+  `snapshot_sha256` and each page's `sha256`. `pipeline/current.py`
+  binds active and suspended surveys to verified transport, checks image
+  dependencies before HTML publication and keeps exact prior hashes for
+  safe replacement. `extracting/extraction.py` checks old crop bytes
+  before removing them.
+- Kept the public arguments, consent, recovery rules, prices, models,
+  schema versions and dependencies. No new file. No migration. Old uploads and surveys can
+  require new transfers and paid requests during an approved run.
+  Estimates and loads leave the files in place. A range adds temporary
+  memory use. The checks establish local byte identity. They cannot
+  attest remote storage or undo earlier disclosures. General input
+  collisions, interrupted-write ownership, image cleanup and broader
+  report withdrawal remain with DEV-021 through DEV-024 and their
+  prerequisites. No other role's artifacts changed. Suggested commit
+  `fix: use verified PDF bytes for uploads, retries and report images`.
 
 ---
 
@@ -3061,10 +3219,11 @@ defect to its owner.
 Record actual command, repository working directory, assessed revision and
 relevant dirty changes, observations and limits before marking a step `DONE`.
 Stop with the next step’s continuation request in `BlockedOn` unless a gate
-requires handoff. End each implementation report with **How to run the step**
-including root commands, files, observable result, sends, approximate charge and
-free route, then **The next step’s plan** including changes, paths, checks and
-approvals. No automatic commits.
+requires handoff. From DEV-020 onward the user requests **How to run the step**
+only when explicitly asked. In that case include root commands, files, observable
+results, sends, approximate charge and a free route. Always finish the step report
+with **The next step’s plan** including changes, paths, checks and approvals.
+Keep the locked style and record self-check commands here. No automatic commits.
 
 Apply universal, Python, HTML where relevant and locked `tony` rules. Keep typed
 signatures, NumPy docstrings, alphabetical keyword arguments and private before

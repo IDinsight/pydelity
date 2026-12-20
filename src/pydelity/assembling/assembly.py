@@ -527,7 +527,7 @@ async def _ask_breaks_and_chains(
             )
         folder = config.output_folder / ASSEMBLY_FOLDER_NAME
         limit = asyncio.Semaphore(model.concurrent_requests)
-        async with PdfWorker(pdf_path) as worker:
+        async with PdfWorker(digest=plan.inputs.pdf_sha256, path=pdf_path) as worker:
             if plan.decisions_to_send:
                 decision_answers |= await _decide_concurrently(
                     plan.decisions_to_send,

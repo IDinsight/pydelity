@@ -2,7 +2,7 @@
 
 `open_pdf` checks that a PDF can be read and measures its identity. `TEXT_FLAGS` is how
 every part of pydelity reads a page's stored text, so they all read the same text.
-`cut_pages` saves consecutive pages of a PDF as a PDF of their own, for a request that
+`cut_pages` copies consecutive pages of a PDF as a PDF of their own, for a request that
 carries only those pages.
 """
 
@@ -180,6 +180,29 @@ def _snapshot_sha256(pdf_sha256: str) -> str:
     )
 
 
+def _transport_sha256(pdf_sha256: str) -> str:
+    """Identify PDF requests built from the captured bytes.
+
+    Parameters
+    ----------
+    pdf_sha256
+        The digest of the original PDF.
+
+    Returns
+    -------
+    str
+        The source proof for original uploads, retries and range requests.
+    """
+
+    return fingerprint(
+        {
+            "attachment": "same bytes for upload, replacement and inline requests",
+            "ranges": "cut in memory from the verified original",
+            "snapshot_sha256": _snapshot_sha256(pdf_sha256),
+        }
+    )
+
+
 @dataclass(frozen=True)
 class PdfInfo:
     """A PDF's identity and size, read when it is opened.
@@ -211,7 +234,7 @@ class PdfInfo:
 
 @dataclass(frozen=True)
 class PdfRange:
-    """Consecutive pages of a PDF, saved as a PDF of their own.
+    """Consecutive pages of a PDF held in memory for the survey.
 
     Attributes
     ----------
@@ -220,12 +243,13 @@ class PdfRange:
     last
         The last page's index in the source PDF.
     pdf
-        The PDF that holds only these pages, with its own path, size, page count and
-        SHA-256.
+        The name, size, page count and SHA-256 of the attachment. Its name
+        is used for upload only.
     source
         The PDF the pages were cut from.
     """
 
+    _snapshot: _Snapshot = field(repr=False)
     first: int
     last: int
     pdf: PdfInfo
@@ -254,15 +278,12 @@ def cut_pages(
     document: pymupdf.Document,
     *,
     first: int,
-    folder: Path,
     last: int,
     source: PdfInfo,
 ) -> PdfRange:
-    """Save consecutive pages of an open PDF as a PDF of their own.
+    """Cut a PDF attachment on the source document's worker thread.
 
-    The new PDF is written to ``folder``, named after the source and the pages. Run
-    this on the thread that holds the open PDF, such as through
-    `pydelity.extracting.rendering.PdfWorker.call`.
+    Keep the bytes through retries so a path change cannot alter the range.
 
     Parameters
     ----------
@@ -270,8 +291,6 @@ def cut_pages(
         The open source PDF.
     first
         The first page to keep (0-based).
-    folder
-        The folder to write the new PDF to, such as a temporary folder.
     last
         The last page to keep (0-based), at least ``first``.
     source
@@ -291,9 +310,9 @@ def cut_pages(
     --------
     ::
 
-        async with PdfWorker(pdf.path) as worker:
+        async with PdfWorker(digest=pdf.sha256, path=pdf.path) as worker:
             pages = await worker.call(
-                partial(cut_pages, first=2, folder=folder, last=4, source=pdf)
+                partial(cut_pages, first=2, last=4, source=pdf)
             )
         pages.pdf.page_count  # 3
     """
@@ -303,11 +322,14 @@ def cut_pages(
             f"{source.name}: cannot cut page indexes {first} to {last} from a PDF of "
             f"{document.page_count} pages"
         )
-    path = folder / f"{source.path.stem}-pages-{first:04d}-{last:04d}.pdf"
+    name = f"{source.path.stem}-pages-{first:04d}-{last:04d}.pdf"
     with pymupdf.open() as part:
         part.insert_pdf(document, from_page=first, to_page=last)
-        part.save(path, deflate=True, garbage=3)
-    return PdfRange(first=first, last=last, pdf=open_pdf(path), source=source)
+        snapshot = _Snapshot(
+            data=part.tobytes(deflate=True, garbage=3), path=Path(name)
+        )
+        pdf = snapshot._identity(part)
+    return PdfRange(_snapshot=snapshot, first=first, last=last, pdf=pdf, source=source)
 
 
 def open_pdf(path: Path) -> PdfInfo:

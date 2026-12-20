@@ -25,7 +25,12 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydelity.errors import ConfigError, OutputError, PdfError
 from pydelity.utils import files
 from pydelity.utils.fingerprints import fingerprint
-from pydelity.utils.pdf import _read_snapshot, _Snapshot, _snapshot_sha256
+from pydelity.utils.pdf import (
+    _read_snapshot,
+    _Snapshot,
+    _snapshot_sha256,
+    _transport_sha256,
+)
 from pydelity.utils.visibility import VISIBILITY_SHA256
 
 if TYPE_CHECKING:
@@ -80,7 +85,9 @@ class _Output(BaseModel):
                     self.sha256,
                     self.prompt_sha256,
                     VISIBILITY_SHA256,
-                    _snapshot_sha256(pdf_sha256),
+                    _transport_sha256(pdf_sha256)
+                    if name == "pdf_survey.json"
+                    else _snapshot_sha256(pdf_sha256),
                 ]
             )
         return fingerprint([name, self.sha256, None])
@@ -95,6 +102,7 @@ class _Output(BaseModel):
             _visible_fingerprint(
                 pdf_sha256=pdf_sha256,
                 prompt_sha256=self.prompt_sha256,
+                transport=name == "pdf_survey.json",
                 visibility_sha256=VISIBILITY_SHA256,
             ),
         }
@@ -125,6 +133,7 @@ class _Session:
 
     direct: bool | None
     neutral: bool
+    asset_hashes: dict[Path, str] = field(default_factory=dict)
     indexes: dict[Path, _Index] = field(default_factory=dict)
     lock: RLock = field(default_factory=RLock)
     inspecting: bool = False
@@ -164,17 +173,41 @@ async def _acquire(path: Path) -> _Snapshot:
 
 
 def _bound_index(folder: Path, *, authorized: bool, digest: str) -> _Index:
-    """Keep the previous proposal recognizable without publishing it for a new PDF."""
+    """Keep prior proposal and image hashes only for safe replacement."""
 
-    index = _index(folder, authorized=authorized)
+    active = _ACTIVE.get()
+    hashes = (
+        active.asset_hashes
+        if active is not None and folder == active.selected
+        else None
+    )
+    index = _index(assets=hashes, authorized=authorized, folder=folder)
     if index is None:
         return _Index(outputs={}, pdf_sha256=digest, recover_obscured=authorized)
     if index.pdf_sha256 != digest:
         index.proposal_sha256 = _schema_hashes(index)
         index.dependencies = {}
-        index.outputs.clear()
         index.pdf_sha256 = digest
+        index.outputs = {
+            name: entry
+            for name, entry in index.outputs.items()
+            if _is_asset(name) and name != "report.html"
+        }
+        for name in index.outputs:
+            _suspend_asset(index=index, name=name)
     return index
+
+
+def _check_asset(*, folder: Path, name: str, path: Path) -> None:
+    """Keep an unrecognized file and withhold reports with changed images."""
+
+    if _is_asset(name) and path.exists() and not _matches_asset(path):
+        raise OutputError(
+            "Cannot replace an unrecognized image or report."
+        )._for_display()
+    if name == "report.html":
+        # Recheck the manifest and all linked JPEGs before publishing HTML.
+        read(folder / "report/manifest.json")
 
 
 def _check_folder(folder: Path) -> None:
@@ -331,6 +364,8 @@ def _entry(*, data: bytes, index: _Index, name: str) -> _Output:
     inputs = value.get("fingerprint") or fingerprint(value.get("settings", digest))
     if name == "domain_coverage.json":
         inputs = value["domain_fingerprint"]
+    if name == "report/manifest.json":
+        inputs = value["snapshot_sha256"]
     if name == "document.json":
         inputs = document_fingerprint(
             assembly=value["assembly"]["fingerprint"],
@@ -370,6 +405,20 @@ def _entry(*, data: bytes, index: _Index, name: str) -> _Output:
     )
 
 
+def _filter_report(index: _Index) -> None:
+    """Keep hashes of older images for replacement without publishing them."""
+
+    manifest = index.outputs.get("report/manifest.json")
+    if manifest is not None and manifest.fingerprint == _snapshot_sha256(
+        index.pdf_sha256
+    ):
+        return
+    index.outputs.pop("report.html", None)
+    for name in index.outputs:
+        if name.startswith("report/"):
+            _suspend_asset(index=index, name=name)
+
+
 def _filter_visibility(index: _Index) -> None:
     """Withhold unproven inputs before inspection, planning or neutral copies.
 
@@ -390,13 +439,14 @@ def _filter_visibility(index: _Index) -> None:
     index.dependencies = {}
     removed = _dependents(index=index, names=unsafe)
     # Retained answers and reviews need not have a direct file dependency.
-    # Only proven prerequisites and independent pages can survive this boundary.
+    # Keep independent pages and the hashes needed to replace report assets.
     index.outputs = {
         name: entry
         for name, entry in index.outputs.items()
         if name not in removed
         and (
-            name in _NEUTRAL or name.startswith(("pages/", "figures/", "page_breaks/"))
+            name in _NEUTRAL
+            or name.startswith(("pages/", "figures/", "page_breaks/", "report/"))
         )
     }
 
@@ -407,7 +457,9 @@ def _in_recovered(path: Path) -> bool:
     return any(part.casefold() == "recovered" for part in path.parts)
 
 
-def _index(folder: Path, *, authorized: bool) -> _Index | None:
+def _index(
+    folder: Path, *, assets: dict[Path, str] | None = None, authorized: bool
+) -> _Index | None:
     """Read a binding without inferring permission from it."""
 
     path = folder / _INDEX
@@ -430,8 +482,21 @@ def _index(folder: Path, *, authorized: bool) -> _Index | None:
             _relative(dependency)
         if name in (_INDEX, *_SHARED):
             raise OutputError(f"Unexpected result in {path}")._for_display()
+        # Keep the exact prior bytes identifiable when older evidence is
+        # withheld. Their hashes grant no permission to reuse the images.
+        if assets is not None and _is_asset(name):
+            assets[folder / name] = entry.sha256
     _filter_visibility(index)
+    _filter_report(index)
     return index
+
+
+def _is_asset(name: str) -> bool:
+    """Recognize image and report destinations that need a replacement check."""
+
+    return name in {"report.html", "report/manifest.json"} or name.startswith(
+        ("report/pages/", "figures/")
+    )
 
 
 def _locate(path: Path) -> tuple[_Index, str] | None:
@@ -459,6 +524,16 @@ def _locate(path: Path) -> tuple[_Index, str] | None:
     return active.indexes[folder], name
 
 
+def _matches_asset(path: Path) -> bool:
+    """Require an exact file match in the selected output before replacement."""
+
+    active = _ACTIVE.get()
+    if active is None or path not in active.asset_hashes:
+        return False
+    _reject_link(path)
+    return path.is_file() and _digest(path.read_bytes()) == active.asset_hashes[path]
+
+
 def _publish(*, data: bytes, path: Path, snapshot: _Output | None = None) -> None:
     """Commit a file and publish its hash only after replacement succeeds."""
 
@@ -468,6 +543,7 @@ def _publish(*, data: bytes, path: Path, snapshot: _Output | None = None) -> Non
         return
     index, name = bound
     folder = path.parents[len(Path(name).parts) - 1]
+    _check_asset(folder=folder, name=name, path=path)
     entry = snapshot or _entry(data=data, index=index, name=name)
     if name == "pdf_survey.json":
         # Preparing the new page inputs can be interrupted after this write.
@@ -583,6 +659,8 @@ def _same_schema(path: Path, *, expected: str) -> bool:
 def _save(*, folder: Path, index: _Index) -> None:
     """Replace the complete index in one atomic write."""
 
+    if "report.html" not in index.outputs:
+        _withdraw_report(folder)
     files.replace_bytes(
         data=(index.model_dump_json(indent=2) + "\n").encode(), path=folder / _INDEX
     )
@@ -624,15 +702,27 @@ def _source(path: Path) -> _Snapshot | None:
     return active.source
 
 
+def _suspend_asset(*, index: _Index, name: str) -> None:
+    """Keep the exact previous bytes identifiable across standalone calls."""
+
+    entry = index.outputs[name]
+    entry.dependencies = {}
+    entry.fingerprint = entry.suspended_fingerprint(
+        name=name, pdf_sha256=index.pdf_sha256
+    )
+
+
 def _visible_fingerprint(
-    *, pdf_sha256: str, prompt_sha256: str, visibility_sha256: str
+    *, pdf_sha256: str, prompt_sha256: str, transport: bool, visibility_sha256: str
 ) -> str:
     """Bind the complete request to the source bytes and visibility rule."""
 
     return fingerprint(
         {
             "prompt_sha256": prompt_sha256,
-            "snapshot_sha256": _snapshot_sha256(pdf_sha256),
+            "snapshot_sha256": _transport_sha256(pdf_sha256)
+            if transport
+            else _snapshot_sha256(pdf_sha256),
             "visibility_sha256": visibility_sha256,
         }
     )
@@ -676,23 +766,34 @@ def _withdraw(
     elif not removed:
         return
     for key in removed:
-        del index.outputs[key]
+        if key == "report/manifest.json" and key not in names:
+            # Replacing a JPEG can be interrupted before the new manifest.
+            _suspend_asset(index=index, name=key)
+        else:
+            del index.outputs[key]
     _save(folder=folder, index=index)
-    if "report.html" in removed:
-        path = folder / "report.html"
-        _reject_link(path)
-        path.unlink(missing_ok=True)
 
 
-def asset(*, folder: Path, name: str) -> bool:
+def _withdraw_report(folder: Path) -> None:
+    """Withdraw only the exact report whose inputs are no longer published."""
+
+    active = _ACTIVE.get()
+    path = folder / "report.html"
+    if active is not None and path in active.asset_hashes:
+        if _matches_asset(path):
+            path.unlink(missing_ok=True)
+        del active.asset_hashes[path]
+
+
+def asset(*, folder: Path, name: str, sha256: str | None = None) -> bool:
     """Check a relative image link and the bytes of its target."""
 
     _relative(name)
     try:
-        read(folder / name)
+        data = read(folder / name)
     except FileNotFoundError:
         return False
-    return True
+    return sha256 is None or hashlib.sha256(data).hexdigest() == sha256
 
 
 def authorized() -> bool:
@@ -985,7 +1086,7 @@ def read(path: Path, *, validate: bool = False) -> bytes:
     active = _ACTIVE.get()
     if (
         active is not None
-        and active.inspecting
+        and (active.inspecting or _is_asset(name))
         and entry.fingerprint
         == entry.suspended_fingerprint(name=name, pdf_sha256=index.pdf_sha256)
     ):
@@ -1017,7 +1118,11 @@ def remember(*, key: str, proposal: BaseModel) -> None:
 
 
 def request(
-    *, inputs: dict[str, Any], prompt: object, visibility_sha256: str | None = None
+    *,
+    inputs: dict[str, Any],
+    prompt: object,
+    transport: bool = False,
+    visibility_sha256: str | None = None,
 ) -> str:
     """Hash the stable prompt independently of runtime cost and concurrency."""
 
@@ -1030,6 +1135,7 @@ def request(
         key = _visible_fingerprint(
             pdf_sha256=inputs["pdf_sha256"],
             prompt_sha256=digest,
+            transport=transport,
             visibility_sha256=visibility_sha256,
         )
     active = _ACTIVE.get()

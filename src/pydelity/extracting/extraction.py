@@ -1215,7 +1215,7 @@ async def _write_page(
 
     figures_folder = run.output_folder / FIGURES_FOLDER_NAME
     for old in figures_folder.glob(f"p{page_file.page_index:04d}-*.png"):
-        if old.name not in named:
+        if old.name not in named and publication._matches_asset(old):
             old.unlink(missing_ok=True)
             logger.debug("Removed {path}, which the page no longer has", path=old)
 

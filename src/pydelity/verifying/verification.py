@@ -490,7 +490,7 @@ async def _judge_concurrently(
     """
 
     limit = asyncio.Semaphore(model.settings.concurrent_breaks)
-    async with PdfWorker(pdf_path) as worker:
+    async with PdfWorker(digest=breaks[0].inputs.pdf_sha256, path=pdf_path) as worker:
         run = _StepRun(
             entries_before=len(
                 read_ledger(publication.root(output_folder) / LEDGER_FILE_NAME).entries

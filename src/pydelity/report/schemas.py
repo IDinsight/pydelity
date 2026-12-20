@@ -22,6 +22,9 @@ class PageImage(_Output):
     index: int
     """The page's index."""
 
+    sha256: str
+    """The SHA-256 hex digest of the JPEG bytes."""
+
     width_px: int
     """The image's width in pixels."""
 
@@ -37,3 +40,6 @@ class ReportManifest(_Output):
 
     schema_version: str
     """The version of this file's schema, ``"MAJOR.MINOR"``."""
+
+    snapshot_sha256: str
+    """Fingerprint of the PDF and the rule used to capture it."""

@@ -23,6 +23,7 @@ import math
 
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
@@ -474,7 +475,10 @@ class PdfWorker:
         if document is None:
             raise RuntimeError("PdfWorker is used outside its async with block")
         loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(self._executor, function, document)
+        # Report writes need the same publication session as the caller.
+        return await loop.run_in_executor(
+            self._executor, copy_context().run, function, document
+        )
 
     async def crop(
         self, *, box_pt: Sequence[float], page_index: int, rotation: Angle

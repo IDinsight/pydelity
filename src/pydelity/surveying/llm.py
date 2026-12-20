@@ -128,7 +128,7 @@ async def _run_with_upload[OutputT](  # noqa: PLR0913 - the run's parts and its 
     agent: Agent[None, OutputT],
     agent_name: str,
     attachment: PdfAttachment,
-    pdf: PdfInfo,
+    pdf: PdfInfo | PdfRange,
     prompts: PromptPair,
     step: "SurveyStep",
 ) -> tuple[AgentRunResult[OutputT], PdfAttachment]:
@@ -280,7 +280,7 @@ class SurveyRequest:
             return model.for_agent(agent=agent)
         return model.for_range(agent=agent, pages=self.pages)
 
-    def pdf(self, step: "SurveyStep") -> PdfInfo:
+    def pdf(self, step: "SurveyStep") -> PdfInfo | PdfRange:
         """Return the PDF the request carries.
 
         Parameters
@@ -290,11 +290,11 @@ class SurveyRequest:
 
         Returns
         -------
-        PdfInfo
-            The range's own PDF, or the whole PDF.
+        PdfInfo | PdfRange
+            The original PDF or a range with its verified bytes.
         """
 
-        return step.pdf if self.pages is None else self.pages.pdf
+        return step.pdf if self.pages is None else self.pages
 
 
 @dataclass(frozen=True)
@@ -366,7 +366,7 @@ async def ask_model(step: SurveyStep, *, request: SurveyRequest) -> ModelSurvey:
         retry_rule=RetryRule(),
     )
     pdf = request.pdf(step)
-    attachment = await attach(step, pdf=pdf)
+    attachment = await attach(pdf=pdf, step=step)
     result, attachment = await _run_with_upload(
         agent=agent,
         agent_name=SURVEYOR,
@@ -459,7 +459,7 @@ async def ask_verifier(
     )
 
 
-async def attach(step: SurveyStep, *, pdf: PdfInfo) -> PdfAttachment:
+async def attach(step: SurveyStep, *, pdf: PdfInfo | PdfRange) -> PdfAttachment:
     """Reuse the PDF's upload, upload it, or fall back to sending it in each request.
 
     Parameters
