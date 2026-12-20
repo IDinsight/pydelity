@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-005 to record each dispatch and returned response durably?`
+`Continue with DEV-025 to withdraw stale results after local schema edits?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
@@ -28,8 +28,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `RESUME` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
-`Design decisions are complete. Resume the corrective plan with covered controls first and seek approval before implementation.`
+`Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `IMPLEMENTATION` `Reason`:
+`Developer self-check found loss of an unrecognized ledger file. Reopen DEV-021 and retain DEV-004 and DEV-025 for schema selection and stale results.`
 
 ## Recovery
 

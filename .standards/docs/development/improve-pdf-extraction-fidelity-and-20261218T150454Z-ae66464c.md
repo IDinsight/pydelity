@@ -32,10 +32,15 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Of 62 approved steps, DEV-001 and DEV-010 carried forward. DEV-007,
-DEV-019, DEV-002, DEV-020, DEV-021, DEV-004, DEV-022, DEV-023, DEV-024
-and DEV-025 are complete for this revision. The next step is
-DEV-005, pending explicit continuation.
+Eleven of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+DEV-007, DEV-019, DEV-002, DEV-020 and DEV-022 through DEV-024 remain
+complete. DEV-021 now covers both the linked ledger from the
+[first check](#developer-self-check-before-dev-005) and the unrecognized
+file from the [second check](#major-issues-after-the-ledger-link-correction).
+Three of the four requested repairs are complete. DEV-004 now protects
+schema permission at read time and verifies the original proposal folder.
+The next step is DEV-025, pending explicit continuation. Correct stale
+results on editable schema changes before starting DEV-005.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -1060,6 +1065,290 @@ separate-output controls.
   reports changed. Suggested commit
   `fix: protect active inputs before output writes and overwrite cleanup`.
 
+**Correction after the Developer self-check**
+
+The results below cover ledger links. See the
+[second check](#major-issues-after-the-ledger-link-correction)
+for a separate unrecognized-file collision and current status.
+
+- The user requested repairs before continuing. Completed the reopened
+  batch 4 correction within [F-015](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-015)
+  (P1), I-37, I-40, AC-017 and AC-028. Reviewed the original AC cases,
+  both supplementary accounts, the design's input and shared-root rules
+  and the [new reproduction](#developer-self-check-before-dev-005).
+  No new finding, public name or material revision. Ten of 62 steps are
+  done including the two carried steps. Six of 32 findings and 12 of 77
+  primary catalogue entries have their assigned implementation. Reviewer
+  retains disposition. Keep frame 1 and pause before DEV-004, then address
+  DEV-025 on a separate continuation. DEV-005 has not started.
+- Worked from the repository root on macOS, Python 3.13.9. At HEAD
+  `f5fd24d5b1bf080155849902692e68ca2cb05409`, source and tests matched
+  the preceding self-check. Only this plan and `.standards/STATE.md`
+  had pending review updates at entry (SHA-256 prefixes `f392ab09b7fb3dd9`
+  and `718d33189831549a`). Scope, design, decisions, context, review,
+  verification and both reports matched the DEV-007 hashes. Final SHA-256
+  of `git diff HEAD -- src/pydelity` is
+  `349a1b75163818bb8df68f11d00e2e4e67765ad64da5cd6c2c4f1ebaa78489dc`.
+- **Cause and change.** A regular ledger could pass checks for active
+  inputs and match the open descriptor while also naming someone else's
+  file. Repair and append changed every hard link. Under `src/pydelity/`,
+  `pipeline/current.py` now requires a single regular file with a usable
+  identity at the shared root on preflight and load. `providers/uploads.py`
+  and `providers/ledger_model.py` recheck before upload and inside each
+  hold before ordinary and streaming requests. Preserved schema checks.
+  `costs/ledger.py` opens an existing ledger without creation, verifies
+  its previous identity and creates a missing ledger exclusively. An
+  intermediate check exposed a late dangling symlink that could create an
+  empty external file. Exclusive creation prevents that. Recheck path,
+  descriptor and link count before any truncation and before appending
+  the row with any missing separator. Retain the append lock, flush and
+  sync. No format, dependency, rate, consent or public interface change.
+  Existing multiply linked ledgers require an independent destination.
+  No automatic removal, conversion or repair of a linked file.
+- Ran `PYTHONPATH=src .venv/bin/python -B -` from the root with the
+  review A setup, temporary roots, synthetic PDFs and files, the public
+  `irs_form_1040a_1965_scan.pdf`, dummy credentials, external sockets
+  blocked and loopback providers. Disabled replay and stubbed supplemental
+  views as absent for mode checks. No live requests, real recovery, charges,
+  private PDFs or saved runs. Compared local bytes, identities, timestamps,
+  request counts, status, ledger entries and holds. Kept both supplementary
+  reports and other roles' artifacts unchanged.
+- **Before and after.** The original unrelated file, sibling and valid
+  ledger each changed through a second name during three simulated
+  responses. Links added inside a hold, at open or during tail validation
+  also changed their peers. All six now raise `OutputError` with the peer
+  intact. The three preexisting collisions issued zero requests with
+  unchanged trees. Active input collisions still raise `ConfigError`.
+  Independent files completed normally. The original AC cases blocked
+  all six collisions before writes or requests, including overwrite,
+  standalone measurement and limit denial. The separate configuration
+  and in-place proposal completed intact with nine and eight loopback
+  requests respectively, including upload.
+- **Entry points and timing.** Forty checks across ten sync and async
+  operations in both mode selections, including the neutral calls, rejected
+  unsafe ledgers before writing or sending. Also checked 11 input and path
+  collisions, a directory, FIFO, dangling link, both question paths and
+  CLI exit 1 with a safe message. A link inserted at ordinary or over-cap
+  confirmation, or just before upload, stopped all requests. Inside a hold
+  it stopped both the streaming survey and non-streaming page break before
+  model dispatch. The survey had already uploaded to the stand-in. Links
+  just before or just after recording the first response stopped the run
+  with zero or one recorded row respectively and no later send. All
+  holds released. The prior upload or response cannot be undone.
+- **Append and reuse.** Six new, empty, complete, missing-newline and
+  damaged-tail cases including a long tail matched expected bytes. Six
+  threads wrote 24 complete rows. Thirteen injected link, removal, swap,
+  creation and tail-change cases refused mutation and left the other file
+  untouched or absent. Ordinary and simulated child results shared a
+  single root ledger with three then five entries. Both loads and both
+  overwrites refused its second name. Removing the temporary test link
+  restored free repeats. Twenty grant mismatch calls, question and CLI
+  controls retained denial and mode separation. Explicit separate and
+  in-place schemas remained unchanged with free repeats.
+- **Neighbors.** All 93 observations for AD, Z, AA, AF, T, W, R, S and U
+  matched before and after, including
+  [F-011](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-011)
+  and I-12. Kept backups, rebuilt a missing manifest for free and withheld
+  HTML for a foreign manifest without changing its image. A linked ledger
+  prevented any mutation on a PDF switch. The safe switch then withdrew
+  the old report and kept the ledger and backups. Limit denial stopped without a ledger
+  or request. Simulated HTTP 400 responses in survey and schema each
+  stopped after one request without disclosing diagnostic markers. The
+  schema retry reused the document. For all three provider stand-ins,
+  schema and projection estimates, counts, reservations, actual usage
+  and cost matched DEV-025. Both responses used 3,000 input and 600
+  output tokens each, zero cache reads or writes. Reordering was free.
+  Rejected admission left the ledger unchanged.
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=no --disable-warnings -n 4 \
+  tests/pydelity/utils/test_files.py tests/pydelity/pipeline/test_runner.py \
+  tests/pydelity/config/test_loading.py tests/pydelity/costs/test_budget.py \
+  tests/pydelity/providers/test_uploads.py tests/pydelity/providers/test_ledger_model.py
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=no --disable-warnings -n 4 \
+  --ignore=tests/pydelity/extracting/test_replay.py \
+  --deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models \
+  --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant \
+  --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results \
+  --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest tests
+```
+
+- **Repository checks.** Focused exit 1, 94 passed, four failed and 27
+  warnings in 16.96 seconds. The failures cover two diagnostic expectations,
+  an untracked temporary file and an unowned upload cache. Wider exit 1,
+  673 passed, 22 failed and 34 warnings in 127.60 seconds. Compared the
+  failed node IDs with the earlier wider run at HEAD. No additions or
+  removals. Same 17 diagnostic, two radio, two temporary file and one
+  upload cache expectations. The wider run before the final keyword
+  argument edit matched in 118.76 seconds. Both runs kept the paid,
+  replay and recovery exclusions. Direct checks for this correction passed.
+  No tests changed. Independent verification remains with Tester.
+- `.venv/bin/python -B -c` with `find_spec` and `Path.samefile` confirmed
+  all four installed modules use the edited sources.
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache --diff` on those sources,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed with 100% docstring coverage. Checked `node .standards/bin/check.mjs`,
+  `markdownlint-cli2 --no-globs` on plan and state and `git diff --check`.
+- **Limits.** No native Windows, power loss or independent-process
+  serialization check. A final filesystem operation can still race a
+  separate process. A response returned before the ledger became unsafe
+  can be missing from the ledger. Durable intent, receipts and uncertain
+  writes remain under [F-016](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-016),
+  DEV-005 and DEV-026. Suggested commit
+  `fix: reject linked ledgers before dispatch and append`.
+
+**Correction for unrecognized ledger files**
+
+- Completed the first of the four repairs requested before DEV-005.
+  Retained batch 4, [F-015](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-015)
+  (P1), I-37, I-40, AC-017 and AC-028. Rechecked the original input
+  reproductions, the independent validation cases, the design's shared
+  ledger and overwrite rules, the link correction and the
+  [second self-check](#major-issues-after-the-ledger-link-correction).
+  No new issue ID, public name, format change or material revision.
+  Ten of 62 steps are done including two carried forward. Six of 32
+  formal findings and 12 of 77 primary entries have their assigned
+  implementation. Reviewer retains formal disposition. Keep frame 1.
+  Pause before DEV-004 for the two schema selection cases, then DEV-025
+  for stale results on a separate continuation. DEV-005 has not started.
+- Assessed at the repository root on macOS with Python 3.13.9, HEAD
+  `f5fd24d5b1bf080155849902692e68ca2cb05409`. The pending four-file
+  source diff matched the link correction above. Other changes at entry
+  were this plan and `.standards/STATE.md` (SHA-256 prefixes
+  `9231674c7df56377` and `c5848f8bd297454f`). Context, decisions, scope,
+  design, review, verification and both supplementary reports matched
+  the DEV-007 hashes. Final SHA-256 of `git diff HEAD -- src/pydelity` is
+  `c5c7b2ee11978702509bf23eec669645f29c3a17e408612bfb241e6873764b23`.
+- **Cause.** The last invalid record was always treated as an interrupted
+  response. Even a complete unrelated object in a file with one link
+  passed the read check. The first append truncated it. Reproduced loss
+  of all 37 bytes with a newline and 36 without, with three simulated
+  responses on an ordinary run. Also lost the file on standalone survey,
+  following approval and before recording the first response. A complete
+  foreign row following real rows was lost too.
+- **Correction.** In `src/pydelity/costs/ledger.py`, reads and appends
+  now use one byte-level boundary for validated records. Reject a foreign
+  first row, a complete invalid record, an invalid terminated line and
+  an unrecognized tail. Use the last complete row and the writer's field
+  order, types and serialization to check an unfinished final row. Partial
+  JSON parsing alone accepted malformed suffixes in the first trial.
+  Require an unterminated prefix consistent with a row the writer could
+  produce following at least one complete row. Preserve the previous
+  bytes and restore a missing newline on the next append. An ambiguous
+  first fragment stays untouched and requires a separate destination.
+- In `pipeline/current.py` and `pipeline/runner.py`, validate the shared
+  ledger before preparing outputs, asking for approval or spending.
+  Retain the initial rows for failure reporting. Check device, file ID,
+  size and modification and change times under the shared lock. Check
+  the opened file as well. Retain the linked-file checks in
+  `providers/uploads.py` and `providers/ledger_model.py` before dispatch.
+  Advance the saved version and confirmed rows only after flush and sync.
+  Avoid scanning every preceding row on normal appends to a checked
+  ledger. During an intermediate run, reading a substituted file again
+  while recording the failure left `run.json` at `running`. Failed runs
+  now use confirmed rows. No migration, permission, price or cap changes.
+- **Setup.** Ran `PYTHONPATH=src .venv/bin/python -B -` from the root
+  with temporary directories, the review A stand-ins, synthetic PDFs,
+  the public `irs_form_1040a_1965_scan.pdf` and harmless markers. Used
+  dummy credentials, loopback only, disabled replay and an absent-view
+  stub for mode checks. Compared bytes, identity, modification times,
+  file trees, ledger totals, holds, statuses and requests. No live model
+  calls, charges, obscured content recovery, private PDFs, existing runs
+  or changes to tests, supplementary reports or other roles' artifacts.
+- **Admission.** Placed `{"project":"independent","units":25}` at
+  `cost.jsonl` with and without a newline, alone and after valid rows.
+  The original cases now raise `OutputError` before sending and preserve
+  the file. A separate log allowed normal completion. All 80 calls with
+  an unrelated record across ten sync and async operations, both mode
+  selections and overwrite off and on left the entire tree unchanged
+  with no requests. Both approval paths stopped before the callback.
+  CLI exit 1 named the ledger. The 40 linked-file checks, 11 other path
+  conflicts, three non-regular paths and six original AC collisions also
+  stopped before writes and requests. Separate configuration and in-place
+  proposal controls completed intact with nine and eight local requests
+  including uploads.
+- **Substitution.** Replaced an empty ledger inside ordinary and over-cap
+  confirmations, at response return and at append open. All four stopped
+  with a failed record and the replacement intact. Model request counts
+  were zero, zero, one and one. Also stopped a read swap before output,
+  a new file changed immediately after creation, an in-place edit at
+  approval and a same-size edit with the original modification time
+  restored. Replacing the file at the second response left one confirmed
+  charge of USD 0.024 in the failed record and stopped later dispatch.
+  Late links at approval, upload, streaming and non-streaming holds and
+  both sides of response recording preserved peers and released holds.
+- **Record boundaries.** Refused 47 malformed or unrelated inputs on
+  direct read and append with unchanged files. Rejected 11 malformed
+  suffixes. All 1,590 byte cuts inside four serialized rows after a valid
+  row were recognized, including distinct stand-in responses, unpriced
+  fields, escaped text and multibyte characters. Repeated full runs at
+  cuts 1, 35 and 403. Estimates preserved the ledger and prior spend.
+  Each execution retained the original row and recorded three new ones.
+  Six append controls including a long cut and a missing newline matched
+  expected bytes. Six threads wrote 24 complete rows. Thirteen injected
+  file changes stopped without altering the other file.
+- **Neighbors.** Retained the 20 mismatched permission refusals, CLI,
+  veto and neutral controls. Ordinary and simulated child results shared
+  one root ledger with three then five rows and free repeats. Matched
+  all 93 AD, Z, AA, AF, T, W, R, S and U observations including
+  [F-011](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-011)
+  and I-12. Backups and foreign images survived. A missing report
+  manifest rebuilt for free. The linked ledger blocked a PDF switch,
+  then the safe switch withdrew the old report. Damaged and interrupted
+  domain pairs rebuilt without requests. Two simulated HTTP 400 failures
+  kept markers out of diagnostics. The schema retry reused the document.
+  The three provider estimates, holds, call counts, usage and totals
+  matched the previous correction. Reordering remained free and denied
+  admission left the ledger unchanged.
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=no --disable-warnings -n 4 \
+  tests/pydelity/utils/test_files.py tests/pydelity/pipeline/test_runner.py \
+  tests/pydelity/config/test_loading.py tests/pydelity/costs/test_budget.py \
+  tests/pydelity/providers/test_uploads.py tests/pydelity/providers/test_ledger_model.py
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=no --disable-warnings -n 4 \
+  --ignore=tests/pydelity/extracting/test_replay.py \
+  --deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models \
+  --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant \
+  --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results \
+  --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest tests
+```
+
+- **Test results.** An intermediate run added one failure to each
+  selection because the diagnostic for a missing agent had changed.
+  Restored the existing damage wording and kept the separate-folder
+  guidance. Final focused exit 1, 94 passed, four failed and 27 warnings
+  in 23.82 seconds. The four cover two diagnostic expectations, one
+  untracked temporary file and one unowned upload cache. Wider exit 1,
+  673 passed, 22 failed and 34 warnings in 139.43 seconds. The runs
+  before the final keyword and spacing edits matched in 19.65 seconds
+  and 146.69 seconds.
+  Compared failed node IDs to the preceding review and link correction.
+  No additions or removals. The wider set still has 17 diagnostic, two
+  radio, two untracked temporary file and one upload-cache expectations.
+  Direct checks for this correction passed. Kept the paid, replay and
+  recovery exclusions. Independent verification remains with Tester.
+- `.venv/bin/python -B -c` with `find_spec` and `Path.samefile` matched all
+  five source paths. `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/ruff format --check --no-cache --diff` on the five files and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed with 100% docstring coverage. Checked `node .standards/bin/check.mjs`,
+  `markdownlint-cli2 --no-globs` on plan and state and `git diff --check`.
+- **Limits.** The preflight and file checks do not serialize independent
+  processes. No native Windows or power-loss test. An earlier upload or
+  response cannot be undone. A response that cannot be appended safely
+  can still be missing from the recorded cost. Durable intent, receipts
+  and unresolved spend remain with [F-016](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-016),
+  DEV-005 and DEV-026. Suggested commit
+  `fix: preserve unrecognized files at the ledger destination`.
+
 ---
 
 ### DEV-004 — Protect schema selection and dependent publication
@@ -1248,6 +1537,163 @@ identity, damaged-pair withdrawal and a free rebuild from matching answers.
   and mid-run edit checks. Private PDFs, saved runs, both issue reports
   and other roles' artifacts stayed unchanged. Suggested commit
   `fix: bind implicit schema edits to the source PDF and recovery mode`.
+
+**Correction for schema permission and proposal origin**
+
+- The user continued to DEV-004. Completed two of the four repairs under
+  the [major-issue check](#major-issues-after-the-ledger-link-correction).
+  With DEV-021, three are complete. Retained batch 4,
+  [F-014](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-014)
+  (P1), I-76, AC-005, AC-017, AC-021, AC-028, AC-030 and AC-031.
+  Rechecked the original review AC and A cases, I-76 in both reports,
+  the [two reproductions](#corrections-required-before-proceeding),
+  the design's permission, selection, invalidation and publication rules
+  and the prior correction controls. No new issue ID, public name or
+  material revision. Eleven of 62 steps are done, including two carried
+  forward. Seven of 32 formal findings and 13 of 77 primary entries have
+  their assigned implementation. Reviewer retains disposition. Preserve
+  frame 1. Pause before DEV-025. DEV-005 has not started.
+- From the repository root on macOS with Python 3.13.9 at HEAD
+  `f5fd24d5b1bf080155849902692e68ca2cb05409`. The five uncommitted
+  implementation files matched the DEV-021 ledger correction. Other
+  pending changes were this plan and `.standards/STATE.md` with SHA-256
+  prefixes `3222894d3be844b3` and `f08d4fa306103b24`. Scope, design,
+  decisions, context, review, verification and both supplementary reports
+  matched the DEV-007 hashes. Final SHA-256 of
+  `git diff HEAD -- src/pydelity` is
+  `0e38facae3c960db13e4c08583bbc299d2eb3f0e4b69a3fc50c05111ca98e8e9`.
+- **Permission.** An off run checked a supplied link at binding and then
+  opened the name again after logging the decision. Switching the link
+  at that notice sent the synthetic restricted marker to the mapper and
+  projector and placed it in notes, domain and HTML. Standalone proposal
+  sent it to the mapper. Standalone projection sent it to both. Estimate
+  accepted the substitution. In `src/pydelity/pipeline/current.py`,
+  recheck the supplied name and its selected target under the current
+  permission. `proposing/domain_schema.py` uses that target and the
+  original file identity. `proposing/validators.py` opens one descriptor,
+  checks the regular file, identity, link count, size, times and path
+  before and after reading and parses only those bytes. Local comparisons
+  use the same reader. A later link change cannot select new content.
+- **Origin.** The prior proof identified a PDF and permission without
+  establishing the issuing folder. With only A's copied index and B's
+  proposal, estimating A returned USD 1.0764215. Execution labeled B's
+  schema `edited` and sent its marker to both agents. Conflicting
+  ownership records did the same. With B's copied index the proposer
+  ran before replacement failed. In `pipeline/current.py`, bind the
+  comparison and retained owner hashes to the actual directory identity
+  and mode. Bind the published fingerprint to the PDF, canonical schema,
+  exact bytes and completed write record after rename. Check the recorded
+  name, hash and file ID without requiring an edit to retain its inode.
+  A late index replacement still passed an intermediate estimate. Recheck
+  the bound index under the existing lock for editable schema checks.
+  Existing runner, dispatch, projection and report paths use these checks.
+- **Existing outputs.** The JSON shape, versions, public API, rates and
+  consent rules are unchanged. Earlier fingerprints and copied indexes
+  cannot establish automatic use of a local proposal. Preserve the file.
+  Explicitly select a safe schema, use a separate folder or deliberately
+  overwrite through schema. Other unowned outputs remain protected.
+  No migration or fallback. An unrelated external file path in saved
+  metadata grants no read authority.
+- **Offline setup.** Ran `PYTHONPATH=src .venv/bin/python -B -` with
+  in-memory probes, disposable roots, the review A local providers,
+  dummy keys, an external socket guard and replay disabled. Used
+  synthetic PDFs, the public `irs_form_1040a_1965_scan.pdf`, a copy with
+  a different digest, distinct generated descriptions and harmless
+  reserved-path markers. The simulated child used a blank synthetic PDF
+  and a stub returning no additional view. Compared request roles and
+  marker presence, estimates, statuses, reloads, bytes, times, identity
+  and ledger totals. No private PDF, saved run, real recovery, live model
+  call, charge, commit, test edit or change to another role's evidence
+  or either supplementary report.
+- **Selection results.** Enabled the package logger for the notice probe.
+  All four redirected calls rejected the input with zero requests and
+  unchanged output trees. A stable link reached both intended agents.
+  All 36 further changes during open, read or parse across the same four
+  operations stopped before requests or output changes. Included a wrong
+  descriptor, a new hard link, a replacement, an in-place mutation and
+  disappearance. No restricted marker reached the parser. A change at
+  spending confirmation after selection left only the approved bytes in
+  both requests. Direct and parent aliases into the reserved directory
+  and implicit and explicit hard links stayed blocked.
+- **Origin results.** All 312 checks across 13 missing, malformed, older,
+  copied or conflicting records, three provider configurations and eight
+  sync and async entry points stopped without sends or tree changes.
+  An unchanged copied generation also failed. Nine late folder or index
+  substitutions stopped estimation, execution and standalone proposal.
+  Repeated I-76 with the saved answers in place and a different PDF and
+  provider. Missing and malformed indexes, an edit and remeasurement
+  never sent A's schema or changed the tree during estimate or execution.
+  Remeasurement refused an unowned facts file. Removing only that extra
+  disposable file allowed measurement without granting proposal authority.
+  An intact switch proposed afresh, omitted A's marker and repeated free.
+- **Positive controls.** In-place and atomic edits, a folder rename,
+  visibility invalidation and a measurement on another PDF preserved the
+  intended edit. Copies of the retained proof failed. Separate and
+  explicitly selected local schemas mapped as `user`. Document-only
+  overwrite preserved the ambiguous proposal. Deliberate overwrite
+  reaching schema proposed afresh. Ordinary and simulated child edits
+  stayed separate on request, load and report. Recovery off and a wrong
+  digest refused the reserved input. The matching simulated mode accepted
+  it. Changing stand-ins between calls caused an extra mapper attempt
+  after losing the local upload cache. With one server each mode mapped
+  once and repeated for free.
+- **Interruption and cost.** Ran the correction controls in independently
+  generated folders. Interruptions after review, before and after the
+  proposal rename and at index publication each resumed with the same
+  corrected fingerprint, zero estimate and no further requests. Their
+  copies failed. Edits after review and undo remained edits. Missing,
+  malformed or byte-changed domain or coverage files and failures during
+  either replacement or index publication hid the pair. All nine repairs
+  reused matching answers with no requests. Comparing every domain field
+  showed only `projected_at` changed, as expected on rebuild.
+  All 93 AD, Z, AA, AF, T, W, R, S and U observations matched, including
+  [F-011](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-011)
+  and I-12. Twenty permission mismatch calls, input protection, image
+  and report controls and both HTTP 400 checks retained prior outcomes.
+  Simulated Anthropic, OpenAI and Google estimates, holds and usage
+  matched DEV-025. Mapper and projector used 3,000 input and 600 output
+  tokens each with no cache reads or writes. Combined USD totals were
+  0.048, 0.096 and 0.036 respectively. Reordering was free. Admission
+  changes stopped dispatch with the ledger unchanged and holds released.
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=no --disable-warnings tests/pydelity/proposing/test_domain_schema.py \
+  tests/pydelity/projecting/test_projection.py
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=no --disable-warnings -n 4 \
+  --ignore=tests/pydelity/extracting/test_replay.py \
+  --deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models \
+  --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant \
+  --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results \
+  --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest tests
+```
+
+- **Repository checks.** Focused exit 1 with 88 passed, one failed
+  and five warnings in 90.20 seconds. The provider rejection assertion
+  still expects remote text withheld by DEV-019. The direct 400 check
+  kept the diagnostic private and reused the document on retry.
+  Wider exit 1 with 673 passed, 22 failed and 34 warnings in 122.46
+  seconds. The failed node IDs matched DEV-021 with no additions or
+  removals. Same 17 diagnostic, two radio, two untracked temporary file
+  and one upload cache expectations. Prior to the final index recheck
+  both sets matched in 91.01 and 124.81 seconds respectively. Retained
+  paid, replay and recovery exclusions. Direct correction checks passed.
+  Independent verification remains with Tester.
+- `.venv/bin/python -B -c` using `find_spec` and `Path.samefile` matched
+  all three edited sources. `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/ruff format --check --no-cache` on those files and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed with 100% docstring coverage. Checked `node .standards/bin/check.mjs`,
+  `markdownlint-cli2 --no-globs` on plan and state and `git diff --check`.
+- **Limits.** No native Windows, actual power loss or independent-process
+  serialization check. File and directory identity depend on filesystem
+  support. The fingerprints detect mismatched evidence and are not
+  authentication against an actor rewriting all proof. Stale results
+  after explicit local edits through aliases and renamed folders and
+  withdrawal on failed selection remain in DEV-025. Suggested commit
+  `fix: bind schema reads and proposal history to their approved sources`.
 
 ---
 
@@ -1816,7 +2262,7 @@ identity.
 
 ### DEV-025 — Recheck editable schema bytes through publication
 
-`Status`: `DONE` `Depends On`: `DEV-004, DEV-024` `Acceptance`:
+`Status`: `PENDING` `Depends On`: `DEV-004, DEV-024` `Acceptance`:
 `AC-017, AC-021, AC-028, AC-034`
 
 Batch 13 · I-14, I-45
@@ -3777,6 +4223,271 @@ outstanding obligation was found. Developer project references are `NONE`.
   [previously approved names](#approved-names) for existing uses and earlier
   implementation evidence remain available. The earlier Tester pass covers
   different inputs and contracts.
+
+### Developer self-check before DEV-005
+
+The user requested a correctness check of the first two groups before
+continuing. This is Developer evidence. No independent assessment, design
+change or implementation was performed. The earlier step entries describe
+their original checks. The self-check reopened only DEV-021, DEV-004
+and DEV-025. At that point nine of 62 steps remained done and 53 were
+pending. Five of 32 formal findings and ten of 77 primary catalogue
+entries had their assigned implementation. Reviewer owns disposition.
+See the [implementation contract](#implementation-contract) for progress
+since the check and each reopened step for its correction evidence.
+
+The failures below are within the approved outcomes. Keep all step IDs,
+names, dependencies, acceptance criteria, original mappings and exclusions.
+Use a same-state implementation failure in DEVELOPING. Preserve frame 1,
+its reason and `RerunThrough: NONE`. The overall assignment is unchanged.
+The user continued to DEV-021 for the ledger correction. Pause before
+each of DEV-004 and DEV-025. Complete both before starting DEV-005.
+Keep DEV-022 through DEV-024 as regression controls. Any material change
+still requires a proposal and explicit approval.
+
+#### Inputs and checks
+
+- At the repository root, macOS, Python 3.13.9, clean HEAD
+  `f5fd24d5b1bf080155849902692e68ca2cb05409`, source tree
+  `4ee52816449b1e309feefc94f624815cdd38d355` and tests tree
+  `d491308ce053cc437ee51470c42d296182dedc99`. Compared the ten commits
+  since `9121b0a`. No test changes. Scope, design, context, decisions,
+  implementation review, verification and both supplementary reports
+  matched the DEV-007 hashes. Checked design lines 230–247 and 988–1028
+  alongside the approved outcomes, original findings and validation.
+- Used `PYTHONPATH=src .venv/bin/python -B -` with in-memory probes,
+  temporary output roots, the public `irs_form_1040a_1965_scan.pdf`,
+  synthetic PDFs and JSON markers, dummy credentials, loopback providers
+  and external sockets blocked. Used a synthetic file at the reserved
+  path for the permission comparison. No live request, recovery of
+  obscured content or actual spending. Compared request roles, marker
+  presence, hashes, file identity, visibility, status and counts locally.
+  Private inputs, existing saved runs and both issue reports stayed intact.
+- Repeated the wider pytest command recorded under DEV-025 verbatim,
+  retaining all four deselections, the replay exclusion and the paid
+  marker filter. Exit 1 with 673 passes, 22 failures and 34 warnings
+  in 120.73 seconds. Repeated just those 22 node IDs with
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings -n 4`.
+  Exit 1 with the same 22 failures and 26 warnings. Checked the assertion
+  sites. Seventeen expect earlier diagnostic wording or error chains,
+  two expect radio states without visible proof, two expect untracked
+  temporary files to be removed and one expects an unowned upload cache
+  to be replaced. No additional failing ID relative to DEV-025. The
+  newly reproduced cases below are outside those assertions.
+- `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache src`,
+  `.venv/bin/ty check src --output-format concise` and
+  `git diff --check 9121b0a..HEAD` passed. Used
+  `node .standards/bin/check.mjs` at entry and after recording the
+  results, plus `markdownlint-cli2 --no-globs` on the plan and state.
+
+#### Corrections required before proceeding
+
+- **DEV-021 · AC-017, AC-028.** Retain I-37, I-40 and
+  [F-015](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-015)
+  as controls. A direct input or hard link to the active PDF, schema
+  or configuration was rejected unchanged before requests. An additional
+  hard link from `cost.jsonl` to an unrelated file outside the output
+  folder was accepted. A one-line synthetic file lost its original
+  contents and gained three simulated responses. A separate valid
+  ledger with a second name also appended three rows through both names.
+  The control with independent files preserved its neighbor. In
+  `pipeline/current.py` lines 351–392 and 1139–1157, path and input
+  checks allow a multiply linked regular ledger. `costs/ledger.py`
+  lines 36–69 and 116–124 confirm descriptor identity but can truncate
+  or append through every name. Require an independent destination
+  during preflight and at the open descriptor before mutation. Exercise
+  late changes, both root modes, standalone calls and normal appends.
+  Keep intent, receipt and damaged-tail reconciliation in DEV-005 and
+  DEV-026. This correction concerns the existing path boundary.
+- **DEV-004 · AC-005, AC-017, AC-028.** Recheck I-76 and
+  [F-014](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-014).
+  With recovery explicitly off, select an ordinary supplied schema
+  through a symbolic link. At the public recovery-off log notice change
+  the link to a synthetic proposal under `recovered/<digest>/`. The
+  mapper and projector received its marker. Ordinary schema notes and
+  HTML contained it. A link pointing there at entry raised `ConfigError`
+  with no writes or requests. A stable independent link mapped safely.
+  A separate estimate with the change returned a positive cost without
+  writing or sending. `pipeline/current.py` lines 1737–1747 check the
+  resolved path before `pipeline/runner.py` emits the notice.
+  `proposing/domain_schema.py` lines 328–335 and 1567–1578 later check
+  link count and read by path. Bind permission to the actual schema
+  bytes used for selection. Verify stable independent inputs and changes
+  during selection for both estimation and execution.
+- **DEV-004 · proposal origin.** Generate different proposals in two
+  disposable folders for different PDFs. Put the second proposal beside
+  only a copy of the first index in a fresh root. Estimating the first
+  PDF accepted the combination. Running it classified the file as
+  `edited` and sent the second proposal's marker to the mapper. This
+  also occurred with conflicting ownership evidence. With no index,
+  selection stopped without requests. The second PDF's own copied index
+  avoided mapping but the run reached the proposer before replacement
+  failed. A genuine same-PDF edit mapped successfully.
+  `pipeline/current.py` lines 815–831, 1076–1082 and 1425–1434 derive
+  edit authority from the copied index without establishing its origin
+  in this folder. Recheck that proof before automatic use or spending.
+  Keep legitimate edits, including atomic editor saves, explicit safe
+  selections and valid PDF switches. Never follow an external path from
+  saved metadata to establish trust.
+- **DEV-025 · I-14, I-45 · AC-017, AC-021, AC-028, AC-034.** Supply
+  the local editable file explicitly through a parent-relative path or
+  a symbolic link. Change only its description after completion. Reload
+  returned the old completed record, notes, domain and coverage while
+  estimate requested new work. Malformed JSON then raised `ConfigError`
+  on execution with zero requests but reload still exposed all four
+  and the old HTML remained. Renaming the output folder after direct
+  selection exposed the same path comparison. The direct path in the
+  original folder withheld stale results and an independent supplied
+  snapshot remained reusable. With a preexisting explicitly selected
+  file and no generated-proposal history, reload hid the invalid results
+  but execution left the proven report in place. Selection resolves
+  paths. `pipeline/current.py` lines 1437–1450 and
+  `pipeline/runner.py` lines 3700–3717 test path spelling or require
+  generation proof for withdrawal. Preserve the local dependency through
+  publication and reload. Distinguish ownership of the report from
+  permission to replace the schema. Retest aliases, reformatting, moves
+  and invalid edits while preserving independent inputs and read-only
+  inspection.
+
+#### Controls that still held
+
+- **DEV-007 and DEV-019.** Repeated 26 synthetic checkbox and radio pairs.
+  Covered controls gave matching pixels at four resolutions, no state
+  hints and matching extractor and verifier inputs, including retries.
+  Visible outlined and rotated controls retained both states. Diagnostic
+  sentinels were absent on send-back, acceptance, repeated non-strict
+  failure, exhaustion, review and run errors. Correction requests still
+  carried the intended evidence.
+- **DEV-002 and DEV-020.** Repeated four page-count swaps, four restored
+  full runs, two limited selections, the upload and report swap and all
+  93 observations for AD, Z, AA, AF, T, W, R, S and U, including
+  [F-011](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-011)
+  and I-12. Results matched the prior baseline. Invalidating each of
+  facts, survey and one page fingerprint separately hid affected saved
+  evidence and dependent results. Estimates preserved the files.
+  Each repair completed and repeated with zero further requests.
+- **DEV-022, DEV-023 and DEV-024.** Lookalike backups survived. Losing
+  the manifest rebuilt both owned JPEGs without requests. A foreign
+  manifest, a substituted JPEG or a linked JPEG left both images intact
+  and withheld HTML. Only a proven obsolete crop was removed. Edited
+  and hard-linked crops survived. A substituted run record blocked
+  replacement. Interrupting a PDF switch at the first facts rename
+  found no prior HTML or publication entry. Missing and interrupted
+  domain pairs hid both members and rebuilt without a request.
+- These are targeted Developer checks on one platform. Windows, power
+  loss, concurrent independent processes and live providers remain
+  unverified. No formal Tester or Reviewer record changed.
+
+### Major issues after the ledger link correction
+
+The user requested another correctness check of DEV-007, DEV-019,
+DEV-002, DEV-020, DEV-021, DEV-004 and DEV-022 through DEV-025. This
+Developer self-check covers major issues only. It adds one file-loss
+case and reproduces the three open schema failures. No implementation
+or independent assessment took place.
+
+- **DEV-021 · AC-017, AC-028.** Reopen only this additional step. Keep
+  the existing link correction and the original
+  [F-015](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-015),
+  I-37 and I-40 controls. An unrelated regular `cost.jsonl` containing
+  one complete JSON object with two unrelated keys, terminated by a
+  newline, passed preflight in a fresh output folder. An ordinary
+  document-only run on a one-page synthetic PDF with overwrite off
+  returned completed. All 37 original bytes disappeared from the same
+  file and three stand-in ledger rows remained. A standalone survey
+  left one row. Also reproduced without the newline, and with a complete
+  unrelated last record following real stand-in rows. Estimate changed
+  nothing. Two unrelated records stopped the run before requests.
+- `pipeline/current.py:440–465` checks location, regular file, number of
+  links and open identity. None establishes that an existing file is safe
+  to truncate. `costs/ledger.py:184–196` skips any invalid last entry.
+  Lines 73–79 truncate on every validation failure, including a complete
+  record in a different format. The same truncation exists at HEAD.
+  Lines 131–153 first capture the identity at append. Replacing an empty
+  ledger with the complete foreign file during ordinary confirmation,
+  over-limit approval or just before recording the first response erased
+  that file too. Substitution at `os.open` was caught. Budget denial,
+  an unrelated filename, normal empty and valid ledgers, missing newline
+  repair and the linked-file controls behaved as expected.
+- Refuse an unsafe existing destination before spending. Recheck before
+  mutating it if the file changes after admission. Preserve unrecognized
+  complete records and verify zero writes to the conflicting file with
+  overwrite off and on, ordinary and standalone calls, both approval
+  paths and replacement after a response. Retain valid appends and
+  verified incomplete-tail handling. This is destination protection.
+  Durable accounting and reconciliation of genuine interrupted writes
+  stay in DEV-005 and DEV-026. No new persisted contract or issue ID.
+- **DEV-004 · AC-005, AC-017, AC-028.** Repeated both cases from the
+  [earlier check](#corrections-required-before-proceeding). With recovery
+  off, redirecting a previously safe schema link at the off notice sent
+  the reserved-directory marker to the mapper and projector and wrote
+  it to ordinary notes and HTML. Standalone proposal sent it to the mapper.
+  Estimate returned a positive amount. An already redirected link was
+  rejected without writes or requests. The independent link was safe.
+  `pipeline/current.py:1785–1795` checks a different point in time from
+  `proposing/domain_schema.py:1567–1578` and `proposing/validators.py:1869`.
+  Separately, a fresh folder with only A's index and B's proposal gave
+  a positive estimate for A and classified B's content as an edit.
+  Both mapper and projector received B's marker. Missing proof stopped
+  selection. Genuine edits and explicit selection worked. Recheck the
+  authority derived at `pipeline/current.py:1121–1134`.
+- **DEV-025 · AC-017, AC-021, AC-028, AC-034.** After a meaningful change
+  to the explicitly selected local proposal, a parent-relative path,
+  symbolic link or renamed output folder returned an old completed run,
+  notes, domain and coverage on load. Estimate required new work. Invalid
+  JSON then stopped execution without requests but left the same results
+  and HTML. With an explicit local file lacking generation history, load
+  hid the results but failed execution still left the old report. The
+  original direct path, harmless formatting and independent external
+  selection behaved correctly. See `pipeline/current.py:1485–1498` and
+  `pipeline/runner.py:3700–3717`.
+
+#### Assessed work and regression controls
+
+- From repository root on macOS with Python 3.13.9 at
+  `f5fd24d5b1bf080155849902692e68ca2cb05409`. The four uncommitted
+  implementation files matched the DEV-021 correction. SHA-256 of
+  `git diff HEAD -- src/pydelity` was
+  `349a1b75163818bb8df68f11d00e2e4e67765ad64da5cd6c2c4f1ebaa78489dc`.
+  Other pending changes at entry were this plan and `.standards/STATE.md`
+  (SHA-256 prefixes `2e37aa6494318ffd` and `df33dc0dabf97a35`). Context,
+  decisions, scope, design, review, verification and both supplementary
+  reports matched the DEV-007 hashes.
+- Ran `PYTHONPATH=src .venv/bin/python -B -` with in-memory checks in
+  temporary roots. Used synthetic controls, harmless markers, the public
+  `irs_form_1040a_1965_scan.pdf`, dummy credentials, loopback providers,
+  external sockets blocked and replay disabled. Mode simulations used
+  an absent-view stub. No private inputs, saved runs, real recovery, live
+  requests, charges, test edits or changes to other roles' evidence.
+- AB and AE controls passed. Covered checkbox and radio pairs had equal
+  pixels at four resolutions and equal extractor and verifier text with
+  no state or value. Visible outlined pairs retained both states. Retry
+  diagnostics omitted markers through send-back, repetition, acceptance
+  and exhaustion. Corrections kept their evidence. Two simulated HTTP
+  400 failures omitted raw provider text.
+- Matched all 93 AD, Z, AA, AF, T, W, R, S and U observations including
+  the resolved interruption controls. Repeated 20 permission mismatch
+  calls, the CLI and question paths, 40 ledger entry-point checks,
+  11 original collision cases, 13 append substitutions and 24 concurrent
+  writes. Late link checks released all holds. Matched all three provider
+  cost controls. Backups and unrecognized images survived. A PDF switch
+  withdrew owned HTML before an interrupted facts replacement. Missing
+  and interrupted domain pairs rebuilt without requests.
+- Reran the wider pytest command under the DEV-021 correction verbatim,
+  including paid, replay and recovery exclusions. Exit 1, 673 passed,
+  22 failed and 34 warnings in 119.51 seconds. The 22 failing node IDs
+  exactly matched the preceding run. The new file-loss case is outside
+  those assertions. Checked `node .standards/bin/check.mjs`,
+  `markdownlint-cli2 --no-globs` on plan and state and `git diff --check`.
+  No native Windows, actual power loss or concurrent independent process
+  check. Formal disposition remains with Reviewer.
+
+Keep the same-state implementation failure and recovery frame 1 unchanged
+in scope. At this check nine of 62 steps were done including two carried
+forward. Five of 32 findings and ten of 77 primary catalogue entries had
+their assigned implementation. Keep the existing step definitions, approved ordering
+and mappings. Resume only after explicit continuation, one step at a time.
 
 ### Primary assignments
 

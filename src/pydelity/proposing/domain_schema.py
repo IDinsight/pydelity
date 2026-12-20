@@ -782,8 +782,8 @@ def _prepare_proposal(*, config: Config, source: "SchemaSource") -> set[str]:
     if config.overwrite:
         if (
             config.schema is None
-            or config.schema.resolve()
-            != (output_folder / SCHEMA_PROPOSED_FILE_NAME).resolve()
+            or publication._schema_input(config.schema).resolved
+            != output_folder / SCHEMA_PROPOSED_FILE_NAME
         ):
             removed_proposal = _remove_unedited_proposed(output_folder)
             if removed_proposal and source.kind == "proposed":
@@ -1565,12 +1565,16 @@ def resolve_schema_source(config: Config) -> SchemaSource:
     """
 
     if config.schema is not None:
-        _check_schema_path(config.schema)
-        schema, problems = check_user_schema(config.schema)
+        supplied = publication._schema_input(config.schema)
+        _check_schema_path(supplied.resolved)
+        schema, problems = check_user_schema(
+            expected=supplied.stat, path=supplied.resolved
+        )
+        publication._schema_input(config.schema)
         if schema is None or problems:
             raise _unusable(config.schema, edited=False, problems=problems)
         digest = canonical_sha256(schema)
-        if config.schema.resolve() == config.output_folder / SCHEMA_PROPOSED_FILE_NAME:
+        if supplied.resolved == config.output_folder / SCHEMA_PROPOSED_FILE_NAME:
             publication._watch_schema(digest)
         logger.info("Domain schema: using your schema in {path}", path=config.schema)
         return SchemaSource(

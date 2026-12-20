@@ -23,6 +23,7 @@ heading) and the ``path`` (a JSON Pointer) it is about.
 # Standard Library
 import json
 import math
+import os
 import re
 import unicodedata
 
@@ -30,6 +31,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from pathlib import Path
+from stat import S_ISREG
 from typing import Any
 
 # Third Party Library
@@ -1041,6 +1043,57 @@ def _required_problems(value: JsonValue, *, node: _Node) -> list[str]:
     return problems
 
 
+def _schema_bytes(path: Path, *, expected: os.stat_result | None = None) -> bytes:
+    """Read the approved target once, without following a new link.
+
+    Parameters
+    ----------
+    path
+        The resolved file chosen for this call.
+    expected
+        The supplied file at input selection. For the local editable
+        proposal, check the current file so an editor can replace it.
+
+    Returns
+    -------
+    bytes
+        The contents of the checked regular file.
+
+    Raises
+    ------
+    OSError
+        If the path, link count or open file changes during the read.
+    """
+
+    before = expected if expected is not None else path.lstat()
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
+    flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    descriptor = os.open(flags=flags, path=path)
+    with os.fdopen(fd=descriptor, mode="rb") as handle:
+        _schema_file(descriptor=descriptor, expected=before, path=path)
+        data = handle.read()
+        _schema_file(descriptor=descriptor, expected=before, path=path)
+        return data
+
+
+def _schema_file(*, descriptor: int, expected: os.stat_result, path: Path) -> None:
+    """Require the opened schema and its name to still identify the same input."""
+
+    opened = os.fstat(descriptor)
+    if (
+        not S_ISREG(opened.st_mode)
+        or not opened.st_ino
+        or opened.st_nlink != 1
+        or not os.path.samestat(s1=expected, s2=opened)
+        or opened.st_size != expected.st_size
+        or opened.st_mtime_ns != expected.st_mtime_ns
+        or opened.st_ctime_ns != expected.st_ctime_ns
+        or path.resolve(strict=True) != path.absolute()
+        or not os.path.samestat(s1=opened, s2=path.lstat())
+    ):
+        raise OSError("The selected schema changed or is not an independent file.")
+
+
 def _schema_object(data: bytes) -> tuple[dict[str, JsonValue] | None, list[str]]:
     """Decode one unambiguous schema object for validation and comparison."""
 
@@ -1717,7 +1770,9 @@ def check_sections(answer: _Answer, *, document: DocumentFile) -> list[CheckFail
     return failures
 
 
-def check_user_schema(path: Path) -> tuple[dict[str, JsonValue] | None, list[str]]:
+def check_user_schema(
+    path: Path, *, expected: os.stat_result | None = None
+) -> tuple[dict[str, JsonValue] | None, list[str]]:
     """Read a schema the user gave or edited, and check it with no model request.
 
     The file must read cleanly (`read_schema_file`). Then the schema gets the
@@ -1728,7 +1783,9 @@ def check_user_schema(path: Path) -> tuple[dict[str, JsonValue] | None, list[str
     Parameters
     ----------
     path
-        The schema file.
+        The resolved schema file.
+    expected
+        The original file identity for an explicitly supplied schema.
 
     Returns
     -------
@@ -1737,7 +1794,7 @@ def check_user_schema(path: Path) -> tuple[dict[str, JsonValue] | None, list[str
         problem found, empty when the schema can be used.
     """
 
-    schema, problems = read_schema_file(path)
+    schema, problems = read_schema_file(expected=expected, path=path)
     if schema is None:
         return None, problems
     return schema, _schema_problems(schema)
@@ -1842,7 +1899,9 @@ def node_types(node: _Node) -> list[str]:
     return []
 
 
-def read_schema_file(path: Path) -> tuple[dict[str, JsonValue] | None, list[str]]:
+def read_schema_file(
+    path: Path, *, expected: os.stat_result | None = None
+) -> tuple[dict[str, JsonValue] | None, list[str]]:
     """Read a schema file strictly, without changing it.
 
     The file is decoded as UTF-8 and parsed as JSON. ``NaN``, ``Infinity`` and
@@ -1854,7 +1913,9 @@ def read_schema_file(path: Path) -> tuple[dict[str, JsonValue] | None, list[str]
     Parameters
     ----------
     path
-        The file.
+        The resolved schema file.
+    expected
+        The original file identity for an explicitly supplied schema.
 
     Returns
     -------
@@ -1866,7 +1927,7 @@ def read_schema_file(path: Path) -> tuple[dict[str, JsonValue] | None, list[str]
     """
 
     try:
-        data = path.read_bytes()
+        data = _schema_bytes(expected=expected, path=path)
     except OSError as error:
         return None, [f"the file cannot be read: {error.strerror or error}"]
     return _schema_object(data)

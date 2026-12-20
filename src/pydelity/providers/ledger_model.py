@@ -374,6 +374,13 @@ class LedgerModel(WrapperModel):
             )
         return agent
 
+    def _check_dispatch(self) -> None:
+        """Recheck the selected schema and ledger before contacting a provider."""
+
+        if self._context.step in ("schema", "projection"):
+            publication._check_schema()
+        publication._check_ledger(self._context.ledger_path)
+
     def _label(self) -> str:
         """Name the requests' step, and their page, agent and target where they apply.
 
@@ -779,8 +786,7 @@ class LedgerModel(WrapperModel):
             parameters=model_request_parameters,
         )
         async with self._context.guard.reserve(upper_bound):
-            if self._context.step in ("schema", "projection"):
-                await asyncio.to_thread(publication._check_schema)
+            await asyncio.to_thread(self._check_dispatch)
             try:
                 response = await super().request(
                     messages, model_settings, model_request_parameters
@@ -844,8 +850,7 @@ class LedgerModel(WrapperModel):
             parameters=model_request_parameters,
         )
         async with self._context.guard.reserve(upper_bound):
-            if self._context.step in ("schema", "projection"):
-                await asyncio.to_thread(publication._check_schema)
+            await asyncio.to_thread(self._check_dispatch)
             stream: StreamedResponse | None = None
             try:
                 async with super().request_stream(

@@ -2765,6 +2765,9 @@ async def _open(config: Config) -> PdfInfo:
         root=config.output_folder,
         schema=config.schema,
     )
+    # Validate the ledger before any folder preparation, cleanup or spend.
+    ledger_path = publication.root(config.output_folder) / LEDGER_FILE_NAME
+    await asyncio.to_thread(_prepare_ledger, path=ledger_path)
     logger.bind(**{SUMMARY_LOG_KEY: True}).info(publication.notice())
     logger.info(
         "Opened {name}: {pages}, {size:,} bytes, SHA-256 {sha256}",
@@ -3074,6 +3077,12 @@ def _prepare_folder(folder: Path) -> None:
             logger.debug("Removed {path}, left by an interrupted write", path=leftover)
 
 
+def _prepare_ledger(path: Path) -> None:
+    """Keep the validated prefix for failure reporting if the file changes."""
+
+    publication._remember_ledger(entries=read_ledger(path).entries, path=path)
+
+
 async def _projection(run: _Run, *, confirm: SpendConfirmation | None) -> None:
     """Run projection: reuse ``domain.json``, or fill the domain schema and write it.
 
@@ -3381,7 +3390,14 @@ def _record(run: _Run, *, error: BaseException | None, status: RunStatus) -> Run
     """
 
     ended_at = None if status == "running" else datetime.now(UTC)
-    ledger = read_ledger(publication.root(run.config.output_folder) / LEDGER_FILE_NAME)
+    # A failed append can leave the destination unreadable or unrelated.
+    # Use only the confirmed rows when recording that failure.
+    saved = publication._ledger_entries() if status == "failed" else None
+    ledger = (
+        Ledger(damage=None, entries=saved)
+        if saved is not None
+        else read_ledger(publication.root(run.config.output_folder) / LEDGER_FILE_NAME)
+    )
     cost, requests, unknown = _cost(ledger=ledger, run_id=run.run_id)
     steps = [
         StepRecord(

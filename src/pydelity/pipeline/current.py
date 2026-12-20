@@ -38,6 +38,7 @@ from pydelity.utils.visibility import VISIBILITY_SHA256
 
 if TYPE_CHECKING:
     # Package Library
+    from pydelity.costs.schemas import LedgerEntry
     from pydelity.extracting.extraction import PageEvidence
 
 _ANSWER_FILE = re.compile(flags=re.IGNORECASE, pattern=r"[a-z]+-[0-9a-f]{16}\.json")
@@ -58,6 +59,9 @@ _GENERATED = re.compile(
     r"|projection/window|translation/(?:plain|translation))-[0-9a-f]{16}\.json)"
 )
 _INDEX = "current.json"
+_LEDGER = "cost.jsonl"
+# Dispatch and append must agree on the last file checked by this call.
+_LEDGER_LOCK = RLock()
 _NEUTRAL = ("pdf_facts.json", "pdf_survey.json")
 _PAIR = ("domain.json", "domain_coverage.json")
 _REPORT_INPUTS = ("report/manifest.json", "run.json")
@@ -71,7 +75,7 @@ _RESULT_FILES = (
     *_PAIR,
 )
 _SCHEMA_OUTPUTS = ("schema_notes.json", *_PAIR)
-_SHARED = ("cost.jsonl", "uploads.json")
+_SHARED = (_LEDGER, "uploads.json")
 type _Hash = Annotated[str, Field(pattern=r"^sha256:[a-f0-9]{64}$")]
 _Retained = TypedDict(
     "_Retained",
@@ -207,6 +211,8 @@ class _Session:
     inputs: list[_Input] = field(default_factory=list, repr=False)
     lock: RLock = field(default_factory=RLock)
     inspecting: bool = False
+    ledger_entries: list["LedgerEntry"] | None = field(default=None, repr=False)
+    ledger_version: tuple[int, ...] | None = None
     overwrite: bool = False
     pairing: bool = False
     page_prompts: dict[int, "PageEvidence"] = field(default_factory=dict)
@@ -348,35 +354,32 @@ def _check_asset(*, active: _Session, folder: Path, name: str) -> _File:
     return entry
 
 
-def _check_destination(
-    path: Path, *, descriptor: int | None = None, planning: bool = False
-) -> None:
+def _check_destination(path: Path, *, planning: bool = False) -> os.stat_result | None:
     """Reject an escaped path or an alias of an input before changing a file.
 
     Parameters
     ----------
     path
         An absolute path under the selected result or its shared root.
-    descriptor
-        The open ledger descriptor, when checking the actual append target.
     planning
         Allow an explicitly supplied proposal in place during preflight.
         A writer can never replace a supplied schema.
+
+    Returns
+    -------
+    os.stat_result | None
+        The checked file's identity, or ``None`` for an absent or unchecked path.
     """
 
     active = _ACTIVE.get()
     if active is None or active.inspecting:
-        return
+        return None
     _reject_link(path)
     if path.resolve() != path or not path.is_relative_to(active.root):
         raise OutputError("An output path leaves its selected folder.")._for_display()
     stat = _stat(path)
     if planning and stat is not None and not S_ISREG(stat.st_mode):
         raise OutputError("An output path requires a regular file.")._for_display()
-    if descriptor is not None and (
-        stat is None or not os.path.samestat(s1=stat, s2=os.fstat(descriptor))
-    ):
-        raise OutputError("The ledger changed before the append.")._for_display()
     for source in active.inputs:
         if not source.matches(path=path, stat=stat):
             continue
@@ -389,6 +392,7 @@ def _check_destination(
             f"The {source.label} conflicts with an output path. "
             "Choose a separate output folder."
         )._for_display()
+    return stat
 
 
 def _check_folder(folder: Path) -> None:
@@ -418,6 +422,36 @@ def _check_index(*, active: _Session, folder: Path) -> _File | None:
     if not _matches_file(expected=expected, folder=folder, key=_INDEX):
         raise OutputError("The output index changed during this call.")._for_display()
     return expected
+
+
+def _check_ledger(path: Path, *, reading: bool = False) -> os.stat_result | None:
+    """Pin the first ledger version and reject changes outside this call.
+
+    Parameters
+    ----------
+    path
+        The ledger at the shared root.
+    reading
+        Allow read-only inspection of the bound ledger.
+
+    Returns
+    -------
+    os.stat_result | None
+        The file checked before dispatch or append, or ``None`` if absent.
+    """
+
+    with _LEDGER_LOCK:
+        active = _ACTIVE.get()
+        if active is not None and active.inspecting and not reading:
+            raise OutputError("The inspected ledger is read-only.")._for_display()
+        stat = _ledger_file(path)
+        if active is not None:
+            version = _ledger_version(stat)
+            if active.ledger_version is None:
+                active.ledger_version = version
+            elif active.ledger_version != version:
+                raise OutputError("cost.jsonl changed during this call.")._for_display()
+        return stat
 
 
 def _check_links(value: dict[str, Any]) -> None:
@@ -514,6 +548,10 @@ def _check_schema() -> None:
     active = _ACTIVE.get()
     if active is None or active.editable is None:
         return
+
+    # Estimates do not write the index, but still rely on its proposal proof.
+    with active.lock:
+        _check_index(active=active, folder=active.selected)
     path = active.selected / "schema_proposed.json"
     expected = active.editable.sha256
     if expected is None:
@@ -743,7 +781,6 @@ def _entry(*, data: bytes, index: _Index, name: str) -> _Output:
         proposal = fingerprint(value["verdict"])
     if name == "schema_proposed.json":
         proposal = _proposal_digest(data)
-        inputs = _schema_fingerprint(index=index, proposal=proposal, sha256=digest)
     return _Output(
         dependencies=_dependencies(index=index, name=name, value=value),
         fingerprint=inputs,
@@ -819,13 +856,14 @@ def _filter_schema(index: _Index) -> None:
     entry = index.outputs.get(name)
     if entry is None:
         return
+    written = index.owned_files.get(name)
     if (
         index.proposal_sha256
+        or written is None
+        or written.file != name
+        or written.sha256 != entry.sha256
         or entry.proposal_sha256 is None
-        or entry.fingerprint
-        != _schema_fingerprint(
-            index=index, proposal=entry.proposal_sha256, sha256=entry.sha256
-        )
+        or entry.fingerprint != _schema_fingerprint(entry=entry, index=index)
     ):
         del index.outputs[name]
         index.proposal_sha256 = ()
@@ -861,6 +899,17 @@ def _filter_visibility(index: _Index) -> None:
             or name.startswith(("pages/", "figures/", "page_breaks/", "report/"))
         )
     }
+
+
+def _finish_ledger(*, descriptor: int, entry: "LedgerEntry", path: Path) -> None:
+    """Accept the synchronized file only while the append lock is held."""
+
+    stat = _ledger_file(descriptor=descriptor, path=path)
+    active = _ACTIVE.get()
+    if active is not None:
+        active.ledger_version = _ledger_version(stat)
+        if active.ledger_entries is not None:
+            active.ledger_entries.append(entry)
 
 
 def _finish_write(
@@ -981,6 +1030,63 @@ def _is_asset(name: str) -> bool:
     return name in {"report.html", "report/manifest.json"} or name.startswith(
         ("report/pages/", "figures/")
     )
+
+
+def _ledger_entries() -> list["LedgerEntry"] | None:
+    """Return the checked entries for a failure without reading a replacement."""
+
+    active = _ACTIVE.get()
+    return active.ledger_entries if active is not None else None
+
+
+def _ledger_file(path: Path, *, descriptor: int | None = None) -> os.stat_result | None:
+    """Require an independent ledger at the shared root before spending or writing.
+
+    Parameters
+    ----------
+    path
+        The ledger destination.
+    descriptor
+        The open ledger descriptor when checking a pending write.
+
+    Returns
+    -------
+    os.stat_result | None
+        The checked file identity, or ``None`` when the ledger does not exist.
+    """
+
+    active = _ACTIVE.get()
+    if active is not None and path != active.root / _LEDGER:
+        raise OutputError("The ledger requires the shared output root.")._for_display()
+    if active is None or active.inspecting:
+        _reject_link(path)
+        stat = _stat(path)
+    else:
+        stat = _check_destination(path)
+
+    # An append or tail repair changes every hard link to the open file.
+    if stat is not None and not _single_file(stat):
+        raise OutputError(
+            "cost.jsonl must be a regular file with no hard links. "
+            "Choose a separate output folder."
+        )._for_display()
+    if descriptor is not None:
+        opened = os.fstat(descriptor)
+        if (
+            stat is None
+            or not _single_file(opened)
+            or not os.path.samestat(s1=stat, s2=opened)
+        ):
+            raise OutputError("The ledger changed before the append.")._for_display()
+    return stat
+
+
+def _ledger_version(stat: os.stat_result | None) -> tuple[int, ...]:
+    """Distinguish a missing ledger, a replacement and an edit in place."""
+
+    if stat is None:
+        return ()
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
 
 def _locate(path: Path) -> tuple[_Index, str] | None:
@@ -1149,7 +1255,10 @@ def _preflight() -> None:
     ):
         active.inputs.append(_input(label="editable proposal", path=proposal))
     for path in _destinations(active):
-        _check_destination(path=path, planning=True)
+        if path == active.root / _LEDGER:
+            _check_ledger(path)
+        else:
+            _check_destination(path=path, planning=True)
     with active.lock:
         for folder in active.indexes:
             _check_replacement(path=folder / _INDEX)
@@ -1194,15 +1303,17 @@ def _publish(*, data: bytes, path: Path, snapshot: _Output | None = None) -> Non
         suspend_pages(folder)
     _withdraw(folder=folder, index=index, names={name}, replacement=entry)
     files.replace_bytes(data=data, path=path)
-    index.outputs[name] = entry
     active = _ACTIVE.get()
     if name == "schema_proposed.json":
+        # Only the completed rename establishes the proposal's file identity.
+        entry.fingerprint = _schema_fingerprint(entry=entry, index=index)
         index.proposal_sha256 = ()
     elif name == "document.json":
         index.dependencies = {}
         if active is not None and active.pending_plain:
             index.dependencies["translation"] = active.pending_plain
             active.pending_plain = {}
+    index.outputs[name] = entry
     if active is None or not active.pairing:
         try:
             _save(folder=folder, index=index)
@@ -1283,6 +1394,16 @@ def _relative(name: str) -> None:
         part.casefold() in {"", ".", "..", "recovered"} for part in name.split("/")
     ):
         raise OutputError("Unsafe relative output path")._for_display()
+
+
+def _remember_ledger(*, entries: list["LedgerEntry"], path: Path) -> None:
+    """Keep the initial rows only if the ledger stayed unchanged during validation."""
+
+    with _LEDGER_LOCK:
+        _check_ledger(path)
+        active = _ACTIVE.get()
+        if active is not None:
+            active.ledger_entries = entries
 
 
 def _remove_old_crops(*, folder: Path, page_index: int) -> list[Path]:
@@ -1383,9 +1504,9 @@ def _save(*, folder: Path, index: _Index) -> None:
 
 
 def _schema_candidate(*, authorized: bool, sha256: str) -> str:
-    """Recognize generated content across PDFs only within its permission mode."""
+    """Compare generations across PDFs only in the original result directory."""
 
-    return fingerprint([authorized, sha256])
+    return fingerprint([_schema_origin(authorized), sha256])
 
 
 def _schema_digest(path: Path, *, overwrite: bool = False) -> str | None:
@@ -1400,7 +1521,7 @@ def _schema_digest(path: Path, *, overwrite: bool = False) -> str | None:
     if not _independent_schema(path):
         return None
     try:
-        data = path.read_bytes()
+        data = schema_rules._schema_bytes(path)
     except OSError:
         return None
     schema, _ = schema_rules._schema_object(data)
@@ -1416,10 +1537,18 @@ def _schema_digest(path: Path, *, overwrite: bool = False) -> str | None:
     return digest
 
 
-def _schema_fingerprint(*, index: _Index, proposal: str, sha256: str) -> str:
-    """Bind the published bytes and canonical comparison to the source."""
+def _schema_fingerprint(*, entry: _Output, index: _Index) -> str:
+    """Bind the original write and canonical schema to this PDF and folder."""
 
-    return fingerprint([index.pdf_sha256, index.recover_obscured, proposal, sha256])
+    return fingerprint(
+        [
+            _schema_origin(index.recover_obscured),
+            index.pdf_sha256,
+            index.owned_files["schema_proposed.json"].file_id,
+            entry.proposal_sha256,
+            entry.sha256,
+        ]
+    )
 
 
 def _schema_hashes(index: _Index) -> tuple[str, ...]:
@@ -1432,6 +1561,26 @@ def _schema_hashes(index: _Index) -> tuple[str, ...]:
         authorized=index.recover_obscured, sha256=entry.proposal_sha256
     )
     return candidate, _schema_owner(candidate=candidate, index=index)
+
+
+def _schema_input(path: Path) -> _Input:
+    """Check the supplied name against the file selected before callbacks."""
+
+    active = _ACTIVE.get()
+    if active is None:
+        raise RuntimeError("Missing output session")
+    source = next(item for item in active.inputs if item.label == "schema")
+    if source.path != path or source.stat is None or path.resolve() != source.resolved:
+        raise ConfigError(
+            "The supplied schema changed. Select the file again."
+        )._for_display()
+    if (_in_recovered(path) or _in_recovered(source.resolved)) and (
+        not authorized() or not source.resolved.is_relative_to(active.selected)
+    ):
+        raise ConfigError(
+            "A recovered schema requires permission for its own PDF"
+        )._for_display()
+    return source
 
 
 def _schema_link(entry: _Output, *, folder: Path, value: dict[str, Any]) -> bool:
@@ -1450,10 +1599,42 @@ def _schema_link(entry: _Output, *, folder: Path, value: dict[str, Any]) -> bool
     return expected == schema_rules.canonical_sha256(value["domain_schema"])
 
 
-def _schema_owner(*, candidate: str, index: _Index) -> str:
-    """Tie an edit to the PDF and permission that generated its starting point."""
+def _schema_origin(authorized: bool) -> str:
+    """Identify the directory independently of its name and the editable file.
 
-    return fingerprint([index.pdf_sha256, index.recover_obscured, candidate])
+    Renaming the directory or saving an edit by atomic replacement keeps
+    the directory identity. Copying the index to another folder changes it.
+    """
+
+    active = _ACTIVE.get()
+    if active is None:
+        raise RuntimeError("Missing output session")
+    folder = active.selected if authorized else active.root
+    stat = folder.stat()
+    if not stat.st_ino:
+        raise OutputError("Cannot identify the schema folder.")._for_display()
+    return fingerprint(
+        [
+            authorized,
+            stat.st_dev,
+            stat.st_ino,
+            getattr(stat, "st_birthtime_ns", getattr(stat, "st_birthtime", None)),
+        ]
+    )
+
+
+def _schema_owner(*, candidate: str, index: _Index) -> str:
+    """Recheck the folder and generation even after the output was withdrawn."""
+
+    written = index.owned_files.get("schema_proposed.json")
+    return fingerprint(
+        [
+            _schema_origin(index.recover_obscured),
+            index.pdf_sha256,
+            candidate,
+            written.model_dump() if written is not None else None,
+        ]
+    )
 
 
 def _schema_replacement(
@@ -1734,22 +1915,13 @@ def bind(
     active.root = _root(root)
     for name in _SHARED:
         _reject_link(active.root / name)
-    if (
-        schema is not None
-        and (_in_recovered(schema) or _in_recovered(schema.resolve()))
-        and (
-            not authorized
-            or not schema.resolve().is_relative_to(active.root / "recovered" / digest)
-        )
-    ):
-        raise ConfigError(
-            "A recovered schema requires permission for its own PDF"
-        )._for_display()
     folder = active.root
     if authorized:
         _reject_link(folder / "recovered")
         folder = folder / "recovered" / digest
     active.selected = folder
+    if schema is not None:
+        _schema_input(schema)
     active.overwrite = overwrite
     _preflight()
     for place in {active.root, folder}:
@@ -1806,7 +1978,7 @@ def inspection(path: Path, *, digest: str | None) -> Generator[Path]:
                 )._for_display()
             path = path.absolute().parent.parent
         active.root = _root(path)
-        _reject_link(active.root / "cost.jsonl")
+        _check_ledger(active.root / _LEDGER)
         folder = active.root
         if digest is not None:
             _reject_link(folder / "recovered")
@@ -1816,12 +1988,12 @@ def inspection(path: Path, *, digest: str | None) -> Generator[Path]:
             raise OutputError(
                 f"{folder} does not exist or is not a folder"
             )._for_display()
+        active.selected = folder
         index = _index(folder, authorized=digest is not None)
         if index is None:
             raise OutputError(
                 f"Missing PDF and recovery binding in {folder / _INDEX}"
             )._for_display()
-        active.selected = folder
         active.indexes[folder] = index
         active.inspecting = True
         yield folder
