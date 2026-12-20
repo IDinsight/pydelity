@@ -61,7 +61,7 @@ used as they are while the verifier is on.
 import json
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
@@ -375,6 +375,8 @@ def _current(
     # Notes from an answer no verifier reviewed are written again after its review.
     if verify and notes.answer is not None and not notes.verified:
         return False
+    if source.kind == "user":
+        return publication._same_schema_source()
     if source.kind != "proposed":
         return True
     schema, _ = read_schema_file(output_folder / SCHEMA_PROPOSED_FILE_NAME)
@@ -1506,6 +1508,10 @@ def plan_schema(
             verify=config.verify_schema,
         )
 
+    # A new path can require fresh notes for an unchanged schema. Keep the
+    # previous key order so the projection prompt still matches its answer.
+    if notes is not None and source.sha256 == canonical_sha256(notes.domain_schema):
+        source = replace(source, schema=notes.domain_schema)
     plan = SchemaPlan(
         document=document,
         inputs=inputs,

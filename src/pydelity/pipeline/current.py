@@ -642,9 +642,14 @@ def _dependencies_match(*, folder: Path, index: _Index, name: str) -> bool:
         if current in seen:
             continue
         seen.add(current)
-        for key, expected in index.outputs[current].dependencies.items():
+        output = index.outputs[current]
+        if current == "schema_notes.json" and not _schema_current(
+            output, folder=folder, index=index
+        ):
+            return False
+        for key, expected in output.dependencies.items():
             if key == "schema_proposed.json":
-                if not _owns_schema(index) or _schema_digest(folder / key) != expected:
+                if current != "schema_notes.json":
                     return False
                 continue
             entry = index.outputs.get(key)
@@ -723,8 +728,13 @@ def _domain_dependencies(
 
     if name == "schema_notes.json":
         dependencies = {}
-        if value["schema_source"] != "user":
-            dependencies["schema_proposed.json"] = fingerprint(value["domain_schema"])
+        active = _ACTIVE.get()
+        if value["schema_source"] != "user" or (
+            active is not None and active.editable is not None
+        ):
+            dependencies["schema_proposed.json"] = schema_rules.canonical_sha256(
+                value["domain_schema"]
+            )
         if value["answer"] is not None:
             answer = value["answer"]["file"]
             dependencies[answer] = index.outputs[answer].sha256
@@ -749,16 +759,7 @@ def _entry(*, data: bytes, index: _Index, name: str) -> _Output:
         if name.endswith(".json") and name != "schema_proposed.json"
         else {}
     )
-    inputs = value.get("fingerprint") or fingerprint(value.get("settings", digest))
-    if name == "domain_coverage.json":
-        inputs = value["domain_fingerprint"]
-    if name == "report/manifest.json":
-        inputs = value["snapshot_sha256"]
-    if name == "document.json":
-        inputs = document_fingerprint(
-            assembly=value["assembly"]["fingerprint"],
-            translation=(value.get("translation") or {}).get("fingerprint"),
-        )
+    inputs = _entry_inputs(digest=digest, name=name, value=value)
     previous_entry = index.outputs.get(name)
     prompt = active.prompts.get(inputs)
     if (
@@ -779,10 +780,19 @@ def _entry(*, data: bytes, index: _Index, name: str) -> _Output:
         proposal = fingerprint(value["answer"])
     if name.startswith("page_breaks/"):
         proposal = fingerprint(value["verdict"])
+    dependencies = _dependencies(index=index, name=name, value=value)
     if name == "schema_proposed.json":
         proposal = _proposal_digest(data)
+    elif name == "schema_notes.json":
+        proposal = None
+        if value["schema_source"] == "user":
+            proposal = _supplied_schema_hash(
+                index=index,
+                local=dependencies.get("schema_proposed.json"),
+                notes=digest,
+            )
     return _Output(
-        dependencies=_dependencies(index=index, name=name, value=value),
+        dependencies=dependencies,
         fingerprint=inputs,
         prompt_sha256=prompt,
         proposal_sha256=proposal,
@@ -791,6 +801,21 @@ def _entry(*, data: bytes, index: _Index, name: str) -> _Output:
             value, inputs=inputs, name=name, prompt=prompt, proposal=proposal
         ),
     )
+
+
+def _entry_inputs(*, digest: str, name: str, value: dict[str, Any]) -> str:
+    """Identify the inputs used by the file's planner."""
+
+    if name == "domain_coverage.json":
+        return value["domain_fingerprint"]
+    if name == "report/manifest.json":
+        return value["snapshot_sha256"]
+    if name == "document.json":
+        return document_fingerprint(
+            assembly=value["assembly"]["fingerprint"],
+            translation=(value.get("translation") or {}).get("fingerprint"),
+        )
+    return value.get("fingerprint") or fingerprint(value.get("settings", digest))
 
 
 def _file_record(
@@ -1195,6 +1220,23 @@ def _owns_schema_edit(folder: Path) -> bool:
     return bound is not None and _owns_schema(bound[0])
 
 
+def _owns_schema_result(folder: Path) -> bool:
+    """Require proof in this folder before withdrawing a rejected selection."""
+
+    bound = _locate(folder / "schema_notes.json")
+    if bound is None:
+        return False
+    index, name = bound
+    notes = index.outputs.get(name)
+    if notes is None:
+        return False
+    if notes.proposal_sha256 is None:
+        return _owns_schema(index)
+    return "schema_proposed.json" in notes.dependencies and _supplied_schema_matches(
+        notes, index=index
+    )
+
+
 def _pending_name(*, entry: _File, key: str, shared: bool) -> bool:
     """Validate the destination and suffix before using a path from the index."""
 
@@ -1503,10 +1545,40 @@ def _save(*, folder: Path, index: _Index) -> None:
     )
 
 
+def _same_schema_source() -> bool:
+    """Check whether a supplied name still selects the same kind of file.
+
+    A link may switch between an independent snapshot and the editable
+    schema even when the two files have identical contents.
+    """
+
+    active = _ACTIVE.get()
+    if active is None:
+        return False
+    notes = active.indexes[active.selected].outputs["schema_notes.json"]
+    return (active.editable is not None) == (
+        "schema_proposed.json" in notes.dependencies
+    )
+
+
 def _schema_candidate(*, authorized: bool, sha256: str) -> str:
     """Compare generations across PDFs only in the original result directory."""
 
     return fingerprint([_schema_origin(authorized), sha256])
+
+
+def _schema_current(entry: _Output, *, folder: Path, index: _Index) -> bool:
+    """Recheck the selected local schema without following a saved path."""
+
+    expected = entry.dependencies.get("schema_proposed.json")
+    if entry.proposal_sha256 is not None:
+        if not _supplied_schema_matches(entry, index=index):
+            return False
+        if expected is None:
+            return True
+    elif expected is None or not _owns_schema(index):
+        return False
+    return _schema_digest(folder / "schema_proposed.json") == expected
 
 
 def _schema_digest(path: Path, *, overwrite: bool = False) -> str | None:
@@ -1583,19 +1655,15 @@ def _schema_input(path: Path) -> _Input:
     return source
 
 
-def _schema_link(entry: _Output, *, folder: Path, value: dict[str, Any]) -> bool:
-    """Check the notes against their source without opening an external path."""
+def _schema_link(entry: _Output, *, value: dict[str, Any]) -> bool:
+    """Compare the schema embedded in the notes with the recorded selection."""
 
+    supplied = value["schema_source"] == "user"
+    if supplied != (entry.proposal_sha256 is not None):
+        return False
     expected = entry.dependencies.get("schema_proposed.json")
-    if value["schema_source"] == "user":
-        if expected is not None:
-            return False
-        # An explicit selection needs no generation proof. Only the editable
-        # file in this folder can be rechecked on a PDF-free load.
-        path = folder / "schema_proposed.json"
-        if value["schema_file"] != str(path):
-            return True
-        expected = _schema_digest(path)
+    if expected is None:
+        return supplied
     return expected == schema_rules.canonical_sha256(value["domain_schema"])
 
 
@@ -1706,20 +1774,15 @@ def _stale_schema(folder: Path) -> bool:
     notes = index.outputs.get(name)
     if notes is None:
         return False
-    expected = notes.dependencies.get("schema_proposed.json")
-    if expected is not None and (
-        not _owns_schema(index)
-        or _schema_digest(folder / "schema_proposed.json") != expected
-    ):
-        return True
-    # A missing link could otherwise look like an independent supplied schema.
     try:
         data = (folder / name).read_bytes()
-        return _digest(data) != notes.sha256 or not _schema_link(
-            notes, folder=folder, value=json.loads(data)
-        )
+        if _digest(data) != notes.sha256 or not _schema_link(
+            notes, value=json.loads(data)
+        ):
+            return True
     except (KeyError, OSError, RecursionError, TypeError, ValueError):
         return True
+    return not _schema_current(notes, folder=folder, index=index)
 
 
 def _stat(path: Path) -> os.stat_result | None:
@@ -1757,6 +1820,28 @@ def _step_paths(*, folder: Path, overwrite: bool) -> Generator[Path]:
                 yield path
         elif path.suffix.casefold() in {".json", ".png", ".jpg"}:
             yield path
+
+
+def _supplied_schema_hash(*, index: _Index, local: str | None, notes: str) -> str:
+    """Bind supplied notes to the original folder and choice of editable file.
+
+    A missing dependency must not turn a local selection into an independent
+    snapshot. This hash grants no permission to change the selected file.
+    """
+
+    return fingerprint(
+        [_schema_origin(index.recover_obscured), index.pdf_sha256, notes, local]
+    )
+
+
+def _supplied_schema_matches(entry: _Output, *, index: _Index) -> bool:
+    """Verify the original choice independently of any generation history."""
+
+    return entry.proposal_sha256 == _supplied_schema_hash(
+        index=index,
+        local=entry.dependencies.get("schema_proposed.json"),
+        notes=entry.sha256,
+    )
 
 
 def _suspend_asset(*, index: _Index, name: str) -> None:
@@ -2026,9 +2111,7 @@ def matches(*, data: bytes, model: BaseModel, path: Path) -> bool:
     if name in {"document.json", "schema_notes.json", "domain.json"}:
         value = model.model_dump(mode="json")
         _check_links(value)
-        if name == "schema_notes.json" and not _schema_link(
-            entry, folder=path.parent, value=value
-        ):
+        if name == "schema_notes.json" and not _schema_link(entry, value=value):
             return False
     if entry.fingerprint == entry.suspended_fingerprint(
         name=name, pdf_sha256=index.pdf_sha256

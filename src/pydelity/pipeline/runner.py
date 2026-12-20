@@ -3714,19 +3714,23 @@ def _schema_estimate(  # noqa: PLR0913 - the document and the steps that follow
 
 
 def _schema_selection(config: Config) -> SchemaSource:
-    """Withdraw a previous implicit result on invalid input only during execution."""
+    """Withdraw stale results when execution rejects the editable schema."""
 
+    folder = config.output_folder
+    proposal = folder / SCHEMA_PROPOSED_FILE_NAME
+    local = (
+        config.schema is None
+        or publication._schema_input(config.schema).resolved == proposal
+    )
     try:
         return resolve_schema_source(config)
     except ConfigError:
-        folder = config.output_folder
+        # Explicit selection can produce notes and a report without ever
+        # writing the proposal. Each report still needs its own file proof.
         if (
-            (
-                config.schema is None
-                or config.schema == folder / SCHEMA_PROPOSED_FILE_NAME
-            )
-            and publication._owns_schema_edit(folder)
-            and publication._independent_schema(folder / SCHEMA_PROPOSED_FILE_NAME)
+            local
+            and publication._independent_schema(proposal)
+            and publication._owns_schema_result(folder)
             and publication._stale_schema(folder)
         ):
             publication.invalidate(SCHEMA_NOTES_FILE_NAME)

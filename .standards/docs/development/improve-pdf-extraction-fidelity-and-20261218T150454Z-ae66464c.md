@@ -32,15 +32,15 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Eleven of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Twelve of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020 and DEV-022 through DEV-024 remain
 complete. DEV-021 now covers both the linked ledger from the
 [first check](#developer-self-check-before-dev-005) and the unrecognized
 file from the [second check](#major-issues-after-the-ledger-link-correction).
-Three of the four requested repairs are complete. DEV-004 now protects
-schema permission at read time and verifies the original proposal folder.
-The next step is DEV-025, pending explicit continuation. Correct stale
-results on editable schema changes before starting DEV-005.
+All four requested repairs are complete. DEV-004 protects schema permission
+at read time and verifies the original proposal folder. DEV-025 tracks
+explicit local selections across aliases and directory renames.
+The next step is DEV-005, pending explicit continuation.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -2262,7 +2262,7 @@ identity.
 
 ### DEV-025 — Recheck editable schema bytes through publication
 
-`Status`: `PENDING` `Depends On`: `DEV-004, DEV-024` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-004, DEV-024` `Acceptance`:
 `AC-017, AC-021, AC-028, AC-034`
 
 Batch 13 · I-14, I-45
@@ -2461,6 +2461,163 @@ Check estimate, sends, returned result, load, HTML and subsequent reuse.
   Actual power loss was not tested. No private PDFs, saved runs, issue
   reports or other roles' artifacts changed. Suggested commit
   `fix: recheck editable schemas before dispatch and publication`.
+
+**Correction for explicit local schema edits**
+
+- The user continued to DEV-025. Completed the fourth repair from the
+  [major-issue check](#major-issues-after-the-ledger-link-correction)
+  under batch 13, I-14 and I-45 (P2), AC-017, AC-021, AC-028 and AC-034.
+  No new formal finding, public name or plan revision. Twelve of 62 steps
+  are done, including two carried forward. Seven of 32 formal findings
+  and 15 of 77 primary catalogue entries have their assigned implementation.
+  Reviewer retains disposition. Preserve frame 1. Pause before DEV-005.
+- Started from clean `44193d3560831bda7a8eba4106afa065cc676c5a` on macOS,
+  Python 3.13.9. The prior source diff from `f5fd24d` matched the recorded
+  DEV-004 hash. SHA-256 of `git diff HEAD -- src/pydelity` after this repair
+  is `88c32da783aeade26d0e29a34a349e59d471c50b9a54c9ecff487ef55a656da8`.
+  Scope, design, decisions, context, formal review, verification and both
+  reports matched the DEV-007 hashes. Rechecked design lines 988–1026,
+  review G, [F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-001),
+  [F-014](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-014) and
+  [F-015](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-015),
+  `artifacts/issues_to_fix.md` lines 574–588 and 659–677,
+  `artifacts/issues_validation.md` lines 727–746 and 785–799 and the
+  [reopened case](#corrections-required-before-proceeding).
+- **Reproduction.** From the root ran `PYTHONPATH=src .venv/bin/python -B -`
+  in review A's isolated fixture setup. Used `irs_form_1040a_1965_scan.pdf`,
+  synthetic inputs, loopback providers, dummy keys, external connections
+  blocked and temporary outputs. Disabled replay. For permission controls
+  used synthetic pages and an absent supplemental view. Supplied
+  `schema_proposed.json` directly, through `sub/..`, through an outside
+  symlink or directly before renaming the folder. Repeated with a generated
+  proposal and with an existing supplied file and no generation history.
+  Before the fix the last three variants returned the completed record,
+  notes, domain and coverage after a description edit in all six cases.
+  The estimate was USD 0.229912. Malformed JSON left the same stale results
+  and HTML despite `ConfigError` and zero sends. Direct selection hid stale
+  results but left HTML without generation history. Two independent
+  supplied snapshots remained current.
+- **Cause and implementation.** Under `src/pydelity/`, selection recognized
+  the resolved target, but `pipeline/current.py` omitted every explicit
+  schema from the notes' local dependencies. Reload inferred locality
+  from the original path spelling. Now persist the local canonical digest
+  in the existing `dependencies` of `schema_notes.json` in `current.json`.
+  For supplied notes use their existing `proposal_sha256` to bind the
+  actual notes, choice of local file or independent snapshot, directory
+  identity, PDF and permission. Check the proof and canonical content
+  through dependent reads and at final load. Never open saved external
+  paths. Older supplied results without proof are withheld until replanned.
+  The proof cannot authorize implicit use or replacement of a schema.
+- `pipeline/runner.py` identifies the rejected selection by its checked
+  target. Withdraw dependent output only for verified prior local results.
+  Keep the existing independent file and content checks on the HTML.
+  The first correction also allowed cleanup based on ownership of the
+  notes alone. A changed proposal owner then caused an index write during
+  the DEV-004 negative control. Restricted cleanup to the original
+  selection proof and repeated the complete control set successfully.
+- `proposing/domain_schema.py` checks for the same name changing between
+  a local file and an independent snapshot. Refresh the notes when the
+  selected source changes. Moving the folder and reordering keys together
+  initially triggered one projector request at an estimated USD 0.10778.
+  For a canonical match retain the previously verified key order when
+  rebuilding notes to preserve the exact projection prompt. Moving,
+  changing aliases and switching a link in both directions now refresh
+  the selection for zero requests even with reordered keys. A subsequent
+  local edit affected only the results selected from that file.
+- **Selection and recovery.** Repeated the ten cases. All eight local
+  selections now hid the four stale results, preserved the document and
+  edit and rejected bad input before sending. Confirmed the move also
+  before the first rerun. Load and estimate preserved bytes, identities
+  and modification times. Execution withdrew the proven HTML and all
+  five affected index entries. A new valid description used one mapper
+  and one projector. Result equaled reload, HTML contained the change
+  and each repeat was free. Both independent selections stayed reusable.
+  Removing the original external file or changing an unrelated local
+  proposal did not invalidate the supplied snapshot.
+- **Evidence and ownership.** Missing, altered and stripped dependencies
+  or selection hashes hid results in five cases. The matching answers
+  rebuilt them locally for zero requests. A copied tree authorized no
+  cleanup. Rejected edits preserved changed, replaced, multiply linked
+  and unowned HTML. Verified withdrawal with missing or damaged notes,
+  implicit reselection, `propose_schema`, `project` and explicit overwrite.
+  A temporary probe had shadowed the loopback socket function with HTML
+  bytes. Renamed that probe variable and repeated all cases successfully.
+- **I-45.** Ten invalid inputs each under implicit and aliased explicit
+  selection. Duplicate `text`, the escaped equivalent, UTF-16 with and
+  without a byte order mark, UTF-32, malformed JSON, an unsupported
+  keyword, an unpaired surrogate, a 5,000-digit integer and overflow
+  all hid stale results and blocked estimate and execution. No sends or
+  changes to the edit. Restoring valid UTF-8 allowed free reuse.
+- **I-14.** Injected edits through a supplied link before mapping, at
+  projection entry (description or `text` to `heading`), after the notes,
+  domain and coverage renames and at the final summary. All seven stopped
+  with `ConfigError`, a failed record, intact edits and no stale results
+  or HTML. With fresh inputs the first sent nothing, the next three sent
+  only the mapper and the last three sent mapper and projector. Repeated
+  all seven with a reusable projection answer. No projector send then.
+  All retries used the edit and subsequent repeats were free.
+- Repeated two-window dispatch, admission, verifier, cancellation and
+  interruption controls, standalone returns, estimate, load, replacement
+  and late report and pair saves. Kept the permitted first send and
+  stopped the next window or review after an edit. All nine damaged or
+  interrupted pair cases recovered for free. Repeated DEV-004's 36 input
+  changes and 312 untrusted provenance cases, with zero sends or changes.
+  The full DEV-004 control output matched. The 93 neighboring observations
+  matched, including [F-011](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-011)
+  and I-12. Repeated 20 permission mismatches, CLI, veto, neutral reuse
+  and separated results. Survey and proposal HTTP 400 responses stopped
+  after one rejection without disclosing the private diagnostic.
+- **Cost.** Repeated the three-model comparison above for both implicit
+  and explicitly linked local edits. Estimates, holds, counts and ledger
+  sums matched the table. One mapper and one projector cost USD 0.048,
+  0.096 and 0.036 respectively in simulation. Reordering cost zero.
+  An edit inside reservation prevented dispatch, preserved each ledger
+  and released every hold. Actual provider charges were zero.
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=no --disable-warnings -n 4 \
+  tests/pydelity/proposing/test_validators.py \
+  tests/pydelity/proposing/test_domain_schema.py \
+  tests/pydelity/projecting/test_projection.py \
+  tests/pydelity/providers/test_ledger_model.py \
+  tests/pydelity/report/test_html.py \
+  tests/pydelity/pipeline/test_runner.py
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=no --disable-warnings -n 4 \
+  --ignore=tests/pydelity/extracting/test_replay.py \
+  --deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models \
+  --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant \
+  --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results \
+  --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest tests
+```
+
+- **Repository checks.** Focused exit 1 with 142 passes, three failures
+  and 29 warnings in 45.08 seconds. The two diagnostic expectations
+  and one untracked temporary file assertion also failed before tightening
+  cleanup (43.57 seconds). Wider exit 1 with 673 passes, 22 failures and
+  34 warnings in 125.61 seconds. Failed IDs matched DEV-004 exactly.
+  The 17 diagnostic, two radio, two untracked temporary file and one
+  upload cache expectations remain. Kept paid, replay and recovery
+  exclusions. The step's direct checks passed. Tester retains formal
+  verification after implementation.
+- `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/ruff format --check --no-cache` on the three changed sources
+  and `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed with 100% docstring coverage. `.venv/bin/python -B -c` using
+  `find_spec` and `Path.samefile` matched each working source. Checked
+  `node .standards/bin/check.mjs`, `markdownlint-cli2 --no-globs`
+  on plan and state and `git diff --check`.
+- **Limits.** No public interface, field, version, recovery permission,
+  rate or consent change. No migration. Read-only inspection leaves old
+  files on disk. Execution can withdraw only proven reports. Directory
+  identity relies on filesystem support. Independent changes after the
+  last check, native Windows and actual power loss remain untested.
+  No live calls, recovery of obscured content, private PDF or existing
+  run changes. Both issue reports, tests and other roles' artifacts
+  remained unchanged. Suggested commit
+  `fix: track explicit local schemas across aliases and folder renames`.
 
 ---
 

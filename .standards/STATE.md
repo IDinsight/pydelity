@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-025 to withdraw stale results after local schema edits?`
+`Continue with DEV-005 to record dispatch intents and response receipts?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
