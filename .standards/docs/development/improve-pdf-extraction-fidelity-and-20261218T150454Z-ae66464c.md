@@ -33,8 +33,8 @@ together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
 Of 62 approved steps, DEV-001 and DEV-010 carried forward. DEV-007,
-DEV-019, DEV-002, DEV-020 and DEV-021 are complete for this revision.
-The next step is DEV-004, pending explicit continuation.
+DEV-019, DEV-002, DEV-020, DEV-021 and DEV-004 are complete for this revision.
+The next step is DEV-022, pending explicit continuation.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -1063,7 +1063,7 @@ separate-output controls.
 
 ### DEV-004 — Protect schema selection and dependent publication
 
-`Status`: `PENDING` `Depends On`: `DEV-021` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-021` `Acceptance`:
 `AC-005, AC-017, AC-021, AC-028, AC-030, AC-031`
 
 Batch 4 · I-76
@@ -1093,6 +1093,160 @@ Run `proposing/test_domain_schema.py`. AC and A. Switch PDF and mode with
 intact, lost and corrupt indexes. Inspect preserved files, no accidental mapper
 calls, valid edits and authorized selection by simulation. Check correction
 identity, damaged-pair withdrawal and a free rebuild from matching answers.
+
+**Developer results for the approved revision**
+
+- Implemented [F-014](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-014)
+  and I-76 in batch 4. Five of 32 formal findings and ten of 77 primary
+  catalogue entries have their assigned corrections. Reviewer retains
+  formal disposition. Eight of 62 steps are done including the two carried
+  forward. Keep the recovery frame open. Wait for explicit continuation
+  to DEV-022. No material revision or new public name.
+- Assessed at the repository root on macOS with Python 3.13.9, clean HEAD
+  `6b23ede94beabd8ee674d8eb7ee3e76c03a7adec`. The source diff from
+  `b9d5173` matched DEV-021. SHA-256 of `git diff HEAD -- src/pydelity`
+  is `88a1a9f6a669e5e887e352166268bacafe6f8e38c10ca08300202b3ca4a34121`.
+  Scope, design, decisions, context, review, verification and both issue
+  reports matched the DEV-007 hashes. Reviewed AC-005, AC-017, AC-021,
+  AC-028, AC-030 and AC-031, the design's selection, permission, reuse
+  and publication rules, review AC against A, G through J, the original
+  I-76 report and its independent validation.
+- Used `PYTHONPATH=src .venv/bin/python -B -` with the review A setup,
+  disposable copies of newly generated outputs, dummy keys, loopback-only
+  stand-ins, a nonlocal socket guard, synthetic inputs and the approved
+  `irs_form_1040a_1965_scan.pdf`. Inspected counts, equality, request
+  routes, marker presence, digests, file identity and modification times.
+  Simulated permission with a blank PDF and a stub returning no additional
+  view. Disabled replay. No live calls, charges or concealed content.
+- **Reproduction.** Removing only `current.json` kept the first PDF's
+  proposal and answer on disk. Binding created an empty index, so comparison
+  found no generated schema. The remaining branch assumed an edit and sent
+  the old schema to the second PDF's mapper. Estimate accepted it at USD
+  0.215765. An empty binding, intervening measurement and a foreign edit
+  reproduced the same route. A malformed index already raised `OutputError`.
+  With a valid generation record the PDF switch requested a new proposal.
+- **Routing.** Reran all eleven original cases. With the index missing, 24
+  calls across estimate, run, propose and project, sync and async, on the
+  three provider doubles now raised `ConfigError` before cleanup or requests.
+  The file trees were unchanged. The intact switch with reordered JSON used
+  the proposer each time. No old description reached any request or the new
+  report. Notes said `proposed`, reload matched and repeats were free. A
+  separate schema mapped as `user` on all three. Explicit in-place selection
+  also kept its bytes and time, including on overwrite.
+- **Ownership.** Rejected missing, conflicting, altered and older proposal
+  proof even with the kept answer present. Load hid implicit notes and their
+  dependent results. A first implementation trusted a pending overwrite too
+  early. Forced failure before replacement then allowed a lost or foreign
+  edit to map. After correction both stopped with zero requests. A proven
+  local edit still mapped. A budget stop, pause and document-only run kept
+  uncertain files. Deliberate overwrite reaching schema replaced them.
+  The right edit survived a measurement on another PDF and separate loss of
+  facts, survey or page proof. Each invalidation rebuilt only with the
+  selected edit and resumed for free. Two consecutive PDF switches still
+  produced a fresh standalone proposal.
+- **Permission.** Ordinary and simulated authorized edits stayed separate
+  through mapping, reports and load. Sixteen missing, damaged, conflicting
+  or transplanted binding cases stopped unchanged. The first alias probe
+  showed that hard links bypassed direct and symlink path checks. The final
+  run rejected all four paths including explicit and implicit hard links.
+  Repeated the 20 grant mismatches, CLI switches, neutral reuse, direct
+  denial, digest-gated inspection and the DEV-021 valid input controls.
+- **Correction and publication.** In G stopped after review, before and
+  after replacing the proposal and at index publication. All four resumed
+  to the uninterrupted correction with matching fingerprints, zero estimate
+  and zero requests on full and standalone reuse. Another PDF proposed
+  afresh in each case. Editing after review and undoing a published
+  correction kept the file intact and mapped the edit. H and J covered
+  ten full and schema-only pauses. Changed schemas, instructions and review
+  hid stale notes. Unchanged notes remained reusable. For I and J the
+  French and unset targets kept 36 translations and Spanish retained zero.
+  Missing, malformed and byte-changed copies of either pair member hid both.
+  Forced failures replacing either member or publishing the index also hid
+  both. All nine rebuilt from saved answers with zero requests.
+- **Regression controls.** Before and after the currentness change, AD, Z,
+  AA, AF, T, W, R, S and U produced the same observations. Retained
+  [F-011](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-011)
+  and I-12. Six cancellations and eight preparation failures withheld
+  unchecked work. Estimates preserved the index. Matching and subset
+  resumes needed no requests. Changed settings refreshed affected inputs.
+  W kept all 36 sets of variants and the edit through both stops. AF
+  fetched only the missing page on the matching path.
+- **Estimate and spend.** On the synthetic PDF after document preparation,
+  each schema-only estimate allowed three requests. Each actual proposal or
+  mapping used one first-attempt response, 3,000 input and 600 output
+  tokens, zero cache reads or writes and no separate images. Recovery was
+  off. All holds returned to zero. Saved costs matched the run totals.
+  Estimate and repeat were free after publication. Values below are USD
+  from offline doubles.
+
+| Model | Proposal estimate / hold | Mapping estimate / hold | Ledger per response |
+| ----- | ------------------------ | ----------------------- | ------------------- |
+| Claude Opus 5.5 | 0.347296 / 2.6178 | 0.101348 / 2.610395 | 0.024 |
+| GPT-6.2 Astra | 0.694592 / 5.21776 | 0.202696 / 5.20295 | 0.048 |
+| Gemini 4 Neon | 0.254832 / 1.934688 | 0.070371 / 1.930245 | 0.018 |
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=no --disable-warnings tests/pydelity/proposing/test_domain_schema.py \
+  tests/pydelity/projecting/test_projection.py
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=no --disable-warnings -n 4 \
+  --ignore=tests/pydelity/extracting/test_replay.py \
+  --deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models \
+  --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant \
+  --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results \
+  --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest tests
+```
+
+- **Repository checks.** The final focused run exited 1 with 88 passes,
+  one failure and five warnings in 85.29 seconds. The provider rejection
+  test expects remote text suppressed by DEV-019. Repeated HTTP 400
+  independently. The error withheld that text, the document stayed
+  unchanged, the run recorded failure and no schema was published.
+  Resume requested only proposal and projection. The wider run exited 1
+  with 676 passes, 19 failures and 34 warnings in 117.76 seconds. The
+  preceding run gave the same counts in 118.65 seconds. Both failed node
+  sets matched DEV-021, including the 17 diagnostic and two radio
+  expectations. Retained the live and recovery exclusions. Direct checks
+  satisfy the implementation self-check. Tester owns formal verification.
+- Reran temporary diagnostics after resetting scripted corrections and
+  selecting the right server for undo, correcting the expected unset
+  language behavior and avoiding reuse of the socket guard variable.
+  Kept a single local upload cache per price comparison after changing
+  doubles triggered a missing upload retry. No test artifacts changed.
+- `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache` on the three sources,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed with 100% docstring coverage. `.venv/bin/python -B -c` with
+  `find_spec` and `Path.samefile` confirmed all three installed sources.
+  `node .standards/bin/check.mjs`, `markdownlint-cli2 --no-globs` on
+  plan and state and `git diff --check` passed.
+
+**Implementation Notes**
+
+- Under `src/pydelity/`, `pipeline/runner.py` resolves the selected
+  schema before folder preparation for full and standalone calls.
+  `proposing/domain_schema.py` distinguishes a verified edit from an
+  unknown file and checks the selection before planning. A saved answer
+  by itself cannot authorize replacement. `pipeline/current.py` binds the
+  proposal fingerprint to the PDF, permission, bytes and canonical schema.
+  On invalidation it retains a mode-specific comparison and the original
+  owner proof. During a replacement two possible generations may need
+  both slots. Neither alone proves an edit. Implicit notes, domain,
+  coverage and report dependencies require owner proof and matching
+  content. The existing pair writer and projection readers sufficed.
+- No new persisted field, version, public interface, price, dependency or
+  migration. Old fingerprints cannot prove an edit. Select a safe schema,
+  choose a fresh folder or deliberately overwrite through schema. An
+  unreadable whole index remains an output error. Schema files with
+  multiple hard links require an independent file because their other
+  names cannot be checked without searching unrelated trees. Independent
+  processes and real power loss were not exercised. DEV-022 owns general
+  write identity, DEV-024 report withdrawal and DEV-025 strict parsing
+  and mid-run edit checks. Private PDFs, saved runs, both issue reports
+  and other roles' artifacts stayed unchanged. Suggested commit
+  `fix: bind implicit schema edits to the source PDF and recovery mode`.
 
 ---
 

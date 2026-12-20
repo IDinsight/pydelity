@@ -10,8 +10,8 @@ applies:
   index identifies in this folder. Request or reuse a proposal for the current
   PDF (``proposed``). Ignore spacing and key order. Once a verifier's correction
   is published, restoring the model's original schema by hand counts as an edit.
-- Anything else is the user's edit (``edited``), a file that does not read cleanly
-  included.
+- A change to a proposal bound to this PDF and permission is the user's edit
+  (``edited``). An unbound file requires an explicit choice before planning.
 
 A ``user`` or ``edited`` schema must read cleanly and pass the ``keywords``, ``keys``
 and ``verbatim`` checks, or the run stops with `ConfigError` before any request.
@@ -322,6 +322,16 @@ async def _ask_proposal(
     name = save_answer(answer_file, folder=folder, kind=_PROPOSAL_KIND)
     logger.info("Domain schema: wrote {name}", name=name)
     return answer_file
+
+
+def _check_schema_path(path: Path) -> None:
+    """Refuse aliases whose recovery permission cannot be established."""
+
+    if not publication._independent_schema(path):
+        raise ConfigError(
+            "The schema has multiple hard links and could belong to another "
+            "recovery setting. Select an independent schema file."
+        )._for_display()
 
 
 def _current(
@@ -780,8 +790,16 @@ def _prepare_proposal(*, config: Config, source: "SchemaSource") -> set[str]:
     return known
 
 
+def _proposal_hash(schema: Mapping[str, JsonValue]) -> str:
+    """Compare generated content only in the selected permission mode."""
+
+    return publication._schema_candidate(
+        authorized=publication.authorized(), sha256=canonical_sha256(schema)
+    )
+
+
 def _proposed_schemas(output_folder: Path) -> set[str]:
-    """Find the canonical hashes of generated schemas in this output folder.
+    """Find comparison hashes for generated schemas in this output folder.
 
     A saved answer identifies only its kept schema. The index identifies what
     pydelity wrote to disk, even across a PDF change or a review that stopped
@@ -799,6 +817,10 @@ def _proposed_schemas(output_folder: Path) -> set[str]:
         answer files skipped here.
     """
 
+    hashes = set(publication.previous_proposals(output_folder))
+    if not publication._owns_schema_edit(output_folder):
+        # A saved answer alone cannot identify the editable file's origin.
+        return hashes
     saved = load_answers(
         output_folder / SCHEMA_FOLDER_NAME,
         check_review=False,
@@ -807,11 +829,10 @@ def _proposed_schemas(output_folder: Path) -> set[str]:
         quiet=True,
         schema_version=SCHEMA_ANSWER_SCHEMA_VERSION,
     )
-    hashes = set(publication.previous_proposals(output_folder))
     for answer_file in saved.values():
         # An answer file edited by hand can hold NaN, which no JSON file can.
         try:
-            hashes.add(canonical_sha256(answer_file.kept.domain_schema))
+            hashes.add(_proposal_hash(answer_file.kept.domain_schema))
         except ValueError:
             continue
     return hashes
@@ -823,8 +844,9 @@ def _protect_edit(folder: Path, *, known: set[str]) -> None:
     path = folder / SCHEMA_PROPOSED_FILE_NAME
     if not path.exists():
         return
+    _check_schema_path(path)
     schema, _ = read_schema_file(path)
-    if schema is None or canonical_sha256(schema) not in known:
+    if schema is None or _proposal_hash(schema) not in known:
         raise ConfigError(
             "schema_proposed.json changed during the run. Run again to map the edit."
         )._for_display()
@@ -843,12 +865,10 @@ def _remove_unedited_proposed(output_folder: Path) -> None:
     """
 
     path = output_folder / SCHEMA_PROPOSED_FILE_NAME
-    if not path.is_file():
+    if not path.is_file() or not publication._independent_schema(path):
         return
     schema, _ = read_schema_file(path)
-    if schema is None or canonical_sha256(schema) not in _proposed_schemas(
-        output_folder
-    ):
+    if schema is None or _proposal_hash(schema) not in _proposed_schemas(output_folder):
         return
     publication.invalidate(SCHEMA_PROPOSED_FILE_NAME)
     publication._check_destination(path)
@@ -1493,8 +1513,9 @@ def resolve_schema_source(config: Config) -> SchemaSource:
 
     An explicit ``schema`` gives ``user``. Otherwise ``overwrite`` or a missing
     ``schema_proposed.json`` gives ``proposed``. A file matching a known proposal
-    in this folder also gives ``proposed``, even after a PDF change. Any other
-    file gives ``edited``. Check user schemas and edits without writing files.
+    in this folder also gives ``proposed``, even after a PDF change. Only a
+    change to this PDF's own proposal gives ``edited``. Check user schemas
+    and edits without writing files.
 
     Parameters
     ----------
@@ -1510,13 +1531,15 @@ def resolve_schema_source(config: Config) -> SchemaSource:
     Raises
     ------
     ConfigError
-        If a ``user`` or ``edited`` schema cannot be read, is not valid JSON,
+        If the proposal's origin is uncertain or a ``user`` or ``edited``
+        schema cannot be read, is not valid JSON,
         repeats a name in an object, is not an object at the top, or fails the
         ``keywords``, ``keys`` or ``verbatim`` check. The message names the file and
         each problem, and for ``schema_proposed.json``, the ways on.
     """
 
     if config.schema is not None:
+        _check_schema_path(config.schema)
         schema, problems = check_user_schema(config.schema)
         if schema is None or problems:
             raise _unusable(config.schema, edited=False, problems=problems)
@@ -1532,16 +1555,25 @@ def resolve_schema_source(config: Config) -> SchemaSource:
     proposed = SchemaSource(file=path, kind="proposed", schema=None, sha256=None)
     if config.overwrite or not path.exists():
         return proposed
+    _check_schema_path(path)
     schema, problems = check_user_schema(path)
-    # A file pydelity wrote holds a saved proposal's kept schema, which may fail checks.
-    if schema is not None:
-        sha256 = canonical_sha256(schema)
-        if sha256 in _proposed_schemas(config.output_folder):
-            return proposed
+    # A known proposal can fail checks. Compare it before validating an edit.
+    if schema is not None and _proposal_hash(schema) in _proposed_schemas(
+        config.output_folder
+    ):
+        return proposed
+    if not publication._owns_schema_edit(config.output_folder):
+        raise ConfigError(
+            "Cannot confirm that schema_proposed.json belongs to this PDF and "
+            "recovery setting. Select a schema explicitly, choose a separate "
+            "output folder, or use --overwrite --no-pause to request a new proposal."
+        )._for_display()
     if schema is None or problems:
         raise _unusable(path, edited=True, problems=problems)
     logger.info(
         "Domain schema: {name} was edited, so it is used as your schema",
         name=SCHEMA_PROPOSED_FILE_NAME,
     )
-    return SchemaSource(file=path, kind="edited", schema=schema, sha256=sha256)
+    return SchemaSource(
+        file=path, kind="edited", schema=schema, sha256=canonical_sha256(schema)
+    )

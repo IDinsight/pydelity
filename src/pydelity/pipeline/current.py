@@ -152,8 +152,9 @@ class _Index(BaseModel):
     dependencies: _Retained = Field(
         default_factory=_Retained, exclude_if=lambda hashes: not hashes
     )
-    # Across a PDF change or interrupted replacement, either generated schema
-    # can remain on disk. These hashes identify them without publishing either.
+    # Keep a generated schema's comparison hash and its owner proof while
+    # unpublished. During a replacement with two possible generated files,
+    # retain both comparisons instead. Neither proves ownership of an edit.
     proposal_sha256: tuple[_Hash, ...] = Field(
         default=(), exclude_if=lambda hashes: not hashes, max_length=2
     )
@@ -383,7 +384,7 @@ def _dependencies_match(*, folder: Path, index: _Index, name: str) -> bool:
         seen.add(current)
         for key, expected in index.outputs[current].dependencies.items():
             if key == "schema_proposed.json":
-                if not _same_schema(folder / key, expected=expected):
+                if not _owns_schema(index) or _schema_digest(folder / key) != expected:
                     return False
                 continue
             entry = index.outputs.get(key)
@@ -520,6 +521,7 @@ def _entry(*, data: bytes, index: _Index, name: str) -> _Output:
         proposal = fingerprint(value["verdict"])
     if name == "schema_proposed.json":
         proposal = fingerprint(json.loads(data))
+        inputs = _schema_fingerprint(index=index, proposal=proposal, sha256=digest)
     return _Output(
         dependencies=_dependencies(index=index, name=name, value=value),
         fingerprint=inputs,
@@ -544,6 +546,25 @@ def _filter_report(index: _Index) -> None:
     for name in index.outputs:
         if name.startswith("report/"):
             _suspend_asset(index=index, name=name)
+
+
+def _filter_schema(index: _Index) -> None:
+    """Discard conflicting or unbound proposal metadata, never the file."""
+
+    name = "schema_proposed.json"
+    entry = index.outputs.get(name)
+    if entry is None:
+        return
+    if (
+        index.proposal_sha256
+        or entry.proposal_sha256 is None
+        or entry.fingerprint
+        != _schema_fingerprint(
+            index=index, proposal=entry.proposal_sha256, sha256=entry.sha256
+        )
+    ):
+        del index.outputs[name]
+        index.proposal_sha256 = ()
 
 
 def _filter_visibility(index: _Index) -> None:
@@ -584,6 +605,17 @@ def _in_recovered(path: Path) -> bool:
     return any(part.casefold() == "recovered" for part in path.parts)
 
 
+def _independent_schema(path: Path) -> bool:
+    """Avoid reading a hard-linked proposal from a different permission mode.
+
+    A second name may be in a recovered directory. Do not search other
+    result trees to discover it. Missing files still follow normal selection.
+    """
+
+    stat = _stat(path)
+    return stat is None or stat.st_nlink == 1
+
+
 def _index(
     folder: Path, *, assets: dict[Path, str] | None = None, authorized: bool
 ) -> _Index | None:
@@ -613,6 +645,7 @@ def _index(
         # withheld. Their hashes grant no permission to reuse the images.
         if assets is not None and _is_asset(name):
             assets[folder / name] = entry.sha256
+    _filter_schema(index)
     _filter_visibility(index)
     _filter_report(index)
     return index
@@ -668,6 +701,22 @@ def _matches_asset(path: Path) -> bool:
         return False
     _reject_link(path)
     return path.is_file() and _digest(path.read_bytes()) == active.asset_hashes[path]
+
+
+def _owns_schema(index: _Index) -> bool:
+    """Require the original PDF and permission before treating a change as an edit."""
+
+    hashes = _schema_hashes(index)
+    return bool(hashes) and hashes[1:] == (
+        _schema_owner(candidate=hashes[0], index=index),
+    )
+
+
+def _owns_schema_edit(folder: Path) -> bool:
+    """Check the selected folder's proof independently of its current PDF label."""
+
+    bound = _locate(folder / "schema_proposed.json")
+    return bound is not None and _owns_schema(bound[0])
 
 
 def _preflight() -> None:
@@ -800,16 +849,6 @@ def _run_files(*, index: _Index, value: dict[str, Any]) -> set[str]:
     }
 
 
-def _same_schema(path: Path, *, expected: str) -> bool:
-    """Ignore JSON spacing and key order when checking a proposal or edit."""
-
-    _locate(path)
-    try:
-        return fingerprint(json.loads(path.read_bytes())) == expected
-    except (OSError, ValueError, RecursionError):
-        return False
-
-
 def _save(*, folder: Path, index: _Index) -> None:
     """Replace the complete index in one atomic write."""
 
@@ -820,13 +859,72 @@ def _save(*, folder: Path, index: _Index) -> None:
     )
 
 
+def _schema_candidate(*, authorized: bool, sha256: str) -> str:
+    """Recognize generated content across PDFs only within its permission mode."""
+
+    return fingerprint([authorized, sha256])
+
+
+def _schema_digest(path: Path) -> str | None:
+    """Ignore JSON spacing and key order when checking a proposal or edit."""
+
+    _locate(path)
+    if not _independent_schema(path):
+        return None
+    try:
+        return fingerprint(json.loads(path.read_bytes()))
+    except (OSError, ValueError, RecursionError):
+        return None
+
+
+def _schema_fingerprint(*, index: _Index, proposal: str, sha256: str) -> str:
+    """Bind the published bytes and canonical comparison to the source."""
+
+    return fingerprint([index.pdf_sha256, index.recover_obscured, proposal, sha256])
+
+
 def _schema_hashes(index: _Index) -> tuple[str, ...]:
-    """Return the published schema's hash or the candidates left by an interruption."""
+    """Retain the generation and its original owner across invalidation."""
 
     entry = index.outputs.get("schema_proposed.json")
-    if entry is not None and entry.proposal_sha256 is not None:
-        return (entry.proposal_sha256,)
-    return index.proposal_sha256
+    if entry is None or entry.proposal_sha256 is None:
+        return index.proposal_sha256
+    candidate = _schema_candidate(
+        authorized=index.recover_obscured, sha256=entry.proposal_sha256
+    )
+    return candidate, _schema_owner(candidate=candidate, index=index)
+
+
+def _schema_owner(*, candidate: str, index: _Index) -> str:
+    """Tie an edit to the PDF and permission that generated its starting point."""
+
+    return fingerprint([index.pdf_sha256, index.recover_obscured, candidate])
+
+
+def _schema_replacement(
+    *, folder: Path, index: _Index, replacement: _Output | None
+) -> tuple[str, ...]:
+    """Keep both possible generations until the replacement is published."""
+
+    previous = _schema_hashes(index)
+    if replacement is None or replacement.proposal_sha256 is None:
+        return previous[:1]
+    pending = _schema_candidate(
+        authorized=index.recover_obscured, sha256=replacement.proposal_sha256
+    )
+    # A failed overwrite must never confer ownership on the old file.
+    # Until publication succeeds, only an existing owner can keep editing.
+    if not previous:
+        return (pending,)
+
+    digest = _schema_digest(folder / "schema_proposed.json")
+    if digest is not None:
+        prior = _schema_candidate(authorized=index.recover_obscured, sha256=digest)
+        if prior in previous and prior != pending:
+            return pending, prior
+    if _owns_schema(index):
+        return pending, _schema_owner(candidate=pending, index=index)
+    return (pending,)
 
 
 def _source(path: Path) -> _Snapshot | None:
@@ -943,17 +1041,9 @@ def _withdraw(
         if active is not None and active.pending_plain:
             index.dependencies["translation"] = active.pending_plain
     elif "schema_proposed.json" in names:
-        # Save both possible identities before replacing the file. A crash
-        # can occur on either side of the rename, before the next index write.
-        pending = None if replacement is None else replacement.proposal_sha256
-        previous = _schema_hashes(index)
-        index.proposal_sha256 = () if pending is None else (pending,)
-        for digest in previous:
-            if digest != pending and _same_schema(
-                folder / "schema_proposed.json", expected=digest
-            ):
-                index.proposal_sha256 += (digest,)
-                break
+        index.proposal_sha256 = _schema_replacement(
+            folder=folder, index=index, replacement=replacement
+        )
     elif not removed:
         return
     for key in removed:
@@ -1258,7 +1348,7 @@ def previous_plain() -> dict[str, str]:
 
 
 def previous_proposals(folder: Path) -> tuple[str, ...]:
-    """Identify the last published proposal or an interrupted replacement.
+    """Return comparison hashes for a proposal or an interrupted replacement.
 
     A saved review can already hold a correction while the file still holds
     the proposal published before that review.

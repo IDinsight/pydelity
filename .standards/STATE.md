@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-004 to protect schema selection and dependent publication?`
+`Continue with DEV-022 to identify owned writes before cleaning up?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

@@ -2696,7 +2696,10 @@ async def _open(config: Config) -> PdfInfo:
 
 
 async def _open_run(
-    *, config: Config, decide_over_max_cost: OverMaxCostDecision
+    *,
+    config: Config,
+    decide_over_max_cost: OverMaxCostDecision,
+    with_schema: bool = False,
 ) -> _Run:
     """Open the PDF, prepare the output folder and start a run that writes no record.
 
@@ -2707,6 +2710,8 @@ async def _open_run(
     decide_over_max_cost
         Called with the warning's details when the run could exceed ``max_cost``;
         returns whether to continue.
+    with_schema
+        Settle the schema source before preparing any outputs.
 
     Returns
     -------
@@ -2716,21 +2721,24 @@ async def _open_run(
     Raises
     ------
     ConfigError
-        If ``pages`` names a page past the PDF's last page.
+        If the page selection or schema source cannot be used.
     PdfError
         If the PDF is empty, password-protected or cannot be opened.
     """
 
     pdf = await _open(config)
     selected = _selected_pages(config=config, pdf=pdf)
+    source = resolve_schema_source(config) if with_schema else None
     _prepare_folder(config.output_folder)
     _warn_other_pdf(folder=config.output_folder, sha256=pdf.sha256)
-    return _new_run(
+    run = _new_run(
         config=config,
         decide_over_max_cost=decide_over_max_cost,
         pdf=pdf,
         selected=selected,
     )
+    run.schema_source = source
+    return run
 
 
 async def _page_breaks(
@@ -4737,8 +4745,8 @@ async def run_pipeline(
     pdf = await _open(config)
     selected = _selected_pages(config=config, pdf=pdf)
     folder = config.output_folder
-    _prepare_folder(folder)
     source = None if config.document_only else resolve_schema_source(config)
+    _prepare_folder(folder)
 
     run = _new_run(
         config=config,
@@ -4852,9 +4860,10 @@ async def run_projection_step(
         answer for a batch of texts or translations.
     """
 
-    run = await _open_run(config=config, decide_over_max_cost=decide_over_max_cost)
+    run = await _open_run(
+        config=config, decide_over_max_cost=decide_over_max_cost, with_schema=True
+    )
     run.projects = True
-    run.schema_source = resolve_schema_source(config)
     await _steps(run, confirm=None, last=_PROJECTION_STEP, pause=False)
     return run.domain
 
@@ -4922,8 +4931,9 @@ async def run_schema_step(
         answer for a batch of texts or translations.
     """
 
-    run = await _open_run(config=config, decide_over_max_cost=decide_over_max_cost)
-    run.schema_source = resolve_schema_source(config)
+    run = await _open_run(
+        config=config, decide_over_max_cost=decide_over_max_cost, with_schema=True
+    )
     await _steps(run, confirm=None, last=_SCHEMA_STEP, pause=False)
     return run.schema_notes
 
