@@ -1085,6 +1085,7 @@ async def make_projection(
         If the plan asks the model and ``model`` is ``None``.
     """
 
+    publication._check_schema()
     if plan.domain is not None and plan.coverage is not None:
         return ProjectionResult(asked=False, coverage=plan.coverage, domain=plan.domain)
 
@@ -1107,6 +1108,7 @@ async def make_projection(
             """Ask for or review a window's answer once fewer than the limit run."""
 
             async with limit:
+                await asyncio.to_thread(publication._check_schema)
                 found[planned.request.window.id] = await _answer_window(
                     planned, folder=folder, model=model, verify=plan.verify
                 )

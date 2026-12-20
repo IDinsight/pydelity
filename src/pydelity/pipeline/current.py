@@ -25,6 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 # Package Library
 from pydelity.errors import ConfigError, OutputError, PdfError
+from pydelity.proposing import validators as schema_rules
 from pydelity.utils import files
 from pydelity.utils.fingerprints import fingerprint
 from pydelity.utils.pdf import (
@@ -69,6 +70,7 @@ _RESULT_FILES = (
     "schema_proposed.json",
     *_PAIR,
 )
+_SCHEMA_OUTPUTS = ("schema_notes.json", *_PAIR)
 _SHARED = ("cost.jsonl", "uploads.json")
 type _Hash = Annotated[str, Field(pattern=r"^sha256:[a-f0-9]{64}$")]
 _Retained = TypedDict(
@@ -79,6 +81,13 @@ _Retained = TypedDict(
     },
     total=False,
 )
+
+
+@dataclass(frozen=True)
+class _EditableSchema:
+    """Expect this canonical schema, or an absent file before a proposal."""
+
+    sha256: str | None
 
 
 class _File(BaseModel):
@@ -179,6 +188,10 @@ class _Index(BaseModel):
     )
 
 
+class _SchemaChanged(ConfigError):
+    """The selected proposal changed after the call planned its work."""
+
+
 @dataclass
 class _Session:
     """Keep the decision local to one call, including concurrent page writes."""
@@ -189,6 +202,7 @@ class _Session:
     # Keep the last committed bytes separate from in-progress changes such
     # as the first half of a domain and coverage pair.
     bindings: dict[Path, tuple[_File, bytes]] = field(default_factory=dict, repr=False)
+    editable: _EditableSchema | None = None
     indexes: dict[Path, _Index] = field(default_factory=dict)
     inputs: list[_Input] = field(default_factory=list, repr=False)
     lock: RLock = field(default_factory=RLock)
@@ -424,6 +438,8 @@ def _check_output(
 ) -> _File | None:
     """Check the particular output's ownership and replacement rules."""
 
+    if name == "schema_proposed.json" or name in _SCHEMA_OUTPUTS:
+        _check_schema()
     if (
         planning
         and name == "report.html"
@@ -487,8 +503,31 @@ def _check_report(folder: Path) -> None:
 def _check_report_inputs(folder: Path) -> None:
     """Check the manifest's JPEGs and the run's page files and crops."""
 
+    _check_schema()
     for name in _REPORT_INPUTS:
         read(folder / name)
+
+
+def _check_schema() -> None:
+    """Reject a changed proposal before using the selected schema again."""
+
+    active = _ACTIVE.get()
+    if active is None or active.editable is None:
+        return
+    path = active.selected / "schema_proposed.json"
+    expected = active.editable.sha256
+    if expected is None:
+        unchanged = not path.exists() and not path.is_symlink()
+    else:
+        try:
+            unchanged = _schema_digest(path, overwrite=active.overwrite) == expected
+        except OutputError:
+            unchanged = False
+    if not unchanged:
+        raise _SchemaChanged(
+            "schema_proposed.json changed during the run. "
+            "Run again to use the current schema."
+        )._for_display()
 
 
 def _clean_writes(folder: Path) -> list[Path]:
@@ -703,7 +742,7 @@ def _entry(*, data: bytes, index: _Index, name: str) -> _Output:
     if name.startswith("page_breaks/"):
         proposal = fingerprint(value["verdict"])
     if name == "schema_proposed.json":
-        proposal = fingerprint(json.loads(data))
+        proposal = _proposal_digest(data)
         inputs = _schema_fingerprint(index=index, proposal=proposal, sha256=digest)
     return _Output(
         dependencies=_dependencies(index=index, name=name, value=value),
@@ -843,6 +882,10 @@ def _finish_write(
     index = active.indexes[folder]
     del index.pending_writes[temporary.relative_to(folder).as_posix()]
     index.owned_files[name] = entry
+    if name == "schema_proposed.json":
+        _watch_schema(_proposal_digest(data))
+    if name in _SCHEMA_OUTPUTS:
+        _check_schema()
     if name == "report.html":
         active.asset_hashes[path] = entry.sha256
         _check_report(folder)
@@ -1114,6 +1157,26 @@ def _preflight() -> None:
             _check_replacement(path=path, planning=True)
 
 
+def _proposal_current(*, path: Path, sha256: str) -> bool:
+    """Avoid rewriting a matching proposal already published for this PDF."""
+
+    bound = _locate(path)
+    if bound is None:
+        return False
+    index, name = bound
+    entry = index.outputs.get(name)
+    return entry is not None and entry.proposal_sha256 == sha256
+
+
+def _proposal_digest(data: bytes) -> str:
+    """Require the generated file to pass the same decoding as a saved proposal."""
+
+    schema, _ = schema_rules._schema_object(data)
+    if schema is None:
+        raise OutputError("Cannot publish an invalid schema.")._for_display()
+    return schema_rules.canonical_sha256(schema)
+
+
 def _publish(*, data: bytes, path: Path, snapshot: _Output | None = None) -> None:
     """Commit a file and publish its hash only after replacement succeeds."""
 
@@ -1325,16 +1388,32 @@ def _schema_candidate(*, authorized: bool, sha256: str) -> str:
     return fingerprint([authorized, sha256])
 
 
-def _schema_digest(path: Path) -> str | None:
-    """Ignore JSON spacing and key order when checking a proposal or edit."""
+def _schema_digest(path: Path, *, overwrite: bool = False) -> str | None:
+    """Compare strict schema content without adopting an untrusted edit.
 
-    _locate(path)
+    A kept machine proposal can have recorded check failures. Only an
+    explicit overwrite can replace a malformed file, and only if its bytes
+    have stayed the same since selection.
+    """
+
+    bound = _locate(path)
     if not _independent_schema(path):
         return None
     try:
-        return fingerprint(json.loads(path.read_bytes()))
-    except (OSError, ValueError, RecursionError):
+        data = path.read_bytes()
+    except OSError:
         return None
+    schema, _ = schema_rules._schema_object(data)
+    if schema is None:
+        return _digest(data) if overwrite else None
+    digest = schema_rules.canonical_sha256(schema)
+    if overwrite or bound is None:
+        return digest
+    index, _ = bound
+    candidate = _schema_candidate(authorized=index.recover_obscured, sha256=digest)
+    if candidate not in _schema_hashes(index) and schema_rules._schema_problems(schema):
+        return None
+    return digest
 
 
 def _schema_fingerprint(*, index: _Index, proposal: str, sha256: str) -> str:
@@ -1353,6 +1432,22 @@ def _schema_hashes(index: _Index) -> tuple[str, ...]:
         authorized=index.recover_obscured, sha256=entry.proposal_sha256
     )
     return candidate, _schema_owner(candidate=candidate, index=index)
+
+
+def _schema_link(entry: _Output, *, folder: Path, value: dict[str, Any]) -> bool:
+    """Check the notes against their source without opening an external path."""
+
+    expected = entry.dependencies.get("schema_proposed.json")
+    if value["schema_source"] == "user":
+        if expected is not None:
+            return False
+        # An explicit selection needs no generation proof. Only the editable
+        # file in this folder can be rechecked on a PDF-free load.
+        path = folder / "schema_proposed.json"
+        if value["schema_file"] != str(path):
+            return True
+        expected = _schema_digest(path)
+    return expected == schema_rules.canonical_sha256(value["domain_schema"])
 
 
 def _schema_owner(*, candidate: str, index: _Index) -> str:
@@ -1418,6 +1513,32 @@ def _source(path: Path) -> _Snapshot | None:
     if active.source is None or active.source.path != path:
         raise PdfError("The PDF does not match this call.")._for_display()
     return active.source
+
+
+def _stale_schema(folder: Path) -> bool:
+    """Recheck the local proposal only if the published notes used it."""
+
+    bound = _locate(folder / "schema_notes.json")
+    if bound is None:
+        return False
+    index, name = bound
+    notes = index.outputs.get(name)
+    if notes is None:
+        return False
+    expected = notes.dependencies.get("schema_proposed.json")
+    if expected is not None and (
+        not _owns_schema(index)
+        or _schema_digest(folder / "schema_proposed.json") != expected
+    ):
+        return True
+    # A missing link could otherwise look like an independent supplied schema.
+    try:
+        data = (folder / name).read_bytes()
+        return _digest(data) != notes.sha256 or not _schema_link(
+            notes, folder=folder, value=json.loads(data)
+        )
+    except (KeyError, OSError, RecursionError, TypeError, ValueError):
+        return True
 
 
 def _stat(path: Path) -> os.stat_result | None:
@@ -1499,6 +1620,14 @@ def _visible_fingerprint(
             "visibility_sha256": visibility_sha256,
         }
     )
+
+
+def _watch_schema(sha256: str | None) -> None:
+    """Remember the editable schema at selection or after our own write."""
+
+    active = _ACTIVE.get()
+    if active is not None:
+        active.editable = _EditableSchema(sha256=sha256)
 
 
 def _withdraw(
@@ -1723,7 +1852,12 @@ def matches(*, data: bytes, model: BaseModel, path: Path) -> bool:
     if entry is None or entry.sha256 != _digest(data):
         return False
     if name in {"document.json", "schema_notes.json", "domain.json"}:
-        _check_links(model.model_dump(mode="json"))
+        value = model.model_dump(mode="json")
+        _check_links(value)
+        if name == "schema_notes.json" and not _schema_link(
+            entry, folder=path.parent, value=value
+        ):
+            return False
     if entry.fingerprint == entry.suspended_fingerprint(
         name=name, pdf_sha256=index.pdf_sha256
     ):
@@ -1768,6 +1902,7 @@ def pair(folder: Path) -> Generator[None]:
         return
     with active.lock:
         index = active.indexes[folder]
+        _check_schema()
         invalidate(*_PAIR)
         active.pairing = True
         try:
@@ -1777,7 +1912,9 @@ def pair(folder: Path) -> Generator[None]:
                 coverage
             ].sha256
             index.outputs[coverage].dependencies[domain] = index.outputs[domain].sha256
+            _check_schema()
             _save(folder=folder, index=index)
+            _check_schema()
         except BaseException:
             for key in _PAIR:
                 index.outputs.pop(key, None)
@@ -2027,6 +2164,8 @@ def session(*, direct: bool | None, neutral: bool) -> Generator[_Session]:
     token = _ACTIVE.set(active)
     try:
         yield active
+    except _SchemaChanged as conflict:
+        raise ConfigError(str(conflict))._for_display() from None
     finally:
         active.source = None
         _ACTIVE.reset(token)

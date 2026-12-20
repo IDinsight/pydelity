@@ -14,6 +14,7 @@ pages.
 """
 
 # Standard Library
+import asyncio
 import json
 import math
 import re
@@ -59,6 +60,7 @@ from pydelity.costs.ledger import append_entry
 from pydelity.costs.pricing import price_response, price_usage
 from pydelity.costs.schemas import LedgerEntry
 from pydelity.errors import ProviderError, _http_status
+from pydelity.pipeline import current as publication
 from pydelity.providers.profiles import ModelChoice
 from pydelity.schema_versions import LEDGER_SCHEMA_VERSION
 from pydelity.utils.pdf import PdfInfo, PdfRange
@@ -777,6 +779,8 @@ class LedgerModel(WrapperModel):
             parameters=model_request_parameters,
         )
         async with self._context.guard.reserve(upper_bound):
+            if self._context.step in ("schema", "projection"):
+                await asyncio.to_thread(publication._check_schema)
             try:
                 response = await super().request(
                     messages, model_settings, model_request_parameters
@@ -840,6 +844,8 @@ class LedgerModel(WrapperModel):
             parameters=model_request_parameters,
         )
         async with self._context.guard.reserve(upper_bound):
+            if self._context.step in ("schema", "projection"):
+                await asyncio.to_thread(publication._check_schema)
             stream: StreamedResponse | None = None
             try:
                 async with super().request_stream(

@@ -33,9 +33,9 @@ together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
 Of 62 approved steps, DEV-001 and DEV-010 carried forward. DEV-007,
-DEV-019, DEV-002, DEV-020, DEV-021, DEV-004, DEV-022, DEV-023 and DEV-024
-are complete for this revision. The next step is
-DEV-025, pending explicit continuation.
+DEV-019, DEV-002, DEV-020, DEV-021, DEV-004, DEV-022, DEV-023, DEV-024
+and DEV-025 are complete for this revision. The next step is
+DEV-005, pending explicit continuation.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -1816,7 +1816,7 @@ identity.
 
 ### DEV-025 — Recheck editable schema bytes through publication
 
-`Status`: `PENDING` `Depends On`: `DEV-004, DEV-024` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-004, DEV-024` `Acceptance`:
 `AC-017, AC-021, AC-028, AC-034`
 
 Batch 13 · I-14, I-45
@@ -1845,6 +1845,176 @@ Run `proposing/test_validators.py`, `proposing/test_domain_schema.py`. Inject
 edits before mapping, between windows, during each pair write and before return.
 Compare duplicate and escaped keys, UTF-16, reformatting and a real change.
 Check estimate, sends, returned result, load, HTML and subsequent reuse.
+
+**Developer results for the approved revision**
+
+- Completed I-14 and I-45, the user rework in DEV-025. Both validated
+  at P2. All four steps in batch 13 are done. Seven of 32 formal findings
+  and 15 of 77 primary catalogue entries have their assigned corrections.
+  No additional formal finding here. Reviewer retains disposition. Twelve
+  of 62 steps are done including the two carried forward. Keep recovery
+  frame 1 open and pause before DEV-005. No plan revision or new public name.
+- Assessed at the repository root on macOS with Python 3.13.9. Clean HEAD
+  `7e420bf91806f984539451180f94ce360e63dc69` included the recorded DEV-024
+  source diff from `bd129e6`. SHA-256 of `git diff HEAD -- src/pydelity`
+  after this step is
+  `e045607188d6c201cad15a8a2083c84067d11a1c7e6cc0b0ae353d118accc34f`.
+  Scope, design, decisions, context, review, verification and both issue
+  reports matched the DEV-007 hashes. Reconciled AC-017, AC-021, AC-028
+  and AC-034, design lines 988–1001, review G,
+  [F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-001),
+  [F-014](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-014),
+  [F-015](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-015),
+  `artifacts/issues_to_fix.md` lines 574–588 and 659–677 and
+  `artifacts/issues_validation.md` lines 727–746 and 785–799.
+- Ran `PYTHONPATH=src .venv/bin/python -B -` at the root with review A's
+  loopback providers, dummy keys, external connections blocked, replay
+  disabled, temporary outputs, `irs_form_1040a_1965_scan.pdf` and synthetic
+  inputs. For simulated permission checks used blank pages and a stub
+  returning no supplemental view. Compared file identities, hashes,
+  publication links, request roles, estimate, result, `load` and HTML.
+  No live calls, charges or recovery of obscured content.
+- **I-45.** At HEAD raw JSON decoding accepted UTF-16 with and without
+  a byte order mark, UTF-32 and duplicate nested keys, including an
+  escaped equivalent of `text` followed by the original. Reload returned
+  the completed record, notes, domain and coverage. Estimate and execution
+  rejected the files. Overflow and an oversized integer raised `ValueError`.
+  Restored a good publication before each edit. All ten invalid variants,
+  including malformed JSON, an unsupported keyword and an unpaired
+  surrogate, now hide those results. Estimate and execution raise
+  `ConfigError` without sending or changing the edit. Reads preserve
+  files. Execution withdrew the proven old report. Reordering keys and
+  restoring valid UTF-8 both allowed reuse at zero cost. A valid change
+  to the description hid the old results and gave a positive estimate.
+- **I-14.** At HEAD the call kept using its selected schema after an edit.
+  All seven injections returned stale completed results with one mapper
+  and one projector request. Reload hid them. The last edit also left
+  stale HTML. Repeated with the same injections. A change before mapping
+  now sends nothing. Renaming `text` to `heading` or changing only the
+  description at projection entry, and editing just after the notes
+  rename, stop after the mapper. Editing after either pair rename or at
+  the final summary retains both charges. All seven preserve the edit,
+  raise `ConfigError` and leave a failed record without stale results or
+  HTML. Retrying the rename and description changes remapped and projected
+  with two requests at USD 0.048 in the simulation. Result matched reload
+  and the next repeat was free.
+- **Dispatch and presentation.** With two windows and concurrency one,
+  an edit after the first saved answer stopped the next window or its
+  pending verifier. Replanning used one mapper and two projectors.
+  Editing inside reservation prevented dispatch. An edit before mapping
+  review stopped the verifier. Reordering keys allowed both windows.
+  A separate supplied file remained independent. Explicit selection of
+  the editable file caught an edit after the mapper. Also injected deletion,
+  invalid bytes, replacement and late changes during `propose_schema`,
+  `aproject`, result construction, report return and report and pair
+  index saves. No stale return or publication. Reversion reused matching
+  answers. An edit during load or estimate hid the result or stopped
+  the estimate without writing the index.
+- **Ownership and interruption.** Additional probes found missing or
+  inconsistent links from notes could allow stale reload. Both now
+  withhold the result and replan. Restoring identical content in a new
+  file no longer triggers an unnecessary replacement. Deliberate overwrite
+  reaching schema replaced unchanged invalid and edited inputs and stopped
+  for two intervening changes. Kept cancellation after the proposal rename
+  by recording the new expectation at that rename. Forced interrupts after
+  review, before and after rename and before the index save all resumed
+  with the kept correction and no requests. Concurrent edits preserved
+  `CancelledError` and interrupted status or `OSError` and failed status.
+  Ordinary conflicts raised `ConfigError`. The next schema call used
+  the mapper and verifier. Restricted withdrawal to proven ownership
+  after a transplanted index exposed unsafe cleanup. All 16 permission
+  and provenance cases and four alias denials passed.
+- **Regression controls.** AD, Z, AA, AF, T, W, R, S and U matched all
+  93 baseline observations, including
+  [F-011](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-011)
+  and I-12. Repeated 20 grant mismatches, veto, CLI switches, neutral
+  reuse, gated load, separated reports and cleanup controls. Simulated
+  survey and proposal HTTP 400 responses each stopped after one rejection
+  with no private marker in diagnostics or saved results. The proposal
+  retry reused the document and sent only proposer and projector.
+- **Cost comparison.** After schema-only preparation, changed the
+  description with recovery off and `max_cost` USD 500. Each estimate
+  allowed three schema and three projection requests. Actual simulated
+  responses were one mapper and one projector, each with 3,000 input and
+  600 output tokens. One mapping PDF, no separate images, cache reads,
+  cache writes or retries. Ledger sums equaled run cost. Holding amounts
+  returned to zero. Reordering was free. An edit during reservation sent
+  nothing and left each ledger unchanged. All amounts below are in USD.
+
+| Model | Estimate | Mapper and projector holds | Ledger |
+| ----- | -------- | -------------------------- | ------ |
+| Claude Opus 5.5 | 0.229921 | 2.662055, 2.597690 | 0.048 |
+| GPT-6.2 Astra | 0.459842 | 5.28843, 5.19538 | 0.096 |
+| Gemini 4 Neon | 0.155715 | 1.941249, 1.942614 | 0.036 |
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=no --disable-warnings -n 4 \
+  tests/pydelity/proposing/test_validators.py \
+  tests/pydelity/proposing/test_domain_schema.py \
+  tests/pydelity/projecting/test_projection.py \
+  tests/pydelity/providers/test_ledger_model.py \
+  tests/pydelity/report/test_html.py \
+  tests/pydelity/pipeline/test_runner.py
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=no --disable-warnings -n 4 \
+  --ignore=tests/pydelity/extracting/test_replay.py \
+  --deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models \
+  --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant \
+  --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results \
+  --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest tests
+```
+
+- **Repository checks.** Focused suite exited 1 with 142 passes, three
+  failures and 29 warnings in 47.95 seconds. The two provider diagnostic
+  expectations and the untracked temporary file expectation persisted.
+  The direct checks above confirmed redaction and repair of tracked facts
+  and survey while preserving an untracked file. The wider suite exited
+  1 with 673 passes, 22 failures and 34 warnings in 130.80 seconds.
+  The failed test IDs matched DEV-024 with no additions or removals,
+  comprising 17 diagnostic assertions, two radio cases and three untracked
+  file cases. Retained live, replay and recovery exclusions. The DEV-025
+  self-check passed. Tester retains formal verification.
+- `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache` on the six changed sources,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed with 100% docstring coverage. `.venv/bin/python -B -c` using
+  `find_spec` and `Path.samefile` verified all six installed sources.
+  `node .standards/bin/check.mjs`, `markdownlint-cli2 --no-globs` on
+  plan and state and `git diff --check` passed.
+
+**Implementation Notes**
+
+- Under `src/pydelity/`, `proposing/validators.py` shares strict UTF-8
+  decoding, duplicate decoded name detection and schema checks between
+  selection and comparison. Reject values that cannot form finite UTF-8
+  JSON. Kept diagnostic serialization independent of the prompt renderer
+  to avoid an import cycle. `proposing/domain_schema.py` tracks the
+  selected editable content or expected absence. Preserve independent
+  supplied snapshots, known proposal warnings and deliberate overwrite.
+  Skip rewriting an equivalent published proposal.
+- `pipeline/current.py` keeps the expected digest in the call. Track
+  malformed bytes only to protect an explicit overwrite. Validate the
+  notes against their embedded schema and dependency. Check the source
+  around publication of notes, both domain and coverage files, their index
+  and the report. `projecting/projection.py` rechecks each admitted
+  window. `providers/ledger_model.py` checks schema and projection sends
+  inside the hold for both streaming and ordinary requests, including
+  retries and reviewers. `pipeline/runner.py` guards estimates, projection,
+  standalone calls, reports, final return and reload. Withhold affected
+  outputs, keep prior answers and charges, and preserve concurrent
+  cancellation, budget stops and original failures.
+- A meaningful edit requires a fresh plan on the next call. Reads can
+  hide earlier results without changing files. Execution can withdraw
+  owned HTML. Stale JSON can remain on disk outside the current results.
+  Unproven files stay untouched. No public interface, persisted field,
+  version, permission, pricing or spending rule changed. No migration.
+  Rechecking costs local reads and parsing. It cannot recall requests
+  already sent or prevent independent edits after the last check.
+  Actual power loss was not tested. No private PDFs, saved runs, issue
+  reports or other roles' artifacts changed. Suggested commit
+  `fix: recheck editable schemas before dispatch and publication`.
 
 ---
 

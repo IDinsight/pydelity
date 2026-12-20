@@ -52,8 +52,8 @@ import json
 import secrets
 
 from collections import Counter
-from collections.abc import AsyncGenerator, Callable, Collection, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import AsyncGenerator, Callable, Collection, Generator, Sequence
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -1924,11 +1924,59 @@ async def _finish(
     for step in run.steps:
         if step.status is None:
             step.end("failed" if status == "failed" else "stopped", error=error)
-    record = _record(run, error=error, status=status)
-    write_model_atomic(model=record, path=run.config.output_folder / RUN_FILE_NAME)
-    report = await _write_report(record, run=run)
+    try:
+        publication._check_schema()
+        record = _record(run, error=error, status=status)
+        write_model_atomic(model=record, path=run.config.output_folder / RUN_FILE_NAME)
+        publication._check_schema()
+        report = await _write_report(record, run=run)
+        publication._check_schema()
+    except publication._SchemaChanged:
+        if error is None:
+            raise
+        # Preserve cancellation, budget stops and the original failure.
+        return _finish_without_schema(run, error=error, status=status)
     _log_summary(record, report=report, run=run)
     return record
+
+
+def _finish_without_schema(
+    run: _Run, *, error: BaseException, status: RunStatus
+) -> RunRecord:
+    """Record the spend and unaffected work without presenting stale outputs."""
+
+    publication.invalidate(
+        SCHEMA_NOTES_FILE_NAME, DOMAIN_FILE_NAME, DOMAIN_COVERAGE_FILE_NAME
+    )
+    run.schema_notes = None
+    run.domain = None
+    run.domain_coverage = None
+    for step in run.steps:
+        if step.name in (_SCHEMA_STEP, _PROJECTION_STEP) and step.status != "skipped":
+            step.outputs.clear()
+            step.end("failed" if status == "failed" else "stopped", error=error)
+    record = _record(run, error=error, status=status)
+    write_model_atomic(model=record, path=run.config.output_folder / RUN_FILE_NAME)
+    _log_summary(record, report=None, run=run)
+    return record
+
+
+@contextmanager
+def _guard_schema(run: _Run, *, record: bool) -> Generator[None]:
+    """Check again after constructing the result, including on standalone calls."""
+
+    try:
+        yield
+        publication._check_schema()
+    except publication._SchemaChanged as conflict:
+        error = ConfigError(str(conflict))._for_display()
+        if record:
+            _finish_without_schema(run, error=error, status="failed")
+        else:
+            publication.invalidate(
+                SCHEMA_NOTES_FILE_NAME, DOMAIN_FILE_NAME, DOMAIN_COVERAGE_FILE_NAME
+            )
+        raise error from None
 
 
 def _has_page_file(*, output_folder: Path, page_index: int, sha256: str) -> bool:
@@ -2761,7 +2809,7 @@ async def _open_run(
 
     pdf = await _open(config)
     selected = _selected_pages(config=config, pdf=pdf)
-    source = resolve_schema_source(config) if with_schema else None
+    source = _schema_selection(config) if with_schema else None
     _prepare_folder(config.output_folder)
     _warn_other_pdf(folder=config.output_folder, sha256=pdf.sha256)
     run = _new_run(
@@ -3055,6 +3103,7 @@ async def _projection(run: _Run, *, confirm: SpendConfirmation | None) -> None:
         ):
             step.end("skipped")
             return
+        publication._check_schema()
         plan = plan_projection(document, config=config, notes=notes)
         if plan.domain is not None:
             publication.select_outputs(
@@ -3646,6 +3695,26 @@ def _schema_estimate(  # noqa: PLR0913 - the document and the steps that follow
             plan, config=config, facts=facts, source=source
         )
     return estimates
+
+
+def _schema_selection(config: Config) -> SchemaSource:
+    """Withdraw a previous implicit result on invalid input only during execution."""
+
+    try:
+        return resolve_schema_source(config)
+    except ConfigError:
+        folder = config.output_folder
+        if (
+            (
+                config.schema is None
+                or config.schema == folder / SCHEMA_PROPOSED_FILE_NAME
+            )
+            and publication._owns_schema_edit(folder)
+            and publication._independent_schema(folder / SCHEMA_PROPOSED_FILE_NAME)
+            and publication._stale_schema(folder)
+        ):
+            publication.invalidate(SCHEMA_NOTES_FILE_NAME)
+        raise
 
 
 def _schema_summary(notes: SchemaNotesFile) -> str:
@@ -4344,6 +4413,7 @@ async def _write_report(record: RunRecord, *, run: _Run) -> Path | None:
     except (OSError, OutputError, PdfError, RuntimeError, ValueError):
         logger.error("The report could not be written.")
         return None
+    publication._check_schema()
     logger.info("Report written: {path}", path=path)
     return path
 
@@ -4386,7 +4456,16 @@ def load_run(output_dir: Path, *, recover_obscured: str | None = None) -> RunRes
     """
 
     with publication.inspection(output_dir, digest=recover_obscured) as folder:
-        return _load_result(folder)
+        result = _load_result(folder)
+        if publication._stale_schema(folder):
+            result.schema_notes = None
+            result.domain = None
+            result.domain_coverage = None
+            if result.record is not None and any(
+                SCHEMA_NOTES_FILE_NAME in step.outputs for step in result.record.steps
+            ):
+                result.record = None
+        return result
 
 
 async def run_assembly_step(
@@ -4565,7 +4644,9 @@ async def run_estimate(*, config: Config) -> CostEstimate:
             steps += _document_before_verdicts(
                 config=config, facts=facts, source=source
             )
-    return _estimate_cost(config=config, steps=steps)
+    estimate = _estimate_cost(config=config, steps=steps)
+    publication._check_schema()
+    return estimate
 
 
 async def run_extraction_step(
@@ -4782,7 +4863,7 @@ async def run_pipeline(
     pdf = await _open(config)
     selected = _selected_pages(config=config, pdf=pdf)
     folder = config.output_folder
-    source = None if config.document_only else resolve_schema_source(config)
+    source = None if config.document_only else _schema_selection(config)
     publication._plan_write(folder / RUN_FILE_NAME)
     _prepare_folder(folder)
 
@@ -4794,7 +4875,7 @@ async def run_pipeline(
     )
     run.projects = not (config.document_only or config.schema_only)
     run.schema_source = source
-    with collect_warnings() as collected:
+    with collect_warnings() as collected, _guard_schema(run, record=True):
         run.warnings = collected
         _warn_other_pdf(folder=folder, sha256=pdf.sha256)
         publication.suspend_pages(folder, include_survey=True)
@@ -4809,6 +4890,8 @@ async def run_pipeline(
                     _ASSEMBLY_STEP if config.translate_to is None else _TRANSLATION_STEP
                 )
             status = await _steps(run, confirm=confirm, last=last, pause=config.pause)
+        except publication._SchemaChanged:
+            raise
         except (BudgetExceededError, SpendDeclinedError) as error:
             await _finish(run, error=error, status="stopped")
             raise
@@ -4820,19 +4903,19 @@ async def run_pipeline(
             raise
         record = await _finish(run, error=None, status=status)
 
-    return RunResult(
-        breaks=[run.breaks[index] for index in sorted(run.breaks)],
-        document=run.document,
-        domain=run.domain,
-        domain_coverage=run.domain_coverage,
-        facts=run.facts,
-        ledger=read_ledger(publication.root(folder) / LEDGER_FILE_NAME).entries,
-        output_dir=folder.resolve(),
-        pages=[run.pages[index] for index in sorted(run.pages)],
-        record=record,
-        schema_notes=run.schema_notes,
-        survey=run.survey,
-    )
+        return RunResult(
+            breaks=[run.breaks[index] for index in sorted(run.breaks)],
+            document=run.document,
+            domain=run.domain,
+            domain_coverage=run.domain_coverage,
+            facts=run.facts,
+            ledger=read_ledger(publication.root(folder) / LEDGER_FILE_NAME).entries,
+            output_dir=folder.resolve(),
+            pages=[run.pages[index] for index in sorted(run.pages)],
+            record=record,
+            schema_notes=run.schema_notes,
+            survey=run.survey,
+        )
 
 
 async def run_projection_step(
@@ -4902,8 +4985,9 @@ async def run_projection_step(
         config=config, decide_over_max_cost=decide_over_max_cost, with_schema=True
     )
     run.projects = True
-    await _steps(run, confirm=None, last=_PROJECTION_STEP, pause=False)
-    return run.domain
+    with _guard_schema(run, record=False):
+        await _steps(run, confirm=None, last=_PROJECTION_STEP, pause=False)
+        return run.domain
 
 
 async def run_schema_step(
@@ -4972,8 +5056,9 @@ async def run_schema_step(
     run = await _open_run(
         config=config, decide_over_max_cost=decide_over_max_cost, with_schema=True
     )
-    await _steps(run, confirm=None, last=_SCHEMA_STEP, pause=False)
-    return run.schema_notes
+    with _guard_schema(run, record=False):
+        await _steps(run, confirm=None, last=_SCHEMA_STEP, pause=False)
+        return run.schema_notes
 
 
 async def run_survey_step(

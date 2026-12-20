@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-025 to recheck editable schema bytes through publication?`
+`Continue with DEV-005 to record each dispatch and returned response durably?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

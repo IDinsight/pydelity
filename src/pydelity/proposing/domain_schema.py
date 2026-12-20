@@ -15,7 +15,8 @@ applies:
 
 A ``user`` or ``edited`` schema must read cleanly and pass the ``keywords``, ``keys``
 and ``verbatim`` checks, or the run stops with `ConfigError` before any request.
-pydelity never writes to the user's file or to an edited ``schema_proposed.json``.
+A supplied file stays intact. The editable proposal is checked again before dependent
+requests and publication. If its content changes, run again to use the new schema.
 
 For a proposal, the model proposes the schema from the PDF and the evidence pack, and
 says for each section of ``document.json``'s outline, and for the text before the
@@ -784,7 +785,9 @@ def _prepare_proposal(*, config: Config, source: "SchemaSource") -> set[str]:
             or config.schema.resolve()
             != (output_folder / SCHEMA_PROPOSED_FILE_NAME).resolve()
         ):
-            _remove_unedited_proposed(output_folder)
+            removed_proposal = _remove_unedited_proposed(output_folder)
+            if removed_proposal and source.kind == "proposed":
+                publication._watch_schema(None)
         for removed in clear_answers(output_folder / SCHEMA_FOLDER_NAME):
             logger.debug("Removed {path}, for overwrite", path=removed)
     return known
@@ -795,6 +798,26 @@ def _proposal_hash(schema: Mapping[str, JsonValue]) -> str:
 
     return publication._schema_candidate(
         authorized=publication.authorized(), sha256=canonical_sha256(schema)
+    )
+
+
+def _proposal_needed(
+    folder: Path, *, known: set[str], proposed: Mapping[str, JsonValue]
+) -> bool:
+    """Keep an existing equivalent proposal and reject a concurrent edit."""
+
+    path = folder / SCHEMA_PROPOSED_FILE_NAME
+    if not path.exists():
+        return True
+    _check_schema_path(path)
+    schema, _ = read_schema_file(path)
+    if schema is None or _proposal_hash(schema) not in known:
+        raise ConfigError(
+            "schema_proposed.json changed during the run. Run again to map the edit."
+        )._for_display()
+    digest = canonical_sha256(proposed)
+    return canonical_sha256(schema) != digest or not publication._proposal_current(
+        path=path, sha256=digest
     )
 
 
@@ -838,21 +861,7 @@ def _proposed_schemas(output_folder: Path) -> set[str]:
     return hashes
 
 
-def _protect_edit(folder: Path, *, known: set[str]) -> None:
-    """Preserve a concurrent edit even if a proposal was already requested."""
-
-    path = folder / SCHEMA_PROPOSED_FILE_NAME
-    if not path.exists():
-        return
-    _check_schema_path(path)
-    schema, _ = read_schema_file(path)
-    if schema is None or _proposal_hash(schema) not in known:
-        raise ConfigError(
-            "schema_proposed.json changed during the run. Run again to map the edit."
-        )._for_display()
-
-
-def _remove_unedited_proposed(output_folder: Path) -> None:
+def _remove_unedited_proposed(output_folder: Path) -> bool:
     """Remove ``schema_proposed.json`` when pydelity wrote it, for ``overwrite``.
 
     Keep the user's edit if the file cannot be read or its content differs from
@@ -862,23 +871,29 @@ def _remove_unedited_proposed(output_folder: Path) -> None:
     ----------
     output_folder
         The output folder.
+
+    Returns
+    -------
+    bool
+        Whether this call removed the generated proposal.
     """
 
     path = output_folder / SCHEMA_PROPOSED_FILE_NAME
     if not path.is_file() or not publication._independent_schema(path):
-        return
+        return False
     schema, _ = read_schema_file(path)
     if schema is None or _proposal_hash(schema) not in _proposed_schemas(output_folder):
-        return
+        return False
     publication._check_destination(path)
     if not publication._owns_file(path=path):
-        return
+        return False
     publication.invalidate(SCHEMA_PROPOSED_FILE_NAME)
     publication._check_destination(path)
     if not publication._owns_file(path=path):
-        return
+        return False
     path.unlink(missing_ok=True)
     logger.debug("Removed {path}, for overwrite", path=path)
+    return True
 
 
 async def _review(  # noqa: PLR0913 - the answer, the plan and the request's parts
@@ -1328,8 +1343,8 @@ async def make_schema(
     With ``overwrite`` set, a ``schema_proposed.json`` that pydelity wrote is removed
     first, then the saved answers are removed. While the verifier is on, it reviews the
     answer when no verifier has, and the answer file is written again. A proposal's
-    schema is then written to ``schema_proposed.json``, then the notes to
-    ``schema_notes.json``. A mapping writes only the notes.
+    schema is written when needed, then the notes to ``schema_notes.json``.
+    A mapping writes only the notes.
 
     Parameters
     ----------
@@ -1362,6 +1377,7 @@ async def make_schema(
         gives a usable answer.
     """
 
+    publication._check_schema()
     if plan.notes is not None:
         return SchemaResult(asked=False, notes=plan.notes)
 
@@ -1400,14 +1416,18 @@ async def make_schema(
             pdf=pdf,
             plan=plan,
         )
-    # Only a proposal writes schema_proposed.json; a user's or edited file is never
-    # written.
+    # Only a proposal writes schema_proposed.json. Keep user inputs intact.
     if isinstance(answer_file, ProposalAnswerFile):
-        if not config.overwrite:
-            _protect_edit(output_folder, known=known)
-        _write_proposed(answer_file.kept.domain_schema, output_folder=output_folder)
+        publication._check_schema()
+        proposed = answer_file.kept.domain_schema
+        if config.overwrite or _proposal_needed(
+            output_folder, known=known, proposed=proposed
+        ):
+            _write_proposed(proposed, output_folder=output_folder)
+    publication._check_schema()
     notes = _notes(answer_file, plan=plan)
     write_model_atomic(model=notes, path=output_folder / SCHEMA_NOTES_FILE_NAME)
+    publication._check_schema()
     logger.info("Domain schema: wrote {name}", name=SCHEMA_NOTES_FILE_NAME)
     return SchemaResult(asked=plan.asks_model, notes=notes)
 
@@ -1446,6 +1466,7 @@ def plan_schema(
         The plan.
     """
 
+    publication._check_schema()
     output_folder = config.output_folder
     pack = evidence_pack(document)
     inputs = _inputs(
@@ -1548,20 +1569,27 @@ def resolve_schema_source(config: Config) -> SchemaSource:
         schema, problems = check_user_schema(config.schema)
         if schema is None or problems:
             raise _unusable(config.schema, edited=False, problems=problems)
+        digest = canonical_sha256(schema)
+        if config.schema.resolve() == config.output_folder / SCHEMA_PROPOSED_FILE_NAME:
+            publication._watch_schema(digest)
         logger.info("Domain schema: using your schema in {path}", path=config.schema)
         return SchemaSource(
-            file=config.schema,
-            kind="user",
-            schema=schema,
-            sha256=canonical_sha256(schema),
+            file=config.schema, kind="user", schema=schema, sha256=digest
         )
 
     path = config.output_folder / SCHEMA_PROPOSED_FILE_NAME
     proposed = SchemaSource(file=path, kind="proposed", schema=None, sha256=None)
     if config.overwrite or not path.exists():
+        publication._watch_schema(
+            publication._schema_digest(path, overwrite=True)
+            if config.overwrite
+            else None
+        )
         return proposed
     _check_schema_path(path)
     schema, problems = check_user_schema(path)
+    digest = None if schema is None else canonical_sha256(schema)
+    publication._watch_schema(digest)
     # A known proposal can fail checks. Compare it before validating an edit.
     if schema is not None and _proposal_hash(schema) in _proposed_schemas(
         config.output_folder
@@ -1579,6 +1607,4 @@ def resolve_schema_source(config: Config) -> SchemaSource:
         "Domain schema: {name} was edited, so it is used as your schema",
         name=SCHEMA_PROPOSED_FILE_NAME,
     )
-    return SchemaSource(
-        file=path, kind="edited", schema=schema, sha256=canonical_sha256(schema)
-    )
+    return SchemaSource(file=path, kind="edited", schema=schema, sha256=digest)

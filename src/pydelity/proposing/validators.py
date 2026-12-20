@@ -28,6 +28,7 @@ import unicodedata
 
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -40,13 +41,15 @@ from pydelity.proposing.schemas import MappingAnswer, ProposalAnswer
 from pydelity.review import CheckFailure, SchemaCheckName
 from pydelity.utils.check_retries import failure_groups
 from pydelity.utils.fingerprints import fingerprint
-from pydelity.verifying.prompts import json_line
 
 # A model answer whose entries say where the document's content goes in a schema.
 type _Answer = MappingAnswer | ProposalAnswer
 
 # A schema node: a JSON object of a domain schema.
 type _Node = Mapping[str, JsonValue]
+
+# Keep validation independent of the prompt renderer and its output session.
+_JSON_LINE = partial(json.dumps, ensure_ascii=False)
 
 # What an "x-key" can be, for the messages about a missing or malformed one.
 _KEY_FORMS = (
@@ -475,7 +478,7 @@ def _enum_problems(value: JsonValue) -> list[str]:
     if not isinstance(value, list) or not value:
         return ['"enum" must be a non-empty list']
     problems = [
-        f'"enum" holds {json_line(item)}, which is not a string, number, boolean or '
+        f'"enum" holds {_JSON_LINE(item)}, which is not a string, number, boolean or '
         "null"
         for item in value
         if not _enum_value(item)
@@ -882,6 +885,8 @@ def _parse(data: bytes) -> tuple[JsonValue, list[str]]:
         ]
     except RecursionError:
         return None, ["the JSON nests too deeply to read"]
+    except ValueError:
+        return None, ["a JSON integer is too large to read"]
     if constants:
         line, column = _line_column(text, _constant_index(text))
         return None, [
@@ -996,7 +1001,7 @@ def _ref_problems(value: JsonValue, *, schema: _Node) -> list[str]:
     if isinstance(value, str) and ref_target(value, schema=schema) is not None:
         return []
     return [
-        f'"$ref" {json_line(value)} names no schema. Use "#" for the root, or '
+        f'"$ref" {_JSON_LINE(value)} names no schema. Use "#" for the root, or '
         '"#/$defs/<name>" for an entry of the root\'s "$defs"'
     ]
 
@@ -1036,6 +1041,34 @@ def _required_problems(value: JsonValue, *, node: _Node) -> list[str]:
     return problems
 
 
+def _schema_object(data: bytes) -> tuple[dict[str, JsonValue] | None, list[str]]:
+    """Decode one unambiguous schema object for validation and comparison."""
+
+    value, problems = _parse(data)
+    # Only JSON that is not valid gives a problem with no value, since a name can be
+    # repeated only in an object.
+    if value is None and problems:
+        return None, problems
+    if isinstance(value, dict) and not problems:
+        # JSON escapes can denote unpaired surrogates and a number can
+        # overflow a float even without a literal Infinity token.
+        try:
+            canonical_sha256(value)
+        except (RecursionError, ValueError):
+            return None, ["the schema cannot be represented as finite UTF-8 JSON"]
+        return value, []
+    if not isinstance(value, dict):
+        problems.append(f"the top level is {_json_type(value)}, not an object")
+    return None, problems
+
+
+def _schema_problems(schema: _Node) -> list[str]:
+    """Check the subset supported for user-supplied and edited schemas."""
+
+    failures = [*check_keywords(schema), *check_keys(schema), *check_verbatim(schema)]
+    return [failure.message for failure in failures]
+
+
 def _shape(value: JsonValue) -> JsonValue:
     """Copy a schema without what the ``other_text`` check ignores.
 
@@ -1065,7 +1098,7 @@ def _shape(value: JsonValue) -> JsonValue:
         elif key == "items":
             shape[key] = _shape(child)
         elif key == "required" and isinstance(child, list):
-            shape[key] = sorted(child, key=json_line)
+            shape[key] = sorted(child, key=_JSON_LINE)
         else:
             shape[key] = child
     return shape
@@ -1206,7 +1239,7 @@ def check_enums(schema: _Node, *, printed: Sequence[str]) -> list[CheckFailure]:
         failures.extend(
             _failure(
                 "enums",
-                f"at {_where(pointer)}, the enum value {json_line(value)} is not "
+                f"at {_where(pointer)}, the enum value {_JSON_LINE(value)} is not "
                 "printed in the document. Copy each enum value word for word from "
                 "text printed in the document",
                 path=pointer,
@@ -1330,7 +1363,7 @@ def check_other_text(schema: _Node) -> list[CheckFailure]:
             _failure(
                 "other_text",
                 'the root\'s "properties" have no "other_text". Add it with this '
-                f"schema: {json_line(OTHER_TEXT_SCHEMA)}",
+                f"schema: {_JSON_LINE(OTHER_TEXT_SCHEMA)}",
                 path="",
             )
         )
@@ -1346,7 +1379,7 @@ def check_other_text(schema: _Node) -> list[CheckFailure]:
                 _failure(
                     "other_text",
                     f'at {path}, the schema is not the one every "other_text" has. '
-                    f"Use this schema: {json_line(OTHER_TEXT_SCHEMA)}",
+                    f"Use this schema: {_JSON_LINE(OTHER_TEXT_SCHEMA)}",
                     path=path,
                 )
             )
@@ -1441,7 +1474,7 @@ def check_paths(answer: _Answer, *, schema: _Node) -> list[CheckFailure]:
         failures.append(
             _failure(
                 "paths",
-                f"before_first_heading has the path {json_line(entry.path)}, which is "
+                f"before_first_heading has the path {_JSON_LINE(entry.path)}, which is "
                 f"not a schema node. {hint}",
                 before_first_heading=True,
                 path=entry.path,
@@ -1451,7 +1484,7 @@ def check_paths(answer: _Answer, *, schema: _Node) -> list[CheckFailure]:
         _failure(
             "paths",
             f"sections[{index}] ({section.unit}) has the path "
-            f"{json_line(section.path)}, which is not a schema node. {hint}",
+            f"{_JSON_LINE(section.path)}, which is not a schema node. {hint}",
             path=section.path,
             section=section.unit,
         )
@@ -1461,7 +1494,7 @@ def check_paths(answer: _Answer, *, schema: _Node) -> list[CheckFailure]:
     failures.extend(
         _failure(
             "paths",
-            f"parts[{index}] ({part.id}) has the path {json_line(part.path)}, which "
+            f"parts[{index}] ({part.id}) has the path {_JSON_LINE(part.path)}, which "
             f"is not a schema node. {hint}",
             part=part.id,
             path=part.path,
@@ -1707,8 +1740,7 @@ def check_user_schema(path: Path) -> tuple[dict[str, JsonValue] | None, list[str
     schema, problems = read_schema_file(path)
     if schema is None:
         return None, problems
-    failures = [*check_keywords(schema), *check_keys(schema), *check_verbatim(schema)]
-    return schema, [failure.message for failure in failures]
+    return schema, _schema_problems(schema)
 
 
 def check_verbatim(schema: _Node) -> list[CheckFailure]:
@@ -1837,16 +1869,7 @@ def read_schema_file(path: Path) -> tuple[dict[str, JsonValue] | None, list[str]
         data = path.read_bytes()
     except OSError as error:
         return None, [f"the file cannot be read: {error.strerror or error}"]
-    value, problems = _parse(data)
-    # Only JSON that is not valid gives a problem with no value, since a name can be
-    # repeated only in an object.
-    if value is None and problems:
-        return None, problems
-    if isinstance(value, dict) and not problems:
-        return value, []
-    if not isinstance(value, dict):
-        problems.append(f"the top level is {_json_type(value)}, not an object")
-    return None, problems
+    return _schema_object(data)
 
 
 def ref_pointer(ref: str) -> str:
