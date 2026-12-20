@@ -14,7 +14,6 @@ pages.
 """
 
 # Standard Library
-import asyncio
 import json
 import math
 import re
@@ -24,6 +23,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -35,6 +35,7 @@ from pydantic_ai.exceptions import (
     ModelConnectionError,
     ModelContextWindowExceededError,
     ModelHTTPError,
+    ModelRequestRejectedError,
 )
 from pydantic_ai.messages import (
     BinaryContent,
@@ -55,6 +56,7 @@ from pydantic_core import to_json
 
 # Package Library
 from pydelity.config.schemas import Config
+from pydelity.costs.accounting import _Attempt
 from pydelity.costs.budget import PROMPT_CHARS_PER_TOKEN, SpendGuard, format_usd
 from pydelity.costs.ledger import append_entry
 from pydelity.costs.pricing import price_response, price_usage
@@ -91,6 +93,28 @@ class _ContentSize(NamedTuple):
     chars: int
     documents: int
     images: int
+
+
+def _definitive_rejection(error: ModelAPIError) -> bool:
+    """Keep uncertainty for timeouts, connection failures and server errors."""
+
+    # An SDK can map an error inside an open stream to a client status.
+    if error.in_stream:
+        return False
+    if isinstance(error, ModelRequestRejectedError):
+        return True
+    return isinstance(error, ModelHTTPError) and error.status_code in {
+        400,
+        401,
+        402,
+        403,
+        404,
+        405,
+        413,
+        415,
+        422,
+        429,
+    }
 
 
 def _input_tokens(
@@ -379,7 +403,23 @@ class LedgerModel(WrapperModel):
 
         if self._context.step in ("schema", "projection"):
             publication._check_schema()
-        publication._check_ledger(self._context.ledger_path)
+        path = self._context.ledger_path
+        self._context.guard._check_admission(path)
+        publication._check_ledger(path)
+        publication._check_ledger(path.with_name(publication._CHECKPOINT))
+
+    @asynccontextmanager
+    async def _dispatch(self, upper_bound: Decimal | None) -> AsyncGenerator[_Attempt]:
+        """Keep the request reserved through the durable end of its attempt."""
+
+        context = self._context
+        async with (
+            context.guard.reserve(upper_bound),
+            context.guard._journal._dispatch(
+                check=self._check_dispatch, run_id=context.run_id, step=context.step
+            ) as attempt,
+        ):
+            yield attempt
 
     def _label(self) -> str:
         """Name the requests' step, and their page, agent and target where they apply.
@@ -503,14 +543,8 @@ class LedgerModel(WrapperModel):
             temporary=temporary,
         )._for_display()
 
-    def _record(self, response: ModelResponse) -> None:
-        """Price a response and append its line to ``cost.jsonl``.
-
-        Parameters
-        ----------
-        response
-            The response, with the usage the provider reported.
-        """
+    async def _record(self, response: ModelResponse, *, attempt: _Attempt) -> None:
+        """Price a returned response once and settle its original attempt."""
 
         choice = self._choice
         cost, source = price_response(
@@ -522,6 +556,7 @@ class LedgerModel(WrapperModel):
         self._requests += 1
         entry = LedgerEntry(
             agent=self._agent(),
+            attempt_id=attempt.attempt_id,
             cache_read_tokens=usage.cache_read_tokens,
             cache_write_tokens=usage.cache_write_tokens,
             cost_usd=None if cost is None else cost.quantize(_COST_QUANTUM),
@@ -539,7 +574,11 @@ class LedgerModel(WrapperModel):
             target=self._context.target,
             timestamp=datetime.now(UTC),
         )
-        append_entry(entry=entry, path=self._context.ledger_path)
+        await self._context.guard._journal._finish(
+            attempt,
+            append=partial(append_entry, entry=entry, path=self._context.ledger_path),
+            cost_usd=entry.cost_usd,
+        )
         if cost is None:
             returned = f"{choice.provider}:{response.model_name or choice.model_id}"
             self._context.guard.warn_unpriced(
@@ -785,17 +824,18 @@ class LedgerModel(WrapperModel):
             model_settings=merge_model_settings(self.settings, model_settings),
             parameters=model_request_parameters,
         )
-        async with self._context.guard.reserve(upper_bound):
-            await asyncio.to_thread(self._check_dispatch)
+        async with self._dispatch(upper_bound) as attempt:
             try:
                 response = await super().request(
                     messages, model_settings, model_request_parameters
                 )
             except ModelAPIError as error:
+                if _definitive_rejection(error):
+                    await self._context.guard._journal._finish(attempt)
                 raise self._provider_error(
                     error, messages, answer_started=False
                 ) from None
-            self._record(response)
+            await self._record(response, attempt=attempt)
         return response
 
     @asynccontextmanager
@@ -849,19 +889,24 @@ class LedgerModel(WrapperModel):
             model_settings=merge_model_settings(self.settings, model_settings),
             parameters=model_request_parameters,
         )
-        async with self._context.guard.reserve(upper_bound):
-            await asyncio.to_thread(self._check_dispatch)
+        async with self._dispatch(upper_bound) as attempt:
             stream: StreamedResponse | None = None
+            completed = False
             try:
                 async with super().request_stream(
                     messages, model_settings, model_request_parameters, run_context
                 ) as stream:
                     yield stream
+                completed = True
             except ModelAPIError as error:
+                if stream is None and _definitive_rejection(error):
+                    await self._context.guard._journal._finish(attempt)
                 raise self._provider_error(
                     error, messages, answer_started=stream is not None
                 ) from None
             finally:
                 # The provider can update cumulative usage while closing the stream.
                 if stream is not None:
-                    self._record(stream.get())
+                    response = stream.get()
+                    if completed or response.usage.has_values() or response.parts:
+                        await self._record(response, attempt=attempt)

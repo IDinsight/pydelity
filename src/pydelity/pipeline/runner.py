@@ -98,6 +98,7 @@ from pydelity.config.schemas import (
     TranslationConfig,
     parse_pages,
 )
+from pydelity.costs import accounting
 from pydelity.costs.budget import (
     TYPICAL_PACK_CHARS_PER_PAGE,
     AssemblyRequestSize,
@@ -2388,6 +2389,7 @@ def _load_result(folder: Path) -> RunResult:
         if not _same_survey_source(facts=facts, survey=survey):
             raise OutputError("Survey the PDF again to refresh its page measurements.")
     ledger_path = publication.root(folder) / LEDGER_FILE_NAME
+    accounting._read(ledger_path)
     ledger = read_ledger(ledger_path)
     if ledger.damage is not None:
         warn(ledger.damage, code="damaged_output", details={"file": LEDGER_FILE_NAME})
@@ -3080,6 +3082,7 @@ def _prepare_folder(folder: Path) -> None:
 def _prepare_ledger(path: Path) -> None:
     """Keep the validated prefix for failure reporting if the file changes."""
 
+    accounting._read(path)
     publication._remember_ledger(entries=read_ledger(path).entries, path=path)
 
 

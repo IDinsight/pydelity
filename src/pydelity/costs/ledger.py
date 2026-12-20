@@ -9,7 +9,7 @@ unrecognized files and complete records that fail validation.
 import codecs
 import os
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
@@ -26,6 +26,18 @@ from pydelity.pipeline import current as publication
 
 # The ledger's name in the output folder.
 LEDGER_FILE_NAME = "cost.jsonl"
+
+
+def _append_bytes(*, data: bytes, handle: BinaryIO, offset: int) -> None:
+    """Require the complete new row at the checked offset after syncing."""
+
+    if handle.write(data) != len(data):
+        raise OutputError("Incomplete ledger write.")._for_display()
+    handle.flush()
+    os.fsync(handle.fileno())
+    handle.seek(offset)
+    if handle.read() != data:
+        raise OutputError("Cannot confirm the appended ledger row.")._for_display()
 
 
 def _incomplete_row(
@@ -116,6 +128,7 @@ def _read_rows(handle: BinaryIO, *, path: Path) -> tuple["Ledger", int, bytes]:
     """
 
     entries = []
+    hashes: dict[str, str] = {}
     prefix = 0
     separator = b""
     damage = None
@@ -135,10 +148,15 @@ def _read_rows(handle: BinaryIO, *, path: Path) -> tuple["Ledger", int, bytes]:
                 )._for_display() from None
             damage = f"{path.name}: skipped its damaged last line (line {number})"
             break
+        if entry.attempt_id in hashes:
+            raise OutputError("Duplicate attempt in cost.jsonl.")._for_display()
+        hashes[entry.attempt_id] = publication._digest(
+            line.removesuffix(b"\r\n").removesuffix(b"\n")
+        )
         entries.append(entry)
         prefix += len(line)
         separator = b"" if line.endswith(b"\n") else b"\n"
-    return Ledger(damage=damage, entries=entries), prefix, separator
+    return Ledger(_hashes=hashes, damage=damage, entries=entries), prefix, separator
 
 
 @dataclass(frozen=True)
@@ -155,6 +173,7 @@ class Ledger:
 
     damage: str | None
     entries: list[LedgerEntry]
+    _hashes: dict[str, str] = field(default_factory=dict, compare=False, repr=False)
 
     @property
     def spent_usd(self) -> Decimal:
@@ -172,10 +191,10 @@ class Ledger:
         return sum(1 for entry in self.entries if entry.cost_usd is None)
 
 
-def append_entry(*, entry: LedgerEntry, path: Path) -> None:
+def append_entry(*, entry: LedgerEntry, path: Path) -> str:
     """Append one line to ``cost.jsonl``, flushed and synced to disk.
 
-    Preserve complete rows and trim only a verified partial response.
+    Keep the verified prefix intact if the last response needs reconciliation.
 
     Parameters
     ----------
@@ -183,9 +202,14 @@ def append_entry(*, entry: LedgerEntry, path: Path) -> None:
         The request to record.
     path
         The ledger file. Its folder must exist. Create the file if missing.
+
+    Returns
+    -------
+    str
+        SHA-256 of the exact UTF-8 bytes of the new row without its newline.
     """
 
-    line = (entry.model_dump_json() + "\n").encode("utf-8")
+    line = entry.model_dump_json().encode("utf-8")
     with publication._LEDGER_LOCK:
         previous = publication._check_ledger(path)
 
@@ -219,7 +243,11 @@ def append_entry(*, entry: LedgerEntry, path: Path) -> None:
                 handle.seek(end - 1)
                 if publication._ledger_entries() is None or handle.read(1) != b"\n":
                     handle.seek(0)
-                    _, end, separator = _read_rows(handle=handle, path=path)
+                    prior, end, separator = _read_rows(handle=handle, path=path)
+                    if entry.attempt_id in prior._hashes:
+                        raise OutputError(
+                            "Duplicate attempt in cost.jsonl."
+                        )._for_display()
 
             publication._ledger_file(descriptor=descriptor, path=path)
             if publication._ledger_version(opened) != publication._ledger_version(
@@ -229,12 +257,10 @@ def append_entry(*, entry: LedgerEntry, path: Path) -> None:
                     "The ledger changed before the append."
                 )._for_display()
             if end < opened.st_size:
-                handle.truncate(end)
-                publication._ledger_file(descriptor=descriptor, path=path)
-            handle.write(separator + line)
-            handle.flush()
-            os.fsync(handle.fileno())
+                raise OutputError("The ledger needs reconciliation.")._for_display()
+            _append_bytes(data=separator + line + b"\n", handle=handle, offset=end)
             publication._finish_ledger(descriptor=descriptor, entry=entry, path=path)
+        return publication._digest(line)
 
 
 def read_ledger(path: Path) -> Ledger:

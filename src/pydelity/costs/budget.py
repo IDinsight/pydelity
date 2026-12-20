@@ -31,6 +31,7 @@ from pydantic_ai.profiles.openai import openai_model_profile
 
 # Package Library
 from pydelity.config.schemas import Config
+from pydelity.costs.accounting import _Journal
 from pydelity.costs.ledger import read_ledger
 from pydelity.costs.pricing import price_usage
 from pydelity.costs.schemas import (
@@ -39,7 +40,7 @@ from pydelity.costs.schemas import (
     MaxCostWarning,
     StepEstimate,
 )
-from pydelity.errors import BudgetExceededError, PydelityError
+from pydelity.errors import BudgetExceededError, OutputError, PydelityError
 from pydelity.pipeline import current as publication
 from pydelity.providers.profiles import parse_model
 from pydelity.utils.coroutines import run_in_daemon_thread, warn
@@ -478,11 +479,22 @@ class SpendGuard:
         self._declined = False
         self._ledger_path = ledger_path
         self._lock = asyncio.Lock()
+        self._journal = _Journal(ledger_path=ledger_path, lock=self._lock)
         self._max_cost = max_cost
         self._reserved = Decimal(0)
         self._unpriced: set[str] = set()
         self.allowed = False
         self.warnings: list[MaxCostWarning] = []
+
+    def _check_admission(self, path: Path) -> None:
+        """Confirm the reservation still belongs to an allowed dispatch."""
+
+        if path != self._ledger_path:
+            raise OutputError(
+                "The request and guard require the same ledger."
+            )._for_display()
+        if self._declined and self._max_cost is not None:
+            raise _stopped_error(self._max_cost)
 
     async def _pass_or_ask(
         self, *, check: MaxCostCheck, max_cost: Decimal, upper_bound_usd: Decimal | None
@@ -510,7 +522,7 @@ class SpendGuard:
 
         if self._declined:
             raise _stopped_error(max_cost)
-        ledger = read_ledger(self._ledger_path)
+        ledger = await asyncio.to_thread(read_ledger, self._ledger_path)
         spent = ledger.spent_usd
         projected = (
             None
@@ -603,19 +615,15 @@ class SpendGuard:
             no; nothing is held.
         """
 
-        held = Decimal(0)
-        if self._max_cost is not None and not self.allowed:
-            # Check and hold under one lock, so a request sent at the same time sees
-            # this one's cost.
-            async with self._lock:
-                if not self.allowed:
-                    await self._pass_or_ask(
-                        check="request",
-                        max_cost=self._max_cost,
-                        upper_bound_usd=upper_bound_usd,
-                    )
-                held = upper_bound_usd or Decimal(0)
-                self._reserved += held
+        async with self._lock:
+            if self._max_cost is not None and not self.allowed:
+                await self._pass_or_ask(
+                    check="request",
+                    max_cost=self._max_cost,
+                    upper_bound_usd=upper_bound_usd,
+                )
+            held = upper_bound_usd or Decimal(0)
+            self._reserved += held
         try:
             yield
         finally:

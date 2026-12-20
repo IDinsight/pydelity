@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Twelve of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Thirteen of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020 and DEV-022 through DEV-024 remain
 complete. DEV-021 now covers both the linked ledger from the
 [first check](#developer-self-check-before-dev-005) and the unrecognized
@@ -40,7 +40,8 @@ file from the [second check](#major-issues-after-the-ledger-link-correction).
 All four requested repairs are complete. DEV-004 protects schema permission
 at read time and verifies the original proposal folder. DEV-025 tracks
 explicit local selections across aliases and directory renames.
-The next step is DEV-005, pending explicit continuation.
+DEV-005 now records durable dispatch intents and response receipts.
+The next step is DEV-026, pending explicit continuation.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -2623,7 +2624,7 @@ Check estimate, sends, returned result, load, HTML and subsequent reuse.
 
 ### DEV-005 — Record each dispatch and returned response durably
 
-`Status`: `PENDING` `Depends On`: `DEV-001, DEV-025` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-001, DEV-025` `Acceptance`:
 `AC-024, AC-025, AC-026, AC-027, AC-028, AC-032, AC-034`
 
 Batch 5 · I-74
@@ -2656,6 +2657,176 @@ concurrent stand-ins, range and fallback, a retry, partial streams and
 cancellation. Fault before intent, before first ledger byte and at settlement.
 Inspect sends, open IDs, receipts, rows, per-line Decimal totals and released
 holds. Contrast priced zero, missing rates and no response.
+
+**Developer results for the approved revision**
+
+- The user continued to DEV-005. Batch 5, I-74 (P1), first part of
+  [F-016](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-016).
+  Thirteen of 62 steps are done including two carried forward. Seven of
+  32 formal findings and 16 of 77 primary catalogue entries have their
+  assigned implementation. The finding remains open. Keep I-05 for DEV-026,
+  I-59 for DEV-027 and public reporting and budget integration for DEV-028.
+  No plan revision or new approval names. Keep frame 1, STEPWISE, locked
+  `tony`, AFTER_IMPLEMENTATION and FULL_DELIVERABLE. Pause before DEV-026.
+- **Assessed inputs.** From the repository root, clean
+  `46e76d24fd240a6a809d8eda0076ff37692ea631`, macOS, Python 3.13.9.
+  `git diff 44193d3 HEAD -- src/pydelity` matched DEV-025. Scope, design,
+  context, decisions, verification, review and both reports matched the
+  DEV-007 digests. Rechecked the approved money contracts, design lines
+  218–245, 746–856, 888–895, 939–946, 1130–1141 and 1174–1218, review
+  experiment AC and the linked finding, `artifacts/issues_to_fix.md`
+  lines 516–539
+  and `artifacts/issues_validation.md` lines 668–687. SHA-256 of the
+  tracked `git diff HEAD -- src/pydelity` for this step is
+  `6372448a888db1c4ffb2507eb057bfa7979f61d923111486072e02f3d794504d`.
+  The new, untracked `src/pydelity/costs/accounting.py` separately hashes to
+  `f31838535463b7536a4cc0db18bdda91ecd5a50f194a7bb6541d62eb26cbd9ea`.
+- **Cause and reproduction.** Ran `PYTHONPATH=src .venv/bin/python -B -`
+  with temporary roots, dummy credentials, external connections blocked,
+  loopback providers, `irs_form_1040a_1965_scan.pdf`, synthetic pages and
+  in-memory doubles. Disabled replay. A returned response first acquired
+  durable evidence in `append_entry`. Raising `ENOSPC` immediately before
+  that call lost the entire USD 0.024 survey charge on restart. Raising
+  after it left one row. Neither case identified an outstanding attempt.
+  With `pages=1`, 3,000 input and 600 output tokens per response, both
+  overrides USD 5,000 per million, survey and extractor each cost USD 18.
+  Before the first extractor byte the old reader counted USD 18 with
+  zero unpriced requests. Changing both rates to 0.01 and setting
+  `max_cost=27` sent the extractor again. After the append the reader
+  counted USD 36 and the cap stopped that send.
+- **Implementation.** Under `src/pydelity/`, `costs/budget.py` uses the
+  spend guard's lock with and without a cap. `costs/accounting.py` shares
+  it for the checked updates to the root pair, offloads disk operations
+  and finishes critical writes before propagating cancellation. The
+  transport runs outside the lock. `providers/ledger_model.py` registers
+  the intent inside the hold and rechecks the schema and destinations
+  before dispatch. It records a returned response or refusal once and
+  uses the last cumulative stream usage on close, even during cancellation.
+  It retires proven unsent requests and definitive rejections without
+  inventing rows. An ambiguous transport leaves its intent open. Failure
+  to confirm a write stops further sends on that guard.
+- `costs/schemas.py` requires a fresh `attempt_id` in every `LedgerEntry`.
+  `costs/ledger.py` serializes the response once, checks the full append,
+  syncs and reads it back. It returns the digest of the exact UTF-8 row
+  without its terminator. Duplicate IDs fail. An uncertain tail stays
+  intact. The independent `cost_state.json` has `open_attempts` with ID,
+  run ID and step, ordered `receipts` adding `row_sha256` and `cost_usd`,
+  and `history_gaps` (empty at this step). The writer syncs a temporary
+  file, replaces it in the same directory, syncs the directory where
+  supported and checks the result. No second usage, prompts or PDF data.
+  `pipeline/current.py` protects both destinations and checks their
+  versions independently. `pipeline/runner.py` checks the checkpoint at
+  startup and load without mutating it during inspection.
+- **After correction.** Repeated both append faults for survey and
+  extractor. `OutputError` left the relevant ID open with zero or one
+  complete matching row. Earlier receipts stayed intact. No repeat send
+  in any of the four cases. The USD 36 case still stopped at the cap.
+  In the before-byte case the estimate still showed USD 18 and
+  `over_max_cost=False`, but dispatch refused the unresolved ID. An open
+  attempt and a returned response with unknown price remain distinct.
+- **Concurrency and cancellation.** Eight simultaneous page wrappers
+  sharing a guard returned identical usage in reverse order. Eight
+  distinct IDs, eight matching receipts, USD 0.192, holds from USD 0.16
+  to zero. With two USD 0.025 holds against 0.05, the first two responses
+  cost 0.024 each. A third was denied. In a mixed failure check an
+  admission refusal initially prevented another live response from
+  settling. Separated that check from write failure. Now one ambiguous
+  call and one successful call leave one open ID and one receipt. The
+  third never sends. If the first becomes ambiguous during registration
+  of the second, the unsent second intent retires. Both request paths
+  retain an ID for an SDK client status originating inside an open stream.
+- Closed streams, cancellation and interruption by HTTP 503 used the
+  final 201 input and 23 output tokens once (USD 0.001264) after an
+  earlier 118 and 11. Unknown returned model stayed null. Empty interrupted
+  streams, HTTP 408, 503, connection loss and cancellation without
+  a response left an open ID and no charge. HTTP 400 and 429 before
+  response retired the intent. Repeated cancellation during registration,
+  waiting to settle, writing and after dispatch left respectively no
+  attempt, one receipt, one receipt and one open attempt. All holds
+  released. The range retry kept ordinals 1 and 2. Verifier and mapper
+  targets each started at 1.
+- **Storage and path failures.** Thirteen injections covered file sync,
+  replacement, a silent no-write and directory sync for intent and receipt,
+  zero bytes, an 80-byte partial row, ledger sync, post-append failure
+  and failure after receipt replacement. Four intent failures sent
+  nothing. The remaining nine sent once. No second send, byte change on
+  blocked retry, leaked diagnostic or retained hold. Already replaced
+  receipts survived. Checked 15 collisions and invalid inputs across run
+  and estimate with both overwrite values. All 60 rejected before writes
+  or sends. Eight late changes included links, substituted checkpoint
+  or temporary file and an edit in the hold. Replacements stayed intact,
+  with zero sends before dispatch and at most the original send afterward.
+- **Costs and outputs.** Reused `costs/pricing.py` unchanged. Ordinary,
+  uncapped and refused responses each recorded USD 0.024. An explicit
+  override of zero retained `config`. An unknown returned model had
+  null cost and source. With 175,000 reads, 80,000 writes, 1,111 output
+  tokens and 272,000 or 272,001 total input, Astra recorded USD 1.050440
+  and 2.078676. A different requested model still used the returned Astra
+  price without an override. Gemini recorded USD 0.018. No historical
+  repricing. Three failed uploads and inline fallback produced one receipt.
+  HTTP 429, 429, 200 produced one receipt. HTTP 400 produced none.
+- With review, low effort and French translation, all seven stages
+  together produced 20 responses and receipts per model. Per-row hashes,
+  counts, Decimal sums and reloads agreed. In order of survey, extraction,
+  page breaks, assembly, translation, schema and projection the Claude
+  Opus 5.5 subtotals in USD were 0.048, 0.096, 0.048, 0.096, 0.096, 0.048
+  and 0.048 (0.480). GPT-6.3-Astra doubled each (0.960). Gemini 4 Neon
+  used three quarters of each (0.360). Unchanged repeats sent nothing.
+  Survey and async extraction produced only the expected standalone
+  outputs plus the checkpoint, one and three receipts, no run or report
+  and free reuse. With a synthetic page and an absent supplement stub,
+  ordinary, simulated authorized and ordinary runs shared one root pair
+  with three, five and five receipts. Overwrite appended three rows with
+  the preceding bytes unchanged. The neighboring control output matched
+  DEV-025 after omitting the temporary badge path, including
+  [F-011](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-011)
+  and I-12.
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=no --disable-warnings -n 4 \
+  tests/pydelity/providers/test_ledger_model.py tests/pydelity/costs/test_pricing.py \
+  tests/pydelity/costs/test_budget.py tests/pydelity/pipeline/test_runner.py
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=no --disable-warnings -n 4 \
+  --ignore=tests/pydelity/extracting/test_replay.py \
+  --deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models \
+  --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant \
+  --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results \
+  --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest tests
+```
+
+- **Repository checks.** Refreshed the editable package for the new
+  module with `uv sync --offline --locked --inexact --dry-run` then
+  `uv sync --offline --locked --inexact`. No dependency or lock changes.
+  Focused exit 1 with 57 passed, two failed and 27 warnings in 17.41 s.
+  Both the provider diagnostic and temporary file assertions also failed
+  in DEV-025. Wider exit 1 with 671 passed, 24 failed and 34 warnings
+  in 128.47 s. The same 22 prior failed IDs remain (17 diagnostic, two
+  radio, two untracked temporary file, one upload cache). Two new failures
+  in `tests/pydelity/test_api.py` expect exact file lists without the
+  approved checkpoint. Rechecked both paths directly as above. Flag
+  both assertions for Tester at AFTER_IMPLEMENTATION. Paid calls,
+  replay and the four listed recovery cases stayed excluded.
+- `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/ruff format --no-cache --check` on the seven changed sources
+  and `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed with 100% docstring coverage. `.venv/bin/python -B -c` with
+  `find_spec` and `Path.samefile` resolved all seven installed modules to
+  the assessed sources. Checked `git diff --check`,
+  `node .standards/bin/check.mjs` and `markdownlint-cli2 --no-globs` on
+  plan and state.
+- **Limits.** Older ledger rows without the required ID cannot be read.
+  Use a fresh root for incompatible outputs. No migration or version,
+  consent, pricing or permission change. Restart reconciliation, missing
+  history and public uncertainty reporting remain pending. The design
+  assumes one writer per root. No physical power-loss, native Windows
+  directory sync or Python 3.14 check here. All amounts were simulated.
+  No live calls or recovery of obscured content. Private inputs, existing
+  runs, tests, both reports and other roles' artifacts remained unchanged.
+  Suggested commit
+  `fix: record model attempts before dispatch and settle usage durably`.
 
 ---
 

@@ -43,6 +43,7 @@ if TYPE_CHECKING:
 
 _ANSWER_FILE = re.compile(flags=re.IGNORECASE, pattern=r"[a-z]+-[0-9a-f]{16}\.json")
 _ANSWER_FOLDERS = ("assembly", "projection", "schema", "translation")
+_CHECKPOINT = "cost_state.json"
 _DIGEST = re.compile("[0-9a-f]{64}")
 _FOLDERS = (
     *_ANSWER_FOLDERS,
@@ -75,7 +76,7 @@ _RESULT_FILES = (
     *_PAIR,
 )
 _SCHEMA_OUTPUTS = ("schema_notes.json", *_PAIR)
-_SHARED = (_LEDGER, "uploads.json")
+_SHARED = (_CHECKPOINT, _LEDGER, "uploads.json")
 type _Hash = Annotated[str, Field(pattern=r"^sha256:[a-f0-9]{64}$")]
 _Retained = TypedDict(
     "_Retained",
@@ -212,7 +213,7 @@ class _Session:
     lock: RLock = field(default_factory=RLock)
     inspecting: bool = False
     ledger_entries: list["LedgerEntry"] | None = field(default=None, repr=False)
-    ledger_version: tuple[int, ...] | None = None
+    ledger_versions: dict[Path, tuple[int, ...]] = field(default_factory=dict)
     overwrite: bool = False
     pairing: bool = False
     page_prompts: dict[int, "PageEvidence"] = field(default_factory=dict)
@@ -287,7 +288,7 @@ def _begin_write(
     """Record the flushed file before its rename can be interrupted."""
 
     active = _ACTIVE.get()
-    if active is None or path.name == _INDEX:
+    if active is None or path.name in (_INDEX, _CHECKPOINT):
         return
     folder = _write_folder(active=active, path=path)
     index = active.indexes[folder]
@@ -447,10 +448,10 @@ def _check_ledger(path: Path, *, reading: bool = False) -> os.stat_result | None
         stat = _ledger_file(path)
         if active is not None:
             version = _ledger_version(stat)
-            if active.ledger_version is None:
-                active.ledger_version = version
-            elif active.ledger_version != version:
-                raise OutputError("cost.jsonl changed during this call.")._for_display()
+            if active.ledger_versions.setdefault(path, version) != version:
+                raise OutputError(
+                    f"{path.name} changed during this call."
+                )._for_display()
         return stat
 
 
@@ -514,6 +515,9 @@ def _check_replacement(*, path: Path, planning: bool = False) -> _File | None:
         return None
     if active.inspecting:
         raise OutputError("Cannot replace files during inspection.")._for_display()
+    if path.name == _CHECKPOINT:
+        _check_ledger(path)
+        return None
     _check_destination(path)
     folder = _write_folder(active=active, path=path)
     name = path.relative_to(folder).as_posix()
@@ -932,7 +936,7 @@ def _finish_ledger(*, descriptor: int, entry: "LedgerEntry", path: Path) -> None
     stat = _ledger_file(descriptor=descriptor, path=path)
     active = _ACTIVE.get()
     if active is not None:
-        active.ledger_version = _ledger_version(stat)
+        active.ledger_versions[path] = _ledger_version(stat)
         if active.ledger_entries is not None:
             active.ledger_entries.append(entry)
 
@@ -944,6 +948,13 @@ def _finish_write(
 
     active = _ACTIVE.get()
     if active is None:
+        return
+    if path.name == _CHECKPOINT:
+        # A shared checkpoint must survive replacement of either PDF index.
+        stat = _ledger_file(path)
+        if stat is None or not files._unchanged(data=data, opened=opened, path=path):
+            raise OutputError("The accounting checkpoint changed.")._for_display()
+        active.ledger_versions[path] = _ledger_version(stat)
         return
     folder = _write_folder(active=active, path=path)
     name = path.relative_to(folder).as_posix()
@@ -1081,8 +1092,10 @@ def _ledger_file(path: Path, *, descriptor: int | None = None) -> os.stat_result
     """
 
     active = _ACTIVE.get()
-    if active is not None and path != active.root / _LEDGER:
-        raise OutputError("The ledger requires the shared output root.")._for_display()
+    if active is not None and (
+        path.parent != active.root or path.name not in (_LEDGER, _CHECKPOINT)
+    ):
+        raise OutputError("Accounting requires the shared output root.")._for_display()
     if active is None or active.inspecting:
         _reject_link(path)
         stat = _stat(path)
@@ -1092,7 +1105,7 @@ def _ledger_file(path: Path, *, descriptor: int | None = None) -> os.stat_result
     # An append or tail repair changes every hard link to the open file.
     if stat is not None and not _single_file(stat):
         raise OutputError(
-            "cost.jsonl must be a regular file with no hard links. "
+            f"{path.name} must be a regular file with no hard links. "
             "Choose a separate output folder."
         )._for_display()
     if descriptor is not None:
@@ -1297,7 +1310,7 @@ def _preflight() -> None:
     ):
         active.inputs.append(_input(label="editable proposal", path=proposal))
     for path in _destinations(active):
-        if path == active.root / _LEDGER:
+        if path in (active.root / _LEDGER, active.root / _CHECKPOINT):
             _check_ledger(path)
         else:
             _check_destination(path=path, planning=True)
@@ -2064,6 +2077,7 @@ def inspection(path: Path, *, digest: str | None) -> Generator[Path]:
             path = path.absolute().parent.parent
         active.root = _root(path)
         _check_ledger(active.root / _LEDGER)
+        _check_ledger(active.root / _CHECKPOINT)
         folder = active.root
         if digest is not None:
             _reject_link(folder / "recovered")

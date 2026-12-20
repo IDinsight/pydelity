@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 
 # Third Party Library
-from pydantic import BaseModel, ConfigDict, PlainSerializer
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer
 
 # Which ``max_cost`` check failed: ``plan``, before the run starts spending, or
 # ``request``, before one model request.
@@ -101,6 +101,9 @@ class LedgerEntry(_Record):
     ``arbiter``, ``joiner``, ``outliner`` or ``simplifier`` for assembly,
     ``translator`` or ``simplifier`` for translation, ``proposer`` or ``mapper`` for
     the domain schema, and ``verifier`` for a verifier's requests in any step."""
+
+    attempt_id: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
+    """The unique dispatch identified by this response and its root receipt."""
 
     cache_read_tokens: int
     """Input tokens read from the provider's prompt cache (included in
