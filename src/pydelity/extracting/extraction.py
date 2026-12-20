@@ -1196,29 +1196,28 @@ async def _write_page(
         The step's shared state.
     """
 
-    named = set()
-    for item in page_file.items:
-        if item.figure is None or item.figure.crop is None:
-            continue
+    crops = {
+        run.output_folder / item.figure.crop: item
+        for item in page_file.items
+        if item.figure is not None and item.figure.crop is not None
+    }
+    page_path = run.output_folder / _page_file_name(page_file.page_index)
+    if crops:
+        publication._check_image_writes([page_path, *crops])
+    for path, item in crops.items():
         data = await run.worker.crop(
             box_pt=_crop_box(item.bbox, context=context),
             page_index=page_file.page_index,
             rotation=context.rotation,
         )
-        write_bytes_atomic(data=data, path=run.output_folder / item.figure.crop)
-        named.add(Path(item.figure.crop).name)
+        write_bytes_atomic(data=data, path=path)
 
-    write_model_atomic(
-        model=page_file,
-        path=run.output_folder / _page_file_name(page_file.page_index),
-    )
+    write_model_atomic(model=page_file, path=page_path)
 
-    figures_folder = run.output_folder / FIGURES_FOLDER_NAME
-    for old in figures_folder.glob(f"p{page_file.page_index:04d}-*.png"):
-        if old.name not in named and publication._matches_asset(old):
-            publication._check_destination(old)
-            old.unlink(missing_ok=True)
-            logger.debug("Removed {path}, which the page no longer has", path=old)
+    for old in publication._remove_old_crops(
+        folder=run.output_folder, page_index=page_file.page_index
+    ):
+        logger.debug("Removed {path}, which the page no longer has", path=old)
 
 
 @dataclass(frozen=True)

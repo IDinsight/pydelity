@@ -152,33 +152,34 @@ def render_pages(
         page_count=document.page_count,
         pdf_sha256=pdf_sha256,
     )
-    images = []
-    rendered = 0
-    for index in range(document.page_count):
-        if known and publication.asset(
+    pending = {
+        index: output_folder / _image_path(index)
+        for index in range(document.page_count)
+        if not known
+        or not publication.asset(
             folder=output_folder, name=known[index].file, sha256=known[index].sha256
-        ):
-            images.append(known[index])
-            continue
-        images.append(
-            _render_page(
-                document=document, index=index, path=output_folder / _image_path(index)
-            )
         )
-        rendered += 1
-
+    }
+    if pending:
+        publication._check_image_writes([manifest_path, *pending.values()])
+    images = [
+        _render_page(document=document, index=index, path=pending[index])
+        if index in pending
+        else known[index]
+        for index in range(document.page_count)
+    ]
     manifest = ReportManifest(
         pages=images,
         pdf_sha256=pdf_sha256,
         schema_version=MANIFEST_SCHEMA_VERSION,
         snapshot_sha256=_snapshot_sha256(pdf_sha256),
     )
-    if rendered == 0 and known:
+    if not pending and known:
         return manifest
     write_model_atomic(model=manifest, path=manifest_path)
     logger.debug(
         "Page images: {rendered} rendered, {kept} kept",
-        kept=len(images) - rendered,
-        rendered=rendered,
+        kept=len(images) - len(pending),
+        rendered=len(pending),
     )
     return manifest

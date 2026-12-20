@@ -33,8 +33,8 @@ together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
 Of 62 approved steps, DEV-001 and DEV-010 carried forward. DEV-007,
-DEV-019, DEV-002, DEV-020, DEV-021, DEV-004 and DEV-022 are complete for this
-revision. The next step is DEV-023, pending explicit continuation.
+DEV-019, DEV-002, DEV-020, DEV-021, DEV-004, DEV-022 and DEV-023 are complete
+for this revision. The next step is DEV-024, pending explicit continuation.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -1457,7 +1457,7 @@ orphan can be removed. Exercise normal retry and estimate with no cleanup.
 
 ### DEV-023 — Restrict image replacement to proven assets
 
-`Status`: `PENDING` `Depends On`: `DEV-022` `Acceptance`: `AC-028, AC-034`
+`Status`: `DONE` `Depends On`: `DEV-022` `Acceptance`: `AC-028, AC-034`
 
 Batch 13 · I-63
 
@@ -1483,6 +1483,152 @@ Run `report/test_html.py`. AK in fresh temporary roots. Place unrelated JPEGs
 and lookalike crops beside real disposable outputs. Compare bytes across
 missing, foreign and matching manifests, page replacement, interruption and free
 reuse.
+
+**Developer results for the approved revision**
+
+- Implemented [F-040](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-040)
+  and I-63 in batch 13. The formal review assigns P1 and the independent
+  validation assigns P2. Six of 32 formal findings and twelve of 77 primary
+  catalogue entries have their assigned corrections. Reviewer retains
+  formal disposition. Ten of 62 steps are done including the two carried
+  forward. Keep frame 1 open and wait for explicit continuation to DEV-024.
+  No material revision or additional public name.
+- Assessed at repository root on macOS with Python 3.13.9. Clean HEAD
+  `a4f07b1042bfc09eebbc03313e033bdbf29b2aed`. The source diff from
+  `74fe13d` matched DEV-022. SHA-256 of `git diff HEAD -- src/pydelity` is
+  `b9743d8dc714d9c01be6d6a575269098cba7c31cf924f5c4c3621a893d2dc54d`.
+  Scope, design, decisions, context, review, verification and both issue
+  reports matched the DEV-007 hashes. Reconciled AC-028 and AC-034, the
+  design's input, ownership, publication and permission rules, review AK,
+  `artifacts/issues_to_fix.md` lines 704–725 and
+  `artifacts/issues_validation.md` lines 817–831.
+- Used `PYTHONPATH=src .venv/bin/python -B -` from the root. Used the
+  review A setup with dummy credentials, loopback stand-ins, a nonlocal
+  socket guard, synthetic PDFs, the approved `irs_form_1040a_1965_scan.pdf`
+  and disposable outputs. Compared digests, identity, modification times,
+  published entries, request routes and counts. Disabled replay and used
+  a blank PDF with an absent-view stub for mode comparisons. No live
+  requests, charges or recovery of obscured content.
+- **Baseline.** AK originally lost `report/pages/photo.jpg` after manifest
+  loss. The supplementary report also lost `figures/p0000-personal.png`.
+  DEV-020 and DEV-022 already protected both. In a literal copy AK stopped
+  before replacement with `OutputError` because file identities had
+  changed. Repeating in a newly produced output restored the manifest and
+  report with zero requests. Both runs preserved eight planted files.
+  A foreign manifest still caused both valid JPEGs to be replaced before
+  refusal. With a substituted second JPEG the first changed. Unlinking
+  an obsolete crop left both of its index entries. After interruption on
+  either side of the rename, all four JPEG and manifest retries lacked
+  HTML and both crop retries raised `OutputError`. Withdrawal had removed
+  the published hash used for replacement even when write proof survived.
+- **Report checks.** Reran AK, full run, pause, budget stop and overwrite.
+  All planted files survived. PDF inputs at both lookalike and exact image
+  names raised `ConfigError` unchanged with zero requests. An intact
+  manifest kept both images. One missing image regenerated alone. Missing
+  manifest regenerated both proven images locally. A foreign manifest
+  or substituted sibling left both originals intact. Also checked a
+  transplant from another PDF, absent proof, conflicting hash, duplicate
+  page entry, unknown JPEG, hard link, swapped manifest and changes after
+  preflight and during withdrawal. All ten unsafe cases preserved the
+  files, withheld HTML and sent no requests. A direct PDF switch and a
+  switch through measurement produced the right images after the run.
+  Repeats were free. Standalone stale HTML remains assigned to DEV-024.
+- **Crops.** Only a proven obsolete crop disappeared. Edited, substituted,
+  untracked and hard-linked files survived. The retired crop left both
+  index maps. A selected-page rewrite, concurrent page writes, overwrite,
+  identical crop bytes on different pages, a lookalike with a copied
+  publication entry, mixed ownership, a swapped page and another page's
+  reference preserved the expected files. A first two-crop check missed
+  a swapped destination page and rewrote a sibling. Added the page to the
+  group check. All five mixed and late collision cases then refused unsafe
+  replacement and preserved the affected files.
+- **Interruptions.** Raised `OSError` before and after renaming a JPEG,
+  manifest, crop or page. All four report retries produced HTML with
+  zero requests. A page without a committed extraction required one
+  extractor request on retry. Its old crop survived both interrupted
+  page saves until successful publication. Matching repeats were free.
+  Also used `.venv/bin/python -B -c` children with sockets disabled and
+  `os._exit(67)` on each side of JPEG and manifest renames. All four
+  left the interrupted result unpublished. Estimate changed no bytes.
+  Free resume restored matching entries and report, cleared pending
+  writes and preserved the page, crop and ledger. A second resume kept
+  both image and manifest identities.
+- **Regression controls.** AD, Z, AA, AF, T, W, R, S and U matched all 93
+  pre-change observations, including
+  [F-011](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-011)
+  and I-12. Repeated the 20 grant mismatches, CLI choices, neutral reuse,
+  veto, gated load and DEV-022 ownership controls. Rewriting ordinary and
+  simulated authorized outputs in both orders preserved the other mode's
+  pages, figures and report. Matching repeats were free.
+- **Offline costs.** Used one synthetic page with a figure, recovery off
+  and document-only output. Estimate allowed three survey, three extraction
+  and six assembly requests. Each provider used one surveyor, extractor
+  and simplifier response. Each response recorded 3,000 input and 600
+  output tokens with no cache reads, writes or retries. Each extractor
+  received one 1848 × 2009 image. Included URL-safe base64 in the local
+  dimension check for Gemini. Holds returned to zero and run cost matched
+  the ledger. Estimate and repeat after manifest loss cost zero and kept
+  the crop. Values below are simulated USD.
+
+| Model | Estimate | Survey, extraction and assembly holds | Ledger |
+| ----- | -------- | ------------------------------------- | ------ |
+| Claude Opus 5.5 | 0.447805 | 2.61478, 2.610745, 2.561825 | 0.072 |
+| GPT-6.2 Astra | 0.94993 | 5.21172, 5.29365, 5.12365 | 0.144 |
+| Gemini 4 Neon | 0.277359 | 1.932876, 1.939455, 1.921095 | 0.054 |
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=no --disable-warnings \
+  tests/pydelity/report/test_html.py
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=no --disable-warnings -n 4 \
+  --ignore=tests/pydelity/extracting/test_replay.py \
+  --deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models \
+  --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant \
+  --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results \
+  --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest tests
+```
+
+- **Repository checks.** All 15 report tests passed with eight warnings
+  in 18.26 seconds. The wider run exited 1 with 673 passes, 22 failures
+  and 34 warnings in 117.77 seconds. The failed node set matched DEV-022
+  exactly, including 17 diagnostic assertions, two radio expectations and
+  three untracked-file cases. The affected missing-crop test still expects
+  two unrecorded temporary files to disappear. A direct repeat restored
+  the missing crop with one extraction and kept both files. Retained live
+  and recovery exclusions. The step self-check passed. Tester owns formal
+  verification.
+- `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache` on the three changed sources,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed with 100% docstring coverage. `.venv/bin/python -B -c` with
+  `find_spec` and `Path.samefile` confirmed all three installed sources.
+  `node .standards/bin/check.mjs`, `markdownlint-cli2 --no-globs` on
+  plan and state and `git diff --check` passed.
+
+**Implementation Notes**
+
+- Under `src/pydelity/`, `report/images.py` checks the manifest and all
+  JPEG destinations needing replacement before the first render.
+  `extracting/extraction.py` checks the page and its intended crops
+  together. `pipeline/current.py` checks exact prior identity and bytes
+  at replacement. An interrupted image or manifest can be replaced
+  using validated ownership after withdrawal. Any remaining published
+  hash must agree. Ownership alone cannot make a file readable.
+- Cleanup selects indexed, unsuspended crops for the rewritten page
+  after successful page publication. It excludes remaining dependencies,
+  verifies the replacement page and withdraws obsolete entries before
+  removing unchanged owned files. No directory glob drives removal.
+  The existing `report/schemas.py` identities suffice. No new persisted
+  field, schema version, dependency, public interface or migration.
+- Report writing remains best effort. A collision can leave the extraction
+  usable without new HTML. Copied or older outputs lacking ownership
+  proof can require a separate output folder. Group checks do not make
+  multiple renames atomic against independent external writers. Actual
+  power loss was not tested. No private PDF, saved run, supplementary
+  report or other role's artifact changed. Suggested commit
+  `fix: verify image ownership before replacement and retire unused crops`.
 
 ---
 

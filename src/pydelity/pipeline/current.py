@@ -11,7 +11,7 @@ import json
 import os
 import re
 
-from collections.abc import Generator
+from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -305,16 +305,26 @@ def _bound_index(folder: Path, *, authorized: bool, digest: str) -> _Index:
     return index
 
 
-def _check_asset(*, folder: Path, name: str, path: Path) -> None:
-    """Keep an unrecognized file and withhold reports with changed images."""
+def _check_asset(*, active: _Session, folder: Path, name: str) -> _File:
+    """Require the previous image or report to match its recorded write.
 
-    if _is_asset(name) and path.exists() and not _matches_asset(path):
+    An interruption on either side of an image rename can leave ownership
+    intact after withdrawal. Any published hash must agree with that proof.
+    """
+
+    entry = active.indexes[folder].owned_files.get(name)
+    prior = active.asset_hashes.get(folder / name)
+    if (
+        entry is None
+        or entry.file != name
+        or (prior is None and name == "report.html")
+        or (prior is not None and prior != entry.sha256)
+        or not _matches_file(expected=entry, folder=folder, key=name)
+    ):
         raise OutputError(
             "Cannot replace an unrecognized image or report."
         )._for_display()
-    if name == "report.html":
-        # Recheck the manifest and all linked JPEGs before publishing HTML.
-        read(folder / "report/manifest.json")
+    return entry
 
 
 def _check_destination(
@@ -368,6 +378,17 @@ def _check_folder(folder: Path) -> None:
         _reject_link(folder / name)
 
 
+def _check_image_writes(paths: Iterable[Path]) -> None:
+    """Check the page or manifest and all replacements before the first image."""
+
+    active = _ACTIVE.get()
+    if active is None:
+        raise OutputError("Images require a selected output folder.")._for_display()
+    with active.lock:
+        for path in paths:
+            _check_replacement(path=path, planning=True)
+
+
 def _check_index(*, active: _Session, folder: Path) -> _File | None:
     """Compare the index with the snapshot retained when it was read or written."""
 
@@ -391,6 +412,36 @@ def _check_links(value: dict[str, Any]) -> None:
             _relative(unit["figure"]["crop"])
 
 
+def _check_output(
+    *, active: _Session, folder: Path, name: str, planning: bool
+) -> _File | None:
+    """Check the particular output's ownership and replacement rules."""
+
+    if planning and name == "report.html":
+        # Recheck the manifest and all linked JPEGs before publishing HTML.
+        read(folder / "report/manifest.json")
+    path = folder / name
+    stat = _stat(path)
+    if stat is None:
+        return None
+    if _is_asset(name):
+        return _check_asset(active=active, folder=folder, name=name)
+    if not _single_file(stat):
+        raise OutputError("An output requires an independent file.")._for_display()
+    expected = active.indexes[folder].owned_files.get(name)
+    if not (name == "schema_proposed.json" and active.overwrite) and not _owned(
+        expected=expected, folder=folder, name=name, stat=stat
+    ):
+        raise OutputError(
+            "Cannot replace an unrecognized output. Choose a separate output folder."
+        )._for_display()
+    if planning:
+        return expected
+    return _file_record(
+        folder=folder, key=name, name=name, sha256=_digest(path.read_bytes()), stat=stat
+    )
+
+
 def _check_replacement(*, path: Path, planning: bool = False) -> _File | None:
     """Reject unknown destinations and capture the version about to be replaced.
 
@@ -412,23 +463,7 @@ def _check_replacement(*, path: Path, planning: bool = False) -> _File | None:
         _check_index(active=active, folder=folder)
     if not _generated(name=name, shared=folder == active.root):
         raise OutputError("Unrecognized output destination.")._for_display()
-    stat = _stat(path)
-    if stat is None:
-        return None
-    if not _single_file(stat):
-        raise OutputError("An output requires an independent file.")._for_display()
-    expected = active.indexes[folder].owned_files.get(name)
-    if not (name == "schema_proposed.json" and active.overwrite) and not _owned(
-        expected=expected, folder=folder, name=name, stat=stat
-    ):
-        raise OutputError(
-            "Cannot replace an unrecognized output. Choose a separate output folder."
-        )._for_display()
-    if planning:
-        return expected
-    return _file_record(
-        folder=folder, key=name, name=name, sha256=_digest(path.read_bytes()), stat=stat
-    )
+    return _check_output(active=active, folder=folder, name=name, planning=planning)
 
 
 def _clean_writes(folder: Path) -> list[Path]:
@@ -1054,7 +1089,6 @@ def _publish(*, data: bytes, path: Path, snapshot: _Output | None = None) -> Non
         return
     index, name = bound
     folder = path.parents[len(Path(name).parts) - 1]
-    _check_asset(folder=folder, name=name, path=path)
     entry = snapshot or _entry(data=data, index=index, name=name)
     if name == "pdf_survey.json":
         # Preparing the new page inputs can be interrupted after this write.
@@ -1130,6 +1164,36 @@ def _relative(name: str) -> None:
         part.casefold() in {"", ".", "..", "recovered"} for part in name.split("/")
     ):
         raise OutputError("Unsafe relative output path")._for_display()
+
+
+def _remove_old_crops(*, folder: Path, page_index: int) -> list[Path]:
+    """Retire obsolete crops only after the replacement page is on disk."""
+
+    active = _ACTIVE.get()
+    if active is None or active.inspecting or folder != active.selected:
+        return []
+    with active.lock:
+        index = active.indexes[folder]
+        stale = _unused_crops(index=index, page_index=page_index)
+        page = f"pages/{page_index:04d}.json"
+        if (
+            not stale
+            or page not in index.outputs
+            or not _owns_file(digest=index.outputs[page].sha256, path=folder / page)
+        ):
+            return []
+
+        _withdraw(folder=folder, index=index, names=stale)
+        removed = []
+        for name in sorted(stale):
+            path = folder / name
+            if _matches_asset(path):
+                _check_destination(path)
+                path.unlink(missing_ok=True)
+                removed.append(path)
+            index.owned_files.pop(name, None)
+        _persist_writes(folder=folder, index=index)
+        return removed
 
 
 def _review(
@@ -1345,6 +1409,24 @@ def _suspend_asset(*, index: _Index, name: str) -> None:
     entry.fingerprint = entry.suspended_fingerprint(
         name=name, pdf_sha256=index.pdf_sha256
     )
+
+
+def _unused_crops(*, index: _Index, page_index: int) -> set[str]:
+    """Find this page's indexed crops that no published result still needs."""
+
+    pattern = re.compile(rf"figures/p{page_index:04d}-[0-9]{{3,}}\.png")
+    candidates = {
+        name
+        for name, entry in index.outputs.items()
+        if pattern.fullmatch(name)
+        and entry.fingerprint
+        != entry.suspended_fingerprint(name=name, pdf_sha256=index.pdf_sha256)
+    }
+    for entry in index.outputs.values():
+        candidates.difference_update(entry.dependencies)
+        if not candidates:
+            break
+    return candidates
 
 
 def _visible_fingerprint(
