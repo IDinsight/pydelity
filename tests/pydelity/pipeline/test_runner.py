@@ -439,6 +439,65 @@ def test_a_run_stopped_after_a_survey_that_turns_the_pages_hides_the_old_results
     assert pydelity.load("out") == resumed
 
 
+def test_a_run_that_fails_after_a_new_language_hides_the_previous_results(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    monkeypatch: pytest.MonkeyPatch,
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """A run that fails after a new language is chosen hides the previous results.
+
+    The first run translates into French. The second asks for Spanish, reuses the
+    survey and fails while it prepares the page prompts. Loading the folder gives
+    the failed Spanish run with only the survey: no page, page break, document,
+    schema notes, domain or coverage. The next run asks only for the Spanish
+    translation and its plain version, and its result matches the loaded folder.
+    """
+
+    mock = mock_providers(**canned_answers(_SCAN))
+    pydelity.run(pdf_path(_SCAN), output_dir="out", pause=False, translate_to="fr")
+
+    async def fail(**_: object) -> None:
+        """Fail before any page prompt is ready."""
+
+        raise RuntimeError("page preparation")
+
+    before = _model_requests(mock)
+    with monkeypatch.context() as patch:
+        patch.setattr(runner, "prepare_prompts", fail)
+        with pytest.raises(RuntimeError, match="page preparation"):
+            pydelity.run(
+                pdf_path(_SCAN), output_dir="out", pause=False, translate_to="es"
+            )
+    failed = pydelity.load("out")
+    after_failure = _model_requests(mock)
+    sent = len(mock.requests)
+    resumed = pydelity.run(
+        pdf_path(_SCAN), output_dir="out", pause=False, translate_to="es"
+    )
+
+    assert after_failure == before
+    assert failed.record is not None
+    assert failed.record.status == "failed"
+    assert failed.record.settings["translate_to"] == "es"
+    assert [(step.name, step.status) for step in failed.record.steps] == [
+        ("survey", "reused")
+    ]
+    assert failed.survey is not None
+    assert (failed.pages, failed.breaks) == ([], [])
+    assert (failed.document, failed.schema_notes) == (None, None)
+    assert (failed.domain, failed.domain_coverage) == (None, None)
+    model = [request for request in mock.requests[sent:] if request.route == "model"]
+    assert sorted(str(request.agent) for request in model) == [
+        "simplifier",
+        "translator",
+    ]
+    assert resumed.document is not None
+    assert resumed.document.translation is not None
+    assert resumed.document.translation.language == "es"
+    assert pydelity.load("out") == resumed
+
+
 def test_a_survey_saved_without_its_verification_is_damaged_and_made_again(
     mock_providers: Callable[..., MockProviders],
     pdf_path: Callable[[str], Path],
