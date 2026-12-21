@@ -29,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `IMPLEMENTATION` `Reason`:
-`The fifth group 1 Developer self-check reopened DEV-007. When a widget repeated a printed mark, state hints or the spelling guide could disclose the choice to both agents and their retries. The user requested correction before continuing.`
+`The sixth group 1 Developer self-check reopened DEV-007. A covered field could change a nearby label in both agents' requests and their retries despite identical page images. The user requested correction before continuing.`
 
 ## Recovery
 

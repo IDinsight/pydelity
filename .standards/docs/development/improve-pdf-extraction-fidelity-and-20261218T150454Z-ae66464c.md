@@ -102,6 +102,9 @@ resources, both control states now remain unknown.
 The [fifth group 1 check](#fifth-group-1-check-and-correction)
 corrected DEV-007. Printed marks can no longer pass as plain frames
 or disclose the control state in the spelling guide in the cases checked.
+The [sixth group 1 check](#sixth-group-1-check-and-correction)
+corrected DEV-007. Covered entries no longer change nearby labels
+or replacement values in the reproduced cases.
 Groups 1 through 4 are complete at the Developer level. Fifteen of 32
 findings and 28 of 77 primary cases have their assigned implementation.
 Formal disposition remains with Reviewer. All 18 batches and resolved
@@ -906,6 +909,119 @@ locally, then confirm clean reuse.
   coincident glyphs and adjacent labels. Keep frame 1 and pause for
   DEV-037 only. Suggested commit
   `fix(extraction): keep ambiguous printed marks out of control and text hints`.
+
+#### Sixth group 1 check and correction
+
+- **Finding.** The user requested another major-only check and fixes.
+  Reopened DEV-007,
+  [F-012](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-012)
+  and I-01, batch 1. With recovery off, a covered entry could change
+  a neighboring label or the hint for a replacement value. DEV-019,
+  [F-018](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-018)
+  and I-03, batch 4 needed no further change. Kept the approved intent,
+  names, assignments and formal dispositions.
+- **Inputs.** Same checkout on `tz6/evals` as the
+  [fifth check](#fifth-group-1-check-and-correction), initially clean.
+  HEAD `052fe559aa847d68482298af0b21285208c6b4d5`, source tree
+  `c683717794f16c33dec29196c805b058bf912adc`, tests
+  `d491308ce053cc437ee51470c42d296182dedc99`. The prior source
+  diff matched the fifth check. Reconciled the assignment, handoff,
+  frame 1, project context, decisions, scope, design, implementation
+  review, AB and AE, verification and both full issue reports. Input
+  hashes match DEV-007. Ran at repository root on macOS with Python
+  3.13.9 and PyMuPDF 2.1. Used `.venv/bin/python -B -c` and
+  `PYTHONPATH=src .venv/bin/python -B -` with synthetic pages, approved
+  fixtures, disposable outputs and local stand-ins with dummy keys and
+  a socket guard.
+- **Before.** Extended AB with a printed label ending just before a
+  field. Changed the entry between empty and one letter under a
+  second opaque field. Also painted over a field's own letter, with
+  and without a replacement word. Seven pairs had identical pixels
+  at 72, 144, 200 and 300 dpi. The extractor and verifier requests
+  differed on both attempts in every pair. MuPDF combined the label
+  and the entry. Dropping the whole span removed the visible label.
+  A hidden line could also invalidate a complete replacement or
+  merge with its letters. Two more pairs with invisible or white
+  text changed label bounds and hint hashes only.
+- **Correction.** In `utils/visibility.py`, separate printed labels
+  from covered, masked and frontmost fields before testing spans.
+  Keep independent visible letters whose bounds touch a field.
+  When reading a frontmost field, start a fresh text page if an
+  opaque rectangular fill covers all earlier ink within its clip.
+  Keep whole spans for the existing checks against the displayed
+  composite. Continue to withhold incomplete values. Updated the
+  shared visibility proof from `cb7819a28ac238a6` to
+  `f841d5f2696a8ebf` (SHA-256 prefixes). No schema or version change.
+- **Refinements.** Excluding every touching letter lost parts of
+  three W-9 spans. The narrower check retained all 157. Filtering
+  individual text operations could accept a single letter from a
+  partially covered or clipped two-color value. Replaced that
+  approach with the full repaint check and compared partial and
+  complete displays with HEAD. All 76 final cases and 28 rectangle,
+  clipping, shape and opacity controls passed across four turns.
+  Sixteen exposed field pairs retained their displayed text. Four
+  forced failures withheld the value, preserved geometry and
+  recovered on the next read.
+- **Direct comparisons.** Varied field type, label position, text
+  length, coincident letters, turns and cover. For 498 of 504 pairs
+  all four renders matched. All 498 agreed on facts except measurement
+  time, ordinary and styled text and field hints. Six rotated generated
+  appearances differed at the pixel level. Their measurements also
+  agreed. Repeated the fifth check's 544 control pairs, 40 layer,
+  clipping, opacity and identity cases and 24 text and choice pairs.
+  All passed. Compared against a temporary `git archive HEAD src/pydelity`.
+  Blank and in-memory filled W-9 facts and 23 fields matched. First-page
+  text, styles, fills, images and measurement status matched with styles
+  off and on for both forms, the scan, Arabic publication and Japanese
+  gazette.
+- **Requests.** Original AB passed. All 128 new pairs and 160 previous
+  ambiguous pairs agreed on measurements, hint hashes, hints, issues,
+  estimates, usage and both agents' request bodies after excluding
+  generated message and response IDs. Across the three stand-ins,
+  checked 72 clean, 108 corrected and 108 exhausted pairs. Sixteen
+  visible checkbox and radio pairs retained both states. Clean runs
+  made one or two page requests, retries four. Each simulated 3,000
+  input and 600 output tokens, zero cached. Repeats sent nothing.
+- **Reuse.** Seeded 11 extractions and full and suspended scans with
+  HEAD. Corrected the old-output expectation for a coincident letter
+  that kept the label but lost the replacement hint. All 13 loads
+  withheld stale results. Estimates left files unchanged. Estimates
+  and local measurement sent nothing. Refresh sent six model requests
+  per extraction and nine per scan, counted by mock route since some
+  requests lack an agent label. Repeats sent none. Mixed published,
+  suspended and neutral metadata checks passed. Z, AA, AF, T, W, R,
+  S and U matched before and after.
+- **Diagnostics.** AE passed all eight decisions with 14 safe log
+  entries and extras. Kept correction evidence. The 36 CLI checks
+  with grades passed at normal and verbose levels, including refusal,
+  token limit, HTTP and preparation failures. No marker reached
+  output, warnings or run and step errors. The 12 repeats retained
+  the notice and sent nothing. All four native warning and error
+  settings survived the failure checks.
+- **Repository checks.** Repeated the
+  [second diagnostic correction's](#second-group-1-diagnostic-correction)
+  focused and wider pytest commands with unchanged exclusions. Both
+  exited 1. Focused had 87 passed, two failed and five warnings in
+  26.21 seconds. Reran CLI checks separately after a read-only zsh
+  variable stopped the combined command after pytest. Both radio
+  expectations at `test_probe.py:598` require false without painted
+  evidence. The approved rule requires unknown. Wider had 656 passed,
+  39 failed and 42 warnings before and after, in 128.16 and 131.34
+  seconds. Sorted failure IDs matched and include both radio cases.
+  All 39 remain unresolved for full revalidation. Repeated the fifth
+  check's engineering commands. Ruff, ty, 17 import identities, 100%
+  docstring coverage, workflow, Markdown, assignment and diff checks
+  passed. SHA-256 of `git diff HEAD -- src/pydelity` is
+  `d40f73823ce5adaf77d86a8e75ef0dfc2a2a4fd725cc31a22c7de87a947be076`.
+- **Limits and resumption.** Restored DEV-007 to DONE. Overlapping
+  labels and complex field paint can still cost hints. Earlier files
+  remain on disk. Refresh may require paid requests under normal
+  consent. Whole-PDF exposure is unchanged. No live calls, recovery,
+  private PDF or saved run changes, other role edits, Windows or Python
+  3.14 check or commit. Independent testing should repeat the adjacent
+  labels, coincident replacements and partial values. Keep frame 1 and
+  pause for DEV-037 only. Suggested commit
+  `fix(extraction): keep covered entries out of label and field hints`.
 
 ---
 

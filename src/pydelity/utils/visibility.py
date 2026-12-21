@@ -53,7 +53,7 @@ VISIBILITY_SHA256 = fingerprint(
             "isolated widget, normal appearances, displayed ink and distinct interiors",
             "reject overlap and extra clips, count visible spans",
             "allow only thin rectangular frames outside whole interior pixels",
-            "exclude ambiguous control text and bound lines by retained spans",
+            "separate labels from uncertain controls and text and choice fields",
             "at uncertain controls require independent page or annotation graphics",
             "require self-contained resources and visible layers for both appearances",
             _CONTROL_MARGIN,
@@ -63,7 +63,7 @@ VISIBILITY_SHA256 = fingerprint(
         "glyphs": [
             "uncovered glyph coverage with displayed contrast and complete spans",
             "bound covering paint by rectangular clips",
-            "use complete visible text from frontmost widgets for value hints",
+            "keep complete field spans after opaque replacement of earlier text",
             "keep visible list options without inferring a selection",
             _MAX_SIDE,
             _MIN_COVERAGE,
@@ -407,6 +407,64 @@ class _Paint(pymupdf.JM_new_bbox_device_Device):
             self.result[-1] = (self._operation, self.result[-1][1])
 
 
+class _FieldPaint(_Paint):
+    """Group a field's letters only within the same visible layer."""
+
+    def __init__(self, *, bounds: pymupdf.Rect, flags: int) -> None:
+        """Use the page's coordinates and text options for this widget."""
+        super().__init__(bounds)
+        self._flags = flags
+        self.failed = False
+        self._start_text()
+
+    def _start_text(self) -> None:
+        """Start measuring the text of a freshly painted field."""
+        self._ink = pymupdf.Rect()
+        self.text = mupdf.FzStextPage(mupdf.FzRect(*self.clips[0]))
+        self.device = mupdf.fz_new_stext_device(
+            options=mupdf.FzStextOptions(self._flags), page=self.text
+        )
+
+    def fill_path(
+        self,
+        ctx: object,
+        path: object,
+        even_odd: int,
+        ctm: mupdf.fz_matrix,
+        *args: object,
+        **kwargs: object,
+    ) -> None:
+        """Discard earlier text only when a solid rectangle replaces it all."""
+        try:
+            alpha = kwargs["alpha"] if "alpha" in kwargs else args[2]
+            if (
+                self._ink.is_empty
+                or alpha != 1
+                or not mupdf.ll_fz_path_is_rect(path, ctm)
+            ):
+                return
+            box = mupdf.ll_fz_bound_path(path, None, ctm)
+            area = pymupdf.Rect(box.x0, box.y0, box.x1, box.y1) & self.clips[-1]
+            if area.contains(self._ink):
+                mupdf.fz_close_device(self.device)
+                self._start_text()
+        except Exception:
+            # Do not propagate Python errors through the native callback.
+            self.failed = True
+
+    def fill_text(
+        self, ctx: object, text: mupdf.fz_text, ctm: mupdf.fz_matrix, *args: float
+    ) -> None:
+        """Keep the whole span for the visibility check, including clipped ends."""
+        try:
+            super().fill_text(ctx, text, ctm, *args)
+            for _, box in self.result[self._operation :]:
+                self._ink |= pymupdf.Rect(box) & self.clips[-1]
+            mupdf._mupdf.ll_fz_fill_text(self.device.m_internal, text, ctm, *args)
+        except Exception:
+            self.failed = True
+
+
 def _appearance(*, box: pymupdf.Rect, shape: mupdf.PdfObj) -> bytes:
     """Compare control graphics on white without ever removing page paint.
 
@@ -591,23 +649,22 @@ def _field_blocks(
 ) -> list[dict[str, Any]]:
     """Keep a frontmost widget's lines separate from earlier text at the same spot."""
 
-    # Match the unrotated coordinates of the page's measured spans.
-    bounds = page.rect * page.derotation_matrix
-    text = mupdf.FzStextPage(mupdf.FzRect(*bounds))
-    device = mupdf.fz_new_stext_device(options=mupdf.FzStextOptions(flags), page=text)
+    # MuPDF can merge letters even across a solid fill in the same field.
+    paint = _FieldPaint(bounds=page.rect * page.derotation_matrix, flags=flags)
     cookie = mupdf.FzCookie()
     try:
         mupdf.pdf_run_annot(
             annot=widget,
             cookie=cookie,
             ctm=mupdf.FzMatrix(*page.derotation_matrix),
-            dev=device,
+            dev=paint,
         )
     finally:
-        mupdf.fz_close_device(device)
-    if cookie.errors():
+        mupdf.fz_close_device(paint)
+        mupdf.fz_close_device(paint.device)
+    if cookie.errors() or paint.failed or len(paint.clips) != 1:
         return []
-    blocks = pymupdf.TextPage(text).extractRAWDICT()["blocks"]
+    blocks = pymupdf.TextPage(paint.text).extractRAWDICT()["blocks"]
     for block in blocks:
         block["widget_xref"] = widget.pdf_annot_obj().pdf_to_num()
         block["listbox"] = widget.pdf_widget_type() == pymupdf.PDF_WIDGET_TYPE_LISTBOX
@@ -805,20 +862,38 @@ def _tiles(box: pymupdf.Rect) -> list[tuple[int, int]]:
     ]
 
 
-def _trim_line(line: dict[str, Any], *, controls: list[pymupdf.Rect]) -> None:
-    """Separate a label from an uncertain control on the same baseline."""
+def _trim_line(
+    line: dict[str, Any],
+    *,
+    controls: list[pymupdf.Rect],
+    front: list[pymupdf.Rect],
+    visible: set[_Character],
+) -> None:
+    """Separate a label from a field on the same baseline."""
 
     nearby = [box for box in controls if box.intersects(line["bbox"])]
-    if not nearby:
+    fields = [box for box in front if box.intersects(line["bbox"])]
+    if not nearby and not fields:
         return
+
+    def independent(char: dict[str, Any]) -> bool:
+        """Keep printed letters whose bounds just touch a frontmost field."""
+
+        if char["synthetic"] or any(box.intersects(char["bbox"]) for box in nearby):
+            return False
+        if not any(box.intersects(char["bbox"]) for box in fields):
+            return True
+        return (ord(char["c"]), *char["origin"]) in visible and not any(
+            box.contains(char["origin"]) for box in fields
+        )
+
     # MuPDF can append a mark and a space to the label, even within one
     # span. Trim only the ends of the line so spaces between words stay.
     outside = [
         (i, j)
         for i, span in enumerate(line["spans"])
         for j, char in enumerate(span["chars"])
-        if not char["synthetic"]
-        and not any(box.intersects(char["bbox"]) for box in nearby)
+        if independent(char)
     ]
     if not outside:
         line["spans"] = []
@@ -951,16 +1026,17 @@ def visible_blocks(page: pymupdf.Page, *, styles: bool = False) -> list[dict[str
             for block in _field_blocks(flags=flags, page=page, widget=widget)
         ]
         used = _filter_spans(field_blocks, excluded=fields.excluded, visible=visible)
-        # A printed mark and a widget glyph can look identical. Do not let
-        # the spelling guide disclose which one was drawn. A text field
-        # in front of the control has its own evidence above.
-        if fields.uncertain:
+        # A hidden entry can share a span with a printed label. Separate
+        # them before checking the label, even if the field painted over
+        # its own entry. Frontmost values have their own evidence above.
+        boxes = fields.uncertain + fields.covered
+        front = [box for _, box in fields.front]
+        remaining = visible - used
+        if boxes or front:
             for block in blocks:
                 for line in block["lines"]:
-                    _trim_line(line, controls=fields.uncertain)
-        _filter_spans(
-            blocks, excluded=fields.excluded + fields.uncertain, visible=visible - used
-        )
+                    _trim_line(line, controls=boxes, front=front, visible=remaining)
+        _filter_spans(blocks, excluded=fields.excluded + boxes, visible=remaining)
         blocks.extend(field_blocks)
     except Exception:
         # Malformed appearances and unsupported device operations cost only hints.
