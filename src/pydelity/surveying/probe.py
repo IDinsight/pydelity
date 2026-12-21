@@ -162,7 +162,9 @@ class _Line:
     edge_distance
         Distance in points from the line to the nearer of the page's top and bottom.
     rect
-        The line's box on the displayed page, in points.
+        The visible line's box on the displayed page, in points.
+    source_rect
+        The measured box before removing any control marks.
     text
         The line's text, stripped.
     widget_xref
@@ -174,6 +176,7 @@ class _Line:
     chars: int
     edge_distance: float
     rect: pymupdf.Rect
+    source_rect: pymupdf.Rect
     text: str
     widget_xref: int | None
 
@@ -231,7 +234,7 @@ def _aggregate_lines(*, page: pymupdf.Page, visible: list[_Line]) -> list[_Line]
     def touches_control(line: _Line) -> bool:
         """Check the same region in the measured and filtered lines."""
 
-        return any(box.intersects(line.rect) for box in controls)
+        return any(box.intersects(line.source_rect) for box in controls)
 
     return [line for line in lines if not touches_control(line)] + [
         line for line in visible if touches_control(line)
@@ -852,6 +855,11 @@ def _lines(page: pymupdf.Page, *, aggregate: bool = False) -> list[_Line]:
                     chars=sum(1 for char in text if not char.isspace()),
                     edge_distance=min(rect.y0, height - rect.y1),
                     rect=rect,
+                    source_rect=(
+                        pymupdf.Rect(line["source_bbox"]) * page.rotation_matrix
+                        if "source_bbox" in line
+                        else rect
+                    ),
                     text=text,
                     widget_xref=block.get("widget_xref"),
                 )

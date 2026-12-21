@@ -1,6 +1,8 @@
 """Match measured characters to visible paint before deriving page hints."""
 
 # Standard Library
+import math
+
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any
@@ -50,6 +52,8 @@ VISIBILITY_SHA256 = fingerprint(
         "controls": [
             "isolated widget, normal appearances, displayed ink and distinct interiors",
             "reject overlap and extra clips, count visible spans",
+            "allow only thin rectangular frames outside whole interior pixels",
+            "exclude ambiguous control text and bound lines by retained spans",
             "at uncertain controls require independent page or annotation graphics",
             "require self-contained resources and visible layers for both appearances",
             _CONTROL_MARGIN,
@@ -78,11 +82,12 @@ VISIBLE_PAGE = (
 
 @dataclass
 class _Fields:
-    """Separate covered graphics, masked text and attributable field text."""
+    """Separate masked and covered fields, frontmost text and uncertain marks."""
 
     covered: list[pymupdf.Rect]
     excluded: list[pymupdf.Rect]
     front: list[tuple[mupdf.PdfAnnot, pymupdf.Rect]]
+    uncertain: list[pymupdf.Rect]
 
 
 @dataclass
@@ -191,6 +196,35 @@ class _ControlResources(mupdf.PdfProcessor2):
     def op_sc_pattern(self, *_args: object) -> None:
         """Withhold the state when a fill uses a separate pattern stream."""
         self.uncertain = True
+
+
+class _PagePaint(pymupdf.JM_new_bbox_device_Device):
+    """Distinguish narrow rectangular outlines from other page strokes."""
+
+    def stroke_path(
+        self,
+        ctx: object,
+        path: object,
+        stroke: mupdf.fz_stroke_state,
+        ctm: mupdf.fz_matrix,
+        *args: object,
+        **kwargs: object,
+    ) -> None:
+        """Allow only one rectangle whose stroke fits the control margin."""
+
+        super().stroke_path(ctx, path, stroke, ctm, *args, **kwargs)
+        # A single stroke can draw both the frame and a mark inside it.
+        # The outer bounds alone look the same in either case.
+        if not mupdf.ll_fz_path_is_rect(path, ctm):
+            return
+        _, bounds = self.result[-1]
+        center = mupdf.ll_fz_bound_path(path, None, ctm)
+        half = _CONTROL_MARGIN / 2
+        limit = pymupdf.Rect(
+            center.x0 - half, center.y0 - half, center.x1 + half, center.y1 + half
+        )
+        if limit.contains(bounds):
+            self.result[-1] = ("frame", bounds)
 
 
 class _Paint(pymupdf.JM_new_bbox_device_Device):
@@ -517,6 +551,7 @@ def _control_state(*, page: pymupdf.Page, widget: pymupdf.Widget) -> bool | None
         return None
     if _distinct(
         active=ink,
+        box=box,
         displayed=displayed,
         other=_appearance(box=box, shape=other),
     ):
@@ -524,7 +559,9 @@ def _control_state(*, page: pymupdf.Page, widget: pymupdf.Widget) -> bool | None
     return None
 
 
-def _distinct(*, active: bytes, displayed: pymupdf.Pixmap, other: bytes) -> bool:
+def _distinct(
+    *, active: bytes, box: pymupdf.Rect, displayed: pymupdf.Pixmap, other: bytes
+) -> bool:
     """Require agreement with the displayed interior and a visible difference."""
 
     if len(active) != len(other):
@@ -533,8 +570,14 @@ def _distinct(*, active: bytes, displayed: pymupdf.Pixmap, other: bytes) -> bool
     pixels = displayed.samples_mv
     width = displayed.width
     differs = False
-    for row in range(margin, displayed.height - margin):
-        for col in range(margin, width - margin):
+    # The pixmap rounds outward. A partial edge pixel can still include
+    # part of the printed frame after removing the margin.
+    left = math.ceil(box.x0) - displayed.x + margin
+    right = math.floor(box.x1) - displayed.x - margin
+    top = math.ceil(box.y0) - displayed.y + margin
+    bottom = math.floor(box.y1) - displayed.y - margin
+    for row in range(top, bottom):
+        for col in range(left, right):
             i = row * width + col
             if abs(pixels[i] - active[i]) >= _MIN_CONTRAST:
                 return False
@@ -584,6 +627,7 @@ def _field_widgets(page: pymupdf.Page) -> _Fields:
         widget = widget.pdf_next_widget()
 
     excluded = [annot.rect for annot in page.annots()]
+    controls = []
     covered = []
     front = []
     later = []
@@ -591,6 +635,8 @@ def _field_widgets(page: pymupdf.Page) -> _Fields:
         if _masked(page=page, widget=widget):
             excluded.append(box)
             covered.append(box)
+        elif widget.pdf_widget_type() in _CONTROL_TYPES:
+            controls.append((widget.pdf_annot_obj().pdf_to_num(), box))
         elif widget.pdf_widget_type() in _TEXT_FIELDS:
             if any(box.intersects(other) for other in later):
                 covered.append(box)
@@ -598,7 +644,13 @@ def _field_widgets(page: pymupdf.Page) -> _Fields:
                 front.append((widget, box))
         later.append(box)
     front.reverse()
-    return _Fields(covered=covered, excluded=excluded, front=front)
+    known = visible_controls(page) if controls else {}
+    return _Fields(
+        covered=covered,
+        excluded=excluded,
+        front=front,
+        uncertain=[box for xref, box in controls if xref not in known],
+    )
 
 
 def _filter_spans(
@@ -663,7 +715,7 @@ def _isolated(
     return not any(
         kind != "ignore-text"
         and box.intersects(rect)
-        and not (kind == "stroke-path" and rect.contains(box) and frame.contains(rect))
+        and not (kind == "frame" and rect.contains(box) and frame.contains(rect))
         for kind, rect in paint
     )
 
@@ -691,7 +743,7 @@ def _page_paint(
     """Collect only the bounds of page marks, without rendering a background."""
 
     marks = []
-    device = pymupdf.JM_new_bbox_device(inc_layers=False, rc=marks)
+    device = _PagePaint(layers=False, result=marks)
     try:
         matrix = mupdf.FzMatrix(*page.derotation_matrix)
         mupdf.fz_run_page_contents(
@@ -753,6 +805,43 @@ def _tiles(box: pymupdf.Rect) -> list[tuple[int, int]]:
     ]
 
 
+def _trim_line(line: dict[str, Any], *, controls: list[pymupdf.Rect]) -> None:
+    """Separate a label from an uncertain control on the same baseline."""
+
+    nearby = [box for box in controls if box.intersects(line["bbox"])]
+    if not nearby:
+        return
+    # MuPDF can append a mark and a space to the label, even within one
+    # span. Trim only the ends of the line so spaces between words stay.
+    outside = [
+        (i, j)
+        for i, span in enumerate(line["spans"])
+        for j, char in enumerate(span["chars"])
+        if not char["synthetic"]
+        and not any(box.intersects(char["bbox"]) for box in nearby)
+    ]
+    if not outside:
+        line["spans"] = []
+        return
+
+    (first, start), (last, end) = outside[0], outside[-1]
+    spans = line["spans"][first : last + 1]
+    spans[-1]["chars"] = spans[-1]["chars"][: end + 1]
+    spans[0]["chars"] = spans[0]["chars"][start:]
+    bounds = pymupdf.Rect()
+    for span in spans:
+        area = pymupdf.Rect()
+        for char in span["chars"]:
+            area |= char["bbox"]
+        span["bbox"] = (area.x0, area.y0, area.x1, area.y1)
+        bounds |= area
+    # The survey matches raw totals by the original box. Only the trimmed
+    # box belongs to the label. Spans still crossing a control fail below.
+    line["source_bbox"] = line["bbox"]
+    line["bbox"] = (bounds.x0, bounds.y0, bounds.x1, bounds.y1)
+    line["spans"] = spans
+
+
 def _uncertain_controls(
     page: pymupdf.Page,
 ) -> tuple[list[pymupdf.Rect], list[tuple[str, pymupdf.Rect]]] | None:
@@ -764,11 +853,8 @@ def _uncertain_controls(
             for ref, kind, *_ in page.annot_xrefs()
         ):
             return [], []
-        controls = list(page.widgets(types=_CONTROL_TYPES))
-        boxes = _field_widgets(page).covered
-        if controls:
-            known = visible_controls(page)
-            boxes.extend(widget.rect for widget in controls if widget.xref not in known)
+        fields = _field_widgets(page)
+        boxes = fields.covered + fields.uncertain
         if not boxes:
             return None
         return boxes, _page_paint(page, annotations=True)
@@ -865,7 +951,16 @@ def visible_blocks(page: pymupdf.Page, *, styles: bool = False) -> list[dict[str
             for block in _field_blocks(flags=flags, page=page, widget=widget)
         ]
         used = _filter_spans(field_blocks, excluded=fields.excluded, visible=visible)
-        _filter_spans(blocks, excluded=fields.excluded, visible=visible - used)
+        # A printed mark and a widget glyph can look identical. Do not let
+        # the spelling guide disclose which one was drawn. A text field
+        # in front of the control has its own evidence above.
+        if fields.uncertain:
+            for block in blocks:
+                for line in block["lines"]:
+                    _trim_line(line, controls=fields.uncertain)
+        _filter_spans(
+            blocks, excluded=fields.excluded + fields.uncertain, visible=visible - used
+        )
         blocks.extend(field_blocks)
     except Exception:
         # Malformed appearances and unsupported device operations cost only hints.

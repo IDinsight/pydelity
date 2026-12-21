@@ -99,6 +99,9 @@ qualifies the answer beneath it for a value hint.
 The [fourth group 1 check](#fourth-group-1-check-and-correction)
 corrected DEV-007. When either drawing depends on missing page
 resources, both control states now remain unknown.
+The [fifth group 1 check](#fifth-group-1-check-and-correction)
+corrected DEV-007. Printed marks can no longer pass as plain frames
+or disclose the control state in the spelling guide in the cases checked.
 Groups 1 through 4 are complete at the Developer level. Fifteen of 32
 findings and 28 of 77 primary cases have their assigned implementation.
 Formal disposition remains with Reviewer. All 18 batches and resolved
@@ -785,6 +788,124 @@ locally, then confirm clean reuse.
   inherited opacity and color cases on each state and check native
   output. Keep frame 1 and pause for DEV-037 only. Suggested commit
   `fix(extraction): withhold control states with unresolved drawing resources`.
+
+#### Fifth group 1 check and correction
+
+- **Finding.** At the user's request, checked group 1 again for major
+  issues and fixed two ways a printed mark could disclose the control
+  state. Reopened DEV-007,
+  [F-012](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-012)
+  and I-01 in batch 1. DEV-019,
+  [F-018](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-018)
+  and I-03 in batch 4 needed no further change. The approved intent,
+  names, public contracts and formal dispositions stand.
+- **Inputs.** Same checkout on `tz6/evals` as the
+  [fourth check](#fourth-group-1-check-and-correction), initially clean.
+  HEAD `8ca71430011106cd9fef1d05e35d664d9f1f577b`, source tree
+  `ef5eb9220f32cc4bc54d035c716f8f4c3783eabc`, tests
+  `d491308ce053cc437ee51470c42d296182dedc99`. The preceding source
+  change matched the fourth check. Reconciled the active assignment,
+  frame 1, handoff, context, decisions, requirements, design, AB and AE,
+  implementation review, verification and both full issue reports.
+  Assessed input hashes match DEV-007. Ran from the repository root
+  on macOS with Python 3.13.9 and PyMuPDF 2.1. Used
+  `.venv/bin/python -B -c` and `PYTHONPATH=src .venv/bin/python -B -`,
+  synthetic pages, approved fixtures, disposable outputs, dummy keys,
+  loopback stand-ins and blocked external sockets.
+- **Before.** Extended AB with a printed rectangle and a dash or plus
+  in one stroke. One appearance let the page mark show through. The
+  other painted white and redrew it. The stroke's bounds matched a
+  frame, so the comparison accepted one state. In four checkbox and
+  radio pairs the pixels matched at 72, 144, 200 and 300 dpi, but
+  only one member sent a checked hint. After fixing that path, a
+  printed X redrawn by the widget still changed the spelling guide
+  and survey totals. Four more pairs had identical pixels and unknown
+  states. In each of the eight pairs the extractor and verifier bodies
+  differed on both attempts.
+- **Correction.** In `utils/visibility.py`, check the actual stroke
+  path and width. Allow only a narrow rectangular outline and compare
+  whole pixels inside the margin. Use the same uncertain control boxes
+  for page text and graphics. Keep the separate evidence from a text
+  field in front. MuPDF may combine a label, a space and a control
+  mark in one span. Trim the uncertain ends before checking visible
+  ink and use the retained box for the label. In `surveying/probe.py`,
+  match raw and filtered lines by their original bounds so the
+  remaining label still counts once. Changed the shared visibility
+  proof from `5f764993b07211b7` to `cb7819a28ac238a6` (SHA-256
+  prefixes). No version or schema change.
+- **Direct checks.** All 544 pairs passed. Covered 144 printed paths,
+  144 printed letters, 96 earlier concealment cases, 64 uncertain
+  outlines, eight missing and eight identical appearances, and 80
+  visibly distinct controls. Varied state order, turns, nested and
+  scaled drawing, fractional coordinates, covers and neighboring text.
+  Checked pixels, facts except measurement time, geometry and ordinary
+  and styled hints. A forced failure on copying showed that the first
+  448 pairs never reached the appearance copy. Identical independent
+  drawings needed comparison. Another 40 layer, clipping, opacity
+  and identity cases and 24 text, combo and list pairs passed.
+- **Refinements.** Dropping a merged span lost some nearby labels.
+  Trimming every span separately removed spaces between words in 42
+  multiword pairs. Trimmed only the ends of the line and repeated
+  all 88 single and 297 multiword placements. All 385 matched on
+  facts and text, including 303 with identical pixels at all four
+  resolutions. Compared first-page text, styled lines, fills, image
+  placements and measurement status with styles off and on against
+  HEAD on the W-9, approved scan, Arabic publication and Japanese
+  gazette. All matched. The blank and in-memory filled W-9 retained
+  matching facts and 23 fields. Filling one left one checked and
+  seven unknown controls.
+- **Requests.** Original AB passed. For 160 ambiguous pairs the
+  measurements, hint hashes, hints, issues, estimates, usage and both
+  request bodies agreed after excluding generated message and response
+  IDs. Checked 40 clean, 60 corrected and 60 exhausted pairs across
+  the three stand-ins. Sixteen additional visible pairs sent both
+  states correctly with no retries. Clean pages used one or two model
+  requests, retries four. Each simulated 3,000 input and 600 output
+  tokens and zero cached tokens. Repeats used none. Reset the mock
+  answers per input so each member received the same retry sequence.
+- **Reuse.** Ran old and current code using a temporary
+  `git archive HEAD src/pydelity`. Eleven old extractions plus full
+  and suspended scans withheld stale evidence on load. Estimates left
+  files unchanged. Estimates and local measurement sent nothing.
+  Refresh used six mock model calls per extraction and nine per scan.
+  All 13 repeated for free. Mixed published and suspended pages and
+  in-memory neutral metadata passed. The original copied folders
+  triggered the existing ownership checks. Used fresh output folders
+  preserving directory identity. Z, AA, AF, T, W, R, S and U matched
+  before and after, including instruction and page subset variants.
+- **Diagnostics.** Repeated AE with current place parts, source, quote,
+  ref and label markers. All 14 logs and extras across eight decisions
+  were clean. Kept the correction detail. Repeated the 36 normal and
+  verbose CLI cases with grades, including refusal, token limit, HTTP
+  and preparation failures. No markers in output, warnings or run and
+  step errors. Only the intended retry received the rejected value.
+  The 12 successful or exhausted repeats kept the notice and sent
+  nothing. All four native warning and error settings survived missing
+  resources and injected paint, copy, widget and parser failures.
+- **Repository checks.** Repeated the
+  [second diagnostic correction's](#second-group-1-diagnostic-correction)
+  focused and wider pytest commands with the same exclusions.
+  Both exited 1. Focused had 87 passed, two failed and five warnings
+  in 23.74 seconds. Both expectations at `test_probe.py:598` still
+  require false from an unpainted radio. The approved rule requires
+  unknown. Wider had 656 passed, 39 failed and 42 warnings before
+  and after in 128.01 and 125.82 seconds. Sorted failure IDs matched.
+  All 39 remain unresolved for full revalidation. Repeated DEV-007's
+  engineering commands with formatting on both changed modules. Ruff,
+  ty, 17 import identities, 100% docstring coverage, workflow, Markdown,
+  assignment and diff checks passed. SHA-256 of
+  `git diff HEAD -- src/pydelity` is
+  `25030ccbda9c10e3e5eb89f0b49458a419b8f09d8780ce7c54a88b1a38acd9da`.
+- **Limits and resumption.** Restored DEV-007 to DONE. Complex frames
+  and text crossing an uncertain control may lose hints. Checking text
+  on pages with controls adds local work. Old results remain on disk.
+  Refresh may require paid requests under normal consent. Whole-PDF
+  exposure is unchanged. No live requests, recovery, private PDF or
+  saved run changes, Windows or Python 3.14 check, other role edits or
+  commit. Independent testing should repeat the compound strokes,
+  coincident glyphs and adjacent labels. Keep frame 1 and pause for
+  DEV-037 only. Suggested commit
+  `fix(extraction): keep ambiguous printed marks out of control and text hints`.
 
 ---
 
