@@ -115,6 +115,12 @@ spelling guide.
 The [ninth group 1 check](#ninth-group-1-check-and-correction)
 corrected DEV-007. Transparent marks no longer identify the selected
 choice by removing its printed label in the cases checked.
+The [tenth group 1 check](#tenth-group-1-check-and-correction)
+restored DEV-007. Clipped marks no longer distinguish the identical
+displayed forms in the reproduced cases.
+The [diagnostic fix](#tenth-group-1-diagnostic-correction) restored
+DEV-019. Visibility callback errors no longer reach process output
+in the cases checked.
 Groups 1 through 4 are complete at the Developer level. Fifteen of 32
 findings and 28 of 77 primary cases have their assigned implementation.
 Formal disposition remains with Reviewer. All 18 batches and resolved
@@ -1398,6 +1404,107 @@ locally, then confirm clean reuse.
   only. Suggested commit
   `fix(extraction): ignore fully transparent marks in visibility checks`.
 
+#### Tenth group 1 check and correction
+
+- **Finding.** The user requested another major-only review and
+  correction. Reopened DEV-007,
+  [F-012](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-012)
+  and I-01 in batch 1. A mark entirely outside the PDF's clipping
+  area could disclose its location by removing just the printed
+  choice it touched. Clipped marks could also make a visible control
+  lose its state hint. The approved plan, names and recovery frame
+  still apply. See DEV-019 for the related diagnostic failure.
+- **Inputs.** Started clean on `tz6/evals` at
+  `85c4b59f9d5619710867081b3209de4a8f5f5f90`, source
+  `01b96e7fd989fa31be4060a8e19c5bdfc24534e5`, tests
+  `d491308ce053cc437ee51470c42d296182dedc99`. The previous source
+  diff matched the [ninth check](#ninth-group-1-check-and-correction).
+  Reconciled the active assignment, handoff, recovery frame, decisions,
+  scope, design, context, AB, AE, formal review, verification and both
+  full issue reports. Input hashes match DEV-007. Same repository root,
+  platform, Python and PyMuPDF versions, offline Python commands,
+  synthetic inputs, approved fixture set, isolated directories, dummy
+  keys and loopback stand-ins as the ninth check.
+- **Before.** Moved one clipped mark between two printed choices.
+  Used filled, outlined and stroked marks, images, nested and empty
+  clips, triangles, disjoint paths, curves, a hole and a text clip.
+  All 27 pairs across three providers rendered identically at 72,
+  144, 200 and 300 dpi. The spelling guides in the extractor and
+  verifier requests and both retries kept only the untouched choice.
+  Page text, hint hashes and comparison hints differed. Eight more
+  cases lost a visible checked state with no pixel change.
+- **Cause and correction.** In `utils/visibility.py` the checks
+  already rejected values inside uncertain clips. They could still
+  use the full bounds of a clipped mark as evidence that earlier ink
+  was covered. Bound possible covers by each completed clip before
+  checking glyphs and controls. Include empty intersections and the
+  outer bounds of text clips. For complex paths, measure coverage
+  with the path's fill rule on a blank single-channel mask restricted
+  to the area of the affected marks. Keep the stricter proof for
+  accepting any value. Preserve drawing order and exclude fully
+  clipped letters before measuring lines. Reject incomplete overlap
+  measurements. Changed the shared visibility proof from
+  `ae79fa8d51ad7c02` to `fc7907ddbe84b1e2` (SHA-256 prefixes).
+  No schema or version change.
+- **Direct checks.** Four turns, four positions and 20 kinds of
+  clipped marks gave 320 matching pairs with both choices intact.
+  Compared pixels, ordinary and styled text, and facts excluding
+  measurement time. For a text clip, kept the same independent
+  nonprinting letter in the blank comparison. Omitting that letter
+  changes the separate OCR count by one. All 160 visible pairs
+  remained distinct. On checkboxes and radios, 320 clipped pairs
+  retained both states and 160 visible overlaps withheld state.
+  Complex clips admitting all or part of a mark gave 100 distinct
+  label pairs, kept all 100 following labels and withheld all 200
+  overlapping states. In 80 injected measurement failures and 16
+  mask limit cases the affected hints were withheld and recovered
+  on the next successful measurement. Process output during the
+  failure checks exposed the issue tracked under DEV-019.
+- **Requests.** On three offline providers, 40 clean, 60 corrected
+  and 60 exhausted pairs kept both printed choices on every attempt.
+  Pixels, facts except measurement time, styled text, hint hashes,
+  hints, issues, estimates, usage and page request bodies agreed
+  after normalizing generated message and response IDs. All 30
+  visibly different pairs changed the requests. Original AB and the
+  previous 160 ambiguous and 16 visible pairs passed. Clean runs
+  used one or two page requests and retries four. Each simulated
+  3,000 input and 600 output tokens, zero cached. Repeats sent none.
+- **Reuse.** A disposable `git archive HEAD src/pydelity` seeded
+  nine affected extractions and complete and suspended scans.
+  All 11 loads withheld old results. Estimates left output files
+  unchanged. Estimates and local measurements sent no requests.
+  Both agents and retries regained both labels on refresh. Six mock
+  model requests per extraction and nine per scan, zero on repeat.
+  Mixed published and suspended pages and neutral metadata passed.
+  Z, AA, AF, T, W, R, S and U matched before and after.
+- **Regression.** Repeated the ninth check's direct comparisons,
+  nested and failure cases, eighth check's 936 matching and 24
+  visibly distinct pairs, independent OCR and repeated lines, and
+  earlier control, text field, adjacent value and graphic checks.
+  All matched, including six rotated adjacent pairs with different
+  pixels and matching measurements. The same first-page comparisons
+  with HEAD passed for the scan, Arabic publication, Japanese gazette,
+  blank W-9 and in-memory filled W-9, including both sets of 23 fields.
+  Repeated the focused command from the
+  [second diagnostic correction](#second-group-1-diagnostic-correction).
+  Exit 1, 87 passed, two failed and five warnings in 24.74 seconds.
+  Both known radio expectations at `test_probe.py:598` require false
+  where the approved rule requires unknown. Wider offline entry had
+  656 passed, 39 failed and 42 warnings in 127.94 seconds. Repeat
+  after the diagnostic correction. Ruff, ty, 17 checkout imports,
+  100% docstring coverage, workflow and diff checks passed. SHA-256
+  of `git diff HEAD -- src/pydelity` for the visibility fix alone was
+  `b9372f7ad737e6432e0336a485ecd8ac8a08e9771fedf12c086751b70f36896c`.
+- **Limits and resumption.** Restored DEV-007 to DONE. Partial or
+  uncertain coverage and masks over nine million samples can still
+  cost hints. Old files remain on disk. Paid refresh needs normal
+  consent. Whole-PDF transmission remains an exposure. Independent
+  testing should repeat clipped marks, nested clips and failed
+  measurements. No paid calls, recovery of obscured content, private
+  PDF or saved run changes, other role edits, Windows or Python 3.14
+  check or commit. Suggested commit
+  `fix(extraction): ignore clipped covers of labels and controls`.
+
 ---
 
 ### DEV-019 — Limit diagnostics to safe facts
@@ -1639,6 +1746,79 @@ reaches only the intended stand-in.
   Keep the approved plan and recovery frame. Pause for DEV-037 only.
   No commit made. Suggested commit
   `fix(pdf): keep resource names out of native diagnostics`.
+
+#### Tenth group 1 diagnostic correction
+
+- **Finding.** The same major-only review reopened DEV-019,
+  [F-018](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-018)
+  and I-03 in batch 4. When measuring the printed page failed,
+  raw exception text could reach process output with recovery off.
+  The normal MuPDF display settings did not prevent it.
+- **Before.** Same inputs, checkout and offline harness as the
+  [visibility correction](#tenth-group-1-check-and-correction).
+  From the repository root used `.venv/bin/python -B -c`, then
+  `.venv/bin/python -B -` with isolated subprocesses for HEAD and
+  the working tree. On four synthetic forms raised distinct exceptions
+  in `ll_fz_bound_text`, `ll_fz_bound_path`, `ll_fz_path_is_rect`
+  and `fz_bound_glyph` during `probe_pdf`. Counted markers in the
+  whole process output. Python redirection alone detected zero. HEAD
+  printed 11 copies. After the clip correction alone, eight remained.
+- **Cause and correction.** PyMuPDF's bounding box helpers print
+  tracebacks on failure. The native bridge can also print exceptions
+  escaping Python callbacks. In `utils/visibility.py` collect the same
+  native bounds directly, keep paint order and contain failures in
+  the drawing and resource callbacks. Reject incomplete measurements
+  and preserve independent evidence. The normal error display
+  settings, correction requests and retained review details stand.
+- **Failure checks.** The four direct probes produced zero copies.
+  In a separate child process with `PYTHONPATH=src`, repeated all
+  four failures on all three stand-ins. Checked local measurement,
+  estimate, normal and verbose CLI declines, verified extraction
+  with correction and immediate repeat. All 24 declines exited 3.
+  Measurement, estimates, declines and repeats sent no requests.
+  Each extraction still used four page requests. No injected markers
+  or tracebacks in process output. No markers in warnings, captured
+  CLI output or page requests. Display settings survived. The next
+  successful probe restored each control. The 96 clip failure and
+  size checks, 64 graphic and 16 layer failures withheld the affected
+  hints and recovered on the next successful read.
+- **Regression.** Repeated the direct checks and request comparisons
+  above after the callback change. The recorded comparisons matched
+  for all 190 new pairs, original AB and 176 earlier pairs. The
+  same 11 old results, mixed and neutral data, fixture checks,
+  earlier visibility cases and eight interruption controls passed.
+  AE retained correction evidence with 14 safe log entries and their
+  extras across eight decisions. All four native display settings
+  passed. The 36 normal and verbose CLI cases on the grades fixture
+  matched the prior results. No injected markers in diagnostics,
+  warnings, run or step errors. Twelve repeats retained disclosure
+  and sent nothing.
+- **Repository checks.** Repeated the focused and wider offline
+  pytest commands from the
+  [second diagnostic correction](#second-group-1-diagnostic-correction).
+  Kept the paid, replay and four recovery exclusions. Both exited 1.
+  Focused had 87 passed, the same two failures and five warnings in
+  24.01 seconds. The wider selection ran alone. It had 656 passed, 39
+  failed and 42 warnings in 125.08 seconds. Sorted failure IDs
+  matched entry exactly, including the focused failures. All 39
+  remain unresolved for full revalidation.
+  Repeated DEV-033's spending selection with
+  `--tb=line --show-capture=no`. All 26 passed with 26 warnings
+  in 7.95 seconds. Ran DEV-007's engineering checks on `src` and
+  checked formatting on `src/pydelity/utils/visibility.py`.
+  Ruff, ty, 17 checkout import identities, 100% docstring coverage,
+  workflow, Markdown, assignment and diff checks passed. SHA-256
+  of `git diff HEAD -- src/pydelity` with both corrections is
+  `1923d022aba042ef791769c1a2c17bbfae921bf635f3d0261a2f9db4c6e73fed`.
+- **Limits and resumption.** Restored DEV-019 to DONE. A failed
+  callback can cost the affected page its advisory hints. This does
+  not sanitize earlier logs or the original PDF. Same platform and
+  exclusions as DEV-007 above. No live requests, obscured content
+  recovery, private PDF or saved run changes, other role edits or
+  commit. Independent testing should repeat the failures and check
+  process output. Formal disposition remains with Reviewer.
+  Preserve frame 1 and pause for DEV-037 only. Suggested commit
+  `fix(pdf): contain visibility errors inside drawing callbacks`.
 
 ---
 

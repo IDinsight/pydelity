@@ -29,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `IMPLEMENTATION` `Reason`:
-`The ninth group 1 Developer self-check reopened DEV-007. Fully transparent marks removed the printed choice at their location from page requests and retries despite identical displayed pages. The user requested correction before continuing.`
+`The tenth group 1 Developer self-check reopened DEV-007 for clipped marks that distinguished identical displayed forms and DEV-019 for exception text printed during visibility measurement. The user requested correction before continuing.`
 
 ## Recovery
 

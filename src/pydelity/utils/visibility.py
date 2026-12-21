@@ -5,8 +5,10 @@ import math
 import sys
 
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from functools import wraps
+from typing import Any, Concatenate
 
 # Third Party Library
 import pymupdf
@@ -34,7 +36,7 @@ _FIELD_ERRORS = (
     mupdf.FzErrorBase,
 )
 _MAX_CONTROL_SIDE = 1024
-# Bound the extra decoding for a single-channel opacity mask.
+# Bound the work for a single-channel opacity or clipping mask.
 _MAX_MASK_PIXELS = 3000 * 3000
 _MAX_SIDE = 20_000
 _MIN_CONTRAST = 24
@@ -66,7 +68,7 @@ VISIBILITY_SHA256 = fingerprint(
         ],
         "glyphs": [
             "uncovered glyph coverage with displayed contrast and complete spans",
-            "bound covering paint by rectangular clips",
+            "limit covers at glyphs and controls by clip bounds and path coverage",
             "exclude covered glyphs before measuring page lines and replacements",
             "ignore transparent paint, groups and empty opacity masks",
             _MAX_MASK_PIXELS,
@@ -85,6 +87,98 @@ VISIBLE_PAGE = (
     "Use only the displayed pages and supplied evidence. Never search the PDF for "
     "hidden layers, covered text or undisplayed form values."
 )
+
+
+@dataclass
+class _Clip:
+    """Limit possible covers without treating a complex clip as proof of ink."""
+
+    bounds: pymupdf.Rect
+    start: int
+    shape: tuple[mupdf.FzPath, int, mupdf.FzMatrix] | None = None
+
+    def _mask(self, box: pymupdf.IRect) -> bytes | None:
+        """Measure only the clipping path, including holes, on a blank mask."""
+        if (
+            self.shape is None
+            or box.is_empty
+            or box.width * box.height > _MAX_MASK_PIXELS
+        ):
+            return None
+        path, rule, transform = self.shape
+        empty = mupdf.FzColorspace(None)
+        mask = mupdf.fz_new_pixmap_with_bbox(
+            alpha=1,
+            bbox=mupdf.FzIrect(*box),
+            colorspace=empty,
+            seps=mupdf.FzSeparations(),
+        )
+        mupdf.fz_clear_pixmap(mask)
+        zoom = _SAMPLE_DPI / 72
+        draw = mupdf.fz_new_draw_device(
+            dest=mask, transform=mupdf.FzMatrix(zoom, 0, 0, zoom, 0, 0)
+        )
+        try:
+            mupdf.fz_fill_path(
+                alpha=1,
+                color=None,
+                color_params=mupdf.FzColorParams(),
+                colorspace=empty,
+                ctm=transform,
+                dev=draw,
+                even_odd=rule,
+                path=path,
+            )
+        finally:
+            mupdf.fz_close_device(draw)
+        return bytes(mupdf.fz_pixmap_samples_memoryview(mask))
+
+    @staticmethod
+    def _overlaps(*, box: pymupdf.IRect, mask: bytes, region: pymupdf.IRect) -> bool:
+        """Check for any coverage in the rows occupied by this mark."""
+        if region.is_empty:
+            # Rounding alone cannot rule out a possible cover.
+            return True
+        left = region.x0 - box.x0
+        for y in range(region.y0, region.y1):
+            start = (y - box.y0) * box.width + left
+            if mask.count(0, start, start + region.width) < region.width:
+                return True
+        return False
+
+    def trim(
+        self, *, marks: list[tuple[int | str, tuple[float, ...]]], omitted: set[int]
+    ) -> None:
+        """Keep only the part of each later mark that could cover earlier ink."""
+        if self.start == len(marks):
+            return
+
+        # A large clip can surround just one letter. Sample only the area
+        # occupied by marks inside it.
+        zoom = _SAMPLE_DPI / 72
+        scale = pymupdf.Matrix(zoom, zoom)
+        bounds = pymupdf.Rect()
+        if self.shape is not None:
+            for index in range(self.start, len(marks)):
+                bounds |= pymupdf.Rect(marks[index][1]) & self.bounds
+        box = (bounds * scale).irect
+        mask = self._mask(box)
+
+        for index in range(self.start, len(marks)):
+            kind, coords = marks[index]
+            area = pymupdf.Rect(coords)
+            shown = area & self.bounds
+            if mask is not None and not shown.is_empty:
+                region = (shown * scale).irect & box
+                if not self._overlaps(box=box, mask=mask, region=region):
+                    shown = pymupdf.Rect()
+            if (
+                (isinstance(kind, int) or kind == "stroke-text")
+                and not area.is_empty
+                and shown.is_empty
+            ):
+                omitted.add(index)
+            marks[index] = kind, (shown.x0, shown.y0, shown.x1, shown.y1)
 
 
 @dataclass
@@ -143,6 +237,26 @@ class _Glyph:
         return bytes(mupdf.fz_pixmap_samples_memoryview(mask))
 
 
+def _guard_callback[Device: "_ClippedPaint | _ControlResources", **P](
+    callback: Callable[Concatenate[Device, P], None],
+) -> Callable[Concatenate[Device, P], None]:
+    """Discard a failed measurement before MuPDF can print the exception."""
+
+    @wraps(callback)
+    def _guarded(device: Device, /, *args: P.args, **kwargs: P.kwargs) -> None:
+        """Stop collecting evidence after the first failed operation."""
+        if device.failed:
+            return
+        try:
+            callback(device, *args, **kwargs)
+        except Exception:
+            # The native callback bridge prints exceptions before returning
+            # to the caller, even with the library's error display disabled.
+            device.failed = True
+
+    return _guarded
+
+
 class _ControlResources(mupdf.PdfProcessor2):
     """Check each control's drawing dependencies without painting either state."""
 
@@ -151,7 +265,7 @@ class _ControlResources(mupdf.PdfProcessor2):
         super().__init__()
         self._doc = doc
         self._resources = resources
-        self.uncertain = False
+        self.failed = False
         self.use_virtual_op_BDC()
         self.use_virtual_op_Do_form()
         self.use_virtual_op_Do_image()
@@ -168,52 +282,64 @@ class _ControlResources(mupdf.PdfProcessor2):
             )
         )
 
+    @_guard_callback
     def op_BDC(self, _ctx: object, tag: str, _raw: object, layer: object) -> None:
         """Reject hidden marks and names that need resources outside the form."""
         if tag == "OC" and (
             layer is None or self._hidden(mupdf.PdfObj(mupdf.ll_pdf_keep_obj(layer)))
         ):
-            self.uncertain = True
+            self.failed = True
 
     def op_Do_form(self, *_args: object) -> None:
         """Reject nested forms with independent clips and layer settings."""
-        self.uncertain = True
+        self.failed = True
 
+    @_guard_callback
     def op_Do_image(self, _ctx: object, name: str, _image: object) -> None:
         """Check the image layer even outside marked content."""
         image = self._resources.pdf_dict_gets("XObject").pdf_dict_gets(name)
         layer = image.pdf_dict_gets("OC")
         if image.pdf_is_null() or (not layer.pdf_is_null() and self._hidden(layer)):
-            self.uncertain = True
+            self.failed = True
 
     def op_SC_pattern(self, *_args: object) -> None:
         """Withhold the state when a stroke uses a separate pattern stream."""
-        self.uncertain = True
+        self.failed = True
 
+    @_guard_callback
     def op_Tf(self, _ctx: object, name: str, *_args: object) -> None:
         """Reject unresolved fonts and Type 3 glyphs with their own instructions."""
         font = self._resources.pdf_dict_gets("Font").pdf_dict_gets(name)
         if font.pdf_is_null() or font.pdf_dict_gets("Subtype").pdf_to_name() == "Type3":
-            self.uncertain = True
+            self.failed = True
 
     def op_gs_SMask(self, *_args: object) -> None:
         """Reject a soft mask that could conceal a mark."""
-        self.uncertain = True
+        self.failed = True
 
     def op_sc_pattern(self, *_args: object) -> None:
         """Withhold the state when a fill uses a separate pattern stream."""
-        self.uncertain = True
+        self.failed = True
 
 
-class _ClippedPaint(pymupdf.JM_new_bbox_device_Device):
+class _ClippedPaint(mupdf.FzDevice2):
     """Track the rectangular clips that can display a mark on the page."""
 
     def __init__(self, bounds: pymupdf.Rect) -> None:
         """Start inside the page crop."""
-        super().__init__([], False)
+        super().__init__()
         self.clips = [bounds]
-        self._clip_starts: dict[int, int] = {}
+        self.failed = False
+        self.result: list[tuple[int | str, tuple[float, ...]]] = []
         for name in (
+            "fill_image",
+            "fill_image_mask",
+            "fill_path",
+            "fill_shade",
+            "fill_text",
+            "ignore_text",
+            "stroke_path",
+            "stroke_text",
             "clip_path",
             "clip_stroke_path",
             "clip_text",
@@ -227,6 +353,11 @@ class _ClippedPaint(pymupdf.JM_new_bbox_device_Device):
             "end_tile",
         ):
             getattr(self, "use_virtual_" + name)()
+
+    def _record(self, *, box: mupdf.fz_rect, kind: str) -> None:
+        """Keep the page's paint order using only the native bounds."""
+        # PyMuPDF's bounding box callbacks can print a traceback themselves.
+        self.result.append((kind, (box.x0, box.y0, box.x1, box.y1)))
 
     def begin_group(
         self, _ctx: object, area: mupdf.fz_rect, _cs: object, *args: object
@@ -249,6 +380,7 @@ class _ClippedPaint(pymupdf.JM_new_bbox_device_Device):
         self.begin_mask()
         return 0
 
+    @_guard_callback
     def clip_path(
         self,
         _ctx: object,
@@ -264,13 +396,52 @@ class _ClippedPaint(pymupdf.JM_new_bbox_device_Device):
         box = mupdf.ll_fz_bound_path(path, None, ctm)
         rect = pymupdf.Rect(box.x0, box.y0, box.x1, box.y1)
         self.clips.append(self.clips[-1] & rect)
-        self._clip_starts[len(self.clips)] = len(self.result)
 
+    @_guard_callback
+    def fill_shade(
+        self,
+        /,
+        ctx: object,
+        shade: object,
+        ctm: mupdf.fz_matrix,
+        *args: object,
+        **kwargs: object,
+    ) -> None:
+        """Record the bounds of shaded paint."""
+        self._record(box=mupdf.ll_fz_bound_shade(shade, ctm), kind="fill-shade")
+
+    @_guard_callback
+    def fill_text(
+        self, ctx: object, text: mupdf.fz_text, ctm: mupdf.fz_matrix, *args: object
+    ) -> None:
+        """Record the outside bounds of a text run."""
+        self._record(box=mupdf.ll_fz_bound_text(text, None, ctm), kind="fill-text")
+
+    @_guard_callback
+    def ignore_text(
+        self, ctx: object, text: mupdf.fz_text, ctm: mupdf.fz_matrix
+    ) -> None:
+        """Keep nonprinting text in the sequence for layout measurement."""
+        self._record(box=mupdf.ll_fz_bound_text(text, None, ctm), kind="ignore-text")
+
+    @_guard_callback
     def pop_clip(self, *_args: object) -> None:
         """Restore the previous clip after a path, group or tile."""
         self.clips.pop()
 
     end_group = end_tile = pop_clip
+
+    @_guard_callback
+    def stroke_text(
+        self,
+        ctx: object,
+        text: mupdf.fz_text,
+        stroke: mupdf.fz_stroke_state,
+        ctm: mupdf.fz_matrix,
+        *args: object,
+    ) -> None:
+        """Include the width of an outlined text run."""
+        self._record(box=mupdf.ll_fz_bound_text(text, stroke, ctm), kind="stroke-text")
 
 
 class _GraphicPaint(_ClippedPaint):
@@ -308,10 +479,12 @@ class _GraphicPaint(_ClippedPaint):
         # The same printed edge can differ slightly after transformation.
         # Require real overlap above and compare the rounded pixel bounds.
         if clip.irect.contains(box.irect):
-            self._eligible[index] = (kind, box)
+            self._eligible[index] = (str(kind), box)
 
+    @_guard_callback
     def fill_image(
         self,
+        /,
         ctx: object,
         image: object,
         ctm: mupdf.fz_matrix,
@@ -319,12 +492,16 @@ class _GraphicPaint(_ClippedPaint):
         **kwargs: object,
     ) -> None:
         """Check the image's opacity and placement before accepting its box."""
-        super().fill_image(ctx, image, ctm, *args, **kwargs)
+        self._record(
+            box=mupdf.ll_fz_transform_rect(mupdf.fz_unit_rect, ctm), kind="fill-image"
+        )
         alpha = kwargs["alpha"] if "alpha" in kwargs else args[0]
         self._mark(alpha=alpha, covers=alpha == 1)
 
+    @_guard_callback
     def fill_image_mask(
         self,
+        /,
         ctx: object,
         image: object,
         ctm: mupdf.fz_matrix,
@@ -333,13 +510,17 @@ class _GraphicPaint(_ClippedPaint):
     ) -> None:
         """Keep only painted masks within the current clip."""
         # Keep the sequence number even when the stencil makes no mark.
-        super().fill_image_mask(ctx, image, ctm, *args, **kwargs)
+        self._record(
+            box=mupdf.ll_fz_transform_rect(mupdf.fz_unit_rect, ctm), kind="fill-imgmask"
+        )
         alpha = kwargs["alpha"] if "alpha" in kwargs else args[2]
         if alpha and not _empty_mask(image):
             self._mark(alpha=alpha, covers=alpha == 1)
 
+    @_guard_callback
     def fill_path(
         self,
+        /,
         ctx: object,
         path: object,
         even_odd: int,
@@ -348,12 +529,14 @@ class _GraphicPaint(_ClippedPaint):
         **kwargs: object,
     ) -> None:
         """Account for a later fill, including compound paths."""
-        super().fill_path(ctx, path, even_odd, ctm, *args, **kwargs)
+        self._record(box=mupdf.ll_fz_bound_path(path, None, ctm), kind="fill-path")
         alpha = kwargs["alpha"] if "alpha" in kwargs else args[2]
         self._mark(alpha=alpha, covers=alpha == 1)
 
+    @_guard_callback
     def stroke_path(
         self,
+        /,
         ctx: object,
         path: object,
         stroke: mupdf.fz_stroke_state,
@@ -362,7 +545,7 @@ class _GraphicPaint(_ClippedPaint):
         **kwargs: object,
     ) -> None:
         """Exclude lines drawn outside the clip from style comparisons."""
-        super().stroke_path(ctx, path, stroke, ctm, *args, **kwargs)
+        self._record(box=mupdf.ll_fz_bound_path(path, stroke, ctm), kind="stroke-path")
         alpha = kwargs["alpha"] if "alpha" in kwargs else args[2]
         # A broad pen stroke can hide a picture. A thin rule or a frame
         # with an open interior does not cover the area inside its bounds.
@@ -398,6 +581,9 @@ class _InkBounds(_ClippedPaint):
         """Track the outermost transparent group or mask through nested clips."""
         super().__init__(bounds)
         self._hidden: int | None = None
+        self.invisible = False
+        self._limits: dict[int, _Clip] = {}
+        self.omitted: set[int] = set()
 
     def _paints(self, args: tuple[object, ...], **kwargs: object) -> bool:
         """MuPDF passes opacity immediately before the color parameters."""
@@ -419,8 +605,48 @@ class _InkBounds(_ClippedPaint):
         if self._hidden is None and _empty_mask(image):
             self._hidden = len(self.clips)
 
+    @_guard_callback
+    def clip_path(
+        self,
+        _ctx: object,
+        path: object,
+        _rule: int,
+        ctm: mupdf.fz_matrix,
+        _area: object,
+    ) -> None:
+        """Use the clip's outer bounds even when its interior is uncertain."""
+        super().clip_path(_ctx, path, _rule, ctm, _area)
+        if self.failed:
+            return
+        rect = mupdf.ll_fz_bound_path(path, None, ctm)
+        clip = _Clip(
+            bounds=pymupdf.Rect(rect.x0, rect.y0, rect.x1, rect.y1) & self.clips[0],
+            start=len(self.result),
+        )
+        if not mupdf.ll_fz_path_is_rect(path, ctm):
+            clip.shape = (
+                mupdf.FzPath(mupdf.ll_fz_keep_path(path)),
+                _rule,
+                mupdf.FzMatrix(ctm),
+            )
+        self._limits[len(self.clips)] = clip
+
+    @_guard_callback
+    def clip_text(self, *args: object) -> None:
+        """Bound later marks by the lettering used to clip them."""
+        super().clip_text(*args)
+        self.invisible = True
+        _, text, ctm, *_ = args
+        rect = mupdf.ll_fz_bound_text(text, None, ctm)
+        self._limits[len(self.clips)] = _Clip(
+            bounds=pymupdf.Rect(rect.x0, rect.y0, rect.x1, rect.y1),
+            start=len(self.result),
+        )
+
+    @_guard_callback
     def fill_image(
         self,
+        /,
         ctx: object,
         image: object,
         ctm: mupdf.fz_matrix,
@@ -429,10 +655,15 @@ class _InkBounds(_ClippedPaint):
     ) -> None:
         """Record a picture only if it can cover the page."""
         if self._paints(args, **kwargs):
-            super().fill_image(ctx, image, ctm, *args, **kwargs)
+            self._record(
+                box=mupdf.ll_fz_transform_rect(mupdf.fz_unit_rect, ctm),
+                kind="fill-image",
+            )
 
+    @_guard_callback
     def fill_image_mask(
         self,
+        /,
         ctx: object,
         image: object,
         ctm: mupdf.fz_matrix,
@@ -441,10 +672,15 @@ class _InkBounds(_ClippedPaint):
     ) -> None:
         """Count only masks applied with nonzero opacity."""
         if self._paints(args, **kwargs) and not _empty_mask(image):
-            super().fill_image_mask(ctx, image, ctm, *args, **kwargs)
+            self._record(
+                box=mupdf.ll_fz_transform_rect(mupdf.fz_unit_rect, ctm),
+                kind="fill-imgmask",
+            )
 
+    @_guard_callback
     def fill_path(
         self,
+        /,
         ctx: object,
         path: object,
         even_odd: int,
@@ -454,7 +690,7 @@ class _InkBounds(_ClippedPaint):
     ) -> None:
         """Count only fills that can cover earlier marks."""
         if self._paints(args, **kwargs):
-            super().fill_path(ctx, path, even_odd, ctm, *args, **kwargs)
+            self._record(box=mupdf.ll_fz_bound_path(path, None, ctm), kind="fill-path")
 
     def fill_shade(
         self,
@@ -468,16 +704,22 @@ class _InkBounds(_ClippedPaint):
         if self._paints(args, **kwargs):
             super().fill_shade(ctx, shade, ctm, *args, **kwargs)
 
+    @_guard_callback
     def pop_clip(self, *_args: object) -> None:
-        """Resume checking paint after the outermost transparent group or mask."""
+        """Apply the finished clip to its marks and restore the parent state."""
+        limit = self._limits.pop(len(self.clips), None)
+        if limit is not None:
+            limit.trim(marks=self.result, omitted=self.omitted)
         if self._hidden == len(self.clips):
             self._hidden = None
         super().pop_clip()
 
     end_group = end_tile = pop_clip
 
+    @_guard_callback
     def stroke_path(
         self,
+        /,
         ctx: object,
         path: object,
         stroke: mupdf.fz_stroke_state,
@@ -487,12 +729,15 @@ class _InkBounds(_ClippedPaint):
     ) -> None:
         """Count only lines that can cover earlier marks."""
         if self._paints(args, **kwargs):
-            super().stroke_path(ctx, path, stroke, ctm, *args, **kwargs)
+            self._record(
+                box=mupdf.ll_fz_bound_path(path, stroke, ctm), kind="stroke-path"
+            )
 
 
 class _PagePaint(_InkBounds):
     """Distinguish narrow rectangular outlines from other page strokes."""
 
+    @_guard_callback
     def fill_text(
         self, ctx: object, text: mupdf.fz_text, ctm: mupdf.fz_matrix, *args: object
     ) -> None:
@@ -500,8 +745,10 @@ class _PagePaint(_InkBounds):
         if self._paints(args):
             super().fill_text(ctx, text, ctm, *args)
 
+    @_guard_callback
     def stroke_path(
         self,
+        /,
         ctx: object,
         path: object,
         stroke: mupdf.fz_stroke_state,
@@ -528,6 +775,7 @@ class _PagePaint(_InkBounds):
         if limit.contains(bounds):
             self.result[-1] = ("frame", bounds)
 
+    @_guard_callback
     def stroke_text(
         self,
         ctx: object,
@@ -550,8 +798,6 @@ class _Paint(_InkBounds):
         self.glyphs: dict[int, _Glyph] = {}
         self.runs: list[range] = []
         self.spaces: set[int] = set()
-        self.omitted: set[int] = set()
-        self.invisible = False
         self._fill: mupdf.FzText | None = None
 
     def _outline(self, *, ctm: mupdf.fz_matrix, stroke: mupdf.fz_stroke_state) -> None:
@@ -618,6 +864,7 @@ class _Paint(_InkBounds):
                 )
             self.result.append((self._operation, box))
 
+    @_guard_callback
     def fill_text(
         self, ctx: object, text: mupdf.fz_text, ctm: mupdf.fz_matrix, *args: float
     ) -> None:
@@ -639,26 +886,7 @@ class _Paint(_InkBounds):
             current = current.next
         self.runs.append(range(self._operation, len(self.result)))
 
-    def pop_clip(self, *_args: object) -> None:
-        """Limit covering paint to the area a rectangular clip can display."""
-
-        start = self._clip_starts.pop(len(self.clips), None)
-        clip = self.clips[-1]
-        super().pop_clip()
-        if start is None or clip.is_empty:
-            return
-        # A thick stroke can have bounds far beyond its widget. Without the
-        # clip, even a covered mark can remove nearby words from the guide.
-        for index in range(start, len(self.result)):
-            kind, box = self.result[index]
-            area = pymupdf.Rect(box)
-            shown = area & clip
-            if isinstance(kind, int) and not area.is_empty and shown.is_empty:
-                self.omitted.add(index)
-            self.result[index] = (kind, tuple(shown))
-
-    end_group = end_tile = pop_clip
-
+    @_guard_callback
     def stroke_text(
         self,
         ctx: object,
@@ -696,7 +924,6 @@ class _FieldPaint(_Paint):
         """Use the page's coordinates and text options for this widget."""
         super().__init__(bounds)
         self._flags = flags
-        self.failed = False
         self._start_text()
 
     def _start_text(self) -> None:
@@ -1273,7 +1500,7 @@ def _page_glyphs(*, bounds: pymupdf.Rect, page: pymupdf.Page) -> _Paint:
         )
     finally:
         mupdf.fz_close_device(paint)
-    if cookie.errors() or len(paint.clips) != 1:
+    if cookie.errors() or paint.failed or len(paint.clips) != 1:
         raise ValueError("Incomplete page paint measurement.")
     return paint
 
@@ -1284,14 +1511,17 @@ def _page_paint(
     """Collect only the bounds of page marks, without rendering a background."""
 
     device = _PagePaint(page.rect * page.derotation_matrix)
+    cookie = mupdf.FzCookie()
     try:
         matrix = mupdf.FzMatrix(*page.derotation_matrix)
         mupdf.fz_run_page_contents(
-            cookie=mupdf.FzCookie(), dev=device, page=page.this, transform=matrix
+            cookie=cookie, dev=device, page=page.this, transform=matrix
         )
     finally:
         mupdf.fz_close_device(device)
-    return [(kind, pymupdf.Rect(box)) for kind, box in device.result]
+    if cookie.errors() or device.failed or len(device.clips) != 1:
+        raise ValueError("Incomplete control overlap measurement.")
+    return [(str(kind), pymupdf.Rect(box)) for kind, box in device.result]
 
 
 def _positions(
@@ -1329,7 +1559,7 @@ def _self_contained(*, doc: mupdf.PdfDocument, shape: mupdf.PdfObj) -> bool:
         check.pdf_process_contents(cookie=cookie, doc=doc, res=resources, stm=shape)
     finally:
         check.pdf_close_processor()
-    return not check.uncertain and not cookie.errors()
+    return not check.failed and not cookie.errors()
 
 
 def _tiles(box: pymupdf.Rect) -> list[tuple[int, int]]:
@@ -1495,7 +1725,7 @@ def _visible_graphics(
             mupdf.fz_run_page_widgets(page.this, device, matrix, cookie)
         finally:
             mupdf.fz_close_device(device)
-        if cookie.errors() or len(device.clips) != 1:
+        if cookie.errors() or device.failed or len(device.clips) != 1:
             return [], {}
         limit = before_widgets if boxes else len(device.result)
         return boxes, device.visible(limit)
