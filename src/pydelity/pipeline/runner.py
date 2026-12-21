@@ -492,6 +492,17 @@ class _Run:
     windows_asked: int = 0
     windows_reviewed: int = 0
 
+    def _estimate_config(self, *, pause: bool) -> Config:
+        """Use this call's stopping point when previewing later requests."""
+
+        return self.config.model_copy(
+            update={
+                "document_only": self.schema_source is None,
+                "pause": pause,
+                "schema_only": self.schema_source is not None and not self.projects,
+            }
+        )
+
     def _scope(self) -> _Scope:
         """Identify the settings, PDF and extraction pages selected for this run."""
 
@@ -557,7 +568,6 @@ def _after_assembly(
     *,
     config: Config,
     facts: PdfFacts,
-    pause: bool,
     source: SchemaSource | None,
 ) -> list[StepEstimate]:
     """Estimate later requests assuming pending reviews keep their answers.
@@ -569,7 +579,7 @@ def _after_assembly(
     if config.translate_to is None and source is None:
         return []
     document = plan.estimate_document(config)
-    if document is None and pause:
+    if document is None and config.pause:
         return []
     estimates = []
     if document is None:
@@ -584,14 +594,14 @@ def _after_assembly(
                 reasons=_conditional_batches(config), verify=config.verify_translation
             )
         estimates.append(estimate)
-        if pause and _new_translations_planned(translation):
+        if config.pause and _new_translations_planned(translation):
             return estimates
     if source is not None:
         later = _schema_estimate(
             config=config,
             document=document,
             facts=facts,
-            pause=pause,
+            pause=config.pause,
             projects=not config.schema_only,
             source=source,
         )
@@ -904,9 +914,7 @@ def _assembly_estimate(
     )
     return [
         _planned_estimate(plan, config=config),
-        *_after_assembly(
-            plan, config=config, facts=facts, pause=config.pause, source=source
-        ),
+        *_after_assembly(plan, config=config, facts=facts, source=source),
     ]
 
 
@@ -1026,9 +1034,8 @@ async def _ask_assembly_model(  # noqa: PLR0913 - the run and pause boundary
             if follows:
                 later = _after_assembly(
                     plan,
-                    config=config,
+                    config=run._estimate_config(pause=pause),
                     facts=facts,
-                    pause=pause,
                     source=run.schema_source,
                 )
                 steps += _check_pending(later, follows=follows)
@@ -2218,8 +2225,10 @@ async def _judge_breaks(
                 and run.survey is not None
                 and all(one.unverified is not None for one in to_judge)
             ):
+                # A nonempty list of following steps means this call continues
+                # past the judgment, even with the default full-run pause.
                 later = _assembly_estimate(
-                    config=config,
+                    config=run._estimate_config(pause=False),
                     facts=facts,
                     pending=None,
                     source=run.schema_source,

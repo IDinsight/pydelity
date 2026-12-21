@@ -65,6 +65,8 @@ The [fifth check](#fifth-group-3-check-and-correction) corrected DEV-031
 to include remaining assembly work after a break decision.
 The [sixth check](#sixth-group-3-check-and-correction) corrected DEV-031
 to include pending survey ranges, chain windows and reviews after a split.
+The [seventh check](#seventh-group-3-check-and-correction) corrected DEV-006
+to include all requested steps in standalone spending plans.
 Twelve of 32 findings and 25 of 77 primary cases have their assigned
 implementation. Formal disposition remains with Reviewer. All 18 batches
 and resolved controls remain in the plan. Group 3 is complete at the
@@ -4747,6 +4749,8 @@ Batch 12 · I-10
 Corrected the retained disagreement from the
 [group 3 check](#major-issues-after-dev-033). The correction follows
 the original results below.
+The [seventh check](#seventh-group-3-check-and-correction) also corrected
+standalone estimates for translation, schema and projection.
 
 **Goal**
 
@@ -5012,6 +5016,108 @@ wording without an upper bound and Python field types.
 - **Resumption.** Both group 3 corrections are complete. Preserve frame 1
   and the remaining 38 steps. Pause before DEV-034. Suggested commit
   `fix(costs): disclose retained break disagreements before spending`.
+
+#### Seventh group 3 check and correction
+
+- **Assignment.** The user asked for another major-only review and fixes.
+  Rechecked all 12 group 3 steps. Reopened and corrected DEV-006 only,
+  batch 12, I-10 and
+  [F-039](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-039).
+  I-11 remains a duplicate control. Same acceptance criteria, approved
+  intent, assignments and independent gates.
+- **Inputs.** Clean `tz6/evals` at
+  `6cf68c78c03b9d2491f0a49b50b784a1de5c5aec` on macOS, Python 3.13.9.
+  Source tree `f5bd50f1cef616d16a8d0b11ac79a64c9fdd9fed`, tests
+  `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan and state
+  SHA-256 prefixes `548375129a8388ef` and `578c1486e696473b`. The
+  committed source diff matched the sixth check. Rechecked active work,
+  recovery, context, decisions, verification, scope lines 226–269,
+  design lines 857–946, implementation review AL3 and lines 2956–2974,
+  `artifacts/issues_to_fix.md` lines 384–413,
+  `artifacts/issues_validation.md` lines 559–596 and the original
+  reproductions. See also `api.py` lines 410–432, 507–532 and 872–890.
+- **Reproduction.** Ran `PYTHONPATH=src .venv/bin/python -B -` from
+  the repository root in separate disposable directories with dummy keys,
+  loopback stand-ins, external connections blocked and replay disabled.
+  Used blank pages and the approved `irs_form_1040a_1965_scan.pdf`.
+  On Opus 5.5, set each step to zero check retries and no verification.
+  Seeded each folder with `verify_breaks()` for four responses, USD 0.096.
+  Enabled only page-break review. With the default pause, `translate()`
+  to French, `propose_schema()` and `project()` each planned and sent
+  the review, outline and plain version. Each then raised
+  `SpendDeclinedError` before reaching its requested step, even with
+  no limit or refusal. Explicit `pause=False` worked. With
+  `schema_only=True`, direct projection also stopped after the schema,
+  even when assembly made the first request.
+- **Consequence.** With low effort and 2,000 maximum output tokens per
+  step, the initial projection plan priced only USD 0.23487 of new work.
+  A USD 0.50 limit therefore allowed three requests before the stop.
+  The complete forecast was USD 0.096 + 0.43045 = 0.52645. This shows
+  an incorrect initial budget decision. Actual simulated charges stayed
+  below the limit.
+- **Correction.** In `pipeline/runner.py`, the preview used the full
+  run's pause after a saved judgment needed review. It could also omit
+  projection after assembly based on the full run's schema setting.
+  Standalone calls never pause and direct projection ignores both
+  stopping settings. Derive a planning copy from the effective pause,
+  selected schema and projection for this call at both entry points.
+  Keep the caller's settings, grant, per-request checks, pricing,
+  publication and reuse unchanged. Final
+  `git diff HEAD -- src/pydelity | shasum -a 256` gave
+  `e8c8fcdf98e1d88fa12909cb326c91a284b120204a7792c99da3fce5ae644fe1`.
+- **Results.** All 18 combinations of the three direct calls, sync
+  and async Python and simulated Opus, Astra and Gemini completed.
+  The plans covered five, four and five requests respectively. Each
+  repeat through the other API returned the saved result for zero sends.
+  Receipts reconciled with no open attempts or gaps. No run record
+  or HTML report. With just one page present, all three calls waited
+  for the other page. All completed after resume and with both pages
+  current and one selected. Six two-retry cases covered cold starts,
+  existing pages, judgments, assembly, translation and complete reuse
+  pending review. Preserved conditional zero assembly and three attempts
+  per planned job. Corrected a temporary assertion that excluded that
+  conditional step from the plan.
+- **Boundaries.** The USD 0.50 limit now blocked before any send under
+  default, schema-only and document-only settings. Explicit override or
+  a limit at the forecast completed with three projection windows. Free
+  repeats still worked below prior spend. Missing Astra credentials for
+  translation, schema or projection stopped before the review. A schema
+  call with no projection key still worked. Full runs matched read-only
+  estimates through each pause, both earlier endpoints and no pause.
+  Rechecked AL3 at zero and two retries, I-11 agreement and disagreement,
+  retained arbitration, missing keys, refusals, corrections and CLI
+  disclosure. No relaxation of DEV-032 or DEV-033.
+- **Other group checks.** Repeated split and parallel budget controls,
+  interruption and publication checks, equivalent measurements on three
+  providers, local failure reuse, 1,749 interrupted ledger cuts, four
+  unterminated rows, 12 corruptions, 30 malformed checkpoints, 625
+  receipt combinations, 1,296 restoration histories and 12 I-59 variants.
+  Checked 40 changes to run options and 10 paused schema cases. Compatible
+  notes remained readable. Incompatible notes stayed hidden. No other
+  major issue reproduced.
+- **Existing tests.** Used the preceding DEV-006 pytest command with
+  `--tb=no` replacing `--tb=line --show-capture=no` and added
+  `tests/pydelity/test_api.py`. Kept the same paid, replay and recovery
+  exclusions. Exit 1 before and after with 117 passed, 28 failed and
+  29 warnings in 32.38 and 37.06 seconds. Replacing the five paths
+  with `tests` gave exit 1 with 656 passed, 39 failed and 42 warnings in
+  132.64 and 141.31 seconds. Both comparisons had identical failing
+  IDs. The spending filter above exited 0 with 26 passed and 26 warnings
+  in 7.97 seconds.
+- **Checks and limits.** Passed `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache src/pydelity/pipeline/runner.py`,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  at 100%. Verified 15 local imports via `.venv/bin/python -B -c`,
+  `find_spec` and `Path.samefile`. Checked assignment counts,
+  `node .standards/bin/check.mjs`, `markdownlint-cli2 --no-globs` on the
+  plan and state and `git diff --check`. Costs remain estimates. No live
+  calls, recovery of obscured content, private PDF or saved run changes,
+  edits to tests, issue reports or other roles' records. No Windows
+  or Python 3.14 check.
+- **Resumption.** Keep frame 1 and all 38 remaining steps. Pause for
+  explicit continuation with DEV-034 only. No commit. Suggested commit
+  `fix(costs): plan standalone calls through the requested step`.
 
 ---
 
