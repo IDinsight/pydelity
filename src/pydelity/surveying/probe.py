@@ -248,7 +248,14 @@ def _aggregate_lines(
             for line in block.get("lines", [])
             if all(not span["alpha"] for span in line["spans"])
         ]
-        lines.extend(_lines(page, blocks=ocr))
+        # MuPDF can place a transparent mark over printed text in its
+        # own line. Only separate OCR regions contribute additional counts.
+        printed = [line.rect for line in lines]
+        lines.extend(
+            line
+            for line in _lines(page, blocks=ocr)
+            if not any(box.intersects(line.rect) for box in printed)
+        )
     if not controls:
         return lines
 

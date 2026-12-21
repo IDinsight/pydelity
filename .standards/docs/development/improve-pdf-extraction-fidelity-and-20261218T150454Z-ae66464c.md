@@ -112,6 +112,9 @@ The [eighth group 1 check](#eighth-group-1-check-and-correction)
 corrected DEV-007. In the cases checked, covered letters no longer
 change the visible label or duplicate its replacement in either agent's
 spelling guide.
+The [ninth group 1 check](#ninth-group-1-check-and-correction)
+corrected DEV-007. Transparent marks no longer identify the selected
+choice by removing its printed label in the cases checked.
 Groups 1 through 4 are complete at the Developer level. Fifteen of 32
 findings and 28 of 77 primary cases have their assigned implementation.
 Formal disposition remains with Reviewer. All 18 batches and resolved
@@ -1267,6 +1270,133 @@ locally, then confirm clean reuse.
   clips, adjoining covers and failed measurements. Preserve recovery
   frame 1 and wait for DEV-037 only. Suggested commit
   `fix(extraction): exclude covered letters before measuring page text`.
+
+#### Ninth group 1 check and correction
+
+- **Finding.** The user requested another major-only review and fixes.
+  Reopened DEV-007,
+  [F-012](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-012)
+  and I-01 in batch 1. A fully transparent mark could disclose which
+  of two printed choices it touched. The marked label disappeared
+  from both agents' spelling guides. No further major issue found in
+  DEV-019,
+  [F-018](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-018)
+  and I-03 in batch 4. The approved plan and formal dispositions stand.
+- **Inputs.** Started clean on `tz6/evals` at
+  `4f9d44ad6821d12561ba2f65ad5aeeda850308aa`, source
+  `77e5160d683ca406c056ae4e3b5baa8d03adf053`, tests
+  `d491308ce053cc437ee51470c42d296182dedc99`. The prior source
+  diff matched the [eighth check](#eighth-group-1-check-and-correction).
+  Reconciled active work, handoff, recovery frame, context, decisions,
+  scope, design, AB, AE, formal review, verification and both full issue
+  reports. Input hashes match DEV-007. From the repository root on
+  macOS with Python 3.13.9 and PyMuPDF 2.1, ran
+  `.venv/bin/python -B -c` and `PYTHONPATH=src .venv/bin/python -B -`.
+  Used synthetic pages, approved fixtures, disposable directories,
+  dummy keys, loopback stand-ins and a guard against external requests.
+- **Before.** Extended AB with two printed labels and one transparent
+  mark. Moved a filled, stroked or outlined letter, a filled rectangle
+  or a frame between the labels. All 15 pairs across three providers
+  had identical pixels at 72, 144, 200 and 300 dpi. Only the untouched
+  choice appeared in every extractor and verifier request, including
+  both retries. Measurements, hint hashes and comparison hints differed.
+  Correcting direct opacity alone left the same problem in three more
+  pairs with an entirely transparent image mask.
+- **Cause and correction.** MuPDF reports bounds even for operations
+  that cannot paint. In `utils/visibility.py` exclude marks with zero
+  opacity from text and control overlap checks, including inside nested
+  transparent groups. Keep drawing order and align the two text passes.
+  Check only the opacity channel for an empty image mask or stencil.
+  Nonempty or unreadable masks remain possible covers. In
+  `surveying/probe.py` exclude invisible lines over printed text from
+  extra OCR counts and keep independent OCR regions. Updated the shared
+  visibility proof from `a24902fe32fcdf04` to `ae79fa8d51ad7c02`
+  (SHA-256 prefixes). No schema or version change.
+- **Direct checks.** Compared four turns, five positions and 18 kinds
+  of transparent or clipped mark. All 360 pairs agreed on pixels,
+  ordinary and styled text and facts except measurement time. Both
+  labels survived. All 160 visible pairs remained distinguishable.
+  Comparing a transparency group with a page lacking that group
+  changed some rendered edge pixels. Used an empty group as the blank
+  control and repeated the comparisons. Across checkboxes and radios,
+  288 transparent pairs retained both visible states. All 128 visible
+  overlaps withheld state. Another 128 text and combo box pairs kept
+  their visible value with the mark before or after the text.
+- **Failures and regression.** In 24 mask decoding, sampling and size
+  limit checks, uncertain coverage withheld the affected hint. The
+  next successful read restored it. All 28 comparisons with groups,
+  masks and following text passed. Repeated the eighth check's 936
+  identical and 24 exposed pairs, 20 repeated-line checks, 12 OCR
+  cases and seven forced failures. Repeated the prior 544 control
+  pairs, 40 layer and identity cases, 24 field pairs, 76 partial and
+  complete values, 16 exposed field pairs and four forced failures.
+  All passed. Of 504 adjacent field pairs, 498 were pixel-identical.
+  Six rotated appearances differed in pixels. All measurements agreed.
+  The 312 covered and 208 visible graphic pairs, five injected failures
+  and 32 related controls passed. A disposable `git archive HEAD src/pydelity`
+  comparison retained first-page measurements, text, styles, images and
+  fills for the scan, Arabic publication, Japanese gazette, blank W-9
+  and in-memory filled W-9. Both W-9 facts and 23 fields matched.
+- **Requests.** On three stand-ins, 36 clean, 54 corrected and
+  54 exhausted pairs kept both printed choices on every attempt.
+  Ordinary and styled measurements, facts except measurement time,
+  hint hashes, hints, issues, planned requests, usage and page request
+  bodies agreed after normalizing generated message and response IDs.
+  All 24 visibly different pairs changed the requests. Original AB,
+  the previous 160 ambiguous pairs and 16 visible pairs passed. Clean
+  runs used one or two page requests, retries four. Each simulated
+  3,000 input and 600 output tokens, zero cached. Repeats sent nothing.
+- **Reuse and diagnostics.** Seeded 14 affected extractions, a complete
+  scan and a suspended scan with HEAD. All 16 loads withheld stale
+  results. Estimates left outputs unchanged. Estimates and local
+  measurements sent nothing. All 14 refreshed extractions restored
+  the missing choice in both agents' requests, including retries.
+  Counted six mock model requests per extraction and nine per scan,
+  zero on repeat. Mixed published and suspended pages and neutral
+  metadata checks passed. Z, AA, AF, T, W, R, S and U matched before
+  and after. AE retained correction evidence with 14 safe log entries
+  and extras across eight decisions. All four native display settings
+  survived. All 36 normal and verbose CLI cases on the grades fixture
+  passed. No injected markers reached output, warnings or run and
+  step errors. The 12 repeats retained disclosure and sent nothing.
+- **Repository checks.** Repeated the focused and wider pytest commands
+  from the [second diagnostic correction](#second-group-1-diagnostic-correction)
+  with the same paid, replay and four recovery exclusions. Both exited
+  1. Focused had 87 passed, two failed and five warnings in 28.24
+  seconds. Both radio expectations at `test_probe.py:598` still require
+  false without visible evidence. The approved rule requires unknown.
+  Wider entry had 656 passed, 39 failed and 42 warnings in 128.49
+  seconds. With other checks running, the first wider repeat had 655
+  passed, 40 failed and 43 warnings in 152.55 seconds. The additional
+  failure was
+  `test_break_requests_sent_at_once_are_held_to_max_cost_together`.
+  Isolated with the focused flags and that node in
+  `tests/pydelity/verifying/test_verification.py`, it passed with five
+  warnings in 1.88 seconds.
+  Reran the full selection without other checks running. It returned
+  to 656 passed, 39 failed and 42 warnings in 127.68 seconds. Sorted
+  failure IDs matched entry, including the two focused failures. All
+  39 remain unresolved for full revalidation. Reran DEV-033's spending
+  selection with `--tb=line --show-capture=no`. All 26 passed with 26
+  warnings in 6.16 seconds. The extra failure did not recur. Its cause
+  remains uncertain because the wider command disables tracebacks.
+  Include that concurrency case in independent testing.
+- **Engineering and limits.** Repeated DEV-007's engineering checks,
+  formatting both affected modules. Ruff, ty, 17 checkout import
+  identities, 100% docstring coverage, workflow, Markdown, assignment
+  and diff checks passed. SHA-256 of `git diff HEAD -- src/pydelity` is
+  `2129e6e2dc83d5f87b0427a431bddf2cbe0feb0b0a9dfde37411ca3b48ce7920`.
+  The extra mask check uses at most nine million opacity samples per
+  mask. Larger, unreadable or partially painted masks may cost a hint.
+  Earlier files stay on disk. Refresh may require paid requests under
+  normal consent. Whole-PDF transmission remains an exposure. No live
+  calls, recovery of obscured content, private PDF or saved run changes,
+  edits to other roles' artifacts, Windows or Python 3.14 check or commit.
+- **Resumption.** Restored DEV-007 to DONE. Independent testing should
+  repeat transparent marks over choices, nested groups, empty masks
+  and overlap with visible controls. Keep frame 1 and wait for DEV-037
+  only. Suggested commit
+  `fix(extraction): ignore fully transparent marks in visibility checks`.
 
 ---
 

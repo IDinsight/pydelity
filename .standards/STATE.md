@@ -29,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `IMPLEMENTATION` `Reason`:
-`The eighth group 1 Developer self-check reopened DEV-007. Covered text on an ordinary page could change spelling evidence in both agents' requests and their retries despite identical displayed pages. The user requested correction before continuing.`
+`The ninth group 1 Developer self-check reopened DEV-007. Fully transparent marks removed the printed choice at their location from page requests and retries despite identical displayed pages. The user requested correction before continuing.`
 
 ## Recovery
 
