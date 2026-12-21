@@ -35,6 +35,10 @@ from pydelity.assembling.schemas import (
     SchemaCheckResult,
 )
 from pydelity.config.schemas import Config
+from pydelity.costs.budget import (
+    TYPICAL_MAPPING_OUTPUT_TOKENS,
+    TYPICAL_PROPOSAL_OUTPUT_TOKENS,
+)
 from pydelity.proposing.agents import (
     SCHEMA_LABEL,
     create_mapper_agent,
@@ -278,6 +282,7 @@ async def ask_mapper(  # noqa: PLR0913 - the request's parts and the PDF
         model=model,
         on_attached=on_attached,
         pdf=pdf,
+        typical=TYPICAL_MAPPING_OUTPUT_TOKENS,
         where=f"{SCHEMA_LABEL}, {MAPPER}",
     )
     result = sent.result
@@ -365,6 +370,7 @@ async def ask_proposer(  # noqa: PLR0913 - the request's parts and the PDF
         model=model,
         on_attached=on_attached,
         pdf=pdf,
+        typical=TYPICAL_PROPOSAL_OUTPUT_TOKENS,
         where=f"{SCHEMA_LABEL}, {PROPOSER}",
     )
     result = sent.result
@@ -479,6 +485,7 @@ async def verify_mapping(  # noqa: PLR0913 - the mapping's parts and the PDF
         model=model,
         on_attached=on_attached,
         pdf=pdf,
+        typical=TYPICAL_MAPPING_OUTPUT_TOKENS,
         where=label,
     )
     verdict, attempts = sent.result.output, sent.result.usage.requests
@@ -593,6 +600,7 @@ async def verify_proposal(  # noqa: PLR0913 - the proposal's parts and the PDF
         model=model,
         on_attached=on_attached,
         pdf=pdf,
+        typical=TYPICAL_PROPOSAL_OUTPUT_TOKENS,
         where=label,
     )
     verdict, attempts = sent.result.output, sent.result.usage.requests

@@ -109,6 +109,10 @@ from pydelity.config.schemas import (
     SchemaConfig,
     TranslationConfig,
 )
+from pydelity.costs.budget import (
+    TYPICAL_CHAIN_OUTPUT_TOKENS,
+    TYPICAL_OUTLINE_OUTPUT_TOKENS,
+)
 from pydelity.errors import (
     AssemblyError,
     ProjectionError,
@@ -119,7 +123,7 @@ from pydelity.errors import (
 from pydelity.extracting.rendering import UprightImage
 from pydelity.extracting.schemas import PageFile
 from pydelity.providers.factory import ignore_events
-from pydelity.providers.ledger_model import LedgerModel
+from pydelity.providers.ledger_model import LedgerModel, _fallback
 from pydelity.providers.profiles import ModelChoice, PdfTransport
 from pydelity.providers.uploads import (
     attach_pdf,
@@ -243,7 +247,10 @@ class _InWindows:
         for saved in self.saved:
             if saved.fingerprint == key:
                 return saved.answer, saved.attempts
-        result = await _ask_chain(request, model=self.model)
+        with _fallback(
+            reason="Joining a chain window", typical=TYPICAL_CHAIN_OUTPUT_TOKENS
+        ):
+            result = await _ask_chain(request, model=self.model)
         return result.answer, result.attempts
 
     async def ask(self, start: int, end: int) -> bool:
@@ -298,7 +305,12 @@ class _InWindows:
         kept = answer
         verification = None
         if self.verify:
-            verification = await _review_chain(request, answer=kept, model=self.model)
+            with _fallback(
+                reason="Reviewing a chain window", typical=TYPICAL_CHAIN_OUTPUT_TOKENS
+            ):
+                verification = await _review_chain(
+                    request, answer=kept, model=self.model
+                )
             corrected = verification.verdict.corrected
             if verification.correction_applied and corrected is not None:
                 kept = corrected
@@ -1124,6 +1136,7 @@ async def ask_outliner(
         model=model,
         on_attached=on_attached,
         pdf=pdf,
+        typical=TYPICAL_OUTLINE_OUTPUT_TOKENS,
         where=f"{OUTLINE_LABEL}, {OUTLINER}",
     )
     result = sent.result
@@ -1339,6 +1352,7 @@ async def run_with_pdf[OutputT](  # noqa: PLR0913 - the request's parts and the 
     on_attached: Callable[[PdfTransport], None],
     pdf: PdfInfo,
     texts: Sequence[str],
+    typical: int,
     where: str,
 ) -> AgentRunResult[OutputT]:
     """Attach the PDF and run an agent once, with the PDF, the texts and a cache point.
@@ -1363,6 +1377,8 @@ async def run_with_pdf[OutputT](  # noqa: PLR0913 - the request's parts and the 
         The PDF.
     texts
         The text parts sent after the PDF.
+    typical
+        Expected output tokens for a replacement request.
     where
         What the request is about and the agent, for the error message.
 
@@ -1413,13 +1429,14 @@ async def run_with_pdf[OutputT](  # noqa: PLR0913 - the request's parts and the 
         request_timeout_seconds=model.settings.request_timeout_seconds,
     )
     on_attached(attachment.transport)
-    return await run_agent(
-        agent,
-        content=[attachment.content, *texts, CachePoint()],
-        model=model,
-        upload_error=attachment.upload_error,
-        where=where,
-    )
+    with _fallback(reason=f"{where} after replacing the PDF upload", typical=typical):
+        return await run_agent(
+            agent,
+            content=[attachment.content, *texts, CachePoint()],
+            model=model,
+            upload_error=attachment.upload_error,
+            where=where,
+        )
 
 
 async def run_with_pdf_or_text[OutputT](  # noqa: PLR0913 - the request's forms and the PDF
@@ -1429,6 +1446,7 @@ async def run_with_pdf_or_text[OutputT](  # noqa: PLR0913 - the request's forms 
     model: StepModel,
     on_attached: Callable[[PdfTransport], None],
     pdf: PdfInfo,
+    typical: int,
     where: str,
 ) -> PdfOrText[OutputT]:
     """Run an agent with the PDF, or with the document's text when that is too long.
@@ -1451,6 +1469,8 @@ async def run_with_pdf_or_text[OutputT](  # noqa: PLR0913 - the request's forms 
         before the request is sent.
     pdf
         The PDF.
+    typical
+        Expected output tokens for a replacement request.
     where
         What the request is about and the agent, for the log and error messages.
 
@@ -1482,6 +1502,7 @@ async def run_with_pdf_or_text[OutputT](  # noqa: PLR0913 - the request's forms 
             on_attached=on_attached,
             pdf=pdf,
             texts=texts,
+            typical=typical,
             where=where,
         )
     except ProviderError as error:
@@ -1499,9 +1520,13 @@ async def run_with_pdf_or_text[OutputT](  # noqa: PLR0913 - the request's forms 
     )
     created, texts = request(True)
     try:
-        result = await run_agent(
-            created, content=[*texts, CachePoint()], model=model, where=where
-        )
+        with _fallback(
+            reason=f"{where} with text after the PDF exceeded the context window",
+            typical=typical,
+        ):
+            result = await run_agent(
+                created, content=[*texts, CachePoint()], model=model, where=where
+            )
     except ProviderError as error:
         if not error.context_window_exceeded:
             raise
@@ -1735,6 +1760,7 @@ async def verify_outline(  # noqa: PLR0913 - the outline's parts and the PDF
         model=model,
         on_attached=on_attached,
         pdf=pdf,
+        typical=TYPICAL_OUTLINE_OUTPUT_TOKENS,
         where=label,
     )
     verdict, attempts = sent.result.output, sent.result.usage.requests

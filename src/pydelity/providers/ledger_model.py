@@ -18,8 +18,9 @@ import json
 import math
 import re
 
-from collections.abc import AsyncGenerator, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import AsyncGenerator, Generator, Sequence
+from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -57,7 +58,16 @@ from pydantic_core import to_json
 # Package Library
 from pydelity.config.schemas import Config
 from pydelity.costs.accounting import _Attempt
-from pydelity.costs.budget import PROMPT_CHARS_PER_TOKEN, SpendGuard, format_usd
+from pydelity.costs.budget import (
+    PROMPT_CHARS_PER_TOKEN,
+    TYPICAL_OUTPUT_TOKENS,
+    TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS,
+    SpendGuard,
+    _log_revision,
+    _price,
+    _step_estimate,
+    format_usd,
+)
 from pydelity.costs.ledger import append_entry
 from pydelity.costs.pricing import price_response, price_usage
 from pydelity.costs.schemas import LedgerEntry
@@ -69,6 +79,10 @@ from pydelity.utils.pdf import PdfInfo, PdfRange
 
 # Ledger costs are rounded to this many decimal places of a US dollar.
 _COST_QUANTUM = Decimal("0.000001")
+
+# The agent can create its ledger wrapper before an upload fails. Scope the
+# change to the replacement invocation, even when other chains run concurrently.
+_FALLBACK = ContextVar[tuple[str, int] | None]("pydelity_fallback", default=None)
 
 # The lowest HTTP status code of a server error, which the SDKs retry.
 _FIRST_SERVER_ERROR_CODE = 500
@@ -115,6 +129,17 @@ def _definitive_rejection(error: ModelAPIError) -> bool:
         422,
         429,
     }
+
+
+@contextmanager
+def _fallback(*, reason: str, typical: int) -> Generator[None]:
+    """Price a replacement invocation once its messages and tools exist."""
+
+    token = _FALLBACK.set((reason, typical))
+    try:
+        yield
+    finally:
+        _FALLBACK.reset(token)
 
 
 def _input_tokens(
@@ -421,6 +446,49 @@ class LedgerModel(WrapperModel):
         ) as attempt:
             yield attempt
 
+    def _estimate_fallback(self, *, input_tokens: int) -> None:
+        """Count each new window, range or replacement with its own retry allowance."""
+
+        change = _FALLBACK.get()
+        pages = self._context.pdf_range
+        review = self._context.agent == "verifier"
+        if change is not None:
+            reason, typical = change
+        elif pages is not None:
+            reason = f"Survey of {pages.label}"
+            typical = (
+                TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS
+                if review
+                else TYPICAL_OUTPUT_TOKENS
+            )
+        else:
+            return
+        step = self._context.step
+        advanced = self._config.advanced
+        settings = {
+            "assembly": advanced.assembly,
+            "schema": advanced.schema,
+            "survey": advanced.survey,
+        }[step]
+        price = _price(
+            cold=step != "schema",
+            config=self._config,
+            input_tokens=input_tokens,
+            model=self._choice.setting,
+            output_tokens=min(typical, settings.max_output_tokens),
+        )
+        _log_revision(
+            _step_estimate(
+                check_retries=settings.check_retries,
+                conditions=[],
+                expected=[price],
+                model=self._choice.setting,
+                name=step,
+                verify=review,
+            ),
+            reason=reason,
+        )
+
     def _label(self) -> str:
         """Name the requests' step, and their page, agent and target where they apply.
 
@@ -639,6 +707,10 @@ class LedgerModel(WrapperModel):
             parameters=parameters,
             pdf_tokens=pdf_tokens,
         )
+        # A check retry carries the previous answer. It already belongs to
+        # this invocation and does not start another allowance.
+        if not any(isinstance(message, ModelResponse) for message in messages):
+            self._estimate_fallback(input_tokens=input_tokens)
         # Price each case at the tier for the entire request. A cache rate can
         # exceed ordinary input, including when the user supplies the prices.
         highest = Decimal(0)

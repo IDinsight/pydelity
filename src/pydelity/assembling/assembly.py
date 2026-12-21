@@ -108,6 +108,7 @@ from pydelity.assembling.chains import (
     place_markers,
     section_paths,
     unit_texts,
+    window_context,
 )
 from pydelity.assembling.llm import (
     OUTLINER,
@@ -126,16 +127,19 @@ from pydelity.assembling.llm import (
 from pydelity.assembling.prompts import (
     PLAIN_BATCH_CHARS,
     PROMPT_VERSION,
+    ChainPrompts,
     PlainBatch,
     arbiter_instructions,
     decide_break,
     join_chain,
+    join_window,
     joiner_instructions,
     outline_request,
     outliner_instructions,
     plain_batches,
     plain_request,
     review_chars,
+    review_text,
     simplifier_instructions,
     verifier_instructions,
 )
@@ -151,6 +155,7 @@ from pydelity.assembling.schemas import (
     ChainAnswerFile,
     ChainInputs,
     ChainPage,
+    ChainUnit,
     ChainVerifierVerdict,
     ChainWindow,
     DecisionAnswerFile,
@@ -180,9 +185,10 @@ from pydelity.assembling.validators import (
     run_checks,
     run_outline_checks,
     run_plain_checks,
+    run_window_checks,
 )
 from pydelity.config.schemas import Config
-from pydelity.costs.budget import AssemblyRequestSize
+from pydelity.costs.budget import AssemblyRequestSize, _log_revision, estimate_assembly
 from pydelity.errors import AssemblyError, ProviderError
 from pydelity.extracting.extraction import page_file_path
 from pydelity.extracting.rendering import RENDERING_SETTINGS, PdfWorker, UprightImage
@@ -540,6 +546,10 @@ async def _ask_breaks_and_chains(
                 )
                 plan = _with_decisions(
                     plan, config=config, decision_answers=decision_answers
+                )
+                _log_revision(
+                    estimate_assembly(chains=chain_request_sizes(plan), config=config),
+                    reason="Chains after resolving the break disagreements",
                 )
             for planned in plan.chains:
                 _log_chain(planned.context.chain, reused=planned.saved is not None)
@@ -1021,6 +1031,24 @@ def _chain_inputs(
         rendering=RENDERING_SETTINGS,
         settings=_settings(config),
         verdicts=[link.verdict for link in context.links],
+    )
+
+
+def _chain_size(
+    prompts: ChainPrompts, *, answer_format: int, review: int | None
+) -> AssemblyRequestSize:
+    """Measure one join request, including units carried from an earlier window."""
+
+    return AssemblyRequestSize(
+        answered=review is not None,
+        chars=len(prompts.system_message)
+        + sum(map(len, prompts.page_texts))
+        + len(prompts.continued_text or "")
+        + len(prompts.links_text)
+        + answer_format,
+        images=len(prompts.page_texts),
+        pdf_pages=0,
+        review_chars=review,
     )
 
 
@@ -2661,6 +2689,30 @@ def _saved_document(output_folder: Path, *, quiet: bool) -> DocumentFile | None:
     return None
 
 
+def _saved_window_sizes(
+    planned: "PlannedChain", *, answer_format: int, windows: Sequence[ChainWindow]
+) -> list[AssemblyRequestSize]:
+    """Rebuild the saved cuts for review with each window's preceding units."""
+
+    sizes = []
+    units: list[ChainUnit] = []
+    for saved in windows:
+        window = window_context(
+            planned.context,
+            first_page_index=saved.first_page_index,
+            last_page_index=saved.last_page_index,
+            so_far=units,
+        )
+        prompts = join_window(window, instructions=planned.inputs.instructions)
+        review = None
+        if saved.fingerprint == prompt_hash(prompts, window.earlier):
+            failures = run_window_checks(saved.answer, window=window)
+            review = len(review_text(saved.answer, failures=failures))
+        sizes.append(_chain_size(prompts, answer_format=answer_format, review=review))
+        units = [*window.earlier, *saved.answer.units]
+    return sizes
+
+
 def _settings(config: Config) -> AssemblySettings:
     """Collect the assembly settings that answers and ``document.json`` depend on.
 
@@ -3268,6 +3320,21 @@ async def assemble_document(
         pdf_sha256=plan.inputs.pdf_sha256,
     )
     _log_plain(batches, config=config)
+    if plan.decisions_to_send or plan.chains_to_send:
+        # Decisions and chains have finished. Only the resulting outline and
+        # plain versions can still need an assembly request.
+        remaining = dataclasses.replace(
+            plan, chains=[], decisions=[], outline=outline, plain_batches=batches
+        )
+        if remaining.asks_model or plan.plain_batches or plan.outline_to_send:
+            _log_revision(
+                estimate_assembly(
+                    config=config,
+                    outline=outline_request_size(remaining),
+                    plain=plain_request_sizes(remaining),
+                ),
+                reason="Outline and plain text after joining the pages",
+            )
     outline_asked = outline is not None and outline.saved is None
     outline_sent = outline is not None and _to_send(outline.saved, verify=plan.verify)
     if outline_sent or batches:
@@ -3326,24 +3393,23 @@ def chain_request_sizes(plan: AssemblyPlan) -> list[AssemblyRequestSize]:
     Returns
     -------
     list[AssemblyRequestSize]
-        The request size of each chain with no saved answer or one to review, in
-        reading order.
+        One size per pending chain or saved window to review, in reading order.
     """
 
     answer_format = len(json.dumps(ChainAnswer.model_json_schema()))
     sizes = []
     for planned in plan.chains_to_send:
+        if planned.saved is not None and planned.saved.windows:
+            sizes.extend(
+                _saved_window_sizes(
+                    planned, answer_format=answer_format, windows=planned.saved.windows
+                )
+            )
+            continue
         prompts = join_chain(planned.context, instructions=planned.inputs.instructions)
         sizes.append(
-            AssemblyRequestSize(
-                answered=planned.saved is not None,
-                chars=len(prompts.system_message)
-                + sum(len(text) for text in prompts.page_texts)
-                + len(prompts.links_text)
-                + answer_format,
-                images=len(planned.context.pages),
-                pdf_pages=0,
-                review_chars=review_chars(planned.saved),
+            _chain_size(
+                prompts, answer_format=answer_format, review=review_chars(planned.saved)
             )
         )
     return sizes

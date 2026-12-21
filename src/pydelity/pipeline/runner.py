@@ -26,8 +26,9 @@ request: in the survey step when the survey runs, otherwise in page extraction w
 has pages to extract, otherwise in page-break verification when it has breaks to judge,
 otherwise in assembly when it has a request to make, otherwise in translation, otherwise
 in the domain schema, otherwise in projection. Before the verdicts exist, assembly is
-estimated as one chain across each break's two pages, and, when page-break
-verification's verifier is on, a decision at each break counts in the request count.
+estimated as one possible chain per break. A disagreement adds a decision.
+The run refreshes each estimate from the jobs ready to send as the verdicts,
+document, translations and schema mapping become available.
 Before ``document.json`` exists, translation, the domain schema and projection are
 estimated from every page's text layer, and translation is counted as sending every
 text. With ``pause`` on, such an estimate counts the domain schema after translation
@@ -102,12 +103,15 @@ from pydelity.config.schemas import (
 from pydelity.costs import accounting
 from pydelity.costs.budget import (
     _TRANSLATION_BATCHES,
+    SUMMARY_LOG_KEY,
     TYPICAL_PACK_CHARS_PER_PAGE,
     AssemblyRequestSize,
     OverMaxCostDecision,
     SpendDeclinedError,
     SpendGuard,
+    _conditional_schema,
     _format_accounting,
+    _log_revision,
     estimate_assembly,
     estimate_extraction,
     estimate_page_breaks,
@@ -212,6 +216,7 @@ from pydelity.surveying.facts import (
 )
 from pydelity.surveying.prompts import PROMPT_VERSION, survey_pdf, verify_survey
 from pydelity.surveying.schemas import (
+    ItemRole,
     PdfFacts,
     PdfSurvey,
     SurveyAnswer,
@@ -298,10 +303,6 @@ _TITLES = {
 
 # The run record's file name in the output folder.
 RUN_FILE_NAME = "run.json"
-
-# The loguru ``extra`` key that marks the cost estimate and the end-of-run summary,
-# which the ``pydelity`` command shows even when it hides other progress.
-SUMMARY_LOG_KEY = "summary"
 
 # Asks whether to go ahead and spend, given the cost estimate.
 type SpendConfirmation = Callable[[CostEstimate], bool]
@@ -410,9 +411,8 @@ class _Run:
         The filled domain, once written or reused.
     domain_coverage
         The coverage report, once written or reused.
-    estimated
-        Whether a step of the run made the cost estimate, which happens once, before
-        the run's first model request.
+    estimates
+        The latest estimate per step, starting with the first spending decision.
     extracted
         The pages page extraction wrote a page file for in this run.
     facts
@@ -475,7 +475,7 @@ class _Run:
     document: DocumentFile | None = None
     domain: DomainFile | None = None
     domain_coverage: DomainCoverageFile | None = None
-    estimated: bool = False
+    estimates: dict[str, StepEstimate] = field(default_factory=dict)
     extracted: set[int] = field(default_factory=set)
     facts: PdfFacts | None = None
     outline_asked: bool = False
@@ -494,6 +494,14 @@ class _Run:
     translations_asked: int = 0
     windows_asked: int = 0
     windows_reviewed: int = 0
+
+    def _refresh(self, estimate: StepEstimate, *, reason: str) -> None:
+        """Replace an earlier forecast with the jobs in the execution plan."""
+
+        previous = self.estimates.get(estimate.name)
+        self.estimates[estimate.name] = estimate
+        if previous != estimate and (previous is not None or not estimate.reused):
+            _log_revision(estimate, reason=reason)
 
 
 def _accounting_warnings(history: Accounting) -> list[WarningItem]:
@@ -585,7 +593,7 @@ def _after_assembly(
         if pause and _new_translations_planned(translation):
             return estimates
     if source is not None:
-        estimates += _schema_estimate(
+        later = _schema_estimate(
             config=config,
             document=document,
             facts=facts,
@@ -593,6 +601,10 @@ def _after_assembly(
             projects=not config.schema_only,
             source=source,
         )
+        # A fixed number of chain reviews can still change the schema input.
+        if document is not None and plan.chains_to_send:
+            later[0] = _conditional_schema(later[0], config=config)
+        estimates += later
     return estimates
 
 
@@ -624,7 +636,7 @@ async def _ask_before_spending(
 
     If the expected cost would take the folder over ``max_cost``, only the guard's
     over-``max_cost`` question is asked. Otherwise ``confirm`` is called, if given.
-    The run counts as estimated from here on, so no later step estimates again.
+    Later steps refine their estimates without repeating the question.
 
     Parameters
     ----------
@@ -648,7 +660,7 @@ async def _ask_before_spending(
     await asyncio.to_thread(
         _check_outputs, follows={step.name for step in estimate.steps}, run=run
     )
-    run.estimated = True
+    run.estimates = {step.name: step for step in estimate.steps}
     if estimate.over_max_cost:
         await run.guard.check(check="plan", upper_bound_usd=estimate.expected_usd)
     elif confirm is not None:
@@ -706,6 +718,11 @@ async def _assembly(
             step.end("skipped")
             return
         plan = plan_assembly(config=config, pages=pages, survey=survey)
+        if run.estimates:
+            run._refresh(
+                _planned_estimate(plan, config=config),
+                reason="Assembly after the break judgments",
+            )
         saved = plan.saved
         if (
             plan.chains
@@ -792,9 +809,8 @@ def _assembly_before_verdicts(*, config: Config, facts: PdfFacts) -> list[StepEs
     -------
     list[StepEstimate]
         The step's estimate: a possible chain across each break's two pages, the
-        outline, the batches of plain versions while ``plain_text`` is on and, when
-        page-break verification's verifier is on, a decision at each break in the
-        request count.
+        outline and the batches of plain versions while ``plain_text`` is on.
+        A disagreement can add an arbiter request after independent review.
     """
 
     # A decision is possible at each break only when page-break verification's
@@ -802,9 +818,7 @@ def _assembly_before_verdicts(*, config: Config, facts: PdfFacts) -> list[StepEs
     breaks = len(facts.facts.pages) - 1
     return [
         estimate_assembly(
-            chains=[],
             config=config,
-            decisions=[],
             outline=outline_request_size_before_verdicts(
                 config=config, facts=facts.facts
             ),
@@ -991,7 +1005,7 @@ async def _ask_assembly_model(  # noqa: PLR0913 - the run and pause boundary
         step=_ASSEMBLY_STEP,
         step_settings=settings,
     ) as model:
-        if not run.estimated:
+        if not run.estimates:
             steps = [_planned_estimate(plan, config=config)]
             if follows:
                 later = _after_assembly(
@@ -1050,7 +1064,7 @@ async def _ask_projection_model(
         step=_PROJECTION_STEP,
         step_settings=settings,
     ) as model:
-        if not run.estimated:
+        if not run.estimates:
             estimate = estimate_projection(
                 config=config, windows=window_request_sizes(plan)
             )
@@ -1109,7 +1123,7 @@ async def _ask_schema_model(
         step=_SCHEMA_STEP,
         step_settings=settings,
     ) as model:
-        if not run.estimated:
+        if not run.estimates:
             steps = [
                 _planned_schema_estimate(plan, config=config, pages=run.pdf.page_count)
             ]
@@ -1179,7 +1193,7 @@ async def _ask_translation_model(
         step_settings=settings,
     ) as model:
         source = run.schema_source
-        if not run.estimated:
+        if not run.estimates:
             steps = [_planned_translation_estimate(plan, config=config)]
             if _SCHEMA_STEP in follows and run.facts is not None and source is not None:
                 # The evidence pack leaves out translations, so the document as
@@ -1890,6 +1904,13 @@ async def _extraction(
             extracted=0, reused=len(plan) - len(to_extract), selected=len(plan)
         )
         step.pages = counts
+        if run.estimates:
+            run._refresh(
+                estimate_extraction(
+                    config=config, pages=request_sizes(to_extract, survey=survey)
+                ),
+                reason="Extraction with the surveyed pages",
+            )
         if not to_extract:
             step.end("reused")
             return
@@ -1910,7 +1931,7 @@ async def _extraction(
             step=_EXTRACTION_STEP,
             step_settings=settings,
         ) as model:
-            if not run.estimated:
+            if not run.estimates:
                 steps = [
                     estimate_extraction(
                         config=config, pages=request_sizes(to_extract, survey=survey)
@@ -2131,7 +2152,7 @@ async def _judge_breaks(
         step_settings=settings,
     ) as model:
         to_judge = [one for one in planned if one.saved is None]
-        sizes = [] if run.estimated else break_request_sizes(to_judge)
+        sizes = [] if run.estimates else break_request_sizes(to_judge)
         if sizes:
             steps = [estimate_page_breaks(breaks=sizes, config=config)]
             if (
@@ -2976,6 +2997,14 @@ async def _page_breaks(
             survey=survey,
         )
         _select_breaks(folder=config.output_folder, planned=planned)
+        if run.estimates:
+            pending = [one for one in planned if one.saved is None]
+            run._refresh(
+                estimate_page_breaks(
+                    breaks=break_request_sizes(pending), config=config
+                ),
+                reason="Break judgments with the extracted pages",
+            )
         run.breaks = {
             one.earlier_page_index: one.saved
             for one in planned
@@ -3056,15 +3085,29 @@ def _planned_estimate(plan: AssemblyPlan, *, config: Config) -> StepEstimate:
         The step's estimate.
     """
 
-    return estimate_assembly(
+    # Joins take their roles from the page items. Without a heading on any
+    # page a chain cannot add an outliner request or a PDF fallback.
+    chains = plan.chains_to_send
+    estimate = estimate_assembly(
         chains=chain_request_sizes(plan),
         config=config,
         decisions=decision_request_sizes(plan),
         outline=outline_request_size(plan),
+        outline_may_change=bool(chains or plan.decisions_to_send)
+        and any(
+            item.role == ItemRole.HEADING for page in plan.pages for item in page.items
+        ),
         plain=plain_request_sizes(plan),
-        possible_chains=[],
-        possible_decisions=0,
     )
+    if any(chain.saved and chain.saved.windows for chain in chains):
+        return estimate._conditional(
+            reasons=[
+                "A correction to one chain window can require a new answer "
+                "for the next window."
+            ],
+            verify=plan.verify,
+        )
+    return estimate
 
 
 def _planned_schema_estimate(
@@ -3222,6 +3265,11 @@ async def _projection(run: _Run, *, confirm: SpendConfirmation | None) -> None:
             return
         publication._check_schema()
         plan = plan_projection(document, config=config, notes=notes)
+        if run.estimates:
+            run._refresh(
+                estimate_projection(config=config, windows=window_request_sizes(plan)),
+                reason="Projection after schema mapping and window placement",
+            )
         if plan.domain is not None:
             publication.select_outputs(
                 expected={
@@ -3677,6 +3725,11 @@ async def _schema(
             step.end("skipped")
             return
         plan = plan_schema(document, config=config, source=source)
+        if run.estimates:
+            run._refresh(
+                _planned_schema_estimate(plan, config=config, pages=run.pdf.page_count),
+                reason="Domain schema with the assembled document",
+            )
         _select_notes(config=config, plan=plan)
         if plan.asks_model:
             result = await _ask_schema_model(
@@ -4353,6 +4406,11 @@ async def _translation(
         # of the review and report if planning itself fails.
         run.document = None
         plan = plan_translation(document, config=config)
+        if run.estimates:
+            run._refresh(
+                _planned_translation_estimate(plan, config=config),
+                reason="Translation with the assembled text",
+            )
         held = document.translation
         if (
             plan.asks_model

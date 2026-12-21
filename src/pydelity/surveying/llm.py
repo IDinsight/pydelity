@@ -22,10 +22,14 @@ from pydantic_ai.messages import CachePoint, UserContent
 
 # Package Library
 from pydelity.config.schemas import Config
+from pydelity.costs.budget import (
+    TYPICAL_OUTPUT_TOKENS,
+    TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS,
+)
 from pydelity.errors import ProviderError, SurveyError
 from pydelity.pipeline import current as publication
 from pydelity.providers.factory import ignore_events
-from pydelity.providers.ledger_model import LedgerModel
+from pydelity.providers.ledger_model import LedgerModel, _fallback
 from pydelity.providers.profiles import PdfTransport
 from pydelity.providers.uploads import (
     PdfAttachment,
@@ -185,13 +189,19 @@ async def _run_with_upload[OutputT](  # noqa: PLR0913 - the run's parts and its 
             request_timeout_seconds=step.config.advanced.survey.request_timeout_seconds,
         )
         step.on_attached(attachment.transport)
-        result = await _run_agent(
-            agent=agent,
-            agent_name=agent_name,
-            attachment=attachment,
-            config=step.config,
-            prompts=prompts,
-        )
+        with _fallback(
+            reason="Survey after replacing the PDF upload",
+            typical=TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS
+            if agent_name == VERIFIER
+            else TYPICAL_OUTPUT_TOKENS,
+        ):
+            result = await _run_agent(
+                agent=agent,
+                agent_name=agent_name,
+                attachment=attachment,
+                config=step.config,
+                prompts=prompts,
+            )
     return result, attachment
 
 

@@ -127,7 +127,6 @@ from pydelity.utils.files import load_model
 from pydelity.utils.fingerprints import fingerprint, prompt_hash
 from pydelity.utils.prompts import PromptPair
 from pydelity.utils.text import page_span
-from pydelity.verifying.prompts import json_line
 
 # The characters of the answer form of a schema the domain schema has yet to
 # propose, for the estimate. The forms of 11 real documents' schemas ran from 13,000
@@ -1343,43 +1342,43 @@ def window_request_sizes_before_notes(
         and none for a document with no unit in its reading flow.
     """
 
-    if schema is None:
-        citation, form = citation_property({}), _TYPICAL_FORM_CHARS
-    else:
-        citation, form = citation_property(schema), len(json_line(answer_form(schema)))
+    # An edited or supplied schema already determines both shared prefixes.
+    # Only the placement of units and furniture still depends on the mapping.
+    citation = citation_property({} if schema is None else schema)
+    form = {} if schema is None else answer_form(schema)
+    extra = _TYPICAL_FORM_CHARS if schema is None else 0
     styles = config.styles if document is None else document.assembly.inputs.styles
     instructions = config.advanced.projection.instructions
-    shared = (
-        len(
-            projector_instructions(
-                instructions, citation=citation, form={}, styles=styles
-            )
-        )
-        + form
-        + len(json.dumps(WindowAnswer.model_json_schema()))
+    projector = projector_instructions(
+        instructions, citation=citation, form=form, styles=styles
     )
-    verifier = (
-        len(
-            verifier_instructions(
-                instructions, citation=citation, form={}, styles=styles
-            )
-        )
-        + form
-        + len(json.dumps(WindowVerifierVerdict.model_json_schema()))
+    verifier = verifier_instructions(
+        instructions, citation=citation, form=form, styles=styles
+    )
+    answer_format = json.dumps(WindowAnswer.model_json_schema())
+    verdict_format = json.dumps(WindowVerifierVerdict.model_json_schema())
+    prefix = WindowRequestSize(
+        answered=False,
+        own_chars=0,
+        printed_chars=0,
+        prompt_sha256=None if schema is None else prompt_hash(projector, answer_format),
+        shared_chars=len(projector) + len(answer_format) + extra,
+        verification_fingerprint=None
+        if schema is None
+        else prompt_hash(verifier, verdict_format),
+        verifier_chars=len(verifier) + len(verdict_format) + extra,
     )
     if document is None:
         printed = sum(page.text.chars for page in facts.pages)
         count = max(1, math.ceil(printed / _TYPICAL_WINDOW_CHARS))
         share = math.ceil(printed / count)
         return [
-            WindowRequestSize(
-                answered=False,
+            replace(
+                prefix,
                 own_chars=share * _WINDOW_TEXT_CHARS_PER_PRINTED_CHAR
                 # Allow for links, short readings, box paths and placement reasons.
                 + math.ceil(1_200 * len(facts.pages) / count),
                 printed_chars=share,
-                shared_chars=shared,
-                verifier_chars=verifier,
             )
             for _ in range(count)
         ]
@@ -1391,16 +1390,14 @@ def window_request_sizes_before_notes(
         document, placements={p.unit: (p.outcome, p.reason) for p in placements}
     )
     return [
-        WindowRequestSize(
-            answered=False,
+        replace(
+            prefix,
             own_chars=len(
                 window_request(
                     window, evidence=evidence, system_message=""
                 ).user_message
             ),
             printed_chars=window.chars,
-            shared_chars=shared,
-            verifier_chars=verifier,
         )
         for window in make_windows(
             document,

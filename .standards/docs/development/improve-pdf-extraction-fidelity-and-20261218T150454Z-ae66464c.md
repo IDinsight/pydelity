@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Twenty-one of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Twenty-two of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -51,10 +51,12 @@ validated paid work through suspension and refusal. DEV-029 reuses
 intact answers after interrupted publication. DEV-030 preserves survey
 decisions and reviews across equivalent measurements. DEV-008 reuses
 visible readings after a matching local failure. DEV-006 distinguishes
-planned request counts from fixed ceilings. Twelve of 32 findings
-and 23 of 77 primary cases have their assigned implementation. Formal
-disposition remains with Reviewer. All 18 batches and resolved controls
-remain in the plan. Pause before DEV-031 until explicit continuation.
+planned request counts from fixed ceilings. DEV-031 refreshes those
+estimates as chains, mappings and replacement requests become known.
+Twelve of 32 findings and 25 of 77 primary cases have their assigned
+implementation. Formal disposition remains with Reviewer. All 18 batches
+and resolved controls remain in the plan. Pause for explicit continuation
+with DEV-032 only.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -4439,7 +4441,7 @@ wording without an upper bound and Python field types.
 
 ### DEV-031 — Count realized chain and projection work
 
-`Status`: `PENDING` `Depends On`: `DEV-006` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-006` `Acceptance`:
 `AC-023, AC-027, AC-028`
 
 Batch 12 · I-44, I-72
@@ -4468,6 +4470,141 @@ Run `costs/test_budget.py`, `test_context_window.py`. With no retries and review
 on, expect ten calls for five chains across one break and four for two
 projection windows after mapping a header. Compare a single window, verification
 off, split ranges and warm reuse. Cross-check actual stand-in requests.
+
+**Developer results for the approved revision**
+
+- **Assignment.** Group 3, DEV-031 only. Implemented I-44 and I-72 in
+  batch 12 under AC-023, AC-027 and AC-028. These are supplementary
+  cases. Retained
+  [F-039](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-039)
+  and I-11 as related regression checks. Formal disposition stays with
+  Reviewer. No change to the approved names or step boundaries.
+- **Inputs.** Repository root on macOS, Python 3.13.9, `tz6/evals`, clean
+  entry HEAD `6066de0d35a798239344811a8040939cc8a0335c`, `src` tree
+  `d5ece416160fdf093a86681c8727e91d06a55e3a` and `tests` tree
+  `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan and state SHA-256
+  prefixes `aa5eee57efeadc1e` and `68054147498aeee2`. The source diff from
+  `3bc893d` matched DEV-006. Checked scope lines 226–269, design lines
+  857–946 and 1138, context lines 427–469, decisions lines 42–46, 63–71
+  and 193–207, verification lines 88, 177 and 279–285 and the implementation
+  review including AL3 at lines 841–863 and 2956–2973. Read both full
+  supplementary reports including `artifacts/issues_to_fix.md` lines
+  415–432 and 488–514 and `artifacts/issues_validation.md` lines
+  596–613 and 648–665. Checked the approved assignments, conditional
+  work and consent and the report correction after DEV-005. Final
+  `git diff HEAD -- src/pydelity | shasum -a 256` gave
+  `327d77befa51358145184ee44d431bcd1381aa3bc5676bf7dc30fce4ceeb4cb0`.
+- **Reproduction.** Used `PYTHONPATH=src .venv/bin/python -B -` with
+  temporary roots, dummy keys, loopback stand-ins, external sockets and
+  replay blocked, blank pages and the approved
+  `irs_form_1040a_1965_scan.pdf`. Traced plans against sends and ledger
+  entries with no pauses or check retries. Before the change there was
+  only the early conditional estimate. A single break with five independent
+  continuations gave four planned assembly requests and ten actual. With
+  review off, two became five. One reviewed chain used two. The document
+  only run also sent four setup requests. A saved Town Gazette header
+  above a section and a supplied schema gave two planned projection
+  requests and four actual after mapping, or one and two without review.
+  Leaving the header unmapped kept two with review. Included the heading
+  citation in the synthetic answer and repeated without issues.
+- **Cause and correction.** The runner treated the first estimate as
+  sufficient for the run. It never replaced the early chain and placement
+  assumptions when execution learned the verdicts and mapping. Retain
+  per-step estimates and refresh them from the pending jobs, including
+  zero. Use the existing schema and placement planners. Share the revised
+  count, reason and expected cost in Python and CLI logs. Each update
+  covers the named pending work and excludes requests already sent.
+  The initial confirmation remains a single decision.
+- **Assembly and translation.** Count independent chains after arbitration.
+  Rebuild each saved cut with its preceding context, prompt, answer hash
+  and pending review. Recalculate outline and plain requests after joins
+  and plain batches after translation corrections. With no heading on
+  any current page, a join cannot add an outline. A saved schema may
+  still become stale. Keep that dependency conditional. Rebuild projection
+  windows after schema selection and mapping. Size serialized packs and
+  context and group projector and verifier prefixes separately, including
+  the supplied form before mapping.
+- **Replacement requests.** Price each new range, chain window, renewed
+  upload request and text fallback from its prepared inputs and the
+  role's typical output. Scope replacement details to the task. Count
+  check retries once for each invocation. Keep SDK retries out, retain
+  first-attempt pricing, the existing request guard and the ledger format.
+- **Observed counts.** Ran Claude Opus 5.5, GPT-6.3 Astra and Gemini 4
+  Neon stand-ins. All three gave ten before the first of five joins and
+  five reviews, five with review off and two for one reviewed chain.
+  Expected assembly USD 0.891750, 3.22670 and 0.345210 for ten. After
+  the single mapper call and before projection, all three gave four
+  with review, two without review and two for the unmapped reviewed
+  control. Expected projection USD 0.177020, 0.35404 and 0.120192 for
+  four. Counts matched sends. CLI acceptance asked once and showed
+  revisions. Refusal exited 3 with no sends. Warm reuse asked nothing
+  and sent nothing.
+- **Saved work.** A paused verdict gave fixed ten, or 30 with two check
+  retries at the same expected price. Disagreement gave two decision
+  requests then ten chain requests. Kept the existing disagreement
+  review entry. With review off and two retries, planned three then 15
+  and sent one then five. Enabling review alone planned 18 and sent
+  six. Saved chain cuts at indexes 0–2 and 2–3 gave three reviews
+  including the outline, USD 0.297925. Paused mappings gave fixed four
+  or two. With concurrency one the shared prefix gave USD 0.1439000
+  and distinct equal-length prefixes gave USD 0.177020. Compared form
+  fingerprints before and after mapping for both roles.
+- **Changes and failures.** For each provider, six context rejections
+  on four blank pages led to 22 settled requests. Traced replacement
+  estimates for survey ranges, chain windows and outline and schema
+  text requests. A check retry on the second survey range added no
+  allowance. Two review-only ranges each planned three. Renewing a
+  missing upload planned three on Anthropic and Google at USD 0.253715
+  and 0.136245. AL3 sent one review then three recalculated plain
+  requests. Schema approval left zero projection requests. A correction
+  added two on Astra. Repeats were free.
+- **Regressions.** With zero and two check retries, 22 and 66 planned
+  requests had unchanged expected totals of USD 3.3920220, 7.766220
+  and 2.0646600. Twenty settled requests per provider totaled USD 0.480,
+  0.960 and 0.360. Checked unknown prices and low-limit reuse, 17 Z, AA
+  and AF interruption, failure and pause controls and DEV-028 shortened
+  and restored ledgers on all three providers. Refusal and restoration
+  sent nothing extra.
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=no --disable-warnings -n 4 \
+  --ignore=tests/pydelity/extracting/test_replay.py \
+  --deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models \
+  --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant \
+  --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results \
+  --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest \
+  tests/pydelity/costs/test_budget.py tests/pydelity/test_context_window.py \
+  tests/pydelity/assembling/test_assembly.py tests/pydelity/projecting/test_projection.py \
+  tests/pydelity/proposing/test_domain_schema.py tests/pydelity/translating/test_translation.py \
+  tests/pydelity/pipeline/test_runner.py
+```
+
+- **Existing tests.** Focused runs exited 1 with 197 passed, 10 failed
+  and 27 warnings in 54.95 seconds at entry, 56.92 after the first
+  correction and 62.50 after narrowing the outline condition. Identical
+  failed IDs. Eight budget cases still expect the old fields or bounds.
+  The other two concern leftover temporary files and provider error
+  wording. With `tests` as the sole positional path and the same
+  exclusions, exit 1 with 656 passed, 39 failed and 42 warnings in
+  128.72 seconds. All 39 failed IDs matched DEV-006.
+- **Checks.** Passed
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache` on the ten edited modules,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  with 100% coverage. Used `.venv/bin/python -B -c` with `find_spec`
+  and `Path.samefile` on the package and 23 modules. Checked assignment
+  counts, `node .standards/bin/check.mjs`, `markdownlint-cli2 --no-globs`
+  on plan and state and `git diff --check`.
+- **Limits and resumption.** Estimates remain approximate. Revising a
+  forecast grants no authority. DEV-032 owns serialized admission,
+  checking changed work against the grant, credentials and budget.
+  DEV-033 owns the limit decision and holds. No live calls, charges,
+  obscured content recovery, private PDFs, saved run changes, Windows
+  or Python 3.14 checks. No changes to the reports or other roles'
+  artifacts. Preserve frame 1. Pause for explicit continuation with
+  DEV-032 only. No automatic commit. Suggested commit
+  `fix(costs): refresh request estimates from execution plans`.
 
 ---
 

@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Literal
 
 # Third Party Library
+from loguru import logger
 from pydantic_ai.profiles.openai import openai_model_profile
 
 # Package Library
@@ -59,6 +60,9 @@ _TRANSLATION_BATCHES = "Changes to the assembled text can add translation batche
 
 # Characters of prompt text per input token, for the estimate.
 PROMPT_CHARS_PER_TOKEN = 4
+
+# Mark estimates and the run summary for display even with progress hidden.
+SUMMARY_LOG_KEY = "summary"
 
 # Characters of a page's text layer per output token of its extraction, beyond
 # `TYPICAL_PAGE_OUTPUT_TOKENS`, for the estimate. The answer repeats the text with an
@@ -169,10 +173,11 @@ def _assembly_conditions(
     ):
         conditions.append("Long chains can split into more windows to fit the context.")
     if changing_links or chains:
-        conditions.append("Joins or corrections can change the outline request.")
+        if outline:
+            conditions.append("Joins or corrections can change the outline request.")
         if plain_text:
             conditions.append("Joined text can require new plain-text batches.")
-    if outline or changing_links or chains:
+    if outline:
         conditions.extend([_PDF_TRANSPORT, _TEXT_FALLBACK])
     return conditions
 
@@ -221,6 +226,19 @@ def _cache_retention(model: str) -> str | None:
     return None
 
 
+def _conditional_schema(schema: StepEstimate, *, config: Config) -> StepEstimate:
+    """Allow for a changed document invalidating a saved proposal or mapping."""
+
+    return schema._conditional(
+        reasons=[
+            "A changed document can require a new schema or mapping.",
+            _PDF_TRANSPORT,
+            _TEXT_FALLBACK,
+        ],
+        verify=config.verify_schema,
+    )
+
+
 def _dependent_estimates(
     *, config: Config, steps: Sequence[StepEstimate]
 ) -> list[StepEstimate]:
@@ -265,14 +283,7 @@ def _dependent_estimates(
 
     schema = planned.get("schema")
     if schema and assembly and assembly.conditions:
-        schema = schema._conditional(
-            reasons=[
-                "A changed document can require a new schema or mapping.",
-                _PDF_TRANSPORT,
-                _TEXT_FALLBACK,
-            ],
-            verify=config.verify_schema,
-        )
+        schema = _conditional_schema(schema, config=config)
         planned["schema"] = schema
     projection = planned.get("projection")
     if projection and schema and not schema.reused:
@@ -318,6 +329,24 @@ def _format_accounting(group: AccountingSummary | None, *, folder: bool = False)
     ):
         parts.append(_missing_charges(group))
     return ", ".join(parts)
+
+
+def _log_revision(estimate: StepEstimate, *, reason: str) -> None:
+    """Show the forecast for the named work, excluding requests already sent."""
+
+    amount = estimate.expected_usd
+    count = estimate.planned_requests
+    logger.bind(**{SUMMARY_LOG_KEY: True}).info(
+        "{reason}. Now planning {count} {noun} to {model}{review}{status}. "
+        "Expected cost {cost}.",
+        cost="unknown" if amount is None else f"about {format_usd(amount)}",
+        count=count,
+        model=estimate.model,
+        noun="request" if count == 1 else "requests",
+        reason=reason,
+        review=" including review" if estimate.verifier else "",
+        status=", conditional" if estimate.conditions else "",
+    )
 
 
 def _missing_charges(group: AccountingSummary) -> str:
@@ -908,15 +937,16 @@ class WindowRequestSize:
 
 def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
     *,
-    chains: Sequence[AssemblyRequestSize],
+    chains: Sequence[AssemblyRequestSize] = (),
     config: Config,
-    decisions: Sequence[AssemblyRequestSize],
-    outline: AssemblyRequestSize | None,
-    plain: Sequence[AssemblyRequestSize],
-    possible_chains: Sequence[AssemblyRequestSize],
-    possible_decisions: int,
+    decisions: Sequence[AssemblyRequestSize] = (),
+    outline: AssemblyRequestSize | None = None,
+    outline_may_change: bool = False,
+    plain: Sequence[AssemblyRequestSize] = (),
+    possible_chains: Sequence[AssemblyRequestSize] = (),
+    possible_decisions: int = 0,
 ) -> StepEstimate:
-    """Estimate what assembly will cost, before anything is spent.
+    """Estimate the pending assembly requests from the available inputs.
 
     Each request's input tokens are its size divided by `PROMPT_CHARS_PER_TOKEN`,
     plus the provider's tokens per image for each of its page images, plus
@@ -949,6 +979,8 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
     outline
         The size of the outline's request, or ``None`` when no outline is to be
         asked for or reviewed.
+    outline_may_change
+        Whether a join can still change the set of headings.
     plain
         The size of each batch of plain versions to ask for or review, none while
         ``plain_text`` is off.
@@ -1023,7 +1055,7 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
     conditions = _assembly_conditions(
         chains=chains,
         changing_links=bool(decisions or possible_decisions or possible_chains),
-        outline=outline is not None,
+        outline=outline is not None or outline_may_change,
         plain_text=config.plain_text,
     )
     if possible_decisions:

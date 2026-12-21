@@ -87,7 +87,11 @@ from pydelity.assembling.schemas import (
 from pydelity.assembling.validators import check_results as plain_check_results
 from pydelity.assembling.validators import run_plain_checks
 from pydelity.config.schemas import Config
-from pydelity.costs.budget import AssemblyRequestSize
+from pydelity.costs.budget import (
+    AssemblyRequestSize,
+    _log_revision,
+    estimate_translation,
+)
 from pydelity.pipeline import current as publication
 from pydelity.review import ReviewIssue
 from pydelity.schema_versions import (
@@ -2077,6 +2081,18 @@ async def translate_document(
         found=_translation_index(translation_answers),
     )
     plain_answers = dict(plan.plain_answers)
+    if plan.translation_batches and config.plain_text:
+        remaining = dataclasses.replace(
+            plan, plain_batches=batches, translation_batches=[]
+        )
+        _log_revision(
+            estimate_translation(
+                config=config,
+                plain=translation_plain_request_sizes(remaining, config=config),
+                translations=[],
+            ),
+            reason="Plain text after translation and any corrections",
+        )
     if batches:
         _log_requests(batches, missing="with no plain version", noun="translation")
         if model is None:
