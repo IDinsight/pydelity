@@ -29,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `IMPLEMENTATION` `Reason`:
-`The sixteenth group 1 Developer self-check reopened DEV-007. Fully covered graphics changed verifier requests and saved issues because their bounding boxes included empty space. The user requested correction before continuing.`
+`The group 2 Developer self-check reopened DEV-024. Repairing shared inputs could leave a report for the wrong PDF or discard a paid survey when the root measurements were unavailable. The user authorized correction before continuing.`
 
 ## Recovery
 

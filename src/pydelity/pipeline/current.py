@@ -333,8 +333,9 @@ def _bind_index(*, active: _Session, digest: str, folder: Path) -> None:
     """Keep ownership proof separate from results for the selected PDF."""
 
     authorized = folder != active.root
-    hashes = active.asset_hashes if folder == active.selected else None
-    index = _index(assets=hashes, authorized=authorized, folder=folder)
+    # A missing neutral input can invalidate the root report even when
+    # the call publishes its page results in a separate directory.
+    index = _index(assets=active.asset_hashes, authorized=authorized, folder=folder)
     if index is None:
         active.indexes[folder] = _Index(
             candidates={},
@@ -371,6 +372,25 @@ def _can_recover(name: str) -> bool:
     """Include only files that have a planner to validate the saved inputs."""
 
     return name == "pdf_facts.json" or _can_suspend(name) or _is_answer(name)
+
+
+def _can_share(*, active: _Session, path: Path) -> bool:
+    """Fill a vacant root path only when its neutral inputs still match.
+
+    A child can have its own valid measurements even after the ordinary
+    copy is lost. In that case keep the new survey in the child alone.
+    """
+
+    if path.exists():
+        return False
+    facts = "pdf_facts.json"
+    outputs = active.indexes[active.root].outputs
+    if path.name == facts:
+        return active.root not in active.bindings or facts in outputs
+    measured = _facts_digest(json.loads(read(active.selected / facts)))
+    return _matches_facts(
+        dependencies={facts: measured}, entry=outputs.get(facts), folder=active.root
+    )
 
 
 def _can_suspend(name: str) -> bool:
@@ -642,6 +662,19 @@ def _check_schema() -> None:
             "schema_proposed.json changed during the run. "
             "Run again to use the current schema."
         )._for_display()
+
+
+def _check_shared_report(active: _Session) -> None:
+    """Protect inputs at the root when a neutral repair may retire its HTML."""
+
+    path = active.root / "report.html"
+    if (
+        active.selected != active.root
+        and path in active.asset_hashes
+        and "pdf_facts.json" in active.indexes[active.root].outputs
+        and any(not (active.root / name).exists() for name in _NEUTRAL)
+    ):
+        _check_destination(path=path, planning=True)
 
 
 def _clean_writes(folder: Path) -> list[Path]:
@@ -1314,15 +1347,24 @@ def _owns_file(*, digest: str | None = None, path: Path) -> bool:
     bound = _locate(path)
     if bound is None:
         return False
-    index, name = bound
-    entry = index.owned_files.get(name)
-    _check_replacement(path=active.selected / _INDEX)
+    _, name = bound
+    return _owns_output(digest=digest, folder=active.selected, name=name)
+
+
+def _owns_output(*, digest: str | None, folder: Path, name: str) -> bool:
+    """Verify ownership against the binding whose output is being retired."""
+
+    active = _ACTIVE.get()
+    if active is None or active.inspecting:
+        return False
+    _check_replacement(path=folder / _INDEX)
+    entry = active.indexes[folder].owned_files.get(name)
     return (
         entry is not None
         and entry.file == name
         and (digest is None or entry.sha256 == digest)
         and _generated(name=name, shared=False)
-        and _matches_file(expected=entry, folder=active.selected, key=name)
+        and _matches_file(expected=entry, folder=folder, key=name)
     )
 
 
@@ -1415,6 +1457,7 @@ def _preflight() -> None:
     if active is None or active.inspecting:
         return
     _check_folder(active.selected)
+    _check_shared_report(active)
     proposal = active.selected / "schema_proposed.json"
     if proposal.exists() and not any(
         source.path == proposal for source in active.inputs
@@ -2390,7 +2433,12 @@ def _withdraw_report(folder: Path) -> None:
     active = _ACTIVE.get()
     path = folder / "report.html"
     if active is not None and path in active.asset_hashes:
-        if _matches_asset(path):
+        # Neutral publication can retire only the old HTML of the binding
+        # it is updating. Never follow links from that report.
+        _check_destination(path)
+        if _owns_output(
+            digest=active.asset_hashes[path], folder=folder, name="report.html"
+        ):
             _check_destination(path)
             path.unlink(missing_ok=True)
         del active.asset_hashes[path]
@@ -2454,6 +2502,7 @@ def bind(
     _preflight()
     for place in {active.root, folder}:
         _bind_index(active=active, digest=digest, folder=place)
+    _check_shared_report(active)
     return folder
 
 
@@ -2897,11 +2946,7 @@ def write(*, data: bytes, path: Path) -> None:
     with active.lock:
         if authorized() and path.name in _NEUTRAL:
             shared = active.root / path.name
-            # Keep an existing ordinary run intact, including on overwrite.
-            if (not shared.exists() and not (active.root / _INDEX).exists()) or (
-                not shared.exists()
-                and "pdf_facts.json" in active.indexes[active.root].outputs
-            ):
+            if _can_share(active=active, path=shared):
                 _publish(data=data, path=shared)
         if path == active.selected / "report.html":
             _publish_report(
