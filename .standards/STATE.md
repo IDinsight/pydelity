@@ -29,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `IMPLEMENTATION` `Reason`:
-`The seventh group 3 Developer self-check reopened DEV-006. A standalone call could pay for prerequisites and then stop because the initial plan applied full-run limits and omitted the requested step. The user requested correction before continuing.`
+`The eighth group 3 Developer self-check reopened DEV-006. A correction to a saved assembly decision could remove an expected pause. The plan omitted the later steps, so an approved run stopped after three requests. The user requested correction before continuing.`
 
 ## Recovery
 

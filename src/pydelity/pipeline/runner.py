@@ -570,6 +570,60 @@ def _after_assembly(
     facts: PdfFacts,
     source: SchemaSource | None,
 ) -> list[StepEstimate]:
+    """Disclose later steps a review could bring forward into this run."""
+
+    estimates = _after_kept_answers(plan, config=config, facts=facts, source=source)
+    if not config.pause or not plan.verify or plan.decisions_to_ask:
+        return estimates
+
+    # A new decision always pauses the run. Only a review of a saved
+    # decision can remove the need to ask about a pending chain.
+    if plan.to_ask and not plan.decisions_to_send:
+        return estimates
+    included = {step.name for step in estimates}
+    # An outline correction can change the schema input, but it cannot
+    # remove a pending translation or the pause after it.
+    reviews_outline = plan.outline_to_send is not None and _SCHEMA_STEP in included
+    if not (plan.decisions_to_send or plan.chains_to_send or reviews_outline):
+        return estimates
+
+    reason = (
+        "An assembly correction can remove the need for a new answer "
+        "and let the run reach this step without pausing."
+    )
+    if config.translate_to is not None and _TRANSLATION_STEP not in included:
+        translation = estimate_translation(config=config, plain=(), translations=())
+        estimates.append(
+            translation._conditional(
+                reasons=[reason, *_conditional_batches(config)],
+                verify=config.verify_translation,
+            )
+        )
+    if source is None:
+        return estimates
+    if _SCHEMA_STEP not in included:
+        kind = "proposal" if source.schema is None else "mapping"
+        schema = estimate_schema(config=config, kind=kind, size=None)
+        estimates.append(
+            _conditional_schema(schema, config=config)._conditional(
+                reasons=[reason], verify=config.verify_schema
+            )
+        )
+    if not config.schema_only and _PROJECTION_STEP not in included:
+        projection = estimate_projection(config=config, windows=())
+        estimates.append(
+            projection._conditional(reasons=[reason], verify=config.verify_projection)
+        )
+    return estimates
+
+
+def _after_kept_answers(
+    plan: AssemblyPlan,
+    *,
+    config: Config,
+    facts: PdfFacts,
+    source: SchemaSource | None,
+) -> list[StepEstimate]:
     """Estimate later requests assuming pending reviews keep their answers.
 
     Build a preview only from current inputs. Execution plans each step again

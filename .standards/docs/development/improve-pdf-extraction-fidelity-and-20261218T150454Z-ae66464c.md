@@ -67,6 +67,8 @@ The [sixth check](#sixth-group-3-check-and-correction) corrected DEV-031
 to include pending survey ranges, chain windows and reviews after a split.
 The [seventh check](#seventh-group-3-check-and-correction) corrected DEV-006
 to include all requested steps in standalone spending plans.
+The [eighth check](#eighth-group-3-check-and-correction) corrected DEV-006
+to disclose work when an assembly review can remove an expected pause.
 Twelve of 32 findings and 25 of 77 primary cases have their assigned
 implementation. Formal disposition remains with Reviewer. All 18 batches
 and resolved controls remain in the plan. Group 3 is complete at the
@@ -4751,6 +4753,8 @@ Corrected the retained disagreement from the
 the original results below.
 The [seventh check](#seventh-group-3-check-and-correction) also corrected
 standalone estimates for translation, schema and projection.
+The [eighth check](#eighth-group-3-check-and-correction) corrected spending
+plans when a review changes which steps the run can reach before a pause.
 
 **Goal**
 
@@ -5118,6 +5122,98 @@ wording without an upper bound and Python field types.
 - **Resumption.** Keep frame 1 and all 38 remaining steps. Pause for
   explicit continuation with DEV-034 only. No commit. Suggested commit
   `fix(costs): plan standalone calls through the requested step`.
+
+#### Eighth group 3 check and correction
+
+- **Assignment.** The user requested another major-only review and fixes.
+  Checked all 12 steps and corrected DEV-006 only, batch 12, I-10 and
+  [F-039](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-039).
+  Retained I-11 as a duplicate control, the existing criteria and the
+  independent gates. No change to approved intent or formal disposition.
+- **Inputs.** Repository root, macOS, Python 3.13.9, clean `tz6/evals`
+  at `550acf99ca2f556ce3d216e04e468c7c122b9f16`. Source tree
+  `5eeb525c2ce6c6c6b70b260d5456a8e5950ff8df`, tests
+  `d491308ce053cc437ee51470c42d296182dedc99`. Plan and state SHA-256
+  prefixes `621ca7193ff08d7f` and `f5ba4398189007d7`. The committed
+  source diff matched the seventh check. Rechecked the active assignment,
+  recovery, context, decisions, scope lines 226–269, design lines 778–1026,
+  verification, implementation review AC, AL3 and lines 2956–2974, both
+  issue reports including the passages in the seventh check, earlier
+  reproductions and the pause rules in `api.py` lines 633–641.
+- **Before.** Ran `PYTHONPATH=src .venv/bin/python -B -` from the root
+  in disposable directories with dummy keys, loopback stand-ins, external
+  connections blocked and replay disabled. Two blank pages each had two
+  synthetic lines. Independent break judgments disagreed. Used Opus 5.5,
+  low effort, no check retries, one concurrent assembly request and 2,000
+  output tokens for assembly. USD 0.34 allowed the arbiter to choose two
+  joins and then stopped before either join at USD 0.349465 projected.
+  With spending allowed, default pauses and assembly review now on, the
+  planner expected seven assembly requests and a pause. The verifier
+  corrected the decision to keep the lines separate. Only that review,
+  simplification and its review ran. No new join meant no assembly pause.
+  Python raised `SpendDeclinedError` before translation or schema. CLI
+  acceptance exited 3. The guard correctly blocked the omitted step.
+  Keeping the decision paused normally. Disabling pauses completed.
+- **Correction.** In `pipeline/runner.py`, keep the estimate based on
+  current answers. When a saved decision, join or outline review can
+  remove an expected pause, disclose the selected later steps, models,
+  reviewers and reasons before spending. Use zero planned calls and
+  cost with an unknown maximum until the correction determines the jobs.
+  Leave mandatory pauses, actual dispatch, eligibility, pricing, consent
+  and budget enforcement unchanged. Final
+  `git diff HEAD -- src/pydelity | shasum -a 256` gave
+  `7f2a4c144d7ecdec0577cd7cc63a7e97256cfa7239ee0ca92dff24962b185a0e`.
+- **After.** Corrected joins now led to one proposal and a normal
+  schema pause after four total new sends. The document-only French
+  case completed with five. Keeping the joins still paused after seven.
+  The CLI asked once and exited 0 on acceptance. Refusal sent nothing.
+  With two translation retries and review, the log revised zero to 12
+  planned attempts before translation and six remaining before plain
+  text. Four translation requests settled. Eight controls covered
+  mandatory pauses, outline review and earlier endpoints.
+- **Reuse and consent.** In four additional histories, the correction
+  made earlier translations or schema work usable again and allowed
+  projection to proceed. Confirmed three or four sends and zero on
+  repeat. Used cited synthetic values after the empty mock projection
+  produced unrelated coverage warnings. Removing the disclosure in
+  these four cases and the original schema case stopped before the
+  unlisted work. Rechecked missing keys for conditional and unused
+  steps. A missing required key stopped before schema. A fresh call
+  sent only the proposal and its review.
+- **Budget.** With Astra schema review and Gemini projection review,
+  USD 0.144 prior plus USD 0.548395 expected fit a USD 0.80 limit.
+  Replanning raised the projected total to USD 1.782848. Denial sent
+  no schema request. Acceptance added only the two schema requests.
+  Checked one ordinary and one limit question, `--yes` with neither,
+  and a USD 0.10 initial refusal with just the limit question and zero
+  sends. Receipts reconciled with no open attempts or gaps.
+- **Regression checks.** Ran the seventh check's ledger and restoration
+  controls, 15 range and six window cases, concurrent admission, split
+  corrections, publication, remeasurement and local failure reuse.
+  With one selected page, changed instructions or enabled review at
+  each of seven steps. All 42 refusals sent nothing. Reverting restored
+  each original document and domain for free. Rechecked AL3, I-11,
+  retained arbitration, window placement and all 18 standalone cases
+  with free repeats across the three simulated providers. No other
+  major issue reproduced.
+- **Existing tests.** Ran the seventh check's focused command plus
+  `tests/pydelity/assembling/test_assembly.py` and
+  `tests/pydelity/proposing/test_domain_schema.py`. Kept the same paid,
+  replay and recovery exclusions. Exit 1 before and after with 190
+  passed, 29 failed and 29 warnings in 57.97 and 67.05 seconds.
+  Replacing the seven paths with `tests` gave exit 1 with 656 passed,
+  39 failed and 42 warnings in 137.41 and 139.67 seconds. Both sets
+  of failing IDs matched their baselines. The same spending filter
+  exited 0 with 26 passed and 26 warnings in 7.04 seconds.
+- **Checks and resumption.** Resolved Ruff's nested condition and line
+  length feedback. Repeated the seventh check's Ruff, format, ty,
+  Interrogate (100%), 15 local imports, workflow, count, Markdown and
+  diff checks. No live calls, recovery of obscured content, private PDF
+  or saved run changes, edits to tests, issue reports or other roles'
+  records. No Windows or Python 3.14 check. Retain frame 1 and all 38
+  remaining steps. Pause for explicit continuation with DEV-034 only.
+  No commit. Suggested commit
+  `fix(costs): disclose work when an assembly review removes a pause`.
 
 ---
 
