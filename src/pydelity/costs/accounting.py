@@ -35,7 +35,10 @@ from pydelity.utils import files
 
 if TYPE_CHECKING:
     # Package Library
+    from pydelity.costs.ledger import _Fragment
     from pydelity.pipeline.schemas import RunRecord
+
+_DIGEST = r"sha256:[0-9a-f]{64}"
 
 
 class _Attempt(BaseModel):
@@ -52,7 +55,33 @@ class _Gap(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
     reason: Literal["missing_row", "orphan_row", "torn_row"]
-    proof: Annotated[str, Field(pattern=r"^([0-9a-f]{32}|sha256:[0-9a-f]{64})$")]
+    proof: Annotated[
+        str,
+        Field(pattern=rf"^([0-9a-f]{{32}}|{_DIGEST}(/[1-9][0-9]{{0,18}}/{_DIGEST})?)$"),
+    ]
+
+    def _restored(self, ledger: Ledger) -> bool:
+        """Require the restored response to explain the surviving fragment."""
+
+        if self.reason == "orphan_row":
+            return False
+        if "/" not in self.proof:
+            return self.proof in ledger._hashes
+
+        # The receipt identifies a possible match. Compare the original
+        # writer's bytes too, since the cut may belong to a later request.
+        expected, length, fragment = self.proof.split("/")
+        for row in ledger.entries:
+            if ledger._hashes[row.attempt_id] != expected:
+                continue
+            data = row.model_dump_json().encode("utf-8")
+            size = int(length)
+            return (
+                size < len(data)
+                and publication._digest(data) == expected
+                and publication._digest(data[:size]) == fragment
+            )
+        return False
 
 
 class _Receipt(_Attempt):
@@ -184,7 +213,7 @@ class _State(BaseModel):
             if isinstance(gap, _Shortfall):
                 if not gap._resolved(verified):
                     pending.append(gap)
-            elif gap.reason == "orphan_row" or gap.proof not in ledger._hashes:
+            elif not gap._restored(ledger):
                 pending.append(gap)
         self.history_gaps = pending
 
@@ -228,15 +257,19 @@ class _State(BaseModel):
         if record is not None:
             self._preserve_fragments(record)
         self._clear_restored(ledger)
-        self._preserve_tail(ledger)
+        self._preserve_tail(ledger, record=record)
         marked = {
-            gap.proof
+            gap.proof.partition("/")[0]
             for gap in self.history_gaps
             if isinstance(gap, _Gap) and gap.reason != "orphan_row"
         }
         for receipt in self.receipts:
             key = receipt.attempt_id
-            if key not in ledger._hashes and key not in marked:
+            if (
+                key not in ledger._hashes
+                and key not in marked
+                and receipt.row_sha256 not in marked
+            ):
                 self.history_gaps.append(_Gap(proof=key, reason="missing_row"))
         if record is not None:
             self._preserve_record(record)
@@ -282,6 +315,20 @@ class _State(BaseModel):
         merged.reverse()
         self.receipts = merged
         self.open_attempts = list(attempts.values())
+
+    def _next_receipt(self, ledger: Ledger) -> _Receipt | None:
+        """Find the first new loss after the last complete row in ledger order."""
+
+        missing = {
+            gap.proof for gap in self.history_gaps if gap.reason == "missing_row"
+        }
+        following = None
+        for receipt in reversed(self.receipts):
+            if receipt.attempt_id in ledger._hashes:
+                break
+            if receipt.attempt_id not in missing:
+                following = receipt
+        return following
 
     def _preserve_fragments(self, record: "RunRecord") -> None:
         """Recover proof of discarded fragments before checking restored rows.
@@ -419,7 +466,7 @@ class _State(BaseModel):
         ):
             self._shortfall(_Shortfall(proof=proof, reason="folder_shortfall"))
 
-    def _preserve_tail(self, ledger: Ledger) -> None:
+    def _preserve_tail(self, ledger: Ledger, *, record: "RunRecord | None") -> None:
         """Keep attributable intents open and record any other torn boundary."""
 
         tail = ledger._fragment
@@ -437,16 +484,38 @@ class _State(BaseModel):
                 if not isinstance(item, _Receipt):
                     return
                 break
-        # The receipt remains independent proof even if the cut precedes
-        # the ID. Never infer which open request produced a short fragment.
-        proof = tail.attempt_id or tail.digest
-        if tail.attempt_id is None and self.receipts:
-            last = self.receipts[-1].attempt_id
-            if last not in ledger._hashes:
-                proof = last
-        gap = _Gap(proof=proof, reason="torn_row")
+        if tail.attempt_id is None:
+            gap = self._short_fragment(ledger, record=record, tail=tail)
+        else:
+            gap = _Gap(proof=tail.attempt_id, reason="torn_row")
         if gap not in self.history_gaps:
             self.history_gaps.append(gap)
+
+    def _short_fragment(
+        self, ledger: Ledger, *, record: "RunRecord | None", tail: "_Fragment"
+    ) -> _Gap:
+        """Keep a cut before the attempt ID separate from an earlier loss."""
+
+        unknown = _Gap(proof=tail.digest, reason="torn_row")
+        receipt = self._next_receipt(ledger)
+        if receipt is None or unknown in self.history_gaps:
+            return unknown
+
+        # Retain both hashes and the cut position through interrupted repair.
+        candidate = _Gap(
+            proof=f"{receipt.row_sha256}/{tail.size}/{tail.digest}", reason="torn_row"
+        )
+        if candidate in self.history_gaps:
+            return candidate
+
+        # Consecutive requests to the same agent can start with identical
+        # bytes. A response already missing cannot explain a new fragment.
+        if record is not None:
+            run = record.cost.accounting.by_run.get(receipt.run_id)
+            step = run.by_step.get(receipt.step) if run is not None else None
+            if step is not None and step.missing_responses:
+                return unknown
+        return candidate
 
     def _shortfall(self, gap: _Shortfall) -> None:
         """Keep the original proof when only the enclosing folder totals change."""

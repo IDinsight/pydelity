@@ -29,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `IMPLEMENTATION` `Reason`:
-`The second group 3 Developer self-check reopened DEV-027. A repeated checkpoint restore after refusal loses evidence of an unresolved charge and bypasses the spending decision. The user requested correction before continuing.`
+`The third group 3 Developer self-check reopened DEV-026. A torn response lost its own proof when a different response was missing. Restoring only the latter bypassed the spending decision. The user requested correction before continuing.`
 
 ## Recovery
 

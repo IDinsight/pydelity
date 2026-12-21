@@ -3698,8 +3698,8 @@ def _record_warnings(
         if item.code in codes:
             continue
         if item.code == "incomplete_accounting":
-            # After a torn row is removed, the checkpoint and this warning
-            # retain only its attempt ID or digest, never the fragment itself.
+            # Retain only the ID or digest evidence after a torn row is
+            # removed. The warning never contains the fragment itself.
             fragments = [
                 gap.model_dump()
                 for gap in state.history_gaps
