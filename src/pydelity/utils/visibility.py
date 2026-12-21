@@ -18,6 +18,7 @@ from pydelity.utils.pdf import TEXT_FLAGS
 # outline up to one point wide when comparing the interiors of the two states.
 _CONTROL_MARGIN = 1
 _CONTROL_STATES = 2
+_CONTROL_TYPES = (pymupdf.PDF_WIDGET_TYPE_CHECKBOX, pymupdf.PDF_WIDGET_TYPE_RADIOBUTTON)
 # A malformed widget or appearance can prevent PyMuPDF from parsing the
 # dictionary, computing its placement or drawing the control.
 _FIELD_ERRORS = (
@@ -43,12 +44,14 @@ VISIBILITY_SHA256 = fingerprint(
         "controls": [
             "isolated widget, normal appearances, displayed ink and distinct interiors",
             "reject overlap and extra clips, count visible spans",
+            "at uncertain controls require independent page or annotation graphics",
             _CONTROL_MARGIN,
             _CONTROL_STATES,
             _MAX_CONTROL_SIDE,
         ],
         "glyphs": [
             "uncovered glyph coverage with displayed contrast and complete spans",
+            "bound covering paint by rectangular clips",
             _MAX_SIDE,
             _MIN_COVERAGE,
             TEXT_FLAGS | pymupdf.TEXT_IGNORE_ACTUALTEXT,
@@ -117,6 +120,7 @@ class _Paint(pymupdf.JM_new_bbox_device_Device):
         """Start inside the page crop."""
         super().__init__([], False)
         self.clips = [bounds]
+        self._clip_starts: dict[int, int] = {}
         self.glyphs: dict[int, _Glyph] = {}
         self._fill: mupdf.FzText | None = None
         for name in (
@@ -232,6 +236,7 @@ class _Paint(pymupdf.JM_new_bbox_device_Device):
         box = mupdf.ll_fz_bound_path(path, None, ctm)
         rect = pymupdf.Rect(box.x0, box.y0, box.x1, box.y1)
         self.clips.append(self.clips[-1] & rect)
+        self._clip_starts[len(self.clips)] = len(self.result)
 
     def fill_text(
         self, ctx: object, text: mupdf.fz_text, ctm: mupdf.fz_matrix, *args: float
@@ -248,8 +253,17 @@ class _Paint(pymupdf.JM_new_bbox_device_Device):
             current = current.next
 
     def pop_clip(self, *_args: object) -> None:
-        """Return to the enclosing clip."""
-        self.clips.pop()
+        """Limit covering paint to the area a rectangular clip can display."""
+
+        start = self._clip_starts.pop(len(self.clips), None)
+        clip = self.clips.pop()
+        if start is None or clip.is_empty:
+            return
+        # A thick stroke can have bounds far beyond its widget. Without the
+        # clip, even a covered mark can remove nearby words from the guide.
+        for index in range(start, len(self.result)):
+            kind, box = self.result[index]
+            self.result[index] = (kind, tuple(pymupdf.Rect(box) & clip))
 
     end_group = end_tile = pop_clip
 
@@ -469,7 +483,8 @@ def _isolated(
         box.x0 - margin, box.y0 - margin, box.x1 + margin, box.y1 + margin
     )
     return not any(
-        box.intersects(rect)
+        kind != "ignore-text"
+        and box.intersects(rect)
         and not (kind == "stroke-path" and rect.contains(box) and frame.contains(rect))
         for kind, rect in paint
     )
@@ -500,21 +515,25 @@ def _masked_widgets(page: pymupdf.Page) -> list[pymupdf.Rect]:
     return masked
 
 
-def _page_paint(page: pymupdf.Page) -> list[tuple[str, pymupdf.Rect]]:
+def _page_paint(
+    page: pymupdf.Page, *, annotations: bool = False
+) -> list[tuple[str, pymupdf.Rect]]:
     """Collect only the bounds of page marks, without rendering a background."""
 
     marks = []
     device = pymupdf.JM_new_bbox_device(inc_layers=False, rc=marks)
     try:
+        matrix = mupdf.FzMatrix(*page.derotation_matrix)
         mupdf.fz_run_page_contents(
-            cookie=mupdf.FzCookie(),
-            dev=device,
-            page=page.this,
-            transform=mupdf.FzMatrix(*page.derotation_matrix),
+            cookie=mupdf.FzCookie(), dev=device, page=page.this, transform=matrix
         )
+        if annotations:
+            mupdf.fz_run_page_annots(
+                cookie=mupdf.FzCookie(), dev=device, page=page.this, transform=matrix
+            )
     finally:
         mupdf.fz_close_device(device)
-    return [(kind, pymupdf.Rect(box)) for kind, box in marks if kind != "ignore-text"]
+    return [(kind, pymupdf.Rect(box)) for kind, box in marks]
 
 
 def _positions(
@@ -545,6 +564,30 @@ def _tiles(box: pymupdf.Rect) -> list[tuple[int, int]]:
         for x in range(int(box.x0) // _TILE, int(box.x1) // _TILE + 1)
         for y in range(int(box.y0) // _TILE, int(box.y1) // _TILE + 1)
     ]
+
+
+def _uncertain_controls(
+    page: pymupdf.Page,
+) -> tuple[list[pymupdf.Rect], list[tuple[str, pymupdf.Rect]]] | None:
+    """Locate uncertain controls and the paint preceding the widget layer."""
+
+    try:
+        if any(
+            not ref and kind == pymupdf.PDF_ANNOT_WIDGET
+            for ref, kind, *_ in page.annot_xrefs()
+        ):
+            return [], []
+        controls = list(page.widgets(types=_CONTROL_TYPES))
+        if not controls:
+            return None
+        known = visible_controls(page)
+        boxes = [widget.rect for widget in controls if widget.xref not in known]
+        if not boxes:
+            return None
+        return boxes, _page_paint(page, annotations=True)
+    except _FIELD_ERRORS:
+        # Unknown positions prevent attribution anywhere on this page.
+        return [], []
 
 
 def _uncovered(
@@ -659,8 +702,7 @@ def visible_controls(page: pymupdf.Page) -> dict[int, bool]:
         controls = [
             widget
             for widget in widgets
-            if widget.field_type
-            in {pymupdf.PDF_WIDGET_TYPE_CHECKBOX, pymupdf.PDF_WIDGET_TYPE_RADIOBUTTON}
+            if widget.field_type in _CONTROL_TYPES
             and widget.field_display not in {1, 3}
             and not widget.field_flags & pymupdf.PDF_TX_FIELD_IS_PASSWORD
         ]

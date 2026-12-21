@@ -56,7 +56,7 @@ from pydelity.extracting.schemas import PageContext
 from pydelity.styles import StyleRun, colors_alike, normalize_runs
 from pydelity.surveying.probe import line_boxes
 from pydelity.utils.text import normalize_line
-from pydelity.utils.visibility import visible_blocks
+from pydelity.utils.visibility import _uncertain_controls, visible_blocks
 
 # The share of a page's area a filled shape must cover to be taken as the page's
 # background rather than a fill.
@@ -139,6 +139,15 @@ class _Style(NamedTuple):
 
     underline: bool
     """Whether a drawn line underlines the character."""
+
+
+def _clear_of_controls(rect: pymupdf.Rect, *, controls: Sequence[pymupdf.Rect]) -> bool:
+    """Exclude uncertain marks, including horizontal strokes with zero height."""
+
+    return all(
+        rect.x1 < box.x0 or rect.x0 > box.x1 or rect.y1 < box.y0 or rect.y0 > box.y1
+        for box in controls
+    )
 
 
 def _color(values: Sequence[float] | None) -> str | None:
@@ -348,6 +357,36 @@ def _fills(
             color=None if color in backgrounds else color,
         )
         for rect, color in shapes
+    ]
+
+
+def _graphics(
+    page: pymupdf.Page, *, measured: bool
+) -> tuple[list[pymupdf.Rect], list[dict[str, Any]]]:
+    """Keep independent image and style evidence when a control is uncertain."""
+
+    images = [pymupdf.Rect(info["bbox"]) for info in page.get_image_info()]
+    drawings = page.get_drawings() if measured else []
+    uncertain = _uncertain_controls(page)
+    if uncertain is None:
+        return images, drawings
+
+    # MuPDF lists widget marks even outside their clips. The page and its
+    # ordinary annotations precede widgets in paint order. Drawings carry
+    # that sequence number, but images have only their placement.
+    controls, paint = uncertain
+    placements = set(images)
+    return [
+        rect
+        for kind, rect in paint
+        if kind in {"fill-image", "fill-imgmask"}
+        and rect in placements
+        and _clear_of_controls(rect, controls=controls)
+    ], [
+        drawing
+        for drawing in drawings
+        if drawing["seqno"] < len(paint)
+        and _clear_of_controls(drawing["rect"], controls=controls)
     ]
 
 
@@ -906,10 +945,15 @@ def read_page_text(document: pymupdf.Document, *, context: PageContext) -> PageT
                     width_pt=context.width_pt,
                 )
                 furniture[line_id].append(tuple(box))
+    blocks = (
+        visible_blocks(page, styles=True)
+        if context.styles and context.text_quality == "good"
+        else []
+    )
+    measured = _mostly_drawn(blocks)
+    placements, drawings = _graphics(page, measured=measured)
     images = []
-    for info in page.get_image_info():
-        # PyMuPDF gives the box on the unrotated page.
-        rect = pymupdf.Rect(info["bbox"])
+    for rect in placements:
         displayed = rect * page.rotation_matrix
         if (
             displayed.is_empty
@@ -917,13 +961,6 @@ def read_page_text(document: pymupdf.Document, *, context: PageContext) -> PageT
         ):
             continue
         images.append(_grid_box(rect, context=context, page=page))
-    blocks = (
-        visible_blocks(page, styles=True)
-        if context.styles and context.text_quality == "good"
-        else []
-    )
-    measured = _mostly_drawn(blocks)
-    drawings = page.get_drawings() if measured else []
     return PageText(
         fills=tuple(_fills(drawings, context=context, page=page)),
         furniture={line_id: tuple(boxes) for line_id, boxes in furniture.items()},

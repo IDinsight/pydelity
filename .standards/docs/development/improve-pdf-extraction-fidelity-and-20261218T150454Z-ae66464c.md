@@ -83,6 +83,10 @@ placed pictures even when a mixed item links to another table or itself.
 The [third group 4 check](#third-group-4-check-and-correction)
 corrected DEV-035 so joined cells keep pictures from mixed items
 in source order on first assembly and restart.
+The [fourth group 4 check](#fourth-group-4-check) found no further major issue.
+The [group 1 recheck](#group-1-check-and-correction-after-group-4)
+corrected DEV-007. Covered control marks no longer change image hints,
+fill comparisons or nearby spelling evidence in the reproduced cases.
 Groups 1 through 4 are complete at the Developer level. Fifteen of 32
 findings and 28 of 77 primary cases have their assigned implementation.
 Formal disposition remains with Reviewer. All 18 batches and resolved
@@ -350,6 +354,151 @@ locally, then confirm clean reuse.
   can withhold valid hints. Local shape comparisons add work on control-heavy
   forms. Model variability and real provider spending remain unassessed.
   Suggested commit `fix: withhold ambiguous form states and invalidate unsafe saved evidence`.
+
+#### Group 1 check and correction after group 4
+
+- **Finding.** The user requested a major-only recheck of group 1 and
+  correction before continuing. Reopened DEV-007 for
+  [F-012](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-012)
+  and I-01. Recovery off still allowed a covered selection to alter
+  saved hints and requests. DEV-019,
+  [F-018](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-018)
+  and I-03 needed no further change. The approved intent, public
+  contracts, names, assignments and formal dispositions stand.
+- **Inputs.** Worked in `/Users/tzz/Projects/private/idi/pydelity` on
+  `tz6/evals`, HEAD `a2f7e149074f9955db1e9b8ba4fcf7e45c195cde`. Source
+  tree `ca6351c5290f528b91d9409a7556128ac620c43e`, tests
+  `d491308ce053cc437ee51470c42d296182dedc99`. Preserved the uncommitted
+  fourth group 4 check. Confirmed active work, the handoff, frame 1,
+  approved steps, decisions, project context, scope, design, review,
+  verification and both full issue reports. Input hashes match DEV-007.
+  Checked the original AB and AE reproductions against current callers.
+  Used macOS and Python 3.13.9. Ran `.venv/bin/python -B -c` and
+  `PYTHONPATH=src .venv/bin/python -B -` with synthetic controls, the
+  grades example, the approved scan, disposable directories, recovery
+  off, a guard against supplementary rendering, dummy credentials,
+  loopback stand-ins and external sockets blocked for provider checks.
+- **Before.** Original AB withheld both covered states. Extended AB by
+  giving both appearances a frame and varying the mark inside it.
+  With an opaque text widget on top, each opposite pair matched pixel
+  for pixel at 72, 144, 200 and 300 dpi. The checked field was unknown
+  throughout. The image mark alone added `images_dropped` in a table.
+  The solid mark alone added `fills_differ` for a box with styles on.
+  Both reached saved hints, unverified review and the verifier request.
+  A four-point diagonal stroke had bounds extending well beyond the
+  appearance. It removed a separate visible line from the spelling
+  guide for both agents. Free repeats kept the differences.
+- **Correction.** In `utils/visibility.py` constrain covering marks
+  to the known rectangular clip before comparing glyphs. Locate
+  unproven controls independently of the field names sent as hints.
+  In `extracting/text_layer.py` keep separate page and annotation
+  graphics away from those controls. A first rectangle-only guard
+  missed marks translated entirely outside the appearance clip.
+  On affected pages, match image placements and drawing sequence
+  numbers to paint before the widget layer. An unreadable position
+  costs the graphical hints. Retain the ordinary composite, field
+  geometry, independent visible text and the existing advisory rules.
+  Updated the existing visibility input proof from `28f1c1cc19ec8c98`
+  to `0aa264256dc42aca` (SHA-256 prefixes). No version or schema change.
+- **After.** Compared 304 checkbox and radio pairs across four page
+  turns with and without styles. In 200 indistinguishable pairs, page
+  facts, both measurements and pixels matched. An unrelated picture,
+  colored fill, underlined text and visible cover text survived.
+  This includes marks outside the clip, thin lines, internal masks,
+  anonymous fields, hidden fields and identical appearances. Another
+  72 pairs withheld uncertain states on cropping, annotations and
+  missing appearances. In 32 visible pairs the drawn states survived.
+  As before, an empty Off stream alone gave unknown. Injected two
+  widget read failures and confirmed the conservative fallback.
+- **Requests.** Ran 24 pairs through `extract`, `load`, estimate and
+  repeat. Six ordinary comparisons used Anthropic with verification
+  off and on. Eighteen used radio buttons and forced one retry of each
+  agent on Anthropic, Google and OpenAI Astra. Applied valid corrections
+  and preserved the original after exhaustion. For each pair the
+  pixels, hint hash, stored hints, issues and request bodies agreed
+  after excluding only generated message and response IDs. No extra
+  request for a hint or a repeat. Extraction allowed two requests alone
+  or four with review. Clean cases used one or two. Each forced case
+  used four, 12,000 input and 2,400 output tokens and zero cache reads
+  and writes. Simulated page costs were respectively USD 0.096, 0.072
+  and 0.192. Each extractor request carried one 834 × 625 or 625 × 834
+  image and each verifier request two at the same size.
+- **Prior evidence.** Ran `.venv/bin/python -B -` with
+  `git archive HEAD src/pydelity` in temporary storage. Opened the
+  same temporary outputs with the changed code. Three synthetic
+  extractions, one complete scan and one suspended scan exposed none
+  of the old facts, survey, pages, reviews, run or dependent results.
+  Estimates left the files intact and local remeasurement sent nothing.
+  The scan estimate allowed 27 requests. Each refresh used nine,
+  including two survey attempts. Reload matched. All five repeats used
+  zero. On an in-memory mixed index, both a published and a suspended
+  old page were rejected along with dependents. The other page and
+  fresh prerequisites survived. A simulated child with metadata only
+  rejected both old neutral inputs and accepted the two fresh proofs.
+- **Interruption controls.** Repeated Z, AA, AF, T, W, R, S and U before
+  the fix, after the first guard and after the final change. All three
+  sets of observations matched. Six cancellations and eight preparation
+  failures withheld unchecked results. Matching and subset resumes
+  stayed free. Language, schema, neighbor, style and instruction changes
+  selected the expected work. The three partial page cases requested
+  only the missing page. Only matching settings exposed the first
+  break. Changed break hints withheld the old break. Both budget
+  stops sent nothing. The edit and all 36 sets of variants survived.
+  Only the turned page needed extraction in W. Standalone survey
+  reuse and unchanged resumes stayed free. AF's separate warning loss
+  remains with DEV-047.
+- **Diagnostics.** AE with the current place parts gave two failures.
+  Across 24 decisions, 56 captured messages and their extras excluded
+  source, quote, ref, run, subject and label markers. Required detail
+  remained in the correction. Ran 36 normal and verbose CLI cases across
+  all three projection stand-ins. Checked success after retry, exhaustion,
+  refusal, output limit, HTTP and unexpected preparation failures.
+  No markers reached stdout, stderr, warnings or step and run errors.
+  Only the failing projector received the rejected value on retry.
+  Exhaustion preserved the selected review. The 12 successful repeats
+  used no requests and kept the recovery-off disclosure.
+- **Harness limits.** The original copied-folder controls stopped
+  at the existing schema and output ownership checks. Created each
+  run in its own temporary folder. Corrected the W folder selector,
+  standalone survey record handling, AE place construction, provider
+  ID comparison, image sizing with PyMuPDF and URL-safe decoding, and
+  the inspection context for in-memory comparisons. Used the completed
+  reruns above.
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=line --show-capture=no --disable-warnings \
+  tests/pydelity/surveying/test_probe.py tests/pydelity/utils/test_visibility.py \
+  tests/pydelity/utils/test_check_retries.py tests/pydelity/extracting/test_text_layer.py \
+  tests/pydelity/extracting/test_validators.py \
+  tests/pydelity/extracting/test_extraction.py::test_a_picture_left_out_of_a_table_is_listed_or_shown_to_the_verifier \
+  tests/pydelity/extracting/test_extraction.py::test_styles_and_fills_the_answer_misses_are_hints_only_with_the_setting_on \
+  tests/pydelity/extracting/test_extraction.py::test_without_permission_a_covered_page_sends_no_supplement
+```
+
+- **Repository checks.** Focused exit 1 with 77 passed, two failed and
+  five warnings in 20.71 seconds. Both known radio assertions at
+  `test_probe.py:598` still expect false from empty appearances.
+  Repeated DEV-019's wider `tests` command with its same paid, replay
+  and recovery exclusions. Exit 1 with 656 passed, 39 failed and
+  42 warnings in 127.53 seconds. Sorted failure IDs matched the fourth
+  group 4 check. All 39 remain unresolved for full revalidation.
+  Repeated DEV-007's engineering commands with Ruff check on `src`,
+  format check on both changed modules, ty on `src`, 17 installed
+  import identities and 100% docstring coverage. Workflow, Markdown,
+  assignment and diff checks passed. SHA-256 of
+  `git diff HEAD -- src/pydelity` is
+  `de91a682a3de97d747615bc3d3978f41db8c25ef347cbe0e86606b2be85627df`.
+- **Limits and resumption.** DEV-007 restored to DONE. Independent
+  testing should repeat the mark variants and old evidence cases.
+  Uncertain forms can lose graphic hints and require additional local
+  checks. Prior files stay on disk. Results using the old proof can
+  need paid refresh under normal consent, including on unaffected PDFs.
+  Whole-PDF exposure remains. No live call, provider charge, recovery,
+  private PDF or saved run change, Windows or Python 3.14 check, test
+  edit or automatic commit. Preserve the active frame and pause for
+  DEV-037 only. Suggested commit
+  `fix(extraction): keep covered control graphics out of page hints`.
 
 ---
 
@@ -6899,6 +7048,91 @@ valid key and supplied-schema rejection before spend.
   Preserve all 18 batches, resolved controls, the ninth group 3 check,
   handoff and recovery frame 1. No gate reached. Wait for explicit
   continuation with DEV-037 only.
+
+#### Fourth group 4 check
+
+- **Result.** The user requested another major-only check and fixes
+  if needed. No further major issue reproduced in batch 6. No change
+  to implementation, assignments, approval, formal disposition or state.
+- **Inputs.** Started clean at `/Users/tzz/Projects/private/idi/pydelity`,
+  `tz6/evals`, macOS, Python 3.13.9. Checked the six group 4 commits
+  through `a2f7e149074f9955db1e9b8ba4fcf7e45c195cde`. Source tree
+  `ca6351c5290f528b91d9409a7556128ac620c43e`, tests
+  `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan and state
+  SHA-256 prefixes `c14b0741ea212a2f` and `01ba720c31ed4b7e`. The last
+  commit's source change matched the third check. Rechecked the active
+  handoff, frame 1, approved steps, scope, design, context, verification,
+  original reproductions and implementation review. The inputs, decisions
+  and both full supplementary reports matched the previous check.
+- **DEV-034 · [F-022](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-022) · I-18.**
+  Used `PYTHONPATH=src .venv/bin/python -B -` with synthetic pages,
+  dummy credentials, loopback providers, temporary roots, external
+  connections blocked and supplement disabled. Repeated AG, corrections
+  and exhausted answers. Added 448 applications on mixed items for
+  both table joins and verdict sources. Varied either side from missing
+  to two rows and counts from −2⁸⁰ to 2⁸⁰. Thirty fit. The other 418
+  had strict evidence and no applied piece, omission, marker or chain.
+- **DEV-035 · [F-029](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-029) · I-33.**
+  Tested all 32 subsets of item text, entries, table, picture and field
+  with styles off and on. Each mode produced 160 places and 192 expected
+  uncovered components. Checked all text owners, 256 quotes per mode,
+  copies, retained diagnostics, load, free restart and local pair rebuild.
+  Across 1,024 row and cell join checks, the four clean joins passed.
+  Coverage rejected 1,020 joins that would lose mixed content. Counted
+  every source on the safe path. Forced overlapping windows on three
+  pages. Valid headers joined. A mixed table on the first or last page
+  split safely. A negative or excessive count on one break preserved
+  the other join. All three picture links kept their cells.
+- **DEV-036 · [F-030](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-030) · I-28.**
+  Ran `PYTHONPATH=src .venv/bin/python -B -c` on 432 nested merges
+  including all orders of three windows, direct and referenced schemas,
+  escaped names, empty and Unicode names, `$cites` and `$supports`.
+  All 144 valid keys merged. Duplicate and positional keys gave the
+  same results, one record with a shared identifying place and three
+  with distinct places. Confirmed the warning, untouched inputs,
+  final support pointers and no invalid key reads.
+- **Regression controls.** Repeated the earlier 900 header applications,
+  AJ and AK, AI, AM and AN controls, 342 key structures, 100 object
+  merges, 10,000 link and placement combinations, the long picture
+  chain, overlapping omissions, mixed evidence, split-row order and
+  interruption checks including Z, AA and AF. Repeated the nine combined
+  cases and six picture citation cases on all three provider stand-ins.
+  Results agreed with the earlier checks. Used the same approved public
+  scan for the interruption controls.
+- **Restart limit.** A reviewed chain split across windows still records
+  `assembly.verified` as false. The document flag checks the joint
+  review while the saved reviews are on the windows. Compared clean
+  one-window and two-window joins with `.venv/bin/python -B -` and
+  `git archive 8eb705d src/pydelity` in temporary storage. The behavior
+  predates group 4. Both versions retained the two individual reviews
+  and showed both in the report. The local rebuild changed timestamps
+  and dependent fingerprints. Across six current configurations with
+  two restarts each, including translation and plain text, no request,
+  cost, value, source, coverage detail or review issue changed. Left
+  this metadata behavior unchanged under the major-only scope. Corrected
+  temporary checks for attempt counts, indentation and the timestamp
+  comparison.
+- **Existing tests.** Repeated the first group 4 check's seven-file
+  `.venv/bin/python -B -m pytest` command. Exit 0, 273 passed, 28 warnings
+  in 47.89 seconds. The wider DEV-035 `tests` command with the same
+  paid, replay and recovery exclusions exited 1 with 656 passed, 39
+  failed and 42 warnings in 124.26 seconds. Sorted failure IDs matched
+  the third check. Repeated the focused command with the 39 IDs in place
+  of the seven files. All 39 failed again with 26 warnings in 11.78
+  seconds. The eight adjacent failures still comprised four message
+  matches, two log checks and two leftover file assertions. All 39 remain
+  unresolved.
+- **Checks and resumption.** Repeated the third check's engineering
+  commands, formatting all eleven group 4 source files in check mode.
+  Ruff, ty, 20 checkout imports, 100% docstring coverage, workflow,
+  Markdown, assignment, input and diff checks passed.
+  `git diff 8eb705d HEAD -- src/pydelity | shasum -a 256` gave
+  `c531c7c5f2b13b4b82b37a8612b3b455c6f7660ed1f8fdd31bec7deb6523e4a6`.
+  No live calls, charges, obscured content recovery, private PDF or
+  saved run changes, Windows or Python 3.14 checks. Only this plan
+  updated. No commit. Keep the 27 completed steps, 35 pending steps,
+  18 batches and resolved controls. Pause for explicit continuation
+  with DEV-037 only.
 
 ---
 
