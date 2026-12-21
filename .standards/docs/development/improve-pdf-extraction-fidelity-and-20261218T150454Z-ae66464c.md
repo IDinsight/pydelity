@@ -108,6 +108,10 @@ or replacement values in the reproduced cases.
 The [seventh group 1 check](#seventh-group-1-check-and-correction)
 corrected DEV-007. Covered pictures and fills no longer change
 verifier hints or review in the reproduced cases.
+The [eighth group 1 check](#eighth-group-1-check-and-correction)
+corrected DEV-007. In the cases checked, covered letters no longer
+change the visible label or duplicate its replacement in either agent's
+spelling guide.
 Groups 1 through 4 are complete at the Developer level. Fifteen of 32
 findings and 28 of 77 primary cases have their assigned implementation.
 Formal disposition remains with Reviewer. All 18 batches and resolved
@@ -1144,6 +1148,125 @@ locally, then confirm clean reuse.
   clipping and visible control cases. Keep frame 1 and pause for
   DEV-037 only. Suggested commit
   `fix(extraction): withhold hidden graphics from page hints`.
+
+#### Eighth group 1 check and correction
+
+- **Finding.** The user requested another major-only review and fixes.
+  Reopened DEV-007,
+  [F-012](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-012)
+  and I-01 in batch 1. On an ordinary page, spelling evidence could
+  reveal whether a covered answer matched its visible replacement.
+  Both agents received the difference on both attempts. No further
+  major issue found in DEV-019,
+  [F-018](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-018)
+  and I-03 in batch 4. Scope, names, contracts and assignments stand.
+- **Inputs.** Started clean on `tz6/evals` at
+  `59166a607757495bc154eddcd66c42be53abb13b`, source
+  `6c8ffe2b74f043d87c4ae0cf27e09036324d9443`, tests
+  `d491308ce053cc437ee51470c42d296182dedc99`. Checked the source
+  diff against the [seventh check](#seventh-group-1-check-and-correction).
+  Reconciled active work, handoff, recovery frame, context, decisions,
+  scope, design, AB, AE, implementation review, verification and both
+  full issue reports. Input hashes match DEV-007. From the repository
+  root on macOS, Python 3.13.9 and PyMuPDF 2.1, used
+  `.venv/bin/python -B -c` and `PYTHONPATH=src .venv/bin/python -B -`
+  with synthetic pages and approved fixtures. Used disposable outputs,
+  dummy keys, local providers and a guard against external connections.
+- **Before.** Extended AB to pages with no widget. Printed a short
+  label, one of two equal-length answers at the same spot, an opaque
+  rectangle and a fixed visible answer on top. Switched the first
+  answer between a match and a different word. Compared regular and
+  bold type on three stand-ins. All six pairs had identical pixels
+  at 72, 144, 200 and 300 dpi. Only the match repeated the visible
+  answer in the guide. Facts except measurement time agreed. Page
+  text, hint hashes and all four request bodies differed. In eight
+  more pairs, adding a hidden letter changed five pairs of requests.
+  The label disappeared or gained an extra space. The other three
+  pairs had different measurements and hashes.
+- **Cause and correction.** MuPDF grouped the lines before filtering.
+  The foreground glyph could prove a covered copy at the same position.
+  In `utils/visibility.py` track glyph positions within each paint
+  operation. On affected pages exclude covered, invisible and blank
+  letters before grouping. Keep advances, ligatures, direction and
+  drawn rules. Check the remaining spans against the ordinary page
+  image and retain the separate proof for complete field values.
+  In `surveying/probe.py` use the adjusted layout for affected counts
+  and preserve independent OCR totals. Updated the visibility proof
+  from `cdcec5bff705549d` to `a24902fe32fcdf04` (SHA-256 prefixes).
+  No version or schema change.
+- **Refinements.** A single cover missed adjoining fills. Repeated
+  white lettering and a rectangular clip left extra spaces. A second
+  text measurement without the drawn paths lost an underline joined
+  to a rule. Checked combined cover bounds, blank overlaps and clipped
+  ink. Kept path callbacks. Forcing layout failure initially withheld
+  guide text but still counted covered letters. Withhold those counts
+  on failure. Seven injected failures now withheld the measurements
+  and subsequent reads recovered. Twelve independent OCR checks passed.
+- **Direct checks.** Compared 26 layouts, nine alternatives and four
+  turns. All 936 pixel-identical pairs agreed on ordinary and styled
+  text, geometry and facts except measurement time. Verified the
+  visible label, single replacement and joined underline where present.
+  All 24 exposed pairs retained visible lettering. Another 20 pairs
+  of four-page documents agreed on repeated lines and boxes, including
+  ten with offset crops. Compared with `git archive HEAD src/pydelity`
+  in a temporary folder. First-page text, styles, fills, images and
+  measurement status matched with styles off and on for the scan,
+  Arabic publication, Japanese gazette, blank W-9 and in-memory filled
+  W-9. Both W-9 facts and 23 fields matched.
+- **Requests.** With three stand-ins, compared 40 clean, 72 corrected
+  and 72 exhausted pairs. Measurements, hint hashes, hints, issues,
+  estimates, usage and complete page request bodies matched after
+  normalizing generated message and response IDs. Nine forced failure
+  pairs agreed, and all 24 visibly different pairs produced different
+  requests. Clean runs used one or two page requests, retries four.
+  Each simulated 3,000 input and 600 output tokens, zero cached.
+  Load matched and repeats used no requests.
+- **Reuse.** Seeded 12 extractions and a complete and suspended scan
+  with HEAD. All 14 loads withheld stale results. Estimates preserved
+  output bytes. Estimates and local remeasurement sent nothing. Each
+  refreshed extraction had a new hint hash. Counted six mock model
+  requests per extraction and nine per scan with none on repeat.
+  Mixed published and suspended pages and neutral metadata checks
+  passed. Z, AA, AF, T, W, R, S and U matched before and after.
+- **Regression checks.** Repeated AB and the earlier 160 ambiguous
+  and 16 visible request pairs. Direct checks passed for 544 control
+  pairs, 40 layer and identity cases, 24 field pairs, 76 partial and
+  complete displays, 16 exposed field pairs and four forced failures.
+  Of 504 adjacent field pairs, 498 had identical pixels and matching
+  measurements. Six rotated appearances differed in pixels and still
+  agreed on measurements. The 312 covered and 208 visible graphics
+  pairs, five forced failures and 32 related annotation and replacement
+  checks passed.
+- **Diagnostics.** AE retained correction evidence with 14 safe log
+  entries and extras across eight decisions. Checked four native
+  display settings. All 36 normal and verbose CLI cases passed with
+  the grades fixture and simulated providers, including refusal, token
+  limits, HTTP and preparation errors. No injected markers in output,
+  warnings or run and step errors. The 12 repeats sent nothing.
+- **Repository checks.** Repeated the focused and wider pytest commands
+  from the [second diagnostic correction](#second-group-1-diagnostic-correction)
+  with the same paid, replay and four recovery exclusions. Both exited
+  1. Focused had 87 passed, two failed and five warnings in 26.58
+  seconds. Both expectations at `test_probe.py:598` require false for
+  an unpainted radio. The approved rule requires unknown. Wider had
+  656 passed, 39 failed and 42 warnings before and after in 126.06
+  and 146.17 seconds. The sorted failure IDs matched and include the
+  two focused failures. All 39 remain unresolved for full revalidation.
+  Repeated DEV-007's engineering checks on both changed modules and
+  the source tree. Ruff, ty, 17 checkout import identities, 100%
+  docstring coverage, workflow, Markdown, assignment and diff checks
+  passed. SHA-256 of `git diff HEAD -- src/pydelity` is
+  `402e132cd9b621194a0f5e6ee3b451aee7a05768d935b64d2739e54da78db30f`.
+- **Limits and resumption.** Restored DEV-007 to DONE. Conservative
+  bounds can drop visible hints. Affected pages need an extra local
+  measurement. Original PDF transmission remains an exposure. Old
+  files stay on disk. Refresh may require paid requests under normal
+  consent. No live calls, recovery of obscured content, private PDF
+  or saved run changes, other role edits, Windows or Python 3.14 check
+  or commit. Independent testing should repeat coincident replacements,
+  clips, adjoining covers and failed measurements. Preserve recovery
+  frame 1 and wait for DEV-037 only. Suggested commit
+  `fix(extraction): exclude covered letters before measuring page text`.
 
 ---
 

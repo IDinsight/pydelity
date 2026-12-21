@@ -2,6 +2,7 @@
 
 # Standard Library
 import math
+import sys
 
 from collections import defaultdict
 from dataclasses import dataclass
@@ -64,6 +65,7 @@ VISIBILITY_SHA256 = fingerprint(
         "glyphs": [
             "uncovered glyph coverage with displayed contrast and complete spans",
             "bound covering paint by rectangular clips",
+            "exclude covered glyphs before measuring page lines and replacements",
             "keep complete field spans after opaque replacement of earlier text",
             "keep visible list options without inferring a selection",
             _MAX_SIDE,
@@ -419,6 +421,10 @@ class _Paint(_ClippedPaint):
         """Start inside the page crop."""
         super().__init__(bounds)
         self.glyphs: dict[int, _Glyph] = {}
+        self.runs: list[range] = []
+        self.spaces: set[int] = set()
+        self.omitted: set[int] = set()
+        self.invisible = False
         self._fill: mupdf.FzText | None = None
 
     def _outline(self, *, ctm: mupdf.fz_matrix, stroke: mupdf.fz_stroke_state) -> None:
@@ -465,6 +471,10 @@ class _Paint(_ClippedPaint):
             origin, pen = _positions(
                 advance=item.adv, pen=pen, placed=placed, vertical=vertical
             )
+            if 0 <= item.ucs <= sys.maxunicode and chr(item.ucs).isspace():
+                self.spaces.add(len(self.result))
+            if not alpha:
+                self.omitted.add(len(self.result))
             if alpha == 1 and item.gid > 0 and self.clips[-1].contains(box):
                 text = mupdf.fz_new_text()
                 mupdf.fz_show_glyph(
@@ -496,6 +506,7 @@ class _Paint(_ClippedPaint):
                 alpha=args[-2], ctm=self._transform, span=mupdf.FzTextSpan(current)
             )
             current = current.next
+        self.runs.append(range(self._operation, len(self.result)))
 
     def pop_clip(self, *_args: object) -> None:
         """Limit covering paint to the area a rectangular clip can display."""
@@ -508,7 +519,11 @@ class _Paint(_ClippedPaint):
         # clip, even a covered mark can remove nearby words from the guide.
         for index in range(start, len(self.result)):
             kind, box = self.result[index]
-            self.result[index] = (kind, tuple(pymupdf.Rect(box) & clip))
+            area = pymupdf.Rect(box)
+            shown = area & clip
+            if isinstance(kind, int) and not area.is_empty and shown.is_empty:
+                self.omitted.add(index)
+            self.result[index] = (kind, tuple(shown))
 
     end_group = end_tile = pop_clip
 
@@ -592,6 +607,91 @@ class _FieldPaint(_Paint):
             for _, box in self.result[self._operation :]:
                 self._ink |= pymupdf.Rect(box) & self.clips[-1]
             mupdf._mupdf.ll_fz_fill_text(self.device.m_internal, text, ctm, *args)
+        except Exception:
+            self.failed = True
+
+
+class _PageText(mupdf.FzDevice2):
+    """Measure the page without letting covered letters change line breaks."""
+
+    def __init__(self, *, device: mupdf.FzDevice, paint: _Paint) -> None:
+        """Use the same page, transform and order as the visibility check."""
+        super().__init__()
+        self.use_virtual_fill_path()
+        self.use_virtual_fill_text()
+        self.use_virtual_stroke_path()
+        self.device = device
+        self.failed = False
+        self.runs = iter(paint.runs)
+        self._omit = paint.omitted
+        self._spaces = paint.spaces
+
+    def _letters(self, *, run: range, text: mupdf.fz_text) -> mupdf.FzText:
+        """Copy the remaining glyphs with their original advances and direction."""
+        # A space before a covered word must not extend the label's box.
+        kept = [i for i in run if i not in self._omit and i not in self._spaces]
+        result = mupdf.fz_new_text()
+        if not kept:
+            return result
+        position = run.start - 1
+        current = text.head
+        while current:
+            span = mupdf.FzTextSpan(current)
+            matrix = span.trm()
+            font = span.font()
+            for index in range(span.m_internal.len):
+                item = span.items(index)
+                # Extra characters of a ligature belong to the preceding glyph.
+                if item.gid >= 0:
+                    position += 1
+                if not kept[0] <= position <= kept[-1] or position in self._omit:
+                    continue
+                matrix.e, matrix.f = item.x, item.y
+                mupdf.fz_show_glyph_aux(
+                    adv=item.adv,
+                    bidi_level=span.m_internal.bidi_level,
+                    cid=item.cid,
+                    font=font,
+                    glyph=item.gid,
+                    lang=span.m_internal.language,
+                    markup_dir=span.m_internal.markup_dir,
+                    text=result,
+                    trm=matrix,
+                    unicode=item.ucs,
+                    wmode=span.m_internal.wmode,
+                )
+            current = current.next
+        if position + 1 != run.stop:
+            self.failed = True
+        return result
+
+    def fill_path(self, ctx: object, *args: object) -> None:
+        """Keep drawn rules available to the style measurement."""
+        try:
+            mupdf._mupdf.ll_fz_fill_path(self.device.m_internal, *args)
+        except Exception:
+            self.failed = True
+
+    def fill_text(
+        self, ctx: object, text: mupdf.fz_text, ctm: mupdf.fz_matrix, *args: float
+    ) -> None:
+        """Leave intact runs to MuPDF and exclude covered glyphs before grouping."""
+        try:
+            run = next(self.runs)
+            if not self._omit.isdisjoint(run):
+                letters = self._letters(run=run, text=text)
+                if not letters.m_internal.head:
+                    return
+                text = letters.m_internal
+            mupdf._mupdf.ll_fz_fill_text(self.device.m_internal, text, ctm, *args)
+        except Exception:
+            # Keep exceptions inside the native callback and reject this measurement.
+            self.failed = True
+
+    def stroke_path(self, ctx: object, *args: object) -> None:
+        """Preserve MuPDF's underline and strikethrough marks."""
+        try:
+            mupdf._mupdf.ll_fz_stroke_path(self.device.m_internal, *args)
         except Exception:
             self.failed = True
 
@@ -746,6 +846,14 @@ def _control_state(*, page: pymupdf.Page, widget: pymupdf.Widget) -> bool | None
     ):
         return checked
     return None
+
+
+def _covered(box: pymupdf.Rect, *, overlaps: list[pymupdf.Rect]) -> bool:
+    """Allow several later marks to cover one glyph together."""
+    return all(
+        any(area.x0 <= x <= area.x1 and area.y0 <= y <= area.y1 for area in overlaps)
+        for x, y in (box.tl, box.tr, box.bl, box.br, (box.tl + box.br) / 2)
+    )
 
 
 def _distinct(
@@ -925,6 +1033,89 @@ def _masked(*, page: pymupdf.Page, widget: mupdf.PdfAnnot) -> bool:
     )
 
 
+def _measure_text(*, flags: int, page: pymupdf.Page, paint: _Paint) -> pymupdf.TextPage:
+    """Group displayed runs only after separating coincident layers."""
+    text = mupdf.FzStextPage(mupdf.FzRect(*paint.clips[0]))
+    device = mupdf.fz_new_stext_device(options=mupdf.FzStextOptions(flags), page=text)
+    layout = _PageText(device=device, paint=paint)
+    cookie = mupdf.FzCookie()
+    try:
+        mupdf.fz_run_page(
+            page.this, layout, mupdf.FzMatrix(*page.derotation_matrix), cookie
+        )
+    finally:
+        mupdf.fz_close_device(layout)
+        mupdf.fz_close_device(device)
+    if cookie.errors() or layout.failed or next(layout.runs, None) is not None:
+        raise ValueError("Inconsistent page text measurement.")
+    return pymupdf.TextPage(text)
+
+
+def _page_blocks(
+    page: pymupdf.Page, *, styles: bool = False
+) -> tuple[list[dict[str, Any]], pymupdf.TextPage | None] | None:
+    """Share the layout with the survey. Withhold it if measurement failed."""
+    flags = TEXT_FLAGS | pymupdf.TEXT_IGNORE_ACTUALTEXT
+    if styles:
+        flags |= pymupdf.TEXT_COLLECT_STYLES
+    try:
+        visible, measured = _visible(page, flags=flags)
+    except Exception:
+        # A failed measurement cannot authorize the original layer's counts.
+        return None
+    try:
+        raw = (
+            measured.extractRAWDICT()
+            if measured is not None
+            else page.get_text("rawdict", flags=flags)
+        )
+        blocks = raw["blocks"]
+        if not blocks:
+            return [], measured
+        fields = _field_widgets(page)
+        # MuPDF can merge coincident letters across widgets. Measure the
+        # frontmost fields separately, then require ink on the ordinary
+        # composite and keep each displayed character just once.
+        field_blocks = [
+            block
+            for widget, box in fields.front
+            if not any(box.intersects(rect) for rect in fields.excluded)
+            for block in _field_blocks(flags=flags, page=page, widget=widget)
+        ]
+        used = _filter_spans(field_blocks, excluded=fields.excluded, visible=visible)
+        # A hidden entry can share a span with a printed label. Separate
+        # them before checking the label, even if the field painted over
+        # its own entry. Frontmost values have their own evidence above.
+        boxes = fields.uncertain + fields.covered
+        front = [box for _, box in fields.front]
+        remaining = visible - used
+        if boxes or front:
+            for block in blocks:
+                for line in block["lines"]:
+                    _trim_line(line, controls=boxes, front=front, visible=remaining)
+        _filter_spans(blocks, excluded=fields.excluded + boxes, visible=remaining)
+        blocks.extend(field_blocks)
+    except Exception:
+        # Malformed appearances and unsupported device operations cost only hints.
+        return [], measured
+    return blocks, measured
+
+
+def _page_glyphs(*, bounds: pymupdf.Rect, page: pymupdf.Page) -> _Paint:
+    """Require a complete paint sequence before matching glyph positions."""
+    paint = _Paint(bounds)
+    cookie = mupdf.FzCookie()
+    try:
+        mupdf.fz_run_page(
+            page.this, paint, mupdf.FzMatrix(*page.derotation_matrix), cookie
+        )
+    finally:
+        mupdf.fz_close_device(paint)
+    if cookie.errors() or len(paint.clips) != 1:
+        raise ValueError("Incomplete page paint measurement.")
+    return paint
+
+
 def _page_paint(
     page: pymupdf.Page,
 ) -> list[tuple[str, pymupdf.Rect]]:
@@ -1046,45 +1237,49 @@ def _trim_line(
 
 def _uncovered(
     paint: _Paint, *, bounds: pymupdf.Rect
-) -> list[tuple[pymupdf.Rect, _Glyph]]:
+) -> list[tuple[pymupdf.Rect, int, bool]]:
     """Walk backward to rule out glyphs under later marks and annotations."""
     later = defaultdict(list)
     candidates = []
     for index in reversed(range(len(paint.result))):
         kind, coords = paint.result[index]
         box = pymupdf.Rect(coords) & bounds
-        if kind == "ignore-text" or box.is_empty:
+        if kind == "ignore-text":
+            paint.invisible = True
+            continue
+        if box.is_empty:
             continue
         tiles = _tiles(box)
-        if index in paint.glyphs and not any(
-            (
-                kind != op
+        if index in paint.glyphs:
+            overlaps = [
+                other
+                for tile in tiles
+                for op, other in later[tile]
+                if kind != op
                 and box.x0 < other.x1
                 and other.x0 < box.x1
                 and box.y0 < other.y1
                 and other.y0 < box.y1
-            )
-            for tile in tiles
-            for op, other in later[tile]
-        ):
-            candidates.append((box, paint.glyphs[index]))
+            ]
+            if overlaps and _covered(box, overlaps=overlaps):
+                paint.omitted.add(index)
+            else:
+                candidates.append((box, index, bool(overlaps)))
         for tile in tiles:
             later[tile].append((kind, box))
     return candidates
 
 
-def _visible(page: pymupdf.Page) -> set[_Character]:
+def _visible(
+    page: pymupdf.Page, *, flags: int
+) -> tuple[set[_Character], pymupdf.TextPage | None]:
     """Match uncovered glyphs to contrast on the ordinary page image."""
     bounds = page.rect * page.derotation_matrix
     if max(bounds.width, bounds.height) > _MAX_SIDE:
-        return set()
-    paint = _Paint(bounds)
-    mupdf.fz_run_page(
-        page.this, paint, mupdf.FzMatrix(*page.derotation_matrix), mupdf.FzCookie()
-    )
-    mupdf.fz_close_device(paint)
-    if not paint.glyphs or len(paint.clips) != 1:
-        return set()
+        return set(), None
+    paint = _page_glyphs(bounds=bounds, page=page)
+    if not paint.glyphs:
+        return set(), None
 
     candidates = _uncovered(paint, bounds=bounds)
     # A narrow stroke can land on whole pixels at 144 dpi. Check its edges
@@ -1098,17 +1293,20 @@ def _visible(page: pymupdf.Page) -> set[_Character]:
         scale = pymupdf.Matrix(zoom, zoom)
         image = page.get_pixmap(matrix=page.derotation_matrix * scale)
         pending = []
-        for box, glyph in candidates:
-            if _contrast(box, glyph=glyph, image=image, scale=scale):
+        for box, index, overlap in candidates:
+            glyph = paint.glyphs[index]
+            # A partial overlap rules out the span. A blank box contributes
+            # no letters to the layout, even under another blank glyph.
+            if not overlap and _contrast(box, glyph=glyph, image=image, scale=scale):
                 visible.update(glyph.chars)
-            elif (
-                dpi == _SAMPLE_DPI
-                and zoom < limit
-                and _box_contrast(box * scale, image=image)
-            ):
-                pending.append((box, glyph))
+            elif not _box_contrast(box * scale, image=image):
+                paint.omitted.add(index)
+            elif not overlap and dpi == _SAMPLE_DPI and zoom < limit:
+                pending.append((box, index, False))
         candidates = pending
-    return visible
+    if paint.omitted or paint.invisible:
+        return visible, _measure_text(flags=flags, page=page, paint=paint)
+    return visible, None
 
 
 def _visible_graphics(
@@ -1147,41 +1345,8 @@ def _visible_graphics(
 
 def visible_blocks(page: pymupdf.Page, *, styles: bool = False) -> list[dict[str, Any]]:
     """Keep complete measured spans with displayed ink for every printed character."""
-    flags = TEXT_FLAGS | pymupdf.TEXT_IGNORE_ACTUALTEXT
-    if styles:
-        flags |= pymupdf.TEXT_COLLECT_STYLES
-    try:
-        blocks = page.get_text("rawdict", flags=flags)["blocks"]
-        if not blocks:
-            return []
-        visible = _visible(page)
-        fields = _field_widgets(page)
-        # MuPDF can merge coincident letters across widgets. Measure the
-        # frontmost fields separately, then require ink on the ordinary
-        # composite and keep each displayed character just once.
-        field_blocks = [
-            block
-            for widget, box in fields.front
-            if not any(box.intersects(rect) for rect in fields.excluded)
-            for block in _field_blocks(flags=flags, page=page, widget=widget)
-        ]
-        used = _filter_spans(field_blocks, excluded=fields.excluded, visible=visible)
-        # A hidden entry can share a span with a printed label. Separate
-        # them before checking the label, even if the field painted over
-        # its own entry. Frontmost values have their own evidence above.
-        boxes = fields.uncertain + fields.covered
-        front = [box for _, box in fields.front]
-        remaining = visible - used
-        if boxes or front:
-            for block in blocks:
-                for line in block["lines"]:
-                    _trim_line(line, controls=boxes, front=front, visible=remaining)
-        _filter_spans(blocks, excluded=fields.excluded + boxes, visible=remaining)
-        blocks.extend(field_blocks)
-    except Exception:
-        # Malformed appearances and unsupported device operations cost only hints.
-        return []
-    return blocks
+    result = _page_blocks(page, styles=styles)
+    return result[0] if result is not None else []
 
 
 def visible_controls(page: pymupdf.Page) -> dict[int, bool]:

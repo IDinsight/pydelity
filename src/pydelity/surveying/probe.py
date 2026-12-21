@@ -19,6 +19,7 @@ from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 # Third Party Library
 import pymupdf
@@ -48,7 +49,12 @@ from pydelity.surveying.schemas import (
 )
 from pydelity.utils.pdf import TEXT_FLAGS, _quiet_pdf_messages
 from pydelity.utils.text import normalize_line
-from pydelity.utils.visibility import _TEXT_FIELDS, visible_blocks, visible_controls
+from pydelity.utils.visibility import (
+    _TEXT_FIELDS,
+    _page_blocks,
+    visible_blocks,
+    visible_controls,
+)
 
 # Items of a PDF array as PyMuPDF prints it: references, inline dictionaries and
 # integers (marked-content IDs).
@@ -203,7 +209,9 @@ class _StructureWalk:
     visited: set[int] = field(default_factory=set)
 
 
-def _aggregate_lines(*, page: pymupdf.Page, visible: list[_Line]) -> list[_Line]:
+def _aggregate_lines(
+    *, measured: pymupdf.TextPage | None, page: pymupdf.Page, visible: list[_Line]
+) -> list[_Line]:
     """Count only displayed lines where a control can change the page totals."""
 
     try:
@@ -227,7 +235,20 @@ def _aggregate_lines(*, page: pymupdf.Page, visible: list[_Line]) -> list[_Line]
     ):
         # Unreadable geometry makes it unsafe to count unfiltered field text.
         return visible
-    lines = _lines(page, aggregate=True)
+    raw = page.get_text("dict", flags=TEXT_FLAGS | pymupdf.TEXT_IGNORE_ACTUALTEXT)
+    if measured is None:
+        lines = _lines(page, blocks=raw["blocks"])
+    else:
+        lines = _lines(page, blocks=measured.extractDICT()["blocks"])
+        # Keep independent OCR counts on a mixed page. An invisible word
+        # attached to a printed label is part of the affected line.
+        ocr = [
+            {"lines": [line]}
+            for block in raw["blocks"]
+            for line in block.get("lines", [])
+            if all(not span["alpha"] for span in line["spans"])
+        ]
+        lines.extend(_lines(page, blocks=ocr))
     if not controls:
         return lines
 
@@ -814,13 +835,17 @@ def _label_styles(document: pymupdf.Document) -> list[str] | None:
     return styles
 
 
-def _lines(page: pymupdf.Page, *, aggregate: bool = False) -> list[_Line]:
+def _lines(
+    page: pymupdf.Page, *, blocks: list[dict[str, Any]] | None = None
+) -> list[_Line]:
     """Read a page's text lines, placed on the displayed page.
 
     Parameters
     ----------
     page
         The page.
+    blocks
+        The measured layout, when the caller already read it.
 
     Returns
     -------
@@ -830,13 +855,8 @@ def _lines(page: pymupdf.Page, *, aggregate: bool = False) -> list[_Line]:
 
     height = page.rect.height
     lines = []
-    blocks = (
-        page.get_text("dict", flags=TEXT_FLAGS | pymupdf.TEXT_IGNORE_ACTUALTEXT)[
-            "blocks"
-        ]
-        if aggregate
-        else visible_blocks(page)
-    )
+    if blocks is None:
+        blocks = visible_blocks(page)
     for block in blocks:
         for line in block.get("lines", []):
             text = "".join(span["text"] for span in line["spans"]).strip()
@@ -1031,8 +1051,13 @@ def _page(
         The page's facts, and its lines for the repeated-line count.
     """
 
-    visible = _lines(page)
-    lines = _aggregate_lines(page=page, visible=visible)
+    result = _page_blocks(page)
+    if result is None:
+        visible, lines = [], []
+    else:
+        blocks, measured = result
+        visible = _lines(page, blocks=blocks)
+        lines = _aggregate_lines(measured=measured, page=page, visible=visible)
     text = "\n".join(line.text for line in lines)
     total_chars = sum(line.chars for line in lines)
     vertical_chars = sum(line.chars for line in lines if line.angle is None)
