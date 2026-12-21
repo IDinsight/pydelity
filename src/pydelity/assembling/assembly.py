@@ -550,16 +550,22 @@ async def _ask_breaks_and_chains(
                 plan = _with_decisions(
                     plan, config=config, decision_answers=decision_answers
                 )
-                await model.model._plan(
-                    chains=_chain_pages(plan),
-                    estimate=estimate_assembly(
-                        chains=chain_request_sizes(plan), config=config
-                    ),
-                    jobs=_assembly_jobs(dataclasses.replace(plan, decisions=[]))
-                    if plan.chains_to_send
-                    else [],
-                    reason="Chains after resolving the break disagreements",
-                )
+                if plan.chains_to_send:
+                    # Keep the outline and plain text in the forecast while
+                    # only the joins are ready to send.
+                    plan = plan._with_text_requests(config=config)
+                    remaining = dataclasses.replace(plan, decisions=[])
+                    await model.model._plan(
+                        chains=_chain_pages(remaining),
+                        estimate=estimate_assembly(
+                            chains=chain_request_sizes(remaining),
+                            config=config,
+                            outline=outline_request_size(remaining),
+                            plain=plain_request_sizes(remaining),
+                        ),
+                        jobs=_assembly_jobs(remaining),
+                        reason="Assembly after resolving the break disagreements",
+                    )
             for planned in plan.chains:
                 _log_chain(planned.context.chain, reused=planned.saved is not None)
             new = await _join_concurrently(
@@ -3084,6 +3090,43 @@ class AssemblyPlan:
     saved: DocumentFile | None
     verify: bool
 
+    def _saved_joins(self) -> _Joined:
+        """Join the chains with matching answers and leave pending ones split."""
+
+        return _join_units(
+            self.chains,
+            chain_answers={
+                p.fingerprint: p.saved for p in self.chains if p.saved is not None
+            },
+            containers=self.containers,
+            links=self.links,
+            pages=self.pages,
+        )
+
+    def _with_text_requests(
+        self, *, config: Config, joined: _Joined | None = None
+    ) -> "AssemblyPlan":
+        """Plan the outline and plain versions from the joins available so far."""
+
+        if joined is None:
+            joined = self._saved_joins()
+        return dataclasses.replace(
+            self,
+            outline=_plan_outline(
+                joined.units,
+                answers=self.outline_answers,
+                config=config,
+                inputs=self.inputs,
+                pages=self.pages,
+            ),
+            plain_batches=_plan_plain(
+                joined.units,
+                answers=self.plain_answers,
+                config=config,
+                pdf_sha256=self.inputs.pdf_sha256,
+            ),
+        )
+
     @property
     def asks_model(self) -> bool:
         """Whether a request is planned: an answer to ask for or one to review."""
@@ -3133,22 +3176,13 @@ class AssemblyPlan:
             return self.saved
         if self.decisions_to_ask or self.to_ask or self.outline_to_ask:
             return None
-        joined = _join_units(
-            self.chains,
-            chain_answers={
-                p.fingerprint: p.saved for p in self.chains if p.saved is not None
-            },
-            containers=self.containers,
-            links=self.links,
-            pages=self.pages,
-        )
         return _build(
             self,
             config=config,
             decision_answers={
                 p.fingerprint: p.saved for p in self.decisions if p.saved is not None
             },
-            joined=joined,
+            joined=self._saved_joins(),
             outline=self.outline,
             quiet=True,
         )
@@ -3379,39 +3413,29 @@ async def assemble_document(
         links=plan.links,
         pages=plan.pages,
     )
-    outline = _plan_outline(
-        joined.units,
-        answers=plan.outline_answers,
-        config=config,
-        inputs=plan.inputs,
-        pages=plan.pages,
-    )
+    remaining = dataclasses.replace(plan, chains=[], decisions=[])
+    remaining = remaining._with_text_requests(config=config, joined=joined)
+    outline = remaining.outline
+    batches = remaining.plain_batches
     _log_outline(outline)
-    batches = _plan_plain(
-        joined.units,
-        answers=plan.plain_answers,
-        config=config,
-        pdf_sha256=plan.inputs.pdf_sha256,
-    )
     _log_plain(batches, config=config)
-    if plan.decisions_to_send or plan.chains_to_send:
-        # Decisions and chains have finished. Only the resulting outline and
-        # plain versions can still need an assembly request.
-        remaining = dataclasses.replace(
-            plan, chains=[], decisions=[], outline=outline, plain_batches=batches
-        )
-        if model is not None and (
+    if plan.chains_to_send:
+        revise = bool(
             remaining.asks_model or plan.plain_batches or plan.outline_to_send
-        ):
-            await model.model._plan(
-                estimate=estimate_assembly(
-                    config=config,
-                    outline=outline_request_size(remaining),
-                    plain=plain_request_sizes(remaining),
-                ),
-                jobs=_assembly_jobs(remaining),
-                reason="Outline and plain text after joining the pages",
-            )
+        )
+    else:
+        # A decision can leave no joins. Price the remaining work directly.
+        revise = bool(plan.decisions_to_send)
+    if model is not None and revise:
+        await model.model._plan(
+            estimate=estimate_assembly(
+                config=config,
+                outline=outline_request_size(remaining),
+                plain=plain_request_sizes(remaining),
+            ),
+            jobs=_assembly_jobs(remaining),
+            reason="Outline and plain text after joining the pages",
+        )
     outline_asked = outline is not None and outline.saved is None
     outline_sent = outline is not None and _to_send(outline.saved, verify=plan.verify)
     if outline_sent or batches:
@@ -3871,17 +3895,6 @@ def plan_assembly(
         pdf_sha256=inputs.pdf_sha256,
         undecided=undecided,
     )
-    joined = _join_units(
-        chains,
-        chain_answers={
-            planned.fingerprint: planned.saved
-            for planned in chains
-            if planned.saved is not None
-        },
-        containers=containers,
-        links=links,
-        pages=page_files,
-    )
     plan = AssemblyPlan(
         break_files=break_files,
         chain_answers=chain_answers,
@@ -3891,22 +3904,11 @@ def plan_assembly(
         hashes=hashes,
         inputs=inputs,
         links=links,
-        outline=_plan_outline(
-            joined.units,
-            answers=outline_answers,
-            config=config,
-            inputs=inputs,
-            pages=page_files,
-        ),
+        outline=None,
         outline_answers=outline_answers,
         pages=page_files,
         plain_answers=plain_answers,
-        plain_batches=_plan_plain(
-            joined.units,
-            answers=plain_answers,
-            config=config,
-            pdf_sha256=inputs.pdf_sha256,
-        ),
+        plain_batches=[],
         previous=_previous_document(
             config=config, pdf_sha256=inputs.pdf_sha256, saved=saved
         ),
@@ -3925,4 +3927,4 @@ def plan_assembly(
             logger.info("Assembly: the chains are found once the decisions are made")
         else:
             _log_chains(chains)
-    return plan
+    return plan._with_text_requests(config=config)

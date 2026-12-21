@@ -61,6 +61,8 @@ one further spending issue. The [DEV-027 correction](#second-group-3-check-and-c
 is complete. The [third check](#third-group-3-check-and-correction) corrected
 DEV-026 for overlapping losses. The [fourth check](#fourth-group-3-check-and-correction)
 corrected DEV-026 for successive torn rows.
+The [fifth check](#fifth-group-3-check-and-correction) corrected DEV-031
+to include remaining assembly work after a break decision.
 Twelve of 32 findings and 25 of 77 primary cases have their assigned
 implementation. Formal disposition remains with Reviewer. All 18 batches
 and resolved controls remain in the plan. Group 3 is complete at the
@@ -5018,6 +5020,9 @@ wording without an upper bound and Python field types.
 
 Batch 12 · I-44, I-72
 
+The [fifth group 3 check](#fifth-group-3-check-and-correction) covers
+the cost of pending outlines and plain text after arbitration.
+
 **Goal**
 
 Replace proxies as soon as the execution inputs exist, including prior decisions
@@ -5177,6 +5182,103 @@ off, split ranges and warm reuse. Cross-check actual stand-in requests.
   artifacts. Preserve frame 1. Pause for explicit continuation with
   DEV-032 only. No automatic commit. Suggested commit
   `fix(costs): refresh request estimates from execution plans`.
+
+#### Fifth group 3 check and correction
+
+- **Assignment.** The user requested another major-only check and
+  correction of confirmed issues. Reviewed all 12 group 3 steps.
+  Reopened only DEV-031, batch 12, AC-023, AC-027 and AC-028. This
+  corrects the assembly forecast for I-72. I-44 remains the other
+  primary case. Kept
+  [F-039](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-039),
+  I-10 and I-11 as controls. No change to assignments or formal status.
+- **Inputs.** Repository root on macOS, Python 3.13.9, clean
+  `tz6/evals` at `e20e359613990bf1a60be7a2c6ac7f5ff8b1349f`.
+  Source tree `c831f28e85d82290c9cfc4222413878f1d1ced6d`, tests
+  `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan and state
+  SHA-256 prefixes `49b9fcf84d84aeff` and `f93ed7c6c755ceee`. The
+  committed source diff matched the fourth check. Rechecked the plan,
+  context, decisions, scope, design, verification, implementation review
+  and both supplementary reports against the inputs above. In particular
+  see design lines 857–946 and 953–1026, review AL3 and lines 2956–2974,
+  `artifacts/issues_to_fix.md` lines 384–432 and 488–514 and
+  `artifacts/issues_validation.md` lines 559–613 and 648–665. Final
+  `git diff HEAD -- src/pydelity | shasum -a 256` gave
+  `fb38605eac4b13e4141810e20c937e4db6f27a0f370195d953d257851d583989`.
+- **Before.** Used `PYTHONPATH=src .venv/bin/python -B -` with review
+  A's setup, temporary roots, dummy keys, loopback stand-ins, external
+  connections blocked, replay disabled, synthetic pages and the approved
+  `irs_form_1040a_1965_scan.pdf`. On two blank pages, use two independent
+  passages and save conflicting break judgments with `verify_breaks`.
+  Use Opus 5.5, low effort, zero check retries, only page-break review,
+  one assembly request at a time, 2,000 assembly output tokens and plain
+  text enabled. Run document-only without pauses. The arbiter selected
+  both continuations. With USD 0.144 already spent, two joins added
+  USD 0.173350 expected. Replanning omitted the USD 0.032115 pending
+  plain-text batch. At USD 0.34 execution sent both joins and the batch
+  without a limit decision. Stopping first at USD 0.29 and restarting
+  with USD 0.34 correctly blocked all three at USD 0.349465. The
+  continuous run settled at USD 0.216. The failure was a skipped
+  spending decision, with no actual overrun in this simulation.
+- **Correction.** In `assembling/assembly.py` use the same saved joins,
+  outline and plain-text planners for initial estimates and after
+  arbitration. Price all remaining requests and reviews together.
+  Admit just the ready joins and leave the later amounts in the existing
+  forecast. Recalculate from the resulting units once the joins finish.
+  With no joins left, plan the final requests directly. Keep completed
+  decisions out of the count. Preserved the grant, limit, reservation,
+  cache, answer and ledger contracts and all public names.
+- **Limits and restart.** Both paths stopped at USD 0.349465 before
+  either join. At USD 0.36 the first reservation raised the forecast
+  to USD 0.369110 and stopped before dispatch. Equality passed. With
+  two concurrent joins, USD 0.38 stopped both at USD 0.388755 and
+  equality passed. CLI showed three pending requests at about USD 0.21,
+  asked once about the plan and once about the limit. Both refusals
+  exited 3. Removed the in-process CLI capture handler between temporary
+  cases and repeated without closed-stream errors. Checked Python
+  rejection, interactive approval, explicit override and free repeats.
+  Failed the second join after saving the first. The restart planned
+  USD 0.118740, sent nothing under USD 0.28, then sent just the second
+  join and plain text under USD 1. The next run reused both.
+- **Replanning controls.** Added a heading, tested decisions with two
+  joins or none and checked reviews and two retries. For two joins the
+  remaining four requests became eight with review and 24 with retries.
+  All three providers needed just five reviews on the saved unreviewed
+  assembly. The remaining counts fell from five to four to two and the
+  repeats were free in both settings. Five independent continuations
+  gave ten reviewed requests or five unreviewed. Mapping Town Gazette
+  gave four projection requests with review and two without. Leaving it
+  unmapped gave two with review. Verified the projected values. Only a
+  correction required the missing projection key. Agreement retained
+  reuse. Checked conditional disclosure, pauses and concurrent denial.
+- **Other controls.** Reverting 29 refused changes across two histories
+  required no requests. Checked equivalent measurements, interrupted
+  break review publication, default denial and repeated failure of a
+  blank-page stub before rendering. Repeated the 20-response runs on
+  three providers, the fourth check's two interrupted writes, 1,749
+  single cuts, 625 receipt combinations, 1,296 mixed histories and
+  12 I-59 cases. No other major issue reproduced.
+- **Existing tests.** Used the focused command above before and after.
+  Exit 1 both times with 197 passed, 10 failed and 27 warnings in 54.57
+  and 55.92 seconds. Same failed IDs. With `tests` as the only positional
+  path and the same paid, replay and recovery exclusions, exit 1 with
+  656 passed, 39 failed and 42 warnings in 125.98 seconds. All failed
+  IDs matched the fourth check. The DEV-033 spending filter exited 0
+  with 26 passed and 26 warnings in 7.26 seconds.
+- **Checks.** Simplified a nested condition and wrapped one line after
+  Ruff feedback. Passed `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache src/pydelity/assembling/assembly.py`,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src` at
+  100%, 12 checkout imports with `.venv/bin/python -B -c`, `find_spec`
+  and `Path.samefile`, assignment counts, `node .standards/bin/check.mjs`,
+  `markdownlint-cli2 --no-globs` on plan and state and `git diff --check`.
+- **Resumption.** Prices remain estimates until responses arrive.
+  No live calls, charges, replay, recovery of obscured content, private
+  PDFs, saved run changes, test or issue edits, other roles' artifact
+  changes, Windows or Python 3.14 checks. Keep frame 1 and pause before
+  DEV-034. No commit. Suggested commit
+  `fix(assembly): include pending text work in the budget after arbitration`.
 
 ---
 

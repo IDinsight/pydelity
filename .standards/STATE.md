@@ -29,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `IMPLEMENTATION` `Reason`:
-`The fourth group 3 Developer self-check reopened DEV-026. Two different torn rows shared one receipt. Restoring only the earlier row bypassed the spending decision. The user requested correction before continuing.`
+`The fifth group 3 Developer self-check reopened DEV-031. Replanning after a break decision omitted pending assembly work and bypassed the required spending decision. The user requested correction before continuing.`
 
 ## Recovery
 
