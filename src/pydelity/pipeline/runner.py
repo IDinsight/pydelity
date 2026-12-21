@@ -262,6 +262,7 @@ from pydelity.verifying.verification import (
     CurrentPage,
     PlannedBreak,
     _pages_without_content,
+    _possible_decisions,
     break_file_path,
     current_pages,
     plan_breaks,
@@ -780,11 +781,15 @@ async def _assembly(
     step.end("completed")
 
 
-def _assembly_ahead(*, config: Config, facts: PdfFacts) -> list[StepEstimate]:
+def _assembly_ahead(
+    *, breaks: Sequence[PlannedBreak] | None, config: Config, facts: PdfFacts
+) -> list[StepEstimate]:
     """Estimate assembly in an earlier step, and check its API key.
 
     Parameters
     ----------
+    breaks
+        Breaks between current pages, or ``None`` before the survey.
     config
         The run's settings.
     facts
@@ -801,16 +806,20 @@ def _assembly_ahead(*, config: Config, facts: PdfFacts) -> list[StepEstimate]:
         If the API key of the step's provider is not set.
     """
 
-    estimates = _assembly_before_verdicts(config=config, facts=facts)
+    estimates = _assembly_before_verdicts(breaks=breaks, config=config, facts=facts)
     read_api_key(config.assembly_model.provider)
     return estimates
 
 
-def _assembly_before_verdicts(*, config: Config, facts: PdfFacts) -> list[StepEstimate]:
-    """Estimate assembly before the page files and verdicts it will read exist.
+def _assembly_before_verdicts(
+    *, breaks: Sequence[PlannedBreak] | None, config: Config, facts: PdfFacts
+) -> list[StepEstimate]:
+    """Estimate assembly while some page files or verdicts are still pending.
 
     Parameters
     ----------
+    breaks
+        Breaks between current pages, or ``None`` before the survey.
     config
         The run's settings.
     facts
@@ -824,9 +833,6 @@ def _assembly_before_verdicts(*, config: Config, facts: PdfFacts) -> list[StepEs
         A disagreement can add an arbiter request after independent review.
     """
 
-    # A decision is possible at each break only when page-break verification's
-    # verifier is on. A PDF has at least one page.
-    breaks = len(facts.facts.pages) - 1
     estimate = estimate_assembly(
         config=config,
         outline=outline_request_size_before_verdicts(config=config, facts=facts.facts),
@@ -834,7 +840,9 @@ def _assembly_before_verdicts(*, config: Config, facts: PdfFacts) -> list[StepEs
         possible_chains=chain_request_sizes_before_verdicts(
             config=config, facts=facts.facts
         ),
-        possible_decisions=breaks if config.verify_page_breaks else 0,
+        possible_decisions=_possible_decisions(
+            breaks=breaks, config=config, pdf=facts.pdf
+        ),
     )
     if config.plain_text:
         estimate = estimate._conditional(
@@ -847,7 +855,7 @@ def _assembly_estimate(
     *,
     config: Config,
     facts: PdfFacts,
-    new: bool,
+    pending: Sequence[PlannedBreak] | None,
     source: SchemaSource | None,
     survey: PdfSurvey,
 ) -> list[StepEstimate]:
@@ -861,10 +869,10 @@ def _assembly_estimate(
         The run's settings.
     facts
         The facts.
-    new
-        Whether page extraction or page-break verification would write new files
-        first, a verdict file written without a request included, so the run would
-        pause before assembly when ``pause`` is on.
+    pending
+        While pages or judgments are pending, the breaks between current pages.
+        An empty sequence means no pair is current. ``None`` means every judgment
+        is available for assembly.
     source
         The schema the domain schema would use, or ``None`` when the run does not
         include the step.
@@ -879,11 +887,13 @@ def _assembly_estimate(
         unless ``schema_only`` is on, leaving out each step the run would not reach.
     """
 
-    if new:
+    if pending is not None:
         return (
             []
             if config.pause
-            else _document_before_verdicts(config=config, facts=facts, source=source)
+            else _document_before_verdicts(
+                breaks=pending, config=config, facts=facts, source=source
+            )
         )
     count = facts.pdf.page_count
     current = current_pages(
@@ -1287,7 +1297,7 @@ def _breaks_ahead(
     facts: PdfFacts,
     survey: PdfSurvey | None,
     to_extract: Collection[int],
-) -> list[StepEstimate]:
+) -> tuple[list[StepEstimate], list[PlannedBreak]]:
     """Estimate page-break verification in an earlier step, and check its API key.
 
     Parameters
@@ -1303,8 +1313,9 @@ def _breaks_ahead(
 
     Returns
     -------
-    list[StepEstimate]
-        The step's estimate, or nothing when the run will not reach the step.
+    tuple[list[StepEstimate], list[PlannedBreak]]
+        The step's estimate, or nothing when the run will not reach the step,
+        and the breaks between current pages.
 
     Raises
     ------
@@ -1313,12 +1324,12 @@ def _breaks_ahead(
         not set.
     """
 
-    estimates, _ = _breaks_estimate(
+    estimates, _, planned = _breaks_estimate(
         config=config, facts=facts, survey=survey, to_extract=to_extract
     )
     if any(estimate.breaks for estimate in estimates):
         read_api_key(config.page_breaks_model.provider)
-    return estimates
+    return estimates, planned
 
 
 def _breaks_between_saved_pages(
@@ -1346,7 +1357,7 @@ def _breaks_estimate(
     facts: PdfFacts,
     survey: PdfSurvey | None,
     to_extract: Collection[int],
-) -> tuple[list[StepEstimate], bool]:
+) -> tuple[list[StepEstimate], bool, list[PlannedBreak]]:
     """Estimate page-break verification before page extraction runs.
 
     A break with a page to extract is always judged. A break between two page files
@@ -1366,27 +1377,28 @@ def _breaks_estimate(
 
     Returns
     -------
-    tuple[list[StepEstimate], bool]
+    tuple[list[StepEstimate], bool, list[PlannedBreak]]
         The step's estimate, or nothing when the run will not reach the step because
         the PDF has one page or a page would have no current page file. Then whether
         assembly needs a new judgment or the run pauses after a review.
+        Finally, the breaks between pages that will be reused.
     """
 
     count = facts.pdf.page_count
     if count == 1:
-        return [], False
+        return [], False, []
     if survey is None:
         estimates = _breaks_estimate_before_survey(
             config=config, facts=facts, to_extract=to_extract
         )
-        return estimates, bool(estimates)
+        return estimates, bool(estimates), []
 
     extracting = set(to_extract)
     current = current_pages(
         config=config, extracted=(), output_folder=config.output_folder, survey=survey
     )
     if any(index not in current and index not in extracting for index in range(count)):
-        return [], False
+        return [], False, []
     touched = [index for index in range(count - 1) if {index, index + 1} & extracting]
     unchanged = _breaks_between_saved_pages(
         config=config,
@@ -1399,7 +1411,7 @@ def _breaks_estimate(
     )
     new = bool(touched) or any(one.unverified is None for one in to_judge)
     stops = config.pause and bool(to_judge)
-    return [estimate_page_breaks(breaks=sizes, config=config)], new or stops
+    return [estimate_page_breaks(breaks=sizes, config=config)], new or stops, unchanged
 
 
 def _breaks_estimate_before_survey(
@@ -1654,6 +1666,7 @@ def _describe_error(error: BaseException) -> str:
 
 def _document_ahead(
     *,
+    breaks: Sequence[PlannedBreak] | None,
     config: Config,
     facts: PdfFacts,
     follows: Collection[str],
@@ -1663,6 +1676,8 @@ def _document_ahead(
 
     Parameters
     ----------
+    breaks
+        Breaks between current pages, or ``None`` before the survey.
     config
         The run's settings.
     facts
@@ -1687,7 +1702,7 @@ def _document_ahead(
 
     estimates = []
     if _ASSEMBLY_STEP in follows:
-        estimates += _assembly_ahead(config=config, facts=facts)
+        estimates += _assembly_ahead(breaks=breaks, config=config, facts=facts)
     if _TRANSLATION_STEP in follows:
         estimates += _translation_ahead(config=config, facts=facts)
     if _SCHEMA_STEP in follows and source is not None:
@@ -1704,7 +1719,11 @@ def _document_ahead(
 
 
 def _document_before_verdicts(
-    *, config: Config, facts: PdfFacts, source: SchemaSource | None
+    *,
+    breaks: Sequence[PlannedBreak] | None,
+    config: Config,
+    facts: PdfFacts,
+    source: SchemaSource | None,
 ) -> list[StepEstimate]:
     """Estimate assembly and the later steps before the page files and verdicts exist.
 
@@ -1712,6 +1731,8 @@ def _document_before_verdicts(
 
     Parameters
     ----------
+    breaks
+        Breaks between current pages, or ``None`` before the survey.
     config
         The run's settings.
     facts
@@ -1729,7 +1750,7 @@ def _document_before_verdicts(
     """
 
     estimates = (
-        _assembly_before_verdicts(config=config, facts=facts)
+        _assembly_before_verdicts(breaks=breaks, config=config, facts=facts)
         + _translation_before_document(config=config, facts=facts)
         + _schema_before_document(config=config, facts=facts, source=source)
     )
@@ -1970,7 +1991,7 @@ async def _extraction(
                     )
                 ]
                 if _BREAKS_STEP in follows:
-                    breaks = _breaks_ahead(
+                    breaks, planned = _breaks_ahead(
                         config=config,
                         facts=facts,
                         survey=survey,
@@ -1980,6 +2001,7 @@ async def _extraction(
                     # A PDF of one page has no breaks and goes on to assembly.
                     if breaks or facts.pdf.page_count == 1:
                         steps += _document_ahead(
+                            breaks=planned,
                             config=config,
                             facts=facts,
                             follows=follows,
@@ -2205,13 +2227,14 @@ async def _judge_breaks(
                 later = _assembly_estimate(
                     config=config,
                     facts=facts,
-                    new=False,
+                    pending=None,
                     source=run.schema_source,
                     survey=run.survey,
                 )
                 steps += _check_pending(later, follows=follows)
             else:
                 steps += _document_ahead(
+                    breaks=planned,
                     config=config,
                     facts=facts,
                     follows=follows,
@@ -4365,13 +4388,14 @@ async def _survey(
                     )
                 )
             if _BREAKS_STEP in follows:
-                breaks = _breaks_ahead(
+                breaks, _ = _breaks_ahead(
                     config=config, facts=run.facts, survey=None, to_extract=run.selected
                 )
                 steps += breaks
                 # A PDF of one page has no breaks and goes on to assembly.
                 if breaks or run.facts.pdf.page_count == 1:
                     steps += _document_ahead(
+                        breaks=None,
                         config=config,
                         facts=run.facts,
                         follows=follows,
@@ -4880,7 +4904,7 @@ async def run_estimate(*, config: Config) -> CostEstimate:
             )
         steps.append(extraction)
         if not (config.pause and to_extract):
-            breaks, writes = _breaks_estimate(
+            breaks, writes, planned = _breaks_estimate(
                 config=config,
                 facts=facts,
                 survey=survey,
@@ -4892,7 +4916,7 @@ async def run_estimate(*, config: Config) -> CostEstimate:
                 steps += _assembly_estimate(
                     config=config,
                     facts=facts,
-                    new=bool(to_extract) or writes,
+                    pending=planned if to_extract or writes else None,
                     source=source,
                     survey=survey,
                 )
@@ -4910,14 +4934,14 @@ async def run_estimate(*, config: Config) -> CostEstimate:
                 ),
             )
         )
-        breaks, _ = _breaks_estimate(
+        breaks, _, _ = _breaks_estimate(
             config=config, facts=facts, survey=None, to_extract=selected
         )
         steps += breaks
         # A PDF of one page has no breaks and goes on to assembly.
         if breaks or facts.pdf.page_count == 1:
             steps += _document_before_verdicts(
-                config=config, facts=facts, source=source
+                breaks=None, config=config, facts=facts, source=source
             )
     estimate = _estimate_cost(config=config, steps=steps)
     publication._check_schema()

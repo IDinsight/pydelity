@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-006 only to disclose retained page-break disagreements before spending?`
+`Continue with DEV-034 only to bound repeated headers before applying a verdict?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

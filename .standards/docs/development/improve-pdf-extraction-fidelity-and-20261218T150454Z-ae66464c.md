@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Twenty-three of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Twenty-four of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -51,16 +51,16 @@ validated paid work through suspension and refusal. DEV-029 reuses
 intact answers after interrupted publication. DEV-030 preserves survey
 decisions and reviews across equivalent measurements. DEV-008 reuses
 visible readings after a matching local failure. DEV-006 distinguishes
-planned counts from fixed ceilings but misses a retained disagreement.
+planned counts from fixed ceilings and discloses retained disagreements.
 DEV-031 refreshes estimates as chains, mappings and replacement requests
 become known.
 DEV-032 checks each request against the disclosed plan for that invocation.
 DEV-033 checks pending work together with reservations and prior spend.
-The [group 3 check](#major-issues-after-dev-033) reopened DEV-027
-and DEV-006. Eleven of 32 findings and 24 of 77 primary cases have their assigned
+Both corrections from the [group 3 check](#major-issues-after-dev-033)
+are done. Twelve of 32 findings and 25 of 77 primary cases have their assigned
 implementation. Formal disposition remains with Reviewer. All 18 batches
-and resolved controls remain in the plan. The user requested both
-corrections before DEV-034. DEV-027 is done. Pause before DEV-006.
+and resolved controls remain in the plan. Group 3 is complete at the
+Developer level. Pause for explicit continuation with DEV-034 only.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -4369,13 +4369,14 @@ progress. Verify zero replay on denial and estimate. No real supplement.
 
 ### DEV-006 — Distinguish planned requests from fixed ceilings
 
-`Status`: `PENDING` `Depends On`: `DEV-028, DEV-030, DEV-008` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-028, DEV-030, DEV-008` `Acceptance`:
 `AC-023, AC-024, AC-025, AC-027, AC-028, AC-029`
 
 Batch 12 · I-10
 
-Reopened for the retained disagreement in the
-[group 3 check](#major-issues-after-dev-033). Retain the earlier evidence.
+Corrected the retained disagreement from the
+[group 3 check](#major-issues-after-dev-033). The correction follows
+the original results below.
 
 **Goal**
 
@@ -4542,6 +4543,105 @@ wording without an upper bound and Python field types.
   artifacts remain unchanged. Preserve frame 1. Pause for explicit
   continuation with DEV-031 only. No automatic commit. Suggested commit
   `fix(costs): distinguish planned requests from fixed ceilings`.
+
+**Developer correction after the group 3 check**
+
+- **Assignment and inputs.** DEV-006 only, batch 12, I-10,
+  [F-039](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-039).
+  Kept I-11 as a duplicate control. Rechecked the inputs cited above,
+  including both issue reports, the decisions, review AL3, design
+  lines 899–945 and the group 3 reproduction. Clean entry at repository
+  root on macOS, Python 3.13.9, `tz6/evals`, HEAD
+  `f59fca20149794e0a83cecf89142207c5c15e3f7`, `src` tree
+  `703a063f763e4d15f7c43fdcc590ee333ddb09ef`, tests unchanged at
+  `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan and state
+  SHA-256 prefixes `8d161a983091e18c` and `86831e20582d8d48`.
+  Final `git diff HEAD -- src/pydelity | shasum -a 256` gave
+  `0b84c8268d264e5bbf49a18ae41b4e5d6832585c5322862cc908abad06666acf`.
+- **Before.** Ran `PYTHONPATH=src .venv/bin/python -B -` with disposable
+  roots, loopback provider stand-ins, dummy keys, external connections
+  and replay blocked. Used synthetic text pages and the approved public
+  scan for downstream checks. On two pages, kept the judge's separation
+  and the reviewer's join. Disabled new break reviews and changed only
+  survey instructions. An equivalent survey cost one response each time
+  before Python raised `SpendDeclinedError`. Interactive acceptance and
+  `--yes` exited 3 without a document. Replacing an unrelated third page
+  stopped after extraction and one judgment. An unchanged retry worked.
+- **Cause and correction.** The provisional assembly estimate considered
+  only new independent reviews. Assembly also arbitrates saved differences.
+  In `verifying/verification.py`, check bound verdicts quietly before a new
+  survey. Match the PDF, model, instructions, judgment settings, rendering
+  and prompt version. Skip overwrite when reviews are off. A first pass
+  still warned when replacing both pages. In `pipeline/runner.py`, pass
+  the existing break plan once the survey is known. Check only verdicts
+  retained between current pages. Keep the possibility conditional until
+  assembly checks the full inputs and any saved arbiter answer. It prices
+  actual jobs before dispatch. No change to reuse, review settings,
+  consent enforcement, pricing, file formats or public fields.
+- **Resumes.** Python and both CLI modes completed on the first try with
+  one survey, one arbiter and one joiner. The CLI disclosed arbitration
+  before its one ordinary question. No ceiling on the conditional count.
+  Survey review added one response. Replacing only page three sent four
+  requests. Replacing just its neighboring verdict sent three. A further
+  equivalent survey sent only the survey. Unchanged repeats sent zero
+  and asked nothing. Synchronous and asynchronous estimates agreed,
+  made no requests and left file bytes, times and identities unchanged.
+- **Boundaries.** Saved agreement, overwrite, changed break settings,
+  missing, edited and malformed verdicts and replaced pages gave no stale
+  arbitration warning with reviews off. Rejecting consent or the initial
+  limit sent nothing. Suppressing the disclosure in a stand-in stopped
+  after the survey, before arbitration. With USD 0.120 already recorded
+  and USD 0.7346775 expected, a USD 1.25 limit allowed the survey.
+  Declining the arbiter's USD 2.781315 projected total stopped its send.
+  Raising the limit on restart sent just the arbiter and joiner. No
+  unresolved attempts or gaps. DEV-033's five-chain control stopped at
+  four responses against USD 1.01, then sent ten on override and zero
+  on repeat.
+- **Counts and dependencies.** With two retries the revision after the
+  survey showed three arbiter attempts for Claude and Gemini, six with
+  Astra's assembly review. One approval per run. Logged the revised
+  estimate before the arbiter and again before joining. I-11 started
+  with one review and conditional zero assembly. Agreement sent one,
+  disagreement three. AL3 with zero and two retries showed two and six
+  planned calls, then three and nine remaining after correction. Both
+  sent four and repeated for free. The three paused page cases preserved
+  only current verdicts. Rechecked conditional projection, missing Astra
+  credentials, correction, refusal and priced and unpriced CLI estimates.
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=line --show-capture=no --disable-warnings -n 4 \
+  --ignore=tests/pydelity/extracting/test_replay.py \
+  --deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models \
+  --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant \
+  --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results \
+  --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest \
+  tests/pydelity/costs/test_budget.py tests/pydelity/pipeline/test_runner.py \
+  tests/pydelity/verifying/test_verification.py tests/pydelity/test_cli.py
+```
+
+- **Existing tests.** Before and after, exit 1 with 87 passed, 25 failed
+  and 27 warnings in 27.52 and 24.74 seconds. Same eight budget, thirteen
+  CLI, three verification and one runner failures. These include the old
+  ceiling and wording assertions described above. Replaced the four paths
+  with `tests` and `--tb=line --show-capture=no` with `--tb=no`. Exit 1,
+  656 passed, 39 failed, 42 warnings in 124.56 seconds. Identical failing
+  IDs to the DEV-027 correction. Adding
+  `-k 'max_cost or highest_cost or earlier_spend or check_before_spending or stops_before_spending or astra_s_input_total'`
+  gave exit 0, 26 passed and 26 warnings in 7.23 seconds.
+- **Checks and limits.** Passed the Ruff, formatting, ty and Interrogate
+  commands above on the final sources, formatting both edited modules.
+  Docstring coverage 100%. Verified nine checkout imports with
+  `.venv/bin/python -B -c`, `find_spec` and `Path.samefile`. Checked the
+  assignment counts, `node .standards/bin/check.mjs`, Markdown lint on
+  plan and state and `git diff --check`. The early survey can still change
+  which saved judgments apply. All costs simulated. No live calls,
+  obscured content recovery, private PDFs, saved run changes, Windows
+  or Python 3.14 checks. No changes to tests, issue reports or other
+  roles' artifacts. No formal disposition or commit.
+- **Resumption.** Both group 3 corrections are complete. Preserve frame 1
+  and the remaining 38 steps. Pause before DEV-034. Suggested commit
+  `fix(costs): disclose retained break disagreements before spending`.
 
 ---
 

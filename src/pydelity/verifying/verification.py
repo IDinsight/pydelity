@@ -46,7 +46,7 @@ from pydelity.extracting.schemas import PageFile
 from pydelity.pipeline import current as publication
 from pydelity.review import BreakCheckName, CheckFailure
 from pydelity.schema_versions import BREAK_SCHEMA_VERSION
-from pydelity.surveying.schemas import Facts, PdfSurvey
+from pydelity.surveying.schemas import Facts, PdfIdentity, PdfSurvey
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import load_model, remove_stale_temp_files, write_model_atomic
 from pydelity.utils.fingerprints import prompt_hash
@@ -315,7 +315,6 @@ def _break_inputs(
         The inputs, as stored in the verdict file.
     """
 
-    settings = config.advanced.page_breaks
     return BreakInputs(
         context=context,
         earlier=BreakPage(
@@ -326,11 +325,7 @@ def _break_inputs(
         pdf_sha256=survey.inputs.pdf_sha256,
         prompt_version=PROMPT_VERSION,
         rendering=RENDERING_SETTINGS,
-        settings=BreakSettings(
-            check_retries=settings.check_retries,
-            effort=settings.effort,
-            max_output_tokens=settings.max_output_tokens,
-        ),
+        settings=_break_settings(config),
     )
 
 
@@ -350,6 +345,17 @@ def _break_label(earlier_page_index: int) -> str:
 
     number = earlier_page_index + 1
     return f"Break after page {number} (pages {number} and {number + 1})"
+
+
+def _break_settings(config: Config) -> BreakSettings:
+    """Collect the settings that can change either judgment of a break."""
+
+    settings = config.advanced.page_breaks
+    return BreakSettings(
+        check_retries=settings.check_retries,
+        effort=settings.effort,
+        max_output_tokens=settings.max_output_tokens,
+    )
 
 
 def _cost_of_break(*, page_index: int, run: _StepRun) -> str:
@@ -680,6 +686,55 @@ def _pages_without_content(planned: "PlannedBreak") -> list[int]:
         for page in (planned.earlier.page_file, planned.later.page_file)
         if all(item.role == "artifact" for item in page.items)
     ]
+
+
+def _possible_decisions(
+    *, breaks: Sequence["PlannedBreak"] | None, config: Config, pdf: PdfIdentity
+) -> int:
+    """Count breaks that might need arbitration before all verdicts are known.
+
+    Turning off new reviews keeps previous judgments. A saved disagreement
+    is conditional until the survey and both page inputs have been checked.
+    Assembly then counts only decisions still needing an answer or review.
+    """
+
+    count = pdf.page_count - 1
+    if config.verify_page_breaks:
+        return count
+    if config.overwrite:
+        return 0
+    if breaks is not None:
+        return sum(
+            1
+            for item in breaks
+            if item.saved is not None
+            and item.saved.verification is not None
+            and item.saved.verification.differences
+        )
+
+    settings = _break_settings(config)
+    possible = 0
+    for index in range(count):
+        saved = _saved_break(
+            earlier_page_index=index, output_folder=config.output_folder, quiet=True
+        )
+        if (
+            saved is None
+            or saved.verification is None
+            or not saved.verification.differences
+        ):
+            continue
+        inputs = saved.inputs
+        if (
+            inputs.pdf_sha256 == pdf.sha256
+            and inputs.model == config.page_breaks_model.setting
+            and inputs.settings == settings
+            and inputs.context.instructions == config.advanced.page_breaks.instructions
+            and inputs.prompt_version == PROMPT_VERSION
+            and inputs.rendering == RENDERING_SETTINGS
+        ):
+            possible += 1
+    return possible
 
 
 def _read_current(path: Path) -> "CurrentPage | None":
