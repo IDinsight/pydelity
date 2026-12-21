@@ -29,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `IMPLEMENTATION` `Reason`:
-`The group 1 Developer self-check reopened DEV-007. Covered control graphics still changed saved hints and verifier requests. A hidden stroke changed the spelling guide for visible text. The user requested correction before continuing.`
+`The second group 1 Developer self-check reopened DEV-007 and DEV-019. A disabled layer changed state hints on identical visible forms. Native PDF diagnostics printed unshown resource names even when the CLI estimate was declined. The user requested correction before continuing.`
 
 ## Recovery
 

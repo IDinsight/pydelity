@@ -46,7 +46,7 @@ from pydelity.surveying.schemas import (
     TextFacts,
     TextQuality,
 )
-from pydelity.utils.pdf import TEXT_FLAGS
+from pydelity.utils.pdf import TEXT_FLAGS, _quiet_pdf_messages
 from pydelity.utils.text import normalize_line
 from pydelity.utils.visibility import visible_blocks, visible_controls
 
@@ -1592,6 +1592,7 @@ def line_boxes(page: pymupdf.Page) -> list[tuple[str, pymupdf.Rect]]:
     return [(line.text, line.rect) for line in _lines(page)]
 
 
+@_quiet_pdf_messages
 def probe_pdf(path: Path | pymupdf.Document) -> Facts:
     """Measure the facts about a PDF that need no model.
 

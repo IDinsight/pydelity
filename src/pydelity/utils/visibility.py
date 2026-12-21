@@ -45,6 +45,7 @@ VISIBILITY_SHA256 = fingerprint(
             "isolated widget, normal appearances, displayed ink and distinct interiors",
             "reject overlap and extra clips, count visible spans",
             "at uncertain controls require independent page or annotation graphics",
+            "check original layer visibility before comparing control appearances",
             _CONTROL_MARGIN,
             _CONTROL_STATES,
             _MAX_CONTROL_SIDE,
@@ -111,6 +112,68 @@ class _Glyph:
         finally:
             mupdf.fz_close_device(draw)
         return bytes(mupdf.fz_pixmap_samples_memoryview(mask))
+
+
+class _Layers(mupdf.PdfProcessor2):
+    """Check the layers used by a control without drawing either state."""
+
+    def __init__(self, *, doc: mupdf.PdfDocument, resources: mupdf.PdfObj) -> None:
+        """Use the document's display settings and the form's own resources."""
+        super().__init__()
+        self._doc = doc
+        self._resources = resources
+        self.uncertain = False
+        self.use_virtual_op_BDC()
+        self.use_virtual_op_Do_form()
+        self.use_virtual_op_Do_image()
+        self.use_virtual_op_Tf()
+        self.use_virtual_op_SC_pattern()
+        self.use_virtual_op_gs_SMask()
+        self.use_virtual_op_sc_pattern()
+
+    def _hidden(self, layer: mupdf.PdfObj) -> bool:
+        """Check a layer or a membership condition before copying the form."""
+        return bool(
+            mupdf.pdf_is_ocg_hidden(
+                doc=self._doc, ocg=layer, rdb=mupdf.PdfResourceStack(), usage="View"
+            )
+        )
+
+    def op_BDC(self, _ctx: object, tag: str, _raw: object, layer: object) -> None:
+        """Reject hidden marks and names that need resources outside the form."""
+        if tag == "OC" and (
+            layer is None or self._hidden(mupdf.PdfObj(mupdf.ll_pdf_keep_obj(layer)))
+        ):
+            self.uncertain = True
+
+    def op_Do_form(self, *_args: object) -> None:
+        """Reject nested forms with independent clips and layer settings."""
+        self.uncertain = True
+
+    def op_Do_image(self, _ctx: object, name: str, _image: object) -> None:
+        """Check the image layer even outside marked content."""
+        image = self._resources.pdf_dict_gets("XObject").pdf_dict_gets(name)
+        layer = image.pdf_dict_gets("OC")
+        if image.pdf_is_null() or (not layer.pdf_is_null() and self._hidden(layer)):
+            self.uncertain = True
+
+    def op_SC_pattern(self, *_args: object) -> None:
+        """Withhold the state when a stroke uses a separate pattern stream."""
+        self.uncertain = True
+
+    def op_Tf(self, _ctx: object, name: str, *_args: object) -> None:
+        """Reject unresolved fonts and Type 3 glyphs with their own instructions."""
+        font = self._resources.pdf_dict_gets("Font").pdf_dict_gets(name)
+        if font.pdf_is_null() or font.pdf_dict_gets("Subtype").pdf_to_name() == "Type3":
+            self.uncertain = True
+
+    def op_gs_SMask(self, *_args: object) -> None:
+        """Reject a soft mask that could conceal a mark."""
+        self.uncertain = True
+
+    def op_sc_pattern(self, *_args: object) -> None:
+        """Withhold the state when a fill uses a separate pattern stream."""
+        self.uncertain = True
 
 
 class _Paint(pymupdf.JM_new_bbox_device_Device):
@@ -405,6 +468,7 @@ def _control_shapes(
         and shape.pdf_dict_gets("Subtype").pdf_to_name() == "Form"
         and shape.pdf_dict_gets("OC").pdf_is_null()
         and not mupdf.pdf_xobject_bbox(shape).fz_is_empty_rect()
+        and not _hidden_layer(doc=doc, shape=shape)
         for shape in (active, other)
     ):
         return None
@@ -460,6 +524,22 @@ def _distinct(*, active: bytes, displayed: pymupdf.Pixmap, other: bytes) -> bool
             if abs(pixels[i] - other[i]) >= _MIN_CONTRAST:
                 differs = True
     return differs
+
+
+def _hidden_layer(*, doc: mupdf.PdfDocument, shape: mupdf.PdfObj) -> bool:
+    """Check each appearance before the copy loses the source layer settings."""
+
+    if not doc.pdf_count_layers():
+        return False
+
+    resources = shape.pdf_dict_gets("Resources")
+    layers = _Layers(doc=doc, resources=resources)
+    cookie = mupdf.FzCookie()
+    try:
+        layers.pdf_process_contents(cookie=cookie, doc=doc, res=resources, stm=shape)
+    finally:
+        layers.pdf_close_processor()
+    return layers.uncertain or bool(cookie.errors())
 
 
 def _isolated(

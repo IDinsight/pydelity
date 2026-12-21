@@ -9,8 +9,10 @@ carries only those pages.
 # Standard Library
 import hashlib
 
+from contextlib import ContextDecorator
 from dataclasses import dataclass, field
 from pathlib import Path
+from threading import Lock
 
 # Third Party Library
 import pymupdf
@@ -29,6 +31,40 @@ TEXT_FLAGS = (
     | pymupdf.TEXT_PRESERVE_WHITESPACE
     | pymupdf.TEXT_MEDIABOX_CLIP
 )
+
+
+class _QuietPdfMessages(ContextDecorator):
+    """Keep document data in MuPDF messages out of the application's output."""
+
+    def __init__(self) -> None:
+        """Share the process-wide display settings across overlapping calls."""
+        self._lock = Lock()
+        self._active = 0
+        self._errors = False
+        self._warnings = False
+
+    def __enter__(self) -> None:
+        """Disable direct printing while PDF operations are in progress."""
+        # MuPDF can print resource names without going through our logger.
+        # Lock only the display settings so independent workers can proceed.
+        with self._lock:
+            if not self._active:
+                self._errors = pymupdf.TOOLS.mupdf_display_errors()
+                self._warnings = pymupdf.TOOLS.mupdf_display_warnings()
+                pymupdf.TOOLS.mupdf_display_errors(False)
+                pymupdf.TOOLS.mupdf_display_warnings(False)
+            self._active += 1
+
+    def __exit__(self, *_args: object) -> None:
+        """Restore the caller's choices when the last operation ends."""
+        with self._lock:
+            self._active -= 1
+            if not self._active:
+                pymupdf.TOOLS.mupdf_display_errors(self._errors)
+                pymupdf.TOOLS.mupdf_display_warnings(self._warnings)
+
+
+_quiet_pdf_messages = _QuietPdfMessages()
 
 
 @dataclass(frozen=True)
@@ -335,6 +371,7 @@ def cut_pages(
     return PdfRange(_snapshot=snapshot, first=first, last=last, pdf=pdf, source=source)
 
 
+@_quiet_pdf_messages
 def open_pdf(path: Path) -> PdfInfo:
     """Open a PDF and return its size, page count and SHA-256.
 

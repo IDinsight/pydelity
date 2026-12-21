@@ -39,7 +39,7 @@ from pydelity.extracting.schemas import RenderingSettings, Supplement
 from pydelity.pipeline import current as publication
 from pydelity.providers.profiles import PROFILES
 from pydelity.surveying.schemas import Angle
-from pydelity.utils.pdf import _read_snapshot, _Snapshot
+from pydelity.utils.pdf import _quiet_pdf_messages, _read_snapshot, _Snapshot
 
 # PDF points per inch.
 _POINTS_PER_INCH = 72
@@ -411,6 +411,7 @@ class PdfWorker:
 
         await self._finish()
 
+    @_quiet_pdf_messages
     def _close(self) -> None:
         """Release the handle on the thread that opened it."""
 
@@ -436,6 +437,7 @@ class PdfWorker:
         finally:
             self._executor.shutdown(wait=False)
 
+    @_quiet_pdf_messages
     def _open(self, source: _Snapshot | None) -> None:
         """Open a worker-local handle without rereading a bound path.
 
@@ -475,10 +477,13 @@ class PdfWorker:
         if document is None:
             raise RuntimeError("PdfWorker is used outside its async with block")
         loop = asyncio.get_running_loop()
+
+        @_quiet_pdf_messages
+        def invoke() -> ResultT:
+            return function(document)
+
         # Report writes need the same publication session as the caller.
-        return await loop.run_in_executor(
-            self._executor, copy_context().run, function, document
-        )
+        return await loop.run_in_executor(self._executor, copy_context().run, invoke)
 
     async def crop(
         self, *, box_pt: Sequence[float], page_index: int, rotation: Angle

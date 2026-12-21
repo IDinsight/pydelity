@@ -87,6 +87,12 @@ The [fourth group 4 check](#fourth-group-4-check) found no further major issue.
 The [group 1 recheck](#group-1-check-and-correction-after-group-4)
 corrected DEV-007. Covered control marks no longer change image hints,
 fill comparisons or nearby spelling evidence in the reproduced cases.
+The [second group 1 check](#second-group-1-check-and-correction)
+corrected DEV-007. A disabled layer no longer distinguishes a pair of
+visually identical controls in the reproduced cases.
+The [diagnostic correction](#second-group-1-diagnostic-correction)
+restored DEV-019. Missing resource names stay out of direct MuPDF
+output during the public operations checked.
 Groups 1 through 4 are complete at the Developer level. Fifteen of 32
 findings and 28 of 77 primary cases have their assigned implementation.
 Formal disposition remains with Reviewer. All 18 batches and resolved
@@ -500,6 +506,79 @@ locally, then confirm clean reuse.
   DEV-037 only. Suggested commit
   `fix(extraction): keep covered control graphics out of page hints`.
 
+#### Second group 1 check and correction
+
+- **Assignment.** The user requested another major-only review and
+  correction. Reopened DEV-007 for
+  [F-012](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-012)
+  and I-01, batch 1. Same approved plan, names and recovery frame.
+  Checked the previous group's inputs, requirements, design, decisions,
+  review, verification, both full issue reports and original AB and AE.
+  Same checkout, branch, test tree, tools and exclusions as the
+  [previous check](#group-1-check-and-correction-after-group-4).
+  HEAD `de70fcaf547cf72b51a4f1ef91e830b5bbf22a3f`, source tree
+  `2ea84fdf4506e22a1a7a70248ddfe72787e48271`. The previous correction
+  is in that commit. All upstream input checksums still match.
+- **Reproduction.** With recovery off, extended AB with a frame in
+  both normal appearances. Put only the selection mark on a layer
+  disabled in the source PDF. Opposite states looked identical at 72,
+  144, 200 and 300 dpi. One included a state hint and one omitted it.
+  On four fill and stroke pairs this distinguished both agents'
+  requests on both attempts. The temporary copy for comparison lost
+  the source document's layer settings. Checking just resource
+  dictionaries still missed a condition inside drawing instructions.
+  Checking those alone missed a Type 3 glyph with its own instructions.
+- **Correction.** In `utils/visibility.py` use MuPDF's processor to
+  check the original layer conditions of both normal appearances before
+  sampling either one. Withhold the state on hidden or unresolved
+  marks, unproven nested drawings or parse failure. Inspect layer and
+  resource use without collecting text. Keep the existing path when
+  there are no layers. Changed the visibility proof from
+  `0aa264256dc42aca` to `23e9dd7f6ce23c60` (SHA-256 prefixes).
+  Existing facts and page guards apply. No schema or version change.
+- **Direct checks.** Repeated the previous in-memory Python checks
+  with 17 hidden variants, both field types and four page turns.
+  All 136 pairs preserved geometry, safe text, matching pixels, facts
+  and both style measurements with no state or appearance sampling.
+  Covered property lists, images, membership conditions, nested forms,
+  patterns, indirect, inline, cyclic and inherited resources. All 72
+  visible pairs kept both states, including plain text marks, enabled
+  conditions and unrelated hidden page paint. The prior 304 pairs
+  and both failed widget reads still met their checks.
+- **Requests.** Repeated the previous offline provider commands on
+  six variants, including inline conditions, Type 3 glyphs and
+  inherited page resources. Twelve clean and 36 retry or exhaustion
+  pairs matched on pixels, hint hashes, hints, issues, requests and
+  costs. Ignored only generated message and response IDs. Verified
+  correction selection and free repeat and load. As above, extraction
+  used one of two attempts alone, two of four with verification or
+  four of four under forced retries. Image sizes, token counts, zero
+  cache use and simulated costs per attempt matched the previous check.
+- **Freshness.** Used the previous `git archive HEAD src/pydelity`
+  comparison with six temporary extractions, one complete scan and
+  one suspended scan. All eight withheld prior outputs. Estimates
+  changed nothing. Measurement was local. Refresh used three or four
+  requests on synthetic inputs and nine on each scan. All repeats
+  used zero. Mixed current and suspended indexes withheld the old
+  page and dependents, preserving the fresh page. The metadata-only
+  child accepted just the fresh neutral facts and survey.
+- **Controls.** The same eight interruption checks before, during
+  and after the fix matched the previous observations. Repeated the
+  previous focused command and DEV-019's wider offline command. Exit
+  1 on both, 77 passed and two known radio failures in 21.69 seconds,
+  then 656 passed and the same 39 failures in 126.18 seconds. Ruff
+  and ty passed. DEV-007 restored to DONE. The SHA-256 of
+  `git diff HEAD -- src/pydelity` at this point was
+  `0d42a1aa567602642ab105a08507520e120ae017c8caa0902fb997557c8c1181`.
+- **Limits.** Complex marks in layered forms can lose advisory hints.
+  Older evidence stays on disk and can require paid refresh under
+  normal consent even for unaffected inputs. Original PDF transmission
+  is unchanged. No live provider, private document, saved run edit,
+  recovery or commit. Independent testing should repeat these cases.
+  Suggested commit
+  `fix(extraction): withhold states affected by hidden PDF layers`.
+  A related native diagnostic leak is tracked under DEV-019.
+
 ---
 
 ### DEV-019 — Limit diagnostics to safe facts
@@ -670,6 +749,77 @@ reaches only the intended stand-in.
   or chained SDK exceptions can observe a change. New diagnostic producers
   must select safe facts explicitly. Whole-PDF exposure is unchanged.
   Suggested commit `fix: keep correction evidence out of diagnostics`.
+
+#### Second group 1 diagnostic correction
+
+- **Finding.** The same review reopened DEV-019 for
+  [F-018](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-018)
+  and I-03, batch 4. MuPDF printed a missing resource's name directly
+  to its configured output. That bypassed the application's safe
+  diagnostics, including with recovery off and the mark on a disabled
+  layer. Both the prior and revised control checks reproduced this.
+- **Reproduction.** Same inputs and offline harness as the
+  [visibility correction](#second-group-1-check-and-correction).
+  With `.venv/bin/python -B -c`, checked invalid drawing operations
+  and unresolved image, pattern, graphics state, font and layer
+  references on synthetic forms. Used
+  `PYTHONPATH=src .venv/bin/python -B -` with both states, a unique
+  missing image name, disposable outputs and loopback stand-ins.
+  Counted the process output because
+  the native printer bypassed the CLI runner's capture. Between
+  DEV-007 and this fix it printed the name 45 times over `measure`,
+  `estimate`, declining the CLI estimate with and without `-v`,
+  verified extraction and repeat. Corrected the harness to check
+  `PdfFacts.facts` and remove the closed CLI log sink between calls.
+- **Correction.** In `utils/pdf.py` suspend MuPDF's direct error
+  and warning display for synchronous operations. Apply this at
+  worker open, call and close in `extracting/rendering.py`, and at
+  standalone open and probe in `utils/pdf.py` and `surveying/probe.py`.
+  Restore both settings when the last operation finishes. An initial
+  lock around a whole call blocked an independent worker. The final
+  lock protects only changes to the settings and the active count.
+  Existing errors, structured diagnostics and correction paths stand.
+- **Checks.** Repeating the exact commands gave zero copies and
+  identical other output. With native warnings and errors enabled,
+  tested six forms covering three reference types and both states.
+  No marker reached the output. Twelve CLI declines exited 3 with no
+  new requests. The six extractions used 24 mock requests and repeated
+  for free. Checked all four original display settings on nested and
+  overlapping calls, successful and failed opens, a raised worker
+  exception, cancellation during work and standalone probes. Settings
+  stayed off through the last call and returned to their initial
+  values. Both workers progressed and kept their caller's context.
+- **Regression.** AE still gave two correction failures and 56 safe
+  log entries across 24 decisions. The same 36 CLI checks preserved
+  safe diagnostics, review details and recovery disclosure. Reran all
+  512 direct pairs, 48 provider pairs, eight old runs, mixed evidence,
+  the neutral metadata checks and Z, AA, AF, T, W, R, S and U. All
+  observations matched the DEV-007 results above.
+- **Repository checks.** Repeated the previous focused pytest command
+  with `tests/pydelity/utils/test_pdf.py` and
+  `tests/pydelity/extracting/test_rendering.py`. Exit 1, 87 passed,
+  two failed, five warnings in 23.74 seconds. Both radio expectations
+  at `test_probe.py:598` still require false from an empty appearance.
+  The approved rule requires unknown. DEV-019's wider offline command
+  with the same exclusions exited 1 with 656 passed, 39 failed,
+  42 warnings in 126.21 seconds.
+  Sorted failure IDs matched the previous group 1 check. All 39 remain
+  unresolved for full revalidation. Repeated the engineering checks on
+  `src`, formatting on all four changed modules and 17 checkout import
+  identities. Ruff, ty, 100% docstring coverage, workflow, Markdown,
+  assignment and diff checks passed. SHA-256 of
+  `git diff HEAD -- src/pydelity` is
+  `867beccc4ae0a32e3297c5ca2a4c0d4894703d722025506f1dbc102045ad366f`.
+- **Limits and resumption.** DEV-019 restored to DONE. The settings
+  are process-wide. Unrelated MuPDF output during an operation can
+  also be suppressed. Its internal warning buffer and earlier logs
+  are not sanitized. Independent testing should check process output
+  as well as captured application diagnostics. Same platform and
+  exclusions as above. No Windows or Python 3.14 check, paid calls,
+  recovery, private PDF, existing run or other role's artifact changes.
+  Keep the approved plan and recovery frame. Pause for DEV-037 only.
+  No commit made. Suggested commit
+  `fix(pdf): keep resource names out of native diagnostics`.
 
 ---
 
