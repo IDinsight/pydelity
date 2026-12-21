@@ -29,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `IMPLEMENTATION` `Reason`:
-`The thirteenth group 1 Developer self-check reopened DEV-007. Moving an image whose ink fell outside a clip changed which choice appeared in both page requests, retries and saved hints. The user requested correction before continuing.`
+`The fourteenth group 1 Developer self-check reopened DEV-007. Moving an invisible fill or stroke between choices changed which label reached both page requests, retries and saved hints. The user requested correction before continuing.`
 
 ## Recovery
 
