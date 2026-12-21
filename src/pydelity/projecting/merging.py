@@ -432,7 +432,7 @@ def _combine(kept: _Value, given: _Value) -> _Value | None:
     if _null(kept):
         return given
     if isinstance(kept, _Object) and isinstance(given, _Object):
-        _merge_objects(kept, given)
+        _merge_objects(given=given, kept=kept)
         return kept
     if isinstance(kept, _Array) and isinstance(given, _Array):
         if _holds_records(kept) or _holds_records(given):
@@ -1120,18 +1120,18 @@ def _merge_items(items: list[_Value], *, rule: ArrayItems) -> list[_Value]:
                 isinstance(base, _Object)
                 and isinstance(other, _Object)
                 and rule.keys
-                and _item_key(item=other, keys=rule.keys) is not None
+                and all(name in other.properties for name in rule.keys)
             ):
-                for name in rule.keys:
-                    base.properties[name] = _with_support(
-                        given=other.properties.pop(name), kept=base.properties[name]
-                    )
-            _combine(given=other, kept=base)
+                _merge_objects(given=other, kept=base, keys=rule.keys)
+            else:
+                _combine(given=other, kept=base)
         merged.append(base)
     return merged
 
 
-def _merge_objects(kept: _Object, given: _Object) -> None:
+def _merge_objects(
+    kept: _Object, given: _Object, *, keys: tuple[str, ...] = ()
+) -> None:
     """Merge an object into the one kept at the same location, property by property.
 
     Parameters
@@ -1140,6 +1140,9 @@ def _merge_objects(kept: _Object, given: _Object) -> None:
         The object kept, changed in place.
     given
         The object another answer, or another item, gives.
+    keys
+        Fields that matched these records. Keep their first spelling and
+        collect support from both records.
     """
 
     kept.citations.update(given.citations)
@@ -1150,7 +1153,12 @@ def _merge_objects(kept: _Object, given: _Object) -> None:
         if name not in kept.properties:
             kept.properties[name] = value
             continue
-        merged = _combine(kept.properties[name], value)
+        if name in keys:
+            kept.properties[name] = _with_support(
+                given=value, kept=kept.properties[name]
+            )
+            continue
+        merged = _combine(given=value, kept=kept.properties[name])
         if merged is None:
             kept.conflicts.setdefault(name, []).append(value)
         else:

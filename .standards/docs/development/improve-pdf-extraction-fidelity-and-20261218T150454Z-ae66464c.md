@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Twenty-six of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Twenty-seven of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -73,10 +73,11 @@ The [ninth check](#ninth-group-3-check) found no further major issue.
 DEV-034 begins group 4 by keeping impossible table joins from dropping
 rows or stopping assembly. DEV-035 keeps mixed source content attached
 to its places through assembly, projection and restart.
-Fourteen of 32 findings and 27 of 77 primary cases have their assigned
-implementation. Formal disposition remains with Reviewer. All 18 batches
-and resolved controls remain in the plan. Group 3 is complete at the
-Developer level. Pause for explicit continuation with DEV-036 only.
+DEV-036 keeps malformed proposed keys from controlling record merges.
+Groups 1 through 4 are complete at the Developer level. Fifteen of 32
+findings and 28 of 77 primary cases have their assigned implementation.
+Formal disposition remains with Reviewer. All 18 batches and resolved
+controls remain in the plan. Pause for explicit continuation with DEV-037 only.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -6309,7 +6310,7 @@ without an exception.
 
 ### DEV-036 — Disable malformed retained key rules before merge
 
-`Status`: `PENDING` `Depends On`: `DEV-033` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-033` `Acceptance`:
 `AC-017, AC-028, AC-029`
 
 Batch 6 · I-28
@@ -6336,6 +6337,153 @@ Run `proposing/test_validators.py`, `projecting/test_projection.py`. AI, AM and
 AN with two matching items and a repeated generated key. Verify distinct
 unsupported items, no exception on reload and retry, normal grouping with a
 valid key and supplied-schema rejection before spend.
+
+**Developer self-check · [F-030](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-030) · I-28**
+
+- **Inputs.** Started clean in `/Users/tzz/Projects/private/idi/pydelity`,
+  `tz6/evals`, HEAD `22a1b0839f76e833ec82cae6030f32e9beb3a88b`, source
+  tree `02443408499818fb33bc7aca1a8acf6acae0969e`, tests
+  `d491308ce053cc437ee51470c42d296182dedc99`. Entry SHA-256 prefixes
+  for plan and state were `037f8ff1fc064c31` and `77b13bf760e9a158`.
+  Checked the approved step, handoff and frame 1 against scope
+  `3b46a2b06efc5746`, design `c3082b239987d61b`, context
+  `3ca8d32462a98cf7`, verification `36867857342dd76a`, implementation
+  review `1efaaa02ad1a5b42` including AI, AM and AN at `3bf3db2`,
+  decisions `3ad365ffa85105a0`, `artifacts/issues_to_fix.md`
+  `33af226c65e87237` and `artifacts/issues_validation.md`
+  `2a5630af3517b70b`. Full decisions and reports unchanged.
+- **Before.** Ran `PYTHONPATH=src .venv/bin/python -B -c` with the
+  review's synthetic values and the current place constructor. AI, AM
+  and AN each gave the repeated-field warning, passing window checks
+  and a caught `KeyError` on the second matching record. The array walk
+  accepted any nonempty string list. The merge grouped by the repeated
+  field, then removed it twice from the second contributor. In a full
+  run with two sections and one equal value per window, three proposal
+  attempts retained the warning. Both windows passed. After eight
+  responses the run failed at `projecting/merging.py:1127`. Restart
+  failed there with no new request. Neither domain nor coverage loaded.
+- **Change.** In `src/pydelity/proposing/validators.py`, `key_fields`
+  uses the existing item reference lookup and key checks. A usable
+  list names distinct required item properties in order. In
+  `projecting/validators.py`, use those fields only when each applicable
+  array node agrees. Invalid keys leave place matching in effect for
+  checks, grouping and IDs. In `projecting/merging.py`, process each
+  matching property once while combining objects. Keep the first key
+  spelling and both sources without removing anything from the second
+  object. Kept the original schema, warning, prompts, retry limits,
+  supplied-input checks, public formats and reuse rules.
+- **Direct checks.** Repeating AI, AM and AN changed only the three
+  crashes. Each produced two records with separate support pointers.
+  AM's single required key produced one record with two sources.
+  Compared 342 combinations of item types, references, key forms and
+  required fields against the schema check, plus 36 pairs of applicable
+  nodes. Checked literal and Unicode names, local missing fields and
+  shared context. In 63 place-based cases the key reader was never called.
+  A unique shared place allowed a join. Distinct, absent, unknown,
+  furniture or sibling-shared places did not. A disagreement at a real
+  shared place kept its conflict. Checked nine single and compound key
+  controls, first spelling and both copies' support. Observed 100 object
+  merges without changes to the incoming contributor.
+- **Application.** Ran `PYTHONPATH=src .venv/bin/python -B -` on macOS,
+  Python 3.13.9, with disposable roots, a synthetic blank page, dummy
+  credentials, loopback providers, external connections blocked and
+  supplement disabled. With plain text off, plans of 15 requests used
+  eight for a repeated key and six for a valid key or position. Two
+  equal values at different places stayed separate with the retained
+  failure, correct IDs, citations and coverage. The full warning stayed
+  in schema notes, review and HTML. The domain and coverage fingerprints
+  matched on load and restart. Seven malformed proposals including a
+  referenced duplicate, optional and unknown fields, empty and non-string
+  keys each kept two records. A valid reference merged once. Absent and
+  unknown citations retained both records with their own warnings.
+  Two identical siblings per answer stayed four records.
+- **Corrections.** Checked zero, one and two retries. A valid second
+  proposal or accepted verifier correction restored grouping. Three
+  failed reviews could not replace a valid original or suppress a
+  retained key issue. Enabling review later used one review and two
+  changed window requests. Turning it off reused the result. Supplied
+  inline and referenced duplicates and an invalid edit failed estimate
+  and execution before any request. Restoring unchanged bytes reused
+  the answer. Correcting a retained proposal as an edit used one mapper
+  and two projectors. The CLI returned 2 for invalid input and 0 for
+  both generated cases. It showed the check name and kept details in
+  the outputs.
+- **Restart and failure.** Ran `.venv/bin/python -B -` with
+  `git archive HEAD src/pydelity` in a temporary root. A separate
+  interpreter reproduced the crash twice each with inline and referenced
+  item schemas. Both failed runs completed under the changed checkout
+  with no new request or cost. Compared saved window, proposal, notes and
+  document bytes and the ledger. Also forced failure before merge,
+  cancellation before publication and an error writing coverage. Running,
+  failed and interrupted records withheld incomplete pairs. Estimates
+  left `current.json` unchanged. Reload and local rebuild agreed, also
+  after moving aside coverage in disposable runs. Pauses at one, two,
+  three and six responses and refusal at USD 0.0001 preserved the
+  answers. Only the two projectors remained.
+- **Providers.** With projection review the Opus 5.5, GPT-6.3 Astra and
+  Gemini 4 Neon stand-ins planned 18 requests. Repeated and valid keys
+  used ten and eight responses, 30000/24000 input and 6000/4800 output
+  tokens, zero cache reads or writes and one 1688 × 2184 image each.
+  Synthetic totals respectively were USD 0.240/0.192, 0.480/0.384 and
+  0.180/0.144. No unresolved attempts or extra grants. Standalone
+  projection reused the schema, domain, coverage and ledger for free.
+  Fixed temporary probes that expected a full-run record after standalone
+  projection, shadowed the loopback connection function or removed an
+  already absent test field. Repeated all three successfully.
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --show-capture=no --disable-warnings -n 4 \
+  tests/pydelity/proposing/test_validators.py \
+  tests/pydelity/projecting/test_projection.py
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --show-capture=no --disable-warnings --doctest-modules \
+  src/pydelity/proposing/validators.py src/pydelity/projecting/validators.py src/pydelity/projecting/merging.py
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --show-capture=no --disable-warnings \
+  tests/pydelity/proposing/test_domain_schema.py \
+  tests/pydelity/test_cli.py::test_a_final_proposal_failing_a_check_is_kept_and_its_issue_listed \
+  tests/pydelity/test_cli.py::test_a_failing_user_schema_stops_the_run_before_any_request
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=no --disable-warnings -n 4 \
+  --ignore=tests/pydelity/extracting/test_replay.py \
+  --deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models \
+  --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant \
+  --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results \
+  --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest \
+  tests
+```
+
+- **Existing tests.** The focused run passed 62 with 25 warnings in
+  13.97 seconds and the doctests passed 20 with five warnings in 1.77
+  seconds, both exit 0. Wider runs before and after exited 1 with 656
+  passed, 39 failed and 42 warnings in 124.44 and 124.31 seconds.
+  Both had the same failed IDs as DEV-035. The extra schema and CLI
+  selection exited 1 with 38 passed, three failed and five warnings in
+  58.05 seconds. Two assertions expect detailed schema messages on stderr.
+  One expects provider error text. Preserved the privacy boundary.
+  All 39 baseline failures remain unresolved.
+- **Engineering.** Wrapped one long support call. Passed
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache src/pydelity/proposing/validators.py src/pydelity/projecting/validators.py src/pydelity/projecting/merging.py`,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  at 100% with a disposable badge. Verified twelve checkout imports using
+  `.venv/bin/python -B -c`, `find_spec` and `Path.samefile`.
+  `git diff HEAD -- src/pydelity | shasum -a 256` gave
+  `7ee0ef8733507a4e10f4f1bd7674d127299f925b64443d594c5133b997acc1e7`.
+- **Limits.** Checked application and re-merge of retained answers.
+  No migration of published pairs. Broader grouping across contributors,
+  numeric equality and unresolved key values remain with DEV-056 and
+  DEV-057. No live calls, actual charges, obscured-content recovery,
+  private PDF or saved run changes, Windows or Python 3.14 checks.
+  Preserved tests, issue reports and other roles' evidence. No commit.
+  Suggested commit `fix(projection): ignore malformed retained array keys`.
+- **Resumption.** Passed `node .standards/bin/check.mjs`,
+  `markdownlint-cli2 --no-globs` on this plan and `.standards/STATE.md`
+  and `git diff --check`. Checked assignments and controls with
+  `.venv/bin/python -B -`. After DEV-036, 27 steps are done and 35
+  remain. Assigned implementations cover 15 of 32 findings and 28 of
+  77 primary cases. Group 4 is complete at the Developer level.
+  Preserve all 18 batches, resolved controls, the ninth group 3 check,
+  handoff and recovery frame 1. No gate reached. Wait for explicit
+  continuation with DEV-037 only.
 
 ---
 

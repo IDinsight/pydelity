@@ -1877,6 +1877,34 @@ def escape(name: str) -> str:
     return name.replace("~", "~0").replace("/", "~1")
 
 
+def key_fields(node: _Node, *, schema: _Node) -> tuple[str, ...]:
+    """Give the fields of an array key that passes the schema's key check.
+
+    Parameters
+    ----------
+    node
+        The array's schema node.
+    schema
+        The whole schema, for following references to the item type.
+
+    Returns
+    -------
+    tuple[str, ...]
+        Distinct required item properties in the order given. An absent,
+        positional or invalid key supplies no fields.
+    """
+
+    keys = node.get("x-key")
+    if not isinstance(keys, list):
+        return ()
+
+    # A proposed schema can reach projection with unresolved key failures.
+    item = _array_item(node=node, schema=schema)
+    if item is None or _key_problems(item=item, node=node):
+        return ()
+    return tuple(name for name in keys if isinstance(name, str))
+
+
 def node_types(node: _Node) -> list[str]:
     """List the JSON types a node's ``type`` names.
 

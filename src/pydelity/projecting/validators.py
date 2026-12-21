@@ -23,8 +23,8 @@ domain schema in use in one way:
   ``$ref`` chain, else none.
 - An array node is a node whose ``type`` includes ``array``, or a node with no
   ``type`` that has ``items``. An array's items are told apart by key fields when all
-  of its array nodes give the same ``x-key`` and it lists field names. Otherwise they
-  are told apart by places. So when a record fits several ``anyOf`` choices that key
+  of its array nodes give the same valid list of key fields. Otherwise they are
+  told apart by places. So when a record fits several ``anyOf`` choices that key
   one of its arrays differently, or only one of which keys it, the array's items are
   told apart by places.
 - An answer holds the domain's root object, filled from one window. Keyword values
@@ -88,6 +88,7 @@ from pydelity.projecting.prompts import citation_property, object_node, support_
 from pydelity.projecting.support import contributions, without_marker
 from pydelity.proposing.validators import (
     escape,
+    key_fields,
     node_types,
     ref_pointer,
     ref_target,
@@ -450,44 +451,45 @@ def _admits(walk: _Walk, value: JsonValue, *, node: _Node, pointer: str) -> bool
     return True
 
 
-def _array_items(nodes: Sequence[tuple[str, _Node]]) -> ArrayItems:
-    """Tell how an array's items are told apart, from its schema nodes.
+def _array_items(nodes: Sequence[tuple[str, _Node]], *, schema: _Node) -> ArrayItems:
+    """Choose how to identify the items of an array.
 
     Parameters
     ----------
     nodes
         The array's schema nodes, with their JSON Pointers.
+    schema
+        The whole schema, for following references to the item type.
 
     Returns
     -------
     ArrayItems
-        Key fields when every array node among the nodes gives the same ``x-key`` and
-        it is a non-empty list of field names. Otherwise the items are told apart by
-        places: for ``"position"``, array nodes that give different ``x-key`` values
-        or none, an ``x-key`` of another form, and no array node.
+        The key fields when every array node gives the same valid list in the
+        same order. Otherwise, identify records by their places.
 
     Examples
     --------
-    >>> _array_items([("/a", {"type": "array", "x-key": ["name"]})])
+    >>> item = {
+    ...     "type": "object",
+    ...     "properties": {"name": {"type": "string"}},
+    ...     "required": ["name"],
+    ... }
+    >>> node = {"type": "array", "items": item, "x-key": ["name"]}
+    >>> _array_items(nodes=[("", node)], schema=node)
     ArrayItems(by_places=False, keys=('name',))
-    >>> _array_items(
-    ...     [
-    ...         ("/a", {"type": "array", "x-key": ["name"]}),
-    ...         ("/b", {"type": "array", "x-key": "position"}),
-    ...     ]
-    ... )
+    >>> repeated = node | {"x-key": ["name", "name"]}
+    >>> _array_items(nodes=[("", repeated)], schema=repeated)
+    ArrayItems(by_places=True, keys=())
+    >>> other = node | {"x-key": "position"}
+    >>> _array_items(nodes=[("/a", node), ("/b", other)], schema={})
     ArrayItems(by_places=True, keys=())
     """
 
-    given = [node.get("x-key") for _, node in nodes if _array_node(node)]
-    key = given[0] if given else None
-    if (
-        isinstance(key, list)
-        and key
-        and all(isinstance(name, str) for name in key)
-        and all(other == key for other in given)
-    ):
-        return ArrayItems(keys=tuple(name for name in key if isinstance(name, str)))
+    rules = [
+        key_fields(node=node, schema=schema) for _, node in nodes if _array_node(node)
+    ]
+    if rules and rules[0] and all(rule == rules[0] for rule in rules):
+        return ArrayItems(keys=rules[0])
     return ArrayItems(by_places=True)
 
 
@@ -1584,7 +1586,7 @@ def _walk_array(
         Its schema nodes, with their JSON Pointers.
     """
 
-    item = _array_items(nodes)
+    item = _array_items(nodes=nodes, schema=walk.schema)
     walk.arrays[at] = item
     items = [
         (f"{pointer}/items", found)
