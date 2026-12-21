@@ -34,7 +34,13 @@ _MAX_CONTROL_SIDE = 1024
 _MAX_SIDE = 20_000
 _MIN_CONTRAST = 24
 _MIN_COVERAGE = 16
+_OPAQUE = 255
 _SAMPLE_DPI = 144
+_TEXT_FIELDS = (
+    pymupdf.PDF_WIDGET_TYPE_COMBOBOX,
+    pymupdf.PDF_WIDGET_TYPE_LISTBOX,
+    pymupdf.PDF_WIDGET_TYPE_TEXT,
+)
 _TILE = 32
 
 type _Character = tuple[int, float, float]
@@ -53,6 +59,8 @@ VISIBILITY_SHA256 = fingerprint(
         "glyphs": [
             "uncovered glyph coverage with displayed contrast and complete spans",
             "bound covering paint by rectangular clips",
+            "use complete visible text from frontmost widgets for value hints",
+            "keep visible list options without inferring a selection",
             _MAX_SIDE,
             _MIN_COVERAGE,
             TEXT_FLAGS | pymupdf.TEXT_IGNORE_ACTUALTEXT,
@@ -66,6 +74,15 @@ VISIBLE_PAGE = (
     "Use only the displayed pages and supplied evidence. Never search the PDF for "
     "hidden layers, covered text or undisplayed form values."
 )
+
+
+@dataclass
+class _Fields:
+    """Separate covered graphics, masked text and attributable field text."""
+
+    covered: list[pymupdf.Rect]
+    excluded: list[pymupdf.Rect]
+    front: list[tuple[mupdf.PdfAnnot, pymupdf.Rect]]
 
 
 @dataclass
@@ -526,6 +543,103 @@ def _distinct(*, active: bytes, displayed: pymupdf.Pixmap, other: bytes) -> bool
     return differs
 
 
+def _field_blocks(
+    *, flags: int, page: pymupdf.Page, widget: mupdf.PdfAnnot
+) -> list[dict[str, Any]]:
+    """Keep a frontmost widget's lines separate from earlier text at the same spot."""
+
+    # Match the unrotated coordinates of the page's measured spans.
+    bounds = page.rect * page.derotation_matrix
+    text = mupdf.FzStextPage(mupdf.FzRect(*bounds))
+    device = mupdf.fz_new_stext_device(options=mupdf.FzStextOptions(flags), page=text)
+    cookie = mupdf.FzCookie()
+    try:
+        mupdf.pdf_run_annot(
+            annot=widget,
+            cookie=cookie,
+            ctm=mupdf.FzMatrix(*page.derotation_matrix),
+            dev=device,
+        )
+    finally:
+        mupdf.fz_close_device(device)
+    if cookie.errors():
+        return []
+    blocks = pymupdf.TextPage(text).extractRAWDICT()["blocks"]
+    for block in blocks:
+        block["widget_xref"] = widget.pdf_annot_obj().pdf_to_num()
+        block["listbox"] = widget.pdf_widget_type() == pymupdf.PDF_WIDGET_TYPE_LISTBOX
+    return blocks
+
+
+def _field_widgets(page: pymupdf.Page) -> _Fields:
+    """Find frontmost text and choice widgets in the page's paint order."""
+
+    # Include inline widgets even when they have no object number and
+    # PyMuPDF cannot load them individually.
+    widgets = []
+    widget = mupdf.pdf_page_from_fz_page(page.this).pdf_first_widget()
+    while widget:
+        box = pymupdf.Rect(widget.pdf_bound_widget()) * page.derotation_matrix
+        widgets.append((widget, box))
+        widget = widget.pdf_next_widget()
+
+    excluded = [annot.rect for annot in page.annots()]
+    covered = []
+    front = []
+    later = []
+    for widget, box in reversed(widgets):
+        if _masked(page=page, widget=widget):
+            excluded.append(box)
+            covered.append(box)
+        elif widget.pdf_widget_type() in _TEXT_FIELDS:
+            if any(box.intersects(other) for other in later):
+                covered.append(box)
+            else:
+                front.append((widget, box))
+        later.append(box)
+    front.reverse()
+    return _Fields(covered=covered, excluded=excluded, front=front)
+
+
+def _filter_spans(
+    blocks: list[dict[str, Any]],
+    *,
+    excluded: list[pymupdf.Rect],
+    visible: set[_Character],
+) -> set[_Character]:
+    """Keep whole spans with proven ink and return the characters used."""
+
+    incomplete = set()
+    used = set()
+    for block in blocks:
+        for line in block["lines"]:
+            kept = []
+            for span in line["spans"]:
+                if span["alpha"] != _OPAQUE or any(
+                    rect.intersects(span["bbox"]) for rect in excluded
+                ):
+                    continue
+                chars = {
+                    (ord(char["c"]), *char["origin"])
+                    for char in span["chars"]
+                    if not char["c"].isspace()
+                }
+                if chars <= visible:
+                    span["text"] = "".join(char["c"] for char in span["chars"])
+                    kept.append(span)
+                    used.update(chars)
+            if len(kept) != len(line["spans"]) and "widget_xref" in block:
+                incomplete.add(block["widget_xref"])
+            line["spans"] = kept
+        block["lines"] = [line for line in block["lines"] if line["spans"]]
+    # A surviving fragment cannot prove a full value. A list can still show
+    # individual choices even when another row falls outside its window.
+    for block in blocks:
+        if block.get("widget_xref") in incomplete and not block["listbox"]:
+            del block["widget_xref"]
+    return used
+
+
 def _hidden_layer(*, doc: mupdf.PdfDocument, shape: mupdf.PdfObj) -> bool:
     """Check each appearance before the copy loses the source layer settings."""
 
@@ -570,29 +684,21 @@ def _isolated(
     )
 
 
-def _masked_widgets(page: pymupdf.Page) -> list[pymupdf.Rect]:
-    """Exclude unreadable and masked fields without losing other fields."""
-    masked = []
-    for xref, kind, *_ in page.annot_xrefs():
-        if kind != pymupdf.PDF_ANNOT_WIDGET or not xref:
-            continue
-        try:
-            widget = page.load_widget(xref)
-        except Exception:
-            if page.parent is None:
-                raise
-            rect = page.parent.xref_get_key(xref, "Rect")[1].strip("[]")
-            masked.append(
-                pymupdf.Rect([float(x) for x in rect.split()])
-                * page.transformation_matrix
-            )
-            continue
-        if (
-            widget.field_display in {1, 3}
-            or widget.field_flags & pymupdf.PDF_TX_FIELD_IS_PASSWORD
-        ):
-            masked.append(widget.rect)
-    return masked
+def _masked(*, page: pymupdf.Page, widget: mupdf.PdfAnnot) -> bool:
+    """Exclude masked or unreadable fields without losing other fields."""
+
+    xref = widget.pdf_annot_obj().pdf_to_num()
+    if not xref:
+        return True
+    try:
+        field = page.load_widget(xref)
+    except Exception:
+        return True
+    return bool(
+        field.field_display in {1, 3}
+        or field.field_flags & pymupdf.PDF_TX_FIELD_IS_PASSWORD
+        or widget.pdf_annot_flags() & pymupdf.PDF_ANNOT_IS_INVISIBLE
+    )
 
 
 def _page_paint(
@@ -658,10 +764,10 @@ def _uncertain_controls(
         ):
             return [], []
         controls = list(page.widgets(types=_CONTROL_TYPES))
-        if not controls:
-            return None
-        known = visible_controls(page)
-        boxes = [widget.rect for widget in controls if widget.xref not in known]
+        boxes = _field_widgets(page).covered
+        if controls:
+            known = visible_controls(page)
+            boxes.extend(widget.rect for widget in controls if widget.xref not in known)
         if not boxes:
             return None
         return boxes, _page_paint(page, annotations=True)
@@ -747,23 +853,19 @@ def visible_blocks(page: pymupdf.Page, *, styles: bool = False) -> list[dict[str
         if not blocks:
             return []
         visible = _visible(page)
-        excluded = [annot.rect for annot in page.annots()]
-        excluded.extend(_masked_widgets(page))
-        for block in blocks:
-            for line in block["lines"]:
-                for span in line["spans"]:
-                    span["text"] = "".join(char["c"] for char in span["chars"])
-                line["spans"] = [
-                    span
-                    for span in line["spans"]
-                    if not any(rect.intersects(span["bbox"]) for rect in excluded)
-                    and all(
-                        char["c"].isspace()
-                        or (ord(char["c"]), *char["origin"]) in visible
-                        for char in span["chars"]
-                    )
-                ]
-            block["lines"] = [line for line in block["lines"] if line["spans"]]
+        fields = _field_widgets(page)
+        # MuPDF can merge coincident letters across widgets. Measure the
+        # frontmost fields separately, then require ink on the ordinary
+        # composite and keep each displayed character just once.
+        field_blocks = [
+            block
+            for widget, box in fields.front
+            if not any(box.intersects(rect) for rect in fields.excluded)
+            for block in _field_blocks(flags=flags, page=page, widget=widget)
+        ]
+        used = _filter_spans(field_blocks, excluded=fields.excluded, visible=visible)
+        _filter_spans(blocks, excluded=fields.excluded, visible=visible - used)
+        blocks.extend(field_blocks)
     except Exception:
         # Malformed appearances and unsupported device operations cost only hints.
         return []

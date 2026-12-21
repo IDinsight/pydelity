@@ -48,7 +48,7 @@ from pydelity.surveying.schemas import (
 )
 from pydelity.utils.pdf import TEXT_FLAGS, _quiet_pdf_messages
 from pydelity.utils.text import normalize_line
-from pydelity.utils.visibility import visible_blocks, visible_controls
+from pydelity.utils.visibility import _TEXT_FIELDS, visible_blocks, visible_controls
 
 # Items of a PDF array as PyMuPDF prints it: references, inline dictionaries and
 # integers (marked-content IDs).
@@ -165,6 +165,8 @@ class _Line:
         The line's box on the displayed page, in points.
     text
         The line's text, stripped.
+    widget_xref
+        The widget that displayed the text, when known.
     """
 
     angle: Angle | None
@@ -173,6 +175,7 @@ class _Line:
     edge_distance: float
     rect: pymupdf.Rect
     text: str
+    widget_xref: int | None
 
 
 @dataclass
@@ -207,6 +210,7 @@ def _aggregate_lines(*, page: pymupdf.Page, visible: list[_Line]) -> list[_Line]
                 types=(
                     pymupdf.PDF_WIDGET_TYPE_CHECKBOX,
                     pymupdf.PDF_WIDGET_TYPE_RADIOBUTTON,
+                    *_TEXT_FIELDS,
                 )
             )
         ]
@@ -657,11 +661,19 @@ def _form_field(
             value=None,
         )
 
-    # Export values and unselected choices may never appear on the page.
-    appearance = {
-        line.text for line in lines if box.contains((line.rect.tl + line.rect.br) / 2)
-    }
-    value = widget.field_value if widget.field_value in appearance else None
+    # Stored values can be stale. Use only a single complete line printed
+    # by this widget. A list of choices does not establish a selection.
+    appearance = [
+        line.text
+        for line in lines
+        if line.widget_xref == widget.xref
+        and box.contains((line.rect.tl + line.rect.br) / 2)
+    ]
+    value = (
+        appearance[0]
+        if field_type in {"text", "combobox"} and len(appearance) == 1
+        else None
+    )
     options = []
     for choice in widget.choice_values or []:
         option = str(choice[-1]) if isinstance(choice, (list, tuple)) else str(choice)
@@ -841,6 +853,7 @@ def _lines(page: pymupdf.Page, *, aggregate: bool = False) -> list[_Line]:
                     edge_distance=min(rect.y0, height - rect.y1),
                     rect=rect,
                     text=text,
+                    widget_xref=block.get("widget_xref"),
                 )
             )
     return lines

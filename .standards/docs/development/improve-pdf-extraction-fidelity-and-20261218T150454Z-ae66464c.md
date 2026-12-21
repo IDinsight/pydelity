@@ -93,6 +93,9 @@ visually identical controls in the reproduced cases.
 The [diagnostic correction](#second-group-1-diagnostic-correction)
 restored DEV-019. Missing resource names stay out of direct MuPDF
 output during the public operations checked.
+The [third group 1 check](#third-group-1-check-and-correction)
+corrected DEV-007. A visible word on a covering widget no longer
+qualifies the answer beneath it for a value hint.
 Groups 1 through 4 are complete at the Developer level. Fifteen of 32
 findings and 28 of 77 primary cases have their assigned implementation.
 Formal disposition remains with Reviewer. All 18 batches and resolved
@@ -578,6 +581,110 @@ locally, then confirm clean reuse.
   Suggested commit
   `fix(extraction): withhold states affected by hidden PDF layers`.
   A related native diagnostic leak is tracked under DEV-019.
+
+#### Third group 1 check and correction
+
+- **Finding.** The user requested another major-only check and fixes.
+  Reopened DEV-007 for
+  [F-012](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-012)
+  and I-01, batch 1. The same attribution problem affected text and
+  choice fields. DEV-019,
+  [F-018](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-018)
+  and I-03 required no further change. The approved plan, names, public
+  contracts, assignments and formal dispositions stand.
+- **Inputs.** Same checkout and branch as the
+  [second check](#second-group-1-check-and-correction), initially clean.
+  HEAD `4156cfb15db27e1ac325fbfcd843db74a8d54e98`, source tree
+  `fa9153456063c2305bab81520d553c8b2073fb8d`, tests
+  `d491308ce053cc437ee51470c42d296182dedc99`. The prior changes are
+  in HEAD. Rechecked the active assignment, handoff, frame 1, context,
+  decisions, requirements, design, formal review, verification and
+  both full issue reports. Input hashes match DEV-007. Same macOS,
+  Python 3.13.9, PyMuPDF 2.1, approved fixtures, disposable outputs,
+  recovery off, dummy credentials and loopback stand-ins. Used
+  `.venv/bin/python -B -c` and `PYTHONPATH=src .venv/bin/python -B -`.
+- **Before.** Extended AB with an opaque text widget covering a text
+  field, combo box, list box or field on a disabled layer. The hidden
+  answer either matched the word on top or differed from it. The
+  probe accepted any visible line centered in the box. At 72, 144,
+  200 and 300 dpi each pair had identical pixels. Only the match
+  produced a value hint. All four requests in each verified retry
+  case distinguished the pair, including both agents' second attempts.
+  MuPDF could merge coincident letters, altering the spelling guide
+  or style comparison. Changing hidden length also changed page
+  totals. Covered image and fill marks could still affect hints.
+- **Correction.** In `utils/visibility.py` check the widget paint
+  order, including inline widgets. Measure frontmost text and choice
+  appearances separately in displayed coordinates. Require visible
+  ink on the ordinary composite, exclude masked and overlapping
+  evidence, and count each glyph once. Apply the existing graphic
+  safeguards at covered fields. In `surveying/probe.py` keep the
+  source widget with each measured line and use visible lines for
+  totals at those fields. Use a single complete displayed line as the
+  advisory text or combo value. Invisible ink at the same position
+  and stale stored values cannot qualify the hint. A list can show
+  several choices without identifying a selection. Keep visible
+  options and withhold the selected value. Changed the shared
+  visibility proof from `23e9dd7f6ce23c60` to `5c9ada9fda21aebc`
+  (SHA-256 prefixes). No schema or version change.
+- **Direct checks.** All 252 new pairs passed. Across four turns,
+  128 covered pairs and 64 length or prefix variants matched on
+  pixels, facts, ordinary and styled text. Checked the lower widget
+  was never measured separately. The cover, independent text field,
+  picture and fill survived. Eight exposed pairs retained values and
+  12 list, unpainted and disabled pairs withheld them. Forty more
+  covered coincident invisible text, stale appearances, clipped,
+  transparent, blank, multiline and incomplete displays. Two injected
+  failures withheld values and kept geometry. All 160 comparisons
+  with model choices agreed with the expected advisory behavior.
+  The prior 512 control pairs and original AB also passed.
+- **Refinements.** Inset the synthetic diagonal stroke after the edge
+  remained discernible at one resolution. Repeated the equal-pixel
+  checks. The first complete-value check dropped a visible list
+  option when the next row was clipped. Corrected this and repeated
+  the matrix. Using a temporary `git archive HEAD src/pydelity`,
+  compared first-page text, size, font and bounds digests with styles
+  off and on for the W-9, the approved scan, Arabic publication and
+  Japanese gazette fixtures. All eight matched. The W-9 retained 23
+  fields, no values when blank and one after filling one in memory.
+- **Agent and reuse checks.** Paired ten synthetic variants through
+  estimate, extraction, load and repeat. All 20 clean and 60 forced
+  retry or exhaustion pairs matched on extractor and verifier bodies,
+  pixels, hint hashes, hints, issues, estimates and simulated costs.
+  Excluded generated message and response IDs only. The request,
+  image, token, cache and cost counts per case matched the previous
+  check. Repeated the old-output comparison for six field extractions
+  and full and suspended scans. All eight withheld old results, left
+  files intact on estimate, remeasured locally and repeated for free
+  after refresh. Mixed output and candidate pages and neutral copies
+  passed the same checks. Z, AA, AF, T, W, R, S and U matched the
+  prior baseline before and after correction.
+- **Diagnostics.** Repeated AE, the 36 CLI cases and the
+  [native output and worker checks](#second-group-1-diagnostic-correction).
+  The 56 captured messages and application and native outputs were
+  free of the markers. All four display settings survived overlapping
+  workers, cancellation, nested calls and exceptions.
+- **Repository checks.** Repeated the second diagnostic correction's
+  focused and wider pytest commands and exclusions. Both exited 1.
+  Focused had 87 passed, two known radio failures and five warnings
+  in 23.79 seconds. The assertions at `test_probe.py:598` expect
+  false for an empty appearance. The approved rule requires unknown.
+  Wider had 656 passed, 39 failed and 42 warnings in 128.40 seconds.
+  Sorted failure IDs matched the previous check. All 39 remain open
+  for full revalidation. Repeated the engineering commands on `src`
+  with formatting on both changed modules. Ruff, ty, 17 checkout
+  imports, 100% docstring coverage, workflow, Markdown, assignment
+  and diff checks passed. SHA-256 of `git diff HEAD -- src/pydelity`
+  is `ecb4df9ac9ba8e258217b49abe39d4c2c44dd3a57941f3e66094ef9515da0d80`.
+- **Limits and resumption.** Restored DEV-007 to DONE. Complex or
+  overlapping fields can lose hints. A displayed value can differ
+  from the stored entry. Prior results stay on disk and may need
+  paid refresh with normal consent. Whole-PDF exposure is unchanged.
+  No live calls, recovery, private PDF or saved run changes, Windows
+  or Python 3.14 check, other role edits or commit. Independent testing
+  should repeat the overlap, stale value and clipped list cases. Keep
+  frame 1 and pause for DEV-037 only. Suggested commit
+  `fix(extraction): bind field hints to visible widget text`.
 
 ---
 
