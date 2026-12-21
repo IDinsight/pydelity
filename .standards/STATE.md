@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-034 only to bound repeated headers before applying a verdict?`
+`Continue with DEV-035 only to keep mixed source components attached to their places?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

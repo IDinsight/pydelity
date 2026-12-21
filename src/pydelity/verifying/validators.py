@@ -290,7 +290,7 @@ def _alternatives(values: Sequence[str]) -> str:
 
 
 def _append_rows_problems(piece: _Piece) -> list[CheckFailure]:
-    """Check that ``repeated_header_rows`` fits the later table of ``append_rows``.
+    """Check that ``append_rows`` has rows to join and fits the later table.
 
     Parameters
     ----------
@@ -300,8 +300,8 @@ def _append_rows_problems(piece: _Piece) -> list[CheckFailure]:
     Returns
     -------
     list[CheckFailure]
-        A ``joins`` failure when the later table item has no table, or when
-        ``repeated_header_rows`` is below 0 or above its number of rows.
+        A ``joins`` failure for a missing row or an invalid later row count.
+        The header check covers the earlier table for positive counts.
     """
 
     start = piece.start
@@ -310,13 +310,28 @@ def _append_rows_problems(piece: _Piece) -> list[CheckFailure]:
 
     rows = _table_rows(start)
     count = piece.piece.repeated_header_rows
-    if rows is None:
+    if not rows:
         return [
             _failure(
-                "joins",
-                f"{piece.name} appends rows to {start.id}, a table item with no table",
+                check="joins",
                 details={"item": start.id},
+                message=f"{piece.name} appends rows, but {start.id} has no table rows",
                 page=piece.later,
+            )
+        ]
+    end = piece.end
+    if (
+        count == 0
+        and end is not None
+        and end.kind == ItemKind.TABLE
+        and not _table_rows(end)
+    ):
+        return [
+            _failure(
+                check="joins",
+                details={"item": end.id},
+                message=f"{piece.name} appends rows, but {end.id} has no table rows",
+                page=piece.earlier,
             )
         ]
     if count is not None and not 0 <= count <= len(rows):
@@ -1581,9 +1596,8 @@ def _header_row_problems(piece: _Piece, *, count: int) -> list[CheckFailure]:
     Returns
     -------
     list[CheckFailure]
-        A ``header_rows`` failure when either table is missing, when the later table
-        has fewer rows, or when one of its first ``count`` rows matches none of the
-        earlier table's rows left in order.
+        A ``header_rows`` failure when either table has fewer than ``count`` rows
+        or a later header row matches none of the earlier rows left in order.
     """
 
     end, start = piece.end, piece.start
@@ -1604,12 +1618,13 @@ def _header_row_problems(piece: _Piece, *, count: int) -> list[CheckFailure]:
                 page=piece.later,
             )
         ]
-    if end.table is None:
+    if end.table is None or len(end.table.rows) < count:
+        available = "no table" if end.table is None else f"fewer than {count} rows"
         return [
             _failure(
-                "header_rows",
-                f"{claim}, but {end.id} has no table",
+                check="header_rows",
                 details={"item": end.id},
+                message=f"{claim}, but {end.id} has {available}",
                 page=piece.earlier,
             )
         ]
@@ -3435,7 +3450,7 @@ def check_header_rows(
     -------
     list[CheckFailure]
         A failure for each table piece whose repeated header rows do not match, or
-        whose tables are missing.
+        whose tables are missing or have too few rows.
     """
 
     failures = []

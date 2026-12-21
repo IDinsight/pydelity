@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Twenty-four of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Twenty-five of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -69,10 +69,13 @@ The [seventh check](#seventh-group-3-check-and-correction) corrected DEV-006
 to include all requested steps in standalone spending plans.
 The [eighth check](#eighth-group-3-check-and-correction) corrected DEV-006
 to disclose work when an assembly review can remove an expected pause.
-Twelve of 32 findings and 25 of 77 primary cases have their assigned
-implementation. Formal disposition remains with Reviewer. All 18 batches
-and resolved controls remain in the plan. Group 3 is complete at the
-Developer level. Pause for explicit continuation with DEV-034 only.
+The [ninth check](#ninth-group-3-check) found no further major issue.
+DEV-034 begins group 4 by keeping impossible table joins from dropping
+rows or stopping assembly. Thirteen of 32 findings and 26 of 77 primary
+cases have their assigned implementation. Formal disposition remains
+with Reviewer. All 18 batches and resolved controls remain in the plan.
+Group 3 is complete at the Developer level. Pause for explicit
+continuation with DEV-035 only.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -5969,7 +5972,7 @@ failure, explicit override and safe restart.
 
 ### DEV-034 — Bound repeated headers before applying a verdict
 
-`Status`: `PENDING` `Depends On`: `DEV-033` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-033` `Acceptance`:
 `AC-010, AC-028, AC-029`
 
 Batch 6 · I-18
@@ -5996,6 +5999,145 @@ Run `assembling/test_chains.py`, `verifying/test_validators.py`. AG with −2,
 zero, legal and excessive counts, missing rows and a retained verdict. Check the
 first assembly, correction and restart for row preservation, diagnostics and no
 indexing failure.
+
+**Developer self-check · [F-022](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-022) · I-18**
+
+- **Inputs.** Worked at `/Users/tzz/Projects/private/idi/pydelity` on
+  `tz6/evals`, HEAD `8eb705d0bf90d7fc9b2e010422db62da037526e5`,
+  source tree `70360303535409f4926d9e92868a03027d05530e`, tests
+  `d491308ce053cc437ee51470c42d296182dedc99`. The sole entry change
+  was the uncommitted [ninth group 3 check](#ninth-group-3-check).
+  Preserved it. Entry SHA-256 prefixes for plan and state were
+  `c8f6797b97024ae1` and `d1958e9f72b4ab6d`. Reconciled frame 1,
+  handoff, approved scope `3b46a2b06efc5746`, design `c3082b239987d61b`,
+  context `3ca8d32462a98cf7`, verification `36867857342dd76a` and the
+  implementation review `1efaaa02ad1a5b42` including AG at `3bf3db2`.
+  Read the full decisions `3ad365ffa85105a0`, `artifacts/issues_to_fix.md`
+  `33af226c65e87237` and `artifacts/issues_validation.md` `2a5630af3517b70b`.
+- **Reproduction.** Ran `PYTHONPATH=src .venv/bin/python -B -` on macOS
+  and Python 3.13.9 with temporary roots, dummy credentials, external
+  connections blocked, supplement disabled, the review's A and AG setup,
+  blank two-page PDFs and the repository's loopback providers. Count −2
+  with one later row gave three strict failures and an `IndexError` in
+  `_row_drops` at line 2069 after six responses. Restart failed there with
+  zero requests. The upper clamp left negative indexing possible, including
+  −1 selecting a real row. An append with one earlier row and two claimed
+  repeats among three later rows got a non-strict mismatch. Assembly omitted
+  two rows, including one with no earlier counterpart.
+- **Change.** In `src/pydelity/verifying/validators.py` require real rows
+  for appends and make insufficient earlier rows a strict header failure.
+  Check positive counts before matching texts. In
+  `src/pydelity/assembling/chains.py` check the effective piece before
+  collecting starts, repeats, markers, row or cell omissions and chains.
+  Both tables need rows. The count must be from zero through the smaller
+  row count. A split also needs a later row after the headers. Skip the
+  whole impossible piece with the existing `verdict_not_applied` field,
+  item and kept or decision attribution. Remove the clamp and bound
+  `merged_rows` on both sides. Inspected `assembling/validators.py`.
+  Its continuing cells use the filtered context and its split checks use
+  `merged_rows`. No additional guard or change there. No change to public
+  names, prompts, file shapes, retry settings or reuse rules.
+- **Bounds and retained work.** Used `run_checks` and `apply_verdict`
+  on both joins and both verdict sources, with each side missing or
+  holding 0–3 rows and counts −100000000, −2, −1, 0–4 and 100000000.
+  Of 900 applications, 80 fit and 820 were skipped without suppressing
+  a source. All impossible counts had strict check evidence. Compared
+  `estimate`, `run`, `load`, repeat and local rebuild after moving only
+  the disposable document aside. Thirteen exhausted break cases kept
+  every usable row and the diagnostic. Rebuild and repeat added no
+  requests. AG kept two tables, all six cells and the picture link. Its
+  report showed the skipped piece. With plain text on, seven responses
+  then zero. Invalid pieces with separate repeats, a marker and a
+  continuing cell left the sources intact while another text piece joined.
+- **Corrections.** Checked retries to legal zero on the second and last
+  judgment. With independent break verification and assembly review,
+  valid zero and one replaced exhausted decisions on the first correction.
+  Eleven impossible corrections exhausted three attempts and retained
+  the usable decision, including absent tables and empty tables on either
+  side. Two more cases retained impossible arbiter decisions with rejected
+  corrections. Neither reached the joiner. Compared the actual decision,
+  correction failures, checks, rows, omissions and ledger on reuse and
+  fresh assembly. An injected failure after the break and cancellation
+  after arbitration left six and eight responses. Estimates kept the
+  index unchanged. Both resumed at zero cost with no new request.
+  Standalone `verify_breaks`, `assemble` and then `run` also reused the
+  verdict. Pause after six, refusal at USD 0.0001 and resume sent only
+  the remaining plain-text request. Observed running, paused, stopped,
+  failed, interrupted and completed records.
+- **Controls.** Legal zero, positive append and split, and an append at
+  the earlier limit joined once. An append using all later rows reached
+  ordinary chain validation. That answer and a separate incomplete answer
+  still split with `chain_split` after three attempts, restoring both tables.
+  A missing count still failed the field check and implied no header
+  omissions. A real row mismatch remained non-strict after one retry.
+  Repeated I-49 and I-50 with unchanged flattened and substring comparisons.
+  The other AG cases still show the separate grid, swapped amount,
+  zero-span and repeated-cell picture problems under
+  [F-023](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-023) and
+  [F-021](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-021).
+- **Providers and downstream.** With plain text off the initial plans
+  allowed 18 requests. Opus 5.5, GPT-6.3 Astra and Gemini 4 Neon stand-ins
+  each gave six responses for −2 and five for a legal split. The inputs
+  held ten and eight 1688 × 2184 images respectively. Each response
+  reported 3000 input, 600 output and zero cache read or write tokens.
+  Synthetic totals in that order were USD 0.144/0.120, 0.288/0.240 and
+  0.108/0.090. No unresolved attempts, extra grants or paid reuse. With
+  Spanish translation and 0, 1 and 2 break retries respectively, plans of
+  31, 32 and 33 gave 9, 10 and 11 responses, 6, 8 and 10 images and USD
+  0.216, 0.480 and 0.198. The null projection retained the uncited window
+  and section issues. Document, domain, coverage, ledger and load matched
+  on free restart. Fixed the temporary probe's resolved path comparison,
+  URL-safe image decoding and `domain_coverage` field before repeating.
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --show-capture=no --disable-warnings \
+  tests/pydelity/assembling/test_chains.py tests/pydelity/verifying/test_validators.py
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=no --disable-warnings -n 4 \
+  --ignore=tests/pydelity/extracting/test_replay.py \
+  --deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models \
+  --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant \
+  --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results \
+  --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest \
+  tests
+```
+
+- **Existing tests.** Focused exit 0 with 126 passed and five warnings
+  in 64.61 seconds. Wider runs before and after both exited 1 with 656
+  passed, 39 failed and 42 warnings in 130.44 and 128.94 seconds. Identical
+  failed IDs. Replacing the focused paths with the four failed IDs in
+  `assembling/test_reruns.py` and `verifying/test_verification.py` gave
+  four failures and five warnings in 4.67 seconds. Two assert provider
+  error wording and two assert log messages. All 39 remain unresolved.
+  Adding `-k 'max_cost or highest_cost or earlier_spend or check_before_spending or stops_before_spending or astra_s_input_total'`
+  to the wider command gave 26 passes and 26 warnings in 7.11 seconds.
+- **Engineering.** Wrapped a long condition and shortened one message
+  after Ruff flagged two lines. Passed
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache src/pydelity/verifying/validators.py src/pydelity/assembling/chains.py`,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  at 100% using a disposable badge directory. Verified nine checkout
+  imports with `.venv/bin/python -B -c`, `find_spec` and `Path.samefile`.
+  `git diff HEAD -- src/pydelity | shasum -a 256` gave
+  `e031041f52d0cdb593a4e05ac27c4d1a69591195dca4916b32cc2ea8f5220184`.
+- **Limits.** Checked actual application and reassembly of retained
+  answers. No migration of already published documents. An in-range
+  count cannot prove that the claimed rows mean the same thing. For
+  AC-035, update the clipping description in
+  `docs/src/content/docs/guides/assembly.md` at the documentation gate.
+  No live calls, actual charges, obscured-content recovery, private
+  PDF or saved run changes, Windows or Python 3.14 checks. Preserved
+  issue reports, tests and other roles' evidence. No commit.
+  Suggested commit `fix(assembly): skip impossible repeated header counts`.
+- **Resumption.** Linked three references to the formal record after
+  the first post-edit check. Passed `node .standards/bin/check.mjs`,
+  `markdownlint-cli2 --no-globs` on this plan and `.standards/STATE.md`
+  and `git diff --check`. Checked step and primary assignment counts with
+  `.venv/bin/python -B -`. After DEV-034, 25 steps are done and 37
+  remain. The correction covers 13 of 32 findings and 26 of 77 primary
+  cases cumulatively. Preserve all 18 batches, controls, the existing
+  handoff and recovery frame 1. No gate reached. Wait for explicit
+  continuation with DEV-035 only.
 
 ---
 
@@ -7764,6 +7906,60 @@ This concerns the initial disclosure for
   independent assessment or commit. Keep the same-state implementation
   failure in DEVELOPING with frame 1 unchanged. Resume DEV-027 only on
   explicit continuation, then pause before DEV-006. DEV-034 waits.
+
+### Ninth group 3 check
+
+- **Result.** The user requested a major-only check and fixes if needed.
+  Rechecked all 12 accounting, reuse and consent steps. No further major
+  issue reproduced. No implementation or assignment change.
+- **Inputs.** Started clean at `8eb705d0bf90d7fc9b2e010422db62da037526e5`
+  on `tz6/evals`. Source tree `70360303535409f4926d9e92868a03027d05530e`,
+  tests `d491308ce053cc437ee51470c42d296182dedc99`. Plan and state
+  SHA-256 prefixes `c0cdbbc9cdae4dfe` and `d1958e9f72b4ab6d`. The committed
+  source diff matched the eighth check. Revisited the active recovery,
+  context, decisions, scope, design, original reproductions, verification,
+  implementation review and both supplementary reports from that check.
+- **Accounting.** Used `PYTHONPATH=src .venv/bin/python -B -` from the root
+  on macOS with Python 3.13.9, temporary outputs, the public scan and
+  synthetic pages, local stand-ins, external connections blocked and
+  replay off. Rotated Opus, Astra and Gemini across seven steps with
+  reviews and rates of USD 0, 19 and 5000 per million tokens. Recomputed
+  all 60 charges from usage and the selected rates, including 20 zeros.
+  Step and run totals matched at USD 72.410400, 108.684000 and 180.273600.
+  Changing prices, concurrency and the cap with keys removed preserved
+  free reuse and both accounting files. Changed projection instructions
+  blocked before dispatch and hid the stale result. Reverting was free.
+- **Publication.** Interrupted the first verdict save immediately before
+  and after replacement for breaks, assembly, translation, schema and
+  projection. All ten withheld domain values and coverage on failure.
+  After two refusals and remeasurement, only the five unpublished
+  verdicts needed a verifier each. All restored the original values
+  and repeated for free.
+- **Consent.** Settled a charge between reservation and dispatch while
+  USD 0.30 was reserved and USD 0.15 pending. With a USD 1 cap, USD 0.45
+  and 0.55 settlements allowed both requests. USD 0.550001, USD 0.80
+  and an unknown price blocked both on refusal. Approving the last two
+  cases took one question each. Receipts reconciled in all seven cases.
+- **Controls.** Repeated 1749 interrupted ledger writes, four missing
+  terminators, 12 corruptions, 30 malformed checkpoints, 625 receipt
+  combinations and 1296 mixed histories. Rechecked AL3, I-10 and its
+  duplicate I-11, I-44, I-59 and I-72, 15 survey splits, six chain
+  extensions, cancellation, retained decisions, changes to pauses,
+  suppressed disclosures, CLI consent and 18 standalone calls. Passed.
+- **Existing tests.** Used the DEV-006 correction's full `tests` command
+  and spending filter with the same paid, replay and recovery exclusions.
+  Exit 1 with 656 passed, 39 failed and 42 warnings in 126.34 seconds.
+  The failing IDs matched the eighth check. Replacing `tests` with those
+  IDs and `--tb=no` with `--tb=line --show-capture=no` reproduced all 39
+  with 26 warnings in 10.28 seconds. They remain unresolved, including
+  assertions about ceilings, output files and diagnostics. The spending
+  filter exited 0 with 26 passed and 26 warnings in 6.70 seconds.
+- **Checks and limits.** Repeated Ruff on source, format on `runner.py`,
+  ty, 15 checkout import checks, workflow, counts, Markdown and diff checks.
+  No live calls, obscured content recovery, private PDF or saved run
+  changes, Windows or Python 3.14 checks. Only this plan updated. No
+  commit or formal disposition. Keep frame 1 and all 38 remaining steps.
+  Pause for explicit continuation with DEV-034 only.
 
 ### Primary assignments
 

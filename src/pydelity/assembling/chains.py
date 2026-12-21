@@ -1105,6 +1105,52 @@ def _figure_texts(figure: UnitFigure, change: Callable[[Text], Text]) -> UnitFig
     )
 
 
+def _header_problem(
+    piece: ContinuingPiece, *, name: str, pages: _BreakPages
+) -> ReviewIssue | None:
+    """Check the rows a table piece needs before applying any of its repeats.
+
+    Parameters
+    ----------
+    piece
+        A piece whose items exist on both pages.
+    name
+        The piece's position in the verdict.
+    pages
+        The break's pages.
+
+    Returns
+    -------
+    ReviewIssue | None
+        Why the count cannot apply, or ``None`` when the piece fits both tables.
+    """
+
+    if piece.join not in ("append_rows", "merge_split_row"):
+        return None
+
+    count = piece.repeated_header_rows or 0
+    later = pages.later_items[piece.later_item]
+    for item in (later, pages.earlier_items[piece.earlier_item]):
+        size = len(_rows(item))
+        if count < 0:
+            problem = "the count must be at least 0"
+        elif not size:
+            problem = f"{item.id} has no table rows"
+        elif count > size:
+            problem = f"{item.id} has only {_count(noun='row', number=size)}"
+        elif item is later and piece.join == "merge_split_row" and count == size:
+            problem = f"{item.id} has no row left to merge"
+        else:
+            continue
+        return pages.skip(
+            details={"field": f"{name}.repeated_header_rows", "item": item.id},
+            item=item.id,
+            message=f"{name}.repeated_header_rows is {count}, but {problem}, so "
+            "assembly skips the piece",
+        )
+    return None
+
+
 def _heading_text(unit: Unit | None) -> str:
     """Give a heading's text as printed, for a section path.
 
@@ -1690,7 +1736,7 @@ def _piece_problem(
 
     A piece applies when each end is an item on its page, each entry it names is an
     entry of its item, neither end is page furniture, and both ends have the same
-    role.
+    role. A table piece also needs the rows it names on both pages.
 
     Parameters
     ----------
@@ -1766,7 +1812,7 @@ def _piece_problem(
             details={"field": name, "item": end.id},
             item=end.id,
         )
-    return None
+    return _header_problem(name=name, pages=pages, piece=piece)
 
 
 def _piece_shift(
@@ -2009,33 +2055,16 @@ def _row_drops(
         For ``append_rows`` and ``merge_split_row``, the later table's repeated
         header rows, each later cell of a continuing cell that applies whose text
         join is ``repeat``, and for ``merge_split_row`` each other cell of the
-        merged row whose cell join is ``repeat``. An issue when the table has fewer
-        rows than the repeated header rows, the rows it has being left out, for
-        each continuing cell that does not apply, when ``cell_joins`` does not give
-        one value per cell of the merged row, the values of the cells that exist
-        being applied, and for each value in ``cell_joins`` that is not null for a
-        later cell a continuing cell names, the continuing cell's text join being
-        applied.
+        merged row whose cell join is ``repeat``. Issues cover skipped continuing
+        cells, a cell join count that differs from the merged row's cell count, and
+        a non-null join for a cell that a continuing cell names.
     """
 
     if piece.join not in ("append_rows", "merge_split_row"):
         return [], []
     name = f"pieces[{position}]"
     item = pages.later_items[piece.later_item]
-    rows = item.table.rows if item.table is not None else []
     count = piece.repeated_header_rows or 0
-    issues = []
-    if count > len(rows):
-        issues.append(
-            pages.skip(
-                f"{name} gives {count} repeated header rows, but {item.id} has "
-                f"{_count(len(rows), 'row')}, so assembly leaves out only the rows it "
-                "has",
-                details={"field": f"{name}.repeated_header_rows", "item": item.id},
-                item=item.id,
-            )
-        )
-        count = len(rows)
     drops = [
         _left_out(pages, cell=None, item=item.id, reason="repeated_header_row", row=row)
         for row in range(count)
@@ -2043,7 +2072,7 @@ def _row_drops(
     cells, skipped = _continuing_cells(
         piece, earlier=pages.earlier_items[piece.earlier_item], later=item
     )
-    issues += [
+    issues = [
         pages.skip(
             f"{name}.continuing_cells[{skip.position}] {skip.problem}, so assembly "
             "skips the continuing cell",
@@ -2066,7 +2095,7 @@ def _row_drops(
         if continuing.text_join == "repeat"
     ]
     if piece.join == "merge_split_row":
-        merged = rows[count] if count < len(rows) else []
+        merged = _rows(item)[count]
         joins = piece.cell_joins or []
         if len(joins) != len(merged):
             issues.append(
@@ -2999,13 +3028,17 @@ class ChainContext:
         tuple[int, int] | None
             The position of the earlier table's last row, and of the later table's
             merged row, its first row after the repeated header rows. ``None`` when
-            the earlier table has no rows or the later table has no row after them.
+            the count does not fit both tables or either row is missing.
         """
 
         earlier_rows = _rows(self.items[piece.earlier_item][1])
         later_rows = _rows(self.items[piece.later_item][1])
         merged = piece.repeated_header_rows or 0
-        if not earlier_rows or merged >= len(later_rows):
+        if (
+            not earlier_rows
+            or not 0 <= merged <= len(earlier_rows)
+            or merged >= len(later_rows)
+        ):
             return None
         return len(earlier_rows) - 1, merged
 
@@ -3318,14 +3351,14 @@ def apply_verdict(
     an item, list entry or container its page does not have, or a link to page
     furniture. A piece is also skipped when its two ends have different roles, so
     each end stays in a unit of its own role and a skipped ``new_entry`` shifts no
-    list's levels. A piece that is skipped takes its repeated items and markers with
-    it.
+    list's levels. Assembly skips a table piece if either table has no rows, the
+    repeated header count falls outside either table, or no row remains for a
+    split-row merge. A skipped piece takes its repeated items and markers with it.
     A repeated item that is also where a piece starts is kept as content. A box in
     two forms that names two tables is skipped, and one that names two containers
-    links them as continuing containers. When a table has fewer rows than a piece's
-    repeated header rows, the rows it has are left out, and when ``cell_joins`` does
-    not give one value per cell of the merged row, the values of the cells that
-    exist apply. A continuing cell is skipped when it names a cell its table, or its
+    links them as continuing containers. When ``cell_joins`` does not give one value
+    per cell of the merged row, the values of the cells that exist apply.
+    A continuing cell is skipped when it names a cell its table, or its
     later table's first row after the repeated header rows, does not have, or a cell
     a continuing cell before it names. A caption link is skipped when its caption is
     not an item with role caption on one page, or is the caption of a link before it
