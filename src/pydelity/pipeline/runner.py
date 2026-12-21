@@ -101,6 +101,7 @@ from pydelity.config.schemas import (
 )
 from pydelity.costs import accounting
 from pydelity.costs.budget import (
+    _TRANSLATION_BATCHES,
     TYPICAL_PACK_CHARS_PER_PAGE,
     AssemblyRequestSize,
     OverMaxCostDecision,
@@ -573,7 +574,14 @@ def _after_assembly(
         estimates = _translation_before_document(config=config, facts=facts)
     elif config.translate_to is not None:
         translation = plan_translation(document, config=config, quiet=True)
-        estimates.append(_planned_translation_estimate(translation, config=config))
+        estimate = _planned_translation_estimate(translation, config=config)
+        # An outline review can change the schema pack, but translation reads
+        # the units themselves. Only decisions and joins can change those texts.
+        if plan.decisions_to_send or plan.chains_to_send:
+            estimate = estimate._conditional(
+                reasons=[_TRANSLATION_BATCHES], verify=config.verify_translation
+            )
+        estimates.append(estimate)
         if pause and _new_translations_planned(translation):
             return estimates
     if source is not None:
@@ -1487,7 +1495,7 @@ def _check_pending(
 
     included = [step for step in estimates if step.name in follows]
     for step in included:
-        if step.requests_max:
+        if step.planned_requests:
             read_api_key(parse_model(step.model).provider)
     return included
 
@@ -1777,7 +1785,9 @@ def _estimate_cost(
     )
     # One warning per model with no known price, in step order.
     unpriced = dict.fromkeys(
-        step.model for step in steps if step.requests_max and step.expected_usd is None
+        step.model
+        for step in estimate.steps
+        if step.planned_requests and step.expected_usd is None
     )
     for model, message in zip(unpriced, estimate.warnings, strict=True):
         if guard is None:
@@ -2546,30 +2556,40 @@ def _log_estimate(estimate: CostEstimate) -> None:
     """
 
     summary = logger.bind(**{SUMMARY_LOG_KEY: True})
+    if any(step.conditions for step in estimate.steps):
+        summary.info(
+            "Conditional counts cover the current plan. The requests and cost "
+            "can increase for the reasons shown."
+        )
     for step in estimate.steps:
         name = _TITLES[step.name] + (" with its verifier" if step.verifier else "")
         if step.reused:
             summary.info(
                 "{name}: the saved output would be reused, nothing to spend", name=name
             )
-        elif step.expected_usd is None:
-            summary.info(
-                "{name} cost estimate: unknown, no price is known for {model} "
-                "(at most {requests} requests)",
-                model=step.model,
-                name=name,
-                requests=step.requests_max,
-            )
-        else:
-            summary.info(
-                "{name} cost estimate: about {expected} "
-                "({amount}up to {requests} requests to {model})",
-                amount=_amount_text(step),
-                expected=format_usd(step.expected_usd),
-                model=step.model,
-                name=name,
-                requests=step.requests_max,
-            )
+            continue
+        cost = (
+            "unknown, no price is known"
+            if step.expected_usd is None
+            else f"about {format_usd(step.expected_usd)}"
+        )
+        noun = "request" if step.planned_requests == 1 else "requests"
+        requests = (
+            f"{step.planned_requests} planned {noun}"
+            if step.requests_max is None
+            else f"up to {step.requests_max} {noun}"
+        )
+        summary.info(
+            "{name} cost estimate: {cost} ({amount}{requests} to {model}{status})",
+            amount=_amount_text(step),
+            cost=cost,
+            model=step.model,
+            name=name,
+            requests=requests,
+            status=", conditional" if step.conditions else "",
+        )
+        for condition in step.conditions:
+            summary.info("{condition}", condition=condition)
     for assumption in estimate.cache_assumptions:
         summary.info("{assumption}", assumption=assumption)
     if estimate.cache_assumptions:
@@ -3303,7 +3323,7 @@ def _projection_ahead(
     estimates = _projection_after_schema(
         plan, config=config, facts=facts, source=source
     )
-    if any(not estimate.reused for estimate in estimates):
+    if any(estimate.planned_requests for estimate in estimates):
         read_api_key(config.projection_model.provider)
     return estimates
 
@@ -4424,7 +4444,7 @@ def _translation_before_document(
             translations=translation_request_sizes_before_document(
                 config=config, facts=facts.facts
             ),
-        )
+        )._conditional(reasons=[_TRANSLATION_BATCHES], verify=config.verify_translation)
     ]
 
 
@@ -4725,11 +4745,18 @@ async def run_estimate(*, config: Config) -> CostEstimate:
             survey=survey,
         )
         to_extract = [page for page in plan if page.saved is None]
-        steps.append(
-            estimate_extraction(
-                config=config, pages=request_sizes(to_extract, survey=survey)
-            )
+        extraction = estimate_extraction(
+            config=config, pages=request_sizes(to_extract, survey=survey)
         )
+        if publication.authorized() and len(to_extract) < len(plan):
+            extraction = extraction._conditional(
+                reasons=[
+                    "Rechecking a saved supplementary view can change the page "
+                    "evidence and require a new extraction."
+                ],
+                verify=config.verify_extraction,
+            )
+        steps.append(extraction)
         if not (config.pause and to_extract):
             breaks, writes = _breaks_estimate(
                 config=config,

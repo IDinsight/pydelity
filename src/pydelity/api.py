@@ -242,9 +242,12 @@ async def aestimate(
     ``translate_to`` is set, it covers translation whenever the run would reach it,
     from the saved ``document.json`` when assembly would reuse it, and otherwise from
     every page's stored text. Unless ``document_only`` is on, it covers the domain
-    schema whenever the run would reach it, the same way, and unless
-    ``schema_only`` is also off, projection, from the saved notes when the domain
-    schema would reuse them. No API key is needed.
+    schema whenever the run would reach it, the same way. When ``schema_only``
+    is off, projection uses saved notes if they are reusable. No API key is needed.
+
+    Each step's ``planned_requests`` includes check retries for each producer and
+    reviewer. Its ``requests_max`` is ``None`` when the listed ``conditions`` can add
+    work, even when the current count is zero. Expected cost prices first attempts.
 
     Parameters
     ----------
@@ -1096,6 +1099,10 @@ def estimate(
     **settings: object,
 ) -> CostEstimate:
     """Estimate what a run on a PDF would cost (the sync version of `aestimate`).
+
+    Each step lists its ``planned_requests``, including check retries. If more
+    invocations are possible, ``requests_max`` is ``None``. The ``conditions`` list
+    explains what can change. The estimate does not authorize spending.
 
     Parameters
     ----------

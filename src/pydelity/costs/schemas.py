@@ -6,7 +6,7 @@ Money is a `decimal.Decimal` in US dollars. In JSON files it is written as a num
 # Standard Library
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
 # Third Party Library
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer
@@ -86,6 +86,9 @@ class StepEstimate(_Record):
     """How many page breaks the step would judge, for page-break verification;
     ``None`` for the other steps."""
 
+    conditions: list[str]
+    """What could add requests to the current plan. Empty for a fixed count."""
+
     expected_usd: Money | None
     """The likely cost: one request per agent that runs (and per page or break, for
     a step that sends requests about each) with a typical answer; ``None`` when
@@ -101,15 +104,32 @@ class StepEstimate(_Record):
     """How many pages the step would send requests about, for a page step; ``None``
     for a step that reads the whole PDF at once, such as the survey."""
 
-    requests_max: int
-    """The most model requests the step can make (provider retries aside)."""
+    planned_requests: int
+    """One request plus its allowed check retries for each planned invocation.
+    Producers and reviewers count separately. Provider retries are excluded."""
+
+    requests_max: int | None
+    """The planned count when no invocations can be added, otherwise ``None``."""
 
     reused: bool
-    """Whether the step's saved output will be reused, so it costs nothing."""
+    """Whether the step definitely needs no model requests."""
 
     verifier: bool
-    """Whether ``expected_usd`` and ``requests_max`` include the step's verifier
-    requests; ``False`` for a reused step."""
+    """Whether the verifier is enabled for planned or conditional work."""
+
+    def _conditional(self, *, reasons: list[str], verify: bool) -> Self:
+        """Keep the current count and price when later decisions can add work."""
+
+        if not reasons:
+            return self
+        return self.model_copy(
+            update={
+                "conditions": list(dict.fromkeys([*self.conditions, *reasons])),
+                "requests_max": None,
+                "reused": False,
+                "verifier": verify,
+            }
+        )
 
 
 class CostEstimate(_Record):

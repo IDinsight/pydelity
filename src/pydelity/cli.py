@@ -101,7 +101,10 @@ def _confirm_spend(estimate: CostEstimate, *, yes: bool) -> bool:
         Whether to go ahead.
     """
 
-    return _ask(question="Go ahead with the model requests?", yes=yes)
+    question = "Go ahead with the model requests?"
+    if any(step.conditions for step in estimate.steps):
+        question = f"The plan includes the conditional work shown above. {question}"
+    return _ask(question=question, yes=yes)
 
 
 def _decide_over_max_cost(warning: MaxCostWarning, *, yes: bool) -> bool:

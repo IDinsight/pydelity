@@ -46,6 +46,17 @@ from pydelity.pipeline import current as publication
 from pydelity.providers.profiles import parse_model
 from pydelity.utils.coroutines import run_in_daemon_thread, warn
 
+_BREAK_DISAGREEMENT = "A disagreement between break judgments can require arbitration."
+# A split needs two windows that share the page where the chain continues.
+_MIN_CHAIN_PAGES_TO_SPLIT = 3
+_PDF_TRANSPORT = (
+    "A missing upload can require resending the PDF and repeating the request."
+)
+_TEXT_FALLBACK = (
+    "If the PDF exceeds the context window, the request can run again as text."
+)
+_TRANSLATION_BATCHES = "Changes to the assembled text can add translation batches."
+
 # Characters of prompt text per input token, for the estimate.
 PROMPT_CHARS_PER_TOKEN = 4
 
@@ -141,8 +152,33 @@ TYPICAL_WINDOW_OUTPUT_TOKENS = 1_150
 type OverMaxCostDecision = Callable[[MaxCostWarning], bool]
 
 
+def _assembly_conditions(
+    *,
+    chains: Sequence["AssemblyRequestSize"],
+    changing_links: bool,
+    outline: bool,
+    plain_text: bool,
+) -> list[str]:
+    """Describe how break decisions and joined units can change later requests."""
+
+    conditions = []
+    if changing_links:
+        conditions.append("One break can link several independent chains.")
+    if changing_links or any(
+        chain.images >= _MIN_CHAIN_PAGES_TO_SPLIT for chain in chains
+    ):
+        conditions.append("Long chains can split into more windows to fit the context.")
+    if changing_links or chains:
+        conditions.append("Joins or corrections can change the outline request.")
+        if plain_text:
+            conditions.append("Joined text can require new plain-text batches.")
+    if outline or changing_links or chains:
+        conditions.extend([_PDF_TRANSPORT, _TEXT_FALLBACK])
+    return conditions
+
+
 def _cache_assumptions(sending: Sequence[StepEstimate]) -> list[str]:
-    """Describe the expected first attempt of each pending request."""
+    """Describe pricing assumptions for planned and conditional requests."""
 
     if not sending:
         return []
@@ -166,7 +202,8 @@ def _cache_assumptions(sending: Sequence[StepEstimate]) -> list[str]:
         )
     notes.append(
         "No other read discount is assumed. Cache hits and retention can vary. "
-        "Costs assume one attempt per agent. Request counts include check retries."
+        "Costs assume one attempt per invocation. Each producer and reviewer "
+        "has its own check retries. Counts exclude provider retries."
     )
     return notes
 
@@ -182,6 +219,71 @@ def _cache_retention(model: str) -> str | None:
     ):
         return "30-minute"
     return None
+
+
+def _dependent_estimates(
+    *, config: Config, steps: Sequence[StepEstimate]
+) -> list[StepEstimate]:
+    """Mark work that depends on preliminary results in this run.
+
+    An independent break judgment can change an otherwise reusable document.
+    Schema and projection use its source text, so translation corrections do
+    not invalidate either one.
+    """
+
+    planned = {step.name: step for step in steps}
+    extraction = planned.get("extraction")
+    breaks = planned.get("page_breaks")
+    assembly = planned.get("assembly")
+    if extraction and extraction.conditions and breaks:
+        breaks = breaks._conditional(
+            reasons=["A changed page can require new judgments at adjacent breaks."],
+            verify=config.verify_page_breaks,
+        )
+        planned["page_breaks"] = breaks
+
+    reasons = []
+    if breaks and breaks.verifier:
+        reasons.append(_BREAK_DISAGREEMENT)
+    if extraction and extraction.conditions:
+        reasons.append("Changed pages can require new document assembly.")
+    if assembly and reasons:
+        reasons.extend(
+            _assembly_conditions(
+                chains=(),
+                changing_links=breaks is not None,
+                outline=True,
+                plain_text=config.plain_text,
+            )
+        )
+        assembly = assembly._conditional(reasons=reasons, verify=config.verify_assembly)
+        planned["assembly"] = assembly
+        if translation := planned.get("translation"):
+            planned["translation"] = translation._conditional(
+                reasons=[_TRANSLATION_BATCHES], verify=config.verify_translation
+            )
+
+    schema = planned.get("schema")
+    if schema and assembly and assembly.conditions:
+        schema = schema._conditional(
+            reasons=[
+                "A changed document can require a new schema or mapping.",
+                _PDF_TRANSPORT,
+                _TEXT_FALLBACK,
+            ],
+            verify=config.verify_schema,
+        )
+        planned["schema"] = schema
+    projection = planned.get("projection")
+    if projection and schema and not schema.reused:
+        planned["projection"] = projection._conditional(
+            reasons=[
+                "A new or corrected schema or mapping can invalidate saved answers "
+                "or split the document into more projection windows."
+            ],
+            verify=config.verify_projection,
+        )
+    return list(planned.values())
 
 
 def _format_accounting(group: AccountingSummary | None, *, folder: bool = False) -> str:
@@ -347,6 +449,34 @@ def _share_of(cost: Decimal | None, share: Decimal) -> Decimal | None:
     """
 
     return None if cost is None else cost * share
+
+
+def _step_estimate(  # noqa: PLR0913 - the step, its pending work and its settings
+    *,
+    breaks: int | None = None,
+    check_retries: int,
+    conditions: list[str],
+    expected: Sequence[Decimal | None],
+    model: str,
+    name: str,
+    pages: int | None = None,
+    verify: bool,
+) -> StepEstimate:
+    """Count each priced or unpriced first attempt with its own check retries."""
+
+    planned = len(expected) * (1 + check_retries)
+    return StepEstimate(
+        breaks=breaks,
+        conditions=[],
+        expected_usd=_sum_or_none(expected),
+        model=model,
+        name=name,
+        pages=pages,
+        planned_requests=planned,
+        requests_max=planned,
+        reused=planned == 0,
+        verifier=verify and planned > 0,
+    )._conditional(reasons=conditions, verify=verify)
 
 
 def _stopped_error(max_cost: Decimal) -> BudgetExceededError:
@@ -802,8 +932,9 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
     verifier request, which sends the same request with the answer added and gives
     a verdict as long as the answer; a possible chain's verifier request counts at
     the same share as its request. New input assumes a cold write when the
-    provider supports explicit caching. The request count is the first request and every
-    check retry of each, possible chains and decisions included.
+    provider supports explicit caching. Before the verdicts exist, the estimate
+    uses one possible chain per break. A disagreement adds a decision only once
+    the judgments differ.
 
     Parameters
     ----------
@@ -826,9 +957,7 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
         exist, one per break, counted at `TYPICAL_CHAIN_BREAK_SHARE` in the expected
         cost and in full in the request count.
     possible_decisions
-        How many decision requests could be made, counted in the request count only.
-        Before the verdicts exist, there is one per break when page-break
-        verification's verifier is on.
+        How many breaks could need a decision after independent review.
 
     Returns
     -------
@@ -841,7 +970,6 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
     model = choice.setting
     settings = config.advanced.assembly
     longest = settings.max_output_tokens
-    attempts = settings.check_retries + 1
     verify = config.verify_assembly
     typical_pdf = min(TYPICAL_PDF_TOKENS_PER_PAGE, choice.profile.pdf_tokens_per_page)
 
@@ -892,22 +1020,21 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
                         share,
                     )
                 )
-    every = [*decisions, *chains, *possible_chains, *outlines, *plain]
-    asked = [size for size in every if not size.answered]
-    reviewed = every if verify else []
-    # A possible decision is never answered, and its verifier request counts too.
-    requests = len(asked) + len(reviewed) + possible_decisions * (1 + int(verify))
-
-    reused = not requests
-    return StepEstimate(
-        breaks=None,
-        expected_usd=_sum_or_none(expected),
+    conditions = _assembly_conditions(
+        chains=chains,
+        changing_links=bool(decisions or possible_decisions or possible_chains),
+        outline=outline is not None,
+        plain_text=config.plain_text,
+    )
+    if possible_decisions:
+        conditions.append(_BREAK_DISAGREEMENT)
+    return _step_estimate(
+        check_retries=settings.check_retries,
+        conditions=conditions,
+        expected=expected,
         model=model,
         name="assembly",
-        pages=None,
-        requests_max=requests * attempts,
-        reused=reused,
-        verifier=verify and not reused,
+        verify=verify,
     )
 
 
@@ -944,7 +1071,6 @@ def estimate_extraction(
     model = config.extraction_model.setting
     settings = config.advanced.extraction
     longest = settings.max_output_tokens
-    attempts = settings.check_retries + 1
     image_tokens = config.extraction_model.profile.image_tokens
     verify = config.verify_extraction
 
@@ -986,16 +1112,14 @@ def estimate_extraction(
             )
         )
 
-    agents = 2 if verify else 1
-    return StepEstimate(
-        breaks=None,
-        expected_usd=_sum_or_none(expected),
+    return _step_estimate(
+        check_retries=settings.check_retries,
+        conditions=[],
+        expected=expected,
         model=model,
         name="extraction",
         pages=len(pages),
-        requests_max=agents * attempts * len(pages),
-        reused=not pages,
-        verifier=verify and bool(pages),
+        verify=verify,
     )
 
 
@@ -1033,18 +1157,15 @@ def estimate_page_breaks(
     model = choice.setting
     settings = config.advanced.page_breaks
     longest = settings.max_output_tokens
-    attempts = settings.check_retries + 1
     image_tokens = 2 * choice.profile.image_tokens
     verify = config.verify_page_breaks
 
     expected: list[Decimal | None] = []
-    requests_max = 0
     for size in breaks:
         input_tokens = math.ceil(size.chars / PROMPT_CHARS_PER_TOKEN) + image_tokens
         # Each agent that runs sends the same request, with its own retries. A break
         # whose verdict file keeps the judge's verdict runs the verifier alone.
         agents = int(size.judge) + int(verify)
-        requests_max += agents * attempts
         expected += agents * [
             _price(
                 config=config,
@@ -1054,15 +1175,14 @@ def estimate_page_breaks(
             )
         ]
 
-    return StepEstimate(
+    return _step_estimate(
         breaks=len(breaks),
-        expected_usd=_sum_or_none(expected),
+        check_retries=settings.check_retries,
+        conditions=[],
+        expected=expected,
         model=model,
         name="page_breaks",
-        pages=None,
-        requests_max=requests_max,
-        reused=not requests_max,
-        verifier=verify and bool(breaks),
+        verify=verify,
     )
 
 
@@ -1139,15 +1259,13 @@ def estimate_projection(
                 )
             )
 
-    return StepEstimate(
-        breaks=None,
-        expected_usd=_sum_or_none(expected),
+    return _step_estimate(
+        check_retries=settings.check_retries,
+        conditions=[],
+        expected=expected,
         model=model,
         name="projection",
-        pages=None,
-        requests_max=len(expected) * (settings.check_retries + 1),
-        reused=not expected,
-        verifier=verify and bool(windows),
+        verify=verify,
     )
 
 
@@ -1180,7 +1298,8 @@ def estimate_run(
         order.
     """
 
-    sending = [step for step in steps if step.requests_max]
+    steps = _dependent_estimates(config=config, steps=steps)
+    sending = [step for step in steps if step.planned_requests]
     unpriced = list(
         dict.fromkeys(step.model for step in sending if step.expected_usd is None)
     )
@@ -1193,7 +1312,9 @@ def estimate_run(
     )
     return CostEstimate(
         accounting=accounting,
-        cache_assumptions=_cache_assumptions(sending),
+        cache_assumptions=_cache_assumptions(
+            [step for step in steps if not step.reused]
+        ),
         expected_usd=expected,
         max_cost=config.max_cost,
         over_max_cost=over,
@@ -1285,16 +1406,13 @@ def estimate_schema(
                 )
             )
 
-    requests = int(asked) + int(reviewed)
-    return StepEstimate(
-        breaks=None,
-        expected_usd=_sum_or_none(expected),
+    return _step_estimate(
+        check_retries=settings.check_retries,
+        conditions=[_PDF_TRANSPORT, _TEXT_FALLBACK] if expected else [],
+        expected=expected,
         model=model,
         name="schema",
-        pages=None,
-        requests_max=requests * (settings.check_retries + 1),
-        reused=not requests,
-        verifier=reviewed,
+        verify=verify,
     )
 
 
@@ -1337,21 +1455,18 @@ def estimate_survey(
     """
 
     model = config.survey_model.setting
+    settings = config.advanced.survey
     if reused:
-        return StepEstimate(
-            breaks=None,
-            expected_usd=Decimal(0),
+        return _step_estimate(
+            check_retries=settings.check_retries,
+            conditions=[],
+            expected=[],
             model=model,
             name="survey",
-            pages=None,
-            requests_max=0,
-            reused=True,
-            verifier=False,
+            verify=False,
         )
 
-    settings = config.advanced.survey
     longest = settings.max_output_tokens
-    attempts = settings.check_retries + 1
     verify = config.verify_survey
     pdf_tokens = page_count * config.survey_model.profile.pdf_tokens_per_page
     survey_input = pdf_tokens + math.ceil(prompt_chars / PROMPT_CHARS_PER_TOKEN)
@@ -1374,16 +1489,18 @@ def estimate_survey(
             )
         )
 
-    agents = 2 if verify else 1
-    return StepEstimate(
-        breaks=None,
-        expected_usd=_sum_or_none(expected),
+    conditions = [_PDF_TRANSPORT]
+    if page_count > 1:
+        conditions.append(
+            "Requests that exceed the context window can split into page ranges."
+        )
+    return _step_estimate(
+        check_retries=settings.check_retries,
+        conditions=conditions,
+        expected=expected,
         model=model,
         name="survey",
-        pages=None,
-        requests_max=agents * attempts,
-        reused=False,
-        verifier=verify,
+        verify=verify,
     )
 
 
@@ -1427,7 +1544,6 @@ def estimate_translation(
     model = config.translation_model.setting
     settings = config.advanced.translation
     longest = settings.max_output_tokens
-    attempts = settings.check_retries + 1
     verify = config.verify_translation
 
     expected: list[Decimal | None] = []
@@ -1456,19 +1572,18 @@ def estimate_translation(
                         output_tokens=answer,
                     )
                 )
-    every = [*translations, *plain]
-    asked = [size for size in every if not size.answered]
-    reviewed = every if verify else []
-
-    return StepEstimate(
-        breaks=None,
-        expected_usd=_sum_or_none(expected),
+    conditions = []
+    if translations and config.plain_text:
+        conditions.append(
+            "New translations or corrections can require new plain-text batches."
+        )
+    return _step_estimate(
+        check_retries=settings.check_retries,
+        conditions=conditions,
+        expected=expected,
         model=model,
         name="translation",
-        pages=None,
-        requests_max=(len(asked) + len(reviewed)) * attempts,
-        reused=not (asked or reviewed),
-        verifier=bool(reviewed),
+        verify=verify,
     )
 
 
