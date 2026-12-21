@@ -29,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `IMPLEMENTATION` `Reason`:
-`The group 2 Developer self-check reopened DEV-024. Repairing shared inputs could leave a report for the wrong PDF or discard a paid survey when the root measurements were unavailable. The user authorized correction before continuing.`
+`The second group 2 Developer self-check reopened DEV-002. After an interrupted save, selecting authorized results could repeat a matching paid survey and its review. The user authorized correction before continuing.`
 
 ## Recovery
 

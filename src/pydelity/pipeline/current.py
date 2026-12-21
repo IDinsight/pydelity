@@ -349,10 +349,16 @@ def _bind_index(*, active: _Session, digest: str, folder: Path) -> None:
     # A completed rename belongs to the binding that recorded the write.
     # Keep the old report identifiable until the first actual replacement.
     active.indexes[folder] = index
-    renamed = _recover_writes(folder=folder, index=index)
+    shared = ()
+    if folder != active.selected and index.pdf_sha256 == digest:
+        shared = tuple(name for name in _NEUTRAL if name in index.replacements)
+    renamed = _recover_writes(folder=folder, index=index, shared=shared)
     if index.pdf_sha256 == digest:
-        if folder == active.selected and index.replacements:
-            _recover_replacements(folder=folder, index=index, renamed=renamed)
+        names = tuple(index.replacements) if folder == active.selected else shared
+        if names:
+            _recover_replacements(
+                folder=folder, index=index, names=names, renamed=renamed
+            )
         return
     index.proposal_sha256 = _schema_hashes(index)
     index.candidates.clear()
@@ -736,7 +742,9 @@ def _dependencies(*, index: _Index, name: str, value: dict[str, Any]) -> dict[st
     return dependencies
 
 
-def _dependencies_match(*, folder: Path, index: _Index, name: str) -> bool:
+def _dependencies_match(
+    *, folder: Path, index: _Index, name: str, reading: bool = False
+) -> bool:
     """Check each transitive input at most once, including independent answers."""
 
     # An estimate can follow a chain of candidates without publishing any.
@@ -759,6 +767,7 @@ def _dependencies_match(*, folder: Path, index: _Index, name: str) -> bool:
                 dependencies=output.dependencies,
                 entry=lookup("pdf_facts.json"),
                 folder=folder,
+                shared=reading and name == current,
             ):
                 return False
             continue
@@ -1276,7 +1285,11 @@ def _matches_bytes(*, entry: _Output, path: Path) -> bool:
 
 
 def _matches_facts(
-    *, dependencies: dict[str, str], entry: _Output | None, folder: Path
+    *,
+    dependencies: dict[str, str],
+    entry: _Output | None,
+    folder: Path,
+    shared: bool = False,
 ) -> bool:
     """Check the current file's exact bytes and the evidence used by the survey."""
 
@@ -1296,11 +1309,26 @@ def _matches_facts(
     _locate(path)
     try:
         data = path.read_bytes()
-        if _digest(data) != entry.sha256:
-            return False
+    except FileNotFoundError:
+        data = None
+    if data is None or _digest(data) != entry.sha256:
+        # A child can still validate a shared survey against its own
+        # measurements. Publishing at the root always requires the root copy.
+        return (
+            shared
+            and active is not None
+            and folder != active.selected
+            and _matches_facts(
+                dependencies=dependencies,
+                entry=active.indexes[active.selected]._lookup("pdf_facts.json"),
+                folder=active.selected,
+            )
+        )
+
+    try:
         value = json.loads(data)
         return isinstance(value, dict) and _facts_digest(value) == expected
-    except (FileNotFoundError, RecursionError, ValueError):
+    except (RecursionError, ValueError):
         return False
 
 
@@ -1598,11 +1626,13 @@ def _publish_report(*, data: bytes, folder: Path, index: _Index) -> None:
         raise
 
 
-def _recover_replacements(*, folder: Path, index: _Index, renamed: set[str]) -> None:
+def _recover_replacements(
+    *, folder: Path, index: _Index, names: tuple[str, ...], renamed: set[str]
+) -> None:
     """Offer only intact sides to the planners, without publishing or writing."""
 
     recovered = {}
-    for name in index.replacements:
+    for name in names:
         saved = _surviving_output(
             folder=folder, index=index, name=name, renamed=name in renamed
         )
@@ -1615,7 +1645,8 @@ def _recover_replacements(*, folder: Path, index: _Index, renamed: set[str]) -> 
             recovered.pop(name, None)
 
     index.candidates.update(recovered)
-    index.replacements.clear()
+    for name in names:
+        del index.replacements[name]
     _filter_visibility(index)
     for name in recovered:
         if name == "pdf_survey.json":
@@ -1628,7 +1659,9 @@ def _recover_replacements(*, folder: Path, index: _Index, renamed: set[str]) -> 
             del index.candidates[name]
 
 
-def _recover_writes(*, folder: Path, index: _Index) -> set[str]:
+def _recover_writes(
+    *, folder: Path, index: _Index, shared: tuple[str, ...] = ()
+) -> set[str]:
     """Recognize a completed rename without publishing the interrupted result."""
 
     active = _ACTIVE.get()
@@ -1638,7 +1671,7 @@ def _recover_writes(*, folder: Path, index: _Index) -> set[str]:
     for key, entry in list(index.pending_writes.items()):
         if not _pending_name(entry=entry, key=key, shared=folder == active.root):
             continue
-        if folder != active.selected and entry.file != "uploads.json":
+        if folder != active.selected and entry.file not in ("uploads.json", *shared):
             continue
         path = folder / entry.file
         _check_destination(folder / key)
@@ -1659,7 +1692,10 @@ def _recover_writes(*, folder: Path, index: _Index) -> set[str]:
             )
             if entry.file == "report.html":
                 active.asset_hashes.setdefault(path, entry.sha256)
-        del index.pending_writes[key]
+        # An upload can update the root index during a child run. Keep
+        # the rename proof for the next ordinary call to check for itself.
+        if entry.file not in shared:
+            del index.pending_writes[key]
     return renamed
 
 
@@ -2759,7 +2795,7 @@ def read(path: Path, *, validate: bool = False) -> bytes:
         name.startswith("pages/") or name == "report/manifest.json"
     )
     if not checks_assets and not _dependencies_match(
-        folder=folder, index=index, name=name
+        folder=folder, index=index, name=name, reading=True
     ):
         raise FileNotFoundError(path)
     data = path.read_bytes()

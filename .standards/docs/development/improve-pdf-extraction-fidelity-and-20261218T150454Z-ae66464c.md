@@ -148,6 +148,9 @@ saved issues. Partially exposed marks still supply hints.
 The [group 2 recheck](#group-2-check-and-correction-after-group-4) restored
 DEV-024. Repair of shared measurements or surveys now withdraws the
 invalidated report and preserves paid surveys when sharing is unsafe.
+The [second group 2 check](#second-group-2-check-and-correction)
+restored DEV-002. Authorized retries can reuse a verified shared
+survey and its review after an interrupted save.
 Groups 1 through 4 are complete at the Developer level. Fifteen of 32
 findings and 28 of 77 primary cases have their assigned implementation.
 Formal disposition remains with Reviewer. All 18 batches and resolved
@@ -2850,6 +2853,120 @@ paths.
   Check uploads, report assets and dependent results separately in DEV-020.
   Keep the input stable until then. No Tester or Reviewer artifacts changed.
   Suggested commit `fix: bind PDF identity and page preparation to one snapshot`.
+
+#### Second group 2 check and correction
+
+- **Scope.** Reopened only DEV-002 for selection of shared inputs under
+  AC-005 and AC-028. The user requested a major-only Developer recheck
+  and correction before proceeding. Started with the
+  [prior check](#group-2-check-and-correction-after-group-4), including
+  its report repairs and interrupted writes. The source diff since
+  `04e7c1c` matched that check. Its interruptions established when
+  HTML disappeared. They left open what a retry in either mode would
+  select between the file rename and the index commit.
+- **Inputs.** Clean `tz6/evals` at `28dff9f429aada1d73a86a4a409206f5d5088398`,
+  source tree `06a4157b09fab0a9c414fe73330a9538175fd408`, tests
+  `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan, state and
+  locked style SHA-256 prefixes `27db4292a05dca97`, `05ac8760cd59f3ec`
+  and `2095f01e0370fdf5`. The scope, design, decisions, context, formal
+  review, verification and both issue reports retained their DEV-007
+  hashes. Used the repository root on macOS, Python 3.13.9,
+  `PYTHONPATH=src .venv/bin/python -B -`, review A's loopback servers,
+  dummy keys, external sockets blocked, temporary directories, the
+  approved 1965 scan and synthetic pages. Disabled supplements and
+  prohibited replay.
+- **Impact and cause.** Interrupt `run` just after the root survey
+  rename. Ordinary retries requested two pages. With recovery permission
+  the same PDF and settings paid for another survey and paused early.
+  Independently exited a process with `os._exit(67)` before the final
+  root index save in `extract` with survey verification enabled.
+  The intended hash matched the surviving file. A configured grant
+  made `aextract` repeat both survey and review before the two pages.
+  Direct denial reused both. Binding checked rename evidence only in
+  the selected directory, except for uploads. An interrupted facts
+  refresh also made a matching survey unavailable.
+- **Correction.** In `src/pydelity/pipeline/current.py`, allow a matching
+  authorized call to check only the ordinary measurements and survey
+  for interrupted replacements. Verify file identity, bytes, visibility,
+  inputs and review through the existing checks. Keep these candidates
+  private. Preserve unrelated replacements and the original rename
+  proof across upload cache writes. No new public name, storage format
+  or permission. Ordinary calls never borrow from the authorized folder.
+- **Combined failure.** The first correction still repeated both requests
+  if the ordinary measurements were then lost or damaged. Confirmed with
+  process exit and an identical copy in the selected folder. With both
+  copies missing the estimate included an unnecessary survey even when
+  execution remeasured for free. A direct shared survey read now checks
+  the recorded dependency against the selected copy or fresh measurement
+  when the bound root file is unavailable. A root publication still
+  requires its own valid measurements. Changing the selected file at
+  copy time stopped publication without spending. Restoring it required
+  just the pages. Damaged ordinary measurements still fail inspection.
+- **Selection controls.** All four mode transitions after rename planned
+  and requested only the pages. The same held after process exit with
+  an intact, missing or damaged ordinary copy, explicit denial and a
+  missing upload cache. Estimates preserved files. A cut before rename
+  reused a proven prior survey or requested one when none survived.
+  Changed instructions, a different PDF, a changed width, overwrite,
+  missing review, broken visibility or dependency proof, changed bytes,
+  hard links and a byte-identical substitute prevented inappropriate
+  reuse. With an ordinary page and survey both pending, the authorized
+  run extracted its own pages. Ordinary resume reused its page and
+  survey. A separate upload cache replacement preserved the pending
+  survey proof through the next ordinary call.
+- **Other boundaries.** AD swaps in both count directions and both equal
+  counts preserved digest, size, count, original 460-point width, range
+  limits and page selection. All 12 tracked snapshots were released.
+  Both CLI modes displayed their notice in logs and HTML, shared one
+  survey and repeated for free. Checked 20 grant mismatches, input
+  aliases and gated load (DEV-002, DEV-021), linked proposals, edits,
+  invalid schema encodings and PDF switch refusal (DEV-004, DEV-025).
+  Cleanup removed only the recorded temporary file (DEV-022). Rechecked
+  missing-input repairs, asset ownership, report withdrawal, cancellation
+  and free regeneration (DEV-023, DEV-024). Z, AA and AF matched
+  all 17 observations at entry and after each source edit. R, S, U, T,
+  W and X retained the expected pages, breaks, edit, text variants and
+  mode separation. Unchanged turns resumed for free, changed turns
+  needed four requests.
+- **Transport and accounting.** For DEV-020 swapped the input after capture,
+  interrupted the reviewed survey, removed the ordinary measurements
+  and resumed with verification and French translation. Checked source
+  bytes, manifests, images, report links, reloads and unique receipts.
+  Each provider used one original upload, 20 responses through the
+  authorized run including the initial two, then 18 for the ordinary
+  run. Each response had 3,000 input and 600 output tokens with zero
+  cached. Repeats and manifest repair sent nothing. Simulated USD
+  totals after each mode were 0.480 and 0.912 for Claude Opus 5.5,
+  0.960 and 1.824 for GPT-6.3 Astra, 0.360 and 0.684 for Gemini 4 Neon.
+- **Existing checks.** Ran both pytest commands above with the same
+  offline exclusions. Final focused run exited 1 with 21 passed, two
+  failed and five warnings in 28.79 seconds. Both existing diagnostic
+  assertions at `test_survey.py:268,702` also failed at entry. Wider
+  runs at entry, after the first correction and on the final tree
+  exited 1 with 656 passed, 39 failed and 42 warnings in 129.28,
+  128.43 and 131.12 seconds. Sorted failure IDs matched. These baseline
+  failures remain open.
+- **Engineering.** Ruff flagged a seventh return in the measurement
+  check. Combined the guard and comparison, then repeated the controls.
+  Passed `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src/pydelity/pipeline/current.py`,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  at 100% with a disposable badge. Confirmed nine checkout imports with
+  `.venv/bin/python -B -c`, `find_spec` and `Path.samefile`.
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `8fff01425b40459efa5586993a0093ebc4358324b2bba80aa4559aa74f58e459`.
+  Checked `node .standards/bin/check.mjs`, `markdownlint-cli2 --no-globs`
+  on the plan and state and `git --no-optional-locks diff --check`.
+- **Limits and resumption.** No further major issue established in group 2.
+  Single writer per root. Process interruption tested, power loss,
+  native Windows and Python 3.14 untested. No live calls, actual charges,
+  obscured content recovery, private PDFs or saved run changes. Preserved
+  the Git index, user style, issue reports, tests and other roles' evidence.
+  Restored DEV-002 to `DONE`. Keep the active recovery frame, all case
+  mappings, controls and the pause before DEV-037. No assignment gate
+  reached. Suggested commit
+  `fix(pipeline): reuse verified shared surveys after interrupted saves`.
 
 ---
 
