@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-008 only to reuse the validated visible answer when the same supplement remains unavailable?`
+`Continue with DEV-006 only to distinguish planned requests from fixed ceilings?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

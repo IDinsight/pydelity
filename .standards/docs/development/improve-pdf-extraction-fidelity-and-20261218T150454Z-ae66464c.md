@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Nineteen of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Twenty of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -49,10 +49,11 @@ DEV-027 preserves proof of missing spend history. DEV-028 now reports
 incomplete accounting and checks it before spending. DEV-003 preserves
 validated paid work through suspension and refusal. DEV-029 reuses
 intact answers after interrupted publication. DEV-030 preserves survey
-decisions and reviews across equivalent measurements. Ten of 32 findings
-and 21 of 77 primary cases have their assigned implementation. Formal
+decisions and reviews across equivalent measurements. DEV-008 reuses
+visible readings after a matching local failure. Eleven of 32 findings
+and 22 of 77 primary cases have their assigned implementation. Formal
 disposition remains with Reviewer. All 18 batches and resolved controls
-remain in the plan. Pause for explicit continuation with DEV-008 only.
+remain in the plan. Pause for explicit continuation with DEV-006 only.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -4083,7 +4084,7 @@ explicit overwrite and no exposure after an interruption.
 
 ### DEV-008 — Resume a visible answer when isolation still fails
 
-`Status`: `PENDING` `Depends On`: `DEV-007, DEV-020, DEV-029` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-007, DEV-020, DEV-029` `Acceptance`:
 `AC-003, AC-004, AC-005, AC-006, AC-007, AC-023, AC-027, AC-028, AC-029, AC-032`
 
 Batch 5 · I-07
@@ -4112,6 +4113,151 @@ Run `extracting/test_overlays.py`. Use metadata and a sentinel renderer only for
 AH2 and AH. Simulate persistent, transient and changed results and two pauses.
 Compare request counts, both agents’ evidence IDs, saved metadata, issue and
 progress. Verify zero replay on denial and estimate. No real supplement.
+
+**Developer results for the approved revision**
+
+- **Assignment.** Group 3, DEV-008 only. Implemented the correction for
+  [F-019](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-019)
+  (P1, batch 5, I-07). Reviewer retains formal disposition. Kept the
+  approved contracts, names, versions and primary assignments.
+- **Inputs.** Repository root on macOS with Python 3.13.9, `tz6/evals`,
+  clean entry HEAD `59acb66d85716284e868603243d31622b1893dea`, `src` tree
+  `a6f87162b0d13e7a6db2f829fd5aebc05d7ed996` and `tests` tree
+  `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan and state SHA-256
+  prefixes `309a5adf047d96e3` and `bade70aaad3ed6c7`. Incoming source diff
+  from `c44abd0` and other input hashes matched DEV-030. Assessed scope
+  lines 81–104, 226, 253–268 and 287, design lines 287–334 and 948–1025,
+  context lines 180–222, decisions on permission, evidence and reuse,
+  review AH, AH2 and lines 2615–2633, verification lines 70–75, 115–118
+  and 235 and both supplementary reports including
+  `artifacts/issues_to_fix.md` lines 332–347 and
+  `artifacts/issues_validation.md` lines 505–523. Final
+  `git diff HEAD -- src/pydelity | shasum -a 256` gave
+  `a0317b66f33a3a828c7093798f3d4f892d39586bd63ce969b5a068b7c13c935b`.
+- **Reproduction.** Ran `PYTHONPATH=src .venv/bin/python -B -` with review
+  A's loopback providers, dummy keys, external sockets blocked, replay
+  disabled and disposable roots. Replaced `_supplement` on a blank page
+  with AH's absence, AH2's incomplete replay exception or a flat synthetic
+  JPEG. Kept the ordinary render and paused document run. AH2 bought one
+  survey and four extractions in five calls. All paused. The fingerprint
+  stayed equal while the simulated subtotal rose from USD 0.024 to 0.120.
+  AH finished on call three. Authorized execution already retried locally
+  but the planner rejected every saved failure. Another probe returned an
+  image in preflight and failed when rendering it again for the request.
+  Two resumes each bought the same visible extraction and verification.
+- **Correction.** In `extracting/extraction.py` record a local check in
+  memory for this call only. Match the saved supplement metadata and page
+  fingerprint. A failed view qualifies only after actual authorized
+  rechecking. Estimates cannot supply that proof. Retain the warning and
+  failed status, saved issues and review requirements. Use checked absence
+  or failure directly. Render a present view again for transmission since
+  preflight keeps no pixels. If its status, digest or dimensions change,
+  stop that page with an actionable `PdfError` before sending it. Keep
+  authorization, visible rendering, neighbor images, costs, storage,
+  publication and the shared extractor and verifier request path intact.
+- **Progress.** AH and AH2 now both paused after survey and extraction,
+  completed with one simplifier request and sent nothing on calls four
+  and five. Both finished at simulated USD 0.072. Estimates after failure
+  still planned for three attempts or six with review. Stable absence
+  and presence estimated zero extraction requests. No estimate changed
+  a file or rendered a supplement. No replay on any path. Direct veto
+  over a configured grant and default off used ordinary results with no
+  supplementary attempt. Wrong grants failed. Matching grants, separate
+  loads and both notices agreed with the selected output.
+- **Evidence.** At each quarter turn, ran eleven reviewed calls covering
+  repeated failure, first availability, changed bytes, absence and failure
+  again. Four distinct fingerprints per turn. The original key returned
+  with the original evidence. Unchanged reads kept page bytes, timestamps,
+  issues and verdicts. Both agents saw the same ordinary image and, when
+  present, one identical labeled target of 1688 × 2184 pixels or its turn.
+  Verified saved digests and dimensions, ordinary marked copies and no
+  stored sentinel bytes. Sync and async standalone reuse sent nothing.
+  Failure, absence or different bytes between preflight and send
+  stopped without a charge. Each stable retry restored the earlier
+  result for free. Ordinary render and provider faults still failed.
+  A successful retry extracted once and advanced.
+- **Validity.** Enabling review repeated an unreviewed page with both
+  agents. An accepted correction and an unresolved objection each survived
+  reuse, disabling and re-enabling review. Changed instructions, effort,
+  retries, neighbor count, rendering settings, labels, filtered hints and
+  visibility proof each required spending approval under a USD 0.000001
+  limit. Refusal sent nothing. Reverting required no request or hold.
+  Changing instructions with spending allowed used both agents once.
+  Overwrite renewed survey and both agents. All five holds released.
+  Three pages with mixed evidence retained two breaks on partial selection.
+  A changed unselected middle page withheld both breaks. Reversion was free.
+  Replacing it required one extraction and two judgments. Changing an end
+  page needed one extraction and one judgment. Its neighbor used ordinary
+  pixels only. Turning that end page renewed it and its neighbor.
+- **Failure paths.** Interrupted a reviewed page before and after rename
+  and before and after index commit. Before rename no intact answer existed
+  and both agents ran again. The other three resumed with just the
+  simplifier. Broken JSON, changed status, missing page, altered review
+  proof or wrong hash prevented reuse. Each replacement needed both agents.
+  The first probe expected an empty load for broken JSON. Accepted the
+  explicit read error and repeated all five. Counted break agents from
+  ledger entries after the mock route lacked those labels.
+- **Provider controls.** With Anthropic, OpenAI Astra and Google stand-ins,
+  the failed page and verifier carried one and two images respectively.
+  A present sentinel raised these to two and three. Both agents' target
+  digests matched on each provider. Corrected the Google probe to read
+  `mime_type` and URL-safe base64. Per response the fixtures recorded
+  3,000 input, 600 output and zero cache read and write tokens at simulated
+  USD 0.024, 0.048 and 0.018 respectively. Reviewed pending extraction
+  estimates were USD 0.339741, 1.02585 and 0.173391. Matching execution
+  asked nothing and sent nothing. Declining changed evidence stopped
+  before dispatch. Restoring the original needed no consent or request.
+- **Regressions.** All 17 Z, AA and AF cases matched before and after.
+  Cancellation and failed preparation hid stale results. Unchanged
+  resumes were free. Repeated neighbor, language, style, instructions,
+  schema, survey, rotation and break settings. Repeated DEV-024's seven
+  protected reports and clean replacement, four concurrent five-page
+  publication cuts and DEV-028's verified whole pipeline with French
+  translation on the approved `irs_form_1040a_1965_scan.pdf`. Each provider
+  used 20 responses. Accounting refusal and restoration added none.
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=no --disable-warnings -n 4 \
+  --ignore=tests/pydelity/extracting/test_replay.py \
+  --deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models \
+  --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant \
+  --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results \
+  --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest \
+  tests/pydelity/extracting/test_overlays.py tests/pydelity/extracting/test_rendering.py \
+  tests/pydelity/extracting/test_extraction.py tests/pydelity/pipeline/test_runner.py \
+  tests/pydelity/test_api.py tests/pydelity/verifying/test_verification.py
+```
+
+- **Existing tests.** Focused before and after runs exited 1 with 123
+  passed, nine failed and 31 warnings in 33.43 and 31.15 seconds.
+  Identical failed IDs. Reran those IDs with the same options through
+  `-n 4` and `--tb=short`. Nine failed in 6.05 seconds. Two expect raw
+  provider messages, three expect detailed logs, two omit the accounting
+  checkpoint and two expect deletion of unowned temporary files. Kept
+  the safeguards. Ran the overlay file alone with the options through
+  `--disable-warnings`. All three passed in 2.15 seconds. Repeated with
+  `tests` as the sole positional path and all four exclusions plus the
+  ignored replay file. Both wider runs exited 1 with 670 passed, 25 failed
+  and 42 warnings in 126.48 and 124.58 seconds. Both sets of failed
+  node IDs matched DEV-030.
+- **Checks.** Passed
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache src/pydelity/extracting/extraction.py`,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  with 100% coverage. Used `.venv/bin/python -B -c` with `find_spec`
+  and `Path.samefile` on the package and 16 modules. Checked the step
+  counts and assignments, `node .standards/bin/check.mjs`,
+  `markdownlint-cli2 --no-globs` on plan and state and `git diff --check`.
+- **Limits and resumption.** The checks simulate the renderer outcomes.
+  Actual isolation and legibility remain unassessed. A persistently
+  unstable image can require another local retry. Single writer per
+  root. No power-loss, Windows or Python 3.14 checks. No live requests,
+  real charges, obscured content recovery or private PDFs. No changes
+  to saved runs, either issue report or other roles' artifacts. No
+  automatic commit. Preserve frame 1. Pause before DEV-006 until
+  explicit continuation. Suggested commit
+  `fix(extraction): reuse visible pages after repeated supplement failure`.
 
 ---
 

@@ -37,6 +37,7 @@ from pydantic import TypeAdapter
 from pydelity.config.schemas import Config, is_language_tag, standard_language_tag
 from pydelity.costs.budget import PageRequestSize, format_usd
 from pydelity.costs.ledger import LEDGER_FILE_NAME, read_ledger
+from pydelity.errors import PdfError
 from pydelity.extracting.llm import (
     ModelPage,
     ModelVerdict,
@@ -317,6 +318,7 @@ def _evidence(
     context: PageContext,
     metadata: Supplement,
     neighbors: Sequence[Neighbor],
+    supplement_checked: bool,
     text: PageText,
 ) -> "PageEvidence":
     """Fingerprint only the hints that can be used on this page."""
@@ -342,6 +344,7 @@ def _evidence(
             len(json.dumps(line, ensure_ascii=False)) + 1 for line in guide
         ),
         supplement=metadata,
+        supplement_checked=supplement_checked,
     )
 
 
@@ -381,20 +384,29 @@ async def _extract_page(page: "PlannedPage", *, run: _StepRun) -> PageFile:
     inputs = page.inputs
     supplement = None
     if inputs.recover_obscured:
-        metadata, supplement = await run.worker.supplement(
-            page_index=page_index, rotation=context.rotation
-        )
-        if metadata.status == "failed":
+        checked = publication.page_prompts()[page_index].supplement_checked
+        # Preflight keeps no pixels. Only a present view needs a second render.
+        if not checked or inputs.supplement.status == "present":
+            metadata, supplement = await run.worker.supplement(
+                page_index=page_index, rotation=context.rotation
+            )
+            if checked and metadata != inputs.supplement:
+                raise PdfError(
+                    f"The supplementary view for page {page_index + 1} changed "
+                    "during extraction. Run again to recheck the page."
+                )._for_display()
+            inputs = inputs.model_copy(update={"supplement": metadata})
+        if inputs.supplement.status == "failed":
             logger.warning(
                 "Supplementary view unavailable for page {page}. Resume to retry.",
                 page=page_index + 1,
             )
-        inputs = inputs.model_copy(update={"supplement": metadata})
     if prompt_hash(page_text) != inputs.hints_sha256:
         evidence = _evidence(
             context=context,
             metadata=inputs.supplement,
             neighbors=inputs.neighbors,
+            supplement_checked=inputs.recover_obscured,
             text=page_text,
         )
         publication.page_prompts()[page_index] = evidence
@@ -960,7 +972,12 @@ def _points_box(
 
 
 def _reusable_page(
-    saved: PageFile | None, *, config: Config, expected: str, quiet: bool
+    saved: PageFile | None,
+    *,
+    config: Config,
+    evidence: "PageEvidence",
+    expected: str,
+    quiet: bool,
 ) -> PageFile | None:
     """Return a page's saved page file when it can be reused.
 
@@ -975,6 +992,9 @@ def _reusable_page(
         The page's valid page file, or ``None`` when it has none.
     config
         The run's settings.
+    evidence
+        This call's evidence. Only an authorized local check can confirm that a
+        failed supplementary view is still unavailable.
     expected
         The fingerprint of the page's current inputs.
     quiet
@@ -991,7 +1011,8 @@ def _reusable_page(
         saved is None
         or saved.fingerprint != expected
         or config.overwrite
-        or saved.inputs.supplement.status == "failed"
+        or saved.inputs.supplement != evidence.supplement
+        or (evidence.supplement.status == "failed" and not evidence.supplement_checked)
     ):
         return None
     if saved.verification is None and config.verify_extraction:
@@ -1003,6 +1024,12 @@ def _reusable_page(
                 number=saved.page_index + 1,
             )
         return None
+    if not quiet and evidence.supplement.status == "failed":
+        logger.warning(
+            "Supplementary view still unavailable for page {page}. "
+            "Reusing the reading of the visible page.",
+            page=saved.page_index + 1,
+        )
     return saved
 
 
@@ -1222,12 +1249,17 @@ async def _write_page(
 
 @dataclass(frozen=True)
 class PageEvidence:
-    """Keep only sizes and identities between planning and extraction."""
+    """Keep evidence identities and sizes for one call.
+
+    Only a local render sets ``supplement_checked``. An estimate can use saved
+    metadata for pricing, but cannot confirm a previous failure.
+    """
 
     guide_chars: int
     hints_sha256: str
     prompt: str
     supplement: Supplement
+    supplement_checked: bool
 
 
 @dataclass(frozen=True)
@@ -1243,9 +1275,7 @@ class PlannedPage:
     neighbors
         Up to the context's ``neighbor_pages`` pages before the page and as many
         after it, where the PDF has them, in page order, which the page's requests
-        show for context. Their count is part of ``inputs`` through the context, but
-        their rotations are not, so a neighbor's rotation does not change the
-        fingerprint.
+        show for context. Their order and rotations are part of the fingerprint.
     saved
         The page file to reuse, or ``None`` when the page is to be extracted.
     """
@@ -1305,6 +1335,8 @@ async def extract_pages(
     ExtractionError
         If a model refuses, runs out of output tokens, or never gives a usable
         answer for a page.
+    PdfError
+        If a supplementary view changes between planning and extraction.
     ProviderError
         If a request fails after the provider retries.
     """
@@ -1539,7 +1571,8 @@ def plan_pages(
 
     A page file is reused when it is valid, its fingerprint matches the page's
     inputs, ``overwrite`` is not set, and it holds a verifier's review or page
-    extraction's verifier is off. A damaged page file gives a warning, and the plan
+    extraction's verifier is off. A failed supplementary view requires the same
+    failure on a local recheck. A damaged page file gives a warning, and the plan
     is logged. Each planned page also names the pages before and after it that its
     requests show for context, up to ``advanced.extraction.neighbor_pages`` on each
     side, where the PDF has them.
@@ -1570,7 +1603,13 @@ def plan_pages(
         saved = _saved_page(
             output_folder=output_folder, page_index=page_index, quiet=quiet
         )
-        reusable = _reusable_page(saved, config=config, expected=expected, quiet=quiet)
+        reusable = _reusable_page(
+            saved,
+            config=config,
+            evidence=publication.page_prompts()[page_index],
+            expected=expected,
+            quiet=quiet,
+        )
         planned.append(
             PlannedPage(
                 fingerprint=expected,
@@ -1604,6 +1643,7 @@ async def prepare_prompts(*, config: Config, execute: bool, survey: PdfSurvey) -
             metadata = Supplement(
                 status="off", sha256=None, height_px=None, width_px=None
             )
+            checked = False
             if authorized:
                 saved = _saved_page(
                     output_folder=config.output_folder, page_index=index, quiet=True
@@ -1615,6 +1655,7 @@ async def prepare_prompts(*, config: Config, execute: bool, survey: PdfSurvey) -
                                 page_index=index, rotation=context.rotation
                             )
                         )[0]
+                        checked = True
                     else:
                         metadata = saved.inputs.supplement
                 else:
@@ -1625,6 +1666,7 @@ async def prepare_prompts(*, config: Config, execute: bool, survey: PdfSurvey) -
                 context=context,
                 metadata=metadata,
                 neighbors=_neighbors(context=context, survey=survey),
+                supplement_checked=checked,
                 text=text,
             )
 
