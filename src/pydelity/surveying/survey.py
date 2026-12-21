@@ -1754,6 +1754,8 @@ def survey_inputs(*, config: Config, facts: PdfFacts) -> SurveyInputs:
                 repeated_lines=facts.facts.repeated_lines,
             ),
             review_instructions(),
+            # Checks and range reviews use measurements beyond the prompt summary.
+            publication._facts_digest(facts.model_dump(mode="json")),
         ),
         prompt_version=PROMPT_VERSION,
         settings=SurveySettings(

@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Eighteen of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Nineteen of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -48,10 +48,11 @@ DEV-024 correction after DEV-026, then continued with DEV-027.
 DEV-027 preserves proof of missing spend history. DEV-028 now reports
 incomplete accounting and checks it before spending. DEV-003 preserves
 validated paid work through suspension and refusal. DEV-029 reuses
-intact answers after interrupted publication. Nine of 32 findings
-and 20 of 77 primary cases have their assigned implementation. Formal
+intact answers after interrupted publication. DEV-030 preserves survey
+decisions and reviews across equivalent measurements. Ten of 32 findings
+and 21 of 77 primary cases have their assigned implementation. Formal
 disposition remains with Reviewer. All 18 batches and resolved controls
-remain in the plan. Pause for explicit continuation with DEV-030 only.
+remain in the plan. Pause for explicit continuation with DEV-008 only.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -3914,7 +3915,7 @@ page completions and no repurchase of a valid original.
 
 ### DEV-030 — Keep survey decisions on an equivalent measurement
 
-`Status`: `PENDING` `Depends On`: `DEV-029` `Acceptance`: `AC-027, AC-028`
+`Status`: `DONE` `Depends On`: `DEV-029` `Acceptance`: `AC-027, AC-028`
 
 Batch 12 · I-69
 
@@ -3940,6 +3941,143 @@ never restore unsafe facts.
 Run `surveying/test_survey.py`. AK with standalone refresh, estimate and run.
 Expect zero paid calls for a timestamp change, fresh work on changed evidence or
 explicit overwrite and no exposure after an interruption.
+
+**Developer results for the approved revision**
+
+- **Assignment.** Group 3, DEV-030 only. Implemented the correction for
+  [F-042](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-042)
+  (P2, batch 12, I-69, AC-027 and AC-028). Used the approved mapping
+  after Suspended Assignment 1. Reviewer retains formal disposition.
+  No new output field, name requiring approval or plan revision.
+- **Inputs.** Repository root, macOS, Python 3.13.9, `tz6/evals`, clean
+  entry HEAD `c44abd0f12bf36a44f8898981f0fb463ef23e670`, `src` tree
+  `0f8ae31f011138571cbccd77c562da2d2b922264`, `tests` tree
+  `d491308ce053cc437ee51470c42d296182dedc99`. Incoming source diff
+  from `eeaf552` matched DEV-029. Entry plan and state SHA-256 prefixes
+  `7e4d6a77d81ef8ec` and `4d122af2877ea24b`. Other input hashes matched
+  DEV-029. Assessed scope lines 253–279, design lines 948–1026,
+  1135–1144 and 1201–1212, context lines 38–57, 95–123 and 460–476,
+  decisions on hints, versions and reuse, review AK and lines 3004–3016,
+  verification of survey currentness and interruption, both supplementary
+  reports including `artifacts/issues_to_fix.md` lines 462–486 and
+  `artifacts/issues_validation.md` lines 631–646. Final
+  `git diff HEAD -- src/pydelity | shasum -a 256` gave
+  `eee25ddc007016c2aa7070da2b4b6ef789d7e7cb9fabc7f6e5de81bd435f17e2`.
+- **Reproduction.** Ran `PYTHONPATH=src .venv/bin/python -B -` using
+  review A's loopback stand-ins with dummy keys, external sockets blocked,
+  replay disabled, disposable roots, synthetic pages and the approved
+  `irs_form_1040a_1965_scan.pdf`. AK's literal directory copy failed
+  ownership checks without modifying the copy. Repeated in independent
+  original directories. Ran with pause off, measured the same PDF with
+  overwrite, inspected, estimated and resumed. Only `measured_at` changed.
+  The intact survey was suspended with the previous file's byte hash.
+  The planner rejected it before checking the equivalent measurements.
+  The estimate allowed three survey attempts, six with review. Resume
+  repeated one survey or both survey and verifier with equal inputs.
+  Deleting the facts and measuring normally or regenerating during the
+  next run gave the same counts. Cached measurement repeated nothing.
+- **Correction.** In `pipeline/current.py` bind the survey dependency
+  to all fields of the measurements except `measured_at`. Keep exact
+  file hashes for ownership, publication and change detection. Validate
+  the complete dependency and recheck actual bytes before publication.
+  In `surveying/survey.py` include that evidence in the fingerprint
+  used by the survey and verifier, including values absent from the
+  summary. In `surveying/facts.py` compare the survey's measured facts
+  with the selected ones. A read-only estimate that needs to probe can
+  compare the new measurements in memory. This does not publish a result
+  or change the directory. A standalone rewrite still withdraws the old
+  report and hides unchecked results until their planners validate them.
+- **Equivalent measurements.** Repeated all eight AK and control paths
+  with review on and off. All estimated zero requests and resumed with
+  zero sends. The survey bytes, decisions, pages, domain and ledger
+  matched. Standalone survey also reused the review. Three successive
+  refreshes preserved the review when turning verification off. Turning
+  it on for an unreviewed survey required the survey and verifier.
+  With four synthetic pages, accepted corrections, unresolved objections,
+  two reviewed survey ranges and a whole answer reviewed in two ranges
+  all survived both refresh and deletion with zero extra requests.
+- **Provider controls.** With every step verified and French translation,
+  ran the Anthropic, OpenAI and Google stand-ins at low effort. Each
+  initial run took 20 responses. Each overwrite of measurements,
+  regeneration after deletion and inline regeneration estimated USD 0
+  and sent nothing under a USD 0.000001 limit. Survey proof, documents,
+  domain and receipts stayed equal. Simulated totals stayed at USD 0.480,
+  0.960 and 0.360 respectively. Explicit full-run overwrite added 20
+  responses to each. The following estimate required zero requests.
+- **Changed inputs.** Changed width, rotation, summary, probe version,
+  visibility rule, verifier rules, instructions, model and language
+  separately. All nine estimates required survey work. Budget refusal
+  sent nothing. Execution renewed both survey and review fingerprints.
+  Width left the summary identical. Width and rotation each needed the
+  affected page and break as well. A different PDF inherited no results.
+  Damaged or missing survey bytes, inconsistent copied facts, incomplete
+  or altered dependencies, prompt, proposal, visibility and review proof
+  prevented reuse. A permission conflict blocked all three operations.
+  A damaged facts file was remeasured locally. Only matching fresh
+  evidence allowed free reuse. A first probe used the invalid setting
+  `advanced.survey.model`. Corrected it to the top-level `model` and
+  repeated the controls.
+- **Interruption.** Raised `OSError` before and after the facts write,
+  file rename and final index save. All six cuts hid unchecked results
+  and resumed for free. With changed width, interruption before rename
+  preserved the old evidence. After rename and before commit the new
+  evidence required four requests. The first diagnostic expected two
+  and omitted the affected extraction and break. Confirmed all four
+  agents on repeat. Changing either facts or survey bytes between
+  selection and publication blocked publication. Restoring the original
+  bytes needed no request.
+- **Combined failure.** Initially a reviewed survey interrupted after
+  rename lost eligibility when its facts file was also deleted. Binding
+  discarded it before local remeasurement. Retain the intact survey
+  privately and check its dependency on read and commit. Normal recovery,
+  inline regeneration, standalone regeneration and overwrite now each
+  require zero survey requests. A second interruption during regeneration
+  also resumed free. Changed evidence, missing dependencies or invalid
+  review or visibility proof required both requests. Altered uncommitted
+  survey bytes blocked replacement before spending under the ownership
+  rule. Corrected that diagnostic's expected refusal and repeated it.
+  Repeated DEV-029 first-write, G and N controls, DEV-003 rejection,
+  standalone, Z, AA and AF controls and DEV-024's seven protected
+  reports and clean replacement. No new regression observed.
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=no --disable-warnings -n 4 \
+  --ignore=tests/pydelity/extracting/test_replay.py \
+  --deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models \
+  --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant \
+  --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results \
+  --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest \
+  tests/pydelity/surveying/test_survey.py tests/pydelity/pipeline/test_runner.py \
+  tests/pydelity/test_api.py tests/pydelity/config/test_loading.py tests/pydelity/test_context_window.py
+```
+
+- **Existing tests.** Both focused runs exited 1 with 106 passed, six
+  failed and 28 warnings in 29.08 and 31.92 seconds. Repeated with
+  `tests` as the only positional path. Both wider runs exited 1 with
+  670 passed, 25 failed and 42 warnings in 125.43 and 127.79 seconds.
+  Sorted failed node IDs matched DEV-029. Reran the six focused failures
+  by node ID using the same pytest options through `-n 4` with
+  `--tb=short`. Six failed in 9.91 seconds. Two expect detailed logs,
+  one the provider message, two omit the accounting checkpoint and one
+  expects deletion of an unowned temporary file. Preserved the safeguards.
+- **Source and records.** Used `.venv/bin/ruff format --no-cache` on the
+  three sources. Passed
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache` on those sources,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  with 100% docstring coverage. Verified imports using
+  `.venv/bin/python -B -c` with `find_spec` and `Path.samefile` on the
+  package and 12 modules. Checked `node .standards/bin/check.mjs`,
+  `markdownlint-cli2 --no-globs` on plan and state and `git diff --check`.
+- **Limits and resumption.** Older survey fingerprints and dependencies
+  lack this proof and can require fresh work. No migration or version
+  changes. Single writer per root. No power-loss, native Windows or
+  Python 3.14 checks. No live calls, real charges, obscured content
+  recovery, private PDFs, saved runs, issue report edits, changes to
+  other roles' artifacts or automatic commit. Retain frame 1. Pause for
+  explicit continuation with DEV-008 only. Suggested commit
+  `fix(survey): reuse reviewed surveys after equivalent measurements`.
 
 ---
 

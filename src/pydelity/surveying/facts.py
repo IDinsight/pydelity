@@ -336,7 +336,7 @@ def _same_pages(facts: Facts, *, page_count: int) -> bool:
 
 
 def _same_survey_source(survey: PdfSurvey, *, facts: PdfFacts | None) -> bool:
-    """Check that the survey addresses the measured pages of the same PDF.
+    """Check that the survey used the current measurements of the same PDF.
 
     Parameters
     ----------
@@ -348,7 +348,7 @@ def _same_survey_source(survey: PdfSurvey, *, facts: PdfFacts | None) -> bool:
     Returns
     -------
     bool
-        Whether the saved identity and page order match the measurements.
+        Whether the identity, page order and measurements agree.
     """
 
     return (
@@ -357,6 +357,7 @@ def _same_survey_source(survey: PdfSurvey, *, facts: PdfFacts | None) -> bool:
         and survey.inputs.pdf_sha256 == facts.pdf.sha256
         and survey.inputs.pdf_bytes == facts.pdf.bytes
         and survey.inputs.page_count == facts.pdf.page_count
+        and survey.facts == facts.facts
         and _same_pages(facts=survey.facts, page_count=facts.pdf.page_count)
     )
 
@@ -566,6 +567,7 @@ async def measure_facts(
             write_model_atomic(model=result, path=path)
             logger.info("Facts measured and saved to {path}", path=path)
         else:
+            publication._preview_facts(result)
             logger.info("Facts measured, not saved")
 
     # The saved summary includes source lines for the survey request.

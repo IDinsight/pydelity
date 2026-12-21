@@ -222,6 +222,7 @@ class _Session:
     page_prompts: dict[int, "PageEvidence"] = field(default_factory=dict)
     pending_plain: dict[str, str] = field(default_factory=dict)
     planned: set[Path] = field(default_factory=set)
+    preview_facts: str | None = None
     reviewers: dict[str, str] = field(default_factory=dict)
     prompts: dict[str, str] = field(default_factory=dict)
     proposals: dict[str, list[str]] = field(default_factory=dict)
@@ -705,21 +706,30 @@ def _dependencies_match(*, folder: Path, index: _Index, name: str) -> bool:
             continue
         seen.add(current)
         output = lookup(current)
-        if output is None:
-            return False
-        if current == "schema_notes.json" and not _schema_current(
-            output, folder=folder, index=index
+        if output is None or (
+            current == "schema_notes.json"
+            and not _schema_current(output, folder=folder, index=index)
         ):
             return False
+        if current == "pdf_survey.json":
+            if not _matches_facts(
+                dependencies=output.dependencies,
+                entry=lookup("pdf_facts.json"),
+                folder=folder,
+            ):
+                return False
+            continue
         for key, expected in output.dependencies.items():
             if key == "schema_proposed.json":
                 if current != "schema_notes.json":
                     return False
                 continue
             entry = lookup(key)
-            if entry is None or entry.sha256 != expected:
-                return False
-            if not _matches_bytes(entry=entry, path=folder / key):
+            if (
+                entry is None
+                or entry.sha256 != expected
+                or not _matches_bytes(entry=entry, path=folder / key)
+            ):
                 return False
             pending.append(key)
     return True
@@ -845,6 +855,14 @@ def _entry_inputs(*, digest: str, name: str, value: dict[str, Any]) -> str:
             translation=(value.get("translation") or {}).get("fingerprint"),
         )
     return value.get("fingerprint") or fingerprint(value.get("settings", digest))
+
+
+def _facts_digest(value: dict[str, Any]) -> str:
+    """Identify all measured evidence independently of the measurement time."""
+
+    return fingerprint(
+        {key: item for key, item in value.items() if key != "measured_at"}
+    )
 
 
 def _file_record(
@@ -1214,6 +1232,35 @@ def _matches_bytes(*, entry: _Output, path: Path) -> bool:
         return False
 
 
+def _matches_facts(
+    *, dependencies: dict[str, str], entry: _Output | None, folder: Path
+) -> bool:
+    """Check the current file's exact bytes and the evidence used by the survey."""
+
+    if dependencies.keys() != {"pdf_facts.json"}:
+        return False
+    expected = dependencies["pdf_facts.json"]
+    active = _ACTIVE.get()
+    if (
+        active is not None
+        and folder == active.selected
+        and active.preview_facts is not None
+    ):
+        return active.preview_facts == expected
+    if entry is None or entry.dependencies:
+        return False
+    path = folder / "pdf_facts.json"
+    _locate(path)
+    try:
+        data = path.read_bytes()
+        if _digest(data) != entry.sha256:
+            return False
+        value = json.loads(data)
+        return isinstance(value, dict) and _facts_digest(value) == expected
+    except (FileNotFoundError, RecursionError, ValueError):
+        return False
+
+
 def _matches_file(
     *, expected: _File | None, folder: Path, key: str, renamed: bool = False
 ) -> bool:
@@ -1375,6 +1422,14 @@ def _preflight() -> None:
             _check_replacement(path=path, planning=True)
 
 
+def _preview_facts(facts: BaseModel) -> None:
+    """Let a read-only estimate use facts just measured from the opened PDF."""
+
+    active = _ACTIVE.get()
+    if active is not None and not active.inspecting:
+        active.preview_facts = _facts_digest(facts.model_dump(mode="json"))
+
+
 def _previous_run() -> tuple[bytes, str] | None:
     """Read spend evidence only from the selected folder's committed binding.
 
@@ -1438,6 +1493,9 @@ def _publish(*, data: bytes, path: Path, snapshot: _Output | None = None) -> Non
     folder = path.parents[len(Path(name).parts) - 1]
     entry = snapshot or _entry(data=data, index=index, name=name)
     if name == "pdf_survey.json":
+        entry.dependencies = {
+            "pdf_facts.json": _facts_digest(json.loads(read(folder / "pdf_facts.json")))
+        }
         # Preparing the new page inputs can be interrupted after this write.
         # A copied survey can change them just like a newly requested one.
         suspend_pages(folder)
@@ -1502,6 +1560,10 @@ def _recover_replacements(*, folder: Path, index: _Index, renamed: set[str]) -> 
     index.replacements.clear()
     _filter_visibility(index)
     for name in recovered:
+        if name == "pdf_survey.json":
+            # A missing facts file can be measured again after binding.
+            # Validate its evidence on survey read and again at publication.
+            continue
         if name in index.candidates and not _dependencies_match(
             folder=folder, index=index, name=name
         ):
@@ -2779,15 +2841,10 @@ def snapshot(path: Path, *, source: Path | None = None) -> None:
             )._for_display()
         with active.lock:
             data = read(source)
-            index = active.indexes[active.selected]
             saved = active.indexes[active.root]._lookup(source.name)
             if saved is None:
                 raise FileNotFoundError(source)
             entry = saved.model_copy(deep=True)
-            if source.name == "pdf_survey.json":
-                entry.dependencies = {
-                    "pdf_facts.json": index.outputs["pdf_facts.json"].sha256
-                }
             _publish(data=data, path=path, snapshot=entry)
 
 
