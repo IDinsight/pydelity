@@ -28,6 +28,11 @@ works anywhere.
 - `run` runs the whole pipeline and records it in ``run.json`` and ``report.html``.
 - `load` reads an output folder back.
 
+Each execution call authorizes only the selected work for that PDF, including
+the conditional work described by the estimate. Changed work is logged and
+checked before sending. Work outside that plan raises `SpendDeclinedError`.
+An estimate grants no permission to send requests.
+
 None of them prompts for input. The ``pydelity`` command calls `arun_with_questions`
 instead, which can ask for confirmation on the terminal before spending money on model
 requests. Every function except `load` turns PydanticAI's first-run banner off before
@@ -209,6 +214,8 @@ async def aassemble(
     ProviderError
         If the provider rejects the upload for an invalid API key or as too large, or
         a request fails after the provider retries.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the survey's model refuses, runs out of output tokens, or never gives an
         answer that matches the survey's answer format.
@@ -343,6 +350,8 @@ async def aextract(
     ProviderError
         If the provider rejects the upload for an invalid API key or as too large, or
         a request fails after the provider retries.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the survey's model refuses, runs out of output tokens, or never gives an
         answer that matches the survey's answer format.
@@ -476,6 +485,8 @@ async def aproject(
     SchemaError
         If the domain schema's model refuses, runs out of output tokens, or never
         gives a usable answer.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the survey's model refuses, runs out of output tokens, or never gives an
         answer that matches the survey's answer format.
@@ -573,6 +584,8 @@ async def apropose_schema(
     SchemaError
         If the domain schema's model refuses, runs out of output tokens, or never
         gives a usable answer.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the survey's model refuses, runs out of output tokens, or never gives an
         answer that matches the survey's answer format.
@@ -684,6 +697,8 @@ async def arun(
     SchemaError
         If the domain schema's model refuses, runs out of output tokens, or never
         gives a usable answer.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the model refuses, runs out of output tokens, or never gives an answer that
         matches the survey's answer format.
@@ -724,8 +739,8 @@ async def arun_with_questions(
         A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a mapping
         of settings.
     confirm
-        Called with the cost estimate; returns whether to continue. ``None``
-        continues without asking.
+        Called at most once before spending. An initial decision to exceed
+        the limit also covers the plan. ``None`` accepts the plan without asking.
     decide_over_max_cost
         Called with the warning's details when the run could exceed ``max_cost``;
         returns whether to continue.
@@ -775,7 +790,7 @@ async def arun_with_questions(
         If the domain schema's model refuses, runs out of output tokens, or never
         gives a usable answer.
     SpendDeclinedError
-        If ``confirm`` answers no.
+        If ``confirm`` declines or a request falls outside the selected work.
     SurveyError
         If the model refuses, runs out of output tokens, or never gives an answer that
         matches the survey's answer format.
@@ -838,6 +853,8 @@ async def asurvey(
     ProviderError
         If the provider rejects the upload for an invalid API key or as too large, or
         a request fails after the provider retries.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the model refuses, runs out of output tokens, or never gives an answer that
         matches the survey's answer format.
@@ -922,6 +939,8 @@ async def atranslate(
     ProviderError
         If the provider rejects the upload for an invalid API key or as too large, or
         a request fails after the provider retries.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the survey's model refuses, runs out of output tokens, or never gives an
         answer that matches the survey's answer format.
@@ -1004,6 +1023,8 @@ async def averify_breaks(
     ProviderError
         If the provider rejects the upload for an invalid API key or as too large, or
         a request fails after the provider retries.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the survey's model refuses, runs out of output tokens, or never gives an
         answer that matches the survey's answer format.
@@ -1076,6 +1097,8 @@ def assemble(
     RuntimeError
         If called while an event loop is running, as in Jupyter or async code. Use
         ``await pydelity.aassemble(...)`` there instead.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the survey's model refuses, runs out of output tokens, or never gives an
         answer that matches the survey's answer format.
@@ -1193,6 +1216,8 @@ def extract(
     RuntimeError
         If called while an event loop is running, as in Jupyter or async code. Use
         ``await pydelity.aextract(...)`` there instead.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the survey's model refuses, runs out of output tokens, or never gives an
         answer that matches the survey's answer format.
@@ -1361,6 +1386,8 @@ def project(
     SchemaError
         If the domain schema's model refuses, runs out of output tokens, or never
         gives a usable answer.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the survey's model refuses, runs out of output tokens, or never gives an
         answer that matches the survey's answer format.
@@ -1443,6 +1470,8 @@ def propose_schema(
     SchemaError
         If the domain schema's model refuses, runs out of output tokens, or never
         gives a usable answer.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the survey's model refuses, runs out of output tokens, or never gives an
         answer that matches the survey's answer format.
@@ -1531,6 +1560,8 @@ def run(
     SchemaError
         If the domain schema's model refuses, runs out of output tokens, or never
         gives a usable answer.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the model refuses, runs out of output tokens, or never gives an answer that
         matches the survey's answer format.
@@ -1593,6 +1624,8 @@ def survey(
     RuntimeError
         If called while an event loop is running, as in Jupyter or async code. Use
         ``await pydelity.asurvey(...)`` there instead.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the model refuses, runs out of output tokens, or never gives an answer that
         matches the survey's answer format.
@@ -1667,6 +1700,8 @@ def translate(
     RuntimeError
         If called while an event loop is running, as in Jupyter or async code. Use
         ``await pydelity.atranslate(...)`` there instead.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the survey's model refuses, runs out of output tokens, or never gives an
         answer that matches the survey's answer format.
@@ -1740,6 +1775,8 @@ def verify_breaks(
     RuntimeError
         If called while an event loop is running, as in Jupyter or async code. Use
         ``await pydelity.averify_breaks(...)`` there instead.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the survey's model refuses, runs out of output tokens, or never gives an
         answer that matches the survey's answer format.

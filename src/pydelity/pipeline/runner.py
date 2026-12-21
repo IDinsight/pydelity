@@ -102,16 +102,20 @@ from pydelity.config.schemas import (
 )
 from pydelity.costs import accounting
 from pydelity.costs.budget import (
-    _TRANSLATION_BATCHES,
+    _CHAIN_WINDOWS,
+    _JOINED_PLAIN,
     SUMMARY_LOG_KEY,
     TYPICAL_PACK_CHARS_PER_PAGE,
     AssemblyRequestSize,
     OverMaxCostDecision,
     SpendDeclinedError,
     SpendGuard,
+    _conditional_batches,
     _conditional_schema,
     _format_accounting,
-    _log_revision,
+    _Grant,
+    _Job,
+    _Scope,
     estimate_assembly,
     estimate_extraction,
     estimate_page_breaks,
@@ -257,6 +261,7 @@ from pydelity.verifying.verification import (
     BREAKS_FOLDER_NAME,
     CurrentPage,
     PlannedBreak,
+    _pages_without_content,
     break_file_path,
     current_pages,
     plan_breaks,
@@ -411,8 +416,6 @@ class _Run:
         The filled domain, once written or reused.
     domain_coverage
         The coverage report, once written or reused.
-    estimates
-        The latest estimate per step, starting with the first spending decision.
     extracted
         The pages page extraction wrote a page file for in this run.
     facts
@@ -475,7 +478,6 @@ class _Run:
     document: DocumentFile | None = None
     domain: DomainFile | None = None
     domain_coverage: DomainCoverageFile | None = None
-    estimates: dict[str, StepEstimate] = field(default_factory=dict)
     extracted: set[int] = field(default_factory=set)
     facts: PdfFacts | None = None
     outline_asked: bool = False
@@ -495,13 +497,10 @@ class _Run:
     windows_asked: int = 0
     windows_reviewed: int = 0
 
-    def _refresh(self, estimate: StepEstimate, *, reason: str) -> None:
-        """Replace an earlier forecast with the jobs in the execution plan."""
+    def _scope(self) -> _Scope:
+        """Identify the settings, PDF and extraction pages selected for this run."""
 
-        previous = self.estimates.get(estimate.name)
-        self.estimates[estimate.name] = estimate
-        if previous != estimate and (previous is not None or not estimate.reused):
-            _log_revision(estimate, reason=reason)
+        return self.config, self.pdf, tuple(self.selected), self.run_id
 
 
 def _accounting_warnings(history: Accounting) -> list[WarningItem]:
@@ -587,7 +586,7 @@ def _after_assembly(
         # the units themselves. Only decisions and joins can change those texts.
         if plan.decisions_to_send or plan.chains_to_send:
             estimate = estimate._conditional(
-                reasons=[_TRANSLATION_BATCHES], verify=config.verify_translation
+                reasons=_conditional_batches(config), verify=config.verify_translation
             )
         estimates.append(estimate)
         if pause and _new_translations_planned(translation):
@@ -652,7 +651,7 @@ async def _ask_before_spending(
     BudgetExceededError
         If the run could go over ``max_cost`` and the decision is no.
     SpendDeclinedError
-        If ``confirm`` answers no.
+        If ``confirm`` declines or the work falls outside the selected plan.
     """
 
     # Check the actual spending plan without delaying validation of a
@@ -660,16 +659,28 @@ async def _ask_before_spending(
     await asyncio.to_thread(
         _check_outputs, follows={step.name for step in estimate.steps}, run=run
     )
-    run.estimates = {step.name: step for step in estimate.steps}
-    if estimate.over_max_cost:
-        await run.guard.check(check="plan", upper_bound_usd=estimate.expected_usd)
-    elif confirm is not None:
+    grant = _Grant(estimate=estimate, scope=run._scope)
+    for step in estimate.steps:
+        step._work = ()
+    summary = logger.bind(**{SUMMARY_LOG_KEY: True})
+    summary.info(
+        "This plan covers PDF {digest} for this run only. "
+        "Selected pages for extraction are {pages}. The survey and document "
+        "steps can use the whole PDF. The first spending decision covers only "
+        "the listed steps, models, reviews and conditional work.",
+        digest=run.pdf.sha256[:12],
+        pages=_page_ranges(run.selected) or "none",
+    )
+    await run.guard.check(check="plan", upper_bound_usd=estimate.expected_usd)
+    if not run.guard.allowed and confirm is not None:
         if not await run_in_daemon_thread(lambda: confirm(estimate)):
             raise SpendDeclinedError(
                 "Stopped before any model request, so nothing was spent. The measured "
                 "facts are saved and will be reused next time."
             )._for_display()
         await asyncio.to_thread(publication._preflight)
+    grant._check_scope()
+    run.guard._grant = grant
 
 
 async def _assembly(
@@ -718,8 +729,8 @@ async def _assembly(
             step.end("skipped")
             return
         plan = plan_assembly(config=config, pages=pages, survey=survey)
-        if run.estimates:
-            run._refresh(
+        if run.guard._grant is not None:
+            await run.guard._revise(
                 _planned_estimate(plan, config=config),
                 reason="Assembly after the break judgments",
             )
@@ -816,19 +827,20 @@ def _assembly_before_verdicts(*, config: Config, facts: PdfFacts) -> list[StepEs
     # A decision is possible at each break only when page-break verification's
     # verifier is on. A PDF has at least one page.
     breaks = len(facts.facts.pages) - 1
-    return [
-        estimate_assembly(
-            config=config,
-            outline=outline_request_size_before_verdicts(
-                config=config, facts=facts.facts
-            ),
-            plain=plain_request_sizes_before_verdicts(config=config, facts=facts.facts),
-            possible_chains=chain_request_sizes_before_verdicts(
-                config=config, facts=facts.facts
-            ),
-            possible_decisions=breaks if config.verify_page_breaks else 0,
+    estimate = estimate_assembly(
+        config=config,
+        outline=outline_request_size_before_verdicts(config=config, facts=facts.facts),
+        plain=plain_request_sizes_before_verdicts(config=config, facts=facts.facts),
+        possible_chains=chain_request_sizes_before_verdicts(
+            config=config, facts=facts.facts
+        ),
+        possible_decisions=breaks if config.verify_page_breaks else 0,
+    )
+    if config.plain_text:
+        estimate = estimate._conditional(
+            reasons=[_JOINED_PLAIN], verify=config.verify_assembly
         )
-    ]
+    return [estimate]
 
 
 def _assembly_estimate(
@@ -1005,7 +1017,7 @@ async def _ask_assembly_model(  # noqa: PLR0913 - the run and pause boundary
         step=_ASSEMBLY_STEP,
         step_settings=settings,
     ) as model:
-        if not run.estimates:
+        if run.guard._grant is None:
             steps = [_planned_estimate(plan, config=config)]
             if follows:
                 later = _after_assembly(
@@ -1064,12 +1076,22 @@ async def _ask_projection_model(
         step=_PROJECTION_STEP,
         step_settings=settings,
     ) as model:
-        if not run.estimates:
+        if run.guard._grant is None:
             estimate = estimate_projection(
                 config=config, windows=window_request_sizes(plan)
             )
             cost = _estimate_cost(config=config, guard=run.guard, steps=[estimate])
             await _ask_before_spending(confirm=confirm, estimate=cost, run=run)
+        await run.guard._plan(
+            jobs=[
+                job
+                for planned in plan.pending
+                for job in _Job(
+                    agent="projector", target=planned.request.window.id
+                )._pending(answered=planned.saved is not None, verify=plan.verify)
+            ],
+            step=_PROJECTION_STEP,
+        )
         return await make_projection(
             plan,
             config=config,
@@ -1123,7 +1145,7 @@ async def _ask_schema_model(
         step=_SCHEMA_STEP,
         step_settings=settings,
     ) as model:
-        if not run.estimates:
+        if run.guard._grant is None:
             steps = [
                 _planned_schema_estimate(plan, config=config, pages=run.pdf.page_count)
             ]
@@ -1133,6 +1155,13 @@ async def _ask_schema_model(
                 )
             cost = _estimate_cost(config=config, guard=run.guard, steps=steps)
             await _ask_before_spending(confirm=confirm, estimate=cost, run=run)
+        agent = "proposer" if plan.source.schema is None else "mapper"
+        await run.guard._plan(
+            jobs=_Job(agent=agent)._pending(
+                answered=not plan.asks_answer, verify=plan.verify
+            ),
+            step=_SCHEMA_STEP,
+        )
         return await make_schema(
             plan,
             config=config,
@@ -1193,7 +1222,7 @@ async def _ask_translation_model(
         step_settings=settings,
     ) as model:
         source = run.schema_source
-        if not run.estimates:
+        if run.guard._grant is None:
             steps = [_planned_translation_estimate(plan, config=config)]
             if _SCHEMA_STEP in follows and run.facts is not None and source is not None:
                 # The evidence pack leaves out translations, so the document as
@@ -1811,6 +1840,9 @@ def _estimate_cost(
     estimate.warnings.extend(
         item.message for item in _accounting_warnings(estimate.accounting)
     )
+    if guard is None:
+        for step in estimate.steps:
+            step._work = ()
     _log_estimate(estimate)
     return estimate
 
@@ -1904,8 +1936,8 @@ async def _extraction(
             extracted=0, reused=len(plan) - len(to_extract), selected=len(plan)
         )
         step.pages = counts
-        if run.estimates:
-            run._refresh(
+        if run.guard._grant is not None:
+            await run.guard._revise(
                 estimate_extraction(
                     config=config, pages=request_sizes(to_extract, survey=survey)
                 ),
@@ -1931,7 +1963,7 @@ async def _extraction(
             step=_EXTRACTION_STEP,
             step_settings=settings,
         ) as model:
-            if not run.estimates:
+            if run.guard._grant is None:
                 steps = [
                     estimate_extraction(
                         config=config, pages=request_sizes(to_extract, survey=survey)
@@ -1955,6 +1987,16 @@ async def _extraction(
                         )
                 cost = _estimate_cost(config=config, guard=run.guard, steps=steps)
                 await _ask_before_spending(confirm=confirm, estimate=cost, run=run)
+            await run.guard._plan(
+                jobs=[
+                    job
+                    for page in to_extract
+                    for job in _Job(
+                        agent="extractor", page_index=page.page_index
+                    )._pending(verify=config.verify_extraction)
+                ],
+                step=_EXTRACTION_STEP,
+            )
             await extract_pages(
                 model=StepModel(
                     choice=config.extraction_model,
@@ -2152,7 +2194,7 @@ async def _judge_breaks(
         step_settings=settings,
     ) as model:
         to_judge = [one for one in planned if one.saved is None]
-        sizes = [] if run.estimates else break_request_sizes(to_judge)
+        sizes = [] if run.guard._grant is not None else break_request_sizes(to_judge)
         if sizes:
             steps = [estimate_page_breaks(breaks=sizes, config=config)]
             if (
@@ -2177,6 +2219,19 @@ async def _judge_breaks(
                 )
             cost = _estimate_cost(config=config, guard=run.guard, steps=steps)
             await _ask_before_spending(confirm=confirm, estimate=cost, run=run)
+        jobs = [
+            job
+            for planned_break in to_judge
+            if not _pages_without_content(planned_break)
+            for job in _Job(
+                agent="judge", page_index=planned_break.earlier_page_index
+            )._pending(
+                answered=planned_break.unverified is not None,
+                verify=config.verify_page_breaks,
+            )
+        ]
+        if jobs:
+            await run.guard._plan(jobs=jobs, step=_BREAKS_STEP)
         await verify_breaks(
             breaks=planned,
             model=BreakStepModel(
@@ -2579,8 +2634,8 @@ def _log_estimate(estimate: CostEstimate) -> None:
     summary = logger.bind(**{SUMMARY_LOG_KEY: True})
     if any(step.conditions for step in estimate.steps):
         summary.info(
-            "Conditional counts cover the current plan. The requests and cost "
-            "can increase for the reasons shown."
+            "Conditional counts cover the current plan. Request counts and spend "
+            "can grow for the reasons shown, including when provisional reuse changes."
         )
     for step in estimate.steps:
         name = _TITLES[step.name] + (" with its verifier" if step.verifier else "")
@@ -2997,9 +3052,9 @@ async def _page_breaks(
             survey=survey,
         )
         _select_breaks(folder=config.output_folder, planned=planned)
-        if run.estimates:
+        if run.guard._grant is not None:
             pending = [one for one in planned if one.saved is None]
-            run._refresh(
+            await run.guard._revise(
                 estimate_page_breaks(
                     breaks=break_request_sizes(pending), config=config
                 ),
@@ -3102,8 +3157,9 @@ def _planned_estimate(plan: AssemblyPlan, *, config: Config) -> StepEstimate:
     if any(chain.saved and chain.saved.windows for chain in chains):
         return estimate._conditional(
             reasons=[
+                _CHAIN_WINDOWS,
                 "A correction to one chain window can require a new answer "
-                "for the next window."
+                "for the next window.",
             ],
             verify=plan.verify,
         )
@@ -3265,8 +3321,8 @@ async def _projection(run: _Run, *, confirm: SpendConfirmation | None) -> None:
             return
         publication._check_schema()
         plan = plan_projection(document, config=config, notes=notes)
-        if run.estimates:
-            run._refresh(
+        if run.guard._grant is not None:
+            await run.guard._revise(
                 estimate_projection(config=config, windows=window_request_sizes(plan)),
                 reason="Projection after schema mapping and window placement",
             )
@@ -3725,8 +3781,8 @@ async def _schema(
             step.end("skipped")
             return
         plan = plan_schema(document, config=config, source=source)
-        if run.estimates:
-            run._refresh(
+        if run.guard._grant is not None:
+            await run.guard._revise(
                 _planned_schema_estimate(plan, config=config, pages=run.pdf.page_count),
                 reason="Domain schema with the assembled document",
             )
@@ -4207,32 +4263,33 @@ async def _steps(
     # With pause on, a step that makes a request is the last one the run is sure to
     # reach, so its estimate covers no later step.
     follows = () if pause else later
-    survey = await _survey(run, confirm=confirm, follows=follows)
-    new_survey = run.steps[-1].status == "completed"
-    if new_survey and pause:
-        _skip_steps(run, later)
-        return "paused"
-    await prepare_prompts(config=run.config, execute=True, survey=survey)
-    await _extraction(
-        run, confirm=confirm, extract_only=last == _EXTRACTION_STEP, follows=follows
-    )
-    if last == _EXTRACTION_STEP:
-        return "completed"
-    new_pages = run.steps[-1].status == "completed"
-    status = await _page_breaks(
-        run, confirm=confirm, follows=follows, pause=pause and new_pages
-    )
-    if last == _BREAKS_STEP:
-        return status
-    # A PDF of one page has no breaks, so its new page files pause before assembly.
-    wrote = run.steps[-1].status == "completed" or (
-        new_pages and run.pdf.page_count == 1
-    )
-    if status == "paused" or (pause and wrote):
-        _skip_steps(run, later[later.index(_ASSEMBLY_STEP) :])
-        return "paused"
-    after = later[later.index(_ASSEMBLY_STEP) + 1 :]
-    return await _document_steps(run, confirm=confirm, later=after, pause=pause)
+    with run.guard._invocation():
+        survey = await _survey(run, confirm=confirm, follows=follows)
+        new_survey = run.steps[-1].status == "completed"
+        if new_survey and pause:
+            _skip_steps(run, later)
+            return "paused"
+        await prepare_prompts(config=run.config, execute=True, survey=survey)
+        await _extraction(
+            run, confirm=confirm, extract_only=last == _EXTRACTION_STEP, follows=follows
+        )
+        if last == _EXTRACTION_STEP:
+            return "completed"
+        new_pages = run.steps[-1].status == "completed"
+        status = await _page_breaks(
+            run, confirm=confirm, follows=follows, pause=pause and new_pages
+        )
+        if last == _BREAKS_STEP:
+            return status
+        # A PDF of one page has no breaks, so its new page files pause before assembly.
+        wrote = run.steps[-1].status == "completed" or (
+            new_pages and run.pdf.page_count == 1
+        )
+        if status == "paused" or (pause and wrote):
+            _skip_steps(run, later[later.index(_ASSEMBLY_STEP) :])
+            return "paused"
+        after = later[later.index(_ASSEMBLY_STEP) + 1 :]
+        return await _document_steps(run, confirm=confirm, later=after, pause=pause)
 
 
 async def _survey(
@@ -4322,6 +4379,10 @@ async def _survey(
                     )
             estimate = _estimate_cost(config=config, guard=run.guard, steps=steps)
             await _ask_before_spending(confirm=confirm, estimate=estimate, run=run)
+            await run.guard._plan(
+                jobs=_Job(agent="surveyor")._pending(verify=config.verify_survey),
+                step=_SURVEY_STEP,
+            )
             run.survey, step.transport = await run_survey(
                 config=config,
                 facts=run.facts,
@@ -4406,8 +4467,8 @@ async def _translation(
         # of the review and report if planning itself fails.
         run.document = None
         plan = plan_translation(document, config=config)
-        if run.estimates:
-            run._refresh(
+        if run.guard._grant is not None:
+            await run.guard._revise(
                 _planned_translation_estimate(plan, config=config),
                 reason="Translation with the assembled text",
             )
@@ -4502,7 +4563,10 @@ def _translation_before_document(
             translations=translation_request_sizes_before_document(
                 config=config, facts=facts.facts
             ),
-        )._conditional(reasons=[_TRANSLATION_BATCHES], verify=config.verify_translation)
+        )._conditional(
+            reasons=_conditional_batches(config),
+            verify=config.verify_translation,
+        )
     ]
 
 
@@ -5062,7 +5126,7 @@ async def run_pipeline(
         If the domain schema's model refuses, runs out of output tokens, or never
         gives a usable answer.
     SpendDeclinedError
-        If ``confirm`` answers no.
+        If ``confirm`` declines or the work falls outside the selected plan.
     SurveyError
         If the model refuses, runs out of output tokens, or never gives an answer that
         matches the survey's answer format.
@@ -5315,7 +5379,8 @@ async def run_survey_step(
     run = _new_run(
         config=config, decide_over_max_cost=decide_over_max_cost, pdf=pdf, selected=[]
     )
-    return await _survey(run, confirm=None, follows=())
+    with run.guard._invocation():
+        return await _survey(run, confirm=None, follows=())
 
 
 async def run_translation_step(

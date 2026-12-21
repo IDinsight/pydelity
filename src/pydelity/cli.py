@@ -81,7 +81,13 @@ def _ask(*, question: str, yes: bool) -> bool:
             "without asking"
         )
         return False
-    return typer.confirm(question, default=False, err=True)
+    try:
+        return typer.confirm(question, default=False, err=True)
+    except typer.Abort as error:
+        # Typer translates both Ctrl+C and the end of input to Abort.
+        if isinstance(error.__context__, KeyboardInterrupt):
+            raise KeyboardInterrupt from None
+        return False
 
 
 def _confirm_spend(estimate: CostEstimate, *, yes: bool) -> bool:
@@ -102,7 +108,7 @@ def _confirm_spend(estimate: CostEstimate, *, yes: bool) -> bool:
 
     question = "Go ahead with the model requests?"
     if any(step.conditions for step in estimate.steps):
-        question = f"The plan includes the conditional work shown above. {question}"
+        question = f"This includes the conditional work shown for this run. {question}"
     return _ask(question=question, yes=yes)
 
 
@@ -123,7 +129,9 @@ def _decide_over_max_cost(warning: MaxCostWarning, *, yes: bool) -> bool:
     """
 
     return _ask(
-        question="Go ahead, even though this run could go over max_cost?", yes=yes
+        question="The limit change applies only to this plan. "
+        "Go ahead, even though this run could go over max_cost?",
+        yes=yes,
     )
 
 
@@ -370,7 +378,7 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
         typer.Option(
             "--yes",
             "-y",
-            help="Go ahead without asking, even over max_cost (after its warning).",
+            help="Accept the displayed plan and allow going over max_cost.",
         ),
     ] = False,
     verbose: Annotated[

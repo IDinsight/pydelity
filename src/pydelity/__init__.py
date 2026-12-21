@@ -38,6 +38,7 @@ from pydelity.api import (
 )
 from pydelity.assembling.schemas import DocumentFile
 from pydelity.config.schemas import Config
+from pydelity.costs.budget import SpendDeclinedError
 from pydelity.costs.schemas import Accounting, AccountingSummary, CostEstimate
 from pydelity.errors import (
     AssemblyError,
@@ -91,6 +92,7 @@ __all__ = [
     "RunResult",
     "SchemaError",
     "SchemaNotesFile",
+    "SpendDeclinedError",
     "SurveyError",
     "TranslationError",
     "__version__",

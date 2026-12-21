@@ -9,10 +9,9 @@ from decimal import Decimal
 from typing import Annotated, Literal, Self
 
 # Third Party Library
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, PrivateAttr
 
-# Which ``max_cost`` check failed: ``plan``, before the run starts spending, or
-# ``request``, before one model request.
+# Check the initial or revised plan, or the reservation for one model request.
 type MaxCostCheck = Literal["plan", "request"]
 
 # A sum of money in US dollars, written as a JSON number.
@@ -81,6 +80,10 @@ class Accounting(_RunAccounting):
 
 class StepEstimate(_Record):
     """The cost estimate for one step."""
+
+    # Growth condition and first-attempt price in execution order. The runner
+    # keeps these details only until it snapshots the spending decision.
+    _work: tuple[tuple[str, Decimal | None], ...] = PrivateAttr(default=())
 
     breaks: int | None
     """How many page breaks the step would judge, for page-break verification;
@@ -248,15 +251,15 @@ class MaxCostWarning(_Record):
     """Whether the run was allowed to go over ``max_cost``; ``None`` until decided."""
 
     check: MaxCostCheck
-    """Which check failed: before the run (``plan``) or before a request
-    (``request``)."""
+    """Whether the initial or revised forecast (``plan``) or one reservation
+    (``request``) could exceed the limit."""
 
     max_cost: Money
     """The ``max_cost`` setting."""
 
     projected_usd: Money | None
     """The spend the run could reach: the folder's spend so far, plus the most that
-    requests still waiting for an answer can cost, plus the run's expected cost
+    requests still waiting for an answer can cost, plus the remaining expected cost
     (``plan``) or the request's maximum (``request``). It is ``None`` when history
     is incomplete or a prior or pending charge is unknown."""
 

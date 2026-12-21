@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-032 only to check changed work against the disclosed plan?`
+`Continue with DEV-033 only to check the cost limit and request holds independently of consent?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

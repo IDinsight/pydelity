@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Twenty-two of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Twenty-three of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -53,10 +53,11 @@ decisions and reviews across equivalent measurements. DEV-008 reuses
 visible readings after a matching local failure. DEV-006 distinguishes
 planned request counts from fixed ceilings. DEV-031 refreshes those
 estimates as chains, mappings and replacement requests become known.
+DEV-032 checks each request against the disclosed plan for that invocation.
 Twelve of 32 findings and 25 of 77 primary cases have their assigned
 implementation. Formal disposition remains with Reviewer. All 18 batches
 and resolved controls remain in the plan. Pause for explicit continuation
-with DEV-032 only.
+with DEV-033 only.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -4610,7 +4611,7 @@ off, split ranges and warm reuse. Cross-check actual stand-in requests.
 
 ### DEV-032 — Check each changed job against one disclosed plan
 
-`Status`: `PENDING` `Depends On`: `DEV-031` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-031` `Acceptance`:
 `AC-023, AC-025, AC-027, AC-028, AC-033`
 
 Batch 12 · Consent for conditional work
@@ -4640,6 +4641,153 @@ mapping, disagreement, split, fallback and provisional reuse. Trace update
 before send. Exercise initial free work, first spend, missing override key,
 undisclosed job, changed model and exhausted bound. Compare yes, refusal,
 cancellation and Python without prompts.
+
+**Developer results for the approved revision**
+
+- **Assignment.** Group 3, DEV-032 only. Batch 12 consent checks for
+  AC-023, AC-025, AC-027, AC-028 and AC-033. Exercised
+  [F-039](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-039)
+  with I-10, I-11, I-44 and I-72. Their existing primary and duplicate
+  assignments stand. No new primary cases or formal dispositions.
+- **Inputs.** Repository root on macOS, Python 3.13.9, `tz6/evals`, clean
+  entry HEAD `293559579aae8a11e589478b92b76eb09a6038e2`, `src` tree
+  `60ca2eb87c4d55af2c670ba4d0c384213d0e364f` and `tests` tree
+  `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan and state SHA-256
+  prefixes `d03d9bcc976d53b8` and `6f2da368a67a1994`. The source diff from
+  `6066de0` matched DEV-031. Read the persisted assignment, frame 1,
+  project context, approved plan and inputs. Checked the report correction
+  after DEV-005, approved names, conditional work and consent. Scope lines
+  226–269 and 291–296, design lines 857–946 and 1134–1140, decisions
+  lines 42–46, 63–71 and 193–207, context lines 427–469, verification
+  lines 88, 177 and 279–285 and review AL3 and lines 2956–2973 apply.
+  Read both supplementary reports in full including
+  `artifacts/issues_to_fix.md` lines 384–432 and 488–514 and
+  `artifacts/issues_validation.md` lines 559–613 and 648–665.
+  Final `git diff HEAD -- src/pydelity | shasum -a 256` gave
+  `4decdacac8498fca2a9b25d7cfadb6457b17227a96406743dde463d12f464fe0`.
+- **Reproduction.** Ran `PYTHONPATH=src .venv/bin/python -B -` in
+  disposable directories with dummy keys, external sockets and replay
+  blocked, loopback stand-ins, synthetic pages and the approved
+  `irs_form_1040a_1965_scan.pdf`. Corrected the probe's extraction option
+  to `concurrent_pages` after the invalid setting sent nothing.
+  Bypassing confirmation still allowed eight sends. Changing the wrapper
+  model, agent, page, step, run ID or PDF identity also let the run
+  complete. A duplicate target and two pages against a fixed count of one
+  passed. Clearing the selection after confirmation still sent the survey.
+  The runner used the presence of estimates to skip later questions. It
+  replaced those estimates without preserving the original scope. The
+  provider guard had no record of which jobs the decision covered.
+- **Decision.** Snapshot the invocation, resolved settings, PDF, page
+  selection and original estimates separately from revised forecasts.
+  Show the PDF digest prefix, extraction pages, whole-document scope,
+  enabled reviews, models and conditions before spending. Include possible
+  changes to provisional reuse. Keep the one ordinary decision and separate
+  limit policy. Expire consent on every return, pause, failure or cancellation.
+  Expose `pydelity.SpendDeclinedError` and describe it on the sync and async
+  execution APIs. Keep estimates read-only and Python noninteractive.
+- **Enforcement.** Bind jobs from the execution planners to their step,
+  agent, page and target. Check the selected work and remaining budget
+  under the accounting lock. Link each permitted increase to its disclosed
+  cause. Count the first attempt and retries separately for each invocation.
+  Include ordinary and streamed requests, ranges, window cuts, renewed uploads
+  and text fallback. Check the wrapper again at the durable dispatch boundary.
+  Preserve schema, permission, ledger and publication checks. A revised
+  estimate, correction or cost override cannot enlarge consent.
+- **Supporting changes.** Passed pending jobs from assembly and translation
+  when arbitration, joins or translations change later batches. Tagged
+  fallback causes where survey and assembly prepare replacements. Removed
+  replaced whole reviews from pending forecasts. Keep per-invocation prices
+  and growth reasons private during execution. A comparison caught internal
+  details changing equality for direct projection estimates. Limited their
+  collection to execution and repeated the comparison successfully. No
+  new persisted field, setting, dependency or compatibility alias.
+- **Stopped work.** All 11 injected violations stopped before the disallowed
+  send with `SpendDeclinedError` and a stopped record. Missing consent,
+  changed selection and PDF sent zero. The duplicate stopped after survey
+  and one extraction. The other cases sent only the survey. Changing the
+  confirmation callback's copy left the original plan intact. An ordinary
+  non-streaming stand-in allowed a first attempt and one configured retry,
+  blocked the next attempt and blocked both a repeated first request and
+  another page borrowing a retry. In a concurrent invalid and waiting pair,
+  neither extraction sent. No open attempts, extra receipts or retained
+  grants or holds in those checks.
+- **Changed work.** AL3 sent one translation review then three plain-text
+  requests after a USD 0.10514 update. A transport-only disclosure and a
+  fixed two both stopped after the review. Each fresh invocation sent just
+  the remaining three. A plain-text-only disclosure blocked extra chains
+  even under `--yes`. The first implementation allowed unrelated growth.
+  Comparing each kind of invocation corrected it. Preserved arbitration
+  for a saved disagreement even with subsequent break verification off.
+  The earlier check of the current verification flag wrongly blocked it.
+  That case sent one arbiter and five joins. A schema approval left
+  projection at zero. A correction required two Astra calls. With the
+  Astra key absent only the review sent, and restoring it allowed exactly
+  those two calls. Warm reuse asked nothing and sent nothing.
+- **CLI, Python and limits.** Checked both logs before dispatch. Five
+  independent chains and two mapped windows revised to ten and four
+  requests with review. With 2,000 maximum output tokens per step the
+  five-chain run started at USD 0.7149550. After four sends the Python
+  log showed ten pending requests at about USD 0.89. The revised total
+  of USD 0.987750 crossed USD 0.80. Python raised `BudgetExceededError`
+  and CLI refusal exited 3 after four sends. A fresh approved call sent
+  just ten. Acceptance asked one ordinary question and one limit question.
+  An initial overrun asked only the latter. `--yes` asked neither.
+  Refusal, terminal end of input and nonterminal input exited 3 without
+  sending. Typer wraps Ctrl+C and end of input in the same exception.
+  Corrected the initial generic failure and verified Ctrl+C exited 130
+  with an interrupted record. Async cancellation while waiting sent zero.
+  After a saved survey the first question covered extraction only.
+- **Regressions.** Checked review off, single chain, unmapped header,
+  disagreement, paused plans, saved window reviews, split ranges,
+  independent retry counts, prefix prices and mixed providers. On Claude
+  Opus 5.5, GPT-6.3 Astra and Gemini 4 Neon stand-ins, six context
+  rejections per provider led to 22 settled requests and zero on reuse.
+  Checked lost uploads on Anthropic and Google. Repeated the 20-response
+  pricing controls at USD 0.480, 0.960 and 0.360, unknown prices, all
+  17 Z, AA and AF controls and DEV-028 shortened and restored ledgers
+  without extra sends on refusal or restoration.
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=no --disable-warnings -n 4 \
+  --ignore=tests/pydelity/extracting/test_replay.py \
+  --deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models \
+  --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant \
+  --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results \
+  --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest \
+  tests/pydelity/pipeline/test_runner.py tests/pydelity/costs/test_budget.py \
+  tests/pydelity/providers/test_ledger_model.py \
+  tests/pydelity/test_cli.py tests/pydelity/test_api.py
+```
+
+- **Existing tests.** All three focused runs exited 1 with 102 passed,
+  26 failed and 31 warnings. Entry 28.38 seconds, first pass 30.80
+  and final 29.53. Identical failed IDs. With `tests` as the sole
+  positional path and the same exclusions the first wider run gave
+  655 passed, 40 failed and 42 warnings in 127.15 seconds. Isolated with
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=short --show-capture=no --disable-warnings tests/pydelity/test_context_window.py::test_a_page_range_is_held_to_max_cost_before_it_is_sent`.
+  One failed with five warnings in 0.55 seconds. The second range was
+  correctly stopped, but the revised plan check displaced its request
+  warning. Check the ready replacement's reservation first, then the
+  remaining forecast before sending. One passed with five warnings in
+  0.44 seconds. Both subsequent wider runs exited 1 with 656 passed,
+  39 failed and 42 warnings in 128.33 and 133.47 seconds. All failed
+  IDs matched DEV-031. Left Tester assertions and evidence unchanged.
+- **Checks.** Passed
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache` on the eleven edited modules,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  with 100% coverage. Used `.venv/bin/python -B -c` with `find_spec`
+  and `Path.samefile` on the package and 23 modules. Checked assignment
+  counts, `node .standards/bin/check.mjs`, `markdownlint-cli2 --no-globs`
+  on plan and state and `git diff --check`.
+- **Limits and resumption.** Estimates remain approximate. DEV-033 retains
+  the separate limit and hold work including races, unpriced history and
+  unresolved dispatches. No live calls, charges, obscured content recovery,
+  private PDF or saved run changes, Windows or Python 3.14 checks. No changes
+  to either report or other roles' artifacts. Preserve frame 1. Pause for
+  explicit continuation with DEV-033 only. No automatic commit. Suggested
+  commit `fix(costs): enforce the disclosed plan before model requests`.
 
 ---
 

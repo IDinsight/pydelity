@@ -110,6 +110,9 @@ from pydelity.config.schemas import (
     TranslationConfig,
 )
 from pydelity.costs.budget import (
+    _CHAIN_WINDOWS,
+    _PDF_TRANSPORT,
+    _TEXT_FALLBACK,
     TYPICAL_CHAIN_OUTPUT_TOKENS,
     TYPICAL_OUTLINE_OUTPUT_TOKENS,
 )
@@ -248,7 +251,9 @@ class _InWindows:
             if saved.fingerprint == key:
                 return saved.answer, saved.attempts
         with _fallback(
-            reason="Joining a chain window", typical=TYPICAL_CHAIN_OUTPUT_TOKENS
+            condition=_CHAIN_WINDOWS,
+            reason="Joining a chain window",
+            typical=TYPICAL_CHAIN_OUTPUT_TOKENS,
         ):
             result = await _ask_chain(request, model=self.model)
         return result.answer, result.attempts
@@ -306,7 +311,9 @@ class _InWindows:
         verification = None
         if self.verify:
             with _fallback(
-                reason="Reviewing a chain window", typical=TYPICAL_CHAIN_OUTPUT_TOKENS
+                condition=_CHAIN_WINDOWS,
+                reason="Reviewing a chain window",
+                typical=TYPICAL_CHAIN_OUTPUT_TOKENS,
             ):
                 verification = await _review_chain(
                     request, answer=kept, model=self.model
@@ -1429,7 +1436,11 @@ async def run_with_pdf[OutputT](  # noqa: PLR0913 - the request's parts and the 
         request_timeout_seconds=model.settings.request_timeout_seconds,
     )
     on_attached(attachment.transport)
-    with _fallback(reason=f"{where} after replacing the PDF upload", typical=typical):
+    with _fallback(
+        condition=_PDF_TRANSPORT,
+        reason=f"{where} after replacing the PDF upload",
+        typical=typical,
+    ):
         return await run_agent(
             agent,
             content=[attachment.content, *texts, CachePoint()],
@@ -1521,6 +1532,7 @@ async def run_with_pdf_or_text[OutputT](  # noqa: PLR0913 - the request's forms 
     created, texts = request(True)
     try:
         with _fallback(
+            condition=_TEXT_FALLBACK,
             reason=f"{where} with text after the PDF exceeded the context window",
             typical=typical,
         ):

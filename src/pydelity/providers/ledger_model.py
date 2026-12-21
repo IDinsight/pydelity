@@ -59,18 +59,22 @@ from pydantic_core import to_json
 from pydelity.config.schemas import Config
 from pydelity.costs.accounting import _Attempt
 from pydelity.costs.budget import (
+    _SURVEY_RANGES,
     PROMPT_CHARS_PER_TOKEN,
     TYPICAL_OUTPUT_TOKENS,
     TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS,
     SpendGuard,
-    _log_revision,
+    _Job,
+    _outside_plan,
     _price,
+    _Replacement,
+    _Request,
     _step_estimate,
     format_usd,
 )
 from pydelity.costs.ledger import append_entry
 from pydelity.costs.pricing import price_response, price_usage
-from pydelity.costs.schemas import LedgerEntry
+from pydelity.costs.schemas import LedgerEntry, StepEstimate
 from pydelity.errors import ProviderError, _http_status
 from pydelity.pipeline import current as publication
 from pydelity.providers.profiles import ModelChoice
@@ -82,7 +86,7 @@ _COST_QUANTUM = Decimal("0.000001")
 
 # The agent can create its ledger wrapper before an upload fails. Scope the
 # change to the replacement invocation, even when other chains run concurrently.
-_FALLBACK = ContextVar[tuple[str, int] | None]("pydelity_fallback", default=None)
+_FALLBACK = ContextVar[tuple[str, str, int] | None]("pydelity_fallback", default=None)
 
 # The lowest HTTP status code of a server error, which the SDKs retry.
 _FIRST_SERVER_ERROR_CODE = 500
@@ -132,10 +136,10 @@ def _definitive_rejection(error: ModelAPIError) -> bool:
 
 
 @contextmanager
-def _fallback(*, reason: str, typical: int) -> Generator[None]:
+def _fallback(*, condition: str, reason: str, typical: int) -> Generator[None]:
     """Price a replacement invocation once its messages and tools exist."""
 
-    token = _FALLBACK.set((reason, typical))
+    token = _FALLBACK.set((condition, reason, typical))
     try:
         yield
     finally:
@@ -397,6 +401,7 @@ class LedgerModel(WrapperModel):
         self._choice = choice
         self._config = config
         self._context = context
+        self._invocation = object()
         self._requests = 0
 
     def _agent(self) -> str:
@@ -423,9 +428,29 @@ class LedgerModel(WrapperModel):
             )
         return agent
 
-    def _check_dispatch(self) -> None:
+    def _check_dispatch(self, request: _Request | None = None) -> None:
         """Recheck the selected schema and ledger before contacting a provider."""
 
+        context = self._context
+        grant = context.guard._approved()
+        grant._check_model(
+            model=self._choice.setting,
+            pdf=context.pdf,
+            run_id=context.run_id,
+            step=context.step,
+        )
+        if request is not None and (
+            request.pages != context.pdf_range
+            or request.job
+            != _Job(
+                agent=self._agent(),
+                page_index=context.page_index,
+                target=context.target,
+            )
+        ):
+            raise _outside_plan()
+        if self.wrapped.model_name != self._choice.model_id:
+            raise _outside_plan()
         if self._context.step in ("schema", "projection"):
             publication._check_schema()
         path = self._context.ledger_path
@@ -434,27 +459,48 @@ class LedgerModel(WrapperModel):
         publication._check_ledger(path.with_name(publication._CHECKPOINT))
 
     @asynccontextmanager
-    async def _dispatch(self, upper_bound: Decimal | None) -> AsyncGenerator[_Attempt]:
-        """Keep the request reserved through the durable end of its attempt."""
+    async def _dispatch(
+        self, *, input_tokens: int, retry: bool, upper_bound: Decimal | None
+    ) -> AsyncGenerator[_Attempt]:
+        """Check the invocation and keep its reservation until settlement."""
 
         context = self._context
-        async with context.guard._dispatch(
-            check=self._check_dispatch,
+        if not retry:
+            self._invocation = object()
+        request = _Request(
+            invocation=self._invocation,
+            job=_Job(
+                agent=self._agent(),
+                page_index=context.page_index,
+                target=context.target,
+            ),
+            model=self._choice.setting,
+            pages=context.pdf_range,
+            pdf=context.pdf,
+            replacement=None
+            if retry
+            else self._estimate_fallback(input_tokens=input_tokens),
+            retry=retry,
             run_id=context.run_id,
             step=context.step,
+        )
+        async with context.guard._dispatch(
+            check=lambda: self._check_dispatch(request),
+            request=request,
             upper_bound_usd=upper_bound,
         ) as attempt:
             yield attempt
 
-    def _estimate_fallback(self, *, input_tokens: int) -> None:
+    def _estimate_fallback(self, *, input_tokens: int) -> _Replacement | None:
         """Count each new window, range or replacement with its own retry allowance."""
 
         change = _FALLBACK.get()
         pages = self._context.pdf_range
         review = self._context.agent == "verifier"
         if change is not None:
-            reason, typical = change
+            condition, reason, typical = change
         elif pages is not None:
+            condition = _SURVEY_RANGES
             reason = f"Survey of {pages.label}"
             typical = (
                 TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS
@@ -462,8 +508,10 @@ class LedgerModel(WrapperModel):
                 else TYPICAL_OUTPUT_TOKENS
             )
         else:
-            return
+            return None
         step = self._context.step
+        if step not in ("assembly", "schema", "survey"):
+            raise _outside_plan()
         advanced = self._config.advanced
         settings = {
             "assembly": advanced.assembly,
@@ -477,8 +525,9 @@ class LedgerModel(WrapperModel):
             model=self._choice.setting,
             output_tokens=min(typical, settings.max_output_tokens),
         )
-        _log_revision(
-            _step_estimate(
+        return _Replacement(
+            condition=condition,
+            estimate=_step_estimate(
                 check_retries=settings.check_retries,
                 conditions=[],
                 expected=[price],
@@ -611,6 +660,24 @@ class LedgerModel(WrapperModel):
             temporary=temporary,
         )._for_display()
 
+    async def _plan(
+        self,
+        *,
+        chains: dict[str, tuple[int, ...]] | None = None,
+        estimate: StepEstimate | None = None,
+        jobs: Sequence[_Job],
+        reason: str = "",
+    ) -> None:
+        """Recheck dependent batches before starting their producers or reviewers."""
+
+        await self._context.guard._plan(
+            chains=chains,
+            estimate=estimate,
+            jobs=jobs,
+            reason=reason,
+            step=self._context.step,
+        )
+
     async def _record(self, response: ModelResponse, *, attempt: _Attempt) -> None:
         """Price a returned response once and settle its original attempt."""
 
@@ -674,7 +741,7 @@ class LedgerModel(WrapperModel):
         messages: Sequence[ModelMessage],
         model_settings: ModelSettings | None,
         parameters: ModelRequestParameters,
-    ) -> Decimal | None:
+    ) -> tuple[Decimal | None, int]:
         """Price the most a request can cost.
 
         That is its estimated input, with each image at the provider's per-image
@@ -691,8 +758,8 @@ class LedgerModel(WrapperModel):
 
         Returns
         -------
-        Decimal | None
-            The cost in US dollars, or ``None`` when no price is known for the model.
+        tuple[Decimal | None, int]
+            The upper cost when priced, and the input tokens for a revised forecast.
         """
 
         profile = self._choice.profile
@@ -707,10 +774,6 @@ class LedgerModel(WrapperModel):
             parameters=parameters,
             pdf_tokens=pdf_tokens,
         )
-        # A check retry carries the previous answer. It already belongs to
-        # this invocation and does not start another allowance.
-        if not any(isinstance(message, ModelResponse) for message in messages):
-            self._estimate_fallback(input_tokens=input_tokens)
         # Price each case at the tier for the entire request. A cache rate can
         # exceed ordinary input, including when the user supplies the prices.
         highest = Decimal(0)
@@ -724,9 +787,9 @@ class LedgerModel(WrapperModel):
                 overrides=self._config.advanced.models,
             )
             if amount is None:
-                return None
+                return None, input_tokens
             highest = max(highest, amount)
-        return highest
+        return highest, input_tokens
 
     def for_agent(self, *, agent: str) -> "LedgerModel":
         """Wrap the same provider model for one agent's requests about the whole PDF.
@@ -886,17 +949,23 @@ class LedgerModel(WrapperModel):
         ProviderError
             If the provider fails or rejects the request after the SDK's retries.
         RuntimeError
-            If the wrapper names no agent; nothing is sent.
+            If the wrapper names no agent, so the request cannot be sent.
+        SpendDeclinedError
+            If the request falls outside the approved work for this run.
         """
 
         # Every response is recorded with its agent, so check for one before sending.
         self._agent()
-        upper_bound = self._upper_bound(
+        upper_bound, input_tokens = self._upper_bound(
             messages=messages,
             model_settings=merge_model_settings(self.settings, model_settings),
             parameters=model_request_parameters,
         )
-        async with self._dispatch(upper_bound) as attempt:
+        async with self._dispatch(
+            input_tokens=input_tokens,
+            retry=any(isinstance(message, ModelResponse) for message in messages),
+            upper_bound=upper_bound,
+        ) as attempt:
             try:
                 response = await super().request(
                     messages, model_settings, model_request_parameters
@@ -951,17 +1020,23 @@ class LedgerModel(WrapperModel):
             If the provider fails or rejects the request after the SDK's retries, or
             the stream fails part way, which is not retried.
         RuntimeError
-            If the wrapper names no agent; nothing is sent.
+            If the wrapper names no agent, so the request cannot be sent.
+        SpendDeclinedError
+            If the request falls outside the approved work for this run.
         """
 
         # Every response is recorded with its agent, so check for one before sending.
         self._agent()
-        upper_bound = self._upper_bound(
+        upper_bound, input_tokens = self._upper_bound(
             messages=messages,
             model_settings=merge_model_settings(self.settings, model_settings),
             parameters=model_request_parameters,
         )
-        async with self._dispatch(upper_bound) as attempt:
+        async with self._dispatch(
+            input_tokens=input_tokens,
+            retry=any(isinstance(message, ModelResponse) for message in messages),
+            upper_bound=upper_bound,
+        ) as attempt:
             stream: StreamedResponse | None = None
             completed = False
             try:

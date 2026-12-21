@@ -51,7 +51,7 @@ import langcodes
 from loguru import logger
 
 # Package Library
-from pydelity.assembling.assembly import DOCUMENT_FILE_NAME, PlannedBatch
+from pydelity.assembling.assembly import DOCUMENT_FILE_NAME, PlannedBatch, _plain_jobs
 from pydelity.assembling.chains import map_texts, unit_texts
 from pydelity.assembling.llm import StepModel, ask_simplifier, verify_plain
 from pydelity.assembling.prompts import (
@@ -89,7 +89,7 @@ from pydelity.assembling.validators import run_plain_checks
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import (
     AssemblyRequestSize,
-    _log_revision,
+    _Job,
     estimate_translation,
 )
 from pydelity.pipeline import current as publication
@@ -100,7 +100,7 @@ from pydelity.schema_versions import (
 )
 from pydelity.styles import StyledText, StyleRun, runs_from_pieces
 from pydelity.surveying.schemas import Facts
-from pydelity.translating.llm import ask_translator, verify_translations
+from pydelity.translating.llm import TRANSLATOR, ask_translator, verify_translations
 from pydelity.translating.prompts import (
     PROMPT_VERSION,
     translation_request,
@@ -2061,6 +2061,18 @@ async def translate_document(
             reviewed=0,
             translations_asked=0,
         )
+    if model is not None and plan.asks_model:
+        verify = config.verify_translation
+        jobs = [
+            job
+            for item in plan.translation_batches
+            for job in _Job(
+                agent=TRANSLATOR, target=f"batch {item.batch.number}"
+            )._pending(answered=item.saved is not None, verify=verify)
+        ]
+        await model.model._plan(
+            jobs=jobs or _plain_jobs(plan.plain_batches, verify=verify)
+        )
     if config.overwrite and plan.asks_model:
         for path in clear_answers(config.output_folder / TRANSLATION_FOLDER_NAME):
             logger.debug("Removed {path}, for overwrite", path=path)
@@ -2081,16 +2093,17 @@ async def translate_document(
         found=_translation_index(translation_answers),
     )
     plain_answers = dict(plan.plain_answers)
-    if plan.translation_batches and config.plain_text:
+    if model is not None and plan.translation_batches and config.plain_text:
         remaining = dataclasses.replace(
             plan, plain_batches=batches, translation_batches=[]
         )
-        _log_revision(
-            estimate_translation(
+        await model.model._plan(
+            estimate=estimate_translation(
                 config=config,
                 plain=translation_plain_request_sizes(remaining, config=config),
                 translations=[],
             ),
+            jobs=_plain_jobs(batches, verify=config.verify_translation),
             reason="Plain text after translation and any corrections",
         )
     if batches:

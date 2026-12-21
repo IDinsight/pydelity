@@ -111,7 +111,10 @@ from pydelity.assembling.chains import (
     window_context,
 )
 from pydelity.assembling.llm import (
+    ARBITER,
+    JOINER,
     OUTLINER,
+    SIMPLIFIER,
     VERIFIER,
     StepModel,
     ask_arbiter,
@@ -188,7 +191,7 @@ from pydelity.assembling.validators import (
     run_window_checks,
 )
 from pydelity.config.schemas import Config
-from pydelity.costs.budget import AssemblyRequestSize, _log_revision, estimate_assembly
+from pydelity.costs.budget import AssemblyRequestSize, _Job, estimate_assembly
 from pydelity.errors import AssemblyError, ProviderError
 from pydelity.extracting.extraction import page_file_path
 from pydelity.extracting.rendering import RENDERING_SETTINGS, PdfWorker, UprightImage
@@ -547,8 +550,14 @@ async def _ask_breaks_and_chains(
                 plan = _with_decisions(
                     plan, config=config, decision_answers=decision_answers
                 )
-                _log_revision(
-                    estimate_assembly(chains=chain_request_sizes(plan), config=config),
+                await model.model._plan(
+                    chains=_chain_pages(plan),
+                    estimate=estimate_assembly(
+                        chains=chain_request_sizes(plan), config=config
+                    ),
+                    jobs=_assembly_jobs(dataclasses.replace(plan, decisions=[]))
+                    if plan.chains_to_send
+                    else [],
                     reason="Chains after resolving the break disagreements",
                 )
             for planned in plan.chains:
@@ -795,6 +804,48 @@ def _assembly_inputs(
     )
 
 
+def _assembly_jobs(plan: "AssemblyPlan") -> list[_Job]:
+    """Select the jobs ready before the next dependent planning decision."""
+
+    if plan.decisions_to_send:
+        return [
+            job
+            for item in plan.decisions_to_send
+            for job in _Job(agent=ARBITER, page_index=item.earlier_page_index)._pending(
+                answered=item.saved is not None, verify=plan.verify
+            )
+        ]
+    if plan.chains_to_send:
+        jobs = []
+        for item in plan.chains_to_send:
+            chain = item.context.chain
+            if item.saved and item.saved.windows:
+                jobs.extend(
+                    _Job(
+                        agent=VERIFIER,
+                        page_index=cut.first_page_index,
+                        target=f"{chain.unit_id}, page indexes "
+                        f"{cut.first_page_index} to {cut.last_page_index}",
+                    )
+                    for cut in item.saved.windows
+                )
+            else:
+                jobs.extend(
+                    _Job(
+                        agent=JOINER, page_index=chain.pages[0], target=chain.unit_id
+                    )._pending(answered=item.saved is not None, verify=plan.verify)
+                )
+        return jobs
+    jobs = []
+    if outline := plan.outline_to_send:
+        jobs.extend(
+            _Job(agent=OUTLINER)._pending(
+                answered=outline.saved is not None, verify=plan.verify
+            )
+        )
+    return jobs + _plain_jobs(plan.plain_batches, verify=plan.verify)
+
+
 def _batch_rules(inputs: PlainInputs) -> str:
     """Identify the plain text instructions used for this batch."""
 
@@ -988,6 +1039,15 @@ def _build(  # noqa: PLR0913 - document inputs and logging
         translation=translation,
         units=flow,
     )
+
+
+def _chain_pages(plan: "AssemblyPlan") -> dict[str, tuple[int, ...]]:
+    """Bind each possible chain split to its original unit and page indexes."""
+
+    return {
+        item.context.chain.unit_id: tuple(item.context.chain.pages)
+        for item in plan.chains_to_send
+    }
 
 
 def _chain_inputs(
@@ -2384,6 +2444,18 @@ def _plan_decisions(  # noqa: PLR0913 - inputs and both pages of each break
     return planned
 
 
+def _plain_jobs(batches: Sequence["PlannedBatch"], *, verify: bool) -> list[_Job]:
+    """Count only the pending producers and reviewers of plain text."""
+
+    return [
+        job
+        for item in batches
+        for job in _Job(agent=SIMPLIFIER, target=f"batch {item.batch.number}")._pending(
+            answered=item.saved is not None, verify=verify
+        )
+    ]
+
+
 def _plan_outline(
     units: Sequence[Unit],
     *,
@@ -3292,6 +3364,8 @@ async def assemble_document(
             plain_asked=0,
             reviewed=0,
         )
+    if model is not None and plan.asks_model:
+        await model.model._plan(chains=_chain_pages(plan), jobs=_assembly_jobs(plan))
     if config.overwrite and plan.asks_model:
         for path in clear_answers(config.output_folder / ASSEMBLY_FOLDER_NAME):
             logger.debug("Removed {path}, for overwrite", path=path)
@@ -3326,13 +3400,16 @@ async def assemble_document(
         remaining = dataclasses.replace(
             plan, chains=[], decisions=[], outline=outline, plain_batches=batches
         )
-        if remaining.asks_model or plan.plain_batches or plan.outline_to_send:
-            _log_revision(
-                estimate_assembly(
+        if model is not None and (
+            remaining.asks_model or plan.plain_batches or plan.outline_to_send
+        ):
+            await model.model._plan(
+                estimate=estimate_assembly(
                     config=config,
                     outline=outline_request_size(remaining),
                     plain=plain_request_sizes(remaining),
                 ),
+                jobs=_assembly_jobs(remaining),
                 reason="Outline and plain text after joining the pages",
             )
     outline_asked = outline is not None and outline.saved is None
