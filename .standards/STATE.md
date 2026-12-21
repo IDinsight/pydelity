@@ -29,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `IMPLEMENTATION` `Reason`:
-`The first group 4 Developer self-check reopened DEV-035. Chain coverage could miss a retained field or picture, accept a text join that lost cells or miss a cell omitted twice. The latter two cases stopped assembly on every restart. The user requested correction before continuing.`
+`The second group 4 Developer self-check reopened DEV-035. A retained table with picture content could leave placed items out of every projection window. Printed picture text could also replace the item's own text in the shared evidence. The user requested correction before continuing.`
 
 ## Recovery
 

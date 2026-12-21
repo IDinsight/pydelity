@@ -77,6 +77,9 @@ DEV-036 keeps malformed proposed keys from controlling record merges.
 The [first group 4 check](#first-group-4-check-and-correction)
 corrected DEV-035 so assembly keeps mixed items whole and detects
 overlapping omissions before copying a chain.
+The [second group 4 check](#second-group-4-check-and-correction)
+corrected DEV-035 so requests retain both printed texts and include
+placed pictures even when a mixed item links to another table or itself.
 Groups 1 through 4 are complete at the Developer level. Fifteen of 32
 findings and 28 of 77 primary cases have their assigned implementation.
 Formal disposition remains with Reviewer. All 18 batches and resolved
@@ -6165,6 +6168,8 @@ and `projecting/merging.py`. Also `assembling/chains.py` source inventory
 for a retained item with both entries and cells, counts of omitted atoms,
 and `assembling/validators.py` for coverage of retained content in a chain.
 Share the existing content check in `extracting/validators.py`.
+Preserve mixed content through `assembling/evidence.py`,
+`assembling/prompts.py` and window grouping in `projecting/places.py`.
 
 **Expected Outcome**
 
@@ -6449,6 +6454,152 @@ without an exception.
   with `.venv/bin/python -B -`. All 18 batches remain. After correction
   27 steps are done and 35 remain. No gate reached. Pause for explicit
   continuation with DEV-037 only.
+
+#### Second group 4 check and correction
+
+- **Assignment.** The user requested another check for major problems
+  before continuing and asked for fixes. Reviewed group 4, batch 6.
+  Reopened DEV-035, [F-029](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-029)
+  and I-33 for two losses of retained content during request preparation.
+  Rechecked DEV-034 ([F-022](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-022),
+  I-18) and DEV-036 ([F-030](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-030),
+  I-28). No further major issue found in those steps. The approved
+  source inventory, names and assignments still apply.
+- **Inputs.** Started clean at `/Users/tzz/Projects/private/idi/pydelity`,
+  `tz6/evals`, macOS, Python 3.13.9, HEAD
+  `bef5d07fbacd2f458276655e1efd9e2725f2e42f`. Source tree
+  `f410e2e8bf88281324a1da02341dbe4afa0d5eec`, tests
+  `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan and state
+  SHA-256 prefixes `5135214a970e03d1` and `e0e19566eea357aa`. Checked
+  the approved plan, handoff, frame 1, scope, design including source
+  inventory and picture links, context, verification, implementation
+  review and original reproductions. These inputs, the decisions and
+  both full supplementary reports matched the original DEV-035 hashes
+  for those artifacts. The source changes since `518f5ae` matched the
+  first group 4 check.
+- **Reproduction.** Used `PYTHONPATH=src .venv/bin/python -B -`,
+  blank pages, temporary roots, dummy credentials and loopback providers
+  with external connections blocked and the supplement disabled. Keep
+  a one-row table with two cells and a picture on the same item after
+  three failed content checks. Point the picture at its own first cell
+  or link two such items to each other. All items were placed, yet
+  there was no projection request. Five or ten gaps had no window.
+  Another picture linked to the first table also disappeared. A separate
+  neighbor survived on its own. When a mixed item belonged to an outer
+  table, a picture of the inner table disappeared in both reading orders.
+  Only two of three items reached projection. Restarts repeated the loss.
+- **Cause and correction.** In `assembling/evidence.py`, unique links
+  could form a loop. Every member waited for another member's window.
+  Detect loops along the unique links and mark their edges as conflicts
+  at both ends. Keep independent links, broken links and links with
+  multiple owners distinct. In `projecting/places.py`, grouping stopped
+  at direct children. Follow all placed descendants iteratively. A
+  missing or excluded owner leaves its placed child independent.
+  Keep reading order and the original section and furniture rules.
+- **Second loss.** With both item text and printed picture text, the
+  latter replaced the former in the shared `text` field in all six
+  mixed cases. In one case a styled stretch still contained the first
+  text. In the others the proposal, projection and verification requests
+  lost it entirely. In `assembling/prompts.py`, put both on separate
+  lines in the existing field and include their requested stretches
+  in order. Keep the original texts, offsets, cells, diagnostics and
+  separate citations. No change to stored formats or reuse rules.
+- **Results.** All nine link cases offered every placed item once on
+  first run and restart. All gaps had a window. Checked both directions
+  of each conflict and retained the separate child of a self-linked
+  table. All eight text cases, including text alone and picture alone,
+  gave the expected text and styles. Verified a three-item group across
+  a 40-token cut, the extra heading when moving a picture across
+  sections and independent placement when the owner's section was left
+  out. With `PYTHONPATH=src .venv/bin/python -B -c`, compared four
+  items with each possible owner or none and all placement subsets
+  against independent upward walks. All 10,000 combinations passed.
+  A chain of 5,001 items and a loop at its end passed without recursion.
+- **Providers.** Used the Opus 5.5, GPT-6.3 Astra and Gemini 4 Neon
+  stand-ins with a nested table and styles on, then a self-link with
+  styles off. Quoted the two texts, copied an independent picture's
+  text and copied the second cell. All six verified results had four
+  correct source ranges, including 0–12 and 27–31 on the mixed item.
+  Unused cells, picture content and links stayed uncovered. Estimates
+  allowed 18 requests each. Each run recorded seven responses, 21,000
+  input and 4,200 output tokens, zero cache use, three 1688 × 2184
+  images and no unresolved attempts. Synthetic costs per run were
+  USD 0.168, 0.336 and 0.126 respectively. Load, free restart and local
+  rebuild after setting aside the temporary coverage file agreed.
+- **Reuse.** Ran `.venv/bin/python -B -` with
+  `git archive HEAD src/pydelity` in temporary storage and a separate
+  interpreter for each version. Restarted five proposed-schema and
+  four user-schema runs from HEAD. Both ordinary controls including
+  styled text needed zero requests. Nested links needed only projection.
+  Loops or overwritten text changed the shared evidence and refreshed
+  the proposal or mapping and projection. Estimates allowed 0, 3 or 6
+  requests. Each fresh server rejected the previous upload with HTTP
+  404 when a schema request needed it. One upload and retry succeeded,
+  with one schema response charged in the synthetic ledger. Documents
+  were unchanged. Every subsequent restart needed zero requests.
+- **Failures and controls.** Forced a failure during coverage, canceled
+  pair publication and failed the coverage write. No partial pair
+  loaded. Each resumed with its six responses, no requests and the
+  original quoted source. Paused after 1, 4 and 5 responses. A budget
+  of USD 0.0001 stopped projection without changing the ledger. Resume
+  needed only projection. Repeated Z, AA and AF from the implementation
+  review before and after the fix using the public 1965 form and blank
+  pages. Four cancellations, six preparation failures and three partial
+  page pauses gave identical results across versions. A changed language
+  refreshed translation and simplification. A user schema refreshed
+  mapping. Only the unchanged break settings reused the earlier break.
+  Corrected temporary checks for output directory identity, a missing
+  nullable picture style field and the expired mock upload above.
+- **Group controls.** Repeated 900 AG header applications, 80 applied
+  and 820 skipped, thirteen exhausted cases and corrections of −2, 0
+  and 3. Checked valid repeats, overlapping omissions, chain splits,
+  whole items, mixed corrections, boxes and adjacent chains. Repeated
+  AJ and AK with 16 inventories and 13 copy and quote cases. Rechecked
+  342 key structures, 36 node pairs, 63 fallback cases, 100 object
+  merges and eleven retained schema and citation cases. All passed.
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --show-capture=no --disable-warnings -n 4 \
+  tests/pydelity/projecting/test_projection.py \
+  tests/pydelity/assembling/test_chains.py \
+  tests/pydelity/verifying/test_validators.py \
+  tests/pydelity/report/test_html.py \
+  tests/pydelity/assembling/test_assembly.py \
+  tests/pydelity/extracting/test_validators.py \
+  tests/pydelity/proposing/test_validators.py \
+  tests/pydelity/proposing/test_domain_schema.py
+```
+
+- **Existing tests.** With
+  `--deselect=tests/pydelity/proposing/test_domain_schema.py::test_a_failed_schema_request_stops_with_the_provider_s_error_and_keeps_the_rest`
+  the focused run exited 0 with 311 passed and 28 warnings in 62.16
+  seconds. The complete command above exited 1 with 311 passed, one
+  failed and 28 warnings in 58.48 seconds. The existing error message
+  assertion at line 556 expected the provider's wording and received
+  the HTTP 400 summary. Repeated the wider DEV-035 `tests` command
+  above with the same paid, replay and recovery exclusions. Before and
+  after, exit 1 with 656 passed, 39 failed and 42 warnings in 128.19
+  and 125.13 seconds. Sorted failure IDs matched each other and the
+  first group 4 check. All 39 remain unresolved.
+- **Engineering.** Passed `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache src/pydelity/assembling/evidence.py src/pydelity/assembling/prompts.py src/pydelity/projecting/places.py`,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  at 100% with a disposable badge. Verified 20 checkout imports with
+  `.venv/bin/python -B -c`, `find_spec` and `Path.samefile`.
+  `git diff HEAD -- src/pydelity | shasum -a 256` gave
+  `501ccbfc34d4dd36a3affd15832d1625f9531e378646f88ca6222f43f17aca07`.
+- **Limits and resumption.** No live calls, real charges, obscured
+  content recovery, private PDF or saved run changes. No migration,
+  Windows or Python 3.14 run. Preserved tests, issue reports and
+  independent evidence. Suggested commit
+  `fix(projection): preserve mixed text and linked pictures in model requests`.
+  No commit. Checked `node .standards/bin/check.mjs`,
+  `markdownlint-cli2 --no-globs` on this plan and `.standards/STATE.md`,
+  `git diff --check` and assignment counts, hashes, earlier checks,
+  blocker and frame 1 with `.venv/bin/python -B -`. After correction
+  27 steps are done and 35 remain. No gate reached. Pause for
+  explicit continuation with DEV-037 only.
 
 ---
 

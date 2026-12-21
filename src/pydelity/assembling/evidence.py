@@ -34,6 +34,36 @@ CONTEXT_RULES = (
 )
 
 
+def _cyclic_figures(owners: Mapping[str, str]) -> set[str]:
+    """Find pictures that would have to travel with themselves.
+
+    Parameters
+    ----------
+    owners
+        The single table that names each picture, by picture ID. A retained
+        item can hold both a table and a picture.
+
+    Returns
+    -------
+    set[str]
+        Only the pictures on a loop. Other pictures of those tables keep
+        their own links.
+    """
+
+    seen: set[str] = set()
+    cyclic: set[str] = set()
+    for figure in owners:
+        path: list[str] = []
+        current = figure
+        while current in owners and current not in seen:
+            seen.add(current)
+            path.append(current)
+            current = owners[current]
+        if current in path:
+            cyclic.update(path[path.index(current) :])
+    return cyclic
+
+
 def _decisions(outline: Outline) -> dict[str, dict[str, object]]:
     """Preserve omission reasons and flag repeated or conflicting decisions."""
 
@@ -128,12 +158,19 @@ class Evidence:
 
         edges = list(self._edges())
         counts = Counter(figure for _, _, figure in edges)
+        pictures = {key for key, unit in self.units.items() if unit.figure is not None}
+        cyclic = _cyclic_figures(
+            {
+                figure: table
+                for table, _, figure in edges
+                if figure in pictures and counts[figure] == 1
+            }
+        )
         for table, cell, figure in edges:
-            target = self.units.get(figure)
             problem = None
-            if target is None or target.figure is None:
+            if figure not in pictures:
                 problem = "broken"
-            elif counts[figure] > 1:
+            elif counts[figure] > 1 or figure in cyclic:
                 problem = "conflict"
             else:
                 self.owners[figure] = table

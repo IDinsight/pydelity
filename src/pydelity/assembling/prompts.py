@@ -454,8 +454,8 @@ def _content(
 ) -> dict[str, object]:
     """Give a unit's content for its line, leaving out what it does not hold.
 
-    Only the field of the unit's kind is set, so each key comes from the one field
-    that holds it.
+    A retained unit can have both its own text and text inside a picture.
+    Keep the two on separate lines with their styled stretches in order.
 
     Parameters
     ----------
@@ -482,8 +482,7 @@ def _content(
     if not places and unit.latex is not None:
         content["latex"] = unit.latex
     if unit.text is not None:
-        content["text"] = unit.text.text
-        content |= _stretches(unit.text, key="styles", styles=styles)
+        content |= _printed_lines(unit, styles=styles)
     if unit.entries is not None:
         content["entries"] = [
             {
@@ -509,9 +508,8 @@ def _content(
         ]
     if unit.figure is not None:
         content["description"] = unit.figure.description.text
-        if unit.figure.text is not None:
-            content["text"] = unit.figure.text.text
-            content |= _stretches(unit.figure.text, key="styles", styles=styles)
+        if unit.text is None and unit.figure.text is not None:
+            content |= _printed_lines(unit, styles=styles)
     if unit.field is not None:
         content |= _field_content(unit.field, styles=styles)
     return content
@@ -711,6 +709,33 @@ def _page_text(context: ChainContext, *, page: PageFile) -> str:
         + "\nFigures offered to the chain on this page, one per line:\n"
         + ("\n".join(offered) or "none")
     )
+
+
+def _printed_lines(unit: Unit, *, styles: bool) -> dict[str, object]:
+    """Keep all printed lines that share a unit's text field.
+
+    Parameters
+    ----------
+    unit
+        A unit with its own text, printed picture text or both.
+    styles
+        Whether to include styled stretches.
+
+    Returns
+    -------
+    dict[str, object]
+        The text and any requested stretches in the same order.
+    """
+
+    lines = [] if unit.text is None else [unit.text]
+    if unit.figure is not None and unit.figure.text is not None:
+        lines.append(unit.figure.text)
+    content: dict[str, object] = {"text": "\n".join(line.text for line in lines)}
+    if styles and any(line.styles for line in lines):
+        content["styles"] = [
+            part for line in lines for part in stretches(line.text, runs=line.styles)
+        ]
+    return content
 
 
 def _row(

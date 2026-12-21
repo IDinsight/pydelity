@@ -823,13 +823,23 @@ def _window_groups(
     """Assign each linked figure to its table only when both are placed."""
 
     placed = {p.unit for p in sent}
-    members = {
-        p.unit: [p.unit] for p in sent if evidence.owners.get(p.unit) not in placed
-    }
+    children: dict[str, list[str]] = {}
+    members: dict[str, list[str]] = {}
     for placement in sent:
         owner = evidence.owners.get(placement.unit)
-        if owner in members:
-            members[owner].append(placement.unit)
+        if owner is not None and owner in placed:
+            children.setdefault(owner, []).append(placement.unit)
+        else:
+            members[placement.unit] = []
+
+    # A retained picture can also hold a table with pictures of its own.
+    # Evidence excludes cycles and gives each picture at most one owner.
+    for root, group in members.items():
+        pending = [root]
+        while pending:
+            unit = pending.pop()
+            group.append(unit)
+            pending.extend(children.get(unit, ()))
     return members
 
 
