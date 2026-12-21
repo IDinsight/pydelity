@@ -105,6 +105,9 @@ or disclose the control state in the spelling guide in the cases checked.
 The [sixth group 1 check](#sixth-group-1-check-and-correction)
 corrected DEV-007. Covered entries no longer change nearby labels
 or replacement values in the reproduced cases.
+The [seventh group 1 check](#seventh-group-1-check-and-correction)
+corrected DEV-007. Covered pictures and fills no longer change
+verifier hints or review in the reproduced cases.
 Groups 1 through 4 are complete at the Developer level. Fifteen of 32
 findings and 28 of 77 primary cases have their assigned implementation.
 Formal disposition remains with Reviewer. All 18 batches and resolved
@@ -1022,6 +1025,125 @@ locally, then confirm clean reuse.
   labels, coincident replacements and partial values. Keep frame 1 and
   pause for DEV-037 only. Suggested commit
   `fix(extraction): keep covered entries out of label and field hints`.
+
+#### Seventh group 1 check and correction
+
+- **Finding.** The user requested another major-only review and fixes.
+  Reopened DEV-007,
+  [F-012](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-012)
+  and I-01 in batch 1. A covered graphic could disclose its presence,
+  location or color in a verifier request and the saved review.
+  DEV-019,
+  [F-018](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-018)
+  and I-03 in batch 4 needed no further change. Kept the approved
+  intent, names, contracts and formal dispositions.
+- **Inputs.** Started clean on `tz6/evals` at
+  `ac6e6101cbe21c5ed1c381d0a0b1b2dd70112619`, source tree
+  `5627ec36cc128ffb2cdb113839cae4ba1754f18d`, tests
+  `d491308ce053cc437ee51470c42d296182dedc99`. The prior source
+  diff matched the [sixth check](#sixth-group-1-check-and-correction).
+  Reconciled the active work, handoff, frame 1, context, decisions,
+  scope, design, AB, AE, implementation review, verification and both
+  full issue reports. Input hashes match DEV-007. Same repository root,
+  macOS, Python 3.13.9 and PyMuPDF 2.1. Ran `.venv/bin/python -B -c`
+  and `PYTHONPATH=src .venv/bin/python -B -` with synthetic pages,
+  approved fixtures, disposable outputs, dummy credentials, loopback
+  stand-ins and external sockets blocked for provider checks.
+- **Before.** Extended AB with a picture in a proposed table or a red
+  fill under a proposed box. Put the mark inside a field, under it,
+  under an ordinary page fill, inside a clip that excluded the mark
+  or outside the field's clip. Used the fixture's table label and a
+  box aligned with the fill after the first answer used a text-only
+  label. All ten pairs matched pixel for pixel at 72, 144, 200 and
+  300 dpi. Both extractor attempts agreed. Both verifier attempts
+  differed. Only the member containing the hidden mark produced
+  `images_dropped` or `fills_differ`. Without verification each
+  difference reached review. Reuse preserved it.
+- **Cause and correction.** MuPDF lists placements and drawings even
+  when a clip or later paint hides them. The previous safeguard
+  required an uncertain control or covered widget. In
+  `utils/visibility.py` share the existing clip tracking with a
+  device that follows page, annotation and widget paint in order.
+  Check placement, opacity and later covers. Withhold a mark if
+  later fills, broad strokes or images can cover its center and all
+  four corners. In `extracting/text_layer.py` match drawings by
+  sequence number and images by surviving placement. Preserve the
+  earlier restrictions at uncertain controls. Updated the shared
+  visibility proof from `f841d5f2696a8ebf` to `cdcec5bff705549d`
+  (SHA-256 prefixes). No version or schema change.
+- **Refinements.** A single-cover check missed adjacent rectangles,
+  compound paths and a wide pen stroke. Strict comparison of transformed
+  edges lost two Arabic fixture fills. Required real overlap and
+  compared rounded clip edges. The final check retained both fills.
+  In a temporary `git archive HEAD src/pydelity` comparison, all
+  first-page text, styles, fills, image placements and measurement
+  status matched with styles on and off for the W-9, scan, Arabic
+  publication, Japanese gazette and in-memory filled W-9. Both W-9
+  measurements retained matching facts and 23 fields.
+- **Direct checks.** All 312 indistinguishable pairs agreed on
+  measurements, ordinary and styled text, graphics and facts except
+  measurement time. Another 208 pairs retained visible marks, including
+  partial exposure, thin rules and open frames. Varied turns, field
+  types, clips, transparency, overlays and independent pictures and
+  fills. Five forced failures withheld graphics and recovered on the
+  next read. Another 32 pairs covered annotations, a separate uncertain
+  control and a replacement at the same position. Drawing twice at
+  that position changed edge pixels, so used an opaque backing under
+  the replacement and repeated the comparisons.
+- **Requests.** Across three stand-ins, all 160 new ambiguous pairs
+  agreed on measurements, hint hashes, hints, issues, estimates, usage
+  and request bodies after excluding generated message and response
+  IDs. Ran 40 clean, 60 corrected and 60 exhausted pairs. Another
+  24 visible pairs produced the intended verifier or review difference
+  with no extra attempt. Corrected the positive control to expect
+  different extractor images for visibly different pages. Original
+  AB and the prior 160 ambiguous and 16 visible control pairs passed.
+  Clean runs used one or two page requests and retries four. Each
+  simulated 3,000 input and 600 output tokens with zero cached.
+  Repeats sent nothing.
+- **Reuse and interruption.** Seeded 14 extractions plus full and
+  suspended scans with HEAD. Used a compound path for the old fill
+  case because two smaller fills already suppressed that hint. All
+  16 loads withheld stale results. Estimates preserved output bytes.
+  Estimates and local measurement sent nothing. Refresh removed the
+  reproduced hints. Counted six mock model requests per extraction
+  and nine per scan. Each repeat sent none. Mixed published and
+  suspended pages and neutral metadata checks passed. Z, AA, AF, T,
+  W, R, S and U matched before and after.
+- **Regression and diagnostics.** Repeated 544 control pairs, 40
+  layer, clip, opacity and identity cases, 24 field pairs, 76 partial
+  and complete values, 16 exposed field pairs and four forced field
+  failures. All passed. AE preserved correction evidence with 14 safe
+  log entries and extras across eight decisions. All 36 normal and
+  verbose CLI cases passed with the grades fixture, including refusal,
+  token limit, HTTP and preparation failures. No markers in output,
+  warnings or run and step errors. All 12 repeats kept the notice and
+  sent nothing. All four native warning and error settings survived.
+- **Repository checks.** Repeated the
+  [second diagnostic correction's](#second-group-1-diagnostic-correction)
+  focused and wider pytest commands with unchanged exclusions. Both
+  exited 1. Focused had 87 passed, two failed and five warnings in
+  23.80 seconds. Both expectations at `test_probe.py:598` still
+  require false without visible radio evidence. The approved rule
+  requires unknown. Wider had 656 passed, 39 failed and 42 warnings
+  before and after in 126.88 and 133.00 seconds. Sorted failure IDs
+  matched and include the two focused failures. All 39 remain
+  unresolved for full revalidation. Repeated DEV-007's engineering
+  checks, formatting both affected modules. Ruff, ty, 17 checkout
+  import identities, 100% docstring coverage, workflow, Markdown,
+  assignment and diff checks passed. SHA-256 of
+  `git diff HEAD -- src/pydelity` is
+  `e26c1cea22ce81334497ef7f3d7cfdf88d40daaac9090dfe2b9c3e240476175c`.
+- **Limits and resumption.** Restored DEV-007 to DONE. Bounds can
+  overstate actual coverage. Complex or clipped marks may lose a
+  hint. Checking paint adds local work. Whole-PDF exposure remains.
+  Existing files stay on disk. Refresh may require paid requests
+  under normal consent. No live calls, recovery, private PDF or saved
+  run changes, other role edits, Windows or Python 3.14 check or
+  commit. Independent testing should repeat the graphic covers,
+  clipping and visible control cases. Keep frame 1 and pause for
+  DEV-037 only. Suggested commit
+  `fix(extraction): withhold hidden graphics from page hints`.
 
 ---
 

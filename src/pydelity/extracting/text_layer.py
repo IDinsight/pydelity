@@ -56,7 +56,7 @@ from pydelity.extracting.schemas import PageContext
 from pydelity.styles import StyleRun, colors_alike, normalize_runs
 from pydelity.surveying.probe import line_boxes
 from pydelity.utils.text import normalize_line
-from pydelity.utils.visibility import _uncertain_controls, visible_blocks
+from pydelity.utils.visibility import _visible_graphics, visible_blocks
 
 # The share of a page's area a filled shape must cover to be taken as the page's
 # background rather than a fill.
@@ -363,29 +363,28 @@ def _fills(
 def _graphics(
     page: pymupdf.Page, *, measured: bool
 ) -> tuple[list[pymupdf.Rect], list[dict[str, Any]]]:
-    """Keep independent image and style evidence when a control is uncertain."""
+    """Use only placements and drawings backed by displayed paint."""
 
     images = [pymupdf.Rect(info["bbox"]) for info in page.get_image_info()]
     drawings = page.get_drawings() if measured else []
-    uncertain = _uncertain_controls(page)
-    if uncertain is None:
-        return images, drawings
+    if not images and not drawings:
+        return [], []
 
-    # MuPDF lists widget marks even outside their clips. The page and its
-    # ordinary annotations precede widgets in paint order. Drawings carry
-    # that sequence number, but images have only their placement.
-    controls, paint = uncertain
+    # Drawings carry a paint sequence number. Images have only a placement,
+    # so count the displayed operations at that position.
+    controls, paint = _visible_graphics(page)
     placements = set(images)
     return [
         rect
-        for kind, rect in paint
+        for kind, rect in paint.values()
         if kind in {"fill-image", "fill-imgmask"}
         and rect in placements
         and _clear_of_controls(rect, controls=controls)
     ], [
         drawing
         for drawing in drawings
-        if drawing["seqno"] < len(paint)
+        if drawing["seqno"] in paint
+        and paint[drawing["seqno"]][0] in {"fill-path", "stroke-path"}
         and _clear_of_controls(drawing["rect"], controls=controls)
     ]
 
