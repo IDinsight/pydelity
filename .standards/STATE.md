@@ -29,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `IMPLEMENTATION` `Reason`:
-`The second group 4 Developer self-check reopened DEV-035. A retained table with picture content could leave placed items out of every projection window. Printed picture text could also replace the item's own text in the shared evidence. The user requested correction before continuing.`
+`The third group 4 Developer self-check reopened DEV-035. Joining table cells could raise KeyError on a retained picture belonging to another kind of item. The same saved join failed on every restart. The user requested correction before continuing.`
 
 ## Recovery
 

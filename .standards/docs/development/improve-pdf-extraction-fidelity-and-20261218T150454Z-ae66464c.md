@@ -80,6 +80,9 @@ overlapping omissions before copying a chain.
 The [second group 4 check](#second-group-4-check-and-correction)
 corrected DEV-035 so requests retain both printed texts and include
 placed pictures even when a mixed item links to another table or itself.
+The [third group 4 check](#third-group-4-check-and-correction)
+corrected DEV-035 so joined cells keep pictures from mixed items
+in source order on first assembly and restart.
 Groups 1 through 4 are complete at the Developer level. Fifteen of 32
 findings and 28 of 77 primary cases have their assigned implementation.
 Formal disposition remains with Reviewer. All 18 batches and resolved
@@ -6170,6 +6173,8 @@ and `assembling/validators.py` for coverage of retained content in a chain.
 Share the existing content check in `extracting/validators.py`.
 Preserve mixed content through `assembling/evidence.py`,
 `assembling/prompts.py` and window grouping in `projecting/places.py`.
+Include placed pictures from mixed items when ordering cell sources in
+`assembling/chains.py`.
 
 **Expected Outcome**
 
@@ -6600,6 +6605,121 @@ without an exception.
   blocker and frame 1 with `.venv/bin/python -B -`. After correction
   27 steps are done and 35 remain. No gate reached. Pause for
   explicit continuation with DEV-037 only.
+
+#### Third group 4 check and correction
+
+- **Assignment.** The user requested another major-only check and
+  corrections before proceeding. Reopened only DEV-035,
+  [F-029](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-029)
+  and I-33 for a crash in the inventory of pictures in joined cells.
+  Rechecked DEV-034 ([F-022](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-022),
+  I-18) and DEV-036 ([F-030](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-030),
+  I-28). No further major issue found. Same approved intent, names,
+  primary assignments and recovery frame 1.
+- **Inputs.** Started clean at `/Users/tzz/Projects/private/idi/pydelity`,
+  macOS, Python 3.13.9, `tz6/evals`, HEAD
+  `1a9c4c1f11aa180f0e11ca477806990f71802d02`, source tree
+  `eb2b4fc6cc41908f4a40a90771b4b469c75914ec`, tests
+  `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan and state
+  SHA-256 prefixes `57aa329dc8a29d4a` and `f9d50cd28f1c7e27`.
+  Reconciled the handoff, all five group 4 commits since `8eb705d`,
+  requirements, design including lines 427–443 and 667–673, context,
+  verification, implementation review and original reproductions.
+  The second correction matched its recorded source digest. The
+  approved inputs, decisions and both full supplementary reports
+  matched the original DEV-035 hashes.
+- **Reproduction.** Used `PYTHONPATH=src .venv/bin/python -B -` with
+  blank pages in temporary roots, dummy credentials, loopback providers,
+  external connections blocked and supplement disabled. Append two
+  one-row, two-cell tables with zero headers. On page two retain a text
+  item with a picture placed in the first cell of that page's table.
+  Copying both rows worked. Naming the same four cells individually
+  raised `KeyError` for `p0001-002` at `assembling/chains.py:843`
+  after seven responses. Also failed with an extra table holding the
+  picture and after an accepted correction from rows to cells. Each
+  saved answer failed on restart with zero new requests. A plain
+  figure worked.
+- **Cause and change.** `_placed_cells` keeps actual picture placements
+  on mixed items. `_cell_figures` sorts those pictures with figures
+  the answer names, but `ChainContext.figure_order` indexed only items
+  declared as figures. In `src/pydelity/assembling/chains.py` include
+  the IDs already in `self.placed` in the same page and item order.
+  Leave the offer list, validation, cell addresses, diagnostics, request
+  identities, formats and publication unchanged.
+- **Results.** The three failures and two controls completed, loaded
+  and resumed. Compared row and cell answers for seven item kinds on
+  either page with styles off and on respectively. All 14 had matching
+  units, links in both directions, independent picture and text gaps,
+  passing window checks and free restarts. The six mixed kinds kept
+  `content`. A split row kept five placed and offered pictures in
+  source order with both orders of the offered IDs. A second answer
+  corrected an invalid assignment. An unknown ID or naming an already
+  placed picture exhausted three attempts and split safely. Three
+  invalid verifier corrections left the valid join intact.
+- **Boundaries.** A real repeated header left the picture on the
+  correct data cell. Counts −1 and 3, a missing table and an empty
+  table skipped the join with `verdict_not_applied` and retained the
+  available rows and placement. A neighboring chain still joined.
+  A lossy text join split independently. Missing and invalid cell
+  addresses supplied no link. Page furniture contributed no text or
+  picture gaps. The flow table retained its separate link gap.
+- **Restart and interruption.** Used `.venv/bin/python -B -` and
+  `git archive HEAD src/pydelity` in temporary storage. With separate
+  interpreters, reproduced the three failed document-only runs twice
+  each on HEAD. The checkout completed all five runs including the
+  two successful controls, with zero estimated and actual requests,
+  zero additional cost and unchanged page, break and chain files and
+  ledger. The control documents were unchanged. Forced an exception
+  and a cancellation in `_cell_figures`. The failed and interrupted
+  runs exposed no document. Both resumed from seven responses with
+  no request. Estimates left `current.json` unchanged.
+- **Citations.** Used Opus 5.5, GPT-6.3 Astra and Gemini 4 Neon
+  stand-ins. With a neighboring cell citation only the picture was
+  credited for its description. Citing the correct cell also credited
+  its link. The two quotes kept offsets [0, 8) and [9, 12). Copying
+  the amount left the other three cell texts uncovered. All six
+  verified results loaded and resumed. Rebuilding after setting aside
+  temporary coverage changed only `projected_at` in the domain, with
+  identical coverage and no request. Estimates of 27 and 33 requests
+  used 10 and 11 responses for the unstyled join and styled correction.
+  Each response reported 3,000 input and 600 output tokens, no cache
+  use. Each run sent 12 or 14 images at 1688 × 2184. Synthetic totals
+  in provider order were USD 0.240/0.264, 0.480/0.528 and 0.180/0.198.
+  No unresolved attempts. Corrected temporary checks for indentation,
+  the rebuilt timestamp and the separate table link on furniture.
+- **Regression controls.** Repeated the earlier 900 AG applications,
+  thirteen exhausted cases, three corrections, overlapping repeats,
+  AJ and AK, mixed and whole items, malformed schema controls and nine
+  combined provider cases. Repeated the second check's nine link
+  cases, eight text cases and Z, AA and AF. Results matched. With
+  `PYTHONPATH=src .venv/bin/python -B -c`, repeated 10,000 link and
+  placement combinations, the 5,001-item chain, 342 key structures,
+  36 node pairs, 63 fallback cases and 100 object merges. All passed.
+- **Existing tests.** Repeated the first group 4 check's seven-file
+  `.venv/bin/python -B -m pytest` command above verbatim. Exit 0,
+  273 passed and 28 warnings in 46.81 seconds. Repeated the wider
+  DEV-035 `tests` command above with the same paid, replay and recovery
+  exclusions. Before and after, exit 1 with 656 passed, 39 failed and
+  42 warnings in 127.51 and 130.31 seconds. Sorted failure IDs matched
+  each other and the second group 4 check. All 39 remain unresolved.
+- **Engineering.** Passed `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache src/pydelity/assembling/chains.py`,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  at 100% with a disposable badge. Checked 20 imports with
+  `.venv/bin/python -B -c`, `find_spec` and `Path.samefile`.
+  `git diff HEAD -- src/pydelity | shasum -a 256` gave
+  `63cfea3afabd2c9cbd89ddffa247b77bae5439fdc48562e1ee7f86a16a078e5c`.
+- **Limits and resumption.** No live calls, actual charges, recovery of
+  obscured content, private PDF or saved run changes. No Windows or
+  Python 3.14 run. Preserved tests, reports and independent evidence.
+  Suggested commit `fix(assembly): order placed pictures from mixed items in joined cells`.
+  No commit. Checked `node .standards/bin/check.mjs`,
+  `markdownlint-cli2 --no-globs` on this plan and `.standards/STATE.md`,
+  `git diff --check` and assignments, hashes, previous checks, frame 1
+  and blocker with `.venv/bin/python -B -`. After correction 27 steps
+  are done and 35 remain. No gate reached. Pause for explicit
+  continuation with DEV-037 only.
 
 ---
 

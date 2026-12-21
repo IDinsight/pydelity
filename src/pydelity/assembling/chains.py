@@ -2741,13 +2741,13 @@ class ChainContext:
 
     @cached_property
     def figure_order(self) -> dict[str, tuple[int, int]]:
-        """Include placed figures even when they are outside the chain."""
+        """Order figure items and pictures placed from mixed items on each page."""
 
         return {
             item.id: (page.page_index, i)
             for page in self.pages
             for i, item in enumerate(page.items)
-            if item.kind == ItemKind.FIGURE
+            if item.kind == ItemKind.FIGURE or item.id in self.placed
         }
 
     @cached_property
