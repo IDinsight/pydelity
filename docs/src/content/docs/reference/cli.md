@@ -56,10 +56,8 @@ pydelity [OPTIONS] [pdf]
   translated with --translate-to, with no domain schema.
 - `--schema-only`, `-so`: End the run once the domain schema is made, with no
   projection into domain.json.
-- `--yes`, `-y`: Go ahead without asking, even over max_cost (after its
-  warning).
-- `--verbose`, `-v`: Also show progress and details, such as the settings in
-  use.
+- `--yes`, `-y`: Accept the displayed plan and allow going over max_cost.
+- `--verbose`, `-v`: Also show progress, request counts and check outcomes.
 - `--version`, `-V`: Show the version and exit.
 - `-h`, `--help`: Show the options and exit.
 

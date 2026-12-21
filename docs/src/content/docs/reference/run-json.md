@@ -40,6 +40,8 @@ The contents of `run.json`: one run on one PDF.
 
 What a run's model requests cost, from `cost.jsonl`.
 
+- `accounting` (object ([`cost.accounting`](#costaccounting)); required):
+  Confirmed subtotals and outstanding evidence across the output folder.
 - `by_step` (map of string to number; required): This run's priced requests,
   summed by step.
 - `output_folder_unpriced_requests` (integer; required): Requests without a
@@ -151,14 +153,40 @@ What one step of a run did.
 
 A user-facing warning the run issued.
 
-- `code` (one of `damaged_output`, `max_cost_exceeded`, `missing_page_files`,
-  `other_pdf_in_folder`, `probe_unavailable`, `unpriced_model`,
-  `upload_fallback`; required): The kind of warning.
+- `code` (one of `damaged_output`, `incomplete_accounting`, `max_cost_exceeded`,
+  `missing_page_files`, `other_pdf_in_folder`, `probe_unavailable`,
+  `unpriced_model`, `upload_fallback`; required): The kind of warning.
 - `details` (map of string to any value; required): The values the warning is
   about.
 - `message` (string; required): The warning's text.
 - `step` (string or null; required): The step that issued it, or `None` when no
   step was running.
+
+## `cost.accounting`
+
+Output folder accounting, including earlier runs and standalone requests.
+
+- `cost_usd` (number; required): Known subtotal of the confirmed responses,
+  including zero charges.
+- `history_incomplete` (boolean; required): Whether some response history is
+  missing or cannot be verified.
+- `missing_cost_usd` (number; required): Previously recorded charges for missing
+  responses, excluded from the subtotal.
+- `missing_responses` (integer; required): How many missing responses can be
+  established from surviving records.
+- `missing_unpriced_requests` (integer; required): Missing responses previously
+  recorded without a known price.
+- `requests` (integer; required): Complete, distinct responses in the ledger.
+- `unpriced_requests` (integer; required): Confirmed responses without a known
+  price.
+- `unresolved_attempts` (integer; required): Possible charges with neither a
+  confirmed response nor a definitive rejection.
+- `by_step` (map of string to object
+  ([`cost.accounting.by_step.<key>`](#costaccountingby_stepkey)); required):
+  Amounts and counts for each identifiable step.
+- `by_run` (map of string to object
+  ([`cost.accounting.by_run.<key>`](#costaccountingby_runkey)); required):
+  Amounts and counts by run ID, with step details within each run.
 
 ## `steps[].breaks`
 
@@ -178,3 +206,46 @@ How many pages a page step selected, extracted and reused.
   reused.
 - `selected` (integer; required): The pages selected with `pages`; every page
   when it is unset.
+
+## `cost.accounting.by_step.<key>`
+
+Confirmed responses and separate evidence of possible or missing charges.
+
+- `cost_usd` (number; required): Known subtotal of the confirmed responses,
+  including zero charges.
+- `history_incomplete` (boolean; required): Whether some response history is
+  missing or cannot be verified.
+- `missing_cost_usd` (number; required): Previously recorded charges for missing
+  responses, excluded from the subtotal.
+- `missing_responses` (integer; required): How many missing responses can be
+  established from surviving records.
+- `missing_unpriced_requests` (integer; required): Missing responses previously
+  recorded without a known price.
+- `requests` (integer; required): Complete, distinct responses in the ledger.
+- `unpriced_requests` (integer; required): Confirmed responses without a known
+  price.
+- `unresolved_attempts` (integer; required): Possible charges with neither a
+  confirmed response nor a definitive rejection.
+
+## `cost.accounting.by_run.<key>`
+
+Attribute one run's responses and outstanding evidence to its steps.
+
+- `cost_usd` (number; required): Known subtotal of the confirmed responses,
+  including zero charges.
+- `history_incomplete` (boolean; required): Whether some response history is
+  missing or cannot be verified.
+- `missing_cost_usd` (number; required): Previously recorded charges for missing
+  responses, excluded from the subtotal.
+- `missing_responses` (integer; required): How many missing responses can be
+  established from surviving records.
+- `missing_unpriced_requests` (integer; required): Missing responses previously
+  recorded without a known price.
+- `requests` (integer; required): Complete, distinct responses in the ledger.
+- `unpriced_requests` (integer; required): Confirmed responses without a known
+  price.
+- `unresolved_attempts` (integer; required): Possible charges with neither a
+  confirmed response nor a definitive rejection.
+- `by_step` (map of string to object
+  ([`cost.accounting.by_step.<key>`](#costaccountingby_stepkey)); required):
+  Amounts and counts for each identifiable step.

@@ -65,6 +65,8 @@ Assemble a PDF as one document (the sync version of `aassemble`).
   as too large, or a request fails after the provider retries.
 - `RuntimeError`: If called while an event loop is running, as in Jupyter or
   async code. Use `await pydelity.aassemble(...)` there instead.
+- `SpendDeclinedError`: If a request falls outside the selected work for this
+  call.
 - `SurveyError`: If the survey's model refuses, runs out of output tokens, or
   never gives an answer that matches the survey's answer format.
 
@@ -128,6 +130,8 @@ report, and does not prompt for input.
 - `PdfError`: If the PDF is empty, password-protected or cannot be opened.
 - `ProviderError`: If the provider rejects the upload for an invalid API key or
   as too large, or a request fails after the provider retries.
+- `SpendDeclinedError`: If a request falls outside the selected work for this
+  call.
 - `SurveyError`: If the survey's model refuses, runs out of output tokens, or
   never gives an answer that matches the survey's answer format.
 
@@ -145,6 +149,10 @@ def estimate(
 
 Estimate what a run on a PDF would cost (the sync version of `aestimate`).
 
+Each step lists its `planned_requests`, including check retries. If more
+invocations are possible, `requests_max` is `None`. The `conditions` list
+explains what can change. The estimate does not authorize spending.
+
 **Parameters**
 
 - `pdf`: The PDF. Overrides a `pdf` in `config`.
@@ -156,8 +164,9 @@ Estimate what a run on a PDF would cost (the sync version of `aestimate`).
 
 **Returns**
 
-- `CostEstimate`: The expected cost, the output folder's spend so far, and
-  whether the run would go over `max_cost`.
+- `CostEstimate`: The expected cost, the folder's accounting and whether pending
+  work requires a decision under `max_cost`, including when history is
+  incomplete.
 
 **Raises**
 
@@ -193,9 +202,12 @@ verdict would not be reused, and assembly whenever the run would reach it. While
 `translate_to` is set, it covers translation whenever the run would reach it,
 from the saved `document.json` when assembly would reuse it, and otherwise from
 every page's stored text. Unless `document_only` is on, it covers the domain
-schema whenever the run would reach it, the same way, and unless `schema_only`
-is also off, projection, from the saved notes when the domain schema would reuse
-them. No API key is needed.
+schema whenever the run would reach it, the same way. When `schema_only` is off,
+projection uses saved notes if they are reusable. No API key is needed.
+
+Each step's `planned_requests` includes check retries for each producer and
+reviewer. Its `requests_max` is `None` when the listed `conditions` can add
+work, even when the current count is zero. Expected cost prices first attempts.
 
 **Parameters**
 
@@ -209,8 +221,9 @@ them. No API key is needed.
 
 **Returns**
 
-- `CostEstimate`: The expected cost, the output folder's spend so far, and
-  whether the run would go over `max_cost`.
+- `CostEstimate`: The expected cost, the folder's accounting and whether pending
+  work requires a decision under `max_cost`, including when history is
+  incomplete.
 
 **Raises**
 
@@ -264,6 +277,8 @@ Extract a PDF's selected pages (the sync version of `aextract`).
   as too large, or a request fails after the provider retries.
 - `RuntimeError`: If called while an event loop is running, as in Jupyter or
   async code. Use `await pydelity.aextract(...)` there instead.
+- `SpendDeclinedError`: If a request falls outside the selected work for this
+  call.
 - `SurveyError`: If the survey's model refuses, runs out of output tokens, or
   never gives an answer that matches the survey's answer format.
 
@@ -316,6 +331,8 @@ no `run.json` and no report, and does not prompt for input.
 - `PdfError`: If the PDF is empty, password-protected or cannot be opened.
 - `ProviderError`: If the provider rejects the upload for an invalid API key or
   as too large, or a request fails after the provider retries.
+- `SpendDeclinedError`: If a request falls outside the selected work for this
+  call.
 - `SurveyError`: If the survey's model refuses, runs out of output tokens, or
   never gives an answer that matches the survey's answer format.
 
@@ -344,17 +361,20 @@ including in a running event loop.
 
 **Returns**
 
-- `RunResult`: The folder's `run.json`, `pdf_facts.json`, `pdf_survey.json`,
-  `cost.jsonl`, the page files in `pages/` made from the PDF in
-  `pdf_facts.json`, in page order, the verdict files in `page_breaks/` made from
-  that PDF and from two of those page files as written, in break order,
-  `document.json` when it was made from that PDF and from every page file and
-  verdict file returned, as written, `schema_notes.json` when it was made from
-  that document's evidence pack, and `domain.json` and `domain_coverage.json`
-  when the domain was made from that `document.json` as written and from those
-  notes, and the coverage report describes that domain. A part is `None`, or
-  empty, when its files are absent; the pages, verdicts, document, notes, domain
-  and coverage report are empty or `None` without `pdf_facts.json`.
+- `RunResult`: The folder's accounting is available even without `run.json`. The
+  ledger lists confirmed responses only. Missing amounts and unresolved attempts
+  appear separately in `accounting`. The result includes `run.json`,
+  `pdf_facts.json`, `pdf_survey.json`, `cost.jsonl`, the page files in `pages/`
+  made from the PDF in `pdf_facts.json`, in page order, the verdict files in
+  `page_breaks/` made from that PDF and from two of those page files as written,
+  in break order, `document.json` when it was made from that PDF and from every
+  page file and verdict file returned, as written, `schema_notes.json` when it
+  was made from that document's evidence pack, and `domain.json` and
+  `domain_coverage.json` when the domain was made from that `document.json` as
+  written and from those notes, and the coverage report describes that domain. A
+  part is `None`, or empty, when its files are absent; the pages, verdicts,
+  document, notes, domain and coverage report are empty or `None` without
+  `pdf_facts.json`.
 
 **Raises**
 
@@ -487,6 +507,8 @@ Fill a PDF's domain schema (the sync version of `aproject`).
   async code. Use `await pydelity.aproject(...)` there instead.
 - `SchemaError`: If the domain schema's model refuses, runs out of output
   tokens, or never gives a usable answer.
+- `SpendDeclinedError`: If a request falls outside the selected work for this
+  call.
 - `SurveyError`: If the survey's model refuses, runs out of output tokens, or
   never gives an answer that matches the survey's answer format.
 - `TranslationError`: If `translate_to` is set and the model refuses, runs out
@@ -563,6 +585,8 @@ not prompt for input.
   as too large, or a request fails after the provider retries.
 - `SchemaError`: If the domain schema's model refuses, runs out of output
   tokens, or never gives a usable answer.
+- `SpendDeclinedError`: If a request falls outside the selected work for this
+  call.
 - `SurveyError`: If the survey's model refuses, runs out of output tokens, or
   never gives an answer that matches the survey's answer format.
 - `TranslationError`: If `translate_to` is set and the model refuses, runs out
@@ -624,6 +648,8 @@ Propose a PDF's domain schema (the sync version of `apropose_schema`).
   async code. Use `await pydelity.apropose_schema(...)` there instead.
 - `SchemaError`: If the domain schema's model refuses, runs out of output
   tokens, or never gives a usable answer.
+- `SpendDeclinedError`: If a request falls outside the selected work for this
+  call.
 - `SurveyError`: If the survey's model refuses, runs out of output tokens, or
   never gives an answer that matches the survey's answer format.
 - `TranslationError`: If `translate_to` is set and the model refuses, runs out
@@ -701,6 +727,8 @@ never pauses, writes no `run.json` and no report, and does not prompt for input.
   as too large, or a request fails after the provider retries.
 - `SchemaError`: If the domain schema's model refuses, runs out of output
   tokens, or never gives a usable answer.
+- `SpendDeclinedError`: If a request falls outside the selected work for this
+  call.
 - `SurveyError`: If the survey's model refuses, runs out of output tokens, or
   never gives an answer that matches the survey's answer format.
 - `TranslationError`: If `translate_to` is set and the model refuses, runs out
@@ -739,7 +767,8 @@ Run pydelity on a PDF (the sync version of `arun`).
 
 - `RunResult`: The run's record, facts, survey, selected pages' page files,
   verdict files, document, domain schema notes, filled domain, coverage report
-  and the output folder's ledger.
+  and the output folder's ledger and accounting, including any unresolved
+  charges.
 
 **Raises**
 
@@ -767,6 +796,8 @@ Run pydelity on a PDF (the sync version of `arun`).
   async code. Use `await pydelity.arun(...)` there instead.
 - `SchemaError`: If the domain schema's model refuses, runs out of output
   tokens, or never gives a usable answer.
+- `SpendDeclinedError`: If a request falls outside the selected work for this
+  call.
 - `SurveyError`: If the model refuses, runs out of output tokens, or never gives
   an answer that matches the survey's answer format.
 - `TranslationError`: If the model refuses, runs out of output tokens, or never
@@ -831,7 +862,8 @@ and does not prompt for input.
 
 - `RunResult`: The run's record, facts, survey, selected pages' page files,
   verdict files, document, domain schema notes, filled domain, coverage report
-  and the output folder's ledger.
+  and the output folder's ledger and accounting, including any unresolved
+  charges.
 
 **Raises**
 
@@ -857,6 +889,8 @@ and does not prompt for input.
   as too large, or a request fails after the provider retries.
 - `SchemaError`: If the domain schema's model refuses, runs out of output
   tokens, or never gives a usable answer.
+- `SpendDeclinedError`: If a request falls outside the selected work for this
+  call.
 - `SurveyError`: If the model refuses, runs out of output tokens, or never gives
   an answer that matches the survey's answer format.
 - `TranslationError`: If the model refuses, runs out of output tokens, or never
@@ -902,6 +936,8 @@ Run the survey step alone (the sync version of `asurvey`).
   as too large, or a request fails after the provider retries.
 - `RuntimeError`: If called while an event loop is running, as in Jupyter or
   async code. Use `await pydelity.asurvey(...)` there instead.
+- `SpendDeclinedError`: If a request falls outside the selected work for this
+  call.
 - `SurveyError`: If the model refuses, runs out of output tokens, or never gives
   an answer that matches the survey's answer format.
 
@@ -947,6 +983,8 @@ requests, but no `run.json` and no report. It does not prompt for input.
 - `PdfError`: If the PDF is empty, password-protected or cannot be opened.
 - `ProviderError`: If the provider rejects the upload for an invalid API key or
   as too large, or a request fails after the provider retries.
+- `SpendDeclinedError`: If a request falls outside the selected work for this
+  call.
 - `SurveyError`: If the model refuses, runs out of output tokens, or never gives
   an answer that matches the survey's answer format.
 
@@ -1002,6 +1040,8 @@ Translate a PDF's assembled text (the sync version of `atranslate`).
   as too large, or a request fails after the provider retries.
 - `RuntimeError`: If called while an event loop is running, as in Jupyter or
   async code. Use `await pydelity.atranslate(...)` there instead.
+- `SpendDeclinedError`: If a request falls outside the selected work for this
+  call.
 - `SurveyError`: If the survey's model refuses, runs out of output tokens, or
   never gives an answer that matches the survey's answer format.
 - `TranslationError`: If the model refuses, runs out of output tokens, or never
@@ -1070,6 +1110,8 @@ prompt for input.
 - `PdfError`: If the PDF is empty, password-protected or cannot be opened.
 - `ProviderError`: If the provider rejects the upload for an invalid API key or
   as too large, or a request fails after the provider retries.
+- `SpendDeclinedError`: If a request falls outside the selected work for this
+  call.
 - `SurveyError`: If the survey's model refuses, runs out of output tokens, or
   never gives an answer that matches the survey's answer format.
 - `TranslationError`: If the model refuses, runs out of output tokens, or never
@@ -1122,6 +1164,8 @@ Verify the breaks between a PDF's pages (the sync version of `averify_breaks`).
   as too large, or a request fails after the provider retries.
 - `RuntimeError`: If called while an event loop is running, as in Jupyter or
   async code. Use `await pydelity.averify_breaks(...)` there instead.
+- `SpendDeclinedError`: If a request falls outside the selected work for this
+  call.
 - `SurveyError`: If the survey's model refuses, runs out of output tokens, or
   never gives an answer that matches the survey's answer format.
 
@@ -1181,11 +1225,17 @@ writes no `run.json` and no report, and does not prompt for input.
 - `PdfError`: If the PDF is empty, password-protected or cannot be opened.
 - `ProviderError`: If the provider rejects the upload for an invalid API key or
   as too large, or a request fails after the provider retries.
+- `SpendDeclinedError`: If a request falls outside the selected work for this
+  call.
 - `SurveyError`: If the survey's model refuses, runs out of output tokens, or
   never gives an answer that matches the survey's answer format.
 
 ## Classes and errors
 
+- `Accounting`: Output folder accounting, including earlier runs and standalone
+  requests.
+- `AccountingSummary`: Confirmed responses and separate evidence of possible or
+  missing charges.
 - `AssemblyError`: Assembly could not get a usable answer, or could not account
   for every piece.
 - [`BreakFile`](../page-break-json/): The contents of
@@ -1227,6 +1277,8 @@ writes no `run.json` and no report, and does not prompt for input.
 - `SchemaError`: The domain schema could not get a usable answer.
 - [`SchemaNotesFile`](../schema-notes-json/): The contents of
   `schema_notes.json`.
+- `SpendDeclinedError`: A model request was declined or falls outside the plan
+  for this invocation.
 - `SurveyError`: The survey step could not produce a usable answer.
 - `TranslationError`: Translation could not get a usable answer for a batch of
   texts.

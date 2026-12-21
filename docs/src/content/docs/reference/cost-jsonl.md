@@ -21,6 +21,8 @@ One model request that returned a response, as a line of `cost.jsonl`.
   verification, `arbiter`, `joiner`, `outliner` or `simplifier` for assembly,
   `translator` or `simplifier` for translation, `proposer` or `mapper` for the
   domain schema, and `verifier` for a verifier's requests in any step.
+- `attempt_id` (string; required): The unique dispatch identified by this
+  response and its root receipt.
 - `cache_read_tokens` (integer; required): Input tokens read from the provider's
   prompt cache (included in `input_tokens`).
 - `cache_write_tokens` (integer; required): Input tokens written to the
@@ -60,6 +62,8 @@ One model request that returned a response, as a line of `cost.jsonl`.
 
 A run's likely cost, estimated before it spends anything.
 
+- `accounting` (object ([`accounting`](#accounting)); required): Earlier
+  responses and unresolved charges in the shared output folder.
 - `cache_assumptions` (list of strings; required): How pending requests count
   cache reads, writes and retention.
 - `expected_usd` (number or null; required): The steps' likely cost; `None` when
@@ -79,12 +83,40 @@ A run's likely cost, estimated before it spends anything.
 - `warnings` (list of strings; required): Problems with the estimate, such as a
   model with no known price.
 
+## `accounting`
+
+Output folder accounting, including earlier runs and standalone requests.
+
+- `cost_usd` (number; required): Known subtotal of the confirmed responses,
+  including zero charges.
+- `history_incomplete` (boolean; required): Whether some response history is
+  missing or cannot be verified.
+- `missing_cost_usd` (number; required): Previously recorded charges for missing
+  responses, excluded from the subtotal.
+- `missing_responses` (integer; required): How many missing responses can be
+  established from surviving records.
+- `missing_unpriced_requests` (integer; required): Missing responses previously
+  recorded without a known price.
+- `requests` (integer; required): Complete, distinct responses in the ledger.
+- `unpriced_requests` (integer; required): Confirmed responses without a known
+  price.
+- `unresolved_attempts` (integer; required): Possible charges with neither a
+  confirmed response nor a definitive rejection.
+- `by_step` (map of string to object
+  ([`accounting.by_step.<key>`](#accountingby_stepkey)); required): Amounts and
+  counts for each identifiable step.
+- `by_run` (map of string to object
+  ([`accounting.by_run.<key>`](#accountingby_runkey)); required): Amounts and
+  counts by run ID, with step details within each run.
+
 ## `steps[]`
 
 The cost estimate for one step.
 
 - `breaks` (integer or null; required): How many page breaks the step would
   judge, for page-break verification; `None` for the other steps.
+- `conditions` (list of strings; required): What could add requests to the
+  current plan. Empty for a fixed count.
 - `expected_usd` (number or null; required): The likely cost: one request per
   agent that runs (and per page or break, for a step that sends requests about
   each) with a typical answer; `None` when unpriced.
@@ -93,12 +125,58 @@ The cost estimate for one step.
 - `pages` (integer or null; required): How many pages the step would send
   requests about, for a page step; `None` for a step that reads the whole PDF at
   once, such as the survey.
-- `requests_max` (integer; required): The most model requests the step can make
-  (provider retries aside).
-- `reused` (boolean; required): Whether the step's saved output will be reused,
-  so it costs nothing.
-- `verifier` (boolean; required): Whether `expected_usd` and `requests_max`
-  include the step's verifier requests; `False` for a reused step.
+- `planned_requests` (integer; required): One request plus its allowed check
+  retries for each planned invocation. Producers and reviewers count separately.
+  Provider retries are excluded.
+- `requests_max` (integer or null; required): The planned count when no
+  invocations can be added, otherwise `None`.
+- `reused` (boolean; required): Whether the step definitely needs no model
+  requests.
+- `verifier` (boolean; required): Whether the verifier is enabled for planned or
+  conditional work.
+
+## `accounting.by_step.<key>`
+
+Confirmed responses and separate evidence of possible or missing charges.
+
+- `cost_usd` (number; required): Known subtotal of the confirmed responses,
+  including zero charges.
+- `history_incomplete` (boolean; required): Whether some response history is
+  missing or cannot be verified.
+- `missing_cost_usd` (number; required): Previously recorded charges for missing
+  responses, excluded from the subtotal.
+- `missing_responses` (integer; required): How many missing responses can be
+  established from surviving records.
+- `missing_unpriced_requests` (integer; required): Missing responses previously
+  recorded without a known price.
+- `requests` (integer; required): Complete, distinct responses in the ledger.
+- `unpriced_requests` (integer; required): Confirmed responses without a known
+  price.
+- `unresolved_attempts` (integer; required): Possible charges with neither a
+  confirmed response nor a definitive rejection.
+
+## `accounting.by_run.<key>`
+
+Attribute one run's responses and outstanding evidence to its steps.
+
+- `cost_usd` (number; required): Known subtotal of the confirmed responses,
+  including zero charges.
+- `history_incomplete` (boolean; required): Whether some response history is
+  missing or cannot be verified.
+- `missing_cost_usd` (number; required): Previously recorded charges for missing
+  responses, excluded from the subtotal.
+- `missing_responses` (integer; required): How many missing responses can be
+  established from surviving records.
+- `missing_unpriced_requests` (integer; required): Missing responses previously
+  recorded without a known price.
+- `requests` (integer; required): Complete, distinct responses in the ledger.
+- `unpriced_requests` (integer; required): Confirmed responses without a known
+  price.
+- `unresolved_attempts` (integer; required): Possible charges with neither a
+  confirmed response nor a definitive rejection.
+- `by_step` (map of string to object
+  ([`accounting.by_step.<key>`](#accountingby_stepkey)); required): Amounts and
+  counts for each identifiable step.
 
 ## Estimate constants
 
@@ -106,6 +184,8 @@ The figures the cost estimate and the `max_cost` checks use.
 
 - `PROMPT_CHARS_PER_TOKEN` = `4`: Characters of prompt text per input token, for
   the estimate.
+- `SUMMARY_LOG_KEY` = `'summary'`: Mark estimates and the run summary for
+  display even with progress hidden.
 - `TEXT_CHARS_PER_OUTPUT_TOKEN` = `2`: Characters of a page's text layer per
   output token of its extraction, beyond `TYPICAL_PAGE_OUTPUT_TOKENS`, for the
   estimate. The answer repeats the text with an item's fields around it.

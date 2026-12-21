@@ -69,12 +69,12 @@ answer that cannot join the chain gives no units.
 
 ### `coverage`
 
-Check that every piece of the chain's content is in exactly one unit.
+Check that every piece of the chain's content has one place.
 
-Every atom of the chain's items that the verdicts do not leave out must be named
-once across the units, by its item, entry, row or cell. The figures a cell shows
-do not count. No two units may start with the same item, since a unit's ID comes
-from its earliest item. An answer that cannot join the chain passes.
+Each atom must occur once across the units and the omissions. The figures a cell
+shows do not count. An item with extra content must be copied whole. No two
+units may start with the same item, since a unit's ID comes from its earliest
+item. An answer that cannot join the chain passes.
 
 ### `verdict_joins`
 

@@ -127,10 +127,10 @@ domain schema in use in one way:
   along its `$ref` chain, else none.
 - An array node is a node whose `type` includes `array`, or a node with no
   `type` that has `items`. An array's items are told apart by key fields when
-  all of its array nodes give the same `x-key` and it lists field names.
-  Otherwise they are told apart by places. So when a record fits several `anyOf`
-  choices that key one of its arrays differently, or only one of which keys it,
-  the array's items are told apart by places.
+  all of its array nodes give the same valid list of key fields. Otherwise they
+  are told apart by places. So when a record fits several `anyOf` choices that
+  key one of its arrays differently, or only one of which keys it, the array's
+  items are told apart by places.
 - An answer holds the domain's root object, filled from one window. Keyword
   values outside the accepted subset, such as an unknown type name, are ignored,
   so walking never raises.
