@@ -137,6 +137,10 @@ The [fourteenth group 1 check](#fourteenth-group-1-check-and-correction)
 restored DEV-007. In the cases checked, an invisible fill or stroke no
 longer reveals its position by changing which choice, control or
 graphic reaches the page agents or saved results.
+The [fifteenth group 1 check](#fifteenth-group-1-check-and-correction)
+restored DEV-007. In the cases checked, invisible lettering no longer
+reveals which choice it touched. Graphics hidden behind lettering
+no longer affect comparisons or saved issues.
 Groups 1 through 4 are complete at the Developer level. Fifteen of 32
 findings and 28 of 77 primary cases have their assigned implementation.
 Formal disposition remains with Reviewer. All 18 batches and resolved
@@ -2043,6 +2047,149 @@ locally, then confirm clean reuse.
   and same-file refresh. Preserve frame 1. Wait for DEV-037 only.
   Suggested commit
   `fix(extraction): check vector ink before suppressing visible hints`.
+
+#### Fifteenth group 1 check and correction
+
+- **Finding.** The user requested another major-only review and fixes.
+  Reopened DEV-007,
+  [F-012](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-012)
+  and I-01 in batch 1. Invisible lettering could disclose a choice
+  through a missing label or field. Opaque lettering could leave a
+  concealed graphic in the hints. No further major issue found in
+  DEV-019,
+  [F-018](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-018)
+  or I-03 in batch 4. The approved plan, names, contracts, recovery
+  frame and formal dispositions stand.
+- **Inputs.** The preceding changes were staged at entry. Before
+  running the controls, confirmed clean `tz6/evals` at
+  `38eff847a65fbbd2f71a6ba3598825da2767ef59`, source
+  `70627c927bd73d01871c1ac6203e8ddeddf215e7`, tests
+  `d491308ce053cc437ee51470c42d296182dedc99`. The source diff
+  matched the [fourteenth check](#fourteenth-group-1-check-and-correction).
+  Reconciled active work, handoff, recovery frame, scope, design,
+  decisions, context, AB, AE, formal review, verification and both
+  complete issue reports. Input hashes match DEV-007. Ran from
+  the repository root on macOS with Python 3.13.9 and PyMuPDF 2.1.
+  Used `.venv/bin/python -B -c`, `.venv/bin/python -B -` and
+  `PYTHONPATH=src .venv/bin/python -B -` with synthetic pages and
+  approved fixtures. Used disposable folders, dummy credentials,
+  loopback stand-ins and a socket guard for provider comparisons.
+- **Before.** Extended the two printed choices from the fourteenth
+  check. Moved an 80-point Helvetica O between them. A 22 by 15
+  point clip fell in the opening of the letter. Also used outlines,
+  gaps between letters and text as a clip for fills or strokes.
+  With recovery off, all 45 pairs across three providers matched
+  on facts except measurement time and pixels at 72, 144, 200 and
+  300 dpi. Text, hint hashes and saved hints differed. Both page
+  agents and both retries received only the untouched choice.
+  Also reproduced a missing state on a visible checkbox and a
+  missing value in a form. In the reverse case, a picture or fill
+  under a solid letter still affected requests and review.
+- **Cause and correction.** In `utils/visibility.py` overlap checks
+  used the outer bounds of clipped lettering. The graphics check
+  counted text operations for drawing order but ignored their ink.
+  Reuse glyph coverage on bounded blank masks for letter fills,
+  outlines and text clips. Keep fully clipped letters out of line
+  layout. Check the same coverage before withholding a control or
+  separating a blocked field run. Preserve the existing guard for
+  incomplete field values. Check opaque lettering above earlier
+  graphics. The first version lost 16 visible graphics when a word
+  crossed the center of an exposed strip. Check the four edge
+  midpoints as well for solid rectangles. Keep the conservative
+  test for irregular shapes. Changed the shared visibility proof
+  from `d5315d122a2d0917` to `73f831f624111dda` (SHA-256 prefixes).
+  No version or schema change.
+- **Direct checks.** Used four rotations with styles on and off,
+  different positions, rectangular, split, triangular and nested
+  clips, filled, stroked and paired letters. In separate label
+  and checkbox or radio series, 256 invisible pairs each matched
+  the unmarked controls on pixels, facts except time and text.
+  Both states survived. All 256 exposed pairs per series changed
+  the label evidence or withheld the ambiguous state. Replaced
+  the O with an X to check actual overlap. In text fields, combo
+  boxes and lists, 96 invisible and 48 exposed pairs passed. Put
+  a solid letter over pictures and fills in page or field content,
+  including groups, text clips, hollow letters, partial coverage
+  and separate graphics. All 176 covered pairs matched. All 160
+  exposed pairs retained visible graphics.
+- **Requests.** Across three stand-ins, 32 clean, 48 corrected and
+  48 exhausted pairs matched on facts, text, hashes, hints, issues,
+  estimates, usage and every page request after normalizing generated
+  message and response IDs. Both labels reached each page agent.
+  All 48 visible pairs remained distinct. One request without
+  verification, two on clean verification and four on retry. Each
+  used 3,000 simulated input and 600 output tokens, zero cached.
+  Repeats sent nothing.
+- **Comparisons with HEAD.** Used `git archive HEAD src/pydelity`
+  in a temporary directory. The first field comparison mixed the
+  cost logs for the two revisions. Repeated it with separate folders
+  and the same request and cost checks. At HEAD, 33 of 36 field
+  pairs differed in the four request bodies. Three list comparisons
+  already agreed. All 36 matched after correction. Of 48 graphic
+  pairs at HEAD, 24 differed on saved issues without verification
+  and 24 differed on both verifier requests. All 48 matched after
+  correction.
+- **Reuse and failures.** Seeded 15 affected extractions and complete
+  and suspended scans from the prior source. All 17 withheld stale
+  results. Estimates preserved files. Estimates and measurements
+  sent nothing. Refresh used six mock model calls per extraction
+  and nine per scan. Repeats sent nothing. Mixed published and
+  suspended pages and neutral metadata passed. Z, AA, AF, T, W, R,
+  S and U matched before and after. In 128 injected text measurement
+  failures and 96 one-pixel mask limits no affected label or control
+  state was confirmed. Normal reads restored the hints.
+- **Regression.** Original AB and 160 ambiguous and 16 visible
+  request pairs matched the previous results. Repeated the prior
+  544 controls, 40 layer cases, 24 field checks, 76 fragment or
+  complete values and 504 neighboring comparisons, including six
+  rotated pixel differences with matching measurements. Repeated
+  field fragments, OCR, repeated lines, clipping, vector and image
+  mask failures and the fourteenth check's label, control and graphic
+  pairs. The earlier 512 hidden and 544 exposed graphic pairs passed
+  after the edge check, including all 16 strip cases. Covered circles
+  and triangles remained hidden. First-page measurements, text,
+  styles, pictures and fills matched HEAD for the scan, Arabic
+  publication, Japanese gazette and both W-9s. The blank and filled
+  W-9s each retained all 23 fields.
+- **Diagnostics.** AE retained correction evidence with 14 safe
+  logs and extras across eight decisions. All four native display
+  settings passed. Repeated 36 CLI cases and 12 repeats. Used
+  separate processes for 24 text and 18 vector callback failures.
+  Checked measurement, estimate, normal and verbose CLI declines,
+  correction and reuse. All 84 declines sent nothing. No injected
+  markers or tracebacks reached process output. Reuse sent nothing.
+- **Repository checks.** Repeated the focused and wider pytest
+  commands recorded in the
+  [twelfth check](#twelfth-group-1-check-and-correction). Kept the
+  paid, replay and four recovery exclusions. Focused exited 1 with
+  87 passed, two failed and five warnings in 25.19 seconds and
+  again in 27.03 seconds after the graphic adjustment. Both cases
+  at `test_probe.py:598` expect false for empty radio appearances.
+  The approved rule requires unknown. The wider baseline exited 1
+  with 656 passed, 39 failed and 42 warnings in 128.37 seconds.
+  The final run exited 1 with 656 passed, 39 failed and 42 warnings
+  in 132.38 seconds. Sorted failure IDs matched the entry run and
+  the fourteenth check, including both focused failures. All 39
+  remain unresolved for full revalidation.
+  Repeated DEV-033's spending selection with
+  `--tb=line --show-capture=no`. All 26 passed with 26 warnings
+  in 9.78 seconds. Repeated DEV-007's engineering commands and
+  checked formatting on `src/pydelity/utils/visibility.py`. Ruff,
+  ty, 17 checkout import identities, 100% docstring coverage,
+  workflow, Markdown, assignment and diff checks passed. SHA-256
+  of `git diff HEAD -- src/pydelity` is
+  `e88ab604a8afea0aa77d241df7af8925e945c9b1f85906ff5f8dd57cb2838175`.
+- **Limits and resumption.** Restored DEV-007 to DONE. Sampling
+  stays bounded. Oversized or uncertain marks can cost hints.
+  Graphic samples do not establish every possible shape's exposure.
+  Old files remain on disk. Refresh may need paid requests under
+  normal consent. Whole-PDF transmission remains an exposure. No
+  live calls, obscured content recovery, private PDF or saved run
+  changes, other role edits, Windows or Python 3.14 check or commit.
+  Independent testing should repeat the clipped lettering, blocked
+  graphics, visible strips and same-file refresh cases. Preserve
+  frame 1. Wait for DEV-037 only. Suggested commit
+  `fix(extraction): check text coverage before filtering page hints`.
 
 ---
 

@@ -29,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `IMPLEMENTATION` `Reason`:
-`The fourteenth group 1 Developer self-check reopened DEV-007. Moving an invisible fill or stroke between choices changed which label reached both page requests, retries and saved hints. The user requested correction before continuing.`
+`The fifteenth group 1 Developer self-check reopened DEV-007. Clipped text with no displayed ink changed which choice reached both page agents, retries and saved hints. The user requested correction before continuing.`
 
 ## Recovery
 
