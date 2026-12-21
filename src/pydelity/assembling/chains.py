@@ -1186,21 +1186,28 @@ def _item_atoms(item: Item, *, page_index: int) -> list["Reference"]:
     Returns
     -------
     list[Reference]
-        One per list entry, or one per table cell, or else one for the whole item.
+        One per list entry and table cell, or one for the whole item when it
+        has neither.
     """
 
-    if item.entries:
-        return [
-            Reference(page_index, item.id, entry.id, None, None)
-            for entry in item.entries
-        ]
-    rows = item.table.rows if item.table is not None else []
-    cells = [
-        Reference(page_index, item.id, None, row, cell)
-        for row, row_cells in enumerate(rows)
-        for cell in range(len(row_cells))
+    # A retained item can have both entries and cells, as its unit does.
+    atoms = [
+        Reference(
+            cell=None, entry=entry.id, item=item.id, page_index=page_index, row=None
+        )
+        for entry in item.entries or ()
     ]
-    return cells or [Reference(page_index, item.id, None, None, None)]
+    if item.table is not None:
+        atoms.extend(
+            Reference(
+                cell=cell, entry=None, item=item.id, page_index=page_index, row=row
+            )
+            for row, cells in enumerate(item.table.rows)
+            for cell in range(len(cells))
+        )
+    return atoms or [
+        Reference(cell=None, entry=None, item=item.id, page_index=page_index, row=None)
+    ]
 
 
 def _item_unit(

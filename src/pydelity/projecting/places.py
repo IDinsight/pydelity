@@ -43,7 +43,7 @@ import bisect
 import re
 import unicodedata
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
@@ -55,11 +55,11 @@ from pydelity.assembling.schemas import (
     Source,
     Text,
     Unit,
-    UnitEntry,
     UnitField,
     UnitReading,
     UnitTable,
 )
+from pydelity.projecting.schemas import Component
 from pydelity.proposing.schemas import SchemaNotesFile
 from pydelity.proposing.validators import schema_nodes
 
@@ -123,6 +123,16 @@ class _Layout:
 
 
 @dataclass(frozen=True)
+class _Printed:
+    """One printed text, its source place and the marker before it, if any."""
+
+    leaf: str
+    text: Text
+    component: Component = "text"
+    prefix: str = ""
+
+
+@dataclass(frozen=True)
 class Place:
     """A place in ``document.json``: a unit, or a list entry, table row or cell in one.
 
@@ -137,25 +147,23 @@ class Place:
     id
         The place's reference, such as ``u-p0003-007``, ``u-p0003-007.2``,
         ``u-p0003-007/r2`` or ``u-p0003-007/r2/c1``.
-    lines
-        Its printed lines: the text of each of ``texts``, in order, a list entry's
-        starting with its marker and a space when ``document.json`` records one.
+    parts
+        Printed texts in order. Each names the unit, entry or cell that owns it.
+        A row shares its cells' parts and a unit shares all its children's parts.
     pages
         The pages the place is printed on (0-based), in order. A list entry or cell
         gives its sources' pages, and a row its cells', each falling back to its
         unit's pages when it has no source.
     position
         Its place in reading order: its unit's position from `unit_positions`, then
-        the entry's or row's index, then the cell's. A unit sorts before its parts.
+        the entry or row position, then the cell index. Entries precede rows.
     readings
         The crossing sequences available on this table unit.
     sources
         The original page cells contributing to this cell.
-    texts
-        Its printed texts, in order: a text, code or formula unit's text, a list's
-        entry texts, a table's cell texts row by row, a row's cell texts, a cell's or
-        entry's text, the text inside a figure (never its description), or a form
-        field's prompt, value and options. Empty texts are left out.
+    unit
+        The unit itself, including its field state and picture. Entries, rows and
+        cells have no unit of their own.
     within
         The places that hold it, outermost first: its unit, and for a cell, its row
         too; empty for a unit.
@@ -164,13 +172,11 @@ class Place:
     furniture: bool
     holders: tuple[tuple[str, str | None], ...]
     id: str
-    lines: tuple[str, ...]
     pages: tuple[int, ...]
+    parts: tuple[_Printed, ...]
     position: tuple[int, ...]
-    texts: tuple[Text, ...]
     within: tuple[str, ...]
     cell: str | None = None
-    leaves: tuple[str, ...] = ()
     unit: Unit | None = None
     readings: tuple[UnitReading, ...] = ()
     sources: tuple[Source, ...] = ()
@@ -179,13 +185,42 @@ class Place:
     def chars(self) -> int:
         """How many printed characters the place holds, its line breaks left out."""
 
-        return sum(len(text.text) for text in self.texts)
+        return sum(len(part.text.text) for part in self.parts)
+
+    @property
+    def leaves(self) -> tuple[str, ...]:
+        """Give the source of each text when the place includes child texts."""
+
+        if all(part.leaf == self.id for part in self.parts):
+            return ()
+        return tuple(part.leaf for part in self.parts)
+
+    @property
+    def lines(self) -> tuple[str, ...]:
+        """Give printed lines with their list markers."""
+
+        return tuple(part.prefix + part.text.text for part in self.parts)
+
+    def offsets(self) -> Iterator[tuple[_Printed, int]]:
+        """Give each text's start in its source place, excluding list markers."""
+
+        offset = 0
+        for part in self.parts:
+            # A child has its own origin, but still occupies space in the parent.
+            yield part, offset if part.leaf == self.id else 0
+            offset += len(part.text.text) + 1
 
     @property
     def text(self) -> str:
         """The place's printed texts as printed, joined by line breaks."""
 
-        return "\n".join(text.text for text in self.texts)
+        return "\n".join(part.text.text for part in self.parts)
+
+    @property
+    def texts(self) -> tuple[Text, ...]:
+        """Give the printed texts without list markers or generated descriptions."""
+
+        return tuple(part.text for part in self.parts)
 
 
 @dataclass(frozen=True)
@@ -458,41 +493,15 @@ def _entries(notes: SchemaNotesFile) -> dict[str, _Entry]:
     return entries
 
 
-def _entry_line(entry: UnitEntry) -> str:
-    """Write a list entry's printed line.
+def _field_parts(field: UnitField, *, leaf: str) -> Iterator[_Printed]:
+    """Keep the field's prompt, value and choices distinct even when texts match."""
 
-    Parameters
-    ----------
-    entry
-        The list entry.
-
-    Returns
-    -------
-    str
-        Its text, after its marker and a space when ``document.json`` records one.
-    """
-
-    marker = (entry.marker or "").strip()
-    return f"{marker} {entry.text.text}" if marker else entry.text.text
-
-
-def _field_texts(field: UnitField) -> list[Text]:
-    """List a form field's printed texts.
-
-    Parameters
-    ----------
-    field
-        The field.
-
-    Returns
-    -------
-    list[Text]
-        Its prompt, its value and its options, in that order, leaving out what it
-        does not have.
-    """
-
-    texts = [text for text in (field.prompt, field.value) if text is not None]
-    return [*texts, *field.options]
+    if field.prompt is not None:
+        yield _Printed(component="prompt", leaf=leaf, text=field.prompt)
+    if field.value is not None:
+        yield _Printed(component="value", leaf=leaf, text=field.value)
+    for option in field.options:
+        yield _Printed(component="options", leaf=leaf, text=option)
 
 
 def _outcome(entry: _Entry | None, *, nodes: set[str]) -> PlacementOutcome:
@@ -603,27 +612,20 @@ def _section(unit: Unit, *, headings: set[str]) -> str | None:
 
 
 def _table_places(
-    table: UnitTable,
-    *,
-    boxes: tuple[tuple[str, str | None], ...],
-    furniture: bool,
-    position: tuple[int, ...],
-    unit: Unit,
+    table: UnitTable, *, children: Mapping[str, _Printed], parent: Place, start: int
 ) -> list[Place]:
-    """List a table unit's rows and cells as places.
+    """List a table's rows and cells in reading order.
 
     Parameters
     ----------
     table
         The unit's table.
-    boxes
-        The boxes that hold the unit, from `_box_holders`.
-    furniture
-        Whether the unit is page furniture.
-    position
-        The unit's position, from `unit_positions`.
-    unit
-        The unit.
+    children
+        Printed parts by entry or cell ID.
+    parent
+        The enclosing unit's place.
+    start
+        Position of the first row after any list entries in the same unit.
 
     Returns
     -------
@@ -631,45 +633,40 @@ def _table_places(
         Each row, followed by its cells, from the top row down.
     """
 
-    unit_pages = tuple(unit.pages)
     places: list[Place] = []
     for row_index, row in enumerate(table.rows):
-        row_id = f"{unit.id}/r{row_index}"
-        texts = tuple(cell.text for cell in row if cell.text is not None)
+        row_id = f"{parent.id}/r{row_index}"
+        position = (*parent.position, start + row_index)
+        cells = []
+        for index, cell in enumerate(row):
+            key = f"{row_id}/c{index}"
+            cells.append(
+                Place(
+                    furniture=parent.furniture,
+                    holders=((key, cell.fill), *parent.holders),
+                    id=key,
+                    pages=_pages(cell.sources, fallback=parent.pages),
+                    parts=() if cell.text is None else (children[key],),
+                    position=(*position, index),
+                    sources=tuple(cell.sources),
+                    within=(parent.id, row_id),
+                )
+            )
         places.append(
             Place(
-                furniture=furniture,
-                holders=boxes,
+                furniture=parent.furniture,
+                holders=parent.holders,
                 id=row_id,
-                leaves=tuple(
-                    f"{row_id}/c{index}"
-                    for index, cell in enumerate(row)
-                    if cell.text is not None
-                ),
-                lines=tuple(text.text for text in texts),
                 pages=_pages(
                     (source for cell in row for source in cell.sources),
-                    fallback=unit_pages,
+                    fallback=parent.pages,
                 ),
-                position=(*position, row_index),
-                texts=texts,
-                within=(unit.id,),
+                parts=tuple(part for child in cells for part in child.parts),
+                position=position,
+                within=(parent.id,),
             )
         )
-        places.extend(
-            Place(
-                furniture=furniture,
-                holders=((f"{row_id}/c{cell_index}", cell.fill), *boxes),
-                id=f"{row_id}/c{cell_index}",
-                lines=() if cell.text is None else (cell.text.text,),
-                pages=_pages(cell.sources, fallback=unit_pages),
-                position=(*position, row_index, cell_index),
-                sources=tuple(cell.sources),
-                texts=() if cell.text is None else (cell.text,),
-                within=(unit.id, row_id),
-            )
-            for cell_index, cell in enumerate(row)
-        )
+        places.extend(cells)
     return places
 
 
@@ -738,26 +735,25 @@ def _unit_entry(
     return entries.get(_BEFORE_FIRST_HEADING)
 
 
-def _unit_lines(unit: Unit) -> tuple[str, ...]:
-    """Give a unit's printed lines.
+def _unit_parts(unit: Unit) -> Iterator[_Printed]:
+    """Attach each printed text to its source, including extra retained content."""
 
-    Parameters
-    ----------
-    unit
-        The unit.
-
-    Returns
-    -------
-    tuple[str, ...]
-        The text of each of `printed_texts`, in order, each list entry's starting
-        with its marker and a space when ``document.json`` records one.
-    """
-
-    head = () if unit.text is None else (unit.text.text,)
-    entries = tuple(_entry_line(entry) for entry in unit.entries or ())
-    # `printed_texts` gives the unit's text and its entries' first, then the rest.
-    rest = printed_texts(unit)[len(head) + len(entries) :]
-    return (*head, *entries, *(text.text for text in rest))
+    if unit.text is not None:
+        yield _Printed(leaf=unit.id, text=unit.text)
+    for entry in unit.entries or ():
+        marker = (entry.marker or "").strip()
+        yield _Printed(
+            leaf=entry.id, prefix=f"{marker} " if marker else "", text=entry.text
+        )
+    if unit.table is not None:
+        for i, row in enumerate(unit.table.rows):
+            for j, cell in enumerate(row):
+                if cell.text is not None:
+                    yield _Printed(leaf=f"{unit.id}/r{i}/c{j}", text=cell.text)
+    if unit.figure is not None and unit.figure.text is not None:
+        yield _Printed(leaf=unit.id, text=unit.figure.text)
+    if unit.field is not None:
+        yield from _field_parts(field=unit.field, leaf=unit.id)
 
 
 def _unit_places(
@@ -786,50 +782,38 @@ def _unit_places(
         The unit, then its list entries, then its table's rows and cells.
     """
 
-    pages = tuple(unit.pages)
-    places = [
+    parts = tuple(_unit_parts(unit))
+    parent = Place(
+        furniture=furniture,
+        holders=boxes,
+        id=unit.id,
+        pages=tuple(unit.pages),
+        parts=parts,
+        position=position,
+        readings=tuple(unit.table.readings) if unit.table else (),
+        unit=unit,
+        within=(),
+    )
+    children = {part.leaf: part for part in parts if part.leaf != unit.id}
+    entries = [
         Place(
             furniture=furniture,
             holders=boxes,
-            id=unit.id,
-            lines=_unit_lines(unit),
-            pages=pages,
-            position=position,
-            readings=tuple(unit.table.readings) if unit.table else (),
-            texts=tuple(printed_texts(unit)),
-            unit=unit,
-            within=(),
-        ),
-        *(
-            Place(
-                furniture=furniture,
-                holders=boxes,
-                id=entry.id,
-                lines=(_entry_line(entry),),
-                pages=_pages(entry.sources, fallback=pages),
-                position=(*position, entry_index),
-                texts=(entry.text,),
-                within=(unit.id,),
-            )
-            for entry_index, entry in enumerate(unit.entries or ())
-        ),
+            id=entry.id,
+            pages=_pages(entry.sources, fallback=parent.pages),
+            parts=(children[entry.id],),
+            position=(*position, index),
+            within=(unit.id,),
+        )
+        for index, entry in enumerate(unit.entries or ())
     ]
+    places = [parent, *entries]
     if unit.table is not None:
         places.extend(
             _table_places(
-                unit.table,
-                boxes=boxes,
-                furniture=furniture,
-                position=position,
-                unit=unit,
+                children=children, parent=parent, start=len(entries), table=unit.table
             )
         )
-    # Parent lines keep their leaf IDs even when adjacent texts are identical.
-    if unit.entries or unit.table:
-        leaves = [unit.id] if unit.text is not None else []
-        leaves.extend(entry.id for entry in unit.entries or ())
-        leaves.extend(key for part in places[1:] for key in part.leaves)
-        places[0] = replace(places[0], leaves=tuple(leaves))
     return places
 
 
@@ -1134,23 +1118,7 @@ def printed_texts(unit: Unit) -> list[Text]:
         and are left out, and so are empty texts and cells.
     """
 
-    texts: list[Text] = []
-    if unit.text is not None:
-        texts.append(unit.text)
-    if unit.entries is not None:
-        texts.extend(entry.text for entry in unit.entries)
-    if unit.table is not None:
-        texts.extend(
-            cell.text
-            for row in unit.table.rows
-            for cell in row
-            if cell.text is not None
-        )
-    if unit.figure is not None and unit.figure.text is not None:
-        texts.append(unit.figure.text)
-    if unit.field is not None:
-        texts.extend(_field_texts(unit.field))
-    return texts
+    return [part.text for part in _unit_parts(unit)]
 
 
 def unit_positions(document: DocumentFile) -> dict[str, tuple[int, ...]]:

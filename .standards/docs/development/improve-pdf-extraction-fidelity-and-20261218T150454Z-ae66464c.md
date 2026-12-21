@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Twenty-five of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Twenty-six of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -71,11 +71,12 @@ The [eighth check](#eighth-group-3-check-and-correction) corrected DEV-006
 to disclose work when an assembly review can remove an expected pause.
 The [ninth check](#ninth-group-3-check) found no further major issue.
 DEV-034 begins group 4 by keeping impossible table joins from dropping
-rows or stopping assembly. Thirteen of 32 findings and 26 of 77 primary
-cases have their assigned implementation. Formal disposition remains
-with Reviewer. All 18 batches and resolved controls remain in the plan.
-Group 3 is complete at the Developer level. Pause for explicit
-continuation with DEV-035 only.
+rows or stopping assembly. DEV-035 keeps mixed source content attached
+to its places through assembly, projection and restart.
+Fourteen of 32 findings and 27 of 77 primary cases have their assigned
+implementation. Formal disposition remains with Reviewer. All 18 batches
+and resolved controls remain in the plan. Group 3 is complete at the
+Developer level. Pause for explicit continuation with DEV-036 only.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -6143,7 +6144,7 @@ indexing failure.
 
 ### DEV-035 — Keep mixed source components attached to their places
 
-`Status`: `PENDING` `Depends On`: `DEV-033` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-033` `Acceptance`:
 `AC-018, AC-021, AC-028, AC-029`
 
 Batch 6 · I-33
@@ -6156,7 +6157,8 @@ the inventory.
 **Affected Area**
 
 `projecting/places.py` document and leaf construction, `projecting/support.py`
-and `projecting/merging.py`.
+and `projecting/merging.py`. Also `assembling/chains.py` source inventory
+for a retained item with both entries and cells.
 
 **Expected Outcome**
 
@@ -6171,6 +6173,137 @@ Run `projecting/test_projection.py`. AJ and AK with four texts and two leaves,
 mixed list and picture cases and clean controls. Check matching sources,
 retained diagnostic, first merge, pair publication, load and identical resume
 without an exception.
+
+**Developer self-check · [F-029](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-029) · I-33**
+
+- **Inputs.** Started clean at `/Users/tzz/Projects/private/idi/pydelity`,
+  `tz6/evals`, HEAD `03777ef666f9c606e05164647ac678e585d6badc`,
+  source tree `d9e09e9ce5c3098778acb115cf73975b581147c4`, tests
+  `d491308ce053cc437ee51470c42d296182dedc99`. Entry SHA-256 prefixes
+  for plan and state were `cbaae7255641328f` and `6943449fbd3490b1`.
+  Reconciled the approved step, handoff and frame 1 with scope
+  `3b46a2b06efc5746`, design `c3082b239987d61b`, context
+  `3ca8d32462a98cf7`, verification `36867857342dd76a`, the implementation
+  review `1efaaa02ad1a5b42` including AJ and AK at `3bf3db2`, decisions
+  `3ad365ffa85105a0`, `artifacts/issues_to_fix.md` `33af226c65e87237`
+  and `artifacts/issues_validation.md` `2a5630af3517b70b`. The full
+  decisions and reports were unchanged from DEV-034.
+- **Reproduction.** Ran `PYTHONPATH=src .venv/bin/python -B -` on macOS
+  with Python 3.13.9, temporary roots, dummy credentials, a blank page,
+  loopback providers, external connections blocked and supplement disabled.
+  After three strict failures AJ kept the `content` issue and four texts
+  from two cells and a field. Only the cells had source IDs in the parent
+  list. Both `unsupported` and quote resolution raised `IndexError` in
+  `projecting/support.py` at lines 144 and 256. AK failed at
+  `coverage_sections` after six responses and failed on restart with
+  zero more. Neither domain nor coverage loaded.
+- **Change.** In `src/pydelity/projecting/places.py`, build each printed
+  part with its owning unit, entry or cell, component and optional marker.
+  Rows and units share child parts. Child text starts at zero in its own
+  source and still takes up space in the parent. Keep markers out of
+  source offsets. Use these parts in `support.py` for gaps, quotes and
+  copies, and in `merging.py` for styles. Entries precede rows without
+  changing source IDs. Keep state and picture evidence on the unit.
+  No change to public formats, prompts, retries or reuse decisions.
+- **Assembly dependency.** Combining entries and cells first exposed an
+  `AssemblyError` before projection. In `assembling/chains.py`,
+  `_item_atoms` returned after collecting entries, while `_unit_atoms`
+  expected both. Collect both sets, using a whole item only when neither
+  exists. Added this local dependency to the affected area. Two entries
+  and two cells passed `check_atoms`. Missing or duplicating either an
+  entry or a cell still failed in all four controls.
+- **Results.** AJ now has four texts with four sources. AK publishes a
+  matching pair. The parent prompt and value span [5, 10) and [11, 15).
+  The cells start at zero and end at 1 and 2. Quoting the prompt credits
+  only it. A null answer retains `content`, `window_uncited` and
+  `section_uncited`. Used `.venv/bin/python -B -` with
+  `git archive HEAD src/pydelity` in a disposable root to repeat the
+  two failures in a separate interpreter. The changed checkout completed
+  that same run without changing the window bytes, document or ledger.
+  Load and another restart agreed. Zero new requests or cost.
+- **Inventory and support.** Nine mixed and seven clean inputs with
+  plain text off planned 15 requests and used six or four respectively,
+  including one projection. Checked four and six texts, options, entries,
+  empty cells, false states, picture text and separate pictures. All
+  payloads together gave ten texts and eleven gaps. Generated descriptions
+  stayed out of printed text. Checked source slices and IDs. Thirteen
+  copy and quote cases included cross-component matches, repeated words
+  with no unique match and direct cell selection. A styled quote across
+  entries, cells and a prompt kept markers, bold, italic and underline.
+  The cell retained its fill. Only the field value remained uncovered.
+- **Boundaries.** A cell alone left the picture and link uncovered.
+  A picture citation without a record citation to its cell left the
+  link uncovered. Both together credited the link and left the sibling
+  cell visible. Checked loaded section details against gaps and HTML
+  ranges. Mixed and ordinary furniture left only the body gap. Four
+  extraction and two projection correction cases included successful
+  retries, accepted corrections and rejected replacements. Only the
+  retained answer contributed. No retries for coverage alone.
+- **Failure and reuse.** Forced a coverage failure, cancellation before
+  publication and an error writing the second file. Observed running,
+  failed and interrupted records. Incomplete pairs stayed hidden, also
+  after removing coverage in disposable copies. Estimates left
+  `current.json` unchanged. Restart rebuilt both files without another
+  request. Pauses after one, four and five responses, then a refused
+  USD 0.0001 limit, preserved the ledger. Only projection remained.
+- **Providers.** Opus 5.5, GPT-6.3 Astra and Gemini 4 Neon stand-ins
+  with projection verification planned 18 requests each. Mixed and
+  clean controls used seven and five responses, 21000/15000 input
+  tokens, 4200/3000 output, zero cache reads or writes and three or one
+  1688 × 2184 images. Synthetic totals respectively were USD 0.168/0.120,
+  0.336/0.240 and 0.126/0.090. No outstanding attempts or extra grants.
+  Standalone projection updated the run record and reused the same
+  domain, coverage and ledger. Corrected the temporary checks for that
+  record change, a missing import and the required null styles on an
+  unstyled entry before repeating them.
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --show-capture=no --disable-warnings \
+  tests/pydelity/projecting/test_projection.py
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --show-capture=no --disable-warnings -n 4 \
+  tests/pydelity/projecting/test_projection.py \
+  tests/pydelity/assembling/test_chains.py \
+  tests/pydelity/verifying/test_validators.py \
+  tests/pydelity/report/test_html.py
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=no --disable-warnings -n 4 \
+  --ignore=tests/pydelity/extracting/test_replay.py \
+  --deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models \
+  --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant \
+  --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results \
+  --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest \
+  tests
+```
+
+- **Existing tests.** Projection alone passed 50 with five warnings
+  in 34.82 seconds. With the assembly change the focused run passed
+  191 with 28 warnings in 38.28 seconds. Both exited 0. Wider runs
+  before and after exited 1 with 656 passed, 39 failed and 42 warnings
+  in 124.75 and 126.90 seconds. The sorted failure IDs were identical
+  to each other and the DEV-034 baseline. All 39 remain unresolved.
+- **Engineering.** Wrapped long calls and passed the parent place
+  to the table helper after Ruff flagged argument count. Passed
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache src/pydelity/projecting/places.py src/pydelity/projecting/support.py src/pydelity/projecting/merging.py src/pydelity/assembling/chains.py`,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  at 100% with a disposable badge. Verified eleven checkout imports
+  with `.venv/bin/python -B -c`, `find_spec` and `Path.samefile`.
+  `git diff HEAD -- src/pydelity | shasum -a 256` gave
+  `85477f01b4c6c49b48d5e5f1489ab0b459ba6e368ef77878b130909546ab88a6`.
+- **Limits.** This corrects inventory and local merge. Already published
+  pairs are not migrated. Existing restrictions on broad citations remain.
+  No live calls, actual charges, obscured-content recovery, private PDF
+  or saved run changes, Windows or Python 3.14 checks. Preserved tests,
+  issue reports and other roles' evidence. No commit. Suggested commit
+  `fix(projection): keep mixed content with its source place`.
+- **Resumption.** Passed `node .standards/bin/check.mjs`,
+  `markdownlint-cli2 --no-globs` on this plan and `.standards/STATE.md`
+  and `git diff --check`. Checked assignment counts and controls with
+  `.venv/bin/python -B -`. After DEV-035, 26 steps are done and 36 remain.
+  The assigned implementations cover 14 of 32 findings and 27 of 77
+  primary cases. Preserve all 18 batches, resolved controls, the ninth
+  group 3 check, the handoff and recovery frame 1. No gate reached.
+  Wait for explicit continuation with DEV-036 only.
 
 ---
 

@@ -139,21 +139,11 @@ def _checked(place: Place) -> bool | None:
 def _components(place: Place) -> Iterator[_Range]:
     """Separate the text components without duplicating row or table content."""
 
-    offset = 0
-    for index, text in enumerate(place.texts):
-        if place.leaves and place.leaves[index] != place.id:
-            continue
-        component: Component = "text"
-        if place.unit and place.unit.field:
-            source = place.unit.field
-            if text is source.prompt:
-                component = "prompt"
-            elif text is source.value:
-                component = "value"
-            else:
-                component = "options"
-        yield from _parts(text.text, component=component, offset=offset)
-        offset += len(text.text) + 1
+    for part, offset in place.offsets():
+        if part.leaf == place.id:
+            yield from _parts(
+                component=part.component, offset=offset, text=part.text.text
+            )
 
 
 def _direct(
@@ -251,13 +241,8 @@ def _lines(
     """Give each printed line its source leaf and offset, excluding entry markers."""
 
     for source in sorted(sources, key=lambda part: part.position):
-        offset = 0
-        for index, line in enumerate(source.lines):
-            leaf = source.leaves[index] if source.leaves else source.id
-            printed = source.texts[index].text
-            base = offset if leaf == source.id else 0
-            yield line, leaf, base - (len(line) - len(printed))
-            offset += len(printed) + 1
+        for part, offset in source.offsets():
+            yield part.prefix + part.text.text, part.leaf, offset - len(part.prefix)
 
 
 def _mapped(
@@ -641,10 +626,9 @@ def verbatim_support(
     """Resolve unambiguous parts of copies and quotes in source order."""
 
     if quote is None:
-        if len(sources) != 1 or len(sources[0].texts) != 1:
+        if len(sources) != 1 or len(sources[0].parts) != 1:
             return []
-        source = sources[0]
-        leaf = places[source.leaves[0]] if source.leaves else source
+        leaf = places[sources[0].parts[0].leaf]
         return _printed(leaf, basis="copy", offsets=set(range(len(leaf.text))))
     common = _matching(sources, markers=None, quote=quote)
     if common is None:

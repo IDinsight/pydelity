@@ -1383,26 +1383,17 @@ def _printed_lines(sources: Sequence[Place]) -> StyledText:
     -------
     StyledText
         Their printed lines, in reading order, joined by line breaks. Each line keeps
-        its text's runs after the list marker that starts it, and a line that does
-        not end with its text has none.
+        its text's runs after the list marker that starts it.
     """
 
     lines = []
     for place in sorted(sources, key=lambda place: place.position):
-        texts = place.texts if len(place.texts) == len(place.lines) else ()
-        for number, line in enumerate(place.lines):
-            printed = texts[number] if texts else None
-            if printed is None or not line.endswith(printed.text):
-                lines.append(StyledText(line))
-                continue
-            marker = StyledText(line[: len(line) - len(printed.text)])
+        for part in place.parts:
+            printed = StyledText(runs=tuple(part.text.styles), text=part.text.text)
             lines.append(
-                StyledText.join(
-                    [marker, StyledText(runs=tuple(printed.styles), text=printed.text)],
-                    separator="",
-                )
+                StyledText.join(parts=[StyledText(part.prefix), printed], separator="")
             )
-    return StyledText.join(lines, separator="\n")
+    return StyledText.join(parts=lines, separator="\n")
 
 
 def _read(

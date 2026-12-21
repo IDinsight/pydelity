@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-035 only to keep mixed source components attached to their places?`
+`Continue with DEV-036 only to disable malformed retained key rules before merge?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
