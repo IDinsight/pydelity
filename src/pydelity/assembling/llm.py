@@ -29,6 +29,8 @@ themselves. Every request streams, since an answer may hold up to the step's
 """
 
 # Standard Library
+import json
+
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from functools import partial
@@ -115,6 +117,9 @@ from pydelity.costs.budget import (
     _TEXT_FALLBACK,
     TYPICAL_CHAIN_OUTPUT_TOKENS,
     TYPICAL_OUTLINE_OUTPUT_TOKENS,
+    AssemblyRequestSize,
+    _Job,
+    estimate_assembly,
 )
 from pydelity.errors import (
     AssemblyError,
@@ -258,6 +263,51 @@ class _InWindows:
             result = await _ask_chain(request, model=self.model)
         return result.answer, result.attempts
 
+    async def _forecast(
+        self, parent: _Job, *, windows: Sequence[tuple[int, int]]
+    ) -> None:
+        """Price the windows added by a split or a corrected stopping point."""
+
+        children = {}
+        answer_format = len(json.dumps(ChainAnswer.model_json_schema()))
+        for start, end in windows:
+            window = self._window(end=end, start=start)
+            prompts = join_window(window, instructions=self.model.settings.instructions)
+            size = _chain_size(prompts, answer_format=answer_format, review=None)
+            job = self._job(agent=JOINER, first=start, last=end)
+            children[job] = estimate_assembly(
+                chains=[size], config=self.model.model._config
+            )
+        await self.model.model._split(parent, children=children)
+
+    @staticmethod
+    def _halves(*, first: int, last: int) -> list[tuple[int, int]]:
+        """Keep the middle page in both windows to cover every break."""
+
+        middle = (first + last + 1) // 2
+        return [(first, middle), (middle, last)]
+
+    def _job(self, *, agent: str, first: int, last: int) -> _Job:
+        """Identify the whole chain or a window by the pages it covers."""
+
+        chain = self.context.chain
+        pages = chain.pages
+        target = chain.unit_id
+        if first or last != len(pages) - 1:
+            target = _window_target(target, first=pages[first], last=pages[last])
+        return _Job(agent=agent, page_index=pages[first], target=target)
+
+    def _window(self, *, end: int, start: int) -> WindowContext:
+        """Gather the current context for a window in the chain."""
+
+        pages = self.context.chain.pages
+        return window_context(
+            self.context,
+            first_page_index=pages[start],
+            last_page_index=pages[end],
+            so_far=self.units,
+        )
+
     async def ask(self, start: int, end: int) -> bool:
         """Ask about the window of the chain's pages at positions ``start`` to ``end``.
 
@@ -287,13 +337,7 @@ class _InWindows:
             pages is too long, or the verifier's request is too long.
         """
 
-        pages = self.context.chain.pages
-        window = window_context(
-            self.context,
-            first_page_index=pages[start],
-            last_page_index=pages[end],
-            so_far=self.units,
-        )
+        window = self._window(end=end, start=start)
         request = _window_request(
             window,
             images=self.images[start : end + 1],
@@ -343,19 +387,11 @@ class _InWindows:
         self.stopped = not kept.joined or any(failures.values())
         return True
 
-    async def each(self, first: int, last: int) -> None:
-        """Ask about the chain's pages from ``first`` to ``last`` in two windows.
+    async def each(self) -> None:
+        """Join the chain in page order, keeping saved cuts until a new split.
 
-        The two windows share the middle page, the first taking the extra page. A
-        window whose request is too long is cut in two the same way. No window is
-        asked once the windows stop.
-
-        Parameters
-        ----------
-        first
-            The position of the first page among the chain's pages.
-        last
-            The position of the last page, inclusive.
+        When a review corrects the last saved window to keep joining, the
+        remaining windows need both answers and reviews.
 
         Raises
         ------
@@ -366,18 +402,38 @@ class _InWindows:
             pages is too long, or a verifier's request is too long.
         """
 
-        middle = (first + last + 1) // 2
-        for start, end in ((first, middle), (middle, last)):
-            if self.stopped:
-                return
-            pages = self.context.chain.pages
+        pages = self.context.chain.pages
+        last = len(pages) - 1
+        pending = self._halves(first=0, last=last)
+        if not self.saved:
+            await self._forecast(
+                self._job(agent=JOINER, first=0, last=last), windows=pending
+            )
+
+        while pending and not self.stopped:
+            start, end = pending.pop(0)
             was_split = any(
                 item.first_page_index == pages[start]
                 and item.last_page_index < pages[end]
                 for item in self.saved
             )
-            if was_split or not await self.ask(start, end):
-                await self.each(start, end)
+            if was_split:
+                pending[:0] = self._halves(first=start, last=end)
+            elif not await self.ask(end=end, start=start):
+                halves = self._halves(first=start, last=end)
+                await self._forecast(
+                    self._job(agent=JOINER, first=start, last=end), windows=halves
+                )
+                pending[:0] = halves
+            elif (
+                pending
+                and not self.stopped
+                and self.saved
+                and pages[end] == self.saved[-1].last_page_index
+            ):
+                await self._forecast(
+                    self._job(agent=VERIFIER, first=start, last=end), windows=pending
+                )
 
 
 async def _ask_chain(request: _ChainRequest, *, model: "StepModel") -> "ChainResult":
@@ -513,6 +569,24 @@ def _chain_content(
     if prompts.continued_text is not None:
         content.append(prompts.continued_text)
     return [*content, prompts.links_text]
+
+
+def _chain_size(
+    prompts: ChainPrompts, *, answer_format: int, review: int | None
+) -> AssemblyRequestSize:
+    """Measure one join request, including units carried from an earlier window."""
+
+    return AssemblyRequestSize(
+        answered=review is not None,
+        chars=len(prompts.system_message)
+        + sum(map(len, prompts.page_texts))
+        + len(prompts.continued_text or "")
+        + len(prompts.links_text)
+        + answer_format,
+        images=len(prompts.page_texts),
+        pdf_pages=0,
+        review_chars=review,
+    )
 
 
 def _cut_in_two(
@@ -809,9 +883,18 @@ def _window_request(
         images=images,
         page_index=window.first_page_index,
         prompts=join_window(window, instructions=instructions),
-        target=f"{window.context.chain.unit_id}, page indexes "
-        f"{window.first_page_index} to {window.last_page_index}",
+        target=_window_target(
+            window.context.chain.unit_id,
+            first=window.first_page_index,
+            last=window.last_page_index,
+        ),
     )
+
+
+def _window_target(unit: str, *, first: int, last: int) -> str:
+    """Identify a chain window in the estimate and the outgoing request."""
+
+    return f"{unit}, page indexes {first} to {last}"
 
 
 @dataclass(frozen=True)
@@ -1264,7 +1347,9 @@ async def join_in_windows(  # noqa: PLR0913 - the chain, request and saved windo
     windows = _InWindows(
         context=context, images=images, model=model, saved=saved, verify=verify
     )
-    await windows.each(0, pages - 1)
+    await windows.each()
+    if windows.stopped:
+        await model.model._end_windows(context.chain.unit_id)
     return WindowsResult(
         answer=ChainAnswer(
             joined=windows.joined,

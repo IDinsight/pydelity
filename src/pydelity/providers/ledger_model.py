@@ -491,6 +491,11 @@ class LedgerModel(WrapperModel):
         ) as attempt:
             yield attempt
 
+    async def _end_windows(self, unit: str) -> None:
+        """Release the forecast for skipped windows of a stopped chain."""
+
+        await self._context.guard._end_windows(unit)
+
     def _estimate_fallback(self, *, input_tokens: int) -> _Replacement | None:
         """Count each new window, range or replacement with its own retry allowance."""
 
@@ -734,6 +739,11 @@ class LedgerModel(WrapperModel):
             number=self._requests,
             output=usage.output_tokens,
         )
+
+    async def _split(self, parent: _Job, *, children: dict[_Job, StepEstimate]) -> None:
+        """Check newly planned ranges or windows before preparing the requests."""
+
+        await self._context.guard._split(parent, children=children)
 
     def _upper_bound(
         self,

@@ -234,6 +234,8 @@ class _Grant:
         self._step = ""
         self._used = 0
         self._pending: dict[_Job, Decimal | None] = {}
+        # Forecasting a split does not authorize its replacement requests.
+        self._parts: dict[_Job, Decimal | None] = {}
         self._later: tuple[Decimal | None, ...] = ()
         self._attempts: dict[object, tuple[_Job, int]] = {}
         self._started: set[tuple[_Job, str]] = set()
@@ -327,12 +329,11 @@ class _Grant:
         elif condition == _SURVEY_RANGES:
             if request.pages is None or job.agent not in ("surveyor", "verifier"):
                 raise _outside_plan()
-            # Reviews now cover the ranges in place of the rejected whole.
-            self._pending.pop(_Job(agent="verifier"), None)
         elif condition == _CHAIN_WINDOWS:
             self._check_window(job)
         else:
             raise _outside_plan()
+        self._parts.pop(job, None)
 
     def _check_scope(self) -> None:
         """Reject changes to the selected work during the run."""
@@ -369,10 +370,14 @@ class _Grant:
             )
         ):
             raise _outside_plan()
-        # A split replaces the pending review of the whole chain too.
-        self._pending.pop(
-            _Job(agent="verifier", page_index=pages[0], target=unit), None
-        )
+
+    def _end_windows(self, unit: str) -> None:
+        """Drop unsent windows when a chain stops at an earlier answer."""
+
+        for prices in (self._parts, self._pending):
+            for job in list(prices):
+                if job.target and job.target.startswith(f"{unit}, page indexes "):
+                    del prices[job]
 
     def _expected(self) -> Decimal | None:
         """Exclude dispatched invocations, whose holds or receipts count separately."""
@@ -380,6 +385,7 @@ class _Grant:
         return _sum_or_none(
             [
                 *self._pending.values(),
+                *self._parts.values(),
                 *self._later,
                 *(s.expected_usd for s in self._remaining.values()),
             ]
@@ -421,6 +427,7 @@ class _Grant:
         if len(jobs) > len(prices):
             raise _outside_plan()
         self._pending = dict(zip(jobs, prices[: len(jobs)], strict=True))
+        self._parts.clear()
         self._later = prices[len(jobs) :]
 
     def _revise(self, estimate: StepEstimate) -> bool:
@@ -439,6 +446,7 @@ class _Grant:
             raise _outside_plan()
         self._attempts.clear()
         self._pending.clear()
+        self._parts.clear()
         self._later = ()
         previous = self._remaining.get(name)
         if previous is None and self._step != name:
@@ -446,6 +454,42 @@ class _Grant:
         self._check_growth(estimate)
         self._remaining[name] = estimate.model_copy(deep=True)
         return previous != estimate
+
+    def _split(
+        self, parent: _Job, *, children: dict[_Job, StepEstimate]
+    ) -> StepEstimate:
+        """Add newly planned ranges or windows and retire any replaced review."""
+
+        self._check_scope()
+        step = self._steps[self._step]
+        condition = _SURVEY_RANGES if self._step == "survey" else _CHAIN_WINDOWS
+        if (
+            condition not in step.conditions
+            or step.requests_max is not None
+            or not any(job == parent for job, _ in self._started)
+        ):
+            raise _outside_plan()
+
+        review = _Job(
+            agent="verifier", page_index=parent.page_index, target=parent.target
+        )
+        self._pending.pop(review, None)
+        self._parts.pop(review, None)
+        prices: dict[_Job, Decimal | None] = {}
+        for child, estimate in children.items():
+            jobs = child._pending(
+                answered=child.agent == "verifier", verify=estimate.verifier
+            )
+            prices.update(zip(jobs, (cost for _, cost in estimate._work), strict=True))
+        self._parts.update(prices)
+        return _step_estimate(
+            check_retries=self._limit() - 1,
+            conditions=[condition],
+            expected=list(prices.values()),
+            model=step.model,
+            name=self._step,
+            verify=step.verifier,
+        )
 
 
 def _assembly_conditions(
@@ -1110,6 +1154,12 @@ class SpendGuard:
                         details={"unresolved_attempts": 1},
                     )
 
+    async def _end_windows(self, unit: str) -> None:
+        """Remove a stopped chain's remaining costs before other jobs reserve."""
+
+        async with self._lock:
+            self._approved()._end_windows(unit)
+
     @contextmanager
     def _invocation(self) -> Generator[None]:
         """Collect job details during execution and revoke consent on every exit."""
@@ -1213,6 +1263,19 @@ class SpendGuard:
         async with self._lock:
             if self._approved()._revise(estimate):
                 await self._check_change(estimate, reason=reason)
+
+    async def _split(self, parent: _Job, *, children: dict[_Job, StepEstimate]) -> None:
+        """Check the forecast before sending any new range or window."""
+
+        async with self._lock:
+            estimate = self._approved()._split(parent, children=children)
+            if estimate.name == "survey":
+                reason = "Splitting the survey into two page ranges"
+            elif parent.agent == "verifier":
+                reason = "Continuing the chain after a window correction"
+            else:
+                reason = "Splitting the chain into two windows"
+            await self._check_change(estimate, reason=reason)
 
     async def check(
         self, *, check: MaxCostCheck, upper_bound_usd: Decimal | None
@@ -1872,7 +1935,7 @@ def estimate_survey(
     *,
     config: Config,
     page_count: int,
-    prompt_chars: int,
+    prompt_chars: int | None,
     reused: bool,
     verifier_chars: int,
 ) -> StepEstimate:
@@ -1893,12 +1956,13 @@ def estimate_survey(
     page_count
         The PDF's page count.
     prompt_chars
-        The survey prompt's length in characters, without the PDF.
+        The survey prompt's length without the PDF, or ``None`` when only the
+        verifier needs to review a range's accepted answer.
     reused
         Whether the saved survey will be reused, so nothing is sent.
     verifier_chars
-        The verifier prompt's length in characters, without the PDF and the answer it
-        reviews.
+        The verifier prompt's length without the PDF. Include the answer when
+        it is already known.
 
     Returns
     -------
@@ -1921,21 +1985,25 @@ def estimate_survey(
     longest = settings.max_output_tokens
     verify = config.verify_survey
     pdf_tokens = page_count * config.survey_model.profile.pdf_tokens_per_page
-    survey_input = pdf_tokens + math.ceil(prompt_chars / PROMPT_CHARS_PER_TOKEN)
-    expected = [
-        _price(
-            config=config,
-            input_tokens=survey_input,
-            model=model,
-            output_tokens=min(longest, TYPICAL_OUTPUT_TOKENS),
+    expected = []
+    answer_tokens = 0
+    if prompt_chars is not None:
+        survey_input = pdf_tokens + math.ceil(prompt_chars / PROMPT_CHARS_PER_TOKEN)
+        answer_tokens = min(longest, TYPICAL_OUTPUT_TOKENS)
+        expected.append(
+            _price(
+                config=config,
+                input_tokens=survey_input,
+                model=model,
+                output_tokens=answer_tokens,
+            )
         )
-    ]
     if verify:
         verifier_input = pdf_tokens + math.ceil(verifier_chars / PROMPT_CHARS_PER_TOKEN)
         expected.append(
             _price(
                 config=config,
-                input_tokens=verifier_input + min(longest, TYPICAL_OUTPUT_TOKENS),
+                input_tokens=verifier_input + answer_tokens,
                 model=model,
                 output_tokens=min(longest, TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS),
             )

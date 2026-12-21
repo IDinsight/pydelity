@@ -117,6 +117,8 @@ from pydelity.assembling.llm import (
     SIMPLIFIER,
     VERIFIER,
     StepModel,
+    _chain_size,
+    _window_target,
     ask_arbiter,
     ask_joiner,
     ask_outliner,
@@ -130,7 +132,6 @@ from pydelity.assembling.llm import (
 from pydelity.assembling.prompts import (
     PLAIN_BATCH_CHARS,
     PROMPT_VERSION,
-    ChainPrompts,
     PlainBatch,
     arbiter_instructions,
     decide_break,
@@ -830,8 +831,11 @@ def _assembly_jobs(plan: "AssemblyPlan") -> list[_Job]:
                     _Job(
                         agent=VERIFIER,
                         page_index=cut.first_page_index,
-                        target=f"{chain.unit_id}, page indexes "
-                        f"{cut.first_page_index} to {cut.last_page_index}",
+                        target=_window_target(
+                            chain.unit_id,
+                            first=cut.first_page_index,
+                            last=cut.last_page_index,
+                        ),
                     )
                     for cut in item.saved.windows
                 )
@@ -1097,24 +1101,6 @@ def _chain_inputs(
         rendering=RENDERING_SETTINGS,
         settings=_settings(config),
         verdicts=[link.verdict for link in context.links],
-    )
-
-
-def _chain_size(
-    prompts: ChainPrompts, *, answer_format: int, review: int | None
-) -> AssemblyRequestSize:
-    """Measure one join request, including units carried from an earlier window."""
-
-    return AssemblyRequestSize(
-        answered=review is not None,
-        chars=len(prompts.system_message)
-        + sum(map(len, prompts.page_texts))
-        + len(prompts.continued_text or "")
-        + len(prompts.links_text)
-        + answer_format,
-        images=len(prompts.page_texts),
-        pdf_pages=0,
-        review_chars=review,
     )
 
 

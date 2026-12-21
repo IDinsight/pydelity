@@ -218,17 +218,11 @@ from pydelity.surveying.facts import (
     facts_fingerprint,
     measure_facts,
 )
-from pydelity.surveying.prompts import PROMPT_VERSION, survey_pdf, verify_survey
-from pydelity.surveying.schemas import (
-    ItemRole,
-    PdfFacts,
-    PdfSurvey,
-    SurveyAnswer,
-    SurveyVerdict,
-    WritingDirection,
-)
+from pydelity.surveying.prompts import PROMPT_VERSION, survey_pdf
+from pydelity.surveying.schemas import ItemRole, PdfFacts, PdfSurvey
 from pydelity.surveying.survey import (
     SURVEY_FILE_NAME,
+    _prompt_lengths,
     run_survey,
     saved_survey,
 )
@@ -3534,37 +3528,7 @@ def _prompt_chars(*, config: Config, facts: PdfFacts) -> tuple[int, int]:
         characters=len(prompts.system_message) + len(prompts.user_message),
         version=PROMPT_VERSION,
     )
-    empty = SurveyAnswer(
-        artifacts=[],
-        continuation_notes=[],
-        labels=[],
-        languages=[],
-        non_artifact_lines=[],
-        notes=[],
-        page_numbering=[],
-        regions=[],
-        rotation=[],
-        start_markers=[],
-        writing_direction=WritingDirection(default="ltr", ranges=[]),
-    )
-    verifier = verify_survey(
-        answer=empty,
-        differences={},
-        failures={},
-        instructions=config.advanced.survey.instructions,
-        survey_message=prompts.user_message,
-    )
-    survey_chars = (
-        len(prompts.system_message)
-        + len(prompts.user_message)
-        + len(json.dumps(SurveyAnswer.model_json_schema()))
-    )
-    verifier_chars = (
-        len(verifier.system_message)
-        + len(verifier.user_message)
-        + len(json.dumps(SurveyVerdict.model_json_schema()))
-    )
-    return survey_chars, verifier_chars
+    return _prompt_lengths(prompts, config=config)
 
 
 def _publish_assembly(

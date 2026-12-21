@@ -255,6 +255,14 @@ class PdfRange:
     pdf: PdfInfo
     source: PdfInfo
 
+    @staticmethod
+    def _label(*, first: int, last: int) -> str:
+        """Name the pages consistently before and after cutting the PDF."""
+
+        if first == last:
+            return f"page {first + 1} (index {first})"
+        return f"pages {first + 1} to {last + 1} (indexes {first} to {last})"
+
     @property
     def label(self) -> str:
         """Name the pages by their 1-based numbers and their 0-based indexes.
@@ -266,12 +274,7 @@ class PdfRange:
             single page.
         """
 
-        if self.first == self.last:
-            return f"page {self.first + 1} (index {self.first})"
-        return (
-            f"pages {self.first + 1} to {self.last + 1} "
-            f"(indexes {self.first} to {self.last})"
-        )
+        return self._label(first=self.first, last=self.last)
 
 
 def cut_pages(

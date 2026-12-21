@@ -20,6 +20,8 @@ reviews in order, and the answer is not asked for again.
 """
 
 # Standard Library
+import json
+
 from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -32,7 +34,7 @@ from loguru import logger
 
 # Package Library
 from pydelity.config.schemas import Config, is_language_tag, standard_language_tag
-from pydelity.costs.budget import format_usd
+from pydelity.costs.budget import _Job, estimate_survey, format_usd
 from pydelity.costs.ledger import LEDGER_FILE_NAME, read_ledger
 from pydelity.errors import ProviderError
 from pydelity.extracting.rendering import PdfWorker
@@ -43,6 +45,8 @@ from pydelity.review import CheckFailure, ReviewIssue, SurveyCheckName, SurveyHi
 from pydelity.schema_versions import SURVEY_SCHEMA_VERSION
 from pydelity.surveying.facts import _same_survey_source, range_facts, summarize
 from pydelity.surveying.llm import (
+    SURVEYOR,
+    VERIFIER,
     ModelSurvey,
     ModelVerdict,
     SurveyRequest,
@@ -56,6 +60,7 @@ from pydelity.surveying.prompts import (
     review_instructions,
     survey_pdf,
     survey_range,
+    verify_survey,
 )
 from pydelity.surveying.schemas import (
     Direction,
@@ -76,6 +81,7 @@ from pydelity.surveying.schemas import (
     SurveyProblem,
     SurveyRange,
     SurveySettings,
+    SurveyVerdict,
     SurveyVerification,
     WritingDirection,
 )
@@ -94,6 +100,7 @@ from pydelity.utils.coroutines import warn
 from pydelity.utils.files import load_model, write_model_atomic
 from pydelity.utils.fingerprints import prompt_hash
 from pydelity.utils.pdf import PdfInfo, PdfRange, cut_pages
+from pydelity.utils.prompts import PromptPair
 from pydelity.utils.visibility import VISIBILITY_SHA256
 
 # The label for content that no other label fits, which every profile has.
@@ -190,12 +197,63 @@ class _InRanges:
         self.so_far = _joined(self.so_far, own, first=pages.first)
         self.transport = transport
 
+    def _review_answer(
+        self, reviewed: "_Reviewed", *, first: int, last: int
+    ) -> SurveyAnswer:
+        """Cut an accepted answer using the earlier ranges kept so far."""
+
+        carried = (
+            reviewed.answer
+            if self.so_far is None or first == reviewed.first
+            else self.so_far
+        )
+        return _range_answer(reviewed.answer, carried=carried, first=first, last=last)
+
+    async def _split(
+        self, *, first: int, last: int, reviewed: "_Reviewed | None"
+    ) -> list[tuple[int, int]]:
+        """Price both ranges with the context available before the first answer."""
+
+        step = self.step
+        target = None
+        if first or last != step.pdf.page_count - 1:
+            target = PdfRange._label(first=first, last=last)
+        parent = _Job(agent=SURVEYOR if reviewed is None else VERIFIER, target=target)
+        halves = _halves(first, last)
+        children = {}
+        for start, end in halves:
+            _, prompts = _range_prompts(
+                step,
+                cut_through=None if reviewed is None else reviewed.last,
+                earlier=self.so_far,
+                first=start,
+                last=end,
+            )
+            answer = (
+                None
+                if reviewed is None
+                else self._review_answer(reviewed, first=start, last=end)
+            )
+            survey, review = _prompt_lengths(prompts, answer=answer, config=step.config)
+            job = _Job(
+                agent=parent.agent, target=PdfRange._label(first=start, last=end)
+            )
+            children[job] = estimate_survey(
+                config=step.config,
+                page_count=end - start + 1,
+                prompt_chars=survey if answer is None else None,
+                reused=False,
+                verifier_chars=review,
+            )
+        await step.model._split(parent, children=children)
+        return halves
+
     async def each(
         self,
         *,
-        ask: Callable[[PdfRange], Awaitable[ProviderError | None]],
         first: int,
         last: int,
+        reviewed: "_Reviewed | None" = None,
     ) -> None:
         """Ask about pages ``first`` to ``last`` in two ranges, cutting any too long.
 
@@ -206,13 +264,12 @@ class _InRanges:
 
         Parameters
         ----------
-        ask
-            Asks about one range. It returns the provider's error when the request
-            was too long, and ``None`` when the range was accepted.
         first
             The first page.
         last
             The last page, inclusive, after ``first``.
+        reviewed
+            An accepted answer when only the verifier needs smaller ranges.
 
         Raises
         ------
@@ -221,11 +278,15 @@ class _InRanges:
         """
 
         step = self.step
-        pending = _halves(first, last)
+        pending = await self._split(first=first, last=last, reviewed=reviewed)
         while pending:
             start, end = pending.pop(0)
             pages = await self.cut(start, end)
-            error = await ask(pages)
+            error = (
+                await self.survey(pages)
+                if reviewed is None
+                else await self.review(pages, reviewed=reviewed)
+            )
             if error is None:
                 continue
             if start == end:
@@ -237,7 +298,7 @@ class _InRanges:
                 pages=pages.label,
                 setting=step.config.survey_model.setting,
             )
-            pending[:0] = _halves(start, end)
+            pending[:0] = await self._split(first=start, last=end, reviewed=reviewed)
 
     def outcome(self, *, attempts: int) -> "_Outcome":
         """Return the survey so far as the survey's kept answer.
@@ -304,14 +365,7 @@ class _InRanges:
             name=step.pdf.name,
             pages=pages.label,
         )
-        carried = (
-            reviewed.answer
-            if self.so_far is None or pages.first == reviewed.first
-            else self.so_far
-        )
-        answer = _range_answer(
-            reviewed.answer, carried=carried, first=pages.first, last=pages.last
-        )
+        answer = self._review_answer(reviewed, first=pages.first, last=pages.last)
         request = _range_request(
             step, cut_through=reviewed.last, earlier=self.so_far, pages=pages
         )
@@ -403,11 +457,7 @@ class _InRanges:
                 first=pages.first,
                 last=pages.last,
             )
-            await self.each(
-                ask=partial(self.review, reviewed=reviewed),
-                first=pages.first,
-                last=pages.last,
-            )
+            await self.each(first=pages.first, last=pages.last, reviewed=reviewed)
             return None
         self._keep(
             _kept_answer(
@@ -882,6 +932,44 @@ def _marked(
     return mark_kept(failures, saved=[])
 
 
+def _prompt_lengths(
+    prompts: PromptPair, *, answer: SurveyAnswer | None = None, config: Config
+) -> tuple[int, int]:
+    """Size the survey and its review, including a known answer when available."""
+
+    shown = answer or SurveyAnswer(
+        artifacts=[],
+        continuation_notes=[],
+        labels=[],
+        languages=[],
+        non_artifact_lines=[],
+        notes=[],
+        page_numbering=[],
+        regions=[],
+        rotation=[],
+        start_markers=[],
+        writing_direction=WritingDirection(default="ltr", ranges=[]),
+    )
+    verifier = verify_survey(
+        answer=shown,
+        differences={},
+        failures={},
+        instructions=config.advanced.survey.instructions,
+        survey_message=prompts.user_message,
+    )
+    survey_chars = (
+        len(prompts.system_message)
+        + len(prompts.user_message)
+        + len(json.dumps(SurveyAnswer.model_json_schema()))
+    )
+    verifier_chars = (
+        len(verifier.system_message)
+        + len(verifier.user_message)
+        + len(json.dumps(SurveyVerdict.model_json_schema()))
+    )
+    return survey_chars, verifier_chars
+
+
 def _raise_unless_cut(error: ProviderError, *, first: int, last: int) -> None:
     """Raise a request's error unless the request was too long and can be cut in two.
 
@@ -1024,6 +1112,33 @@ def _range_issues(
     return found
 
 
+def _range_prompts(
+    step: SurveyStep,
+    *,
+    cut_through: int | None,
+    earlier: SurveyAnswer | None,
+    first: int,
+    last: int,
+) -> tuple[Facts, PromptPair]:
+    """Build the range's facts and prompt before the PDF attachment is needed."""
+
+    config, facts = step.config, step.facts.facts
+    page_count = len(facts.pages)
+    lines_through = last if cut_through is None else cut_through
+    measured = range_facts(facts, first=first, last=last, lines_through=lines_through)
+    return measured, survey_range(
+        facts_summary=summarize(measured),
+        first=first,
+        instructions=config.advanced.survey.instructions,
+        languages=config.languages,
+        last=last,
+        lines_through=lines_through,
+        page_count=page_count,
+        repeated_lines=measured.repeated_lines,
+        so_far=earlier if cut_through is None else None,
+    )
+
+
 def _range_request(
     step: SurveyStep,
     *,
@@ -1056,11 +1171,11 @@ def _range_request(
         the range's pages.
     """
 
-    config, facts = step.config, step.facts.facts
     first, last = pages.first, pages.last
-    page_count = len(facts.pages)
-    lines_through = last if cut_through is None else cut_through
-    measured = range_facts(facts, first=first, last=last, lines_through=lines_through)
+    measured, prompts = _range_prompts(
+        step, cut_through=cut_through, earlier=earlier, first=first, last=last
+    )
+    page_count = len(step.facts.facts.pages)
     span = PageSpan(first=first, last=last, page_count=page_count)
 
     def checks(answer: SurveyAnswer) -> dict[SurveyCheckName, list[CheckFailure]]:
@@ -1078,22 +1193,7 @@ def _range_request(
 
         return compare_with_hints(answer, measured, page_count=page_count)
 
-    return SurveyRequest(
-        checks=checks,
-        hints=hints,
-        pages=pages,
-        prompts=survey_range(
-            facts_summary=summarize(measured),
-            first=first,
-            instructions=config.advanced.survey.instructions,
-            languages=config.languages,
-            last=last,
-            lines_through=lines_through,
-            page_count=page_count,
-            repeated_lines=measured.repeated_lines,
-            so_far=earlier if cut_through is None else None,
-        ),
-    )
+    return SurveyRequest(checks=checks, hints=hints, pages=pages, prompts=prompts)
 
 
 def _regions(
@@ -1165,9 +1265,7 @@ async def _review_in_ranges(step: SurveyStep, *, surveyed: ModelSurvey) -> _Outc
     )
     async with _page_cutter(step.pdf) as cut:
         in_ranges = _InRanges(step, cut=cut)
-        await in_ranges.each(
-            ask=partial(in_ranges.review, reviewed=reviewed), first=0, last=last
-        )
+        await in_ranges.each(first=0, last=last, reviewed=reviewed)
     return in_ranges.outcome(attempts=surveyed.attempts)
 
 
@@ -1258,9 +1356,7 @@ async def _survey_in_ranges(step: SurveyStep) -> _Outcome:
 
     async with _page_cutter(step.pdf) as cut:
         in_ranges = _InRanges(step, cut=cut)
-        await in_ranges.each(
-            ask=in_ranges.survey, first=0, last=step.pdf.page_count - 1
-        )
+        await in_ranges.each(first=0, last=step.pdf.page_count - 1)
     return in_ranges.outcome(attempts=in_ranges.surveyor_attempts)
 
 

@@ -63,6 +63,8 @@ DEV-026 for overlapping losses. The [fourth check](#fourth-group-3-check-and-cor
 corrected DEV-026 for successive torn rows.
 The [fifth check](#fifth-group-3-check-and-correction) corrected DEV-031
 to include remaining assembly work after a break decision.
+The [sixth check](#sixth-group-3-check-and-correction) corrected DEV-031
+to include pending survey ranges, chain windows and reviews after a split.
 Twelve of 32 findings and 25 of 77 primary cases have their assigned
 implementation. Formal disposition remains with Reviewer. All 18 batches
 and resolved controls remain in the plan. Group 3 is complete at the
@@ -5022,6 +5024,8 @@ Batch 12 · I-44, I-72
 
 The [fifth group 3 check](#fifth-group-3-check-and-correction) covers
 the cost of pending outlines and plain text after arbitration.
+The [sixth check](#sixth-group-3-check-and-correction) covers pending
+ranges and windows, including a corrected stopping point.
 
 **Goal**
 
@@ -5279,6 +5283,125 @@ off, split ranges and warm reuse. Cross-check actual stand-in requests.
   changes, Windows or Python 3.14 checks. Keep frame 1 and pause before
   DEV-034. No commit. Suggested commit
   `fix(assembly): include pending text work in the budget after arbitration`.
+
+#### Sixth group 3 check and correction
+
+- **Assignment.** The user asked to recheck group 3 and fix only major
+  issues. Checked all 12 steps. Reopened and completed DEV-031 only,
+  batch 12, AC-023, AC-027 and AC-028. The defect concerns the approved
+  forecast for ranges, chain windows and pending reviews. Retested both
+  primary cases I-44 and I-72, with
+  [F-039](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-039),
+  I-10 and I-11 as controls. No new formal finding, changed assignment
+  or change to the approved plan's intent.
+- **Inputs.** Clean `tz6/evals` at
+  `988f176c79c8468fa8359c18bb3a8c636ee7867e` on macOS, Python
+  3.13.9. Source tree `e23f4a4eb81ae25a0196dde8fa611a9ce0810b5d`,
+  tests `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan and
+  state SHA-256 prefixes `fec13854e4b20409` and `86d294a6a2275776`.
+  The committed source diff matched the fifth check. Rechecked the
+  persisted assignment, recovery, decisions, context, approved scope
+  and design, verification, formal review, both issue reports and prior
+  reproductions. In particular see design lines 857–946, review AL3 and
+  lines 2956–2974, `artifacts/issues_to_fix.md` lines 384–432 and
+  488–514 and `artifacts/issues_validation.md` lines 559–613 and
+  648–665. Final `git diff HEAD -- src/pydelity | shasum -a 256` gave
+  `59adc60212b10d3aa1209f45b4e0cfd410d11539ef09849c3c25884aee4ca288`.
+- **Setup.** Ran `PYTHONPATH=src .venv/bin/python -B -` at the root
+  with temporary working and output directories, dummy keys, external
+  connections blocked, local stand-ins and replay disabled. Used blank
+  pages and the approved public 1965 scan. Traced revisions, requests,
+  holds, remaining prices and receipts. Compared read-only sync and
+  async estimates, execution and load. For the reproductions use Opus
+  5.5, low effort, zero check retries and 2,000 maximum output tokens
+  for the affected step. The failed decision concerns expected cost.
+  The stand-ins settled for less than the limits.
+- **Survey before.** Pause after surveying four blank pages, enable only
+  survey review and reject attachments over two pages. At USD 0.45
+  the initial USD 0.439755 fit. After the whole request failed, the
+  four separate replacement estimates totaled USD 0.546400. Each
+  reservation saw zero pending cost. All four sent without a limit
+  decision. With review off, USD 0.212540 grew to USD 0.268520 and
+  both requests sent at USD 0.23.
+- **Chain before.** Use the four-page `long_pdf` answers, save the
+  break judgments, then run document-only without pauses or plain text.
+  Reject joins over three images, use one assembly request at a time
+  and enable only assembly review. Prior spend of USD 0.192 plus the
+  window estimates and outline totaled USD 0.799065. At USD 0.70 both
+  joins, both reviews and the outline and review sent. Without review
+  USD 0.488215 passed a USD 0.46 limit. Also save a first window with
+  `joined=False` and no units with review off. Enable review, correct it
+  to join the first three items, then pass the rest. The new join's
+  reservation omitted its review and allowed all four requests at
+  USD 0.53. Including just that review raised USD 0.468470 to USD 0.559165.
+- **Cause and correction.** The grant removed the whole review and
+  priced only each prepared replacement. The survey and chain planners
+  now size both halves with their available context and the existing
+  prompt and output assumptions. A split of a review keeps the answer.
+  Process overlapping windows in order, including any remaining cuts
+  that become necessary after correcting a saved stopping point.
+  Reuse the same target labels before and after preparation. Check the
+  parent and disclosed branch, replace only its obsolete review, log
+  the count, price and reason and recheck the budget under the admission
+  lock. Keep these prices separate from authority to send. Exchange each
+  estimate for its reservation once. Keep other costs pending and drop
+  only a stopped chain's skipped windows. No change to the grant's scope,
+  public outputs, ledger, caching, retry limits or ordinary question.
+- **Decisions after.** The split survey planned four requests at
+  USD 0.569090 or two at USD 0.269870. Before answers exist, estimates
+  use typical lengths. Each prepared request still gets its own check.
+  Both limits stopped before any replacement. Equality passed and
+  USD 0.569089 stopped. A nested split retained its sibling and stopped
+  at USD 0.697865 against USD 0.60 after two definitive rejections and
+  zero charges. Direct sync and async runs raised `BudgetExceededError`.
+  The CLI displayed four and about USD 0.57 before its one limit
+  question. Refusal exited 3. Approval, `--yes` and Python override
+  permitted completion to the survey pause. The survey reused for free.
+  Fixed counts, missing disclosure and an unrecognized parent each gave
+  `SpendDeclinedError` with no extra send or open attempt.
+- **Window decisions after.** USD 0.802980 with review and USD 0.488740
+  without it both stopped after the rejected whole, preserving eight
+  receipts. Override completed both and repeats sent nothing. The saved
+  correction stopped at USD 0.541290 after the first review, before the
+  new join. A higher limit completed it. Saved two- and three-window
+  histories needed only reviews. With two concurrent chains the eight
+  forecasts fell to zero one by one. An early stop removed just its
+  two skipped jobs. At USD 0.85 two rejected whole joins led to one
+  refusal at USD 1.010560 before any window sent.
+- **Other controls.** On Opus, Astra and Gemini, all 15 survey and six
+  chain cases passed with two check retries, including recursive cuts,
+  verifier-only cuts, no review, pending costs and free reuse. Repeated
+  five-chain and mapped-header counts and values, prior arbitration
+  controls, missing credentials, agreement, refusal and 29 free
+  reversions, interrupted publication, measurement and blank-page
+  failures. Rechecked 20-response histories with lost and restored
+  receipts on three providers, 1,749 torn row positions, 30 malformed
+  checkpoints, 625 receipt combinations, 1,296 mixed histories and all
+  12 I-59 variants. No other major defect reproduced.
+- **Existing tests.** The focused command above exited 1 before,
+  during and after with 197 passed, 10 failed and 27 warnings in
+  54.52, 53.31 and 56.94 seconds. Same failed IDs. With `tests` as
+  the sole positional path and the same paid, replay and recovery
+  exclusions, exit 1 with 656 passed, 39 failed and 42 warnings in
+  137.90 seconds. All failed IDs match the fifth check. The DEV-033
+  spending filter exited 0 with 26 passed and 26 warnings in 7.57 seconds.
+- **Implementation checks.** Corrected one temporary check that passed
+  the execution override to estimate. Addressed Ruff feedback on
+  formatting, imports and argument count. Passed
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache` on the seven changed
+  modules, `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  at 100%. Checked 15 checkout imports via `.venv/bin/python -B -c`
+  with `find_spec` and `Path.samefile`, assignment counts,
+  `node .standards/bin/check.mjs`, `markdownlint-cli2 --no-globs` on the
+  plan and state and `git diff --check`.
+- **Resumption.** Costs remain estimates. No live calls, charges,
+  obscured-content recovery, replay, private PDF or saved run changes,
+  issue report or other role edits. No Windows or Python 3.14 check.
+  Keep frame 1 and pause for explicit continuation with DEV-034 only.
+  No commit. Suggested commit
+  `fix(costs): budget for pending survey ranges and chain windows before dispatch`.
 
 ---
 
