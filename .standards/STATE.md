@@ -29,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `IMPLEMENTATION` `Reason`:
-`The third group 1 Developer self-check reopened DEV-007. The covering widget's text could qualify a concealed text or choice value for facts, both agent requests and retries. The user requested correction before continuing.`
+`The fourth group 1 Developer self-check reopened DEV-007. Without explicit layers, page graphics settings could conceal a mark while differences in saved state hints and both agents' requests still exposed the choice. The user requested correction before continuing.`
 
 ## Recovery
 

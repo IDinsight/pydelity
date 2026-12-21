@@ -12,7 +12,7 @@ from pymupdf import mupdf
 
 # Package Library
 from pydelity.utils.fingerprints import fingerprint
-from pydelity.utils.pdf import TEXT_FLAGS
+from pydelity.utils.pdf import TEXT_FLAGS, _quiet_pdf_messages
 
 # Sample ordinary controls at the same resolution as glyphs. Ignore a printed
 # outline up to one point wide when comparing the interiors of the two states.
@@ -51,7 +51,7 @@ VISIBILITY_SHA256 = fingerprint(
             "isolated widget, normal appearances, displayed ink and distinct interiors",
             "reject overlap and extra clips, count visible spans",
             "at uncertain controls require independent page or annotation graphics",
-            "check original layer visibility before comparing control appearances",
+            "require self-contained resources and visible layers for both appearances",
             _CONTROL_MARGIN,
             _CONTROL_STATES,
             _MAX_CONTROL_SIDE,
@@ -131,8 +131,8 @@ class _Glyph:
         return bytes(mupdf.fz_pixmap_samples_memoryview(mask))
 
 
-class _Layers(mupdf.PdfProcessor2):
-    """Check the layers used by a control without drawing either state."""
+class _ControlResources(mupdf.PdfProcessor2):
+    """Check each control's drawing dependencies without painting either state."""
 
     def __init__(self, *, doc: mupdf.PdfDocument, resources: mupdf.PdfObj) -> None:
         """Use the document's display settings and the form's own resources."""
@@ -485,7 +485,7 @@ def _control_shapes(
         and shape.pdf_dict_gets("Subtype").pdf_to_name() == "Form"
         and shape.pdf_dict_gets("OC").pdf_is_null()
         and not mupdf.pdf_xobject_bbox(shape).fz_is_empty_rect()
-        and not _hidden_layer(doc=doc, shape=shape)
+        and _self_contained(doc=doc, shape=shape)
         for shape in (active, other)
     ):
         return None
@@ -640,22 +640,6 @@ def _filter_spans(
     return used
 
 
-def _hidden_layer(*, doc: mupdf.PdfDocument, shape: mupdf.PdfObj) -> bool:
-    """Check each appearance before the copy loses the source layer settings."""
-
-    if not doc.pdf_count_layers():
-        return False
-
-    resources = shape.pdf_dict_gets("Resources")
-    layers = _Layers(doc=doc, resources=resources)
-    cookie = mupdf.FzCookie()
-    try:
-        layers.pdf_process_contents(cookie=cookie, doc=doc, res=resources, stm=shape)
-    finally:
-        layers.pdf_close_processor()
-    return layers.uncertain or bool(cookie.errors())
-
-
 def _isolated(
     *,
     annotations: list[pymupdf.Rect],
@@ -741,6 +725,23 @@ def _positions(
     return baseline, mupdf.FzPoint(
         placed.e + advance * placed.a, placed.f + advance * placed.b
     )
+
+
+@_quiet_pdf_messages
+def _self_contained(*, doc: mupdf.PdfDocument, shape: mupdf.PdfObj) -> bool:
+    """Require the appearance to work with only the resources copied with it."""
+
+    # A form can inherit opacity, colors or other settings from the page even
+    # in a document with no layers. Missing settings can make a hidden mark
+    # appear in the temporary PDF. Check both forms before copying either one.
+    resources = shape.pdf_dict_gets("Resources")
+    check = _ControlResources(doc=doc, resources=resources)
+    cookie = mupdf.FzCookie()
+    try:
+        check.pdf_process_contents(cookie=cookie, doc=doc, res=resources, stm=shape)
+    finally:
+        check.pdf_close_processor()
+    return not check.uncertain and not cookie.errors()
 
 
 def _tiles(box: pymupdf.Rect) -> list[tuple[int, int]]:

@@ -96,6 +96,9 @@ output during the public operations checked.
 The [third group 1 check](#third-group-1-check-and-correction)
 corrected DEV-007. A visible word on a covering widget no longer
 qualifies the answer beneath it for a value hint.
+The [fourth group 1 check](#fourth-group-1-check-and-correction)
+corrected DEV-007. When either drawing depends on missing page
+resources, both control states now remain unknown.
 Groups 1 through 4 are complete at the Developer level. Fifteen of 32
 findings and 28 of 77 primary cases have their assigned implementation.
 Formal disposition remains with Reviewer. All 18 batches and resolved
@@ -685,6 +688,103 @@ locally, then confirm clean reuse.
   should repeat the overlap, stale value and clipped list cases. Keep
   frame 1 and pause for DEV-037 only. Suggested commit
   `fix(extraction): bind field hints to visible widget text`.
+
+#### Fourth group 1 check and correction
+
+- **Finding.** The user requested another major-only check and fixes.
+  Reopened DEV-007 for
+  [F-012](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-012)
+  and I-01, batch 1. A hidden control mark could change a saved
+  hint and both agents' requests even on a page with no layers.
+  Rechecked DEV-019,
+  [F-018](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-018)
+  and I-03, batch 4. Its existing guard covers the public operations.
+  No change to the approved plan, names, contracts or formal dispositions.
+- **Inputs.** Same checkout, branch, environment, approved fixtures
+  and offline commands as the
+  [third check](#third-group-1-check-and-correction). Initially clean
+  at `f993afb196f73aab1ab3e589540d5992857179c1`, source tree
+  `e155593a3c25557398eea14ed2922da36befffdd`, tests
+  `d491308ce053cc437ee51470c42d296182dedc99`. The third correction
+  is in HEAD. Checked the active work, handoff, frame 1, context,
+  decisions, requirements, design, review, verification and both
+  full issue reports. Input hashes match DEV-007. Used
+  `.venv/bin/python -B -c` and `PYTHONPATH=src .venv/bin/python -B -`
+  with synthetic forms, temporary outputs, recovery off, dummy
+  credentials and loopback providers.
+- **Before.** Extended AB with an always visible frame and a mark
+  made transparent by a page graphics setting. Four checkbox or
+  radio pairs across four rotations had identical pixels at 72,
+  144, 200 and 300 dpi. One state supplied a false hint and the
+  other supplied none. All four requests per pair differed, including
+  both retries. The isolated comparison copied each appearance into
+  a temporary PDF without the page settings. The missing opacity
+  made the mark visible in that copy. Only documents with optional
+  layers had a check for missing resources. Confirmed the risk with
+  the unchecked drawing and with page color spaces too.
+- **Correction.** In `utils/visibility.py` check both normal drawings
+  against their own resources before copying either. Withhold both
+  states if a dependency is uncertain or MuPDF reports a parse error.
+  Changed the shared visibility proof from `5c9ada9fda21aebc` to
+  `5f764993b07211b7` (SHA-256 prefixes). No schema change. The first
+  version printed a missing resource name when called directly outside
+  a worker. Applied the existing diagnostic guard to the new check.
+  Repeated the direct calls and all request pairs with no such output.
+  All four error and warning settings were restored on success,
+  missing resources and injected failure.
+- **Direct checks.** All 416 new pairs passed. For 320 hidden pairs,
+  varied fill, stroke, text, image, opacity, color space, resource
+  placement, control type and rotation. Compared pixels, facts
+  except measurement time, ordinary and styled text, image and fill
+  hints. Geometry and independent text survived. A forced failure
+  on copying proved that none of these or 24 uncertain pairs reached
+  the copy. Another 48 hidden pairs with local settings gave unknown.
+  All 24 visible pairs with local settings kept both states. A W-9
+  filled in memory still gave one checked and seven unknown controls.
+  Repeated the 512 earlier control pairs, 252 field pairs, failure
+  checks and 160 advisory comparisons. All passed.
+- **Agent checks.** Original AB passed. All 64 new control pairs
+  and 80 previous field pairs matched on pixels, hint hashes, hints,
+  issues, extractor and verifier bodies, estimates and simulated
+  charges. Excluded only generated message and response IDs. Covered
+  36 clean, 54 corrected and 54 exhausted pairs across the three
+  provider stand-ins. Clean extractions sent one or two requests,
+  retries sent four. Each used 3,000 input and 600 output tokens
+  per simulated request with zero cached tokens. Repeats sent none.
+- **Reuse.** Used a temporary `git archive HEAD src/pydelity` to
+  generate seven prior extractions and full and suspended scans.
+  None of the nine exposed stale results. Estimates left files intact
+  and sent no requests. Local measurement was free. After refresh,
+  all nine repeated without requests. Mixed published and candidate
+  pages, neutral copies and metadata checks passed. Z, AA, AF, T,
+  W, R, S and U matched the prior baseline before and after the fix.
+- **Diagnostics.** Repeated AE and the
+  [native, worker and CLI checks](#second-group-1-diagnostic-correction).
+  Two failed corrections, 56 safe logs and 36 CLI cases matched the
+  prior results. Six malformed forms and 12 CLI declines produced no
+  marker. Overlap, cancellation, nesting and exceptions preserved
+  the caller's settings.
+- **Repository checks.** Repeated the second diagnostic correction's
+  focused and wider pytest commands and exclusions. Both exited 1.
+  Focused had 87 passed, two failed and five warnings in 23.70 seconds.
+  Both assertions at `test_probe.py:598` expect false for an unpainted
+  radio. The approved rule requires unknown. Wider had 656 passed,
+  39 failed and 42 warnings in 129.72 seconds. Sorted failure IDs
+  matched the third check. All 39 remain open for full revalidation.
+  Repeated the engineering commands on `src` with formatting on
+  `utils/visibility.py`. Ruff, ty, 17 checkout imports, 100% docstring
+  coverage, workflow, Markdown, assignment and diff checks passed.
+  SHA-256 of `git diff HEAD -- src/pydelity` is
+  `081411ac44e364e094dd8ee8eefd3c2af1e516b0969ca7e176f04c3fdc63c768`.
+- **Limits and resumption.** Restored DEV-007 to DONE. Visible
+  controls that rely on page resources can lose an advisory hint.
+  Prior outputs stay on disk and may need paid refresh with normal
+  consent. Whole-PDF exposure is unchanged. No live calls, recovery,
+  private PDF or saved run changes, Windows or Python 3.14 check,
+  other role edits or commit. Independent testing should repeat the
+  inherited opacity and color cases on each state and check native
+  output. Keep frame 1 and pause for DEV-037 only. Suggested commit
+  `fix(extraction): withhold control states with unresolved drawing resources`.
 
 ---
 
