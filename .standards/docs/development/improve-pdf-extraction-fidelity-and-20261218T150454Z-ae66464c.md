@@ -59,8 +59,9 @@ DEV-033 checks pending work together with reservations and prior spend.
 The second group 3 check confirmed the DEV-006 correction and found
 one further spending issue. The [DEV-027 correction](#second-group-3-check-and-correction)
 is complete. The [third check](#third-group-3-check-and-correction) corrected
-DEV-026 for overlapping losses. Twelve of 32 findings and 25 of 77 primary
-cases have their assigned
+DEV-026 for overlapping losses. The [fourth check](#fourth-group-3-check-and-correction)
+corrected DEV-026 for successive torn rows.
+Twelve of 32 findings and 25 of 77 primary cases have their assigned
 implementation. Formal disposition remains with Reviewer. All 18 batches
 and resolved controls remain in the plan. Group 3 is complete at the
 Developer level. Pause for explicit continuation with DEV-034 only.
@@ -2973,6 +2974,8 @@ Batch 5 · I-05
 
 The [third group 3 check](#third-group-3-check-and-correction) covers
 a short fragment when another response is already missing.
+The [fourth check](#fourth-group-3-check-and-correction) covers two
+different fragments after the earlier loss was recorded.
 
 **Goal**
 
@@ -3264,6 +3267,112 @@ and hard failure on each corruption control.
   Python 3.14 checks. Keep frame 1 and pause before DEV-034. No formal
   disposition or commit. Suggested commit
   `fix(costs): distinguish torn responses from earlier missing rows`.
+
+#### Fourth group 3 check and correction
+
+- **Scope.** The user requested a major-only check and fixes before
+  proceeding. Reviewed the 12 group 3 steps. Reopened and corrected
+  DEV-026 only, [F-016](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-016),
+  I-05, batch 5. Kept I-74 and I-59 as controls. No change to approved
+  intent, assignments, names or formal disposition.
+- **Inputs.** Repository root on macOS with Python 3.13.9. Clean
+  `tz6/evals` at `2c04893a29cee2eb0c8b5378ca7e6a274c3b3d7a`,
+  `src` tree `c2d611372f4e1802a176007276d55b6e70510fc5`, tests
+  `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan and state
+  SHA-256 prefixes `64f60dfbe1a59d68` and `cc210b1ba2d5d5a6`.
+  Confirmed the previous source diff and rechecked the plan, decisions,
+  context, scope, design including lines 776–946, verification, original
+  reproductions, implementation review including lines 2558 onward and
+  both issue reports. See `artifacts/issues_to_fix.md` lines 298–311,
+  434–460 and 516–539 and `artifacts/issues_validation.md` lines 466–481,
+  614–629 and 668–687. Final `git diff HEAD -- src/pydelity | shasum -a 256`
+  gave `59e2ec8ae017c811c7bf948ebad9cc343e618ddbd4c7589e94ceed25d4d4a527`.
+- **Reproduction.** Ran `PYTHONPATH=src .venv/bin/python -B -` with
+  review A's setup, temporary roots, loopback stand-ins, external sockets
+  blocked, dummy credentials, replay disabled, synthetic pages and the
+  approved `irs_form_1040a_1965_scan.pdf`. Use the third check's Opus
+  rates and token counts, one page at a time and zero extraction retries.
+  Survey, then extract page one. Shorten its final ledger row to 105
+  bytes or 55 bytes. Measure to checkpoint the loss and trim that row.
+  Save the checkpoint. On page two, sync the first 35 bytes of its
+  returned row and raise `OSError`. Restore the saved checkpoint.
+  Each of the three responses cost USD 18. With rates reduced to USD
+  0.01 per million and a USD 45 cap, the first run stopped. Restore
+  just page one's row. In both cases load and estimate now treated
+  USD 36 as complete and four more requests ran despite USD 54 in charges.
+- **Correction.** The next receipt search skipped a missing row but
+  could assign a receipt already held for an earlier torn row to another
+  fragment. `costs/accounting.py` now checks the same attempt IDs and
+  row digests when choosing a receipt and when recording missing rows.
+  An identical cut can retain its receipt across interruption between
+  checkpoint sync and truncation. A distinct cut without a remaining
+  receipt keeps its own digest. Preserved sync order, literal row counts,
+  exact restoration checks, public and stored formats and grant rules.
+- **Results.** Corrected indentation in the temporary probe. Both
+  cases now blocked with zero sends after restoring page one and after
+  two further checkpoint restores. Load and estimate agreed without
+  writes. The known subtotal was USD 36, with an incomplete warning
+  in HTML and a null projection at the single limit decision. Both
+  CLI refusals exited 3 without sending. An explicit override added
+  four responses. Free reuse sent nothing. Changed work still stopped.
+  With both receipts retained, interrupted repair after checkpoint
+  sync left the original bytes and two distinct proofs. Restart trimmed
+  the tail without changing those proofs. Returning either row alone
+  left one missing USD 18 charge. Both returned rows restored USD 54
+  exactly. USD 45 still blocked. USD 55 allowed three more requests
+  and a free repeat.
+- **Boundaries.** Checked 4,584 distinguishable pairs of cuts with
+  the earlier receipt alone and again with both receipts. Repeated
+  reconciliation before and after trimming and checked partial and
+  full restoration. In that sample 36 pairs had identical bytes. In
+  a separate sample all 35 identical prefixes with a surviving second
+  intent or receipt stayed incomplete until the second row returned.
+  Repeated the third check's 1,749 single cuts, four missing newlines,
+  12 corruptions, malformed proofs, original USD 5.0006 against USD 1,
+  zero-byte, short, identified and post-append failures, directory sync
+  and checkpoint faults. Confirmed settlement once or persistent
+  uncertainty. Rechecked 625 combinations, 23 order violations, 1,296
+  mixed histories, all 12 I-59 cases and both standalone withdrawals.
+- **Reuse and consent.** A copied root correctly failed proposal
+  ownership checks. Used fresh roots for 16 one-page selections with
+  changed survey instructions and changes across the later steps.
+  Each estimate matched the spending question. Repeats were free.
+  Rechecked five concurrent admission cases, cancellation, conditional
+  growth, five chains, retained disagreements, AF, I-11 and CLI decisions.
+  The break review needed one request on restart before rename and
+  zero after. The blank-page stub failed before supplementary rendering.
+  Three attempts reused one visible extraction. Ordinary selection
+  added one separate extraction. With verification and translation,
+  each provider returned 20 responses. Repeated equivalent measurements,
+  refusal and reversion, missing charge warnings and restoration across
+  all three. No other major issue reproduced.
+- **Tests.** Repeated the DEV-027 runner, provider ledger and budget
+  command with `--tb=line --show-capture=no` and four workers. Before
+  and after, exit 1 with 46 passed, 10 failed and 29 warnings in 14.84
+  and 18.48 seconds. Identical failed IDs. Ran the DEV-033 wider command
+  excluding paid tests, replay and actual recovery. Exit 1 with 656
+  passed, 39 failed and 42 warnings in 128.66 seconds. Same failed IDs
+  as the third check. Reran those IDs with `--tb=line --show-capture=no`.
+  All 39 failed again with 26 warnings in 11.39 seconds. Inspected
+  estimates, file lists, diagnostics, control states and ownership
+  expectations. The DEV-033 spending filter exited 0 with 26 passed
+  and 26 warnings in 6.73 seconds.
+- **Checks.** Passed `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache src/pydelity/costs/accounting.py`,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src` at
+  100% and 12 local imports with `.venv/bin/python -B -c`, `find_spec`
+  and `Path.samefile`. Checked the assignment counts, `node .standards/bin/check.mjs`,
+  `markdownlint-cli2 --no-globs` on the plan and state and `git diff --check`.
+- **Limits and resumption.** If the second cut is byte-for-byte
+  identical and all independent evidence of the second attempt is
+  lost, the surviving pair can also describe an interrupted repair of
+  the first cut. An unattributed gap can require a consistent backup.
+  One writer per root. No live calls, charges, replay, obscured content
+  recovery, private PDFs, saved run changes, test or issue report edits,
+  other roles' artifact changes, physical power-loss, Windows or Python
+  3.14 checks. Preserve frame 1 and pause before DEV-034. No commit.
+  Suggested commit `fix(costs): keep distinct torn responses separate on restore`.
 
 ---
 

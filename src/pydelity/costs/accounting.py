@@ -248,6 +248,20 @@ class _State(BaseModel):
             if gap.reason == "folder_shortfall" and gap.proof.step is not None:
                 _attempt_bound(result, proof=gap.proof)
 
+    def _loss_keys(self, *, tail: "_Fragment | None" = None) -> set[str]:
+        """Collect the attempt IDs and row digests of previously recorded losses."""
+
+        keys = set()
+        for gap in self.history_gaps:
+            if not isinstance(gap, _Gap) or gap.reason == "orphan_row":
+                continue
+            key, _, fragment = gap.proof.partition("/")
+            # The checkpoint is synced before truncation. A restart can see
+            # the same fragment again and must keep its original receipt.
+            if tail is None or fragment != f"{tail.size}/{tail.digest}":
+                keys.add(key)
+        return keys
+
     def _match(self, ledger: Ledger, *, record: "RunRecord | None" = None) -> bool:
         """Keep receipts for missing rows in order across later appends."""
 
@@ -258,11 +272,7 @@ class _State(BaseModel):
             self._preserve_fragments(record)
         self._clear_restored(ledger)
         self._preserve_tail(ledger, record=record)
-        marked = {
-            gap.proof.partition("/")[0]
-            for gap in self.history_gaps
-            if isinstance(gap, _Gap) and gap.reason != "orphan_row"
-        }
+        marked = self._loss_keys()
         for receipt in self.receipts:
             key = receipt.attempt_id
             if (
@@ -319,14 +329,12 @@ class _State(BaseModel):
     def _next_receipt(self, ledger: Ledger) -> _Receipt | None:
         """Find the first new loss after the last complete row in ledger order."""
 
-        missing = {
-            gap.proof for gap in self.history_gaps if gap.reason == "missing_row"
-        }
+        missing = self._loss_keys(tail=ledger._fragment)
         following = None
         for receipt in reversed(self.receipts):
             if receipt.attempt_id in ledger._hashes:
                 break
-            if receipt.attempt_id not in missing:
+            if receipt.attempt_id not in missing and receipt.row_sha256 not in missing:
                 following = receipt
         return following
 
