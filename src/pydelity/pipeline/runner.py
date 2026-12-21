@@ -2581,7 +2581,7 @@ def _load_result(folder: Path) -> RunResult:
         )
     _warn_accounting(history)
     if record is not None:
-        _reconcile(record, history=history)
+        _reconcile(record, history=history, state=state)
     sha256 = None if facts is None else facts.pdf.sha256
     pages = _load_pages(folder, sha256=sha256) if survey is not None else []
     breaks = _load_breaks(folder=folder, pages=pages, survey=survey)
@@ -3596,11 +3596,13 @@ def _publish_assembly(
     return checked
 
 
-def _reconcile(record: RunRecord, *, history: Accounting) -> None:
+def _reconcile(
+    record: RunRecord, *, history: Accounting, state: accounting._State
+) -> None:
     """Refresh the in-memory totals from the shared ledger without repricing."""
 
     record.cost, requests, unknown = _cost(history=history, run_id=record.run_id)
-    record.warnings = _record_warnings(history, previous=record.warnings)
+    record.warnings = _record_warnings(history, previous=record.warnings, state=state)
     for step in record.steps:
         step.cost_usd = record.cost.by_step.get(step.name, Decimal(0))
         step.requests = requests[step.name]
@@ -3674,12 +3676,14 @@ def _record(run: _Run, *, error: BaseException | None, status: RunStatus) -> Run
         started_at=run.started_at,
         status=status,
         steps=steps,
-        warnings=_record_warnings(history, previous=warnings),
+        warnings=_record_warnings(
+            history, previous=warnings, state=run.guard._journal._last
+        ),
     )
 
 
 def _record_warnings(
-    history: Accounting, *, previous: list[WarningItem]
+    history: Accounting, *, previous: list[WarningItem], state: accounting._State
 ) -> list[WarningItem]:
     """Refresh folder warnings and preserve specific model and limit decisions."""
 
@@ -3690,9 +3694,20 @@ def _record_warnings(
         and (item.code != "unpriced_model" or "model" in item.details)
     ]
     codes = {item.code for item in items}
-    items.extend(
-        item for item in _accounting_warnings(history) if item.code not in codes
-    )
+    for item in _accounting_warnings(history):
+        if item.code in codes:
+            continue
+        if item.code == "incomplete_accounting":
+            # After a torn row is removed, the checkpoint and this warning
+            # retain only its attempt ID or digest, never the fragment itself.
+            fragments = [
+                gap.model_dump()
+                for gap in state.history_gaps
+                if gap.reason == "torn_row"
+            ]
+            if fragments:
+                item.details["history_gaps"] = fragments
+        items.append(item)
     return items
 
 

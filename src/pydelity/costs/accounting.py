@@ -109,7 +109,12 @@ class _RunProof(BaseModel):
 
 
 class _Shortfall(BaseModel):
-    """Retain contrary totals that receipts alone cannot establish."""
+    """Retain contrary totals that receipts alone cannot establish.
+
+    A run shortfall counts confirmed responses. A folder shortfall with a
+    step records the minimum number of attempts, including unresolved ones
+    whose IDs were lost with the checkpoint.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
     reason: Literal["run_shortfall", "folder_shortfall"]
@@ -119,8 +124,8 @@ class _Shortfall(BaseModel):
         """Require proof for this run and step, never a later folder total."""
 
         if self.reason == "folder_shortfall":
-            # Only restoring the independent history can resolve a lower
-            # bound with no attributable run.
+            # A later total cannot recover a lost identity or establish
+            # which run an unattributed amount belonged to.
             return False
         return self.proof._covered(
             [
@@ -204,13 +209,15 @@ class _State(BaseModel):
         # the specific evidence first. An unattributed folder bound can
         # establish a gap without identifying any missing responses.
         bounds = [
-            gap.proof
-            for gap in self.history_gaps
-            if isinstance(gap, _Shortfall)
-            and (gap.reason == "run_shortfall" or gap.proof.step is not None)
+            gap.proof for gap in self.history_gaps if gap.reason == "run_shortfall"
         ]
         for proof in sorted(bounds, key=lambda item: item.step is None):
             _lower_bound(result, proof=proof)
+
+        # Count possible charges only after accounting for all known responses.
+        for gap in self.history_gaps:
+            if gap.reason == "folder_shortfall" and gap.proof.step is not None:
+                _attempt_bound(result, proof=gap.proof)
 
     def _match(self, ledger: Ledger, *, record: "RunRecord | None" = None) -> bool:
         """Keep receipts for missing rows in order across later appends."""
@@ -218,6 +225,8 @@ class _State(BaseModel):
         old = self.history_gaps.copy()
         count = len(self.receipts)
         self._match_rows(ledger)
+        if record is not None:
+            self._preserve_fragments(record)
         self._clear_restored(ledger)
         self._preserve_tail(ledger)
         marked = {
@@ -274,6 +283,29 @@ class _State(BaseModel):
         self.receipts = merged
         self.open_attempts = list(attempts.values())
 
+    def _preserve_fragments(self, record: "RunRecord") -> None:
+        """Recover proof of discarded fragments before checking restored rows.
+
+        The folder flag alone cannot distinguish a fragment from a separate
+        missing response. Only the selected run can supply this evidence.
+        """
+
+        for warning in record.warnings:
+            if warning.code != "incomplete_accounting":
+                continue
+            fragments = warning.details.get("history_gaps", [])
+            if not isinstance(fragments, list):
+                raise _uncertain()
+            for item in fragments:
+                try:
+                    gap = _Gap.model_validate(item)
+                except ValueError:
+                    raise _uncertain() from None
+                if gap.reason != "torn_row":
+                    raise _uncertain()
+                if gap not in self.history_gaps:
+                    self.history_gaps.append(gap)
+
     def _preserve_history(self, history: Accounting) -> None:
         """Keep earlier evidence in a selected run even after a free rerun.
 
@@ -304,7 +336,15 @@ class _State(BaseModel):
                 # alone. Only additional receipts can settle open attempts.
                 settled = max(0, len(receipts) - proof.requests)
                 if pending[run_id, name] + settled < step.unresolved_attempts:
-                    self._shortfall(_Shortfall(proof=proof, reason="folder_shortfall"))
+                    # A stopped run must retain this count if the same older
+                    # checkpoint is restored again after the refusal.
+                    attempts = proof.requests + step.unresolved_attempts
+                    self._shortfall(
+                        _Shortfall(
+                            proof=proof.model_copy(update={"requests": attempts}),
+                            reason="folder_shortfall",
+                        )
+                    )
 
     def _preserve_record(self, record: "RunRecord") -> None:
         """Compare the last selected record before any of its totals change.
@@ -585,6 +625,18 @@ class _Journal:
             row.attempt_id == attempt.attempt_id
             for row in publication._ledger_entries() or ()
         )
+
+
+def _attempt_bound(result: Accounting, *, proof: _RunProof) -> None:
+    """Carry unresolved attempts forward without inventing IDs or charges."""
+
+    groups = _groups(result, run_id=proof.run_id, step=proof.step)
+    known = groups[-1]
+    responses = known.requests + known.missing_responses
+    lost = max(0, proof.requests - responses - known.unresolved_attempts)
+    for group in groups:
+        group.history_incomplete = True
+        group.unresolved_attempts += lost
 
 
 def _empty() -> AccountingSummary:

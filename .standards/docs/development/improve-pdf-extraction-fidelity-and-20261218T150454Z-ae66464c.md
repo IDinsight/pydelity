@@ -45,7 +45,7 @@ explicit local selections across aliases and directory renames.
 DEV-005 records durable dispatch intents and response receipts.
 DEV-026 reconciles interrupted ledger writes. The user selected the
 DEV-024 correction after DEV-026, then continued with DEV-027.
-DEV-027 preserves evidence across both partial restores. DEV-028 reports
+DEV-027 preserves evidence across repeated partial restores. DEV-028 reports
 incomplete accounting and checks it before spending. DEV-003 preserves
 validated paid work through suspension and refusal. DEV-029 reuses
 intact answers after interrupted publication. DEV-030 preserves survey
@@ -56,8 +56,9 @@ DEV-031 refreshes estimates as chains, mappings and replacement requests
 become known.
 DEV-032 checks each request against the disclosed plan for that invocation.
 DEV-033 checks pending work together with reservations and prior spend.
-Both corrections from the [group 3 check](#major-issues-after-dev-033)
-are done. Twelve of 32 findings and 25 of 77 primary cases have their assigned
+The second group 3 check confirmed the DEV-006 correction and found
+one further spending issue. The [DEV-027 correction](#second-group-3-check-and-correction)
+is complete. Twelve of 32 findings and 25 of 77 primary cases have their assigned
 implementation. Formal disposition remains with Reviewer. All 18 batches
 and resolved controls remain in the plan. Group 3 is complete at the
 Developer level. Pause for explicit continuation with DEV-034 only.
@@ -3154,6 +3155,8 @@ Batch 12 · I-59
 
 Both partial restores in the [group 3 check](#major-issues-after-dev-033)
 are corrected. The additional evidence follows the original results.
+The [second check](#second-group-3-check-and-correction) also covers a
+repeated checkpoint restore after refusal and overlapping losses.
 
 **Goal**
 
@@ -3416,6 +3419,139 @@ matching proof clears the corresponding uncertainty.
   run changes, test or issue edits, Windows or Python 3.14 checks.
   No formal disposition or commit. Keep frame 1 and pause before DEV-006.
   Suggested commit `fix(costs): preserve spend evidence across partial restores`.
+
+#### Second group 3 check and correction
+
+- **Scope.** The user requested another major-only check and correction
+  of confirmed issues before continuing. Reviewed all 12 group 3 steps
+  since `46e76d2`, excluding the separate DEV-024 correction. Reopened
+  only DEV-027 for one further I-59 spending bypass, batch 12, AC-025,
+  AC-027 and AC-028. The related
+  [F-016](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-016)
+  remains a control. The earlier DEV-006 and DEV-027 corrections still
+  passed their original cases. No new formal finding or primary assignment.
+- **Inputs.** Repository root on macOS, Python 3.13.9. Clean `tz6/evals`
+  at `eb866cb5016cdc077a29ff5982b8c1e695084230`, `src` tree
+  `40bf84338effc69de70757f283a09df8239a48a5`, `tests` tree
+  `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan and state
+  SHA-256 prefixes `4a4bdf6e39855646` and `939ab97227edcdfc`. Rechecked
+  the approved names, decisions, context, scope, design including lines
+  776–855, verification, original reproductions, implementation review
+  and both supplementary reports including `artifacts/issues_to_fix.md`
+  lines 434–460 and `artifacts/issues_validation.md` lines 614–629.
+  Final `git diff HEAD -- src/pydelity | shasum -a 256` gave
+  `aaa4491e7829754ac1d2a5ea3f7ec346711def1afcd1628559ae43f017e821c6`.
+- **Setup.** Ran `PYTHONPATH=src .venv/bin/python -B -` in review A's
+  offline setup. Used temporary roots, dummy credentials, loopback
+  stand-ins, external connections blocked, replay disabled, synthetic
+  pages and the public `irs_form_1040a_1965_scan.pdf` fixture. Checked
+  actual simulated sends separately from saved totals. Verified that
+  load and estimate agreed and preserved bytes, identities and times.
+- **Before.** Save the checkpoint after a standalone survey. Run
+  document-only with one page at a time, zero check retries and no pause.
+  Fail the extraction append after the response and before writing any
+  bytes. The published run hash still matched. With Opus 5.5 at USD 5,000
+  per million input and output tokens, two responses of 3,000 input and
+  600 output tokens cost USD 36. Lower both rates to USD 0.01 per million
+  and set a USD 27 limit. Restore the survey checkpoint. The first refusal
+  correctly sent nothing. Restore it again. Only USD 18 remained visible.
+  Five requests ran without a limit decision. At ordinary rates under
+  USD 100, interruption on the second page instead allowed four requests.
+- **Cause.** The refusal preserved an incomplete flag but wrote zero
+  unresolved attempts. A second restore lost the checkpoint's gap and
+  unrelated receipts sufficed to hide the discrepancy. In
+  `costs/accounting.py`, a step-specific folder shortfall now retains
+  the minimum attempts supported by that run and step. Apply confirmed
+  and missing response bounds first. Subtract those responses and
+  surviving open attempts before carrying the unresolved remainder to
+  each affected subtotal. Never add a ledger row, ID or charge from a
+  count. Public request counts still include only settled responses.
+- **Torn writes.** Repeated the USD 36 case with standalone extraction,
+  the old checkpoint and 35 bytes of the real simulated final row.
+  The first refusal recorded a fragment digest before trimming the tail.
+  A second checkpoint restore again allowed five sends. An intermediate
+  fix retained the folder flag in isolation but failed when the survey
+  row also disappeared and only that row returned. In `pipeline/runner.py`
+  keep the torn entries from `history_gaps` in the existing
+  `incomplete_accounting` warning details. Each carries only the reason
+  and an attempt ID or digest. On reopening, validate that evidence
+  from the trusted selected run before clearing gaps covered by returning
+  rows. This distinguishes simultaneous losses without storing fragments,
+  reading another result tree or adding a file, setting or schema field.
+- **Results.** Three successive restores in both USD 27 cases stopped
+  with zero sends. Interactive refusal and noninteractive CLI each
+  exited 3 with zero sends. The plan decision had a null projection for
+  the unresolved page. Explicit permission added five responses. Free
+  reuse sent nothing. Changed extraction still required permission.
+  Both page cases retained one unresolved attempt without adding a
+  missing response. Restoring the intent and exact response settled
+  it once, allowing four or five remaining requests and a free repeat.
+  Also repeated the original page loss plus interruption and both
+  standalone invalidations. All 20 missing responses were detected in
+  the latter cases. The restored USD 0.504 still exceeded USD 0.47.
+- **Independent evidence.** With 35-byte and 95-byte cuts, restoring
+  the survey cleared only that missing row. The fragment warning survived
+  repeated rollback. Restoring the matching ID and response in the
+  second case gave USD 36 with complete history. USD 27 still blocked.
+  USD 40 allowed completion. No sends on repeat. Ten read and write
+  probes rejected invalid fragment evidence without mutations. A failed
+  checkpoint replacement left both published files intact. Withdrawal,
+  remeasurement and switching to a blank PDF and back preserved the
+  warning while withholding the old run. Only the selected record and
+  the shared accounting pair supplied evidence.
+- **Counts and controls.** Checked 625 receipt, open, missing and orphan
+  combinations twice and rejected all 23 reorderings. Checked 1,296
+  combinations of four responses or attempts through three partial
+  restores and full restoration. Included free, unpriced and priced
+  entries. Compared root, run, step and step within run. When a lost
+  response and a later settlement share a step, saved totals can prove
+  only lower bounds. Adjusted the probe to avoid inferring identities.
+- **Original I-59.** Corrected a synthetic projection that retried twice.
+  A copied folder correctly failed schema ownership, so generated each
+  folder independently. The one-page OpenAI stand-in produced four USD 18
+  responses. All 12 cases stopped twice with zero sends under USD 63.
+  Covered first, middle and last loss, short prefix, absent or empty
+  ledger, missing checkpoint, both absent, two cuts, missing newline and
+  intact history. Restoring the pair gave USD 72 with complete history.
+  Higher permission added one projection at USD 0.000036 in each case.
+  Repeat use was free.
+- **Other group 3 controls.** Checked five concurrent admission cases,
+  cancellation, refusal, equality, override, plan growth, a retained
+  disagreement with and without new review, agreement, CLI, five chains
+  and I-11. The 17 Z, AA and AF cancellation, preparation and pause
+  observations matched prior results. With review and French translation,
+  each provider stand-in gave 20 responses at USD 0.480, 0.960 and 0.360
+  respectively for Anthropic, OpenAI and Google. Equivalent measurements
+  and reversion after refusal sent nothing. A missing final row allowed
+  free reuse with an HTML warning and blocked changed work. Restoration
+  recovered the original totals. No other major issue reproduced.
+- **Tests.** Repeated the focused pytest command above before and after.
+  Both exited 1 with 46 passed, 10 failed and 29 warnings in 17.22 and
+  17.26 seconds. The same failed IDs concerned conditional ceilings,
+  accounting output, temporary file ownership and provider errors. Ran
+  the wider DEV-033 command with its paid, replay and recovery exclusions
+  three times. Each exited 1 with 656 passed, 39 failed and 42 warnings
+  in 130.28, 125.18 and 128.08 seconds. The sorted failures matched
+  DEV-006. With the DEV-033 spending filter, both runs exited 0 with
+  26 passed and 26 warnings in 8.47 and 8.01 seconds.
+- **Checks.** Wrapped a comprehension after the initial length check.
+  Passed `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache` on the two edited modules,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  with 100% coverage. Confirmed 12 checkout imports with
+  `.venv/bin/python -B -c`, `find_spec` and `Path.samefile`. Checked
+  assignments, `node .standards/bin/check.mjs`, `markdownlint-cli2 --no-globs`
+  on plan and state and `git diff --check`.
+- **Limits and resumption.** A digest alone cannot identify the original
+  response. An unattributed gap can require restoring consistent history.
+  Losing all independent evidence remains undetectable. One writer per
+  root. No live calls, charges, obscured content recovery, private PDFs,
+  saved run changes, edits to tests, issue reports or other roles' records,
+  Windows or Python 3.14 checks. No formal disposition or commit. Keep
+  frame 1 and pause for explicit continuation with DEV-034 only.
+  Suggested commit
+  `fix(costs): retain unresolved spend across repeated checkpoint restores`.
 
 ---
 

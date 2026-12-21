@@ -29,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `IMPLEMENTATION` `Reason`:
-`Group 3 Developer self-check reopened DEV-027 for two partial restores that bypass a spending decision and DEV-006 for a retained disagreement omitted from the initial plan. See Major issues after DEV-033 in Plan Notes. Pause before each correction.`
+`The second group 3 Developer self-check reopened DEV-027. A repeated checkpoint restore after refusal loses evidence of an unresolved charge and bypasses the spending decision. The user requested correction before continuing.`
 
 ## Recovery
 
