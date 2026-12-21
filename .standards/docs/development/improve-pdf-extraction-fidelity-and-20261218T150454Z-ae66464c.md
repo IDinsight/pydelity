@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Twenty-four of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Twenty-three of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -45,21 +45,22 @@ explicit local selections across aliases and directory renames.
 DEV-005 records durable dispatch intents and response receipts.
 DEV-026 reconciles interrupted ledger writes. The user selected the
 DEV-024 correction after DEV-026, then continued with DEV-027.
-DEV-027 preserves proof of missing spend history. DEV-028 now reports
+DEV-027 preserves evidence across both partial restores. DEV-028 reports
 incomplete accounting and checks it before spending. DEV-003 preserves
 validated paid work through suspension and refusal. DEV-029 reuses
 intact answers after interrupted publication. DEV-030 preserves survey
 decisions and reviews across equivalent measurements. DEV-008 reuses
 visible readings after a matching local failure. DEV-006 distinguishes
-planned request counts from fixed ceilings. DEV-031 refreshes those
-estimates as chains, mappings and replacement requests become known.
+planned counts from fixed ceilings but misses a retained disagreement.
+DEV-031 refreshes estimates as chains, mappings and replacement requests
+become known.
 DEV-032 checks each request against the disclosed plan for that invocation.
 DEV-033 checks pending work together with reservations and prior spend.
-Group 3 is complete.
-Twelve of 32 findings and 25 of 77 primary cases have their assigned
+The [group 3 check](#major-issues-after-dev-033) reopened DEV-027
+and DEV-006. Eleven of 32 findings and 24 of 77 primary cases have their assigned
 implementation. Formal disposition remains with Reviewer. All 18 batches
-and resolved controls remain in the plan. Pause for explicit continuation
-with DEV-034 only.
+and resolved controls remain in the plan. The user requested both
+corrections before DEV-034. DEV-027 is done. Pause before DEV-006.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -3151,6 +3152,9 @@ and hard failure on each corruption control.
 
 Batch 12 · I-59
 
+Both partial restores in the [group 3 check](#major-issues-after-dev-033)
+are corrected. The additional evidence follows the original results.
+
 **Goal**
 
 Compare receipts, order and trustworthy selected-run evidence before any binding
@@ -3316,6 +3320,102 @@ matching proof clears the corresponding uncertainty.
   admission integration for DEV-028 only after explicit continuation.
   Suggested commit
   `fix(costs): preserve missing spend evidence before replacing run results`.
+
+**Correction after the group 3 check**
+
+- **Scope and inputs.** The user requested both corrections before
+  DEV-034. This step fixes the two I-59 cases under DEV-027, batch 12.
+  The related [F-016](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-016)
+  remains a control. The review, tests, sources and HEAD match
+  [Major issues after DEV-033](#major-issues-after-dev-033). The only
+  entry changes were the uncommitted plan and state from that check,
+  SHA-256 prefixes `80c8b1d362a84e11` and `f8d676cf33525e95`.
+  Rechecked the assigned evidence, both issue reports, design lines
+  776–855 and 1001–1026 and the approved names. Repository root on
+  macOS, Python 3.13.9. Final `git diff HEAD -- src/pydelity | shasum -a 256`
+  gave `cfac8d6525fb4de0018930647c858c7f44a6c597c1f9b8af457b771bb8cbc2cc`.
+- **Before.** Repeated both reproductions with
+  `PYTHONPATH=src .venv/bin/python -B -`, temporary directories, loopback
+  stand-ins, dummy credentials, network access restricted to loopback,
+  replay blocked, synthetic pages and the public scan fixture. Confirmed
+  four extra responses at the USD 0.47 cap after either standalone call,
+  one after restoring only the checkpoint and six after restoring the
+  first of two page requests. Matched the earlier negative controls.
+- **Run evidence.** In `pipeline/current.py`, withdrawing a run used to
+  remove its only read authorization for accounting. Retain its original
+  PDF digest and exact byte hash under the existing `run.json` path in
+  the binding's private `dependencies`. Carry them across document changes,
+  visibility invalidation and a PDF switch. Replace this evidence when
+  publishing a new run. Only accounting reads these bytes. Keep the
+  selected directory, permission, PDF and schema checks and withhold
+  the old result from planners, reports and load. Ownership grants no
+  read access. No new contract name, setting, version or fallback reader.
+- **Receipts.** In `costs/accounting.py` use the same proven response
+  count for both shortfalls and later settlements. Subtract intact and
+  missing responses before comparing excess receipts and pending intents
+  with the earlier unresolved count in that run and step. Never infer an
+  attempt ID from a count. Retain a gap if the checkpoint lost the ID.
+- **Results.** Load and estimate found 20 missing responses after
+  standalone survey and extraction. Every reproduced overrun or unknown
+  history stopped with zero sends. Combined both failures and repeated
+  refusal twice. Explicit override added six responses. The next capped
+  expansion still stopped. With no second request, restoring page one
+  correctly cleared its gap. Restoring both responses with page two's
+  matching intent settled once across restarts. An orphan remained
+  uncertain. Captured page two's serialized bytes before the failed
+  append. A separate probe that rewrote the ledger after a successful
+  write during the call produced conflicting evidence and stayed blocked.
+- **Boundaries.** Repeated the original one-page I-59 matrix above,
+  eleven loss and intact cases at USD 63, twelve record and receipt
+  cases, sixteen storage failures and four standalone cases. All passed.
+  Rechecked 625 combinations, 23 reorderings, incremental restoration
+  and nine saved total checks. The three provider stand-ins each gave
+  20 responses, correctly blocked after losing one row and needed no
+  calls after restoration. In both selection directions seven shared
+  responses were missing after simulated loss. The other run was never
+  opened. These mode checks used a blank PDF, no supplemental image
+  and no replay.
+- **Publication.** Tested changed, missing, unbound, malformed and
+  unreadable proof, interrupted withdrawal and replacement, measurement
+  across PDF switches, invalidated facts, changed assembly and prior
+  refusal. Matched fault injection to resolved temporary paths. Used
+  measurement for the free invalidation check since survey correctly
+  requested a replacement. Denial preserved four missing responses.
+  Interactive and noninteractive refusals exited 3 without a send and
+  with null projection. An intact approved CLI plan sent one request
+  and exited 0. An uncapped run kept the incomplete-history HTML warning.
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=line --show-capture=no --disable-warnings -n 4 \
+  tests/pydelity/pipeline/test_runner.py tests/pydelity/providers/test_ledger_model.py \
+  tests/pydelity/costs/test_budget.py
+```
+
+- **Tests.** Focused runs before and after exited 1 with 46 passed,
+  10 failed and 29 warnings in 15.62 and 17.38 seconds. Identical failed
+  IDs concern seven conditional ceilings, the accounting field, temporary
+  file ownership and a provider error cause. Repeated the wider DEV-033
+  command with the same exclusions. Exit 1, 656 passed, 39 failed and
+  42 warnings in 125.94 seconds. The failed IDs match DEV-033. Its
+  filtered spending selection passed all 26 with 26 warnings in 6.45 seconds.
+- **Checks.** Extracted retention of the two dependencies after the
+  initial complexity check. Passed
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache` on both changed modules,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  with 100% coverage. Verified seven module origins via
+  `.venv/bin/python -B -c` with `find_spec` and `Path.samefile`.
+  Checked assignment counts, `node .standards/bin/check.mjs`,
+  `markdownlint-cli2 --no-globs` on plan and state and `git diff --check`.
+- **Limits and resumption.** Already withdrawn runs without a committed
+  reference cannot supply proof retroactively. Losing all independent
+  evidence remains outside the guarantee. One writer per root. No live
+  calls, real charges, obscured content recovery, private PDFs, saved
+  run changes, test or issue edits, Windows or Python 3.14 checks.
+  No formal disposition or commit. Keep frame 1 and pause before DEV-006.
+  Suggested commit `fix(costs): preserve spend evidence across partial restores`.
 
 ---
 
@@ -4269,10 +4369,13 @@ progress. Verify zero replay on denial and estimate. No real supplement.
 
 ### DEV-006 — Distinguish planned requests from fixed ceilings
 
-`Status`: `DONE` `Depends On`: `DEV-028, DEV-030, DEV-008` `Acceptance`:
+`Status`: `PENDING` `Depends On`: `DEV-028, DEV-030, DEV-008` `Acceptance`:
 `AC-023, AC-024, AC-025, AC-027, AC-028, AC-029`
 
 Batch 12 · I-10
+
+Reopened for the retained disagreement in the
+[group 3 check](#major-issues-after-dev-033). Retain the earlier evidence.
 
 **Goal**
 
@@ -6647,6 +6750,127 @@ visible at the pause. No waiver of the report requirement or change
 to the approved dependencies. Retain STEPWISE, locked `tony`,
 AFTER_IMPLEMENTATION and FULL_DELIVERABLE. Omit the files modified and
 how to run sections unless requested. No automatic commits.
+
+### Major issues after DEV-033
+
+The user requested a major-issues-only review of group 3 before DEV-034.
+This Developer self-check reopens two existing steps in batch 12. Earlier
+results still apply to the cases actually checked. No change to contracts,
+names, dependencies, primary assignments or formal dispositions.
+
+**Assessed inputs and checks**
+
+- Clean `tz6/evals` at `16483b2ab3018e4c0c0b6acc681da1cd4356205f`,
+  `src` tree `951aa51375ec148c92ceebdde02e2ec284cd5d04` and `tests` tree
+  `d491308ce053cc437ee51470c42d296182dedc99`. Plan and state SHA-256
+  prefixes `b3e48a6198b14307` and `646cf2a98c7ab39d`. Reviewed the 12
+  group 3 steps since `46e76d2`, separating the DEV-024 correction.
+  Rechecked the approved scope and design, context, decisions, original
+  reproductions, verification, implementation review and both issue
+  reports. Reproductions below concern AC-025, AC-027 and AC-028.
+- Ran `PYTHONPATH=src .venv/bin/python -B -` on macOS with Python 3.13.9,
+  temporary roots, dummy keys, loopback provider stand-ins, external
+  connections blocked and replay disabled. Used the public
+  `irs_form_1040a_1965_scan.pdf` fixture and synthetic pages. All spend
+  and failures below were simulated. Checked records against actual
+  requests and kept inspection and estimates read-only.
+
+**DEV-027 · I-59 · A standalone call loses the prior spending bound**
+
+1. Save the accounting pair after standalone survey. Run with verification,
+   French translation and no pause. The folder now has 21 responses worth
+   USD 0.504. Call standalone survey or extraction with verification again.
+   Both reuse the saved inputs with zero sends. The bytes of `run.json`
+   and their ownership digest still match.
+2. Restore just the earlier accounting pair. Change projection instructions
+   to "Use the supplied text." and set its output limit to 4,096 tokens.
+   Keep verification, translation and default rates. At `max_cost=0.47`,
+   load reports complete history at USD 0.024. Estimate adds USD 0.340820
+   and reports no overrun. Execution sends two projectors and two reviews,
+   completing with USD 0.120 recorded. Prior spend alone exceeded the cap.
+   Without the standalone call, the same restore shows 20 missing responses
+   and raises `BudgetExceededError` with zero sends. The normal larger
+   output reservation can independently block dispatch despite a bad total.
+3. A single-file restore also fails. After survey, interrupt the first page
+   append before any byte. The failed run records one unresolved attempt.
+   Reuse survey, then restore only the pre-attempt checkpoint. With the
+   ledger untouched, the next page runs under USD 100 without a decision.
+   Omitting the standalone call or substituting an estimate stops all sends.
+
+`pipeline/runner.py:2867` suspends prior work. In `pipeline/current.py`,
+selection at lines 2802–2806 withdraws the dependent run. Lines 2350–2359
+remove its publication entry. Lines 1445–1448 then return no spending proof.
+Preserve the selected run's trustworthy accounting evidence independently
+of result visibility. Keep stale results hidden. Ownership alone must never
+authorize a read. Recheck missing, changed and unbound records, PDF and
+permission switches, refusal, intact reuse, load, estimates and admission.
+
+**DEV-027 · I-59 · One receipt can also clear a different attempt**
+
+1. Start with a saved survey. Extract two pages sequentially with zero
+   retries. Snapshot the actual pair after the first page settles. Fail the
+   second append before it writes. Temporarily truncate the ledger to the
+   survey row and resume under USD 100. The run correctly stops. Its still
+   published record identifies zero intact extraction responses, one
+   missing response and one separate unresolved attempt for the failed run.
+2. Restore the snapshot from immediately after page one. This restores the
+   missing row but supplies no proof about page two. Load and estimate now
+   report complete history and no unresolved attempt. The run sends six
+   requests and completes without an over-limit decision. Keeping the
+   second intent or omitting the truncation stops all sends. With only
+   one page ever requested, restoring it correctly clears the gap.
+3. `costs/accounting.py:290–305` includes missing responses in the proof
+   but subtracts only intact responses when counting later settlements.
+   The restored receipt thus counts twice. Account for all previously
+   evidenced responses before crediting any settlement. Preserve uncertainty
+   until the affected history is proved. Check both cases above separately
+   and together, including restart and subsequent appends. Keep DEV-028
+   and DEV-033 as controls for the resulting accounting and limit decision.
+
+**DEV-006 · I-10 · A saved disagreement stops a paid resume**
+
+This concerns the initial disclosure for
+[F-039](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-039).
+
+- On two synthetic text pages run `verify_breaks` with break verification
+  on, plain text off and zero retries. The judge keeps pages separate and
+  the reviewer joins the text. Before arbitration switch break verification
+  off and change only the survey instructions to "Review page layout."
+  Return the same survey. Run document-only without pausing or a dollar cap.
+- The initial plan omits arbitration. One survey response is recorded,
+  Python raises `SpendDeclinedError` and both interactive CLI acceptance
+  and `--yes` exit 3 without a document. Enabling survey review instead
+  also stops after two survey responses. A three-page case needing only
+  the last page and its neighboring judgment stops after both. Repeated
+  survey changes can repeat the stop. An unchanged retry completes with
+  only the arbiter and joiner. Keeping break verification on finishes in
+  one run. Replacing the original verdict removes the stale disagreement.
+- `pipeline/runner.py:837` and `costs/budget.py:566–567` infer the
+  possibility of arbitration from new review work. A retained disagreement
+  still requires a decision at `assembling/assembly.py:2419–2443`.
+  The grant correctly stops the undisclosed branch at
+  `costs/budget.py:296–301`. Disclose possible retained disputes before
+  initial consent and count actual work when known. Preserve enforcement,
+  agreement and no-work reuse. Recheck DEV-031, DEV-032 and DEV-033.
+  Keep I-11 as a duplicate control. No over-limit send in this case.
+
+**Controls and resumption**
+
+- Repeated the DEV-033 wide pytest command with its spending filter and
+  paid, recovery and replay exclusions. Exit 0, 26 passed, 26 warnings
+  in 7.46 seconds. The last unfiltered offline result on the same sources
+  remains 656 passed and 39 failed. No fresh full-suite claim.
+- Rechecked concurrent reservations, pending prices, equality, refusal,
+  cancellation, unpriced settlement, provider rejection, ambiguous failure,
+  interrupted writes and torn tails. Repeated the 14 cancellation and
+  preparation cases Z and AA. All three provider stand-ins gave 20 rows
+  each. Removing one row blocked new work. Exact restoration and unchanged
+  reuse added no calls. These controls passed.
+- No live calls, private PDF or saved run changes, obscured content recovery,
+  implementation, test, issue report or other role's artifact edits. No
+  independent assessment or commit. Keep the same-state implementation
+  failure in DEVELOPING with frame 1 unchanged. Resume DEV-027 only on
+  explicit continuation, then pause before DEV-006. DEV-034 waits.
 
 ### Primary assignments
 

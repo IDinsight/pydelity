@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-034 only to bound repeated headers before applying a verdict?`
+`Continue with DEV-006 only to disclose retained page-break disagreements before spending?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
@@ -29,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `IMPLEMENTATION` `Reason`:
-`Developer self-check reopened DEV-024. Preserved HTML for one PDF can display another PDF's page images. Retain the correction while continuing group 3 from DEV-026.`
+`Group 3 Developer self-check reopened DEV-027 for two partial restores that bypass a spending decision and DEV-006 for a retained disagreement omitted from the initial plan. See Major issues after DEV-033 in Plan Notes. Pause before each correction.`
 
 ## Recovery
 

@@ -79,10 +79,12 @@ _RESULT_FILES = (
 _SCHEMA_OUTPUTS = ("schema_notes.json", *_PAIR)
 _SHARED = (_CHECKPOINT, _LEDGER, "uploads.json")
 type _Hash = Annotated[str, Field(pattern=r"^sha256:[a-f0-9]{64}$")]
+type _PdfHash = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 _Retained = TypedDict(
     "_Retained",
     {
         "document.json": tuple[_Hash] | tuple[_Hash, _Hash],
+        "run.json": tuple[_PdfHash, _Hash],
         "translation": dict[_Hash, _Hash],
     },
     total=False,
@@ -168,7 +170,7 @@ class _Index(BaseModel):
     """Bind published outputs and retained inputs to one PDF and permission."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
-    pdf_sha256: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+    pdf_sha256: _PdfHash
     recover_obscured: bool
     candidates: dict[str, _Output]
     outputs: dict[str, _Output]
@@ -176,8 +178,8 @@ class _Index(BaseModel):
     # These records can authorize a write or cleanup, never a read.
     owned_files: dict[str, _File] = Field(default_factory=dict)
     pending_writes: dict[str, _File] = Field(default_factory=dict)
-    # Keep the identity of a withdrawn document and any plain versions that
-    # depend on a pending translation. Neither is a published output.
+    # Keep the identities needed for accounting and for matching plain
+    # versions after withdrawal. None of these hashes publishes a result.
     dependencies: _Retained = Field(
         default_factory=_Retained, exclude_if=lambda hashes: not hashes
     )
@@ -195,6 +197,14 @@ class _Index(BaseModel):
         if active is None or active.inspecting:
             return self.outputs.get(name)
         return self.outputs.get(name) or self.candidates.get(name)
+
+    def _retain_dependencies(self, removed: set[str]) -> None:
+        """Keep evidence for accounting and translation when results are hidden."""
+
+        if "run.json" in removed:
+            self.dependencies.update(_retained_run(self))
+        if "document.json" in removed:
+            self.dependencies["document.json"] = (self.outputs["document.json"].sha256,)
 
 
 class _SchemaChanged(ConfigError):
@@ -346,7 +356,7 @@ def _bind_index(*, active: _Session, digest: str, folder: Path) -> None:
     index.proposal_sha256 = _schema_hashes(index)
     index.candidates.clear()
     index.replacements.clear()
-    index.dependencies = {}
+    index.dependencies = _retained_run(index)
     index.pdf_sha256 = digest
     index.outputs = {
         name: entry
@@ -959,7 +969,7 @@ def _filter_visibility(index: _Index) -> None:
         return
 
     index.proposal_sha256 = _schema_hashes(index)
-    index.dependencies = {}
+    index.dependencies = _retained_run(index)
     removed = _dependents(entries=entries, names=unsafe)
     # Retained answers and reviews need not have a direct file dependency.
     # Keep independent pages and the hashes needed to replace report assets.
@@ -1443,9 +1453,12 @@ def _previous_run() -> tuple[bytes, str] | None:
     folder = active.selected
     _check_index(active=active, folder=folder)
     index = _Index.model_validate_json(active.bindings[folder][1])
-    entry = index.outputs.get("run.json")
-    if entry is None:
+    hashes = _retained_run(index).get("run.json")
+    if hashes is None:
         return None
+    pdf_sha256, run_sha256 = hashes
+    if index.recover_obscured and pdf_sha256 != index.pdf_sha256:
+        raise OutputError("Cannot verify prior spend in run.json.")._for_display()
     path = folder / "run.json"
     _locate(path)
     try:
@@ -1456,9 +1469,9 @@ def _previous_run() -> tuple[bytes, str] | None:
         raise OutputError(
             "Cannot read prior spend from run.json."
         )._for_display() from None
-    if _digest(data) != entry.sha256:
+    if _digest(data) != run_sha256:
         return None
-    return data, index.pdf_sha256
+    return data, pdf_sha256
 
 
 def _proposal_current(*, path: Path, sha256: str) -> bool:
@@ -1506,6 +1519,8 @@ def _publish(*, data: bytes, path: Path, snapshot: _Output | None = None) -> Non
         return
     _withdraw(folder=folder, index=index, names={name}, replacement=entry)
     files.replace_bytes(data=data, path=path)
+    if name == "run.json":
+        index.dependencies.pop(name, None)
     if name == "schema_proposed.json":
         # Only the completed rename establishes the proposal's file identity.
         entry.fingerprint = _schema_fingerprint(entry=entry, index=index)
@@ -1792,14 +1807,24 @@ def _result_matches(*, entry: _Output, name: str, value: dict[str, Any]) -> bool
 def _retained_inputs(index: _Index) -> _Retained:
     """Carry held plain versions only for the document being published."""
 
-    if "document.json" in index.replacements:
-        active = _ACTIVE.get()
-        if active is not None and active.pending_plain:
-            return {"translation": active.pending_plain}
-        return {}
     retained = index.dependencies.copy()
     retained.pop("document.json", None)
+    if "document.json" in index.replacements:
+        retained.pop("translation", None)
+        active = _ACTIVE.get()
+        if active is not None and active.pending_plain:
+            retained["translation"] = active.pending_plain
     return retained
+
+
+def _retained_run(index: _Index) -> _Retained:
+    """Keep the original PDF and run hashes for checking prior spend only."""
+
+    entry = index.outputs.get("run.json")
+    if entry is not None:
+        return {"run.json": (index.pdf_sha256, entry.sha256)}
+    hashes = index.dependencies.get("run.json")
+    return {"run.json": hashes} if hashes is not None else {}
 
 
 def _review(
@@ -2324,8 +2349,7 @@ def _withdraw(
         index.outputs
     )
     discarded = {key for key in names.intersection(index.candidates) if _is_answer(key)}
-    if "document.json" in removed:
-        index.dependencies["document.json"] = (index.outputs["document.json"].sha256,)
+    index._retain_dependencies(removed)
     if (
         "document.json" in names
         and replacement is not None

@@ -300,7 +300,9 @@ class _State(BaseModel):
                 receipts = groups[run_id, name]
                 if not proof._covered(receipts):
                     self._shortfall(_Shortfall(proof=proof, reason="run_shortfall"))
-                settled = max(0, len(receipts) - step.requests)
+                # Restoring a missing response accounts for that response
+                # alone. Only additional receipts can settle open attempts.
+                settled = max(0, len(receipts) - proof.requests)
                 if pending[run_id, name] + settled < step.unresolved_attempts:
                     self._shortfall(_Shortfall(proof=proof, reason="folder_shortfall"))
 
