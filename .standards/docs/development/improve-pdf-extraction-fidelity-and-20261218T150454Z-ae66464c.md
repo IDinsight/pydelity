@@ -125,6 +125,10 @@ The [eleventh group 1 check](#eleventh-group-1-check-and-correction)
 restored DEV-007. In the cases checked, pictures and fills hidden
 by clipped paint, shading or masks no longer change verifier requests
 or saved review.
+The [twelfth group 1 check](#twelfth-group-1-check-and-correction)
+restored DEV-007. Moving a masked mark between identical displayed
+choices no longer reveals its position through missing label or
+field hints in the reproduced cases.
 Groups 1 through 4 are complete at the Developer level. Fifteen of 32
 findings and 28 of 77 primary cases have their assigned implementation.
 Formal disposition remains with Reviewer. All 18 batches and resolved
@@ -1634,6 +1638,137 @@ locally, then confirm clean reuse.
   partially exposed pairs across clips, shading and masks. Preserve
   recovery frame 1 and wait for DEV-037 only. Suggested commit
   `fix(extraction): keep covered graphics out of verifier hints`.
+
+#### Twelfth group 1 check and correction
+
+- **Finding.** The user requested another major-only review and fixes.
+  Reopened DEV-007,
+  [F-012](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-012)
+  and I-01 in batch 1. A mark hidden by a soft mask disclosed its
+  location through a missing label or field value. No new major
+  issue found in DEV-019,
+  [F-018](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-018)
+  and I-03 in batch 4. The approved plan, names, contracts and
+  recovery assignment stand. Formal disposition remains with Reviewer.
+- **Inputs.** Assessed the clean checkout on `tz6/evals` at
+  `3a7795f6cc49553570c6a4e1369dc670d9b1a970`, source
+  `71edd90d04689488e0dae5f426fb9e96296b13f2`, tests
+  `d491308ce053cc437ee51470c42d296182dedc99`. The preceding source
+  change matched the [eleventh check](#eleventh-group-1-check-and-correction).
+  Reconciled active work, handoff, recovery frame, requirements,
+  design, decisions, project context, AB, AE, implementation review,
+  verification and both complete issue reports. Input hashes match
+  DEV-007. Ran from the repository root on macOS with Python 3.13.9
+  and PyMuPDF 2.1. Used `.venv/bin/python -B -c`,
+  `.venv/bin/python -B -` and `PYTHONPATH=src .venv/bin/python -B -`
+  with synthetic forms, approved fixtures, disposable folders,
+  dummy keys, loopback stand-ins and a guard against outside requests.
+- **Before.** Moved an invisible mark between Accept and Refuse.
+  All 27 pairs across three stand-ins matched at 72, 144, 200 and
+  300 dpi. In 18 pairs only the untouched label reached the extractor,
+  verifier and both retries. The saved page input hashes differed.
+  Nine pairs lost both labels. A visible checked control could also
+  lose its state. Inside fields the position of an invisible letter
+  could change the submitted value. Confirmed this in four text pairs
+  and one combo box pair against a disposable `git archive HEAD src/pydelity`.
+  The list box already matched and stayed a regression control.
+- **Correction.** The overlap check treated the drawings that build
+  the mask as page ink and used the full bounds of later marks even
+  under zero opacity. In `utils/visibility.py` share the mask with
+  text, controls and graphics. Recording only fills still gave away
+  the marked choice with strokes, images, lettering and additional
+  clips. Let MuPDF record the mask operations in order, including
+  nested masks and transfer functions. Sample opacity on a blank
+  rectangle within the affected bounds. Keep uncertain marks out of
+  hints. Exclude mask lettering from both text passes because MuPDF
+  can skip picture masks during the second pass. In a field, separate
+  a fully clipped text run from the displayed value. Withhold possible
+  fragments when blocked letters extend beyond the remaining ink.
+  Changed the visibility proof from `5b18b528de91ab45` to
+  `8bb3bdfad10280ba` (SHA-256 prefixes). No schema or version change.
+- **Local evidence.** Across four rotations and with styles off and on,
+  512 hidden label pairs and 512 hidden checkbox or radio pairs
+  matched each other and the unmarked controls on pixels, facts
+  except measurement time and text. Each series also passed 192
+  distinct visible pairs. Tested filled, outlined and stroked marks,
+  pictures, holes, disjoint paths, alpha, luminosity, nested masks
+  and inversion. All 96 hidden field pairs matched, 36 visible pairs
+  stayed distinct and 36 possible fragments stayed unconfirmed.
+  In 160 injected mask failures, incomplete reads withheld hints.
+  Sixteen reduced mask limits kept the conservative overlap check.
+  Successful reads restored the expected results.
+- **Requests and reuse.** Across the mask and field checks, all 352
+  hidden pairs matched on page request bodies after normalizing
+  generated message and response IDs, facts, text, hashes, hints,
+  issues, estimates and usage. These included 88 clean, 132 corrected
+  and 132 exhausted pairs. All 48 visibly different pairs remained
+  distinct. One page request without verification, two for clean
+  verification and four on retry. Each used 3,000 simulated input and
+  600 output tokens with zero cache tokens. Repeats sent nothing.
+  The field comparison initially regenerated PDF IDs and counted just
+  one run in a cumulative ledger. Reused identical bytes and checked
+  both runs. All 12 prior field pages stayed unavailable until refreshed.
+  Separately seeded 12 affected extractions and complete and suspended
+  scans. All 14 loads withheld stale results. Estimates preserved
+  files. Estimates and local measurement sent no requests. Refresh
+  used six mock model requests per extraction and nine per scan, then
+  zero on repeat. Mixed published and suspended pages, neutral
+  metadata and Z, AA, AF, T, W, R, S and U passed.
+- **Diagnostics.** AE retained the correction evidence with 14 safe
+  logs and extras across eight decisions. All four native display
+  settings passed. Repeated the 36 normal and verbose CLI cases and
+  12 repeats from the [tenth diagnostic check](#tenth-group-1-diagnostic-correction).
+  A global display list fault also disabled ordinary page rendering.
+  The uncaught direct API exception reached the harness traceback.
+  Isolated the mask fault and repeated ten failures on three providers.
+  No injected markers or tracebacks in process output, including
+  60 CLI declines. Separately caught the ordinary render error in
+  three API calls. Six CLI runs continued past survey, exited 1 and
+  kept the marker out of diagnostics and failed run records.
+- **Regression.** Original AB, 160 ambiguous and 16 positive page
+  request pairs passed. Repeated the earlier control, layer, field,
+  adjacent value and graphics checks. Results matched the eleventh
+  check, including 76 complete or partial field cases and six rotated
+  adjacent pairs with different pixels and equal measurements.
+  Repeated 512 covered and 544 exposed graphic pairs, 320 hidden and
+  160 visible pairs each for clipped labels and controls, graphics
+  and clipping faults, repeated lines and independent OCR counts.
+  First-page measurements, lines, styles, image placements and fills
+  matched HEAD for the scan, Arabic publication, Japanese gazette
+  and blank and in-memory filled W-9. Both W-9 facts matched with
+  23 fields each.
+- **Repository checks.** Repeated the focused and wider pytest
+  commands from the [first check](#group-1-check-and-correction-after-group-4)
+  and the [second diagnostic check](#second-group-1-diagnostic-correction).
+  Included the PDF and rendering additions to the focused selection.
+  Kept the paid, replay and four recovery exclusions. Focused
+  exited 1 with 87 passed, two failed and five warnings in 24.36
+  seconds. Both radio cases at `test_probe.py:598` expect false from
+  empty appearances. The approved rule requires unknown. The wider
+  entry run exited 1 with 656 passed, 39 failed and 42 warnings in
+  125.46 seconds. The final isolated run also exited 1 with
+  656 passed, 39 failed and 42 warnings in 126.33 seconds. Sorted
+  failing IDs matched the baseline, including both focused failures.
+  All 39 remain unresolved for full revalidation.
+  Repeated DEV-033's spending selection with
+  `--tb=line --show-capture=no`. All 26 passed with 26 warnings
+  in 7.99 seconds. Repeated DEV-007's engineering commands and
+  checked formatting on `src/pydelity/utils/visibility.py`. Ruff,
+  ty, 17 checkout import identities, 100% docstring coverage,
+  workflow, Markdown, assignment and diff checks passed. SHA-256
+  of `git diff HEAD -- src/pydelity` is
+  `652d0ea3b4fc71f2056dd4c17da0063c1830ebd027a487c54049d907b71b0bd3`.
+- **Limits and resumption.** Restored DEV-007 to DONE. Uncertain
+  or oversized masks and partial fields can cost advisory hints.
+  Old files remain on disk. Refresh can require normal paid calls
+  under consent. Whole-PDF transmission remains an exposure.
+  No live calls, recovery of obscured content, private PDF or saved
+  run changes, other role edits, Windows or Python 3.14 check or
+  commit. Independent testing should repeat the invisible and
+  exposed mark pairs, fragment controls and refresh with the same
+  PDF bytes. Preserve recovery frame 1. Wait for DEV-037 only.
+  Suggested commit
+  `fix(extraction): prevent masked marks from revealing choice locations`.
 
 ---
 
