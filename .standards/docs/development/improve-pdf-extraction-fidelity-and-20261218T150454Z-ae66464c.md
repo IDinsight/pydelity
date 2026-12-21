@@ -74,6 +74,9 @@ DEV-034 begins group 4 by keeping impossible table joins from dropping
 rows or stopping assembly. DEV-035 keeps mixed source content attached
 to its places through assembly, projection and restart.
 DEV-036 keeps malformed proposed keys from controlling record merges.
+The [first group 4 check](#first-group-4-check-and-correction)
+corrected DEV-035 so assembly keeps mixed items whole and detects
+overlapping omissions before copying a chain.
 Groups 1 through 4 are complete at the Developer level. Fifteen of 32
 findings and 28 of 77 primary cases have their assigned implementation.
 Formal disposition remains with Reviewer. All 18 batches and resolved
@@ -6159,7 +6162,9 @@ the inventory.
 
 `projecting/places.py` document and leaf construction, `projecting/support.py`
 and `projecting/merging.py`. Also `assembling/chains.py` source inventory
-for a retained item with both entries and cells.
+for a retained item with both entries and cells, counts of omitted atoms,
+and `assembling/validators.py` for coverage of retained content in a chain.
+Share the existing content check in `extracting/validators.py`.
 
 **Expected Outcome**
 
@@ -6305,6 +6310,145 @@ without an exception.
   primary cases. Preserve all 18 batches, resolved controls, the ninth
   group 3 check, the handoff and recovery frame 1. No gate reached.
   Wait for explicit continuation with DEV-036 only.
+
+#### First group 4 check and correction
+
+- **Assignment.** The user requested a major-only check and fixes before
+  continuing. Reviewed all three group 4 steps in batch 6. Reopened
+  only DEV-035,
+  [F-029](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-029)
+  and I-33 for the source inventory that assembly checks before copying.
+  Both failures below concern that check. The bounds in DEV-034
+  ([F-022](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-022),
+  I-18) and key rules in DEV-036
+  ([F-030](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-030),
+  I-28) remain controls. No change to approval, contracts, names, primary
+  assignments or formal disposition.
+- **Inputs.** Started clean at `/Users/tzz/Projects/private/idi/pydelity`,
+  macOS, Python 3.13.9, `tz6/evals`, HEAD
+  `518f5ae33ab2d3c992920c4195a521f7530ed0f3`. Reviewed the three commits
+  since `8eb705d0`. Source tree `40d64f2abea8a057ae925923db3996da40d418b1`,
+  tests `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan and state
+  SHA-256 prefixes `512b9ae2801854ba` and `7df6ddc75cd2bdb0`. Rechecked
+  handoff, frame 1, approved scope, design including lines 667–675 and
+  1034–1056, context, verification, decisions, implementation review,
+  original reproductions and both supplementary reports. These inputs
+  matched the hashes in the original DEV-035 check.
+- **Reproduction.** Ran `PYTHONPATH=src .venv/bin/python -B -` with the
+  review's offline setup, dummy credentials, temporary roots, blank pages,
+  loopback providers, external connections blocked and supplement disabled.
+  On two pages, append two one-row tables with zero headers. Copy both
+  rows into one table. A retained field on the first item lost both
+  prompt and value. A picture or text on the second item also disappeared.
+  Only the four cell texts remained. Joining two text items lost an extra
+  field. With a table on the first text item, the whole reference counted
+  its cells but copied only text. The final `check_atoms` raised
+  `AssemblyError` on the first run and on every restart.
+- **Overlapping omissions.** Use two two-row tables and two retained
+  pieces for the same items. Append with one repeated header and merge a
+  split row with zero headers and a repeat of its first cell. Both counts
+  fit. The duplicate verdict warning remained. Copy both earlier rows and
+  the second later row. A set counted the first later cell once, but the
+  row and cell omissions counted it twice in `check_atoms`. Both piece
+  orders stopped assembly, including restart with zero requests.
+- **Correction.** Share the existing field check in
+  `src/pydelity/extracting/validators.py` with
+  `assembling/validators.py`. Require a whole copy of any chain item
+  with extra content. In `assembling/chains.py`, retain the count for
+  each omitted source. Check each source once across omissions and units
+  before copying. Preserve the original diagnostics and the existing
+  strict assembly `coverage` check, retries and `chain_split` path.
+  No change to projection hints, header bounds, schema rules, request
+  identities or publication.
+- **Results.** All eight mixed cases preserved the items on both pages.
+  Clean text and table chains joined. All ten loaded and resumed without
+  a request. Both overlap orders split and kept all eight cells with no
+  omissions. A single valid repeat and an identical duplicate each
+  omitted the header once. Accepted a safe split and a clean join on the
+  first correction. Rejected two lossy corrections through three attempts
+  each. Checked windowed validation, independent neighboring chains,
+  repeated items, box links and whole fields, pictures and formulas with
+  and without extra content. No loss on a whole copy.
+- **Reuse.** Used `.venv/bin/python -B -`, `git archive HEAD src/pydelity`
+  in a temporary directory and separate interpreters. Reproduced both
+  failures on the committed source, including reversed omissions. The
+  checkout finished those runs with unchanged chain files and ledger,
+  zero planned and actual requests and zero cost. A completed document
+  written by HEAD was reused unchanged, including its missing field.
+  With the document set aside in a disposable copy, local assembly
+  restored the field without a request. No migration of published results.
+- **Interruption.** Forced failure and cancellation after the join was
+  saved. Both runs went from running to failed or interrupted with nine
+  responses and no document. Estimates left the current index untouched.
+  Both completed with zero additional requests. Paused after 1, 5, 6, 9
+  and 10 responses. Refusal at USD 0.0001 preserved the ledger. Only
+  projection ran on resume. Corrected a fixture name collision and an
+  indentation error in temporary checks before repeating them.
+- **Group controls.** Repeated 900 AG applications across both sources,
+  missing and empty tables, negative, zero, legal and excessive counts.
+  80 applied and 820 were skipped. Thirteen exhausted cases retained
+  their rows. Zero replaced a bad decision. Corrections of −2 and 3
+  failed without replacing a legal zero. Rechecked AJ and AK with 16
+  mixed and clean inventories and 13 copy and quote cases. Ran
+  `PYTHONPATH=src .venv/bin/python -B -c` for 342 key structures, 36
+  applicable node pairs, 63 fallback cases and 100 object merges.
+  Eleven retained schema and citation cases passed, including an
+  invalid referenced key, a valid one and same-window duplicates.
+- **Together.** Two sections each cited a cell. Used Opus 5.5, GPT-6.3
+  Astra and Gemini 4 Neon stand-ins with 0, 1 and 2 assembly retries
+  respectively. Each saw a mixed table, with duplicate and single keys
+  for a zero header count, then a negative count with styles off. Both
+  cells kept support and the field remained uncovered. Duplicate keys
+  left two records and a warning. A valid key merged to one. Estimates
+  allowed 23, 25 and 27 requests. Actual responses by provider were
+  15/13/16, 16/14/16 and 17/15/16. Synthetic totals were USD
+  0.360/0.312/0.384, 0.768/0.672/0.768 and 0.306/0.270/0.288. Each
+  response reported 3000 input and 600 output tokens with no cache use.
+  Each case sent 12–16 images at 1688 × 2184. No unresolved attempts.
+  Load, free restart and paired rebuild after moving the temporary
+  coverage file agreed.
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --show-capture=no --disable-warnings -n 4 \
+  tests/pydelity/projecting/test_projection.py \
+  tests/pydelity/assembling/test_chains.py \
+  tests/pydelity/verifying/test_validators.py \
+  tests/pydelity/report/test_html.py \
+  tests/pydelity/assembling/test_assembly.py \
+  tests/pydelity/extracting/test_validators.py \
+  tests/pydelity/proposing/test_validators.py
+```
+
+- **Existing tests.** The focused run exited 0 with 273 passed and
+  28 warnings in 45.09 seconds, then 43.87 seconds after counting
+  omissions. Repeated the wider DEV-035 `tests` command above verbatim,
+  retaining the paid, replay and recovery exclusions. Before, after
+  the mixed check and after counting omissions it exited 1 with 656
+  passed, 39 failed and 42 warnings in 125.43, 127.30 and 125.13 seconds.
+  Sorted failure IDs matched each other and DEV-036. With the focused
+  flags and the eight failing node IDs in assembly, extraction, break
+  verification, proposal and pipeline, all eight failed again in 6.65
+  seconds with 26 warnings. Four error matches, two log assertions and
+  two leftover file assertions. All 39 remain unresolved.
+- **Engineering.** Passed `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache src/pydelity/assembling/validators.py src/pydelity/assembling/chains.py src/pydelity/extracting/validators.py`,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  at 100% with a temporary badge. Verified 17 imports with
+  `.venv/bin/python -B -c`, `find_spec` and `Path.samefile`.
+  `git diff HEAD -- src/pydelity | shasum -a 256` gave
+  `0b6b0d8be74bef472ff127ef653513d75a6c8c24c5ebed384d99000b0723ccac`.
+- **Limits and resumption.** No live calls, real charges, recovery of
+  obscured content, private PDF or saved run changes. No Windows or
+  Python 3.14 run. Preserved tests, reports and independent evidence.
+  Suggested commit `fix(assembly): reject joins that lose or double-count sources`.
+  No commit. Passed `node .standards/bin/check.mjs`,
+  `markdownlint-cli2 --no-globs` on this plan and `.standards/STATE.md`,
+  and `git diff --check`. Checked the assignment counts, input hashes,
+  unchanged ninth group 3 entry, controls, frame 1 and continuation
+  with `.venv/bin/python -B -`. All 18 batches remain. After correction
+  27 steps are done and 35 remain. No gate reached. Pause for explicit
+  continuation with DEV-037 only.
 
 ---
 

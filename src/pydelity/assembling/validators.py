@@ -59,6 +59,7 @@ from pydelity.assembling.schemas import (
     Separator,
 )
 from pydelity.extracting.schemas import Item, TableCell
+from pydelity.extracting.validators import extra_content
 from pydelity.review import AssemblyCheckName, CheckFailure
 from pydelity.surveying.schemas import ItemKind
 from pydelity.utils.check_retries import failure_groups
@@ -809,6 +810,47 @@ def _merged_table_problems(  # noqa: PLR0913 - the rows and what they join
                 f"both, and every other row of {item} must come {needed} that row"
             )
     return problems
+
+
+def _mixed_item_failures(
+    answer: ChainAnswer, *, context: ChainContext
+) -> list[CheckFailure]:
+    """Find mixed items the answer does not copy whole.
+
+    A row reference can account for every cell without copying a field on the
+    same item. Only a unit that copies the whole item keeps all its content.
+
+    Parameters
+    ----------
+    answer
+        The proposed join.
+    context
+        The chain's context.
+
+    Returns
+    -------
+    list[CheckFailure]
+        One failure for each such item.
+    """
+
+    whole = {unit.item for unit in answer.units}
+    failures = []
+    for item_id in context.chain.items:
+        if item_id in whole:
+            continue
+        page_index, item = context.items[item_id]
+        extra = extra_content(item)
+        if extra:
+            failures.append(
+                _failure(
+                    check="coverage",
+                    details={"item": item_id},
+                    message=f"{item_id} also has {', '.join(extra)}. Keep the item "
+                    "whole or set joined to false.",
+                    page_index=page_index,
+                )
+            )
+    return failures
 
 
 def _neighbors(sources: Sequence[str], earlier: str, later: str) -> bool:
@@ -1817,12 +1859,12 @@ def _uses(answer: ChainAnswer) -> list[_Use]:
 
 
 def check_coverage(answer: ChainAnswer, context: ChainContext) -> list[CheckFailure]:
-    """Check that every piece of the chain's content is in exactly one unit.
+    """Check that every piece of the chain's content has one place.
 
-    Every atom of the chain's items that the verdicts do not leave out must be named
-    once across the units, by its item, entry, row or cell. The figures a cell shows
-    do not count. No two units may start with the same item, since a unit's ID comes
-    from its earliest item. An answer that cannot join the chain passes.
+    Each atom must occur once across the units and the omissions. The figures
+    a cell shows do not count. An item with extra content must be copied whole.
+    No two units may start with the same item, since a unit's ID comes from its
+    earliest item. An answer that cannot join the chain passes.
 
     Parameters
     ----------
@@ -1834,23 +1876,21 @@ def check_coverage(answer: ChainAnswer, context: ChainContext) -> list[CheckFail
     Returns
     -------
     list[CheckFailure]
-        A failure for each item with atoms in no unit, each item with atoms in more
-        than one place, and each unit that starts with the same item as an earlier
-        one.
+        A failure for each mixed item not copied whole, each item with atoms in
+        no place or in more than one place, and each unit that starts with the
+        same item as an earlier one.
     """
 
     if not answer.joined:
         return []
     uses = _uses(answer)
-    used: Counter[Reference] = Counter()
+    used = context.left_out_atoms.copy()
     for use in uses:
         found = None if use.place == "figure" else context.parse(use.reference)
         if found is not None and found.item in context.chain.items:
             used.update(context.atoms(found))
-    expected = [
-        atom for atom in context.member_atoms if atom not in context.left_out_atoms
-    ]
-    failures = []
+    expected = context.member_atoms
+    failures = _mixed_item_failures(answer, context=context)
     for label, atoms in (
         ("is in no unit", [atom for atom in expected if not used[atom]]),
         ("is named more than once", [atom for atom in expected if used[atom] > 1]),
@@ -1863,9 +1903,8 @@ def check_coverage(answer: ChainAnswer, context: ChainContext) -> list[CheckFail
                     "coverage",
                     f"{named}"
                     + (f" and {rest} more" if rest > 0 else "")
-                    + f" {label}; "
-                    "each piece of the chain's content that is not left out goes in "
-                    "exactly one unit",
+                    + f" {label}. "
+                    "Count each piece once across the units and the omissions.",
                     details={"atoms": [str(atom) for atom in group], "item": item},
                     page_index=group[0].page_index,
                 )

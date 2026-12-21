@@ -2787,15 +2787,18 @@ class ChainContext:
         return joins
 
     @cached_property
-    def left_out_atoms(self) -> set[Reference]:
-        """The atoms of the chain's content that the verdicts leave out."""
+    def left_out_atoms(self) -> Counter[Reference]:
+        """How many times the verdicts leave out each atom of the chain.
+
+        A repeated row and a separate repeat of one of its cells overlap.
+        """
 
         items = {item_id: item for item_id, (_, item) in self.items.items()}
-        return {
+        return Counter(
             atom
             for record in self.left_out
             for atom in _left_out_atoms(record, items=items)
-        }
+        )
 
     @cached_property
     def member_atoms(self) -> list[Reference]:

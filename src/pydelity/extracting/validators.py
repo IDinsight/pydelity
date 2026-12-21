@@ -58,6 +58,7 @@ from pydelity.extracting.schemas import (
     ColumnOrder,
     ExtractionCheckResult,
     ExtractionHintResult,
+    Item,
     PageAnswer,
     PageContext,
     TextComparison,
@@ -1184,8 +1185,7 @@ def _item_content_problems(item: AnswerItem) -> list[_Problem]:
     used = _KIND_FIELDS[item.kind]
     problems = [
         _Problem(f"sets {name}, which a {item.kind} item does not use")
-        for name in _CONTENT_FIELDS
-        if name not in used and getattr(item, name) is not None
+        for name in extra_content(item)
     ]
     problems += [
         _Problem(f"has no {name}, which a {item.kind} item needs")
@@ -3234,6 +3234,28 @@ def comparison_status(
     if found < _FOUND_SHARE * answer_trigrams.total():
         return "text_layer_mismatch"
     return "compared"
+
+
+def extra_content(item: AnswerItem | Item) -> list[str]:
+    """List the content fields an item fills outside its declared kind.
+
+    Parameters
+    ----------
+    item
+        The proposed or retained page item.
+
+    Returns
+    -------
+    list[str]
+        The extra fields in the order the content check reports them.
+    """
+
+    used = _KIND_FIELDS[item.kind]
+    return [
+        name
+        for name in _CONTENT_FIELDS
+        if name not in used and getattr(item, name) is not None
+    ]
 
 
 def hint_issues(
