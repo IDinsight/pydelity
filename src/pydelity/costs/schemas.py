@@ -258,10 +258,9 @@ class MaxCostWarning(_Record):
     """The ``max_cost`` setting."""
 
     projected_usd: Money | None
-    """The spend the run could reach: the folder's spend so far, plus the most that
-    requests still waiting for an answer can cost, plus the remaining expected cost
-    (``plan``) or the request's maximum (``request``). It is ``None`` when history
-    is incomplete or a prior or pending charge is unknown."""
+    """Prior spend and live holds, including the proposed reservation for a
+    request check. A plan check also includes the expected cost of unsent jobs.
+    The projection is ``None`` when history is incomplete or a charge is unknown."""
 
     spent_usd: Money
     """What the output folder's ledger had recorded before the check."""

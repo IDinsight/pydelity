@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Twenty-three of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Twenty-four of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -54,10 +54,12 @@ visible readings after a matching local failure. DEV-006 distinguishes
 planned request counts from fixed ceilings. DEV-031 refreshes those
 estimates as chains, mappings and replacement requests become known.
 DEV-032 checks each request against the disclosed plan for that invocation.
+DEV-033 checks pending work together with reservations and prior spend.
+Group 3 is complete.
 Twelve of 32 findings and 25 of 77 primary cases have their assigned
 implementation. Formal disposition remains with Reviewer. All 18 batches
 and resolved controls remain in the plan. Pause for explicit continuation
-with DEV-033 only.
+with DEV-034 only.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -4793,7 +4795,7 @@ cancellation and Python without prompts.
 
 ### DEV-033 — Keep the limit decision and holds independent of consent
 
-`Status`: `PENDING` `Depends On`: `DEV-032` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-032` `Acceptance`:
 `AC-023, AC-024, AC-025, AC-027, AC-028, AC-033`
 
 Batches 5 and 12 · Limit and admission
@@ -4823,6 +4825,149 @@ jobs against a cap at initial and later growth. Include unpriced history, early
 exit, retry, range and multi-sheet review. Check worst-case input rate, no
 duplicate hold, no waiting send after denial, CLI question count, Python limit
 failure, explicit override and safe restart.
+
+**Developer results for the approved revision**
+
+- **Assignment.** The user continued with DEV-033 only. Group 3, batches
+  5 and 12, AC-023, AC-024, AC-025, AC-027, AC-028 and AC-033.
+  Exercised [F-016](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-016)
+  and [F-039](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-039)
+  with I-05, I-74, I-59, I-10, duplicate I-11, I-44 and I-72. No new
+  primary assignment or formal disposition.
+- **Inputs.** Repository root on macOS, Python 3.13.9, `tz6/evals`, clean
+  entry HEAD `a624539c8ff261731293c6d592e4f69c0bf6c86a`, `src` tree
+  `57c2e1cd005aa0d845e3cd2f154c45317a95b012` and `tests` tree
+  `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan and state SHA-256
+  prefixes `2503cb4be893bd8b` and `52e468f2dd90d9af`. The source diff from
+  `2935595` matched DEV-032. Rechecked the assignment, frame 1, approved
+  names, plan, report correction after DEV-005, scope lines 226–269 and
+  291–296, design lines 749–776, 778–895, 926–946, 972–975 and 1127–1142,
+  decisions lines 42–46, 63–71 and 193–207, context lines 427–469,
+  verification lines 88, 177 and 279–285, review AC, AL3, B and lines
+  2558–2576 and 2956–2974. Read both supplementary reports in full
+  including `artifacts/issues_to_fix.md` lines 298–315, 384–465 and
+  488–542 and `artifacts/issues_validation.md` lines 466–500, 559–686
+  and 1838–1851. Kept the supported boolean API and exclusions.
+- **Reproduction.** Ran `PYTHONPATH=src .venv/bin/python -B -` with
+  temporary directories, dummy keys, loopback providers, synthetic pages,
+  `irs_form_1040a_1965_scan.pdf`, external sockets and replay blocked.
+  With USD 1 available, a USD 0.70 reservation and USD 0.40 pending
+  passed without a decision. Both jobs sent. Canceling the first check
+  while the second waited also let that second job through. With five
+  chains, review on, no check retries and 2,000 output tokens per request,
+  the revised estimate plus four receipts was USD 0.987750. The first
+  reservation increased it to USD 1.007395. At USD 0.99 all 14 sent
+  without a limit decision. This demonstrates an omitted check. The
+  simulated receipts alone did not exceed that limit.
+- **Cause and correction.** In `src/pydelity/costs/budget.py`, send
+  checks omitted other pending jobs. The separate replacement check used
+  the expected price even when the reservation was higher. Cancellation
+  handling covered only synchronous admission. Under the shared lock,
+  combine prior spend, outstanding holds and the proposed reservation
+  with remaining work from the grant. Exclude the admitted job and add
+  zero for an existing hold when rechecking after a settlement. Use the
+  same ledger snapshot and one decision. Reject a prior denial before
+  consuming another job. Close admission on cancellation throughout the
+  reservation and release every hold on exit. Clarified the existing
+  warning amounts in `src/pydelity/costs/schemas.py`. Pricing, wrapper,
+  accounting, runner and CLI already supplied the required bounds, durable
+  attempts, retry counts and decisions. No public shape or version change.
+- **Races.** With two jobs queued under the lock, the combined USD 1.10
+  forecast and USD 1.01 reservations each stopped both sends with one
+  decision. USD 1.00 passed with two sends. The override allowed both
+  approved jobs once. Canceling during the check or limit question sent
+  neither. After growth, caps of USD 0.99 and 1.01 stopped at projections
+  of USD 1.007395 and 1.027040 with only four receipts. Each fresh
+  approved run added ten, then zero on reuse. Forced settlement between
+  reservation and registration. USD 0.35 settled plus USD 0.40 held and
+  USD 0.25 pending passed at USD 1.00. USD 0.50 settled stopped the next
+  job at USD 1.15. An unpriced response stopped it with a null projection
+  and still required a decision at restart. No holds remained.
+- **Decisions.** Python refused by default with `BudgetExceededError`.
+  An initial CLI overrun asked one limit question. Later growth asked one
+  ordinary and one limit question. Refusal exited 3. `--yes` asked neither.
+  A changed role or undisclosed growth still stopped before the extra
+  request. Repeated first requests, borrowed retries and an exhausted
+  retry stopped too. AL3 settled four after the correction and zero on
+  reuse. Checked disagreement, mapped and unmapped headers, one and five
+  chains, later reviews, paused work and unchanged repeats.
+- **Pricing and images.** Verified ordinary, read, write and zero rates
+  on three providers with a four-page attachment and two-page range,
+  three images, instructions, tools, output schema, two earlier answers
+  and 10,001 maximum output tokens. At 272,000 and 272,001 input tokens
+  and 1,111 maximum output, Astra held USD 2.76444 and 5.50668.
+  Used the full runner for status because standalone extraction has no
+  run record. One sheet plus the clean page passed at USD 4 with an
+  enlarged per-image allowance. Four sheets plus the clean page required
+  USD 5.006861 and stopped before review. A fresh override repeated the
+  unfinished extraction and its review. The next run reused that page without a send.
+- **Failures.** Failed intent writes and failed final destination checks
+  sent nothing. A definitive 400, ambiguous 500 and canceled send each
+  used one attempt and left no charge or hold. The latter two retained
+  one unresolved ID each. Added the SDK timing attribute to the temporary
+  stream after the first probe timed out. Early close and partial
+  cancellation recorded only the closing 201 input and 23 output tokens
+  once at USD 0.000224. Empty cancellation retained an open ID. Failed
+  writes before and after append left USD 0.024 with one unresolved ID
+  and USD 0.048 with none respectively. Refusal added zero, restart one
+  and repeat zero. A 35-byte final fragment gave a null projection even
+  at USD 100. Approved Spanish work added two responses and retained the
+  gap at USD 0.264. The intact control reached USD 0.288.
+- **Regressions.** Claude Opus 5.5, GPT-6.3 Astra and Gemini 4 Neon
+  stand-ins each gave six context rejections, 22 settled responses and
+  zero on reuse. Checked range retries, upload replacement, text fallback,
+  split chains and the 20-response runs at USD 0.480, 0.960 and 0.360.
+  Repeated shortened and restored ledgers and all 17 Z, AA and AF controls.
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=no --disable-warnings -n 4 \
+  --ignore=tests/pydelity/extracting/test_replay.py \
+  --deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models \
+  --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant \
+  --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results \
+  --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest \
+  tests/pydelity/pipeline/test_runner.py tests/pydelity/costs tests/pydelity/test_context_window.py \
+  tests/pydelity/providers/test_ledger_model.py \
+  tests/pydelity/test_cli.py tests/pydelity/test_api.py
+```
+
+- **Existing tests.** Entry, first and final focused runs exited 1 with
+  116 passed, 26 failed and 31 warnings in 36.14, 33.39 and 37.47 seconds.
+  Identical failure IDs. Ran
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --show-capture=no --disable-warnings tests/pydelity/costs/test_budget.py tests/pydelity/providers/test_ledger_model.py tests/pydelity/test_context_window.py::test_a_page_range_is_held_to_max_cost_before_it_is_sent`.
+  28 passed, nine failed, eight warnings in 17.17 seconds. Seven assertions
+  expected fixed ceilings on conditional work, one omitted accounting and
+  one expected a retained provider exception cause.
+- **Warning regression.** With `tests` as the only positional path and
+  the same exclusions, the first wider run exited 1 with 655 passed,
+  40 failed and 42 warnings in 124.89 seconds. Isolated with
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=short --show-capture=no --disable-warnings tests/pydelity/verifying/test_verification.py::test_break_requests_sent_at_once_are_held_to_max_cost_together`.
+  One failed with five warnings in 2.24 seconds. Adding USD 4 pending
+  to two USD 32 holds had changed the reservation warning. Keep the
+  `request` amount when reservations alone exceed the limit. Use `plan`
+  for an overrun caused by the remaining forecast. Repeated this test,
+  one passed with five warnings in 2.87 seconds. Final wider run exited 1,
+  656 passed, 39 failed and 42 warnings in 133.92 seconds. All failed
+  IDs matched DEV-032. With the same wide command and
+  `-k 'max_cost or highest_cost or earlier_spend or check_before_spending or stops_before_spending or astra_s_input_total'`,
+  26 passed with 26 warnings in 7.05 seconds.
+- **Checks.** Wrapped one long condition after the initial Ruff check.
+  Passed `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --check --no-cache src/pydelity/costs/budget.py src/pydelity/costs/schemas.py`,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src` at
+  100%. Checked `find_spec` and `Path.samefile` on the package and 25
+  modules with `.venv/bin/python -B -c`. Checked assignment counts,
+  `node .standards/bin/check.mjs`, `markdownlint-cli2 --no-globs` on
+  plan and state and `git diff --check`. The final source diff from
+  `git diff HEAD -- src/pydelity | shasum -a 256` gave
+  `1ac55dc77cac5369a48885fa145746c7537e7d1ab9e7682e49630d4297687757`.
+- **Limits and resumption.** Token estimates cannot guarantee an invoice
+  ceiling. No live calls, charges, recovery of obscured content, changes
+  to private PDFs, saved runs, either issue report or other roles' work.
+  No Windows or Python 3.14 check. Group 3 complete. Preserve frame 1
+  and pause for explicit continuation with DEV-034 only. No commit.
+  Suggested commit `fix(costs): include pending work in request budget checks`.
 
 ---
 

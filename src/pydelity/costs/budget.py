@@ -1,10 +1,9 @@
 """Estimate costs and check each request against the approved work and budget.
 
-One decision covers the disclosed work for this invocation. Check the expected
-remaining cost against prior spending and live holds before the first request
-and when the plan changes. Reserve each request's conservative estimated cost
-until it settles or ends without an answer. An unknown price can exceed any
-configured limit.
+One decision covers the disclosed work for this invocation. Before each send,
+combine prior spending, live holds and the expected cost of pending work.
+Replace the sending job's estimate with a conservative reservation until it
+settles or ends without an answer. An unknown price can exceed any limit.
 
 The separate decision about exceeding ``max_cost`` applies at most once per
 run. Accepting it keeps the original scope. Refusing it stops further spending.
@@ -375,12 +374,11 @@ class _Grant:
             _Job(agent="verifier", page_index=pages[0], target=unit), None
         )
 
-    def _expected(self, *, extra: Decimal | None = Decimal(0)) -> Decimal | None:
+    def _expected(self) -> Decimal | None:
         """Exclude dispatched invocations, whose holds or receipts count separately."""
 
         return _sum_or_none(
             [
-                extra,
                 *self._pending.values(),
                 *self._later,
                 *(s.expected_usd for s in self._remaining.values()),
@@ -1030,35 +1028,33 @@ class SpendGuard:
     def _approved(self) -> _Grant:
         """Fail closed even if a caller skipped the first spending decision."""
 
+        if self._declined and self._max_cost is not None:
+            raise _stopped_error(self._max_cost)
         if self._grant is None or self._stopped:
             raise _outside_plan()
         return self._grant
 
     def _check_admission(self, path: Path) -> None:
-        """Confirm the reservation still belongs to an allowed dispatch."""
+        """Require the same ledger for the reservation and the response."""
 
         if path != self._ledger_path:
             raise OutputError(
                 "The request and guard require the same ledger."
             )._for_display()
-        if self._declined and self._max_cost is not None:
-            raise _stopped_error(self._max_cost)
 
     async def _check_change(self, estimate: StepEstimate, *, reason: str) -> None:
         """Show the revised work and check it while holding the admission lock."""
 
         self._disclose(estimate, reason=reason)
-        if estimate.planned_requests:
-            await self._check_remaining()
-
-    async def _check_remaining(self, *, extra: Decimal | None = Decimal(0)) -> None:
-        """Recheck the forecast for pending work, including a replacement once."""
-
-        if self._max_cost is not None and not self.allowed:
+        if (
+            estimate.planned_requests
+            and self._max_cost is not None
+            and not self.allowed
+        ):
             await self._pass_or_ask(
                 check="plan",
                 max_cost=self._max_cost,
-                upper_bound_usd=self._approved()._expected(extra=extra),
+                upper_bound_usd=self._approved()._expected(),
             )
 
     def _disclose(self, estimate: StepEstimate, *, reason: str) -> None:
@@ -1128,7 +1124,7 @@ class SpendGuard:
     async def _pass_or_ask(
         self, *, check: MaxCostCheck, max_cost: Decimal, upper_bound_usd: Decimal | None
     ) -> None:
-        """Pass when the spend stays within ``max_cost``; otherwise warn and ask.
+        """Ask once if the projected spend could exceed ``max_cost``.
 
         Call it while holding the lock, so only one question is asked.
 
@@ -1159,6 +1155,13 @@ class SpendGuard:
         projected = _projection(
             history, pending=upper_bound_usd, reserved=self._reserved
         )
+        if check == "request" and self._grant is not None:
+            # Only unsent jobs remain in the forecast. Keep the reservation
+            # warning if the holds alone already exceed the limit.
+            forecast = _sum_or_none([projected, self._approved()._expected()])
+            if projected is not None and (projected <= max_cost or forecast is None):
+                check = "plan"
+                projected = forecast
         if projected is not None and projected <= max_cost:
             return
 
@@ -1248,7 +1251,7 @@ class SpendGuard:
     async def reserve(
         self, upper_bound_usd: Decimal | None, *, _request: _Request | None = None
     ) -> AsyncGenerator[None]:
-        """Check one model request and hold its highest cost while it runs.
+        """Check the remaining work and hold this request's cost while it runs.
 
         Use it in an ``async with`` block around sending the request and recording
         its answer. The cost is released when the block ends, also with an error or
@@ -1273,31 +1276,28 @@ class SpendGuard:
             no; nothing is held.
         """
 
-        async with self._lock:
-            if _request is not None:
-                try:
+        held = Decimal(0)
+        try:
+            async with self._lock:
+                if _request is not None:
                     self._approved()._admit(_request)
                     if change := _request.replacement:
                         self._disclose(change.estimate, reason=change.reason)
-                except (SpendDeclinedError, MissingApiKeyError, asyncio.CancelledError):
-                    self._stopped = True
-                    raise
-            if self._max_cost is not None and not self.allowed:
-                await self._pass_or_ask(
-                    check="request",
-                    max_cost=self._max_cost,
-                    upper_bound_usd=upper_bound_usd,
-                )
-            if _request is not None and _request.replacement is not None:
-                # The replacement is ready to send. Keep an over-limit request
-                # distinct from an overrun caused by the rest of the plan.
-                await self._check_remaining(
-                    extra=_request.replacement.estimate.expected_usd
-                )
-            held = upper_bound_usd or Decimal(0)
-            self._reserved += held
-        try:
+
+                if self._max_cost is not None and not self.allowed:
+                    await self._pass_or_ask(
+                        check="request",
+                        max_cost=self._max_cost,
+                        upper_bound_usd=upper_bound_usd,
+                    )
+                held = upper_bound_usd or Decimal(0)
+                self._reserved += held
             yield
+        except (SpendDeclinedError, MissingApiKeyError, asyncio.CancelledError):
+            # Cancellation can arrive while waiting for admission or after
+            # reserving. Stop queued jobs before they can send in either case.
+            self._stopped = True
+            raise
         finally:
             self._reserved -= held
 
