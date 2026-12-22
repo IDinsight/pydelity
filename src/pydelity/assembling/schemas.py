@@ -1375,10 +1375,9 @@ class Unit(_Output):
 
     caption_of: list[str] | None
     """For a caption, the IDs of the units that hold the items it captions, each
-    once. The items on its own page come first, in the order the caption lists
-    them, then the tables and figures it names on the page before or after, as the
-    page-break verdicts link them. ``None`` for other units, and when no unit holds
-    any of those items."""
+    once. Each piece's local targets come first in reading order, followed by
+    the tables and figures linked across page breaks. ``None`` for other units
+    and when no unit holds any of those items."""
 
     container: str | None
     """The ID of the document container its first piece sits inside, or ``None``."""

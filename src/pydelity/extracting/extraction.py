@@ -96,6 +96,8 @@ from pydelity.extracting.schemas import (
     TextOnlyVerifierVerdict,
     VerifierProblem,
     VerifierVerdict,
+    _caption_page,
+    _caption_targets,
     _field_values,
 )
 from pydelity.extracting.text_layer import PageText, guide_lines, read_page_text
@@ -116,7 +118,7 @@ from pydelity.pipeline import current as publication
 from pydelity.review import CheckFailure, ExtractionCheckName, ReviewIssue
 from pydelity.schema_versions import PAGE_SCHEMA_VERSION
 from pydelity.styles import parse_fill, runs_from_pieces
-from pydelity.surveying.schemas import Angle, Facts, ItemRole, PdfSurvey, TextFacts
+from pydelity.surveying.schemas import Angle, Facts, PdfSurvey, TextFacts
 from pydelity.surveying.validators import covering_range
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import (
@@ -620,16 +622,12 @@ def _item(
         )
     )
     language = None if item.language is None else _standard_form(item.language)
-    # A caption keeps only the refs of items on the page, each once.
-    captioned = [
-        refs.ids[ref] for ref in dict.fromkeys(item.caption_of or []) if ref in refs.ids
-    ]
+    captioned = [refs.ids[ref] for ref in _caption_targets(item=item, items=refs.items)]
     return Item(
         bbox=_points_box(item.box, context=context, valid=bbox_valid),
         bbox_valid=bbox_valid,
         caption_of=captioned or None,
-        # Only a caption names a table or figure on a neighboring page.
-        caption_of_page=item.caption_of_page if item.role == ItemRole.CAPTION else None,
+        caption_of_page=_caption_page(context=context, item=item),
         container=None
         if item.container is None
         else refs.containers.get(item.container),

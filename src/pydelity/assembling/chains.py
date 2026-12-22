@@ -3960,9 +3960,8 @@ def link_captions(
 ) -> list[Unit]:
     """Point each caption unit at the units that hold the items it captions.
 
-    A caption names items on its own page in its first item's ``caption_of``, and
-    tables and figures on the page before or after in the caption links that apply.
-    A link moves no unit and joins no text.
+    Each piece of a caption can name items on its own page and have links to
+    tables and figures on adjacent pages. A link moves no unit and joins no text.
 
     Parameters
     ----------
@@ -3976,10 +3975,9 @@ def link_captions(
     Returns
     -------
     list[Unit]
-        The units, each with ``caption_of`` set to the units holding the items its
-        first item's ``caption_of`` lists, then the units holding the items of each
-        caption link whose caption the unit holds, each unit once, in that order, or
-        ``None`` when no unit holds any of them.
+        The units in their original order. Each caption lists local targets in
+        piece order, then explicit links across breaks, each target unit once.
+        The value is ``None`` when no unit holds any of the targets.
     """
 
     items = {item.id: item for page in pages for item in page.items}
@@ -3987,14 +3985,16 @@ def link_captions(
     across: dict[str, list[str]] = {}
     for break_links in links:
         for link in break_links.caption_links:
-            if link.caption in unit_of:
-                across.setdefault(unit_of[link.caption], []).extend(link.items)
+            across.setdefault(link.caption, []).extend(link.items)
     linked = []
     for unit in units:
         captioned = [
-            *(items[unit.pieces[0].item].caption_of or []),
-            *across.get(unit.id, []),
+            target
+            for piece in unit.pieces
+            for target in items[piece.item].caption_of or []
         ]
+        for piece in unit.pieces:
+            captioned.extend(across.get(piece.item, ()))
         # Two parts that assembly joined into one unit name that unit once.
         holders = dict.fromkeys(unit_of[item] for item in captioned if item in unit_of)
         linked.append(unit.model_copy(update={"caption_of": list(holders) or None}))

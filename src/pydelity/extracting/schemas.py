@@ -26,6 +26,7 @@ with the same major ``schema_version`` still loads.
 """
 
 # Standard Library
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Annotated, Literal, Self
 
@@ -97,6 +98,32 @@ type RepeatedLineUse = Literal["artifact", "content", "unclassified"]
 type TextComparison = Literal[
     "compared", "no_text_layer", "garbled_text_layer", "text_layer_mismatch"
 ]
+
+
+def _caption_page(
+    item: "AnswerItem | Item", *, context: "PageContext"
+) -> Literal["before", "after"] | None:
+    """Keep a caption's direction only if that page exists in the PDF."""
+
+    direction = item.caption_of_page
+    if item.role != ItemRole.CAPTION or direction is None:
+        return None
+    neighbor = context.page_index + (-1 if direction == "before" else 1)
+    return direction if 0 <= neighbor < context.page_count else None
+
+
+def _caption_targets(
+    item: "AnswerItem | Item", *, items: Mapping[str, "AnswerItem | Item"]
+) -> list[str]:
+    """Keep each local target once, using page refs on answers and IDs on files."""
+
+    if item.role != ItemRole.CAPTION:
+        return []
+    return [
+        ref
+        for ref in dict.fromkeys(item.caption_of or [])
+        if ref in items and items[ref].role != ItemRole.CAPTION
+    ]
 
 
 def _field_values(

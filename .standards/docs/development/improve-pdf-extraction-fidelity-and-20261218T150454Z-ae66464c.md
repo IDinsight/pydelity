@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Thirty-seven of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Thirty-eight of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -182,9 +182,13 @@ DEV-009 checks integer picture positions and table links before binding
 and on reuse for I-16 and I-81.
 DEV-043 checks the pages of illustrated cells through joins, corrections,
 window changes and reuse for I-61.
-The totals are 19 of 32 findings and 40 of 77 primary cases.
+DEV-044 checks caption directions and preserves every fragment's targets
+through correction, assembly and reuse for
+[F-034](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-034),
+I-82 and I-20.
+The totals are 20 of 32 findings and 42 of 77 primary cases.
 Formal disposition remains with Reviewer. All 18 batches and resolved
-controls remain in the plan. Pause for continuation with DEV-044 only.
+controls remain in the plan. Pause for continuation with DEV-014 only.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -11076,7 +11080,7 @@ endpoints after correction, fallback and resume.
 
 ### DEV-044 — Validate caption direction and preserve every fragment’s targets
 
-`Status`: `PENDING` `Depends On`: `DEV-009, DEV-042` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-009, DEV-042` `Acceptance`:
 `AC-009, AC-012, AC-013, AC-029, AC-030`
 
 Batch 7 · I-82, I-20
@@ -11104,6 +11108,130 @@ Run `extracting/test_validators.py`, `assembling/test_chains.py`. AK and AO on
 single, first, middle and last pages. Combine multiple fragments, a later local
 target, legal adjacent targets, repeats and an impossible correction. Inspect
 ordered unique links, diagnostic and unchanged unit order through reload.
+
+**Developer self-check · [F-034](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-034) · I-82 and I-20**
+
+- **Assessment.** Started clean in `/Users/tzz/Projects/private/idi/pydelity`
+  on `tz6/evals` at `20fab83deae28dd8574354f25349afd1925fd84b`.
+  The `src` and `tests` trees were `5dfeab893c21b83bed86f676efd365d828a0c198`
+  and `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan and state
+  SHA-256 prefixes were `da77b276b0e3387f` and `8880688c68d4416d`.
+  The committed DEV-043 source patch matched its recorded digest.
+  Checked the approved batch 7 assignment including batch 15's reference,
+  frame 1, both accounts of each issue, AK, AO, the caption decisions and
+  prior link and reuse checks. Scope, design, context, verification,
+  review, decisions and the two issue reports matched the DEV-037 hashes.
+  With the seven source edits,
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `1ae2eff6e918b80770774df925bdb72a87a3cf863625386437d5157f56411284`.
+- **Problem.** AK kept a local link, but either direction on one page
+  passed with no target and no issue. A verifier could replace the
+  working link with either direction. The page check accepted the
+  presence of a direction as sufficient. No break existed to check it.
+  AO kept both local references in the page files but assembly read
+  only the first piece. Both figures survived. Only the first reached
+  the caption's target list. Load and unchanged restart repeated both
+  losses.
+- **Fix.** In `extracting/schemas.py`, `extracting/validators.py` and
+  `extracting/extraction.py` use the PDF's count and index for both
+  answers and corrections. A missing page gives a strict `captions`
+  failure even alongside a valid local link. Keep the rejected
+  correction for inspection and the usable original for publication.
+  On exhaustion keep the issue and valid links. Exclude impossible
+  directions, ambiguous or missing targets, caption targets including
+  self and links from other roles. Leave a bare caption non-strict.
+  In `assembling/chains.py` and `assembling/schemas.py` take local
+  targets in piece order, then explicit adjacent links in piece order.
+  Deduplicate after resolving to units. No movement, text join or
+  inferred target follows from a caption link.
+- **Page and break checks.** Ran `PYTHONPATH=src .venv/bin/python -B -u -`
+  from the same root with review setup A, isolated loopback providers,
+  dummy credentials, synthetic PDFs and disposable outputs. Checked
+  180 combinations across one to five pages, both directions, with
+  and without local links and zero to two displayed neighbors.
+  Six three-page corrections with zero displayed neighbors accepted
+  both middle directions and the inward direction at each end. Both
+  outward corrections failed and preserved their local targets.
+  Covered retries that repaired either answer, zero retries, two
+  failed answers, a verifier pass on an invalid original, missing,
+  repeated and disallowed local targets, and a bare caption.
+- Existing `verifying/validators.py` and assembly guards reported
+  missing links, same-page, repeated, distant and wrong-kind cross-page
+  targets. No link crossed a blank page. A real explicit link could
+  still apply despite a flag disagreement, with review. Extracting
+  pages 1 and 3 alone retained their directions without judging a
+  break. Async assembly with page 2 supplied needed one extraction
+  and two judgments. Each outer caption linked to the middle figure.
+- **Joined evidence.** Replayed AK and AO, joined and separate captions,
+  three fragments with local and adjacent duplicates in both directions
+  and a joined table named by both caption fragments. Five distinct
+  links survived the three-piece join in order. Two different table
+  item IDs became one target. Unit order and separate figures survived.
+  Twelve full runs covered Opus, Astra and Carbon with styles on and
+  off. The single-page cases preserved the local link and logged the
+  failed verifier correction. The joined cases preserved both figures.
+  Compared ordered links in proposal or supplied-schema mapping,
+  projection, both reviews, HTML and reload. The text fallback also
+  carried the links. No coverage gaps or sends on unchanged restart.
+- **Reuse.** In `pipeline/current.py` and `pipeline/runner.py` check
+  kept page fields independently of rejected corrections. Use one
+  document fingerprint rule on write, read and selection. Rebuild
+  older multi-piece captions locally from the held chain answers.
+  Compared separate imports from
+  `git --no-optional-locks archive 20fab83 src/pydelity` and the worktree
+  with `.venv/bin/python -B -u -` across ten temporary scenarios.
+  Load withheld affected results and estimate left all bytes unchanged.
+  Local, adjacent and separate controls stayed current. Rebuilding
+  the join preserved page, crop, break and assembly answer bytes and
+  sent nothing for document-only or equivalent downstream evidence.
+  Changed proposal or mapping evidence planned 12 attempts and used
+  four metered responses including projection and reviews. One
+  additional 404 refreshed the stand-in upload. An old impossible
+  correction required a fresh page since the usable original was no
+  longer present. That full run planned 24 attempts and metered eight
+  replies plus the upload retry. A mixed first page refreshed only
+  that page and its break. Every unchanged restart sent nothing.
+- **Cost and controls.** The one-page full case planned 27 attempts.
+  Two strict retries increased metered replies from seven to nine.
+  The reviewed join planned 45 and used 13. Each reply reported
+  3,000 input and 600 output tokens and zero cache reads and writes.
+  Simulated USD 0.216 and 0.312 for Opus and Carbon, 0.432 and
+  0.624 for Astra respectively. Text fallback added two unmetered
+  400s. The extractor and page verifier saw one and two images on
+  a single page, two and three on the pair. The joiner saw two.
+  Each was 1688 × 2184. Reservations cleared. Ran AG and batch 2
+  before and after each reuse change. Five Z interruptions, seven
+  AA preparation failures and four AF selections matched DEV-043.
+  Only unchanged AF retained the first break. The separated picture
+  in AG still raised `content`.
+- **Existing checks.** `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/extracting/test_validators.py tests/pydelity/assembling/test_chains.py`
+  gave 95 passes and three failures before, 94 passes and four
+  failures after. The three DEV-009 fixture conflicts remain at
+  `assembling/test_chains.py:877,2938,4563`. The synthetic pictures
+  sit below their tables. Those assertions and the three associated
+  projection controls passed with just the boxes inside in memory.
+  The additional failure at `extracting/test_validators.py:1056`
+  expects both directions on page one of one. The same assertions
+  passed unchanged with page two of three. Left test updates to Tester.
+  `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/verifying/test_validators.py tests/pydelity/extracting/test_extraction.py tests/pydelity/verifying/test_verification.py tests/pydelity/assembling/test_assembly.py tests/pydelity/assembling/test_reruns.py tests/pydelity/report/test_html.py tests/pydelity/proposing/test_domain_schema.py tests/pydelity/projecting/test_projection.py -k 'caption or check_caption_links or a_verifier_correction or turning_the_verifier_on or keeps_its_extraction or the_verifier_s_verdict or the_proposer_s_text_form'`
+  passed all 27 selected checks before and after.
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings tests/pydelity/pipeline/test_runner.py tests/pydelity/test_context_window.py tests/pydelity/projecting/test_projection.py -k 'a_rerun_with_unchanged_inputs or a_run_stopped_after_a_survey or a_run_that_fails_after_a_new_language or changing_styles_extracts_every_page or with_styles_off_no_request or a_pdf_too_long_for_one_request or a_chain_whose_two_page_window or a_crossing_answer_is_quoted'`
+  passed all 11 selected checks.
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check` on the seven sources,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/python -B -c` for local imports and 56 examples via
+  `doctest.testmod` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed. Imports resolved here and docstring coverage was 100%.
+- **Limits and resumption.** macOS, Python 3.13.9. Real page bounds
+  cannot establish which item a caption describes. Compatible joins
+  may need local reassembly. Missing or changed evidence can require
+  new requests. No live calls, charges, recovery, private input,
+  saved run edits, test changes, formal disposition, staging or commit.
+  Preserve the approval, locked style, frame 1, `AFTER_IMPLEMENTATION`
+  and `FULL_DELIVERABLE`. Pause before DEV-014 with 38 steps done
+  and 24 pending.
 
 ---
 

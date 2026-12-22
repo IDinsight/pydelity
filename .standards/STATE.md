@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-044 only to validate caption direction and preserve every fragment’s targets?`
+`Continue with DEV-014 only to carry explicit picture links through omissions and window cuts?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

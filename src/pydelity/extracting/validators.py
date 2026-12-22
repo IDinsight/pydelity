@@ -64,6 +64,7 @@ from pydelity.extracting.schemas import (
     PageAnswer,
     PageContext,
     TextComparison,
+    _caption_page,
     _field_values,
 )
 from pydelity.extracting.text_layer import (
@@ -2285,8 +2286,8 @@ def check_captions(
     only items on the page that are not captions, so not the caption itself. A table
     or figure printed in parts can have each part named by one caption. A caption
     that names a table or figure on the page before or after sets
-    ``caption_of_page`` instead, and lists in ``caption_of`` only what it also names
-    on its own page.
+    ``caption_of_page`` and lists in ``caption_of`` only what it also names on its
+    own page. The neighboring page must exist in the PDF.
 
     The failure for a caption that names no item on its page and sets no
     ``caption_of_page`` is not strict. The others are strict.
@@ -2296,7 +2297,7 @@ def check_captions(
     answer
         The model's answer.
     context
-        The page's context, for its index.
+        The page's index and the PDF's page count.
     page_text
         The page's text layer, which this check does not use.
 
@@ -2304,8 +2305,8 @@ def check_captions(
     -------
     list[CheckFailure]
         For each caption, one failure when it names no item on its page and sets
-        no ``caption_of_page``, one when it names a ref more than once, and one when
-        it names refs that are not items on the page, are captions or are itself.
+        no ``caption_of_page``, one when the named page does not exist, one when
+        it repeats a ref, and one when it names a missing item or a caption.
         For each other item, one failure when it sets ``caption_of`` and one when it
         sets ``caption_of_page``.
     """
@@ -2313,7 +2314,7 @@ def check_captions(
     unique = unique_refs(answer)
     roles = {item.ref: item.role for item in answer.items if item.ref in unique}
     failures = []
-    for item in answer.items:
+    for position, item in enumerate(answer.items, start=1):
         if item.role != ItemRole.CAPTION:
             failures += [
                 _failure(
@@ -2330,6 +2331,19 @@ def check_captions(
                 if value is not None
             ]
             continue
+        if item.caption_of_page != _caption_page(context=context, item=item):
+            failure = _failure(
+                check="captions",
+                context=context,
+                item_ref=item.ref,
+                message=(
+                    f"caption {item.ref!r} sets caption_of_page to "
+                    f"{item.caption_of_page!r} on page {context.page_index + 1} of "
+                    f"{context.page_count}. No page exists in that direction"
+                ),
+            )
+            failure.details.update(kind="item", position=position)
+            failures.append(failure)
         # A caption that names nothing has only that problem. It is not strict,
         # since what a caption describes may not be an item on either page.
         failures += [

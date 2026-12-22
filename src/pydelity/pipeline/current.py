@@ -27,7 +27,12 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydelity.assembling.schemas import DecisionAnswerFile
 from pydelity.errors import ConfigError, OutputError, PdfError
 from pydelity.extracting.readings import _grids_checked
-from pydelity.extracting.schemas import PageFile, _field_values
+from pydelity.extracting.schemas import (
+    PageFile,
+    _caption_page,
+    _caption_targets,
+    _field_values,
+)
 from pydelity.proposing import validators as schema_rules
 from pydelity.utils import files
 from pydelity.utils.fingerprints import fingerprint
@@ -933,22 +938,7 @@ def _entry_inputs(*, digest: str, name: str, value: dict[str, Any]) -> str:
     if name == "report/manifest.json":
         return value["snapshot_sha256"]
     if name == "document.json":
-        return document_fingerprint(
-            assembly=value["assembly"]["fingerprint"],
-            chain_figures=any(
-                record["kind"] == "chain" for record in value["assembly"]["answers"]
-            )
-            and any(unit["table"] is not None for unit in value["units"])
-            and any(unit["kind"] == "figure" for unit in value["units"]),
-            joined_lists=any(
-                unit["joined"] and any(piece["entries"] for piece in unit["pieces"])
-                for unit in value["units"]
-            ),
-            joined_tables=any(
-                unit["joined"] and unit["table"] is not None for unit in value["units"]
-            ),
-            translation=(value.get("translation") or {}).get("fingerprint"),
-        )
+        return document_fingerprint(value)
     return value.get("fingerprint") or fingerprint(value.get("settings", digest))
 
 
@@ -1458,8 +1448,16 @@ def _matches_file(
 def _matches_page(*, entry: _Output, name: str, page: PageFile) -> bool:
     """Check the kept items, leaving rejected corrections out of page evidence."""
 
+    context = page.inputs.context
+    items = {item.id: item for item in page.items}
     return (
         _grids_checked(page)
+        and all(
+            _caption_page(context=context, item=item) == item.caption_of_page
+            and _caption_targets(item=item, items=items) == (item.caption_of or [])
+            for item in page.items
+            if item.caption_of_page is not None or item.caption_of
+        )
         and all(
             _field_values(item.field) == (item.field.checked, item.field.options)
             for item in page.items
@@ -2849,22 +2847,23 @@ def damaged(path: Path) -> bool:
     return entry is not None and entry.sha256 != _digest(path.read_bytes())
 
 
-def document_fingerprint(
-    *,
-    assembly: str,
-    chain_figures: bool,
-    joined_lists: bool,
-    joined_tables: bool,
-    translation: str | None,
-) -> str:
+def document_fingerprint(value: dict[str, Any]) -> str:
     """Identify the assembled document including its translation, if present."""
 
-    inputs = [assembly, translation]
+    assembly = value["assembly"]
+    translation = value.get("translation") or {}
+    units = value["units"]
+    inputs = [assembly["fingerprint"], translation.get("fingerprint")]
     # Bind local checks to the result so a change can reuse the original
     # chain answers and reviews without trusting the units they produced.
-    if joined_lists:
+    if any(unit["role"] == "caption" and len(unit["pieces"]) > 1 for unit in units):
+        inputs.append("caption links from every piece")
+    if any(
+        unit["joined"] and any(piece["entries"] for piece in unit["pieces"])
+        for unit in units
+    ):
         inputs.append("ordered source entries")
-    if joined_tables:
+    if any(unit["joined"] and unit["table"] is not None for unit in units):
         inputs.extend(
             [
                 "bounded table grid",
@@ -2875,7 +2874,11 @@ def document_fingerprint(
         )
     # A later window can omit an earlier picture link. Check the chain
     # even when the final table no longer shows the picture.
-    if chain_figures:
+    if (
+        any(record["kind"] == "chain" for record in assembly["answers"])
+        and any(unit["table"] is not None for unit in units)
+        and any(unit["kind"] == "figure" for unit in units)
+    ):
         inputs.append("figure pages in assembled cells")
     return fingerprint(inputs)
 

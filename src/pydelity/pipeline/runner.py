@@ -4080,25 +4080,9 @@ def _select_breaks(*, folder: Path, planned: Sequence[PlannedBreak]) -> None:
 def _select_document(*, config: Config, document: DocumentFile) -> None:
     """Restore a saved document after checking assembly and translation."""
 
-    translation = document.translation
     publication.select_outputs(
         expected={
-            DOCUMENT_FILE_NAME: publication.document_fingerprint(
-                assembly=document.assembly.fingerprint,
-                chain_figures=any(
-                    record.kind == "chain" for record in document.assembly.answers
-                )
-                and any(unit.table is not None for unit in document.units)
-                and any(unit.kind == "figure" for unit in document.units),
-                joined_lists=any(
-                    unit.joined and any(piece.entries for piece in unit.pieces)
-                    for unit in document.units
-                ),
-                joined_tables=any(
-                    unit.joined and unit.table is not None for unit in document.units
-                ),
-                translation=None if translation is None else translation.fingerprint,
-            )
+            DOCUMENT_FILE_NAME: publication.document_fingerprint(document.model_dump())
         },
         folder=config.output_folder,
     )
