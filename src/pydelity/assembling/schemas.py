@@ -1226,9 +1226,8 @@ class UnitCell(_Output):
     """How many columns the cell spans: 1 for one column."""
 
     figures: list[str]
-    """The IDs of the figure units shown in the cell: those the chain's answer
-    gives, then those page extraction placed in the page cells it holds, in reading
-    order."""
+    """The figure unit IDs in reading order, including pictures on repeated
+    labels that a break links to this cell."""
 
     fill: str | None
     """The color printed behind its first source cell as ``#rrggbb``, or ``None``
@@ -1503,6 +1502,16 @@ class TranslationRecord(_Output):
     """Whether translation's verifier was on and reviewed every model answer used."""
 
 
+class UnresolvedFigure(_Output):
+    """A picture whose original cell has no proven destination after assembly."""
+
+    figure: str
+    """The ID of the independent picture unit."""
+
+    source: Source
+    """The original page cell, even when its text was left out as a repeat."""
+
+
 class DocumentFile(_Output):
     """The contents of ``document.json``: the whole PDF as one document."""
 
@@ -1549,6 +1558,9 @@ class DocumentFile(_Output):
 
     units: list[Unit]
     """The reading flow: the document's units in reading order."""
+
+    unresolved_figures: list[UnresolvedFigure]
+    """Picture links without a surviving cell, in page reading order."""
 
 
 # The text-only plain-version classes, which the simplifier and its verifier answer

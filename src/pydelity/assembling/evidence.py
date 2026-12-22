@@ -6,7 +6,7 @@ from collections.abc import Iterable, Mapping
 
 # Package Library
 from pydelity.assembling.prompts import unit_details
-from pydelity.assembling.schemas import DocumentFile, Outline, Unit
+from pydelity.assembling.schemas import DocumentFile, Outline, Unit, UnresolvedFigure
 from pydelity.surveying.schemas import ItemRole
 from pydelity.verifying.prompts import json_line
 
@@ -105,10 +105,11 @@ class Evidence:
         self.styles = document.assembly.inputs.styles
 
         self._placements = placements
+        self._unresolved: dict[str, list[dict[str, object]]] = {}
         self.figures: dict[str, list[dict[str, object]]] = {}
         self.cells: dict[str, list[dict[str, object]]] = {}
         self.owners: dict[str, str] = {}
-        self._index_links()
+        self._index_links(document)
 
     def _box(self, box_id: str) -> dict[str, object]:
         """Describe one box, marking a missing target without inventing its parent."""
@@ -139,25 +140,30 @@ class Evidence:
                             yield unit.id, f"{unit.id}/r{i}/c{j}", key
 
     def _endpoint(
-        self, *, place: str, problem: str | None, unit: str
+        self, *, place: str, problem: str | None, unit: str | None
     ) -> dict[str, object]:
         """Distinguish an unavailable endpoint from an invalid association."""
 
         link: dict[str, object] = {"place": place}
-        if self._placements is not None:
+        if self._placements is not None and unit in self.units:
             status, reason = self._placements.get(unit, ("not_placed", None))
             link["status"] = status
             if reason is not None:
                 link["reason"] = reason
         if problem:
-            link["status"] = problem
+            if link.get("status") in (None, "placed"):
+                link["status"] = problem
+            else:
+                link[problem] = True
         return link
 
-    def _index_links(self) -> None:
+    def _index_links(self, document: DocumentFile) -> None:
         """Resolve unique edges in both directions before scheduling windows."""
 
         edges = list(self._edges())
+        missing = list(unresolved_links(document))
         counts = Counter(figure for _, _, figure in edges)
+        counts.update(link.figure for _, _, link in missing)
         pictures = {key for key, unit in self.units.items() if unit.figure is not None}
         cyclic = _cyclic_figures(
             {
@@ -179,6 +185,28 @@ class Evidence:
             )
             self.cells.setdefault(figure, []).append(
                 self._endpoint(place=cell, problem=problem, unit=table)
+            )
+        for table, cell, link in missing:
+            self._index_unresolved(
+                cell=cell, conflict=counts[link.figure] > 1, link=link, table=table
+            )
+
+    def _index_unresolved(
+        self, *, cell: str, conflict: bool, link: UnresolvedFigure, table: str | None
+    ) -> None:
+        """Show the page cell on both endpoints without assigning a window owner."""
+
+        status = "conflict" if conflict else "broken"
+        picture = self._endpoint(place=link.figure, problem=status, unit=link.figure)
+        source = link.source.model_dump(exclude_none=True)
+        original = self._endpoint(place=cell, problem=status, unit=table)
+        original["source"] = source
+        pictures = self.figures.setdefault(cell, [])
+        pictures.append(picture)
+        self.cells.setdefault(link.figure, []).append(original)
+        if table is not None and len(pictures) == 1:
+            self._unresolved.setdefault(table, []).append(
+                {"source": source, "figures": pictures}
             )
 
     def ancestry(self, ids: Iterable[str]) -> list[str]:
@@ -249,6 +277,8 @@ class Evidence:
             ]
         if unit.figure is not None:
             line["cells"] = self.cells.get(unit.id, [])
+        if unit.id in self._unresolved:
+            line["unresolved_figures"] = self._unresolved[unit.id]
         line["section_path"] = unit.section_path
         if unit.role == ItemRole.HEADING or unit.id in self.outline:
             line["outline"] = self.outline.get(unit.id, {"status": "unknown"})
@@ -264,3 +294,30 @@ class Evidence:
             box for key in keys if (box := self.units[key].container) is not None
         )
         return [*boxes, *self.ancestry(keys)]
+
+
+def unresolved_links(
+    document: DocumentFile,
+) -> Iterable[tuple[str | None, str, UnresolvedFigure]]:
+    """List distinct original placements with their table when it is known.
+
+    Only an item held by one table identifies that table. The page cell ID
+    describes the omission and is never an assembled citation place.
+    """
+
+    if not document.unresolved_figures:
+        return
+    tables: dict[str, set[str]] = {}
+    for unit in [*document.units, *document.furniture]:
+        if unit.table is not None:
+            for piece in unit.pieces:
+                tables.setdefault(piece.item, set()).add(unit.id)
+    seen: set[tuple[str, str]] = set()
+    for link in document.unresolved_figures:
+        source = link.source
+        cell = f"{source.item}/r{source.row}/c{source.cell}"
+        if (cell, link.figure) in seen:
+            continue
+        seen.add((cell, link.figure))
+        holders = tables.get(source.item, set())
+        yield next(iter(holders)) if len(holders) == 1 else None, cell, link

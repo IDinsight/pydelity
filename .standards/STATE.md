@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-014 only to carry explicit picture links through omissions and window cuts?`
+`Continue with DEV-012 only to preserve each piece's physical ancestry beside the outline?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

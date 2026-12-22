@@ -64,6 +64,7 @@ from pydelity.assembling.schemas import (
     UnitReading,
     UnitReadingPiece,
     UnitTable,
+    UnresolvedFigure,
 )
 from pydelity.errors import AssemblyError
 from pydelity.extracting.readings import _place_cells
@@ -409,7 +410,10 @@ def _answer_table(table: TableAnswer, *, context: "ChainContext") -> UnitTable:
             page_index, item = context.items[reference.item]
             if item.id not in copies:
                 copies[item.id] = _table(
-                    item.table, item=item, page_index=page_index, placed=context.placed
+                    item.table,
+                    item=item,
+                    page_index=page_index,
+                    placed=context.figure_cells,
                 )
             copied = copies[item.id]
             rows.append([] if copied is None else copied.rows[reference.row or 0])
@@ -469,7 +473,10 @@ def _answer_unit(
     if unit.item is not None:
         page_index, item = context.items[unit.item]
         return _item_unit(
-            item, containers=containers, page_index=page_index, placed=context.placed
+            item,
+            containers=containers,
+            page_index=page_index,
+            placed=context.figure_cells,
         )
 
     references = [context.reference(source) for source in _unit_references(unit)]
@@ -1953,7 +1960,7 @@ def _placed_in(sources: Sequence[str], *, context: "ChainContext") -> list[str]:
         for source in sources
         for atom in context.atoms(context.reference(source))
     }
-    return [figure for figure, place in context.placed.items() if place in held]
+    return [figure for figure, place in context.figure_cells.items() if place in held]
 
 
 def _repeats(
@@ -2794,6 +2801,40 @@ class ChainContext:
         }
 
     @cached_property
+    def figure_cells(self) -> dict[str, tuple[str, int, int]]:
+        """Follow a picture's repeated labels to the cell that keeps the text.
+
+        A split row can repeat a label before or after a named continuation.
+        Follow both kinds of established pair without adding the omitted text
+        to the receiving cell's sources.
+        """
+
+        repeats = {
+            later: earlier
+            for (earlier, later), join in self.joins.items()
+            if join.how == "repeat"
+        }
+        repeats.update(self._repeated_cells)
+        cells = self.placed.copy()
+        for figure, (item, row, cell) in self.placed.items():
+            if item not in self.items:
+                continue
+            target = Reference(
+                cell=cell,
+                entry=None,
+                item=item,
+                page_index=self.items[item][0],
+                row=row,
+            )
+            # Each pair points one page back. Without a pair the omitted
+            # source cannot match any assembled cell.
+            while target in repeats:
+                target = repeats[target]
+            if target.row is not None and target.cell is not None:
+                cells[figure] = (target.item, target.row, target.cell)
+        return cells
+
+    @cached_property
     def figure_order(self) -> dict[str, tuple[int, int]]:
         """Order figure items and pictures placed from mixed items on each page."""
 
@@ -3020,7 +3061,7 @@ class ChainContext:
         joins: dict[tuple[Reference, Reference], _Join] = {}
         values = (piece.cell_joins or [])[: len(_rows(later_item)[merged])]
         for index, how in enumerate(values):
-            if index in named_later or how == "repeat":
+            if index in named_later:
                 continue
             later = Reference(
                 cell=index,
@@ -3032,9 +3073,14 @@ class ChainContext:
             earlier = above.get(aligned[index]) if index in aligned else None
             if earlier is not None:
                 join = self._cell_join(earlier=earlier, how=how, later=later)
-                if join.required_in_cell:
+                if join.required_in_cell or how == "repeat":
                     joins[earlier, later] = join
                     continue
+
+            # A repeat leaves no later source for the chain answer to pair.
+            # A different span or a missing counterpart has no destination.
+            if how == "repeat":
+                continue
 
             # The model can expand a span or align a blank with either side.
             optional = _Join(how=how, required_in_cell=False)
@@ -4233,6 +4279,32 @@ def unit_texts(unit: Unit) -> list[Text]:
 
     map_texts(unit, collect)
     return found
+
+
+def unresolved_figures(
+    *, pages: Sequence[PageFile], units: Sequence[Unit]
+) -> list[UnresolvedFigure]:
+    """Account for page placements missing from the final cells of kept units."""
+
+    shown = {
+        figure
+        for unit in units
+        if unit.table is not None
+        for row in unit.table.rows
+        for cell in row
+        for figure in cell.figures
+    }
+    return [
+        UnresolvedFigure(
+            figure=f"u-{figure}",
+            source=Source(
+                cell=cell, entry=None, item=item, page_index=page.page_index, row=row
+            ),
+        )
+        for page in pages
+        for figure, (item, row, cell) in _placed_cells(page).items()
+        if f"u-{figure}" not in shown
+    ]
 
 
 def window_context(

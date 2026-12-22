@@ -112,6 +112,7 @@ from dataclasses import dataclass, field, replace
 from pydantic import JsonValue
 
 # Package Library
+from pydelity.assembling.evidence import unresolved_links
 from pydelity.assembling.schemas import DocumentFile, Text, UnitReading
 from pydelity.projecting.places import Place, Placement, Window, local_places
 from pydelity.projecting.prompts import citation_property, support_property
@@ -1827,6 +1828,34 @@ def _unresolved(context: _Context) -> _String:
     )
 
 
+def _unresolved_gaps(
+    document: DocumentFile,
+    *,
+    places: Mapping[str, Place],
+    routes: Mapping[str, Placement],
+) -> dict[str, list[tuple[CoverageComponent, Placement]]]:
+    """Keep an omitted cell's picture link open even if the picture is cited."""
+
+    gaps: dict[str, list[tuple[CoverageComponent, Placement]]] = {}
+    for table, cell, link in unresolved_links(document):
+        owner = routes.get(table) if table is not None else None
+        picture = routes.get(link.figure)
+        endpoints = [route for route in (owner, picture) if route is not None]
+        if not endpoints or any(route.outcome == "left_out" for route in endpoints):
+            continue
+        route = next(
+            (part for part in endpoints if part.outcome != "placed"), endpoints[-1]
+        )
+        pages = {link.source.page_index}
+        if link.figure in places:
+            pages.update(places[link.figure].pages)
+        gap = CoverageComponent(
+            cell=cell, component="figure_link", pages=sorted(pages), place=link.figure
+        )
+        gaps.setdefault(route.unit, []).append((gap, route))
+    return gaps
+
+
 def _value_citations(value: _Value, *, emit: _Emit) -> list[str]:
     """Give the places a value came from, in reading order.
 
@@ -1917,6 +1946,7 @@ def coverage_sections(
 
     window_of = {unit: window.id for window in windows for unit in window.units}
     routes = {route.unit: route for route in placements}
+    unresolved = _unresolved_gaps(document=document, places=places, routes=routes)
     credited: dict[str, list[CoverageSupport]] = {}
     for item in support:
         credited.setdefault(item.place, []).append(item)
@@ -1938,9 +1968,9 @@ def coverage_sections(
                     window=window_of.get(unit),
                 )
             )
-        for gap, route in _link_gaps(
-            place, credited=credited, places=places, routes=routes
-        ):
+        links = _link_gaps(place, credited=credited, places=places, routes=routes)
+        links.extend(unresolved.get(place.id, ()))
+        for gap, route in links:
             listed.setdefault(route.section, []).append(
                 _coverage_place(
                     gap,

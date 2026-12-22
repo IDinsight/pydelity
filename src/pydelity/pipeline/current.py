@@ -1329,9 +1329,7 @@ def _matches_data(
     active = _ACTIVE.get()
     if active is None:
         return True
-    if name == "document.json" and any(
-        path.startswith("assembly/chain-") for path in entry.dependencies
-    ):
+    if name == "document.json":
         return _matches_document(active=active, data=data, entry=entry)
     if not name.startswith(("pages/", "page_breaks/", "assembly/decision-")):
         return True
@@ -2853,7 +2851,11 @@ def document_fingerprint(value: dict[str, Any]) -> str:
     assembly = value["assembly"]
     translation = value.get("translation") or {}
     units = value["units"]
-    inputs = [assembly["fingerprint"], translation.get("fingerprint")]
+    inputs = [
+        assembly["fingerprint"],
+        translation.get("fingerprint"),
+        value["unresolved_figures"],
+    ]
     # Bind local checks to the result so a change can reuse the original
     # chain answers and reviews without trusting the units they produced.
     if any(unit["role"] == "caption" and len(unit["pieces"]) > 1 for unit in units):
@@ -3112,7 +3114,14 @@ def read(path: Path, *, validate: bool = False) -> bytes:
     ):
         raise FileNotFoundError(path)
     data = path.read_bytes()
-    if not validate and not _matches_data(data=data, entry=entry, name=name):
+    # An intact document can predate the required picture links. Withhold
+    # it before schema validation, just as we do for its dependents. Let
+    # the reader diagnose damage when the actual bytes have changed.
+    if (
+        (not validate or name == "document.json")
+        and not _matches_data(data=data, entry=entry, name=name)
+        and (not validate or _digest(data) == entry.sha256)
+    ):
         raise FileNotFoundError(path)
     return data
 

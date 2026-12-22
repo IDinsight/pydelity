@@ -108,6 +108,7 @@ from pydelity.assembling.chains import (
     place_markers,
     section_paths,
     unit_texts,
+    unresolved_figures,
     window_context,
 )
 from pydelity.assembling.llm import (
@@ -182,6 +183,7 @@ from pydelity.assembling.schemas import (
     TextOnlyPlainAnswer,
     TranslationRecord,
     Unit,
+    UnresolvedFigure,
     VerifierOutcome,
 )
 from pydelity.assembling.validators import (
@@ -1005,6 +1007,8 @@ def _build(  # noqa: PLR0913 - document inputs and logging
     )
     left_out = _in_page_order(joined.left_out, pages=pages)
     check_atoms(furniture=furniture, left_out=left_out, pages=pages, units=flow)
+    unresolved = unresolved_figures(pages=pages, units=units)
+    issues.extend(_figure_issue(link) for link in unresolved)
 
     if not quiet:
         split = sum(issue.check == "chain_split" for issue in issues)
@@ -1054,6 +1058,7 @@ def _build(  # noqa: PLR0913 - document inputs and logging
         schema_version=DOCUMENT_SCHEMA_VERSION,
         translation=translation,
         units=flow,
+        unresolved_figures=unresolved,
     )
 
 
@@ -1467,6 +1472,28 @@ def _document_rules(inputs: AssemblyInputs) -> str:
         if inputs.plain_text
         else None,
         verifier_instructions("", instructions=inputs.instructions, subject="assembly"),
+    )
+
+
+def _figure_issue(link: UnresolvedFigure) -> ReviewIssue:
+    """Show the original placement when a repeat has no proven target cell."""
+
+    source = link.source
+    return ReviewIssue(
+        check="coverage",
+        details=link.model_dump(),
+        item_id=source.item,
+        left_because=None,
+        message=_on_page(
+            message=(
+                f"coverage: picture {link.figure} belonged to {source.item}, "
+                f"row {source.row}, cell {source.cell}. No assembled cell "
+                "could be identified for this link."
+            ),
+            page_index=source.page_index,
+        ),
+        page_index=source.page_index,
+        step="assembly",
     )
 
 

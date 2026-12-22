@@ -48,6 +48,7 @@ from pydelity.assembling.schemas import (
     UnitField,
     UnitFigure,
     UnitTable,
+    UnresolvedFigure,
     VerifierOutcome,
 )
 from pydelity.costs.budget import _format_accounting
@@ -1233,6 +1234,11 @@ def _document_section(
         parts += [
             "<h3>Left out as repeats</h3>",
             _left_out_table(document.left_out, boxed=boxed),
+        ]
+    if document.unresolved_figures:
+        parts += [
+            "<h3>Unresolved picture links</h3>",
+            _unresolved_figures(document.unresolved_figures, boxed=boxed),
         ]
     parts += _document_answers(document, windows=windows)
     return _section("document", "Document", "".join(parts))
@@ -3383,6 +3389,29 @@ def _unit_translation(unit: Unit, *, language: str | None) -> str:
         f"<ul>{rows}</ul></div>"
         if rows
         else ""
+    )
+
+
+def _unresolved_figures(links: list[UnresolvedFigure], *, boxed: set[int]) -> str:
+    """Link each picture to its original page item without naming a new cell."""
+
+    rows = []
+    for link in links:
+        source = link.source
+        item = _page_item_link(source.item, boxed=boxed, page_index=source.page_index)
+        rows.append(
+            [
+                str(source.page_index + 1),
+                _Html(item),
+                str(source.row),
+                str(source.cell),
+                _Html(_unit_link(link.figure)),
+            ]
+        )
+    return _table(
+        caption="Original placements without an identified cell in the joined table",
+        headers=["Page", "Page item", "Row index", "Cell index", "Picture"],
+        rows=rows,
     )
 
 
