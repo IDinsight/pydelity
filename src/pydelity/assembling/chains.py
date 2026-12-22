@@ -1207,6 +1207,19 @@ def _figure(item: Item) -> UnitFigure | None:
     )
 
 
+def _figure_tables(units: Sequence[Unit]) -> dict[str, str]:
+    """Index pictures by unit ID with a table that explicitly lists each one."""
+
+    return {
+        figure: unit.id
+        for unit in units
+        if unit.table is not None
+        for row in unit.table.rows
+        for cell in row
+        for figure in cell.figures
+    }
+
+
 def _figure_texts(figure: UnitFigure, change: Callable[[Text], Text]) -> UnitFigure:
     """Apply a change to a figure's description and the text inside it.
 
@@ -1334,6 +1347,25 @@ def _item_atoms(item: Item, *, page_index: int) -> list["Reference"]:
     return atoms or [
         Reference(cell=None, entry=None, item=item.id, page_index=page_index, row=None)
     ]
+
+
+def _item_targets(
+    *, links: Sequence["BreakLinks"], pages: Sequence[PageFile]
+) -> dict[str, list[str]]:
+    """List explicit caption targets and placed pictures by source item."""
+
+    targets: dict[str, list[str]] = {}
+    for page in pages:
+        for item in page.items:
+            if item.caption_of:
+                targets[item.id] = list(item.caption_of)
+        # A repeated label may leave a placement without an assembled cell.
+        for figure, (table, _, _) in _placed_cells(page).items():
+            targets.setdefault(table, []).append(figure)
+    for link in links:
+        for caption in link.caption_links:
+            targets.setdefault(caption.caption, []).extend(caption.items)
+    return targets
 
 
 def _item_unit(
@@ -1673,6 +1705,55 @@ def _left_out_atoms(record: LeftOut, *, items: Mapping[str, Item]) -> list["Refe
         for atom in atoms
         if atom.row == record.row and record.cell in (None, atom.cell)
     ]
+
+
+def _linked_repeats(
+    *,
+    left_out: Sequence[LeftOut],
+    links: Sequence["BreakLinks"],
+    pages: Sequence[PageFile],
+    units: Sequence[Unit],
+) -> dict[str, str]:
+    """Find whole-item repeats still needed by a caption or a table cell.
+
+    Parameters
+    ----------
+    left_out
+        Omissions from the chains that passed their checks.
+    links
+        Applied breaks, including captions on either side of a page.
+    pages
+        All page files in reading order.
+    units
+        Units built from accepted chain answers.
+
+    Returns
+    -------
+    dict[str, str]
+        Each needed item and a source that requires it.
+    """
+
+    repeats = {record.item for record in left_out if record.reason == "repeated_item"}
+    if not repeats:
+        return {}
+
+    # A different chain can assign a previously unplaced picture.
+    shown = _figure_tables(units)
+    needed = {item: shown[f"u-{item}"] for item in repeats if f"u-{item}" in shown}
+    targets = _item_targets(links=links, pages=pages)
+
+    # A kept caption can in turn restore an illustrated table. A group
+    # omitted in full has no incoming link and stays omitted.
+    pending = [
+        source for source in targets if source not in repeats or source in needed
+    ]
+    while pending:
+        source = pending.pop()
+        for target in targets.get(source, ()):
+            if target in repeats and target not in needed:
+                needed[target] = source
+                pending.append(target)
+    return needed
 
 
 def _marker_problem(
@@ -4330,18 +4411,14 @@ def unit_texts(unit: Unit) -> list[Text]:
 
 
 def unresolved_figures(
-    *, pages: Sequence[PageFile], units: Sequence[Unit]
+    *, left_out: Sequence[LeftOut], pages: Sequence[PageFile], units: Sequence[Unit]
 ) -> list[UnresolvedFigure]:
     """Account for page placements missing from the final cells of kept units."""
 
-    shown = {
-        figure
-        for unit in units
-        if unit.table is not None
-        for row in unit.table.rows
-        for cell in row
-        for figure in cell.figures
-    }
+    shown = _figure_tables(units)
+    # A whole table and its picture may both be repeats. An omitted
+    # row or label alone still needs the independent picture and link.
+    omitted = {record.item for record in left_out if record.reason == "repeated_item"}
     return [
         UnresolvedFigure(
             figure=f"u-{figure}",
@@ -4351,7 +4428,7 @@ def unresolved_figures(
         )
         for page in pages
         for figure, (item, row, cell) in _placed_cells(page).items()
-        if f"u-{figure}" not in shown
+        if f"u-{figure}" not in shown and not (item in omitted and figure in omitted)
     ]
 
 

@@ -93,6 +93,7 @@ from pydelity.assembling.chains import (
     ChainContext,
     OutlineContext,
     _Ancestry,
+    _linked_repeats,
     answer_units,
     apply_verdict,
     chain_context,
@@ -329,7 +330,7 @@ class _Joined:
     ----------
     issues
         Each chain's ``chain_split`` issue when it stays split, then its verifier
-        issues, in chain order.
+        issues, in chain order. Then issues for repeats needed by surviving links.
     left_out
         The content the joined chains' verdicts leave out as repeats, unordered.
     records
@@ -1008,7 +1009,7 @@ def _build(  # noqa: PLR0913 - document inputs and logging
     )
     left_out = _in_page_order(joined.left_out, pages=pages)
     check_atoms(furniture=furniture, left_out=left_out, pages=pages, units=flow)
-    unresolved = unresolved_figures(pages=pages, units=units)
+    unresolved = unresolved_figures(left_out=left_out, pages=pages, units=units)
     issues.extend(_figure_issue(link) for link in unresolved)
     issues.extend(
         _ancestry_issues(containers=plan.containers, styles=config.styles, units=units)
@@ -1681,10 +1682,10 @@ def _join_units(
     is used. A chain whose answer joins it and passes every check becomes the
     answer's units, and the content its verdicts leave out is listed apart. Any
     other chain stays split, with a ``chain_split`` issue. A chain with no answer
-    yet, which happens only while planning, stays split with no issue. Every item
-    not in a joined chain becomes a unit of its own. The problems the verifier found
-    in an answer, or in a window's answer of a chain joined in windows, are listed
-    when its correction is not used.
+    yet, which happens only while planning, stays split with no issue. An item
+    outside a joined chain gets its own unit. So does a whole-item repeat
+    that a surviving caption or cell still needs. List the verifier's problems
+    with an answer or a window when its correction is not used.
 
     Parameters
     ----------
@@ -1745,6 +1746,18 @@ def _join_units(
             )
             issues += _verifier_issues(reviewed, places=places)
 
+    # A caption or illustrated cell can refer to an item another chain
+    # omitted. Keep that item whole before linking captions and planning
+    # the outline. Each source must still appear exactly once.
+    needed = _linked_repeats(left_out=left_out, links=links, pages=pages, units=units)
+    if needed:
+        issues.extend(
+            _repeat_issue(record=record, source=needed[record.item])
+            for record in left_out
+            if record.item in needed
+        )
+        joined.difference_update(needed)
+        left_out = [record for record in left_out if record.item not in needed]
     units += [
         unit
         for unit in item_units(containers=ancestry, pages=pages)
@@ -2806,6 +2819,28 @@ def _rejected_review(
             "correction_applied": False,
             "correction_failures": [check for check in checks if not check.passed],
         }
+    )
+
+
+def _repeat_issue(*, record: LeftOut, source: str) -> ReviewIssue:
+    """Explain why an explicit link prevents a whole-item omission."""
+
+    index = record.earlier_page_index
+    return ReviewIssue(
+        check="verdict_not_applied",
+        details={
+            "field": "repeated_items",
+            "item": record.item,
+            "pages": [index, record.page_index],
+            "source": source,
+            "verdict": "decision" if record.decided else "kept",
+        },
+        item_id=record.item,
+        left_because=None,
+        message=f"pages {index + 1} and {record.page_index + 1}: verdict_not_applied: "
+        f"{source} links to {record.item}, so assembly keeps it despite the repeat.",
+        page_index=index,
+        step="assembly",
     )
 
 

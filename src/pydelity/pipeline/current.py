@@ -2863,6 +2863,8 @@ def document_fingerprint(value: dict[str, Any]) -> str:
     ]
     # Bind local checks to the result so a change can reuse the original
     # chain answers and reviews without trusting the units they produced.
+    if any(record["reason"] == "repeated_item" for record in value["left_out"]):
+        inputs.append("caption and picture targets across whole-item repeats")
     if any(unit["role"] == "caption" and len(unit["pieces"]) > 1 for unit in units):
         inputs.append("caption links from every piece")
     if any(

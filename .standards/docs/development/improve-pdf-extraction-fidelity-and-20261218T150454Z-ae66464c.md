@@ -201,6 +201,9 @@ The [second group 5 check](#second-group-5-check-and-correction)
 corrected DEV-011 and DEV-042. Linked tables keep their source rows in
 order across spanning labels. Continued list entries keep their depth
 through intervening text.
+The [third group 5 check](#third-group-5-check-and-correction)
+corrected DEV-044 and DEV-014. Whole-item repeats now preserve
+the targets of surviving caption and picture links.
 The totals are 22 of 32 findings and 44 of 77 primary cases.
 Formal disposition remains with Reviewer. All 18 batches and resolved
 controls remain in the plan. Pause for continuation with DEV-045 only.
@@ -11844,6 +11847,143 @@ families and reload. Check the index 55 heading and table controls.
   `AFTER_IMPLEMENTATION`, `FULL_DELIVERABLE` and independent gates.
   Pause before DEV-045 with 40 done and 22 pending. Suggested commit
   `fix(assembly): preserve row order and list depth across intervening pages`.
+
+#### Third group 5 check and correction
+
+- **Assignment.** The user requested another major-only Developer
+  check and fixes before continuing. Revisited all 13 steps, the first
+  and second checks above, the accepted repeat rule and the remaining
+  limits. Earlier checks followed a picture when its label was a
+  repeat and gathered targets from caption fragments. They left open
+  what happens when a separate continuation claims the target itself
+  as a whole-item repeat. Reopened DEV-044 for
+  [F-034](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-034)
+  and DEV-014 for
+  [F-021](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-021)
+  with their approved mappings. Checked DEV-041 and DEV-043 as
+  interacting controls. No change to break judgments or retry policy.
+- **Inputs.** Worked at `/Users/tzz/Projects/private/idi/pydelity`
+  on `tz6/evals`, macOS, Python 3.13.9. The previous correction was
+  staged on entry and separately committed as
+  `23b384c0c7083d4ea31423acf0d828fe4ba32e55` before these edits.
+  Confirmed the preceding patch digest, clean checkout, source tree
+  `e2dec788ecfc234233e59d1a27711ef7e782f470` and tests
+  `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan, state
+  and locked style SHA-256 prefixes were `087c14df25d33edf`,
+  `054ae723b7547469` and `2095f01e0370fdf5`. Checked assignment,
+  handoff and frame 1. Scope, design, context, verification, review,
+  decisions and both issue reports matched DEV-037. After correction,
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `acd0fd7fec11ceb2fff36d41081a39f57ef9dc32f547b73bca3f7dd3127b27ee`.
+- **Reproduction.** Used `PYTHONPATH=src .venv/bin/python -B -u -`
+  from that root with setup A, dummy credentials, loopback stand-ins,
+  external connections blocked, synthetic answers on blank PDFs,
+  temporary outputs and no supplementary rendering. Used the approved
+  scan for interruption controls. Continue “Please include” with “your
+  receipt.” on page two. Before the continuation place a table with
+  Photo and Date, a picture in its first cell, and a caption naming
+  both. Claim the picture in `repeated_items`. Both judgments passed.
+  The cell still named `u-p0001-002` but the unit was missing. The
+  caption lost its second target. Assembly and reload showed no issue.
+  Projection could only flag the missing credit. Removing the repeat
+  restored both links. A caption alone lost a table or picture,
+  including explicit links on either adjacent page. A caption on page
+  three could lose its page two target at the first break.
+- **Cause and correction.** Each chain counted every source once,
+  including omissions. A caption looked up only remaining units.
+  Cells listed picture IDs independently and the placement check
+  treated a listed ID as present. In `assembling/chains.py` follow
+  local and applied adjacent caption targets, original placements
+  and pictures assigned in accepted chains. Follow further links from
+  a restored source, including a captioned table's own pictures. In
+  `assembling/assembly.py` reconcile successful chains together before
+  the outline. Keep each needed item once in reading order, remove its
+  whole-item omission and record `verdict_not_applied` with the link
+  source, target and responsible verdict. Preserve the other joins.
+  A table and picture both omitted as whole repeats with no incoming
+  link stay omitted. They no longer produce an unresolved link to a
+  nonexistent picture. A missing destination for a retained picture
+  still produces the source record and coverage issue.
+- **Boundaries.** Sixteen paired runs covered placed pictures, combined
+  targets, a table or figure alone, captions on either side and a
+  genuine title. Both claim orders restored a table and then its
+  picture through one caption. A wholly repeated group stayed out.
+  Adding an incoming link on the next page kept the table and picture
+  and left the repeated caption out. A split kept each source once.
+  In two independent chains in either order, checked a page placement,
+  a picture newly assigned by the other chain, a repeated label and
+  a repeated header. The header retained the open link. An invalid
+  other-page assignment split its chain and supplied no link.
+- **Decisions and windows.** Four arbitration runs with and without
+  corrections in both directions kept the links. Only an effective
+  conflicting claim produced the decision issue. A rejected chain
+  correction kept the original. A valid correction rescued a failed
+  original. Three-page overlapping windows held both targets with and
+  without review. Checked the difference on reviewed restart. Only
+  `assembly.assembled_at` changed as recorded in DEV-038. Content and
+  ledger stayed identical, with no new requests.
+- **Full runs.** Twelve runs across Opus, Astra and Carbon with both
+  style settings used proposal or supplied mapping and PDF or text
+  fallback. Checked both directions of the picture link, ordered
+  caption IDs and source pages in the requests and reviews, the
+  picture citation and cell credit, zero gaps, HTML, load and free
+  restart. Each planned 39 attempts and metered 11 replies. Text
+  fallback added two unmetered rejections. At 3,000 input and 600
+  output tokens per reply with zero cache tokens, totals were USD
+  0.264 on Opus and Carbon and 0.528 on Astra, all simulated. Checked
+  reservations and release. The temporary check initially read the
+  proposal row format in projection. Checked both actual formats.
+- **Reuse.** In `pipeline/current.py` require the new check for
+  documents with whole-item omissions. Compared temporary imports
+  from `git --no-optional-locks archive 23b384c src/pydelity` and
+  the checkout using separate `.venv/bin/python -B -u -` processes
+  on 11 outputs. Load withheld ten earlier documents and affected
+  dependents. The no-omission control remained current. Estimates
+  changed no bytes. Async resume sent nothing in ten cases. The
+  changed projection planned 12 and sent five including one upload
+  refresh attempt. Proposal, projection and both reviews were metered.
+  The picture returned with cell credit and no gap. Page, figure,
+  break and assembly answers stayed byte-identical. Every unchanged
+  restart and estimate needed zero requests.
+- **Regression.** AG, five Z cancellations, seven AA preparation
+  failures and four AF selections agreed before and after. Only
+  unchanged AF kept the first break. Both impossible AK directions
+  failed three reviews and kept the local link. AO kept both
+  figures. Six full illustration controls preserved named and aligned
+  repeats, neighboring placement, missing credit and both unresolved
+  cases. Retested the previous corrections including the five-page
+  row with three pictures, valid and reversed rows separated by a
+  label, and the six-page list at levels 0, 1, 1, 0.
+- **Existing checks.** `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/assembling/test_assembly.py tests/pydelity/projecting/test_projection.py tests/pydelity/assembling/test_chains.py tests/pydelity/assembling/test_reruns.py tests/pydelity/extracting/test_validators.py tests/pydelity/extracting/test_readings.py tests/pydelity/report/test_html.py`
+  gave 200 passes and the same nine failures by name before and after.
+  The six disjoint picture cases passed with boxes inside their
+  named tables in memory. The one-page caption case passed on a
+  middle page. `assembling/test_chains.py:4060` expects no ancestry
+  warning and `assembling/test_reruns.py:225` expects unfiltered
+  provider detail.
+  `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/verifying/test_validators.py tests/pydelity/extracting/test_extraction.py tests/pydelity/verifying/test_verification.py tests/pydelity/assembling/test_assembly.py tests/pydelity/assembling/test_reruns.py tests/pydelity/report/test_html.py tests/pydelity/proposing/test_domain_schema.py tests/pydelity/projecting/test_projection.py -k 'caption or check_caption_links or a_verifier_correction or turning_the_verifier_on or keeps_its_extraction or the_verifier_s_verdict or the_proposer_s_text_form'`
+  gave 15 passes and 12 identical failures on isolated committed and
+  working imports. `verifying/conftest.py:257` omits the required
+  `container_status`. All twelve assertions passed with root status
+  supplied in memory.
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings tests/pydelity/pipeline/test_runner.py tests/pydelity/test_context_window.py tests/pydelity/projecting/test_projection.py -k 'a_rerun_with_unchanged_inputs or a_run_stopped_after_a_survey or a_run_that_fails_after_a_new_language or changing_styles_extracts_every_page or with_styles_off_no_request or a_pdf_too_long_for_one_request or a_chain_whose_two_page_window or a_crossing_answer_is_quoted'`
+  passed all 11. `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check` on the three changed sources,
+  `.venv/bin/ty check src --output-format concise`, `.venv/bin/python -B -c`
+  for installed imports and seven examples via `doctest.testmod`, and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed. Imports resolved here and docstring coverage was 100%.
+- **Limits and resumption.** No further major defect established.
+  Only explicit relationships protect a target. The meaning of an
+  unreferenced repeat remains a model judgment. Live quality and
+  private inputs remain unassessed. A changed projection can require
+  paid requests on a real restart. No live calls, spend, recovery of
+  obscured content, saved run or test edits, formal disposition,
+  staging or commit. Restored DEV-044 and DEV-014 to `DONE`. Keep
+  frame 1, the approved mappings, locked style, `AFTER_IMPLEMENTATION`,
+  `FULL_DELIVERABLE` and independent gates. Pause before DEV-045
+  with 40 done and 22 pending. Suggested commit
+  `fix(assembly): preserve caption and picture targets across repeats`.
 
 ---
 
