@@ -60,7 +60,7 @@ from pydelity.assembling.schemas import (
     Separator,
     TableAnswer,
 )
-from pydelity.extracting.readings import _grid_problems
+from pydelity.extracting.readings import _grid_problems, _place_cells
 from pydelity.extracting.schemas import Item, TableCell
 from pydelity.extracting.validators import extra_content
 from pydelity.review import AssemblyCheckName, CheckFailure
@@ -1160,8 +1160,8 @@ def _page_cell_problems(
     It holds cells only of the tables of the pieces whose continuing cells it
     carries and of the tables in ``split``. It lists its sources one table after
     another, in page order, and each table's page cells lie one under another: each
-    starts on the page row after the last page row of the one before it, so no two
-    share a row.
+    starts on the page row after the last page row of the one before it.
+    The cells on each page must share a physical column.
 
     Parameters
     ----------
@@ -1209,6 +1209,11 @@ def _page_cell_problems(
             "together, the tables in page order"
         )
     for cells in _page_cells(found, context=context).values():
+        if len(cells) > 1 and not _share_column(cells=cells, context=context):
+            problems.append(
+                f"the cells of {cells[0].item} in the cell that holds {first.anchor} "
+                "must lie one above another in the same column"
+            )
         for before, after in pairwise(cells):
             start = _page_rows(before, context=context).stop
             if after.row != start:
@@ -1230,8 +1235,8 @@ def _page_cells(
 ) -> dict[str, list[Reference]]:
     """List the page cells of a spanning cell, by table.
 
-    Its page cells are the cells it holds and the later cells of the continuing cells
-    it carries that the verdicts leave out.
+    A repeated label still occupies its rows even when a split-row join
+    omitted its text before the next continuation.
 
     Parameters
     ----------
@@ -1248,10 +1253,12 @@ def _page_cells(
     """
 
     cells: dict[str, list[Reference]] = {}
-    for carried in found.carried:
-        if carried.later is not None and carried.later in context.left_out_atoms:
-            cells.setdefault(carried.later.item, []).append(carried.later)
-    for atom in _source_atoms(found.cell.sources, context=context):
+    sources = _source_atoms(context=context, sources=found.cell.sources)
+    held = set(sources)
+    for atom in context.left_out_atoms:
+        if atom.cell is not None and context.stands_on(atom) in held:
+            cells.setdefault(atom.item, []).append(atom)
+    for atom in sources:
         if atom.cell is not None:
             cells.setdefault(atom.item, []).append(atom)
     return cells
@@ -1388,7 +1395,7 @@ def _reach_problems(
     rows: Sequence[RowAnswer],
     spanning: Collection[Reference],
 ) -> list[str]:
-    """Tell where a spanning cell's rows miss rows they must cover, if they do.
+    """Check the rows beside a continuing cell against its page sources.
 
     For each of its page cells, and for each continuing cell it carries that names no
     later cell, for the later table's first row after the repeated header rows, every
@@ -1442,23 +1449,38 @@ def _reach_problems(
         for carried in found.carried
         if carried.later is None
     ]
+    beside = [_row_atoms(context=context, row=row, spanning=spanning) for row in rows]
+    expected: set[int] = set()
     problems = []
     for item, covered, name in covers:
-        outside = [
+        positions = {
             position
-            for position, row in enumerate(rows)
-            if not number <= position <= last
-            and any(
-                atom.item == item and atom.row in covered
-                for atom in _row_atoms(row, context=context, spanning=spanning)
-            )
-        ]
+            for position, atoms in enumerate(beside)
+            if any(atom.item == item and atom.row in covered for atom in atoms)
+        }
+        expected.update(positions)
+        outside = sorted(p for p in positions if not number <= p <= last)
         if outside:
             problems.append(
                 f"the cell that holds {first} spans {reach} of the table unit that "
                 f"holds both, and cells from {name} are in {_row_names(outside)}, "
                 "which must lie within its rows"
             )
+    # A named label must not extend into an unrelated record. When the
+    # later page has no cell for it, its last row there is unknown.
+    open_ends = {each.piece.later_item for each in found.carried if each.later is None}
+    extra = [
+        position
+        for position, atoms in enumerate(beside)
+        if number <= position <= last
+        and position not in expected
+        and any(atom.row is not None and atom.item not in open_ends for atom in atoms)
+    ]
+    if extra:
+        problems.append(
+            f"the cell that holds {first} spans {reach}, but its page cells "
+            f"do not cover the sources in {_row_names(extra)}"
+        )
     return problems
 
 
@@ -1717,6 +1739,26 @@ def _rows_with_both(
         for number, row in enumerate(rows)
         if tables <= _row_items(row, context=context, spanning=spanning)
     ]
+
+
+def _share_column(*, cells: Sequence[Reference], context: ChainContext) -> bool:
+    """Check vertical alignment within one page, allowing different cell widths.
+
+    A row span can shift the listed cell index on the next row. Compare
+    actual column intervals on this page before combining the sources.
+    """
+
+    rows = _rows(context.items[cells[0].item][1])
+    boundaries = {cell.row for cell in cells if cell.row is not None}
+    _, problems, columns = _place_cells(boundaries=boundaries, joined=False, rows=rows)
+    if problems:
+        return False
+    intervals = [
+        columns[cell.row][cell.cell]
+        for cell in cells
+        if cell.row is not None and cell.cell is not None
+    ]
+    return max(left for left, _ in intervals) < min(right for _, right in intervals)
 
 
 def _slot_join_failures(
@@ -2839,9 +2881,9 @@ def check_verdict_joins(
     row split at one break can go on past another break in one cell. It holds the
     later cell of each continuing cell it carries, when one is named and not left
     out. It lists its sources one table after another, in page order, and each
-    table's page cells, a left-out later cell first, lie one under another: each
-    starts on the page row after the last page row of the one before it, so no two
-    share a row. For each of its page cells, and for each continuing cell it carries
+    table's page cells, a left-out later cell first, share a column and follow
+    each other vertically. A continuing label cannot extend over unrelated rows.
+    For each of its page cells, and for each continuing cell it carries
     that names no later cell, for the later table's first row after the repeated
     header rows, every row of the table unit that holds a cell outside spanning
     cells from those page rows lies within the spanning cell's rows, its own row and

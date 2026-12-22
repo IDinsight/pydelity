@@ -29,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `IMPLEMENTATION` `Reason`:
-`The fifth group 5 Developer self-check reopened DEV-011 and DEV-042. A box represented by a table on one page and a container on another could accept swapped amounts or collapse numbered entries. The user authorized correction before continuing.`
+`The sixth group 5 Developer self-check reopened DEV-011. A continuing cell could take an amount from a different column or omit a later source despite ending before the break. The user authorized correction before continuing.`
 
 ## Recovery
 

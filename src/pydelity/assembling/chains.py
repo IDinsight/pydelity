@@ -92,6 +92,7 @@ from pydelity.verifying.schemas import (
     TextJoin,
     _repeats_after_start,
 )
+from pydelity.verifying.validators import _earlier_cell_problem
 
 # The most atoms the atom check's error lists in each group (missing, not on any
 # page, in more than one place). It counts the rest, as in "and 45 more".
@@ -381,16 +382,18 @@ def _aligned_cells(
 
     last, merged = rows
     widths, problems, above = _place_cells(
-        boundary=last, joined=False, rows=_rows(earlier)
+        boundaries=(last,), joined=False, rows=_rows(earlier)
     )
     other_widths, other_problems, below = _place_cells(
-        boundary=merged, joined=False, rows=_rows(later)
+        boundaries=(merged,), joined=False, rows=_rows(later)
     )
     if problems or other_problems or len(set(widths + other_widths)) != 1:
         return {}
-    positions = {span: index for index, span in enumerate(above)}
+    positions = {span: index for index, span in enumerate(above[last])}
     return {
-        index: positions[span] for index, span in enumerate(below) if span in positions
+        index: positions[span]
+        for index, span in enumerate(below[merged])
+        if span in positions
     }
 
 
@@ -974,7 +977,7 @@ def _continuing_cells(
 ) -> tuple[list[ContinuingCell], list[_SkippedCell]]:
     """Sort a table piece's continuing cells into those assembly applies and the rest.
 
-    A continuing cell applies when its earlier cell is a cell of the earlier table,
+    A continuing cell applies when its earlier cell ends at the last row,
     its later cell, if it names one, is a cell of the later table's first row after
     the repeated header rows, and no continuing cell before it that applies names
     either cell.
@@ -1010,13 +1013,9 @@ def _continuing_cells(
         later_cell = f"cell {below} of row {count} of {later.id}"
         # The table, row and cell the problem is about, and the problem.
         skip: tuple[str, int, int, str] | None = None
-        if not 0 <= row < len(earlier_rows) or not 0 <= place < len(earlier_rows[row]):
-            skip = (
-                earlier.id,
-                row,
-                place,
-                f"names {earlier_cell}, which that table does not have",
-            )
+        problem = _earlier_cell_problem(cell=cell, item=earlier.id, rows=earlier_rows)
+        if problem is not None:
+            skip = (earlier.id, row, place, problem)
         elif (row, place) in named_earlier:
             skip = (
                 earlier.id,
@@ -3724,7 +3723,8 @@ def apply_verdict(
     One that names two containers links them as continuing containers.
     When ``cell_joins`` does not give one value
     per cell of the merged row, the values of the cells that exist apply.
-    A continuing cell is skipped when it names a cell its table, or its
+    A continuing cell is skipped when its earlier cell does not end at the
+    last row, when it names a cell its table, or its
     later table's first row after the repeated header rows, does not have, or a cell
     a continuing cell before it names. A caption link is skipped when its caption is
     not an item with role caption on one page, or is the caption of a link before it

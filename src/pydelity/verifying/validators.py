@@ -1244,6 +1244,25 @@ def _duplicates(
     ]
 
 
+def _earlier_cell_problem(
+    *, cell: ContinuingCell, item: str, rows: Sequence[Sequence[TableCell]]
+) -> str | None:
+    """Check the source before judging or applying a continuation at a break."""
+
+    row, position = cell.earlier_row, cell.earlier_cell
+    found = _cell_at(rows, cell=position, row=row)
+    named = f"names cell {position} of row {row} of {item}"
+    if found is None:
+        return f"{named}, which {item} does not have"
+    if row + found.row_span != len(rows):
+        return (
+            f"{named}, whose rows end at row {row + found.row_span - 1}, but a cell "
+            f"that goes on past the break reaches row {len(rows) - 1}, the last row "
+            f"of {item}"
+        )
+    return None
+
+
 def _earlier_cell_problems(
     cell: ContinuingCell,
     *,
@@ -1269,27 +1288,18 @@ def _earlier_cell_problems(
     -------
     list[CheckFailure]
         A ``joins`` failure when the earlier table has no such cell, or when the
-        rows the cell spans end before the table's last row.
+        rows the cell spans do not end at the table's last row.
     """
 
     item = piece.piece.earlier_item
     row, position = cell.earlier_row, cell.earlier_cell
-    found = _cell_at(rows, cell=position, row=row)
-    named = f"{name} names cell {position} of row {row} of {item}"
-    if found is None:
-        message = f"{named}, which {item} does not have"
-    elif row + found.row_span < len(rows):
-        message = (
-            f"{named}, whose rows end at row {row + found.row_span - 1}, but a cell "
-            f"that goes on past the break reaches row {len(rows) - 1}, the last row "
-            f"of {item}"
-        )
-    else:
+    problem = _earlier_cell_problem(cell=cell, item=item, rows=rows)
+    if problem is None:
         return []
     return [
         _failure(
             "joins",
-            message,
+            f"{name} {problem}",
             details={"cell": position, "item": item, "row": row},
             page=piece.earlier,
         )

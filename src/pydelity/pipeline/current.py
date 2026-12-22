@@ -2886,6 +2886,7 @@ def document_fingerprint(value: dict[str, Any]) -> str:
             [
                 "bounded table grid",
                 "ordered source rows across linked tables",
+                "source columns and row limits of continuing cells",
                 "reading sources",
                 "explicit cell joins through repeated labels",
             ]

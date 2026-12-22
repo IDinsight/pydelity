@@ -2,7 +2,7 @@
 
 # Standard Library
 from collections import Counter, deque
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import NamedTuple, Protocol
 
 # Package Library
@@ -136,8 +136,11 @@ def _piece(piece: AnswerReadingPiece, *, table: AnswerTable) -> ReadingPiece | N
 
 
 def _place_cells(
-    rows: Sequence[Sequence[_GridCell]], *, joined: bool, boundary: int | None = None
-) -> tuple[list[int], list[str], list[tuple[int, int]]]:
+    rows: Sequence[Sequence[_GridCell]],
+    *,
+    joined: bool,
+    boundaries: Collection[int] = (),
+) -> tuple[list[int], list[str], dict[int, list[tuple[int, int]]]]:
     """Lay a table's cells on a grid, as HTML does, and measure each row.
 
     Each listed cell starts at the first free column. Track spans as intervals
@@ -149,18 +152,18 @@ def _place_cells(
         The listed cells of each row in order.
     joined
         Whether the answer names source cells instead of giving their text.
-    boundary
-        Optional row index for comparing cells across a page break.
+    boundaries
+        Rows whose column intervals are needed to check a continuation.
 
     Returns
     -------
-    tuple[list[int], list[str], list[tuple[int, int]]]
+    tuple[list[int], list[str], dict[int, list[tuple[int, int]]]]
         Row widths, any grid problems and the half-open column intervals of
-        listed cells in the requested row, in source order.
+        listed cells in each requested row, in source order.
     """
 
     problems: list[str] = []
-    columns: list[tuple[int, int]] = []
+    columns: dict[int, list[tuple[int, int]]] = {index: [] for index in boundaries}
     spans: list[_Span] = []
     widths: list[int] = []
     for row_index, row in enumerate(rows):
@@ -184,8 +187,8 @@ def _place_cells(
                 )
             if cell.row_span > 1:
                 spans.append(_Span(bottom=bottom, start=column, stop=stop))
-            if row_index == boundary:
-                columns.append((column, stop))
+            if row_index in columns:
+                columns[row_index].append((column, stop))
             column = stop
 
         # Once the listed cells run out, only adjacent spans can finish the row.
