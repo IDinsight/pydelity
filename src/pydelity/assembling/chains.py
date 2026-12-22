@@ -2907,6 +2907,28 @@ class ChainContext:
             if item.id in self.items
         }
 
+    @cached_property
+    def split_pages(self) -> dict[tuple[str, int], set[int]]:
+        """The pages of each split row, keyed by source table and row index.
+
+        A repeat can leave the entire later row out of the answer. The applied
+        break still identifies both parts, even when no text joins them.
+        """
+
+        pages: dict[tuple[str, int], set[int]] = {}
+        for _, _, piece in self.pieces:
+            if piece.join != "merge_split_row":
+                continue
+            rows = self.merged_rows(piece)
+            if rows is None:
+                continue
+            # The same row can run through an entire intervening page.
+            shared = pages.setdefault((piece.earlier_item, rows[0]), set())
+            shared.add(self.items[piece.earlier_item][0])
+            shared.add(self.items[piece.later_item][0])
+            pages[piece.later_item, rows[1]] = shared
+        return pages
+
     def _cell_join(
         self, *, earlier: Reference, how: TextJoin | None, later: Reference
     ) -> _Join:

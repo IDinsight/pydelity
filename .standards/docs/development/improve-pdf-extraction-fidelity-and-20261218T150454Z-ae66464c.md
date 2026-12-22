@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Thirty-six of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Thirty-seven of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -180,9 +180,11 @@ correction and reuse for
 and I-62.
 DEV-009 checks integer picture positions and table links before binding
 and on reuse for I-16 and I-81.
-The totals are 19 of 32 findings and 39 of 77 primary cases.
+DEV-043 checks the pages of illustrated cells through joins, corrections,
+window changes and reuse for I-61.
+The totals are 19 of 32 findings and 40 of 77 primary cases.
 Formal disposition remains with Reviewer. All 18 batches and resolved
-controls remain in the plan. Pause for continuation with DEV-043 only.
+controls remain in the plan. Pause for continuation with DEV-044 only.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -10924,7 +10926,7 @@ limitations.
 
 ### DEV-043 — Check the page of an offered picture
 
-`Status`: `PENDING` `Depends On`: `DEV-009, DEV-011, DEV-038` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-009, DEV-011, DEV-038` `Acceptance`:
 `AC-012, AC-013, AC-029`
 
 Batch 15 · I-61
@@ -10950,6 +10952,125 @@ separate picture and diagnostic when a replacement fails.
 Run `assembling/test_chains.py`. Use the same offered figure against an earlier
 row, a continuing cell and a spanning cell. Inspect both independently citable
 endpoints after correction, fallback and resume.
+
+**Developer self-check · I-61**
+
+- **Assessment.** Started clean in `/Users/tzz/Projects/private/idi/pydelity`
+  on `tz6/evals` at `68b07a41dfa41d87dd3891204041be66bb84b774`.
+  The `src` and `tests` trees were `41ecc0199816c1149f55c93261d3c2d028950e61`
+  and `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan and state
+  SHA-256 prefixes were `06839fc8bd3595d6` and `1ac3e9a68ec5afa6`.
+  The committed DEV-009 source patch matched its recorded digest.
+  Checked the approved batch 15 assignment, frame 1, both I-61 accounts,
+  the figure decisions, DEV-009, DEV-011 and DEV-038. Scope, design,
+  context, verification, review, decisions and the two issue reports
+  matched the DEV-037 hashes. With the five source edits,
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `99915d700515c8fee509304b9bd28d8f9a671a79a9516015d975705641764ab0`.
+- **Problem.** A picture following page two's table was offered to
+  the joiner. The verifier moved it from Square to Round on page one.
+  References checked the item kind and prior placement. Coverage
+  checked competing links. Neither connected the picture's page to
+  the proposed cell. All three provider stand-ins accepted the change
+  at once. The picture retained page index 1 while the cell cited
+  only index 0. Projection credited `r1/c1` with `figure_link` and
+  reported no gaps or issues. Reload repeated the error.
+- **Fix.** In `assembling/validators.py` check each named figure
+  against the pages of its cell's sources and applied continuations.
+  For blanks and row spans include the covered rows, including copied
+  rows. A neighboring spanning label cannot extend the cell beside
+  it. A strict `references` failure identifies the figure, unit, slot
+  and page. In `assembling/chains.py` follow the actual split rows
+  across breaks. A check against surviving text alone rejected a real
+  split when every cell on the later page repeated. Both sides of
+  that row now qualify, including across a middle page. A header or
+  other unchanged row still fails. An unknown location alone proves
+  nothing. No assignment is inferred or moved by code.
+- **Checks.** Ran `PYTHONPATH=src .venv/bin/python -B -u -` from the
+  same root with review setup A, loopback providers, dummy credentials,
+  synthetic tables and temporary outputs. The six full correction
+  cases across Opus, Astra and Carbon with styles on and off kept
+  `r2/c1` through proposal, projection, review, HTML and restart.
+  The figure and cell remained separately citable on page index 1.
+  Only that cell earned link credit. The verifier issue pointed to
+  the picture. The saved correction showed the rejected destination.
+  A bad original exhausting three attempts left both tables separate
+  with `chain_split`. All cell and picture citations survived projection
+  with no link credit or gaps.
+- **Boundaries.** Fifteen retry and correction runs covered second
+  and third attempts, zero retries, repair of an exhausted original,
+  approval of an invalid original, two bad answers, an unknown figure,
+  competing targets, valid reassignment, removal and no assignment.
+  Checked 100 destinations in both directions with copied or rebuilt
+  headers, ordinary cells, blanks and expanded columns. Also exercised
+  bad references, alternate numeric spelling, invalid spans, spans
+  within one page, across a copied row and beside the target, and two
+  simultaneous moves in opposite directions. Six valid corrections
+  covered a joined split cell, a split repeat, a continuing label,
+  a repeated or absent later label and an ordinary row span. Each
+  kept the independent picture and correct link without a gap.
+  Rechecked a wholly repeated split row and a three-page split.
+  Standalone assembly followed by enabling review in async assembly
+  planned and sent three reviews. Turning review off sent nothing.
+- **Reuse.** Compared separate imports from
+  `git --no-optional-locks archive 68b07a4 src/pydelity` and the
+  working tree using `.venv/bin/python -B -u -`. With only the fresh
+  check, the old wrong link and projection still loaded and resumed.
+  A later window could also replace or remove an earlier bad link.
+  In `assembling/assembly.py` check original references before relying
+  on later windows. In `pipeline/current.py` and `pipeline/runner.py`
+  bind the rule to documents with a chain, table and figure even if
+  the final link list is empty. This can require local reassembly
+  of a valid or unlinked older result.
+- Seven two-page and six windowed temporary results withheld the old
+  documents on load. Estimate wrote nothing. Reassembly restored
+  usable originals, split bad answers and stopped using later windows
+  whose earlier input failed or changed. The earlier correction that
+  disappeared from the final table now gave a split and review.
+  Pages, breaks, crops and assembly answers stayed byte-identical.
+  Twelve resumes sent nothing. A changed projection allowed twelve
+  attempts and metered four responses for proposal, projection and
+  their reviews. One extra attempt refreshed the stand-in's upload.
+  Unchanged restarts sent nothing. As in DEV-038, individual window
+  reviews can refresh assembly time and the report on local rebuild.
+  Eight fresh three-page window cases covered valid joins, early
+  and late corrections, both directions, retry, repair and exhaustion.
+- **Cost and controls.** The reviewed case planned 39 attempts.
+  Two strict retries increased sends from 11 to 13. Each reply
+  reported 3,000 input and 600 output tokens and zero cache reads
+  or writes. Simulated USD 0.264 became 0.312 for Opus and Carbon
+  and 0.528 became 0.624 for Astra. Each join and review carried
+  two 1688 × 2184 images. Holds cleared. Repeated AG and batch 2
+  before and after both changes to reuse. The five Z interruptions,
+  seven AA preparation failures and four AF selections matched
+  DEV-009. Only unchanged AF kept the first break. The separated
+  picture in AG still raised `content`. Omitted picture placements
+  remain assigned to DEV-014.
+- **Existing checks.** `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/assembling/test_chains.py`
+  gave 60 passes and the same three failures before and after.
+  The shared picture fixture at `tests/pydelity/conftest.py:252`
+  places the picture below its named table. The assertions at
+  `assembling/test_chains.py:877,2938,4563` and the three linked
+  projection controls from DEV-009 passed with just the synthetic
+  boxes moved inside, in memory.
+  `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/assembling/test_assembly.py tests/pydelity/assembling/test_reruns.py`
+  gave 41 passes and one failure before and after. The assertion at
+  `assembling/test_reruns.py:225` expects the previous HTTP 400 wording.
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings tests/pydelity/pipeline/test_runner.py tests/pydelity/test_context_window.py tests/pydelity/projecting/test_projection.py -k 'a_rerun_with_unchanged_inputs or a_run_stopped_after_a_survey or a_run_that_fails_after_a_new_language or changing_styles_extracts_every_page or with_styles_off_no_request or a_pdf_too_long_for_one_request or a_chain_whose_two_page_window or a_crossing_answer_is_quoted'`
+  passed all 11 selected cases.
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check` on the five changed
+  sources, `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/python -B -c` for installed imports and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed. Imports resolved here. Docstring coverage was 100%.
+- **Limits and resumption.** macOS, Python 3.13.9. Page consistency
+  cannot determine which eligible cell a picture illustrates. Changed
+  downstream evidence may require new requests. No live calls, charges,
+  recovery, private inputs, saved run edits, test changes, formal
+  disposition, staging or commit. Preserve the approval, locked style,
+  frame 1, `AFTER_IMPLEMENTATION` and `FULL_DELIVERABLE`. Pause before
+  DEV-044 with 37 steps done and 25 pending.
 
 ---
 

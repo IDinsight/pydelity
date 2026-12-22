@@ -935,6 +935,11 @@ def _entry_inputs(*, digest: str, name: str, value: dict[str, Any]) -> str:
     if name == "document.json":
         return document_fingerprint(
             assembly=value["assembly"]["fingerprint"],
+            chain_figures=any(
+                record["kind"] == "chain" for record in value["assembly"]["answers"]
+            )
+            and any(unit["table"] is not None for unit in value["units"])
+            and any(unit["kind"] == "figure" for unit in value["units"]),
             joined_lists=any(
                 unit["joined"] and any(piece["entries"] for piece in unit["pieces"])
                 for unit in value["units"]
@@ -2845,7 +2850,12 @@ def damaged(path: Path) -> bool:
 
 
 def document_fingerprint(
-    *, assembly: str, joined_lists: bool, joined_tables: bool, translation: str | None
+    *,
+    assembly: str,
+    chain_figures: bool,
+    joined_lists: bool,
+    joined_tables: bool,
+    translation: str | None,
 ) -> str:
     """Identify the assembled document including its translation, if present."""
 
@@ -2863,6 +2873,10 @@ def document_fingerprint(
                 "explicit cell joins",
             ]
         )
+    # A later window can omit an earlier picture link. Check the chain
+    # even when the final table no longer shows the picture.
+    if chain_figures:
+        inputs.append("figure pages in assembled cells")
     return fingerprint(inputs)
 
 

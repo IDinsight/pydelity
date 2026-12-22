@@ -4085,6 +4085,11 @@ def _select_document(*, config: Config, document: DocumentFile) -> None:
         expected={
             DOCUMENT_FILE_NAME: publication.document_fingerprint(
                 assembly=document.assembly.fingerprint,
+                chain_figures=any(
+                    record.kind == "chain" for record in document.assembly.answers
+                )
+                and any(unit.table is not None for unit in document.units)
+                and any(unit.kind == "figure" for unit in document.units),
                 joined_lists=any(
                     unit.joined and any(piece.entries for piece in unit.pieces)
                     for unit in document.units

@@ -187,12 +187,15 @@ class _Use:
         The reference as the answer gives it.
     unit
         The position of its unit in ``units``, from 0.
+    cell_pages
+        Possible pages of the cell naming a figure, when known.
     """
 
     path: str
     place: _Place
     reference: str
     unit: int
+    cell_pages: frozenset[int] = frozenset()
 
 
 def _append_problems(
@@ -433,15 +436,65 @@ def _failure(
     )
 
 
+def _figure_pages(
+    cell: CellAnswer, *, context: ChainContext, rows: Sequence[RowAnswer]
+) -> frozenset[int]:
+    """Find the pages on which a cell can show a picture.
+
+    Parameters
+    ----------
+    cell
+        The proposed cell.
+    context
+        The chain's context.
+    rows
+        The rows the cell covers in the joined table.
+
+    Returns
+    -------
+    frozenset[int]
+        The pages of the cell's sources, continuations and covered rows.
+        An empty set leaves the location undecided.
+    """
+
+    held = {
+        source for ref in cell.sources if (source := context.parse(ref)) is not None
+    }
+    pages: set[int] = set()
+    spanning: set[Reference] = set()
+    for carried in _continuing(context):
+        if carried.anchor is None:
+            continue
+        spanning.add(carried.anchor)
+        if carried.anchor in held:
+            # A repeated or absent later label contributes no source text.
+            pages.add(carried.earlier.page_index)
+            pages.add(context.items[carried.piece.later_item][0])
+
+    # A neighboring spanning label can reach a different page without
+    # extending the row beside it. Only use the rows a span or blank covers.
+    if cell.row_span > 1 or not cell.sources:
+        for row in rows:
+            for ref in _row_references(context=context, row=row, spanning=spanning):
+                if (source := context.parse(ref)) is not None:
+                    held.add(source)
+
+    for source in held:
+        pages.add(source.page_index)
+        if source.row is not None:
+            pages.update(context.split_pages.get((source.item, source.row), ()))
+    return frozenset(pages)
+
+
 def _figure_problem(
-    reference: str, *, context: ChainContext, found: Reference | None
+    use: _Use, *, context: ChainContext, found: Reference | None
 ) -> str | None:
     """Tell why a cell's figure cannot be named there, if it cannot.
 
     Parameters
     ----------
-    reference
-        The reference, as the answer gives it.
+    use
+        The figure reference and the cell naming it.
     context
         The chain's context.
     found
@@ -452,11 +505,11 @@ def _figure_problem(
     -------
     str | None
         The reason, or ``None`` when it names a figure item of the chain or offered
-        to it that page extraction placed in no table cell.
+        to it that is unplaced and can appear in this cell.
     """
 
-    if reference in context.placed:
-        table, row, cell = context.placed[reference]
+    if use.reference in context.placed:
+        table, row, cell = context.placed[use.reference]
         return (
             f"which page extraction placed in row {row}, cell {cell} of {table}, so "
             "the program lists it in the cell that holds that one; name it in no "
@@ -469,6 +522,12 @@ def _figure_problem(
         return "which is not an item's ID"
     if item.kind != ItemKind.FIGURE:
         return f"which is a {item.kind.value} item, not a figure"
+    if use.cell_pages and found.page_index not in use.cell_pages:
+        return (
+            f"which is on page index {found.page_index}. This cell covers page "
+            f"indices {sorted(use.cell_pages)}. Only list a figure in a cell "
+            "that reaches its page"
+        )
     return None
 
 
@@ -1369,7 +1428,7 @@ def _reference_problem(use: _Use, *, context: ChainContext) -> str | None:
 
     found = context.parse(use.reference)
     if use.place == "figure":
-        return _figure_problem(use.reference, context=context, found=found)
+        return _figure_problem(context=context, found=found, use=use)
     if found is None:
         return "which names nothing in the chain"
     item = context.items[found.item][1]
@@ -1498,17 +1557,21 @@ def _row_references(
     return references
 
 
-def _row_uses(row: RowAnswer, *, index: int, path: str) -> list[_Use]:
+def _row_uses(
+    table: TableAnswer, *, context: ChainContext | None, index: int, position: int
+) -> list[_Use]:
     """List the references of one row of a joined table with where they are.
 
     Parameters
     ----------
-    row
-        The row.
+    table
+        The proposed table.
+    context
+        The chain's context when checking references.
     index
         Its unit's position in ``units``, from 0.
-    path
-        Where the row is, such as ``units[1].table.rows[0]``.
+    position
+        The row's position in the table, from 0.
 
     Returns
     -------
@@ -1516,6 +1579,8 @@ def _row_uses(row: RowAnswer, *, index: int, path: str) -> list[_Use]:
         Its copied row, then each cell's sources and figures.
     """
 
+    row = table.rows[position]
+    path = f"units[{index}].table.rows[{position}]"
     uses = (
         [] if row.source is None else [_Use(f"{path}.source", "row", row.source, index)]
     )
@@ -1525,8 +1590,25 @@ def _row_uses(row: RowAnswer, *, index: int, path: str) -> list[_Use]:
             _Use(f"{cell_path}.sources[{number}]", "cell", reference, index)
             for number, reference in enumerate(cell.sources)
         ]
+        if not cell.figures:
+            continue
+        pages = (
+            _figure_pages(
+                cell=cell,
+                context=context,
+                rows=table.rows[position : position + cell.row_span],
+            )
+            if context is not None
+            else frozenset()
+        )
         uses += [
-            _Use(f"{cell_path}.figures[{number}]", "figure", reference, index)
+            _Use(
+                cell_pages=pages,
+                path=f"{cell_path}.figures[{number}]",
+                place="figure",
+                reference=reference,
+                unit=index,
+            )
             for number, reference in enumerate(cell.figures)
         ]
     return uses
@@ -2029,13 +2111,15 @@ def _unit_problems(index: int, unit: ChainUnit, *, context: ChainContext) -> lis
     return problems
 
 
-def _uses(answer: ChainAnswer) -> list[_Use]:
+def _uses(answer: ChainAnswer, *, context: ChainContext | None = None) -> list[_Use]:
     """List every reference of an answer with where it is.
 
     Parameters
     ----------
     answer
         The answer.
+    context
+        Supply the chain's context to check the pages of illustrated cells.
 
     Returns
     -------
@@ -2062,8 +2146,11 @@ def _uses(answer: ChainAnswer) -> list[_Use]:
                 )
                 for number, reference in enumerate(entry.sources)
             ]
-        for row_number, row in enumerate([] if unit.table is None else unit.table.rows):
-            uses += _row_uses(row, index=index, path=f"{path}.table.rows[{row_number}]")
+        if unit.table is not None:
+            for position in range(len(unit.table.rows)):
+                uses += _row_uses(
+                    context=context, index=index, position=position, table=unit.table
+                )
         if unit.item is not None:
             uses.append(_Use(f"{path}.item", "item", unit.item, index))
     return uses
@@ -2421,9 +2508,10 @@ def check_references(answer: ChainAnswer, context: ChainContext) -> list[CheckFa
     A unit's text takes text and code items and list entries, and a list entry or
     table cell also takes table cells. A copied row names a table row, a unit's item
     names an item, and a cell's figures name figure items, of the chain or offered
-    to it, that page extraction placed in no table cell. An offered figure is named
-    only there. Rows and cells exist in their tables, and nothing named is content
-    the verdicts leave out.
+    to it, that page extraction placed in no table cell. The destination must
+    be able to reach the figure's page. An offered figure is named only there.
+    Rows and cells exist in their tables, and nothing named is content the
+    verdicts leave out.
 
     Parameters
     ----------
@@ -2439,7 +2527,7 @@ def check_references(answer: ChainAnswer, context: ChainContext) -> list[CheckFa
     """
 
     failures = []
-    for use in _uses(answer):
+    for use in _uses(answer=answer, context=context):
         problem = _reference_problem(use, context=context)
         if problem is None:
             continue
