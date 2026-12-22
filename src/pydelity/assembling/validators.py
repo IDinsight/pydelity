@@ -45,6 +45,7 @@ from pydelity.assembling.chains import (
     Reference,
     WindowContext,
     _Groups,
+    _placed_in,
     broken_figures,
     broken_readings,
 )
@@ -304,16 +305,10 @@ def _blank_row_pages(
     if all(pages):
         return pages
 
-    items = {
-        item
-        for row in table.rows
-        for item in _row_items(context=context, row=row, spanning=())
-    }
-    group = next((g for g in _table_groups(context) if items.issubset(g)), None)
-    if not items or group is None:
+    available = _ordered_table_pages(context=context, table=table)
+    if not available:
         return pages
 
-    available = {context.items[item][0] for item in group}
     known = [i for i, row_pages in enumerate(pages) if row_pages]
     for before, after in pairwise([-1, *known, len(pages)]):
         if after == before + 1:
@@ -667,6 +662,51 @@ def _failure(
         page_index=page_index,
         strict=True,
     )
+
+
+def _figure_order_failures(
+    table: TableAnswer, *, context: ChainContext, index: int
+) -> list[CheckFailure]:
+    """Check pictures together when their cells occupy separate rows.
+
+    Each picture may fit either side of a page break on its own. Once
+    a cell ends, pictures in later rows must be on the same page or a
+    later one. Overlapping cells can share a split row.
+    """
+
+    if not context.placed and not any(
+        cell.figures for row in table.rows for cell in row.cells or []
+    ):
+        return []
+    if not _ordered_table_pages(context=context, table=table):
+        return []
+
+    failures = []
+    ends: dict[int, list[str]] = {}
+    order = context.figure_order
+    previous = None
+    for position, row in enumerate(table.rows):
+        for figure in ends.get(position, []):
+            if previous is None or order[figure][0] > order[previous][0]:
+                previous = figure
+
+        for figure, span in _row_figures(context=context, row=row):
+            ends.setdefault(position + span, []).append(figure)
+            page = order[figure][0]
+            if previous is None or page >= order[previous][0]:
+                continue
+            failures.append(
+                _failure(
+                    check="references",
+                    details={"earlier": previous, "reference": figure, "unit": index},
+                    message=f"Row {position} of units[{index}] shows {figure} from "
+                    f"page index {page} below the cell showing {previous} from "
+                    f"page index {order[previous][0]}. These cells share no rows, "
+                    "so their pictures must follow the source page order.",
+                    page_index=page,
+                )
+            )
+    return failures
 
 
 def _figure_pages(
@@ -1354,6 +1394,20 @@ def _new_entry_kept(answer: ChainAnswer, *, earlier: str, later: str) -> bool:
     )
 
 
+def _ordered_table_pages(table: TableAnswer, *, context: ChainContext) -> set[int]:
+    """Return the source pages when one set of table joins orders the rows."""
+
+    items = {
+        item
+        for row in table.rows
+        for item in _row_items(context=context, row=row, spanning=())
+    }
+    for group in _table_groups(context):
+        if items and items.issubset(group):
+            return {context.items[item][0] for item in group}
+    return set()
+
+
 def _ordinary_spans(
     answer: ChainAnswer, *, context: ChainContext, spanning: Collection[Reference]
 ) -> dict[Reference, tuple[int, range]]:
@@ -1809,6 +1863,31 @@ def _row_extents(
             for source in sources:
                 extents[source] = range(number, number + cell.row_span)
     return extents
+
+
+def _row_figures(row: RowAnswer, *, context: ChainContext) -> list[tuple[str, int]]:
+    """List pictures and their cell spans after validating the references.
+
+    A copied row keeps its original spans. A placed picture can follow a
+    repeated label into a cell that starts on an earlier page.
+    """
+
+    if row.source is not None:
+        source = context.reference(row.source)
+        rows = _rows(context.items[source.item][1])
+        return [
+            (figure, rows[number][column].row_span)
+            for figure, (item, number, column) in context.figure_cells.items()
+            if item == source.item and number == source.row
+        ]
+
+    pictures = []
+    for cell in row.cells or []:
+        pictures.extend((figure, cell.row_span) for figure in cell.figures)
+        if context.placed:
+            placed = _placed_in(context=context, sources=cell.sources)
+            pictures.extend((figure, cell.row_span) for figure in placed)
+    return pictures
 
 
 def _row_items(
@@ -3093,7 +3172,8 @@ def check_references(answer: ChainAnswer, context: ChainContext) -> list[CheckFa
     table cell also takes table cells. A copied row names a table row, a unit's item
     names an item, and a cell's figures name figure items, of the chain or offered
     to it, that page extraction placed in no table cell. The destination must
-    be able to reach the figure's page. An offered figure is named only there.
+    be able to reach the figure's page. Pictures in disjoint row spans
+    of a continued table stay in page order. An offered figure is named only there.
     Rows and cells exist in their tables, and nothing named is content the
     verdicts leave out.
 
@@ -3124,6 +3204,12 @@ def check_references(answer: ChainAnswer, context: ChainContext) -> list[CheckFa
                 page_index=None if found is None else found.page_index,
             )
         )
+    if not failures:
+        for index, unit in enumerate(answer.units):
+            if unit.table is not None:
+                failures += _figure_order_failures(
+                    context=context, index=index, table=unit.table
+                )
     return failures
 
 

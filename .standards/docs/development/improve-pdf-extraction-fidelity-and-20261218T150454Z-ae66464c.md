@@ -241,6 +241,9 @@ records when their text appears only once in the joined table.
 The [fifteenth group 5 check](#fifteenth-group-5-check-and-correction)
 corrected DEV-043. Pictures in blank cells must fit the page order
 of the surrounding rows, including rows split across pages.
+The [sixteenth group 5 check](#sixteenth-group-5-check-and-correction)
+corrected DEV-043. Pictures in separate row spans of a continued
+table must follow the source page order together.
 The totals are 22 of 32 findings and 44 of 77 primary cases.
 Formal disposition remains with Reviewer. All 18 batches and resolved
 controls remain in the plan. Pause for continuation with DEV-045 only.
@@ -13445,6 +13448,112 @@ families and reload. Check the index 55 heading and table controls.
   independent gates. Pause before DEV-045 with 40 done and 22 pending.
   Suggested commit
   `fix(assembly): constrain pictures in blank cells by source row order`.
+
+#### Sixteenth group 5 check and correction
+
+- **Assignment.** Revisited all 13 outcomes and 15 earlier checks for
+  major issues. The fifteenth checked one picture against every
+  possible row placement. I checked whether several individually
+  plausible assignments can contradict each other. Reopened only
+  DEV-043, I-61, batch 15. Kept the approved mappings and checked
+  the interactions with DEV-009, DEV-011, DEV-038 and DEV-014.
+- **Revision.** Started clean in `/Users/tzz/Projects/private/idi/pydelity`
+  on `tz6/evals` at `7e79e88d0e6137cf12f8f7eeb7cc0c4eb22bd9b0`,
+  macOS, Python 3.13.9. Confirmed the fifteenth patch digest, source
+  tree `8af89e4ff68a3f92a25dd09704a9397d1252c0bb`, tests
+  `d491308ce053cc437ee51470c42d296182dedc99`, plan and state SHA-256
+  prefixes `0029acb336100e11` and `f1eb775bde6e3b6f`. Checked the
+  assignment, handoff, frame 1 and locked style. Scope, design,
+  context, verification, review, decisions and both issue reports
+  matched DEV-037. For the two changed sources,
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `16c3fe4deed84dcea7ab16c34a59c5d999be0ecc1e4e3c8f75fb944e0d82c09f`.
+- **Reproduction.** Used `PYTHONPATH=src .venv/bin/python -B -u -`
+  with setup A, loopback stand-ins, dummy credentials, external
+  connections blocked, supplements disabled and temporary outputs.
+  Append three synthetic tables with no headers. Page one has Ana
+  and 100 followed by an unplaced drawing. Page two has Bo across
+  both columns followed by an unplaced photo. Page three repeats Bo
+  beside 900. Carry Bo over the second break with a repeated label.
+  Give both names two rows. Put the drawing below 100 at `r1/c0`
+  and the photo above 900 at `r2/c1`. Swapping the pictures passed
+  as both an original and a verifier correction. Projection credited
+  both reversed links, attributed the photo to Ana and the drawing
+  to Bo and reported no gaps. Reload preserved both errors.
+- **Cause and fix.** Both rows fell between the same two known
+  records. Each picture fitted the individual page bounds. No
+  sequence of source pages could put page two above page one.
+  In `assembling/validators.py` use the same ordered table groups
+  as the individual checks. As each cell ends, track the latest page
+  of the pictures in completed cells. A picture from an earlier
+  page starting below them gives a strict `references` failure naming
+  both pictures. Include page placements, copied rows and links
+  carried through omitted labels. Overlapping cells can share a
+  split row. In `pipeline/current.py` require local rechecking of
+  older documents with a chain, table and picture, including cases
+  where a later window hid the reversal.
+- **Checks.** Compared all six permutations of three picture pages
+  in three cells, independently spanning any of ten intervals over
+  four blank rows. Enumerated the possible row for each picture in
+  page order. All 6,000 agreed, with 3,984 accepted and 2,016 rejected.
+  Repeated the fifteenth check's 9,900 individual placements with
+  identical results. Thirty decision runs covered two and three
+  pages, missing and repeated later labels, repairs, review retries,
+  producer retries, rejection and exhaustion. Sixteen covered
+  overlapping and separate spans, pictures assigned by the joiner
+  and pictures already placed. Ten controls kept same-page choices,
+  copies and rebuilt rows, including the original Square and Round
+  case. Supplied distinct boxes after the first synthetic pair
+  triggered a duplicate box warning. Ten windowed runs covered early
+  and late failures, controls, rejection, repair and retry.
+- **Projection.** Twelve runs covered Opus, Astra and Carbon
+  stand-ins with styles off and with styles on and text fallback.
+  A rejected correction kept the original, raised `verifier` and
+  credited only the original links. Exhaustion left separate tables
+  and pictures with `chain_split` and no link credit. Both pictures
+  remained independently citable with no gaps. Checked the links in
+  HTML table cells separately after an initial check also matched
+  links elsewhere in the report. Each run estimated 31 attempts
+  and metered 17 replies. Fallback added two unmetered rejections.
+- **Reuse.** Compared separate `.venv/bin/python -B -u -` processes
+  importing `git --no-optional-locks archive 7e79e88 src/pydelity`
+  and the checkout. Of 15 disposable outputs, the unlinked control
+  stayed current. Load withheld 14 documents and their dependents.
+  Estimates made no writes. Async resume preserved the bytes of
+  pages, breaks, pictures and raw assembly answers. A later window
+  based on a rejected earlier correction could no longer hide it.
+  Only two changed projections needed requests, five sends for
+  12 planned in each. A simulated USD 0.0001 limit blocked dispatch.
+  Subsequent restarts added no sends or ledger entries.
+- **Regression.** AG with a valid picture control, five Z interruptions,
+  seven AA preparation failures and four AF partial selections matched
+  the fifteenth check. Z and AA used the approved scan.
+  `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/assembling/test_assembly.py tests/pydelity/projecting/test_projection.py tests/pydelity/assembling/test_chains.py tests/pydelity/assembling/test_reruns.py tests/pydelity/extracting/test_validators.py tests/pydelity/extracting/test_readings.py tests/pydelity/report/test_html.py tests/pydelity/verifying/test_validators.py`
+  gave 209 passes and the same 63 failures by name before and after.
+  With the missing container statuses, six valid picture positions and
+  a middle caption page supplied in memory via `.venv/bin/python -B -u -`
+  and `pytest.main`, 69 of 70 passed. One assertion omits a strict
+  repeat position failure. Two other baseline assertions concern
+  ancestry and HTTP 400 wording.
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings tests/pydelity/pipeline/test_runner.py tests/pydelity/test_context_window.py tests/pydelity/projecting/test_projection.py -k 'a_rerun_with_unchanged_inputs or a_run_stopped_after_a_survey or a_run_that_fails_after_a_new_language or changing_styles_extracts_every_page or with_styles_off_no_request or a_pdf_too_long_for_one_request or a_chain_whose_two_page_window or a_crossing_answer_is_quoted'`
+  passed all 11 and
+  `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/assembling/test_chains.py -k 'spanning or label or goes_on or split_row or empty_cell or columns or row_span or repeats or crossing'`
+  passed all 34 on both revisions. `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check --diff` on both sources,
+  `.venv/bin/ty check src --output-format concise`, editable imports,
+  two examples via `.venv/bin/python -B -c` with `doctest.testmod`
+  and `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed. Docstring coverage was 100%.
+- **Limits and resumption.** No other major issue established.
+  Page order cannot identify which picture belongs to a record
+  on the same page or decide ambiguous overlaps. Reassembly can
+  change downstream requests and cost. No live calls, private
+  inputs, recovery of obscured content, edits to saved runs or
+  tests, formal disposition, staging or commit. Restored DEV-043
+  to `DONE`. Preserve frame 1, locked style, `STEPWISE`,
+  `AFTER_IMPLEMENTATION`, `FULL_DELIVERABLE` and independent gates.
+  Pause before DEV-045 with 40 done and 22 pending. Suggested commit
+  `fix(assembly): reject reversed picture links across separate table rows`.
 
 ---
 
