@@ -29,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `IMPLEMENTATION` `Reason`:
-`The sixteenth group 5 Developer self-check reopened DEV-043. A verifier swapped pictures between records in reverse page order. The user authorized correction before continuing.`
+`The seventeenth group 5 Developer self-check reopened DEV-042. An incompatible join changed list depth and omitted a payment. The user authorized correction before continuing.`
 
 ## Recovery
 

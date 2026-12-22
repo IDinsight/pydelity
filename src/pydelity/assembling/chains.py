@@ -93,7 +93,13 @@ from pydelity.verifying.schemas import (
     TextJoin,
     _repeats_after_start,
 )
-from pydelity.verifying.validators import _earlier_cell_problem, _repeat_matches
+from pydelity.verifying.validators import (
+    _JOIN_END_KINDS,
+    _JOIN_START_KINDS,
+    _earlier_cell_problem,
+    _entry_end_message,
+    _repeat_matches,
+)
 
 # The most atoms the atom check's error lists in each group (missing, not on any
 # page, in more than one place). It counts the rest, as in "and 45 more".
@@ -1572,6 +1578,50 @@ def _join_parts(
     return head, _SEPARATORS[how] if head.text and tail.text else "", tail
 
 
+def _join_problem(
+    piece: ContinuingPiece, *, end: Item, start: Item
+) -> tuple[str, str] | None:
+    """Check the sources a join would use before applying any part of it.
+
+    Parameters
+    ----------
+    piece
+        The continuation in the break verdict.
+    end
+        Its item on the earlier page.
+    start
+        Its item on the later page.
+
+    Returns
+    -------
+    tuple[str, str] | None
+        The affected item and the reason the join cannot apply, if any.
+    """
+
+    join = piece.join
+    if end.kind not in _JOIN_END_KINDS[join]:
+        return end.id, f"it cannot end in {end.id}, a {end.kind} item"
+    if start.kind not in _JOIN_START_KINDS[join]:
+        return start.id, f"it cannot start in {start.id}, a {start.kind} item"
+    if join == "continue_text" and end.kind != start.kind:
+        return start.id, f"it cannot join {end.kind} to {start.kind}"
+    if join == "continue_entry" and ItemKind.LIST not in (end.kind, start.kind):
+        return end.id, "neither end is a list entry"
+
+    if join in ("continue_entry", "new_entry"):
+        for item, entry, field, last in (
+            (end, piece.earlier_entry, "earlier_entry", True),
+            (start, piece.later_entry, "later_entry", False),
+        ):
+            # Only new_entry takes the boundary entries implicitly.
+            if join == "new_entry" and entry is None and item.entries:
+                continue
+            problem = _entry_end_message(entry=entry, field=field, item=item, last=last)
+            if problem is not None:
+                return item.id, problem
+    return None
+
+
 def _joined_text(
     sources: Sequence[str],
     *,
@@ -1962,9 +2012,9 @@ def _piece_problem(
 ) -> ReviewIssue | None:
     """Find why assembly cannot apply a continuing piece, if it cannot.
 
-    A piece applies when each end is an item on its page, each entry it names is an
-    entry of its item, neither end is page furniture, and both ends have the same
-    role. A table piece also needs the rows it names on both pages.
+    Each end must exist on its page and fit the join. The two items must have
+    the same role and neither can be page furniture. A table piece also needs
+    the rows it names on both pages.
 
     Parameters
     ----------
@@ -2039,6 +2089,14 @@ def _piece_problem(
             "skips the piece",
             details={"field": name, "item": end.id},
             item=end.id,
+        )
+    problem = _join_problem(piece, end=end, start=start)
+    if problem is not None:
+        item_id, reason = problem
+        return pages.skip(
+            f"assembly skips {name} because it uses {piece.join} but {reason}",
+            details={"field": name, "item": item_id},
+            item=item_id,
         )
     return _header_problem(name=name, pages=pages, piece=piece)
 
@@ -3759,11 +3817,12 @@ def apply_verdict(
 
     A value is skipped, and listed as a ``verdict_not_applied`` issue, when it names
     an item, list entry or container its page does not have, or a link to page
-    furniture. A piece is also skipped when its two ends have different roles, so
-    each end stays in a unit of its own role and a skipped ``new_entry`` shifts no
-    list's levels. Assembly skips a table piece if either table has no rows, the
-    repeated header count falls outside either table, or no row remains for a
-    split-row merge. Assembly skips all competing continuations of an item
+    furniture. Assembly also skips a piece when its two ends have different roles,
+    their kinds do not fit the join or the join lacks the required boundary
+    entries. A skipped ``new_entry`` shifts no list's levels. Assembly skips a
+    table piece if either table has no rows, the repeated header count falls
+    outside either table, or no row remains for a split-row merge.
+    Assembly skips all competing continuations of an item
     or cell and joins that need an unknown first body row. A skipped piece takes
     its repeated items and markers with it. A cell repeat needs comparable
     later text. With a missing header count it must also match the earlier text.

@@ -2918,10 +2918,10 @@ def document_fingerprint(value: dict[str, Any]) -> str:
             ]
         )
     has_chain = any(record["kind"] == "chain" for record in assembly["answers"])
-    # A break's competing joins can change depth, text and omissions.
-    # The document can lack the original verdict even when the chain split.
-    if has_chain:
-        inputs.append("one consistent continuation per item at each break")
+    # An incompatible join can change depth, text and omissions. It can
+    # also conflict with a valid join and leave no chain in the document.
+    if has_chain or skipped:
+        inputs.append("one compatible continuation per item at each break")
     # Two nested boxes on one page may belong to the same continuation.
     # An older chain could include items past that break in the box path.
     if has_chain and any(
