@@ -681,15 +681,18 @@ def _page_text(context: ChainContext, *, page: PageFile) -> str:
         per line.
     """
 
-    parents = {container.id: container.container for container in page.containers}
     holding: set[str] = set()
     items = [item for item in page.items if item.id in context.chain.items]
+    limits = []
     for item in items:
-        container = item.container
-        # Every container around an item holds it, nested ones included.
-        while container is not None and container not in holding:
-            holding.add(container)
-            container = parents.get(container)
+        path = context.chain._paths.get(item.id)
+        if path is None:
+            continue
+        boxes = [box.container for _, box in path.boxes]
+        holding.update(boxes)
+        # A local parent can be valid for another item on this page.
+        if path.status == "broken" and boxes and path.boxes[-1][1].status == "linked":
+            limits.append(json_line({"item": item.id, "boxes": boxes}))
     containers = [
         container_line(container, page)
         for container in page.containers
@@ -704,6 +707,12 @@ def _page_text(context: ChainContext, *, page: PageFile) -> str:
         + page_about(page)
         + "\nContainers that hold the chain's items, one per line:\n"
         + ("\n".join(containers) or "none")
+        + (
+            "\nFor these items, use only the boxes listed here, innermost first. "
+            "The next parent link is broken.\n" + "\n".join(limits)
+            if limits
+            else ""
+        )
         + "\nThe chain's items on this page in reading order, one per line:\n"
         + ("\n".join(item_line(item, page) for item in items) or "none")
         + "\nFigures offered to the chain on this page, one per line:\n"

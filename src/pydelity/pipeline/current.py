@@ -2916,6 +2916,14 @@ def document_fingerprint(value: dict[str, Any]) -> str:
     # A box can link page tables and lists without a table or list
     # continuation. Even a unit made from one item can have changed rows.
     has_chain = any(record["kind"] == "chain" for record in assembly["answers"])
+    # Two nested boxes on one page may belong to the same continuation.
+    # An older chain could include items past that break in the box path.
+    if has_chain and any(
+        issue["check"] == "container_ancestry"
+        and issue["details"]["status"] == "broken"
+        for issue in value["issues"]
+    ):
+        inputs.append("chain membership follows proven box paths")
     if (
         has_chain
         and value["containers"]

@@ -29,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `IMPLEMENTATION` `Reason`:
-`The eighth group 5 Developer self-check reopened DEV-011. Assembly could combine distinct cells from the same source row, merging amounts and moving pictures onto neighboring values. The user authorized correction before continuing.`
+`The ninth group 5 Developer self-check reopened DEV-012. Assembly followed a broken box path and combined amounts from separate sources. The user authorized correction before continuing.`
 
 ## Recovery
 

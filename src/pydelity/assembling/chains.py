@@ -373,30 +373,6 @@ def _aligned_cells(
     }
 
 
-def _ancestors(container: str | None, *, parents: Mapping[str, str | None]) -> set[str]:
-    """Collect a page container and every container it sits inside.
-
-    Parameters
-    ----------
-    container
-        The page container's ID, or ``None``.
-    parents
-        Each page container's parent ID on its page, by ID.
-
-    Returns
-    -------
-    set[str]
-        The container and its ancestors; empty when ``container`` is ``None``. A
-        parent that loops back stops the walk.
-    """
-
-    found: set[str] = set()
-    while container is not None and container not in found:
-        found.add(container)
-        container = parents.get(container)
-    return found
-
-
 def _answer_entry(slot: Slot, *, context: "ChainContext", entry_id: str) -> UnitEntry:
     """Build one entry of a list unit from a slot of a chain's answer.
 
@@ -1366,6 +1342,44 @@ def _item_holders(units: Sequence[Unit]) -> dict[str, list[Unit]]:
     return holders
 
 
+def _item_paths(
+    *, containers: Sequence[DocumentContainer], pages: Sequence[PageFile]
+) -> dict[str, _BoxPath]:
+    """Follow each content item's local links before deciding which tables it joins.
+
+    A break outside a chain can merge two nested boxes on one of its pages.
+    A walk with only the page IDs would continue past that repeated box.
+    """
+
+    index = _Ancestry(containers)
+    return {
+        item.id: index.walk(_item_piece(item=item, page_index=page.page_index))
+        for page in pages
+        for item in page.items
+        if item.container is not None and item.role != ItemRole.ARTIFACT
+    }
+
+
+def _item_piece(
+    item: Item, *, entries: Collection[str | None] | None = None, page_index: int
+) -> UnitPiece:
+    """Keep the page link and the list entries contributed by this item."""
+
+    return UnitPiece(
+        bbox=item.bbox,
+        bbox_valid=item.bbox_valid,
+        container=item.container,
+        entries=None
+        if item.entries is None
+        else [
+            entry.id for entry in item.entries if entries is None or entry.id in entries
+        ],
+        item=item.id,
+        page_index=page_index,
+        status=item.container_status,
+    )
+
+
 def _item_targets(
     *, links: Sequence["BreakLinks"], pages: Sequence[PageFile]
 ) -> dict[str, list[str]]:
@@ -1413,15 +1427,7 @@ def _item_unit(
     """
 
     unit_id = f"u-{item.id}"
-    piece = UnitPiece(
-        bbox=item.bbox,
-        bbox_valid=item.bbox_valid,
-        container=item.container,
-        entries=None if item.entries is None else [entry.id for entry in item.entries],
-        item=item.id,
-        page_index=page_index,
-        status=item.container_status,
-    )
+    piece = _item_piece(item=item, page_index=page_index)
     return Unit(
         caption_of=None,
         container=containers.parent([piece]),
@@ -1444,48 +1450,19 @@ def _item_unit(
 
 
 def _items_inside(
-    container: str,
     *,
     containers: Sequence[DocumentContainer],
-    pages: Sequence[PageFile],
-) -> list[str]:
-    """List the content items inside a page container's document container.
+    paths: Mapping[str, _BoxPath],
+) -> dict[str, list[str]]:
+    """Let each local box name the proven members of its whole continuation."""
 
-    Parameters
-    ----------
-    container
-        The page container's ID.
-    containers
-        The document containers, from `merge_containers`.
-    pages
-        Every page's page file, in page order.
-
-    Returns
-    -------
-    list[str]
-        The IDs of the items, other than page furniture, that sit inside one of the
-        document container's page containers, directly or in a nested one, on any
-        of its pages.
-    """
-
-    group = next(
-        (
-            {piece.container for piece in document.pieces}
-            for document in containers
-            if any(piece.container == container for piece in document.pieces)
-        ),
-        {container},
-    )
-    inside = []
-    for page in pages:
-        parents = {known.id: known.container for known in page.containers}
-        inside += [
-            item.id
-            for item in page.items
-            if item.role != ItemRole.ARTIFACT
-            and _ancestors(item.container, parents=parents) & group
-        ]
-    return inside
+    members: dict[str, list[str]] = {box.id: [] for box in containers}
+    for item, path in paths.items():
+        for box_id in path.ids:
+            members[box_id].append(item)
+    return {
+        piece.container: members[box.id] for box in containers for piece in box.pieces
+    }
 
 
 def _join(
@@ -2797,19 +2774,7 @@ def _unit_pieces(
         {reference.item for reference in references}, key=context.places.__getitem__
     ):
         page_index, item = context.items[item_id]
-        pieces.append(
-            UnitPiece(
-                bbox=item.bbox,
-                bbox_valid=item.bbox_valid,
-                container=item.container,
-                entries=None
-                if item.entries is None
-                else [entry.id for entry in item.entries if entry.id in named],
-                item=item.id,
-                page_index=page_index,
-                status=item.container_status,
-            )
-        )
+        pieces.append(_item_piece(entries=named, item=item, page_index=page_index))
     return pieces
 
 
@@ -2965,6 +2930,8 @@ class Chain:
 
     Attributes
     ----------
+    _paths
+        The local boxes reached from each enclosed item, for the join request.
     items
         The items' IDs, in reading order.
     pages
@@ -2975,6 +2942,7 @@ class Chain:
         content separate.
     """
 
+    _paths: dict[str, _BoxPath]
     items: list[str]
     pages: list[int]
     source_groups: dict[str, str]
@@ -4084,12 +4052,14 @@ def find_chains(
         for page in pages
         for position, item in enumerate(page.items)
     }
+    paths = _item_paths(containers=containers, pages=pages)
+    inside = _items_inside(containers=containers, paths=paths)
     groups = _Groups()
     for link in links:
         for _, piece in link.pieces:
             groups.join(first=piece.earlier_item, second=piece.later_item)
         for table, container in link.boxes:
-            for item in _items_inside(container, containers=containers, pages=pages):
+            for item in inside.get(container, ()):
                 groups.join(first=table, second=item)
 
     # A shared repeat must be accounted for once. It supplies no evidence
@@ -4106,6 +4076,7 @@ def find_chains(
         items = sorted(members, key=lambda item: places[item])
         chains.append(
             Chain(
+                _paths={item: paths[item] for item in items if item in paths},
                 items=items,
                 pages=sorted({places[item][0] for item in items}),
                 source_groups={item: sources.get(item, item) for item in items},
