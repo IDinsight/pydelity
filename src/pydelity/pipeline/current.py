@@ -47,7 +47,7 @@ from pydelity.verifying.schemas import (
     BreakCheckResult,
     BreakFile,
     BreakVerdict,
-    _repeat_state_problem,
+    _repeat_content_problem,
     _repeats_after_start,
 )
 
@@ -1910,7 +1910,7 @@ def _remove_old_crops(*, folder: Path, page_index: int) -> list[Path]:
 
 
 def _repeats_checked(*, folder: Path, result: BreakFile | DecisionAnswerFile) -> bool:
-    """Require evidence for repeat positions and field states on each verdict."""
+    """Require evidence for repeat positions and content on each verdict."""
 
     judgments: list[tuple[BreakVerdict, list[BreakCheckResult]]]
     if isinstance(result, BreakFile):
@@ -1951,7 +1951,13 @@ def _repeats_reported(
     """Check each omission against the failures recorded for this verdict alone."""
 
     late = _repeats_after_start(later=later, verdict=verdict)
-    pending = {item for piece in verdict.pieces for item in piece.repeated_items}
+    claimed = {item for piece in verdict.pieces for item in piece.repeated_items}
+    pending = {
+        (item.id, problem[0])
+        for item in later.items
+        if item.id in claimed
+        and (problem := _repeat_content_problem(earlier=earlier, item=item)) is not None
+    }
     for check in checks:
         if check.name != "repeats" or check.passed:
             continue
@@ -1962,13 +1968,10 @@ def _repeats_reported(
             start = failure.details.get("later_item")
             if failure.strict and isinstance(start, str):
                 late.discard((start, item))
-            if failure.details.get("field") == "checked":
-                pending.discard(item)
-    return not late and all(
-        _repeat_state_problem(earlier=earlier, item=item) is None
-        for item in later.items
-        if item.id in pending
-    )
+            field = failure.details.get("field")
+            if isinstance(field, str):
+                pending.discard((item, field))
+    return not late and not pending
 
 
 def _replace_results(

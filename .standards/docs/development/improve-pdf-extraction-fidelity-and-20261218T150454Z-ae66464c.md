@@ -169,8 +169,8 @@ states and options by declared type, completing the assigned work for
 [F-041](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-041).
 DEV-039 includes printed options in line and language checks through
 correction, translation and reuse for I-83.
-DEV-040 flags unsupported checkbox and radio repeats during judgment,
-correction and reuse for I-41.
+DEV-040 flags unsupported repeats of structured items and marks
+during judgment, correction and reuse for I-41.
 DEV-041 keeps later sources out of repeat omissions for
 [F-036](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-036)
 and I-84, including on exhaustion and reuse.
@@ -229,6 +229,9 @@ cannot change list depth, join text or omit sources.
 The [eleventh group 5 check](#eleventh-group-5-check-and-correction)
 corrected DEV-011. Ordinary cells keep their associations with
 the rows they span when tables are joined or rebuilt.
+The [twelfth group 5 check](#twelfth-group-5-check-and-correction)
+corrected DEV-040. A repeat claim can no longer hide a changed
+payment in a field, list or table without a warning in the cases checked.
 The totals are 22 of 32 findings and 44 of 77 primary cases.
 Formal disposition remains with Reviewer. All 18 batches and resolved
 controls remain in the plan. Pause for continuation with DEV-045 only.
@@ -12972,6 +12975,128 @@ families and reload. Check the index 55 heading and table controls.
   `AFTER_IMPLEMENTATION`, `FULL_DELIVERABLE` and independent gates.
   Pause before DEV-045 with 40 done and 22 pending. Suggested commit
   `fix(assembly): preserve source row spans when joining tables`.
+
+#### Twelfth group 5 check and correction
+
+- **Assignment.** Reviewed all 13 outcomes and eleven corrections.
+  The third protected links to repeated items and the seventh checked
+  cell repeats. DEV-040 had compared checkbox and radio states. The
+  other I-41 examples asked whether an entire item could disappear
+  with no comparable earlier content. Reopened only DEV-040 under
+  I-41 in batch 14. Kept the approved scope, names and mappings.
+- **Revision.** Started clean on `tz6/evals` at
+  `13ebed9d431ea3b25aacee0d809898e17e2602da` in
+  `/Users/tzz/Projects/private/idi/pydelity`, macOS, Python 3.13.9.
+  Confirmed the eleventh patch digest, source tree
+  `8f176f7afd6ef5fea22f7b70a6fa919a29952475` and tests
+  `d491308ce053cc437ee51470c42d296182dedc99`. Plan and state SHA-256
+  prefixes were `64e1b71592bb2460` and `a05d3fd037351c3b`. Confirmed
+  assignment, style, handoff and frame 1. Scope, design, context,
+  review, verification, decisions and both issue reports matched
+  DEV-037. After correction,
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `82142360d184237f9ca98456c626d3d9a380868456d435a37d0812f92a4aee20`.
+- **Reproduction.** From that root ran
+  `PYTHONPATH=src .venv/bin/python -B -u -` with setup A, synthetic
+  answers on blank PDFs, disposable outputs, dummy keys, loopback
+  stand-ins, blocked external connections and supplements disabled.
+  Join “Please supply” to “details.” Put a Payment field for $100
+  on the first page and one for $900 before the continuation on the
+  second. Name the second field in `repeated_items`. Both page files
+  held the amounts. All nine checks passed on both judgments.
+  Assembly kept only $100. Reload and restart had no warning. The
+  same happened for changed entries, cell values, options and figure
+  text, and for a new field, list, table or picture. With only the
+  second payment, a projection copying the sentence showed no gap.
+  Removing the claim exposed the uncited prompt and value.
+- **Cause and correction.** The text check read only `item.text`.
+  The additional check for marks and the saved verdict check both
+  skipped other evidence. In `verifying/schemas.py` compare the
+  whole claim with one earlier item of the same kind. Keep prompts,
+  marks, values and ordered choices together. Compare list markers,
+  levels and text, table cells, blanks, spans, headers and crossing
+  readings, both parts of formulas, printed figure text and isolated
+  symbols. Preserve signs and superscripts. Compare no pixels or
+  generated descriptions. In `verifying/validators.py` report one
+  non-strict content failure per unsupported claim, separate from a
+  strict position failure. An initial probe found duplicate feedback
+  for an unmatched formula. Its content check now covers its text
+  once. In `pipeline/current.py` require the corresponding item and
+  failure on that judgment before reuse. A position failure or an
+  unrelated mark issue cannot stand in for missing content evidence.
+- **Controls.** The 19 original and extended contrasts covered the
+  payment, other item kinds, opposite states, a title and a known
+  text mismatch. All 24 legitimate repeat controls passed with no
+  retry. Nine unclaimed items stayed present. Twenty further cases
+  covered evidence split across fields, changed nesting, numbering,
+  blanks, spans, readings, multilingual amounts, symbols
+  and comparable controls. New claims on retry received their own
+  feedback. A late repeat failed both checks on both judgments and
+  kept both payments after three attempts. All 36 checkbox and radio
+  combinations agreed with the existing state rule.
+- **Decisions.** Reaffirmation produced `model_kept` on the later
+  item in review and HTML. Zero retries gave `retries_ran_out`.
+  A corrected judgment preserved both payments. A discrepancy on
+  the second judgment alone stayed in its checks. Seven arbitration
+  runs covered disagreement, exhaustion, valid and rejected corrections
+  and repair on retry. Verified standalone sync and async calls with
+  review on and off. After simulated refusals in the first judgment,
+  second judgment and decision review, resume retained the available
+  work and published no document until successful. One initial
+  standalone probe shadowed its own socket guard. Reran it with
+  separate variables.
+- **Projection.** With styles off and on, all three stand-ins planned
+  35 attempts and used 15 sends including two independent retries.
+  The Opus baseline used 13 sends and simulated USD 0.312. Afterward
+  the total was USD 0.360 on Opus and Carbon and 0.720 on Astra.
+  Both retries included feedback. The reaffirmed omission still
+  had no projection gap and now had a visible page-break issue.
+- **Reuse.** Compared `git --no-optional-locks archive 13ebed9 src/pydelity`
+  with checkout imports in separate `.venv/bin/python -B -u -`
+  processes. Of 17 synthetic saved results, load withheld eleven
+  affected documents and six controls reused for free. Estimates
+  changed no files. A USD 0.0001 cap stopped dispatch. Async resume
+  kept all pages and crops byte-identical. A stale second judgment
+  needed two sends. A stale decision needed three. A stale applied
+  correction needed two reviews and a revised join with review.
+  Both projection cases needed four break sends only. All subsequent
+  restarts added no requests or ledger entries.
+- **Regression.** AG including a valid picture placement, five Z
+  interruptions, seven AA preparation failures and four AF partial
+  selections gave identical results before and after. The interruption
+  controls used the approved scan.
+  `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/assembling/test_assembly.py tests/pydelity/projecting/test_projection.py tests/pydelity/assembling/test_chains.py tests/pydelity/assembling/test_reruns.py tests/pydelity/extracting/test_validators.py tests/pydelity/extracting/test_readings.py tests/pydelity/report/test_html.py tests/pydelity/verifying/test_validators.py`
+  gave 209 passes and the same 63 failures by name before and after.
+  Supplying missing box statuses, six overlapping picture positions
+  and a middle caption page in memory with `.venv/bin/python -B -u -`
+  and `pytest.main` gave 69 of 70 passes. The remaining repeat
+  assertion omits the strict position failure. Two other baseline
+  assertions expect no ancestry issue and older HTTP 400 wording.
+  `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/verifying/test_verification.py tests/pydelity/extracting/test_extraction.py`
+  gave 65 passes and the same five failures by name. They concern
+  two log assertions, two HTTP messages and temporary crop cleanup.
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings tests/pydelity/pipeline/test_runner.py tests/pydelity/test_context_window.py tests/pydelity/projecting/test_projection.py -k 'a_rerun_with_unchanged_inputs or a_run_stopped_after_a_survey or a_run_that_fails_after_a_new_language or changing_styles_extracts_every_page or with_styles_off_no_request or a_pdf_too_long_for_one_request or a_chain_whose_two_page_window or a_crossing_answer_is_quoted'`
+  passed all 11 on both revisions.
+  `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/assembling/test_chains.py -k 'spanning or label or goes_on or split_row or empty_cell or columns or row_span or repeats or crossing'`
+  passed all 34 on both.
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings tests/pydelity/pipeline/test_runner.py -k 'page_break or reuses_everything or review_issues'`
+  passed all three on both. `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check --diff` on the three
+  changed sources, `.venv/bin/ty check src --output-format concise`,
+  editable imports and 17 examples via `.venv/bin/python -B -c`
+  with `doctest.testmod`, and `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed. Docstring coverage was 100%.
+- **Limits and resumption.** No other major defect established.
+  A model may reaffirm a repeat with a warning. A figure without
+  printed text lacks comparable evidence even when it is a genuine
+  repeat. Printed agreement does not establish image identity or
+  meaning. Rechecking older claims may cost money on a real run.
+  No live requests, private inputs, obscured content recovery, saved
+  run or test edits, formal disposition, staging or commit. Restored
+  DEV-040 to `DONE`. Preserve frame 1, locked style, `STEPWISE`,
+  `AFTER_IMPLEMENTATION`, `FULL_DELIVERABLE` and the independent
+  gates. Pause before DEV-045 with 40 done and 22 pending. Suggested
+  commit `fix(verification): flag unsupported repeats of structured page items`.
 
 ---
 

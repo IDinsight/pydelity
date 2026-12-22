@@ -7,7 +7,7 @@ each join fits the kinds of the items it joins and sets only the fields it uses,
 piece joins items of one role, no text carries on into a list entry with its own
 marker, a new list entry's level change fits the entry before it, no piece ends or
 starts in page furniture, and repeated items precede their continuation and agree
-with earlier text or field states. Repeated header rows and markers match printed
+with earlier content. Repeated header rows and markers match printed
 text. Each caption link joins a caption on one page to tables or figures on the
 other. New and strict failures go back to the model while retries remain.
 
@@ -72,7 +72,7 @@ from pydelity.verifying.schemas import (
     Join,
     MismatchedBox,
     TextJoin,
-    _repeat_state_problem,
+    _repeat_content_problem,
     _repeats_after_start,
 )
 
@@ -2971,7 +2971,7 @@ def _repeat_note(text_join: TextJoin | None) -> str:
 def _repeat_problems(
     piece: _Piece, *, late: set[tuple[str, str]], printed: Sequence[str]
 ) -> list[CheckFailure]:
-    """Check each claimed repeat's position, text and recorded field state.
+    """Check each claimed repeat's position and recorded content.
 
     Parameters
     ----------
@@ -2986,7 +2986,7 @@ def _repeat_problems(
     -------
     list[CheckFailure]
         Strict failures for misplaced repeats and non-strict failures for
-        unmatched text or unsupported marks. The ID check handles missing items.
+        unsupported content. The ID check handles missing items.
     """
 
     failures = []
@@ -3008,17 +3008,20 @@ def _repeat_problems(
                     page=piece.later,
                 )
             )
-        problem = _repeat_state_problem(earlier=piece.earlier, item=item)
+        problem = _repeat_content_problem(earlier=piece.earlier, item=item)
         if problem is not None:
+            field, reason = problem
             failures.append(
                 _failure(
                     check="repeats",
-                    details={"field": "checked", "item": item_id},
-                    message=f"{claim}, but {problem}",
+                    details={"field": field, "item": item_id},
+                    message=f"{claim}, but {reason}",
                     page=piece.later,
                     strict=False,
                 )
             )
+            # A formula's printed text is already part of the comparison.
+            continue
         form = comparison_form(item.text or "")
         if form and not any(
             _repeat_matches(form=form, printed=text) for text in printed
@@ -3655,8 +3658,10 @@ def check_repeats(
 ) -> list[CheckFailure]:
     """Check repeated items and cells against the earlier page.
 
-    A repeated checkbox or radio button needs a recorded state that matches
-    a field of the same type and prompt, including when both have no prompt.
+    A field, list, table, formula or figure needs comparable content in one
+    earlier item of the same kind. Only printed text is compared for figures.
+    Checkbox and radio states must match even when both controls lack a prompt.
+    Standalone symbols are compared literally.
     A repeated item with text matches when its text matches an item's text, a list
     entry's text, or a table row's cell texts joined in order, or when either
     contains the other in comparison form. A cell of a merged row whose cell join is
@@ -3668,7 +3673,7 @@ def check_repeats(
 
     A repeated item must precede its piece's start. A later item is a strict
     failure, as is missing required cell text. The duplicates check handles
-    the start itself. The model can reaffirm a text or field mismatch on retry.
+    the start itself. The model can reaffirm a content mismatch on retry.
 
     Parameters
     ----------
@@ -3682,7 +3687,7 @@ def check_repeats(
     Returns
     -------
     list[CheckFailure]
-        A failure for each late repeat, unsupported field state or unmatched text,
+        A failure for each late repeat, unsupported content or unmatched text,
         for each ``repeat`` cell with no text or no matching cell, and for
         each continuing cell joined by ``repeat`` whose later cell does not repeat
         its earlier cell.
