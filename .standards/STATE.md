@@ -29,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `IMPLEMENTATION` `Reason`:
-`The ninth group 5 Developer self-check reopened DEV-012. Assembly followed a broken box path and combined amounts from separate sources. The user authorized correction before continuing.`
+`The tenth group 5 Developer self-check reopened DEV-042. Conflicting continuation instructions changed list nesting and text according to their order. The user authorized correction before continuing.`
 
 ## Recovery
 

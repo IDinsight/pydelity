@@ -551,11 +551,11 @@ def _answer_unit(
 def _applicable_pieces(
     verdict: BreakVerdict, *, pages: _BreakPages
 ) -> tuple[list[tuple[int, ContinuingPiece]], list[ReviewIssue]]:
-    """Keep the original positions of usable pieces and reject competing table joins."""
+    """Keep usable pieces at their original positions and reject competing joins."""
 
     pieces: list[tuple[int, ContinuingPiece]] = []
     issues: list[ReviewIssue] = []
-    tables: dict[str, ContinuingPiece] = {}
+    by_item: dict[str, ContinuingPiece] = {}
     conflicts: set[str] = set()
     for position, piece in enumerate(verdict.pieces):
         problem = _piece_problem(pages=pages, piece=piece, position=position)
@@ -568,9 +568,12 @@ def _applicable_pieces(
             issues.extend(skipped)
             if applied is None:
                 continue
-            for item in (piece.earlier_item, piece.later_item):
-                if tables.setdefault(item, applied) != applied:
-                    conflicts.add(item)
+
+        # Neither list depth nor text joins can depend on the order of
+        # competing instructions. Check both ends before applying any drops.
+        for item in (applied.earlier_item, applied.later_item):
+            if by_item.setdefault(item, applied) != applied:
+                conflicts.add(item)
         pieces.append((position, applied))
 
     kept = []
@@ -584,7 +587,7 @@ def _applicable_pieces(
         name = f"pieces[{position}]"
         issues.append(
             pages.skip(
-                f"{name} conflicts with another continuation of table {item}, "
+                f"{name} conflicts with another continuation of item {item}, "
                 "so assembly skips the piece",
                 details={"field": name, "item": item},
                 item=item,
@@ -3760,8 +3763,8 @@ def apply_verdict(
     each end stays in a unit of its own role and a skipped ``new_entry`` shifts no
     list's levels. Assembly skips a table piece if either table has no rows, the
     repeated header count falls outside either table, or no row remains for a
-    split-row merge. Conflicting table or cell continuations and an unknown
-    first body row also prevent a join that needs them. A skipped piece takes
+    split-row merge. Assembly skips all competing continuations of an item
+    or cell and joins that need an unknown first body row. A skipped piece takes
     its repeated items and markers with it. A cell repeat needs comparable
     later text. With a missing header count it must also match the earlier text.
     A repeat cannot remove any piece's start or an item that follows the start of
@@ -4152,7 +4155,7 @@ def level_shifts(
     ``new_entry`` piece puts its first entry ``level_change`` levels below the
     entry the piece ends in. A ``continue_entry`` piece keeps the entry's level,
     even through intervening text fragments joined by ``continue_text``.
-    When an item starts more than one piece, the first counts. A
+    Identical pieces move an item only once. A
     ``level_change`` above 1, or a shift that would put an entry below level 0,
     does not apply: the item keeps shift 0 and the piece is listed as a
     ``verdict_not_applied`` issue on its break.

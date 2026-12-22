@@ -223,6 +223,9 @@ boundaries through table joins and boxes rendered as lists.
 The [ninth group 5 check](#ninth-group-5-check-and-correction)
 corrected DEV-012. Table joins and their requests now stop at
 the same broken box links as placement and citations.
+The [tenth group 5 check](#tenth-group-5-check-and-correction)
+corrected DEV-042. Competing continuations at either end of a break
+cannot change list depth, join text or omit sources.
 The totals are 22 of 32 findings and 44 of 77 primary cases.
 Formal disposition remains with Reviewer. All 18 batches and resolved
 controls remain in the plan. Pause for continuation with DEV-045 only.
@@ -12738,6 +12741,115 @@ families and reload. Check the index 55 heading and table controls.
   independent gates. Pause before DEV-045 with 40 done and 22 pending.
   Suggested commit
   `fix(assembly): stop table joins at broken box links`.
+
+#### Tenth group 5 check and correction
+
+- **Assignment.** Reviewed all 13 outcomes and the nine earlier
+  corrections for major issues. The earlier table checks ruled out
+  competing continuations of a table. I tested whether the same
+  conflict could change list depth or wording when a break failed
+  its checks. Reopened DEV-042 for
+  [F-035](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-035)
+  and I-62. No change to approved scope, names or mappings.
+- **Inputs.** Worked in `/Users/tzz/Projects/private/idi/pydelity`
+  on `tz6/evals`, macOS, Python 3.13.9. The separately committed
+  ninth correction at `221a3b72209f6b9250e758ed4c2ebb04950d5099`
+  matched its recorded patch. Confirmed a clean checkout with
+  `src` tree `f4ac5635adb734d2067b98a0170f791b5c0ab6ce` and tests
+  `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan and state
+  SHA-256 prefixes were `abc5428c78793d7e` and `831b79dc08bd2037`.
+  Scope, design, context, verification, review, decisions and both
+  issue reports matched the DEV-037 reads. For the two source edits,
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `0986bc86e97f94bfaa3231a2c9c8258ed653d014196930a1dffc2a6ad19cb474`.
+- **Problem.** Used `PYTHONPATH=src .venv/bin/python -B -u -` with
+  setup A, synthetic blank pages, temporary outputs, supplements off,
+  dummy keys, loopback stand-ins and external connections blocked.
+  Two `new_entry` instructions for the same items gave changes of
+  -1 and +1 from depth 1. Reversing them moved Payment and Signature
+  from level 0 to level 2. For `continue_entry` and `continue_text`,
+  reversing `no_space` and `dehyphenate` changed Allowed 1090 to
+  Allowed 10-90. The break reported duplicates. The chain passed
+  all checks. Assembly used the first shift and the last text join.
+  Projecting the joined number also returned 1090.
+- **Fix.** In `assembling/chains.py` check both ends of every usable
+  piece at each break after resolving table cells. Report each
+  conflicting piece at its original position. Keep those pieces out
+  of chain selection, requests, level shifts, text joins, repeat
+  omissions and markers. Their starts remain protected. Preserve
+  independent joins, including a continuation at the next break.
+  Keep the existing rules for caption links and box groups.
+  In `pipeline/current.py` require the new check for any document
+  with a chain answer, including split chains. The document alone
+  lacks ordinary break verdicts. Recheck older results locally
+  before publishing them or their dependents. Reuse matching answers.
+- **Boundaries.** Both orders of each conflict kept the separate
+  originals and reported two `verdict_not_applied` issues. No joiner
+  ran. All six single instructions kept their original results.
+  Compared every ordered selection of one to four of eleven
+  instructions against pairwise endpoint checks. All 9,031 agreed,
+  with 3,353 pieces kept and 31,528 skipped. Checked competing
+  appends and split rows, identical instructions, missing endpoints,
+  attached repeats and markers and an independent join trying to omit
+  a skipped start. Across all three non-table joins checked repaired
+  and exhausted breaks, differing judgments, exhausted decisions,
+  accepted corrections and rejected corrections of a usable decision.
+- **Lists.** AJ kept Documents, Passport, ID card and Payment with
+  their markers, depths 0, 1, 1, 0 and separate citations. The
+  merged and reordered corrections failed. A valid correction and
+  a retry each succeeded. Exhaustion kept both lists and
+  `chain_split`. A separate three-page list beside the conflicting
+  range kept levels 0, 1, 2, 1, 1 in whole and overlapping requests,
+  on retry and with both review outcomes. The exhausted final
+  window split the list safely. Only `assembled_at` changed on the
+  two reviewed window restarts. Content, requests and ledger agreed.
+- **Projection.** Exercised the three joins on Opus, Astra and
+  Carbon with styles off and on, PDF and text fallback. Checked
+  page support for every copied value, coverage, HTML, review and
+  reload. Each run planned 35 attempts and sent 13 requests plus
+  two rejected PDF requests on fallback. Simulated cost was USD
+  0.312 on Opus and Carbon and 0.624 on Astra. Unchanged restarts
+  needed no requests and left the ledger unchanged.
+- **Reuse.** Compared `git --no-optional-locks archive 221a3b7 src/pydelity`
+  with the checkout in separate `.venv/bin/python -B -u -` processes
+  on ten disposable results. Load kept the document without a chain
+  and withheld nine for rechecking. Estimates left all files intact.
+  Eight async runs needed no calls, including a valid projection.
+  Two changed projections each planned 12 attempts and sent five
+  requests. A USD 0.0001 limit prevented dispatch before the capped
+  case resumed. All ten kept page and break bytes and restarted for
+  free.
+- **Regression.** AG with its picture control, five Z interruptions,
+  seven AA preparation failures and four AF partial selections
+  matched before and after the change. Used the approved scan for
+  interruptions. Only unchanged AF kept the first break.
+  `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/assembling/test_assembly.py tests/pydelity/projecting/test_projection.py tests/pydelity/assembling/test_chains.py tests/pydelity/assembling/test_reruns.py tests/pydelity/extracting/test_validators.py tests/pydelity/extracting/test_readings.py tests/pydelity/report/test_html.py tests/pydelity/verifying/test_validators.py`
+  gave 209 passes and the same 63 failures by name before and after.
+  Using `.venv/bin/python -B -u -` and `pytest.main` to supply current
+  box statuses, six picture positions and a middle caption page in
+  memory gave 69 of 70 passes. The repeat assertion omits the
+  strict position failure beside the non-strict text mismatch. The
+  other two original assertions expect no ancestry warning and the
+  prior HTTP 400 wording.
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings tests/pydelity/pipeline/test_runner.py tests/pydelity/test_context_window.py tests/pydelity/projecting/test_projection.py -k 'a_rerun_with_unchanged_inputs or a_run_stopped_after_a_survey or a_run_that_fails_after_a_new_language or changing_styles_extracts_every_page or with_styles_off_no_request or a_pdf_too_long_for_one_request or a_chain_whose_two_page_window or a_crossing_answer_is_quoted'`
+  passed all 11 on both revisions.
+  `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/assembling/test_chains.py -k 'spanning or label or goes_on or split_row or empty_cell or columns or row_span or repeats or crossing'`
+  passed all 34 on both. `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check --diff` on the two
+  changed modules, `.venv/bin/ty check src --output-format concise`,
+  editable imports and seven examples with `.venv/bin/python -B -c`
+  and `doctest.testmod`, and `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed. Docstring coverage was 100%.
+- **Limits and resumption.** No further major defect established.
+  A single consistent instruction can still reflect a model mistake.
+  Older chain results require a rerun even for valid joins. Changed
+  requests may cost money on real runs. No live calls, private
+  inputs, obscured content recovery, edits to tests or saved runs,
+  formal disposition, staging or commit. Restored DEV-042 to `DONE`.
+  Keep frame 1, locked style, `STEPWISE`, `AFTER_IMPLEMENTATION`,
+  `FULL_DELIVERABLE` and independent gates. Pause before DEV-045
+  with 40 done and 22 pending. Suggested commit
+  `fix(assembly): reject conflicting continuations at page breaks`.
 
 ---
 

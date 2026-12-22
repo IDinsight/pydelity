@@ -2913,9 +2913,11 @@ def document_fingerprint(value: dict[str, Any]) -> str:
                 "explicit cell joins through repeated labels",
             ]
         )
-    # A box can link page tables and lists without a table or list
-    # continuation. Even a unit made from one item can have changed rows.
     has_chain = any(record["kind"] == "chain" for record in assembly["answers"])
+    # A break's competing joins can change depth, text and omissions.
+    # The document can lack the original verdict even when the chain split.
+    if has_chain:
+        inputs.append("one consistent continuation per item at each break")
     # Two nested boxes on one page may belong to the same continuation.
     # An older chain could include items past that break in the box path.
     if has_chain and any(
@@ -2924,6 +2926,8 @@ def document_fingerprint(value: dict[str, Any]) -> str:
         for issue in value["issues"]
     ):
         inputs.append("chain membership follows proven box paths")
+    # A box can link page tables and lists without a table or list
+    # continuation. Even a unit made from one item can have changed rows.
     if (
         has_chain
         and value["containers"]
