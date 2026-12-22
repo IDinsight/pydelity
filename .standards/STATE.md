@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-009 only to validate figure coordinates and relationships before binding?`
+`Continue with DEV-043 only to check the page of an offered picture?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

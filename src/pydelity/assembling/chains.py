@@ -76,6 +76,7 @@ from pydelity.extracting.schemas import (
     Table,
     TableCell,
 )
+from pydelity.extracting.validators import _figure_cell_problem
 from pydelity.review import ReviewIssue
 from pydelity.styles import StyledText, StyleRun
 from pydelity.surveying.schemas import Bookmark, ItemKind, ItemRole, Profile
@@ -1917,20 +1918,15 @@ def _placed_cells(page: PageFile) -> dict[str, tuple[str, int, int]]:
     Returns
     -------
     dict[str, tuple[str, int, int]]
-        In reading order, each figure item whose cell names a table item of the
-        page and a cell that table has, with the table's ID, the row and the cell.
+        In reading order, each figure with a consistent link to a listed cell,
+        with the table's ID, row and cell.
     """
 
-    tables = {
-        item.id: _rows(item) for item in page.items if item.kind == ItemKind.TABLE
-    }
+    items = {item.id: item for item in page.items}
     placed = {}
     for item in page.items:
         cell = None if item.figure is None else item.figure.cell
-        if cell is None or cell.table not in tables:
-            continue
-        rows = tables[cell.table]
-        if 0 <= cell.row < len(rows) and 0 <= cell.cell < len(rows[cell.row]):
+        if cell is not None and _figure_cell_problem(item, items=items) is None:
             placed[item.id] = (cell.table, cell.row, cell.cell)
     return placed
 

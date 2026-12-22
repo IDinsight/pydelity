@@ -115,6 +115,18 @@ class _Output(BaseModel):
     model_config = ConfigDict(use_attribute_docstrings=True)
 
 
+class _MistypedFigureCell(_Output):
+    """Retain Boolean coordinates for the content check on a proposed link.
+
+    The agent schema asks for integers. Keeping a bad proposal through the last
+    retry lets the verifier's correction fail without losing the original page.
+    """
+
+    cell: StrictInt | StrictBool
+    row: StrictInt | StrictBool
+    table: str
+
+
 class AnswerContainer(_Output):
     """A bordered or shaded box on the page that holds items."""
 
@@ -193,10 +205,10 @@ class AnswerField(_Output):
 class AnswerFigureCell(_Output):
     """The table cell a figure is shown inside."""
 
-    cell: int
+    cell: StrictInt
     """The cell's position in its row, from 0, counting the cells the row lists."""
 
-    row: int
+    row: StrictInt
     """The row's position in the table, from 0."""
 
     table: str
@@ -206,7 +218,7 @@ class AnswerFigureCell(_Output):
 class AnswerFigure(_Output):
     """A picture, chart, diagram, photo or other image on the page."""
 
-    cell: AnswerFigureCell | None
+    cell: AnswerFigureCell | SkipJsonSchema[_MistypedFigureCell] | None
     """The table cell the figure is shown inside, or null when no table cell shows
     it."""
 
@@ -457,10 +469,10 @@ class FieldContent(_Output):
 class FigureCell(_Output):
     """The table cell a figure is shown inside."""
 
-    cell: int
+    cell: StrictInt
     """The cell's position in its row, from 0, counting the cells the row lists."""
 
-    row: int
+    row: StrictInt
     """The row's position in the table, from 0."""
 
     table: str
@@ -471,10 +483,8 @@ class Figure(_Output):
     """A picture, chart, diagram, photo or other image."""
 
     cell: FigureCell | None
-    """The table cell the figure is shown inside, or ``None`` when no table cell
-    shows it or the extractor's answer named a table that is not an item. Its row
-    and cell are as the answer gave them, so a page file whose answer failed the
-    ``content`` check can name a cell its table does not have."""
+    """The table cell the figure is shown inside, or ``None`` when the answer
+    gives no cell or the link failed the content check."""
 
     crop: str | None
     """The figure's image, cut from the page: its path relative to the output folder,

@@ -996,28 +996,76 @@ def _field_problems(field: AnswerField) -> list[_Problem]:
     return problems
 
 
+def _figure_boxes_disjoint(
+    figure: AnswerItem | Item, *, table: AnswerItem | Item
+) -> bool:
+    """Check whether a gap separates the figure and its proposed table.
+
+    Parameters
+    ----------
+    figure
+        The figure in the answer or saved page.
+    table
+        The table it names in the same coordinate system.
+
+    Returns
+    -------
+    bool
+        Whether two valid boxes are separated along either axis. A malformed
+        box or its full-page replacement gives no evidence about the link.
+    """
+
+    def box(item: AnswerItem | Item) -> Sequence[float] | None:
+        """Use the submitted grid or its valid conversion to page points."""
+
+        if isinstance(item, AnswerItem):
+            return item.box if _box_problem(item.box) is None else None
+        if not item.bbox_valid:
+            return None
+        match item.bbox:
+            case [x0, y0, x1, y1] if (
+                0 <= x0 < x1 < math.inf and 0 <= y0 < y1 < math.inf
+            ):
+                return item.bbox
+        return None
+
+    picture = box(figure)
+    grid = box(table)
+    if picture is None or grid is None:
+        return False
+    return any(
+        picture[axis + 2] < grid[axis] or grid[axis + 2] < picture[axis]
+        for axis in (0, 1)
+    )
+
+
 def _figure_cell_problem(
-    item: AnswerItem, *, items: Mapping[str, AnswerItem]
+    item: AnswerItem | Item, *, items: Mapping[str, AnswerItem | Item]
 ) -> str | None:
-    """Tell why the table cell a figure is shown in is not on the page, if it is not.
+    """Check a figure's link before resolving it to a listed cell.
 
     Parameters
     ----------
     item
-        An item of the answer.
+        An item of the answer or saved page.
     items
-        The answer's items by unambiguous ref.
+        The answer's items by unambiguous ref or the saved items by ID.
 
     Returns
     -------
     str | None
         The problem, as a clause after the item's name, or ``None`` when the item
-        names no cell or names a cell of a table item on the page.
+        names no cell or the link is consistent with the page.
     """
 
     cell = None if item.figure is None else item.figure.cell
     if cell is None:
         return None
+    if type(cell.row) is not int or type(cell.cell) is not int:
+        return (
+            f"names a cell of {cell.table!r} with row {cell.row!r} and cell "
+            f"{cell.cell!r}. Give both positions as integers counting from 0"
+        )
     table = items.get(cell.table)
     if table is None or table.kind != ItemKind.TABLE or table.table is None:
         return (
@@ -1030,6 +1078,11 @@ def _figure_cell_problem(
             f"is shown in row {cell.row}, cell {cell.cell} of table {cell.table!r}, "
             "which that table does not have; rows and cells count from 0, and a row "
             "lists only the cells it gives, not those another cell's span covers"
+        )
+    if _figure_boxes_disjoint(item, table=table):
+        return (
+            f"names a cell of {cell.table!r}, but its box is entirely outside "
+            "that table. Check the table reference and both boxes"
         )
     return None
 
@@ -2383,7 +2436,8 @@ def check_content(
     the text, a null text has no pieces, a field has
     one ``option_styles`` entry per option, and every style color and cell fill is
     ``#rrggbb``. A figure shown in a table cell names a table item on the page and a
-    cell that table has. A table of two or more columns fails when a row is one cell
+    listed cell by integer positions. Valid figure and table boxes must not be
+    separated. A table of two or more columns fails when a row is one cell
     across every column that holds a heading line followed directly by at least two
     lines that start with list markers, since a box whose content runs down the page as
     headings and lists is a container.
@@ -2404,8 +2458,7 @@ def check_content(
     -------
     list[CheckFailure]
         One failure per ref used more than once, then one per problem with an
-        item's content, then one per figure whose cell is not a cell of a table
-        item on the page.
+        item's content, then one per invalid figure link.
     """
 
     failures = []
@@ -2433,16 +2486,17 @@ def check_content(
     ]
     unique = unique_refs(answer)
     items = {item.ref: item for item in answer.items if item.ref in unique}
-    failures += [
-        _failure(
-            "content",
-            f"item {item.ref!r} {problem}",
-            context=context,
-            item_ref=item.ref,
-        )
-        for item in answer.items
-        if (problem := _figure_cell_problem(item, items=items)) is not None
-    ]
+    for position, item in enumerate(answer.items, start=1):
+        problem = _figure_cell_problem(item, items=items)
+        if problem is not None:
+            failure = _failure(
+                check="content",
+                context=context,
+                item_ref=item.ref,
+                message=f"item {item.ref!r} {problem}",
+            )
+            failure.details.update(kind="item", position=position)
+            failures.append(failure)
     return failures
 
 

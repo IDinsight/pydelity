@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Thirty-five of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Thirty-six of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -178,9 +178,11 @@ DEV-042 preserves continued list entries, order and depth through
 correction and reuse for
 [F-035](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-035)
 and I-62.
-The totals are 19 of 32 findings and 37 of 77 primary cases.
+DEV-009 checks integer picture positions and table links before binding
+and on reuse for I-16 and I-81.
+The totals are 19 of 32 findings and 39 of 77 primary cases.
 Formal disposition remains with Reviewer. All 18 batches and resolved
-controls remain in the plan. Pause for continuation with DEV-009 only.
+controls remain in the plan. Pause for continuation with DEV-043 only.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -10726,7 +10728,7 @@ Compare markers, levels and sources after correction and reload.
 
 ### DEV-009 — Validate figure coordinates and relationships before binding
 
-`Status`: `PENDING` `Depends On`: `DEV-037` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-037` `Acceptance`:
 `AC-008, AC-009, AC-012, AC-013, AC-028, AC-029, AC-030`
 
 Batch 15 · I-16, I-81
@@ -10755,6 +10757,132 @@ Run `extracting/test_validators.py`, `extracting/test_overlays.py`. Compare
 false with zero on both axes, disjoint and overlapping boxes, repaired link or
 box, ambiguous refs and invalid geometry. Inspect kept endpoint, missing
 expected crop, overlay legend, review and report.
+
+**Developer self-check · I-16 and I-81**
+
+- **Assessment.** Used `/Users/tzz/Projects/private/idi/pydelity` on
+  `tz6/evals`. The staged DEV-042 changes matched the recorded patch
+  and were committed separately before the baseline checks. The clean
+  revision was `5633f4a0eeee3c3120b92c9f0bfa3975a5e838b1`, with
+  `src` at `7910e4d3dd4084912809775c8c8b88837be6e231` and `tests`
+  at `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan and state
+  SHA-256 prefixes were `01b31d2485196375` and `b3f7cf0830cd1c48`.
+  Checked the approved batch 15 assignment, both reports, frame 1,
+  DEV-037, DEV-010, the figure decisions, original reproductions and
+  controls. Scope, design, context, verification, review, decisions and
+  reports matched the earlier assessment. With the five source changes,
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `abe940ae6b8869e7050503a9ad9f82aa87d785acebb57b9dd22cd5c87eff5f96`.
+- **Problem.** Parsing turned Boolean positions into integer indexes.
+  The content check and assembly accepted any listed cell on the page,
+  even when the two proposed boxes were entirely separate. Binding
+  could also save a rejected coordinate after retries. In a synthetic
+  two-table page a verifier changed the bottom table's first cell to
+  row `false`, cell `true`, or moved a picture in the bottom table to
+  the top table by changing only the reference. All three providers'
+  stand-ins accepted both replacements on the first try. Projection
+  credited the wrong `figure_link` alongside the independent picture,
+  with no coverage gap or review issue. Reload kept the errors.
+- **Fix.** In `extracting/schemas.py` both coordinate models require
+  strict integers. Keep Boolean proposals intact only for the content
+  check and retry record. All four page and verdict schemas with and
+  without styles still request integers. In `extracting/validators.py`
+  check the unambiguous table, the listed row and cell and any gap
+  along either axis between valid boxes. Touching edges alone do not
+  demonstrate separation. A bad box and its full-page replacement
+  cannot prove a link wrong. Attach figure failures by kind and position.
+  In `extracting/extraction.py` and `assembling/chains.py` use the same
+  check before binding a proposal or using a saved placement. Leave
+  an invalid original link empty on exhaustion. Preserve the picture,
+  valid crop and issue. A failed correction leaves the valid original.
+  No nearest match, overlap score, guessed reference or new request stage.
+- **Inputs and outcomes.** Ran `PYTHONPATH=src .venv/bin/python -B -u -`
+  with review setup A, disposable directories, synthetic pages and
+  loopback replies. Checked 72 invalid coordinate inputs in Python
+  and JSON and 72 proposed pairs from `false`, `true`, −1, 0, 1 and 2
+  across both style settings. Compared 768 box cases across turns,
+  page rotations, widths and styles. Checked injected Boolean indexes,
+  bounds and disjoint boxes on saved items. A short saved box marked
+  valid could raise while reading its edges. Guarded and rechecked
+  short, reversed and invalid saved boxes.
+  Nineteen page runs included unknown and wrong targets, bounds,
+  horizontal and vertical gaps, edge contact, one grid square of
+  overlap, partial overlap, bad boxes at either end and no link.
+  Fourteen retry and review runs included repairs to either box,
+  reference or index, a third-attempt repair, link removal, a passing
+  review of an invalid original and exhaustion with and without retries.
+  Five ambiguity controls covered duplicate and blank refs, shared item
+  and container refs, separate pictures with the same ref and combined
+  position and geometry errors. Inspected the legend, omitted outlines,
+  issue targets, report anchors, crops, saved checks and reload. Only
+  an invalid picture box suppressed its crop.
+- **Consumers and cost.** After the fix all 12 comparisons on Opus,
+  Astra and Carbon with styles off and on rejected both bad corrections
+  after three attempts. Each kept the original cell, a verifier issue,
+  the picture citation and the correct link with no coverage gaps.
+  Estimated 24 requests before and after. Seven metered replies became
+  nine including two retries. Each reported 3,000 input and 600 output
+  tokens with zero cache reads and writes. Simulated USD 0.168 became
+  0.216 on Opus and Carbon and 0.336 became 0.432 on Astra. Holds
+  cleared. The Opus extractor saw one 1688 × 2184 image and each
+  review saw the clean and marked images. Unchanged resume made no
+  requests and kept the ledger byte for byte. The five-row control
+  with 2, 3, 3, 2 and 2 pictures kept all 12 crops, independent
+  citations and links through proposal, supplied mapping and projection.
+  Forced text fallback gave two `pages_as_text` issues and no gaps.
+- **Reuse.** In `pipeline/current.py` include the new checks for pages
+  with a saved cell even when verification is off. Previously saved
+  integers cannot reveal prior coercion. Used `.venv/bin/python -B -u -`
+  with `git --no-optional-locks archive 5633f4a src/pydelity` in separate
+  processes. Of eight synthetic outputs, two unlinked pages reused
+  with zero requests. Six linked pages and their dependent results
+  were withheld, including a valid link needing one reread. Bad
+  originals exhausted three attempts without binding. Reviewed pages
+  kept the good original after one extraction and three reviews.
+  Changed projection estimated 21 requests and metered eight replies
+  with an additional upload refresh. Surveys and facts stayed identical.
+  On a three-page run, load withheld only the first page, its adjacent
+  break and dependent document. Estimate planned 13 requests and
+  changed no files. Async resume sent one extraction and one break
+  request, retained the other pages and break, and removed the bad link.
+  A further run sent nothing. Standalone extraction with review enabled
+  repeated the extraction and three reviews. Disabling it reused the
+  result. A missing expected crop and a damaged Boolean page each
+  raised `OutputError` on load and recovered with one extraction.
+- **Regression controls.** Repeated batch 2 before and after changing
+  reuse. The five Z interruptions, seven AA preparation failures and
+  four AF selections matched DEV-037. Only unchanged AF retained the
+  first break. AG base, swap and span matched. Repeat and negative
+  also flagged the separated picture. Moving only its synthetic box
+  inside restored the earlier outcomes including the repeated picture
+  assigned to DEV-014. Page membership of offered pictures is DEV-043.
+- **Existing checks.** `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/extracting/test_validators.py tests/pydelity/extracting/test_overlays.py`
+  passed all 38 before and on both runs after the change.
+  `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/assembling/test_chains.py tests/pydelity/extracting/test_extraction.py tests/pydelity/projecting/test_projection.py tests/pydelity/report/test_html.py -k 'test_chains or crop or figure or picture or ids_points_and_links or never_answers_in_the_format or a_verifier_correction or the_verifier_s_verdict or turning_the_verifier_on or a_header_cell_spanning or report_shows_caption_links'`
+  gave 80 passes and one failure before, then 74 passes and seven
+  failures on both runs. The existing failure at
+  `extracting/test_extraction.py:937` expects removal of unrelated
+  temporary files. The missing crop was regenerated. The six newly
+  failing cases at `assembling/test_chains.py:877,2938,4563` and
+  `projecting/test_projection.py:2668,2709,2804` expect links that
+  `tests/pydelity/conftest.py:252` places wholly below their tables.
+  Repeating those six unchanged assertions with only the synthetic
+  picture boxes moved inside the named tables passed all six. The
+  fixture conflict remains for Tester. No tests changed.
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check` on the five sources,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/python -B -c` for installed imports and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed. Imports resolved here. Docstring coverage was 100%.
+- **Limits and resumption.** macOS, Python 3.13.9. Proposed boxes can
+  establish a contradiction. Overlap cannot establish which cell owns
+  a picture. Rechecking older linked pages may cost new requests.
+  No live calls, charges, private inputs, obscured content recovery,
+  saved run changes, formal disposition, staging or commit. Keep
+  frame 1, approval, locked style, `AFTER_IMPLEMENTATION` and
+  `FULL_DELIVERABLE`. Pause before DEV-043 with 36 steps done and
+  26 pending.
 
 ---
 

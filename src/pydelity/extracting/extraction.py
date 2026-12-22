@@ -69,7 +69,6 @@ from pydelity.extracting.rendering import (
 )
 from pydelity.extracting.schemas import (
     AnswerField,
-    AnswerFigureCell,
     AnswerItem,
     AnswerTable,
     Container,
@@ -102,6 +101,7 @@ from pydelity.extracting.schemas import (
 from pydelity.extracting.text_layer import PageText, guide_lines, read_page_text
 from pydelity.extracting.validators import (
     Proposal,
+    _figure_cell_problem,
     check_results,
     compare_with_hints,
     comparison_status,
@@ -184,6 +184,23 @@ class _PageItems:
     containers: list[Container]
     ids: dict[str, str]
     items: list[Item]
+
+
+@dataclass(frozen=True)
+class _PageRefs:
+    """Unambiguous references in a page answer and their assigned IDs."""
+
+    containers: Mapping[str, str]
+    ids: Mapping[str, str]
+    items: Mapping[str, AnswerItem]
+
+    def figure_cell(self, item: AnswerItem) -> FigureCell | None:
+        """Resolve a picture's cell only when the proposed link passes its check."""
+
+        cell = None if item.figure is None else item.figure.cell
+        if cell is None or _figure_cell_problem(item, items=self.items) is not None:
+            return None
+        return FigureCell(cell=cell.cell, row=cell.row, table=self.ids[cell.table])
 
 
 @dataclass(frozen=True)
@@ -516,31 +533,6 @@ def _field(field: AnswerField) -> FieldContent:
     )
 
 
-def _figure_cell(
-    cell: AnswerFigureCell | None, *, item_ids: Mapping[str, str]
-) -> FigureCell | None:
-    """Turn the table cell an answer's figure names into the page file's form.
-
-    Parameters
-    ----------
-    cell
-        The cell the answer gives, or ``None``.
-    item_ids
-        The page's item IDs by ref.
-
-    Returns
-    -------
-    FigureCell | None
-        The cell, naming its table by item ID, with its row and cell as the answer
-        gave them, or ``None`` when there is no cell or its table ref names no
-        item.
-    """
-
-    if cell is None or cell.table not in item_ids:
-        return None
-    return FigureCell(cell=cell.cell, row=cell.row, table=item_ids[cell.table])
-
-
 def _guide_chars(*, spelling_guide: bool, text: TextFacts) -> int:
     """Size a page's spelling guide for the cost estimate.
 
@@ -571,10 +563,9 @@ def _guide_chars(*, spelling_guide: bool, text: TextFacts) -> int:
 def _item(
     item: AnswerItem,
     *,
-    container_ids: Mapping[str, str],
     context: PageContext,
-    item_ids: Mapping[str, str],
     proposal: Proposal,
+    refs: _PageRefs,
 ) -> Item:
     """Turn one answer item into a page file item.
 
@@ -582,14 +573,12 @@ def _item(
     ----------
     item
         The answer item.
-    container_ids
-        The page's container IDs by ref.
     context
         The page's context, for mapping the item's box to points.
-    item_ids
-        The page's item IDs by ref, for ``caption_of`` and a figure's cell.
     proposal
         The item's position and geometry checks.
+    refs
+        The items and containers that links can name.
 
     Returns
     -------
@@ -622,7 +611,7 @@ def _item(
         None
         if item.figure is None
         else Figure(
-            cell=_figure_cell(item.figure.cell, item_ids=item_ids),
+            cell=refs.figure_cell(item),
             crop=f"{FIGURES_FOLDER_NAME}/{item_id}.png" if bbox_valid else None,
             description=item.figure.description,
             description_language=_standard_form(item.figure.description_language),
@@ -633,7 +622,7 @@ def _item(
     language = None if item.language is None else _standard_form(item.language)
     # A caption keeps only the refs of items on the page, each once.
     captioned = [
-        item_ids[ref] for ref in dict.fromkeys(item.caption_of or []) if ref in item_ids
+        refs.ids[ref] for ref in dict.fromkeys(item.caption_of or []) if ref in refs.ids
     ]
     return Item(
         bbox=_points_box(item.box, context=context, valid=bbox_valid),
@@ -641,7 +630,9 @@ def _item(
         caption_of=captioned or None,
         # Only a caption names a table or figure on a neighboring page.
         caption_of_page=item.caption_of_page if item.role == ItemRole.CAPTION else None,
-        container=None if item.container is None else container_ids.get(item.container),
+        container=None
+        if item.container is None
+        else refs.containers.get(item.container),
         entries=entries,
         field=None if item.field is None else _field(item.field),
         figure=figure,
@@ -931,14 +922,13 @@ def _page_items(answer: PageAnswer, context: PageContext) -> _PageItems:
         )
         for container, entry in zip(answer.containers, container_boxes, strict=True)
     ]
+    refs = _PageRefs(
+        containers=container_by_ref,
+        ids=item_by_ref,
+        items={item.ref: item for item in answer.items if item.ref in item_by_ref},
+    )
     items = [
-        _item(
-            item,
-            container_ids=container_by_ref,
-            context=context,
-            item_ids=item_by_ref,
-            proposal=entry,
-        )
+        _item(item, context=context, proposal=entry, refs=refs)
         for item, entry in zip(answer.items, item_boxes, strict=True)
     ]
     return _PageItems(

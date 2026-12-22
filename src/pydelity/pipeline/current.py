@@ -2131,11 +2131,22 @@ def _review(
     rules = None if active is None else active.reviewers.get(name.partition("/")[0])
     verification = value.get("verification")
     parts = value.get("ranges") or value.get("windows") or []
-    if name.startswith("pages/") and _choice_checks(value):
+    page = name.startswith("pages/")
+    options = page and _choice_checks(value)
+    linked = page and any(
+        item["figure"] is not None and item["figure"]["cell"] is not None
+        for item in value["items"]
+    )
+    if options:
         # Line differences affect the saved hints even without a verifier.
         # A verifier also sees them and any missing language before correction.
         rules = fingerprint([rules, "printed options in line and language checks"])
-    elif verification is None and not any(part.get("verification") for part in parts):
+    if linked:
+        # Older page files cannot distinguish Boolean coordinates from 0 and 1.
+        rules = fingerprint([rules, "integer figure positions and table overlap"])
+    if not (options or linked or verification) and not any(
+        part.get("verification") for part in parts
+    ):
         return None
     return fingerprint(
         {
