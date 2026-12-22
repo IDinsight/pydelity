@@ -1699,6 +1699,40 @@ def _recover_writes(
     return renamed
 
 
+def _recovered_folder(folder: Path) -> bool:
+    """Recognize a moved result beside a supplied schema.
+
+    The adjacent index can restrict selection. It never grants permission
+    or supplies paths to follow.
+    """
+
+    path = folder / _INDEX
+    _reject_link(path)
+    stat = _stat(path)
+    if stat is None:
+        return False
+    try:
+        if not _single_file(stat):
+            raise OSError
+        data = schema_rules._schema_bytes(expected=stat, path=path)
+    except OSError:
+        raise ConfigError(
+            "Cannot check the recovery setting beside the supplied schema."
+        )._for_display() from None
+
+    # An unrelated file can have the same name. A damaged PDF digest
+    # does not cancel the recovery setting on a recognizable result.
+    try:
+        value = json.loads(data)
+    except (RecursionError, ValueError):
+        return False
+    return (
+        isinstance(value, dict)
+        and value.get("recover_obscured") is True
+        and ("pdf_sha256" in value or "outputs" in value)
+    )
+
+
 def _reject_link(path: Path) -> None:
     """Refuse symbolic links before following them."""
 
@@ -2142,9 +2176,11 @@ def _schema_input(path: Path) -> _Input:
         raise ConfigError(
             "The supplied schema changed. Select the file again."
         )._for_display()
-    if (_in_recovered(path) or _in_recovered(source.resolved)) and (
-        not authorized() or not source.resolved.is_relative_to(active.selected)
-    ):
+    folder = source.resolved.parent
+    if (
+        (_in_recovered(path) or _in_recovered(source.resolved))
+        and (not authorized() or not source.resolved.is_relative_to(active.selected))
+    ) or (folder != active.selected and _recovered_folder(folder)):
         raise ConfigError(
             "A recovered schema requires permission for its own PDF"
         )._for_display()

@@ -151,6 +151,9 @@ invalidated report and preserves paid surveys when sharing is unsafe.
 The [second group 2 check](#second-group-2-check-and-correction)
 restored DEV-002. Authorized retries can reuse a verified shared
 survey and its review after an interrupted save.
+The [third group 2 check](#third-group-2-check-and-correction)
+restored DEV-004. Moving a result folder no longer bypasses the
+recovery setting recorded beside a supplied schema.
 Groups 1 through 4 are complete at the Developer level. Fifteen of 32
 findings and 28 of 77 primary cases have their assigned implementation.
 Formal disposition remains with Reviewer. All 18 batches and resolved
@@ -3973,6 +3976,111 @@ identity, damaged-pair withdrawal and a free rebuild from matching answers.
   after explicit local edits through aliases and renamed folders and
   withdrawal on failed selection remain in DEV-025. Suggested commit
   `fix: bind schema reads and proposal history to their approved sources`.
+
+#### Third group 2 check and correction
+
+- **Scope.** Reopened only DEV-004 under AC-005, AC-017 and AC-028.
+  The user requested another major-only Developer correctness check and
+  fixes within approved intent. The [first](#group-2-check-and-correction-after-group-4)
+  and [second](#second-group-2-check-and-correction) checks covered
+  shared writes and retries. Earlier DEV-004 checks covered redirected
+  links and transplanted indexes. DEV-025 covered an edited local
+  proposal after renaming the folder. The remaining question was whether
+  selecting a schema from a different, moved folder respected the
+  recovery setting that still traveled with that result.
+- **Inputs.** Clean `tz6/evals` at `8784a9fd3c7ea4734c1d8106c787eec0878c5081`,
+  source tree `95af46e13e6980df5cb148a12d6519e4663545b2`, tests
+  `d491308ce053cc437ee51470c42d296182dedc99`. The source diff from
+  `28dff9f` matched the second check. Entry plan, state and locked style
+  SHA-256 prefixes `21c82aae5f0f13f8`, `d607d7e4ad1110bc`, `2095f01e0370fdf5`.
+  Scope, design, context, decisions, formal review, verification and
+  both issue report hashes matched DEV-007. Rechecked the permission
+  and publication rules, including design lines 221–252 and 988–1026.
+  From the repository root on macOS with Python 3.13.9 ran
+  `PYTHONPATH=src .venv/bin/python -B -` using review A's local providers,
+  dummy keys, loopback socket guard, synthetic pages, the approved 1965
+  scan and disposable folders. Stubbed the supplement and blocked replay.
+- **Impact.** Place a harmless marker in a stand-in proposal. An ordinary
+  estimate and run refused a link to the proposal in the simulated
+  authorized folder. Rename its parent, leaving the digest folder,
+  index and files intact, and point the link at the same proposal.
+  Ordinary load refused the moved result. Estimate accepted its schema.
+  Run sent the marker to both mapper and projector and put it in
+  ordinary notes and HTML. Independently, keep a JSON configuration
+  unchanged and move a complete result into the configured schema
+  directory in place of an independent input. Despite direct denial,
+  `aestimate` accepted it and `aproject` sent both requests with the
+  marker. Restoring the original input cost two more requests.
+- **Cause and correction.** In `src/pydelity/pipeline/current.py`,
+  `_schema_input` checked the name and resolved path for a reserved
+  directory. Moving the result removed that clue. It now also checks
+  the directly adjacent `current.json` of an external schema at binding
+  and around schema selection. A recognizable result marked for recovery
+  blocks use outside the selected result. Use the existing checked file
+  reader. No directory search, following saved paths, new format or
+  inference of permission. An initial check required an intact PDF
+  digest. Removing or damaging that digest alone still sent the marker
+  in standalone mapping. Keep the restriction when the result retains
+  the recovery flag and a PDF identity field or output listing.
+- **Permission controls.** Direct, parent-relative, directory link,
+  file link and copied result cases across estimate, run, proposal and
+  projection in sync and async forms all stopped before schema reads,
+  requests or output changes (40 calls). CLI exit 2 with no marker or
+  request. Verified edited and renamed schemas, damaged identities,
+  overwrite, budget limits, other result folders and a configured grant
+  with a direct veto. Restoring the original independent input now costs
+  zero requests. Reset the in-process CLI log handler after its capture
+  closed and repeated the checks without harness logging errors.
+- **Timing and legitimate use.** A linked index, multiple links, FIFO,
+  substitution before or during the index read, or a change at the
+  recovery notice stopped before opening the proposal. A marker added
+  at the schema read stopped use before requests or output. Independent
+  snapshots, ordinary results, unrelated JSON and the proposal in its
+  selected authorized directory remained usable. Each provider rejected
+  eight crossed selections. An ordinary run and authorized use of its
+  ordinary schema produced 15 reconciled responses per provider with
+  no marker and free repeats. Simulated USD by mode were 0.192 and
+  0.168 for Claude Opus 5.5, 0.384 and 0.336 for GPT-6.3 Astra, 0.144
+  and 0.126 for Gemini 4 Neon.
+- **Regression controls.** AD preserved the opened PDF, page ranges and
+  count in four swaps. CLI notices and 20 grant mismatches passed.
+  Input aliases stopped before requests. Only the recorded temporary
+  file and unprotected obsolete crop were removed. Verified the earlier
+  report repair and five process exits before survey index publication.
+  Each resumed with just the pending pages. A, B, G and H preserved
+  proposal origin, refusal, corrected answers and independent snapshots.
+  Editing during pair replacement withheld both results and the report.
+  Replanning took two requests, repeat zero. All 17 Z, AA and AF results
+  matched at entry and after both edits. R, S, U, T, W and X preserved
+  the expected mode, rotations, breaks, edits and text variants.
+- **Existing checks.** Ran the two pytest commands above with the same
+  exclusions. The wider suite exited 1 before and after, 656 passed,
+  39 failed, 42 warnings in 127.46 and 143.16 seconds. Sorted failed
+  node IDs were identical. Focused exit 1, 88 passed, one failed and
+  five warnings in 95.77 and 116.61 seconds. The existing assertion at
+  `test_domain_schema.py:556` expects the provider's message. A direct
+  400 check kept that text private and the document intact. Only the
+  proposer and projector ran on retry. The baseline failures remain open.
+- **Engineering.** Passed `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src/pydelity/pipeline/current.py`,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  with a temporary badge at 100%. Verified 12 checkout imports via
+  `.venv/bin/python -B -c`, `find_spec` and `Path.samefile`.
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `ed2307e57cbeea5970e07a5dfc9ba1b406245c396a83a89b58a3dcaf934a972f`.
+  Checked `node .standards/bin/check.mjs`, `markdownlint-cli2 --no-globs`
+  on the plan and state, and `git --no-optional-locks diff --check`.
+- **Limits and resumption.** Outside reserved paths a detached schema
+  without recognizable adjacent metadata cannot be attributed to a
+  result. An unsafe adjacent index can prevent selection. No native
+  Windows or power-loss tests. No other major issue established in
+  group 2. No live calls, charges, obscured content recovery or changes
+  to private PDFs, saved runs, tests, other roles' evidence, issue
+  reports, user style or Git index. Restored DEV-004 to `DONE`.
+  Preserve frame 1, all case mappings and controls. No assignment gate
+  reached. Pause before DEV-037. Suggested commit
+  `fix(pipeline): reject schemas from moved recovery results`.
 
 ---
 
