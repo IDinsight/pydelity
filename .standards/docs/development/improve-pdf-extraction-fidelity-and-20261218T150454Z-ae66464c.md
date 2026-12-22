@@ -207,6 +207,9 @@ the targets of surviving caption and picture links.
 The [fourth group 5 check](#fourth-group-5-check-and-correction)
 corrected DEV-011 and DEV-044. Shared repeats keep independent
 continuations separate. Captions and markers follow split sources.
+The [fifth group 5 check](#fifth-group-5-check-and-correction)
+corrected DEV-011 and DEV-042. Boxes spanning pages preserve source
+rows, list entry boundaries, markers and nesting.
 The totals are 22 of 32 findings and 44 of 77 primary cases.
 Formal disposition remains with Reviewer. All 18 batches and resolved
 controls remain in the plan. Pause for continuation with DEV-045 only.
@@ -12117,6 +12120,115 @@ families and reload. Check the index 55 heading and table controls.
   `FULL_DELIVERABLE` and independent gates. Pause before DEV-045
   with 40 done and 22 pending. Suggested commit
   `fix(assembly): separate continuations and preserve split caption targets`.
+
+#### Fifth group 5 check and correction
+
+- **Assignment.** Reviewed all 13 Group 5 outcomes and four prior
+  checks for major issues only. The earlier corrections checked explicit
+  continuations and preserved links to split sources. One open question
+  was whether the sources of those units could themselves be rearranged
+  when a box links a table to a container without a continuation piece.
+  Reopened DEV-011 for
+  [F-023](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-023)
+  and I-60, and DEV-042 for
+  [F-035](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-035)
+  and I-62 under the existing approval.
+- **Inputs.** Worked in `/Users/tzz/Projects/private/idi/pydelity` on
+  `tz6/evals`, macOS, Python 3.13.9. The staged fourth correction was
+  committed separately as `87bd67f9cbd32f6d71637e442e6b5a8529d54043`
+  before edits. Confirmed the previous patch digest and clean checkout,
+  source tree `7960b94c5f43b47b69a5007d2a1bd466cf1b4cd4` and tests
+  `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan and state
+  SHA-256 prefixes were `c0ca82024390f6f7` and `8082aaf4ff933a60`.
+  Checked the assignment, frame 1 and locked style. Scope, design,
+  context, verification, review, decisions and issue reports matched
+  the DEV-037 reads. The two source changes gave
+  `b0dfd1dca1f371bdfc074d5acce7211b1015f3f873d9a8141d2eaf936320e1ec`
+  with `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`.
+- **Reproduction.** Used `PYTHONPATH=src .venv/bin/python -B -u -`
+  with review setup A, synthetic pages, disposable outputs, loopback
+  stand-ins, dummy credentials, external connections blocked and no
+  supplements. Linked the table `p0000-001` to `p0001-c01` with
+  `mismatched_boxes`. A correction exchanged the amounts in Ana 10 and
+  Bo 90. In a second box it appended 2. Payment to b. Proof of address.
+  Both corruptions reached projection, even with complete source coverage.
+  The box and ancestry notices identified neither loss. The same errors
+  passed in original answers. The checks selected tables and lists by
+  explicit pieces. The box supplied no such piece.
+- **Correction.** In `assembling/validators.py` check the retained rows
+  of each remaining table against the output rows or list entries in
+  document order. This permits width changes and separate output units.
+  Require consecutive list entries for marked or nested lists in a box.
+  Flat unmarked entries can occupy separate cells in rows or columns.
+  Preserve genuine whole repeats and explicit continuations. Twenty
+  runs in both page orders covered invalid corrections, successful
+  repairs, retries of originals and corrections, and exhaustion. A
+  strict `verdict_joins` failure kept a usable original or preserved
+  all sources separately with `chain_split`. Checked a single marker,
+  nesting without markers, merged and reversed rows, a table rendered
+  as a list, a flat list in one cell, separate cells, copied rows and
+  both response orders for a valid split across units.
+- **Reuse.** In `pipeline/current.py` change the document fingerprint
+  for chain answers with boxes and table or list evidence, including
+  units from one source. This can also recheck valid joins locally.
+  Compared `git --no-optional-locks archive 87bd67f src/pydelity` and
+  checkout imports in separate `.venv/bin/python -B -u -` processes.
+  Of 15 temporary outputs, load withheld 13. Plain text and an explicit
+  split row without a box stayed current. Estimates wrote nothing.
+  Page, break and assembly answers stayed byte-identical. All 13
+  document-only async resumes used zero requests. Each corrected
+  projection planned 12 attempts and used five including an upload
+  refresh. Only the proposal, projection and their two reviews were
+  metered. All 15 subsequent restarts sent nothing.
+- **Windows.** Tested six more prior outputs and six fresh runs with
+  three pages in overlapping windows. Both early and late invalid
+  originals split. A late bad correction kept the original. An early
+  bad correction left a valid original on a fresh run. On reuse the
+  following window relied on the rejected correction, so assembly
+  split safely. Valid answers and repairs kept all four entries at
+  levels 0, 1, 1, 0. All six prior outputs resumed without requests.
+- **Full runs.** Twelve runs across Opus, Astra and Carbon covered
+  both style settings, supplied and proposed schemas, PDF and text
+  fallback. Checked domain values, coverage, HTML, verifier notices,
+  reservation release, load and free restart. Each planned 39 attempts,
+  metered 13 replies including two verifier retries and supplied two
+  1688 × 2184 images to the joiner. Each reply used 3,000 input and
+  600 output tokens with zero cache tokens. Text fallback added two
+  unmetered rejections. Simulated totals were USD 0.312 for Opus and
+  Carbon and 0.624 for Astra. A first styled list simulation lacked
+  the required `styles` field. Supplied it in memory and reran all 12.
+- **Regression.** AG, five Z cancellations, seven AA preparation
+  failures and four AF partial selections gave identical results before
+  and after. Only unchanged AF kept the first break. With styles on
+  and off, all five pieces of `p0001-002/r7` kept their original ranges
+  through row 12 and stayed on row 7 after an invalid reversal split
+  the chain. Both checkbox states and the caption survived. Rechecked
+  a five-page split with three pictures, a six-page nested list,
+  whole repeats, split caption targets and continuation markers.
+- **Existing checks.** `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/assembling/test_assembly.py tests/pydelity/projecting/test_projection.py tests/pydelity/assembling/test_chains.py tests/pydelity/assembling/test_reruns.py tests/pydelity/extracting/test_validators.py tests/pydelity/extracting/test_readings.py tests/pydelity/report/test_html.py`
+  gave 200 passes and the same nine failures by name before and after.
+  Six disjoint picture cases and one impossible caption direction
+  passed with legitimate positions in memory. The other two expect
+  no ancestry notice and earlier HTTP 400 wording. All twelve prior
+  caption link controls passed with root status supplied in memory.
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings tests/pydelity/pipeline/test_runner.py tests/pydelity/test_context_window.py tests/pydelity/projecting/test_projection.py -k 'a_rerun_with_unchanged_inputs or a_run_stopped_after_a_survey or a_run_that_fails_after_a_new_language or changing_styles_extracts_every_page or with_styles_off_no_request or a_pdf_too_long_for_one_request or a_chain_whose_two_page_window or a_crossing_answer_is_quoted'`
+  passed all 11. `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check` on both changed sources,
+  `.venv/bin/ty check src --output-format concise`, `.venv/bin/python -B -c`
+  for installed imports and two examples via `doctest.testmod`, and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed. Imports resolved here. Docstring coverage was 100%.
+- **Limits and resumption.** No further major issue established. The
+  model still decides which sources belong together and how to align
+  columns within a row. A real restart can incur costs for a changed
+  projection. Live quality and private documents remain unassessed.
+  No live calls, spend, obscured content recovery, saved run or test
+  edits, formal disposition, staging or commit. Restored DEV-011 and
+  DEV-042 to `DONE`. Keep frame 1, the approved mappings, locked style,
+  `STEPWISE`, `AFTER_IMPLEMENTATION`, `FULL_DELIVERABLE` and independent
+  gates. Pause before DEV-045 with 40 done and 22 pending.
+  Suggested commit
+  `fix(assembly): preserve rows and list entries in continued boxes`.
 
 ---
 

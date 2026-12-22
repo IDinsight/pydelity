@@ -2890,10 +2890,24 @@ def document_fingerprint(value: dict[str, Any]) -> str:
                 "explicit cell joins through repeated labels",
             ]
         )
+    # A box can link page tables and lists without a table or list
+    # continuation. Even a unit made from one item can have changed rows.
+    has_chain = any(record["kind"] == "chain" for record in assembly["answers"])
+    if (
+        has_chain
+        and value["containers"]
+        and any(
+            unit["table"] is not None
+            or unit["entries"]
+            or any(piece["entries"] for piece in unit["pieces"])
+            for unit in units
+        )
+    ):
+        inputs.append("source rows and list entries in continued boxes")
     # A later window can omit an earlier picture link. Check the chain
     # even when the final table no longer shows the picture.
     if (
-        any(record["kind"] == "chain" for record in assembly["answers"])
+        has_chain
         and any(unit["table"] is not None for unit in units)
         and any(unit["kind"] == "figure" for unit in units)
     ):

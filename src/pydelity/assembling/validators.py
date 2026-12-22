@@ -254,6 +254,60 @@ def _appended_rows_match(
     return actual == list(expected.values())
 
 
+def _box_order(answer: ChainAnswer, *, context: ChainContext) -> ChainAnswer:
+    """Order units by their earliest item, as they will appear in the document.
+
+    A table or list linked through a box can supply content to several
+    units. Their order in the answer can differ from the reading order.
+    """
+
+    members = _unit_items(context=context, uses=_uses(answer))
+    order = sorted(
+        members, key=lambda index: min(context.places[item] for item in members[index])
+    )
+    return answer.model_copy(update={"units": [answer.units[i] for i in order]})
+
+
+def _boxed_entries(
+    answer: ChainAnswer, *, context: ChainContext
+) -> dict[str, list[str]]:
+    """List entries occupying distinct slots in a box, in reading order.
+
+    Flat entries without markers can occupy table cells. Combining two
+    entries into one slot would lose their boundary.
+    """
+
+    entries: dict[str, list[str]] = {}
+    for slot in _slots(_box_order(answer=answer, context=context)):
+        named = [ref for ref in slot.sources if ref in context.entries]
+        if len(named) == 1:
+            entry = named[0]
+            entries.setdefault(context.entries[entry], []).append(entry)
+    return entries
+
+
+def _boxed_rows(
+    *, answer: ChainAnswer, context: ChainContext
+) -> dict[str, list[set[Reference]]]:
+    """Collect each table's source cells by output row or list entry."""
+
+    rows: dict[str, list[set[Reference]]] = {}
+    for unit in _box_order(answer=answer, context=context).units:
+        sources = [
+            _source_atoms(context=context, sources=entry.sources)
+            for entry in unit.entries or []
+        ]
+        if unit.table is not None:
+            sources.extend(
+                _row_atoms(context=context, row=row, spanning=())
+                for row in unit.table.rows
+            )
+        for atoms in sources:
+            for item, group in _by_item(atoms).items():
+                rows.setdefault(item, []).append(set(group))
+    return rows
+
+
 def _by_item(atoms: Sequence[Reference]) -> dict[str, list[Reference]]:
     """Group atoms by their item, in order.
 
@@ -716,7 +770,7 @@ def _left_out_text(found: Reference, *, context: ChainContext) -> str | None:
 def _list_entry_failures(
     answer: ChainAnswer, *, context: ChainContext
 ) -> list[CheckFailure]:
-    """Check the order and boundaries of every entry of a continued list.
+    """Check the order and boundaries of list entries in the chain.
 
     Parameters
     ----------
@@ -737,21 +791,29 @@ def _list_entry_failures(
         if piece.join in ("new_entry", "continue_entry", "continue_text")
         for item in (piece.earlier_item, piece.later_item)
     }
-    if not members:
-        return []
+    # A list can enter the chain through its enclosing box alone. Only
+    # list entries can carry printed markers or nesting levels.
+    omitted = {drop.item for drop in context.left_out if drop.reason == "repeated_item"}
     positions = _entry_positions(answer, context=context)
+    boxed = None
     failures = []
     for item_id in context.chain.items:
         page_index, item = context.items[item_id]
-        if item_id not in members or not item.entries:
+        if item_id in omitted or not item.entries or item.kind != ItemKind.LIST:
             continue
-
         first = positions.get(item.entries[0].id)
         if first is not None and all(
             positions.get(entry.id) == (first[0], first[1] + offset)
             for offset, entry in enumerate(item.entries)
         ):
             continue
+        if item_id not in members and not any(
+            entry.level or (entry.marker or "").strip() for entry in item.entries
+        ):
+            if boxed is None:
+                boxed = _boxed_entries(answer=answer, context=context)
+            if boxed.get(item_id) == [entry.id for entry in item.entries]:
+                continue
         failures.append(
             _failure(
                 check="verdict_joins",
@@ -2073,7 +2135,8 @@ def _table_row_failures(
             merged[piece.later_item, rows[1]] = merged.get(earlier, earlier)
 
     failures = []
-    for group in groups.groups():
+    linked = groups.groups()
+    for group in linked:
         tables = set(group)
         if any(
             _appended_rows_match(
@@ -2097,6 +2160,31 @@ def _table_row_failures(
                 page_index=context.items[group[0]][0],
             )
         )
+    # A box link has no append or split piece. Its page rows still have
+    # known membership and order, even if they end up in separate units.
+    joined = {item for group in linked for item in group}
+    remaining = [
+        atom
+        for atom in context.member_atoms
+        if atom.row is not None
+        and atom.item not in joined
+        and context.items[atom.item][1].kind == ItemKind.TABLE
+        and atom not in context.left_out_atoms
+    ]
+    if remaining:
+        rows = _boxed_rows(answer=answer, context=context)
+        for item, atoms in _by_item(remaining).items():
+            expected = [set(row) for _, row in groupby(atoms, key=lambda a: a.row)]
+            if rows.get(item) != expected:
+                failures.append(
+                    _failure(
+                        check="verdict_joins",
+                        details={"item": item},
+                        message=f"Keep the cells of each row of {item} together "
+                        "in their original row order.",
+                        page_index=context.items[item][0],
+                    )
+                )
     return failures
 
 
@@ -2708,9 +2796,10 @@ def check_verdict_joins(
 
     The ends of a ``continue_text`` or ``continue_entry`` piece are neighbors in one
     slot, in order. Those of a ``new_entry`` piece end one entry of a list unit and
-    start the next. Each continued list keeps its entries in separate, consecutive
-    slots in page order. Only an explicit continuation can extend an entry across
-    a break. Both table joins keep the cells of each source row together
+    start the next. Continued lists and marked or nested lists in boxes keep
+    their entries in separate, consecutive slots in page order. Only an explicit
+    continuation can extend an entry across a break. Table joins and boxes
+    in two forms keep the cells of each source row together
     in their original row order. Only the two parts of a split row combine.
 
     One table unit holds the rows of a ``merge_split_row`` piece's two tables, and
