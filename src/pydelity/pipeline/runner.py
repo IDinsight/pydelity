@@ -4085,6 +4085,9 @@ def _select_document(*, config: Config, document: DocumentFile) -> None:
         expected={
             DOCUMENT_FILE_NAME: publication.document_fingerprint(
                 assembly=document.assembly.fingerprint,
+                joined_tables=any(
+                    unit.joined and unit.table is not None for unit in document.units
+                ),
                 translation=None if translation is None else translation.fingerprint,
             )
         },

@@ -1986,6 +1986,12 @@ def _reading_piece(
     end = min(extent.end, piece.end + extent.shift)
     if start >= end:
         return None
+    # A join may trim a piece at either boundary. Check the surviving slice
+    # against its original occurrence, even if another cell has the same text.
+    offset = piece.start + extent.shift
+    expected = piece.text[start - offset : end - offset]
+    if not expected.strip() or text.text[start:end] != expected:
+        return None
     fragment = StyledText(runs=tuple(text.styles), text=text.text).slice(
         end=end, start=start
     )
@@ -3534,22 +3540,30 @@ def broken_figures(answer: ChainAnswer, *, context: ChainContext) -> bool:
 def broken_readings(answer: ChainAnswer, *, context: ChainContext) -> bool:
     """Detect a split or lost sequence after ordinary chain checks have passed."""
 
-    expected = 0
+    expected: Counter[tuple[Reference, ...]] = Counter()
     for item in context.chain.items:
         page, original = context.items[item]
-        if original.table is not None:
-            expected += sum(
-                any(
-                    Reference(page, item, None, p.row, p.cell)
-                    not in context.left_out_atoms
-                    for p in reading.pieces
+        if original.table is None:
+            continue
+        for reading in original.table.readings:
+            sources = tuple(
+                Reference(
+                    cell=p.cell, entry=None, item=item, page_index=page, row=p.row
                 )
-                for reading in original.table.readings
+                for p in reading.pieces
             )
+            if any(source not in context.left_out_atoms for source in sources):
+                expected[sources] += 1
     if not expected:
         return False
     units = answer_units(answer, containers={}, context=context)
-    return sum(len(unit.table.readings) for unit in units if unit.table) != expected
+    actual = Counter(
+        tuple(_source_atom(piece.source) for piece in reading.pieces)
+        for unit in units
+        if unit.table is not None
+        for reading in unit.table.readings
+    )
+    return actual != expected
 
 
 def check_atoms(

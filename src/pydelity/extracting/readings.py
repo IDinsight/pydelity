@@ -2,7 +2,8 @@
 
 # Standard Library
 from collections import Counter, deque
-from typing import NamedTuple
+from collections.abc import Sequence
+from typing import NamedTuple, Protocol
 
 # Package Library
 from pydelity.extracting.schemas import (
@@ -11,9 +12,15 @@ from pydelity.extracting.schemas import (
     PageFile,
     Reading,
     ReadingPiece,
-    Table,
 )
 from pydelity.styles import StyledText, runs_from_pieces
+
+
+class _GridCell(Protocol):
+    """Dimensions shared by extracted, copied and rebuilt cells."""
+
+    col_span: int
+    row_span: int
 
 
 class _Span(NamedTuple):
@@ -42,16 +49,24 @@ def _check_overlap(
                 used[key] = index
 
 
-def _grid_problems(table: AnswerTable | Table) -> tuple[int, list[str]]:
-    """Measure a proposed or saved table and check that each row is complete."""
+def _grid_problems(
+    rows: Sequence[Sequence[_GridCell]], *, header_rows: int, joined: bool = False
+) -> tuple[int, list[str]]:
+    """Check the final rows together, including spans across copied rows."""
 
-    if not table.rows:
+    if not rows:
         return 0, ["has no rows"]
-    if not any(table.rows):
+    if not any(rows):
         return 0, ["has no cells"]
-    widths, problems = _place_cells(table)
-    if len(set(widths)) > 1:
+    widths, problems = _place_cells(joined=joined, rows=rows)
+    # The parts of a joined table can use different column layouts. Each
+    # row must still be occupied all the way through its last span.
+    if joined and 0 in widths:
+        problems.append("has a row with no cells or spans")
+    if not joined and len(set(widths)) > 1:
         problems.append(f"has rows covering different numbers of columns, {widths}")
+    if not 0 <= header_rows <= len(rows):
+        problems.append(f"has header_rows {header_rows}, outside 0 to {len(rows)}")
     return max(widths), problems
 
 
@@ -62,7 +77,9 @@ def _grids_checked(page: PageFile) -> bool:
         problem
         for item in page.items
         if item.table is not None
-        for problem in _grid_problems(item.table)[1]
+        for problem in _grid_problems(
+            header_rows=item.table.header_rows, rows=item.table.rows
+        )[1]
     )
     if not problems:
         return True
@@ -110,7 +127,9 @@ def _piece(piece: AnswerReadingPiece, *, table: AnswerTable) -> ReadingPiece | N
     )
 
 
-def _place_cells(table: AnswerTable | Table) -> tuple[list[int], list[str]]:
+def _place_cells(
+    rows: Sequence[Sequence[_GridCell]], *, joined: bool
+) -> tuple[list[int], list[str]]:
     """Lay a table's cells on a grid, as HTML does, and measure each row.
 
     Each listed cell starts at the first free column. Track spans as intervals
@@ -118,8 +137,10 @@ def _place_cells(table: AnswerTable | Table) -> tuple[list[int], list[str]]:
 
     Parameters
     ----------
-    table
-        The table.
+    rows
+        The listed cells of each row in order.
+    joined
+        Whether the answer names source cells instead of giving their text.
 
     Returns
     -------
@@ -130,7 +151,7 @@ def _place_cells(table: AnswerTable | Table) -> tuple[list[int], list[str]]:
     problems: list[str] = []
     spans: list[_Span] = []
     widths: list[int] = []
-    for row_index, row in enumerate(table.rows):
+    for row_index, row in enumerate(rows):
         above = deque(sorted(spans))
         spans = [span for span in spans if span.bottom > row_index + 1]
         column = 0
@@ -139,7 +160,7 @@ def _place_cells(table: AnswerTable | Table) -> tuple[list[int], list[str]]:
                 problems.append(f"has a span below 1 in row {row_index + 1}")
                 continue
             bottom = row_index + cell.row_span
-            if bottom > len(table.rows):
+            if bottom > len(rows):
                 problems.append(
                     f"has a cell in row {row_index + 1} that spans past the last row"
                 )
@@ -157,9 +178,14 @@ def _place_cells(table: AnswerTable | Table) -> tuple[list[int], list[str]]:
         # Once the listed cells run out, only adjacent spans can finish the row.
         for span in above:
             if span.start > column:
+                blank = (
+                    "Keep the source cell"
+                    if joined
+                    else "Include a cell with null text"
+                )
                 problems.append(
                     f"leaves column {column + 1} in row {row_index + 1} uncovered. "
-                    "Include a cell with null text for a printed blank"
+                    f"{blank} for a printed blank"
                 )
             column = max(column, span.stop)
         widths.append(column)

@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Twenty-eight of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Twenty-nine of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -159,12 +159,13 @@ restored DEV-024. Upload and cleanup writes now preserve the proof
 needed to withdraw interrupted reports and reuse reviewed surveys.
 Groups 1 through 4 are complete at the Developer level. DEV-037 starts
 group 5 by rejecting gaps hidden by spans in page tables, including
-on reuse. Fifteen of 32 findings and 29 of 77 primary cases have their
-assigned implementation.
+on reuse. DEV-011 checks joined grids, source rows and crossing
+readings through correction, split and reuse. Together these steps
+complete the assigned implementation for
 [F-023](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-023)
-also requires DEV-011.
+and bring the totals to 16 of 32 findings and 31 of 77 primary cases.
 Formal disposition remains with Reviewer. All 18 batches and resolved
-controls remain in the plan. Pause for continuation with DEV-011 only.
+controls remain in the plan. Pause for continuation with DEV-038 only.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -9767,7 +9768,7 @@ cells and failures.
 
 ### DEV-011 — Preserve table sources and crossing readings through joins
 
-`Status`: `PENDING` `Depends On`: `DEV-037` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-037` `Acceptance`:
 `AC-010, AC-011, AC-013, AC-023, AC-027, AC-028, AC-029, AC-030`
 
 Batch 7 · I-17, I-60
@@ -9797,6 +9798,126 @@ span, swapped 10 and 90, header-only duplicate control and legal expansion.
 Compare the index 1 crossing through row 12, return to a cell, omitted repeat,
 split and unrelated option states in both style modes. Check prompts, review and
 reload.
+
+**Developer self-check · [F-023](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-023) · I-17, I-60 and duplicate control I-51**
+
+- **Assessment.** Started clean in `/Users/tzz/Projects/private/idi/pydelity`
+  on `tz6/evals` at `64291536d3d1bed07a4a96f12a9ba0f24285cb46`.
+  The `src` and `tests` trees were `0c7fb5e294c148c63fd086dc401781c99b9ad31c`
+  and `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan and state
+  SHA-256 prefixes were `f0d00383c74785a9` and `e871d36a691ef6c5`.
+  Reconciled the approved step, frame 1, handoff and batch 7 with
+  the design, review, AG, both issue accounts and the controls above.
+  Scope, design, context, decisions, verification, review, catalogue
+  and validation matched the hashes recorded under DEV-037.
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `5de0445e2232e0bb42b5d9764f507ba117510da3f8bbbd645c5449e802ca7e1d`.
+- **Problem and fix.** Exactly-once use and page precedence allowed
+  amounts to move between people. Checking the page grid left a
+  rebuilt table unchecked. In `assembling/validators.py` compare the
+  ordered groups of surviving source cells on a simple append.
+  Keep explicitly continuing labels under their own span checks.
+  Resolve copied and rebuilt rows together for the shared grid and
+  header check in `extracting/readings.py` and `extracting/validators.py`.
+  Joined parts can differ in width. Require occupancy through the
+  last span in each row. Keep column alignment a model choice.
+  In `assembling/chains.py` compare each surviving slice at its mapped
+  offset and check ordered source sequences with multiplicity. Keep
+  the existing join edits, style slicing and whole-repeat exception.
+- **Originals and corrections.** Used `PYTHONPATH=src .venv/bin/python -B -u -`
+  from the same root with review setup A, disposable outputs, synthetic
+  pages, the approved scan for interruption controls, dummy credentials,
+  loopback-only stand-ins and supplementary rendering disabled.
+  In AG, the valid append kept six cells. Swapping 10 and 90 or giving
+  a cell zero width went from silent acceptance to `chain_split`,
+  preserving both source tables on load. The page gap still failed.
+  A negative repeat stayed unapplied. The separate omitted-repeat
+  picture case remains with DEV-014.
+- Before the fix, the verifier could swap amounts, reverse copied
+  rows, set an illustrated cell's width to zero, run a span past the
+  table or set headers to 9 or −1 in three rows, all on attempt one.
+  An unknown source already failed. Afterward all six kept the
+  original pairs, spans, header and figure, with a verifier issue.
+  Also rejected a negative span, overlap, gap, uncovered empty row,
+  duplicate, split source row and wrong page order. At zero retries
+  a swap and zero span together failed both `verdict_joins` and `kinds`.
+  A valid second attempt applied. A valid correction also repaired
+  an exhausted original. Counts 0 and 3, reordered columns, different
+  widths, merged rows, spanning labels and legal expansion passed.
+  On 5/6/6 listed cells with blanks and marks, enabling verification
+  after standalone assembly sent only three verifier requests.
+  Disabling it reused the checked output in both style modes.
+- **Crossing evidence.** In both style modes the synthetic index 1
+  source `p0001-002/r7` reached `u-p0000-013/r12`. The five pieces in
+  cells 1, 2, 1, 2, 2 kept ranges [3, 5), [5, 8), [6, 10), [9, 11)
+  and [12, 16). One quote cited the two cells once each on page 1.
+  Both option states retained separate mark support. A second case
+  followed rows 7, 8, 7 to 12, 13, 12 or stayed on the original rows
+  on split. Checked break, join, review, proposal and projection
+  inputs, support and reload. The three styled quote runs occupied
+  [0, 2), [3, 6) and [7, 11). Wholly omitted repeats added no reading.
+  A partial omission or removal of an entire piece on dehyphenation
+  split the chain with `coverage`. A legal split-row merge preserved
+  the newline and shifted the later ranges to [8, 10), [6, 9) and
+  [11, 15). A missing occurrence left physical text, no reading,
+  a null attempted quote, both states and only mark support.
+- **Reuse.** `pipeline/current.py` and `pipeline/runner.py` bind the
+  local rules to documents with joined tables, including dependency
+  reads. `assembling/assembly.py` rechecks kept answers and restores
+  the original when a correction fails. Checked each window after
+  reproducing an unsafe earlier correction hidden by a clean final
+  table. With two overlapping windows on three pages, an invalid
+  last correction kept the valid original. A changed earlier answer
+  invalidated the later input and left all three items split with
+  review. The original paid answer files remained intact.
+- Simulated the prior acceptance rules and document fingerprint
+  in disposable producers only. Load withheld unproven documents
+  and their run and domain results. Estimate changed no files.
+  Document repair, valid expansion and unchanged restarts sent
+  nothing. On full async repair of changed evidence, the estimate
+  allowed three requests each for schema and projection. Only one
+  proposer and one projector ran. The cited amount returned from
+  100 to 900. The table had two HTML header cells instead of six
+  or zero. Pages, breaks and assembly answers stayed byte-identical.
+  Across the reuse changes, AG and the five Z cancellations, seven
+  AA preparation failures and four AF partial selections retained
+  the DEV-037 control outcomes, including free identical restart
+  and only the unchanged AF case retaining its first break.
+- **Cost.** Across Opus, Astra and Gemini Carbon stand-ins with
+  styles on and off, six full correction runs planned 30 requests
+  each and received ten responses including two admitted retries.
+  Each join and review carried two 1688 × 2184 images. Each response
+  accounted for 3,000 input and 600 output tokens with zero cache
+  reads and writes. Simulated totals were USD 0.240 on Opus and
+  Carbon and 0.480 on Astra. Confirmed grants during dispatch,
+  release on exit, zero outstanding holds and no ledger growth on
+  unchanged resume. Deliberately partial projection still reported
+  `section_uncited`. No live requests or provider charges.
+- **Tests.** `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings tests/pydelity/assembling/test_chains.py tests/pydelity/extracting/test_readings.py`
+  passed all 67, also green before changes without `-n 4`.
+  `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings tests/pydelity/assembling tests/pydelity/extracting/test_readings.py tests/pydelity/extracting/test_validators.py`
+  passed 143 with one failure. `assembling/test_reruns.py:225`
+  expects raw provider detail instead of the filtered HTTP 400.
+  Reproduced the identical assertion using `.venv/bin/python -B -`,
+  temporary `git archive 6429153 src/pydelity` imports and
+  `pytest.main` on that test alone. A separate four-page failure
+  control retained the first join, exposed no failed document and
+  retried only the second join, adding one ledger row.
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings tests/pydelity/pipeline/test_runner.py tests/pydelity/test_context_window.py tests/pydelity/projecting/test_projection.py -k 'a_rerun_with_unchanged_inputs or a_run_stopped_after_a_survey or a_run_that_fails_after_a_new_language or changing_styles_extracts_every_page or with_styles_off_no_request or a_pdf_too_long_for_one_request or a_chain_whose_two_page_window or a_crossing_answer_is_quoted'`
+  passed all 11 selected cases.
+- **Engineering and limits.** Ran
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check` on the seven changed
+  source paths, `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/python -B -c` to verify all seven installed imports
+  against the checkout and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  in temporary storage. All passed with 100% docstring coverage.
+  macOS, Python 3.13.9 only. No Windows, 3.14, live quality or private
+  document assessment. No obscured content recovery, saved run edits,
+  test changes, formal disposition or commit. Keep the locked style,
+  frame 1, `AFTER_IMPLEMENTATION` and `FULL_DELIVERABLE`. Pause before
+  DEV-038 with 29 steps done and 33 pending.
 
 ---
 
@@ -11875,8 +11996,9 @@ Stop with the next step’s continuation request in `BlockedOn` unless a gate
 requires handoff. From DEV-020 onward the user requests **How to run the step**
 only when explicitly asked. In that case include root commands, files, observable
 results, sends, approximate charge and a free route. From DEV-021 onward also
-omit **Files modified** unless explicitly requested. Keep recording affected
-paths in this plan. Always finish the step report
+omit **Files modified** unless explicitly requested. From DEV-011 onward
+explain the problem and how it was fixed in each step report. Keep
+recording affected paths in this plan. Always finish the step report
 with **The next step’s plan** including changes, paths, checks and approvals.
 Keep the locked style and record self-check commands here. No automatic commits.
 

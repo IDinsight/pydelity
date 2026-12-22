@@ -2012,17 +2012,13 @@ def _table_problems(table: AnswerTable) -> list[_Problem]:
         table.
     """
 
-    columns, cell_problems = _grid_problems(table)
+    columns, cell_problems = _grid_problems(
+        header_rows=table.header_rows, rows=table.rows
+    )
     problems = [_Problem(problem) for problem in cell_problems]
     problems.extend(_Problem(message) for message in resolve_readings(table)[1])
     if not any(table.rows):
         return problems
-    if not 0 <= table.header_rows <= len(table.rows):
-        problems.append(
-            _Problem(
-                f"has header_rows {table.header_rows}, outside 0 to {len(table.rows)}"
-            )
-        )
     if not any(cell.text and cell.text.strip() for row in table.rows for cell in row):
         problems.append(_Problem("has no text in any cell", strict=False))
     problems += [

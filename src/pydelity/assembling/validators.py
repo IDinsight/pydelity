@@ -57,7 +57,9 @@ from pydelity.assembling.schemas import (
     PlainSent,
     RowAnswer,
     Separator,
+    TableAnswer,
 )
+from pydelity.extracting.readings import _grid_problems
 from pydelity.extracting.schemas import Item, TableCell
 from pydelity.extracting.validators import extra_content
 from pydelity.review import AssemblyCheckName, CheckFailure
@@ -188,6 +190,46 @@ class _Use:
     place: _Place
     reference: str
     unit: int
+
+
+def _append_problems(
+    rows: Sequence[RowAnswer],
+    *,
+    context: ChainContext,
+    piece: ContinuingPiece,
+    spanning: Collection[Reference],
+) -> list[str]:
+    """Compare appended rows by their source cells, independent of column layout."""
+
+    tables = (piece.earlier_item, piece.later_item)
+    # A continuing label can collect cells from several rows. Its own checks
+    # establish which rows it covers. The cells beside it must stay together.
+    carried = {
+        atom
+        for row in rows
+        for cell in row.cells or []
+        if _is_spanning(cell=cell, context=context, spanning=spanning)
+        for atom in _source_atoms(context=context, sources=cell.sources)
+    }
+    expected: dict[tuple[str, int], set[Reference]] = {}
+    for atom in context.member_atoms:
+        if atom.item not in tables or atom.row is None:
+            continue
+        if atom not in context.left_out_atoms and atom not in carried:
+            expected.setdefault((atom.item, atom.row), set()).add(atom)
+
+    actual = []
+    for row in rows:
+        atoms = _row_atoms(context=context, row=row, spanning=spanning)
+        held = {atom for atom in atoms if atom.item in tables}
+        if held:
+            actual.append(held)
+    if actual == list(expected.values()):
+        return []
+    return [
+        f"keep the cells of each source row together in their original row order, "
+        f"first {piece.earlier_item} and then {piece.later_item}"
+    ]
 
 
 def _by_item(atoms: Sequence[Reference]) -> dict[str, list[Reference]]:
@@ -1688,6 +1730,25 @@ def _split_tables(
     return tables
 
 
+def _table_grid_problems(table: TableAnswer, *, context: ChainContext) -> list[str]:
+    """Check copied and rebuilt rows together when all copied rows exist."""
+
+    rows: list[Sequence[TableCell | CellAnswer]] = []
+    for row in table.rows:
+        if row.source is None:
+            rows.append(row.cells or [])
+            continue
+        # The references check reports an unknown row. Its spans are unknown too.
+        found = context.parse(row.source)
+        if found is None or found.row is None:
+            return []
+        source = _rows(context.items[found.item][1])
+        if found.row >= len(source):
+            return []
+        rows.append(source[found.row])
+    return _grid_problems(header_rows=table.header_rows, joined=True, rows=rows)[1]
+
+
 def _table_join_problems(
     answer: ChainAnswer,
     *,
@@ -1747,16 +1808,10 @@ def _table_join_problems(
             )
             + spans
         )
-    sides = [_row_items(row, context=context, spanning=spanning) for row in rows]
-    with_earlier = [row for row, items in enumerate(sides) if earlier in items]
-    with_later = [row for row, items in enumerate(sides) if later in items]
-    if not with_earlier or not with_later or max(with_earlier) < min(with_later):
-        return spans
-    return [
-        f"in the table unit that holds both, {earlier}'s rows come first and no "
-        "row holds cells of both",
-        *spans,
-    ]
+    return (
+        _append_problems(context=context, piece=piece, rows=rows, spanning=spanning)
+        + spans
+    )
 
 
 def _unit_problems(index: int, unit: ChainUnit, *, context: ChainContext) -> list[str]:
@@ -1996,8 +2051,9 @@ def check_kinds(answer: ChainAnswer, context: ChainContext) -> list[CheckFailure
     A text or code unit fills text, a list unit entries, a table unit table, and a
     figure, field or formula unit item, which names one of the chain's items of the
     unit's kind. Each text and list entry has a source, each table row gives either
-    a copied row or its cells, and each unit names some of the chain's content. An
-    answer that cannot join the chain gives no units.
+    a copied row or its cells, and each unit names some of the chain's content.
+    The resulting table must have valid spans and a header within its rows.
+    An answer that cannot join the chain gives no units.
 
     Parameters
     ----------
@@ -2027,6 +2083,11 @@ def check_kinds(answer: ChainAnswer, context: ChainContext) -> list[CheckFailure
     uses = _uses(answer)
     for index, unit in enumerate(answer.units):
         problems = _unit_problems(index, unit, context=context)
+        if unit.table is not None and not problems:
+            problems.extend(
+                f"units[{index}].table {problem}"
+                for problem in _table_grid_problems(context=context, table=unit.table)
+            )
         if _first_item(index, context=context, uses=uses) is None:
             problems.append(f"units[{index}] names none of the chain's content")
         failures += [
@@ -2323,8 +2384,8 @@ def check_verdict_joins(
 
     The ends of a ``continue_text`` or ``continue_entry`` piece are neighbors in one
     slot, in order. Those of a ``new_entry`` piece end one entry of a list unit and
-    start the next. One table unit holds the rows of an ``append_rows`` piece's two
-    tables, the earlier table's first, with no row holding cells of both.
+    start the next. An ``append_rows`` piece keeps the cells of each source row
+    together in one table, in their original row order across both pages.
 
     One table unit holds the rows of a ``merge_split_row`` piece's two tables, and
     exactly one of its rows, the merged row, holds cells of both. The merged row,

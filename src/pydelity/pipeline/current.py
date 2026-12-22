@@ -915,6 +915,9 @@ def _entry_inputs(*, digest: str, name: str, value: dict[str, Any]) -> str:
     if name == "document.json":
         return document_fingerprint(
             assembly=value["assembly"]["fingerprint"],
+            joined_tables=any(
+                unit["joined"] and unit["table"] is not None for unit in value["units"]
+            ),
             translation=(value.get("translation") or {}).get("fingerprint"),
         )
     return value.get("fingerprint") or fingerprint(value.get("settings", digest))
@@ -1300,12 +1303,18 @@ def _matches_bytes(*, entry: _Output, path: Path) -> bool:
 def _matches_data(
     *, data: bytes, entry: _Output, model: BaseModel | None = None, name: str
 ) -> bool:
-    """Recheck a page once per digest before using it or any dependent result."""
+    """Check table evidence before using a page, document or dependent result."""
 
     if entry.sha256 != _digest(data):
         return False
     active = _ACTIVE.get()
-    if active is None or not name.startswith("pages/"):
+    if active is None:
+        return True
+    if name == "document.json" and any(
+        path.startswith("assembly/chain-") for path in entry.dependencies
+    ):
+        return _matches_document(active=active, data=data, entry=entry)
+    if not name.startswith("pages/"):
         return True
     if entry.sha256 not in active.checked_grids:
         try:
@@ -1318,6 +1327,21 @@ def _matches_data(
             return False
         active.checked_grids[entry.sha256] = _grids_checked(page)
     return active.checked_grids[entry.sha256]
+
+
+def _matches_document(*, active: _Session, data: bytes, entry: _Output) -> bool:
+    """Require the join checks even when reading only a document's dependents."""
+
+    key = f"{entry.sha256}/{entry.fingerprint}"
+    if key not in active.checked_grids:
+        try:
+            inputs = _entry_inputs(
+                digest=entry.sha256, name="document.json", value=json.loads(data)
+            )
+        except (AttributeError, KeyError, RecursionError, TypeError, ValueError):
+            return False
+        active.checked_grids[key] = inputs == entry.fingerprint
+    return active.checked_grids[key]
 
 
 def _matches_facts(
@@ -2650,10 +2674,17 @@ def damaged(path: Path) -> bool:
     return entry is not None and entry.sha256 != _digest(path.read_bytes())
 
 
-def document_fingerprint(*, assembly: str, translation: str | None) -> str:
+def document_fingerprint(
+    *, assembly: str, joined_tables: bool, translation: str | None
+) -> str:
     """Identify the assembled document including its translation, if present."""
 
-    return fingerprint([assembly, translation])
+    inputs = [assembly, translation]
+    # Bind local checks to the result so a change can reuse the original
+    # chain answers and reviews without trusting the table they produced.
+    if joined_tables:
+        inputs.extend(["bounded table grid", "ordered source rows", "reading sources"])
+    return fingerprint(inputs)
 
 
 @contextmanager

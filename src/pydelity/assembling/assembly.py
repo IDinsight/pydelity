@@ -199,7 +199,12 @@ from pydelity.extracting.rendering import RENDERING_SETTINGS, PdfWorker, Upright
 from pydelity.extracting.schemas import PageFile
 from pydelity.pipeline import current as publication
 from pydelity.providers.profiles import PdfTransport
-from pydelity.review import ReviewIssue, pages_as_text_issue
+from pydelity.review import (
+    AssemblyCheckName,
+    CheckFailure,
+    ReviewIssue,
+    pages_as_text_issue,
+)
 from pydelity.schema_versions import (
     ASSEMBLY_ANSWER_SCHEMA_VERSION,
     DOCUMENT_SCHEMA_VERSION,
@@ -1104,6 +1109,70 @@ def _chain_inputs(
     )
 
 
+def _checked_chain(
+    file: ChainAnswerFile, *, context: ChainContext
+) -> tuple[ChainAnswerFile, list[AssemblyCheckResult]]:
+    """Check the kept join and restore the proposal if its correction now fails."""
+
+    if any(w.verification and w.verification.correction_applied for w in file.windows):
+        file = _checked_windows(context=context, file=file)
+    failures = run_checks(answer=file.kept, context=context)
+    review = file.verification
+    if review is not None and review.correction_applied and any(failures.values()):
+        rejected = _rejected_review(failures=failures, review=review)
+        file = file.model_copy(update={"verification": rejected})
+        failures = run_checks(answer=file.kept, context=context)
+    checks = check_results(
+        attempts=file.attempts,
+        failures=mark_kept(failures=failures, saved=file.checks),
+    )
+    return file, checks
+
+
+def _checked_windows(
+    file: ChainAnswerFile, *, context: ChainContext
+) -> ChainAnswerFile:
+    """Check each correction before relying on a later window that saw it."""
+
+    changed = False
+    units: list[ChainUnit] = []
+    windows = []
+    for saved in file.windows:
+        window = window_context(
+            context=context,
+            first_page_index=saved.first_page_index,
+            last_page_index=saved.last_page_index,
+            so_far=units,
+        )
+        if changed:
+            prompts = join_window(instructions=file.inputs.instructions, window=window)
+            if saved.fingerprint != prompt_hash(prompts, window.earlier):
+                # The incomplete chain will fail coverage and stay split.
+                break
+        kept = saved.answer
+        review = saved.verification
+        if (
+            review is not None
+            and review.correction_applied
+            and review.verdict.corrected is not None
+        ):
+            corrected = review.verdict.corrected
+            failures = run_window_checks(answer=corrected, window=window)
+            if any(failures.values()):
+                review = _rejected_review(failures=failures, review=review)
+                changed = True
+            else:
+                kept = corrected
+        windows.append(saved.model_copy(update={"verification": review}))
+        if not kept.joined:
+            return file.model_copy(update={"answer": kept, "windows": windows})
+        units = [*window.earlier, *kept.units]
+    if not changed:
+        return file
+    answer = file.answer.model_copy(update={"units": units})
+    return file.model_copy(update={"answer": answer, "windows": windows})
+
+
 def _count(number: int, noun: str) -> str:
     """Write a count with its noun, adding ``s`` for any number but 1.
 
@@ -1605,11 +1674,8 @@ def _join_units(
         answer_file = chain_answers.get(planned.fingerprint)
         if answer_file is None:
             continue
+        answer_file, checks = _checked_chain(context=planned.context, file=answer_file)
         kept = answer_file.kept
-        checks = check_results(
-            mark_kept(run_checks(kept, planned.context), saved=answer_file.checks),
-            attempts=answer_file.attempts,
-        )
         file = _answer_file(fingerprint=planned.fingerprint, kind=_CHAIN_KIND)
         chain = planned.context.chain
         record = AnswerRecord(
@@ -2673,6 +2739,24 @@ def _read_breaks(
             )
         )
     return breaks
+
+
+def _rejected_review(
+    *,
+    failures: Mapping[AssemblyCheckName, list[CheckFailure]],
+    review: AnswerVerification[ChainVerifierVerdict],
+) -> AnswerVerification[ChainVerifierVerdict]:
+    """Keep the review and record the checks that ruled out its correction."""
+
+    checks = check_results(
+        attempts=review.attempts, failures=mark_kept(failures=failures, saved=[])
+    )
+    return review.model_copy(
+        update={
+            "correction_applied": False,
+            "correction_failures": [check for check in checks if not check.passed],
+        }
+    )
 
 
 def _reviewed(answer_file: _AnswerFile) -> bool:
