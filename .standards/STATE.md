@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-039 only to include printed choices in line and language checks?`
+`Continue with DEV-040 only to compare structured states under the repeat rule?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

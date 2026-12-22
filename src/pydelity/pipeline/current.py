@@ -694,6 +694,18 @@ def _check_shared_report(active: _Session) -> None:
         _check_destination(path=path, planning=True)
 
 
+def _choice_checks(page: dict[str, Any]) -> bool:
+    """Tell whether printed options affect a page's language or line checks."""
+
+    compare = page["text_comparison"] in ("compared", "text_layer_mismatch")
+    return any(
+        (compare or item["language"] is None)
+        and any(option.strip() for option in item["field"]["options"])
+        for item in page["items"]
+        if item["field"] is not None
+    )
+
+
 def _clean_writes(folder: Path) -> list[Path]:
     """Remove only interrupted writes recorded for this exact folder."""
 
@@ -1316,7 +1328,8 @@ def _matches_data(
         return _matches_document(active=active, data=data, entry=entry)
     if not name.startswith("pages/"):
         return True
-    if entry.sha256 not in active.checked_evidence:
+    key = f"{entry.sha256}/{entry.verification_fingerprint}"
+    if key not in active.checked_evidence:
         try:
             page = (
                 model
@@ -1327,12 +1340,16 @@ def _matches_data(
             return False
         # Only the kept items supply evidence. A rejected correction may
         # still contain the incompatible attributes that caused its rejection.
-        active.checked_evidence[entry.sha256] = _grids_checked(page) and all(
-            _field_values(item.field) == (item.field.checked, item.field.options)
-            for item in page.items
-            if item.field is not None
+        active.checked_evidence[key] = (
+            _grids_checked(page)
+            and all(
+                _field_values(item.field) == (item.field.checked, item.field.options)
+                for item in page.items
+                if item.field is not None
+            )
+            and _review_matches(entry=entry, name=name, value=page.model_dump())
         )
-    return active.checked_evidence[entry.sha256]
+    return active.checked_evidence[key]
 
 
 def _matches_document(*, active: _Session, data: bytes, entry: _Output) -> bool:
@@ -2021,13 +2038,17 @@ def _review(
     prompt: str | None,
     proposal: str | None,
 ) -> str | None:
-    """Identify the review using the original answer and evidence."""
+    """Identify the local checks and model review using the original evidence."""
 
     active = _ACTIVE.get()
     rules = None if active is None else active.reviewers.get(name.partition("/")[0])
     verification = value.get("verification")
     parts = value.get("ranges") or value.get("windows") or []
-    if verification is None and not any(part.get("verification") for part in parts):
+    if name.startswith("pages/") and _choice_checks(value):
+        # Line differences affect the saved hints even without a verifier.
+        # A verifier also sees them and any missing language before correction.
+        rules = fingerprint([rules, "printed options in line and language checks"])
+    elif verification is None and not any(part.get("verification") for part in parts):
         return None
     return fingerprint(
         {
@@ -2056,7 +2077,11 @@ def _review_matches(*, entry: _Output, name: str, value: dict[str, Any]) -> bool
     )
     return (
         expected == entry.verification_fingerprint
-        and (expected is None or proposal is not None)
+        and (
+            expected is None
+            or proposal is not None
+            or (name.startswith("pages/") and value["verification"] is None)
+        )
         and proposal == entry.proposal_sha256
     )
 

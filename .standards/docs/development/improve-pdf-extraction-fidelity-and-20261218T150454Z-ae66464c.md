@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Thirty-one of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Thirty-two of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -167,9 +167,11 @@ in batch 7. DEV-038 keeps explicit joins between clearly paired
 cells through correction, projection and reuse. DEV-013 checks field
 states and options by declared type, completing the assigned work for
 [F-041](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-041).
-The totals are 17 of 32 findings and 33 of 77 primary cases.
+DEV-039 includes printed options in line and language checks through
+correction, translation and reuse for I-83.
+The totals are 17 of 32 findings and 34 of 77 primary cases.
 Formal disposition remains with Reviewer. All 18 batches and resolved
-controls remain in the plan. Pause for continuation with DEV-039 only.
+controls remain in the plan. Pause for continuation with DEV-040 only.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -10202,7 +10204,7 @@ signatures under a permissive schema. Verify no new forced fields.
 
 ### DEV-039 — Include printed choices in line and language checks
 
-`Status`: `PENDING` `Depends On`: `DEV-013` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-013` `Acceptance`:
 `AC-016, AC-027, AC-029, AC-030`
 
 Batch 14 · I-83
@@ -10229,6 +10231,105 @@ Run `extracting/test_validators.py`, `translating/test_translation.py`. Compare
 options alone, options with prompt or value, no text and a dropped tag in a
 correction. Trace the stored tag and target-language skips. Count requests and
 tokens separately.
+
+**Developer self-check · I-83**
+
+- **Assessment.** Started clean in `/Users/tzz/Projects/private/idi/pydelity`
+  on `tz6/evals` at `ef2b1d04e64fde356f36debfccd6368739aa15e3`.
+  The `src` and `tests` trees were `f285e07705418f522f9ea97183c31c8a4616ae15`
+  and `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan and state
+  SHA-256 prefixes were `403b0f1869b92ab1` and `ed5d7ff4e3fbeafb`.
+  Reconciled the approved step with frame 1, both I-83 accounts,
+  DEV-013 and batch 14. Scope, design, context, verification, review,
+  decisions and issue reports matched DEV-037.
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `96227fa1ace72b09c9f6ab4e3199d1d8de2bf76e8fa9ab7aad3d5bd87fd3e141`.
+- **Problem.** Both checks for language and dropped lines used a list
+  of texts that omitted field options. The added-line check also
+  omitted them. In the original two-option case, removing the sole
+  language tag passed on the first correction. Both options lost
+  their tag and went to translation. Even keeping the tag gave two
+  false dropped-line hints. With one option, a deliberately reversed
+  reply reached the verbatim domain translation without a coverage
+  gap or review issue and survived resume. The reversal required
+  that separate scripted reply.
+- **Fix.** In `extracting/validators.py` share the printed prompt
+  and the options allowed by the declared field type. Check each line
+  and require a language on both initial and corrected answers with
+  nonblank text. Entered values still count for language and matching
+  stored text without having to appear in the text layer. Style and
+  fill comparisons also respect the field type. Materialization and
+  assembly already pass the retained tag to every option. Translation
+  already uses the language and script in planning and execution.
+  In `pipeline/current.py` bind the local checks to the existing review
+  fingerprint when options can affect line comparison or lack a tag.
+  Check that evidence on reads of pages and dependents, including
+  pages without model review. No new output fields or versions.
+- **Checks.** Ran `PYTHONPATH=src .venv/bin/python -B -u -` from the
+  same root with setup A, synthetic forms, disposable outputs, dummy
+  credentials, loopback-only providers and supplemental rendering
+  disabled. Removed tags now fail strictly. Three failed reviews or
+  a zero-retry failure kept the tagged original with a review issue.
+  Confirmed successful retry by either agent, a valid correction
+  after extractor exhaustion and a remaining strict issue even with
+  a passing verdict on an untagged original. Unknown language still
+  permits translation. Checked options alone, with prompt or value,
+  textless fields, whitespace, incompatible types, both answer forms,
+  Arabic, Chinese, combining characters, short labels and numbers.
+  Matching lines gave no dropped or added hints. Missing, extra and
+  repeated lines gave the appropriate advisory hint without a retry,
+  including on a kept correction. A multiline option matched both
+  lines. Verified style retention, compatible regional and script
+  variants, different scripts, unknown and mixed tags across Opus,
+  Astra and Carbon with styles on and off.
+- **Requests and tokens.** Used `.venv/bin/python -B -u -` with
+  `git --no-optional-locks archive ef2b1d0 src/pydelity` and separate
+  processes for committed and working imports. After assembly, the
+  two-option English translation estimate fell from three planned
+  attempts to zero. Actual translation requests fell from one to zero
+  and estimated input tokens from 380 to zero. Adding a French line
+  kept one request, with three texts reduced to one and 394 estimated
+  input tokens reduced to 367 including prompts and answer format.
+  The stand-ins reported fixed 3,000 input and 600 output tokens
+  per response with zero cache reads or writes. The English run
+  initially planned 15 requests. Two new verifier retries raised
+  actual total sends from four to five and simulated Opus spend from
+  USD 0.096 to 0.120. One extraction image and two per review were
+  1688 × 2184. Grants covered dispatch and holds cleared.
+- **Reuse.** On ten prior outputs, load withheld seven affected
+  pages and dependent results, including the incorrect translation.
+  Rebuilding reused the survey and restored the single option and
+  its identical English translation. A tagged choice without a text
+  layer, a textless control and an unrelated field reused for free.
+  Estimates changed no files. On three pages the two outside pages
+  remained byte-identical. Repair sent just one extraction, three
+  reviews and two adjacent breaks. Standalone sync and async calls
+  and full runs agreed. Enabling verification repeated the unreviewed
+  extraction. Disabling it, returning to English and unchanged resume
+  sent nothing. AG and batch 2 matched DEV-037 before and after the
+  change, including five Z interruptions, seven AA preparation
+  failures and four AF partial selections.
+- **Tests.** `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings tests/pydelity/extracting/test_validators.py tests/pydelity/translating/test_translation.py`
+  passed all 60 before and after. `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings tests/pydelity/extracting/test_extraction.py tests/pydelity/pipeline/test_runner.py`
+  gave 61 passes and the same three failures as the archived baseline
+  with `--tb=no`. Two expect untracked temporary files to be removed
+  after crop or survey repair. One expects the old provider error
+  wording on a failed page. No new failures.
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check` on the two changed sources,
+  `.venv/bin/ty check src --output-format concise`, installed imports
+  via `.venv/bin/python -B -c` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed. Both imports resolved to this checkout. Docstring coverage
+  was 100%.
+- **Limits and resumption.** macOS, Python 3.13.9 and offline replies
+  only. Earlier affected pages can need a fresh extraction. Actual
+  token use and model choices remain unmeasured. No live calls,
+  private inputs, saved run edits, obscured content recovery, test
+  changes, formal disposition or commit. Preserve the approved
+  revision, locked style, frame 1, `AFTER_IMPLEMENTATION` and
+  `FULL_DELIVERABLE`. Pause before DEV-040 with 32 steps done and
+  30 pending.
 
 ---
 

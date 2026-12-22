@@ -266,9 +266,9 @@ def _aligned_differences(
 def _answer_lines(answer: PageAnswer) -> list[tuple[str, str]]:
     """List the answer's lines of text that the text layer should hold.
 
-    Each item's text, list entries, table cells and field prompts are split at line
-    breaks. Figure text, field values and formula text are left out, since they can
-    come from images or form data rather than the text layer.
+    Split item text, list entries, table cells, field prompts and printed options
+    at line breaks. Figure text, field values and formula text can come from images
+    or form data, so they are left out.
 
     Parameters
     ----------
@@ -288,7 +288,7 @@ def _answer_lines(answer: PageAnswer) -> list[tuple[str, str]]:
         if item.table is not None:
             pieces += [cell.text for row in item.table.rows for cell in row]
         if item.field is not None:
-            pieces.append(item.field.prompt)
+            pieces += _printed_field_texts(item.field)
         lines += [
             (item.ref, line) for piece in pieces if piece for line in piece.splitlines()
         ]
@@ -331,9 +331,8 @@ def _answer_trigrams(answer: PageAnswer, stored: Counter[str]) -> Counter[str]:
     Returns
     -------
     Counter[str]
-        The runs of every item's text, entries, cells, field prompts and values,
-        figure text and formula text, each piece compared on its own and read as
-        `_piece_trigrams` decides.
+        The runs of every item's text, entries, cells, field prompts, options and
+        values, figure text and formula text. Each piece is compared separately.
     """
 
     total: Counter[str] = Counter()
@@ -774,11 +773,12 @@ def _compared_texts(item: AnswerItem) -> list[tuple[str | None, str, list[StyleR
             ("the prompt", field.prompt, field.prompt_styles),
             ("the value", field.value, field.value_styles),
         ]
-        if len(field.option_styles) == len(field.options):
+        _, options = _field_values(field)
+        if len(field.option_styles) == len(options):
             texts += [
                 (f"option {number}", option, pieces)
                 for number, (option, pieces) in enumerate(
-                    zip(field.options, field.option_styles, strict=True), start=1
+                    zip(options, field.option_styles, strict=True), start=1
                 )
             ]
     return [
@@ -1251,7 +1251,8 @@ def _item_text(item: AnswerItem) -> str:
     if item.figure is not None:
         parts.append(item.figure.text)
     if item.field is not None:
-        parts += [item.field.prompt, item.field.value]
+        parts += _printed_field_texts(item.field)
+        parts.append(item.field.value)
     return "\n".join(part for part in parts if part)
 
 
@@ -1567,6 +1568,13 @@ def _piece_trigrams(piece: str, *, stored: Counter[str]) -> Counter[str]:
     if _found_share(split, stored) > _found_share(whole, stored):
         return split
     return whole
+
+
+def _printed_field_texts(field: AnswerField) -> list[str | None]:
+    """List the printed prompt and choices separately from the entered value."""
+
+    _, options = _field_values(field)
+    return [field.prompt, *options]
 
 
 def _quoted(text: str) -> str:
