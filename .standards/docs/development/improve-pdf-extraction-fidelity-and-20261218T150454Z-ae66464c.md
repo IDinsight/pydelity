@@ -247,6 +247,9 @@ table must follow the source page order together.
 The [seventeenth group 5 check](#seventeenth-group-5-check-and-correction)
 corrected DEV-042. A join with incompatible sources can no longer
 combine values, change list depth or omit a payment.
+The [eighteenth group 5 check](#eighteenth-group-5-check-and-correction)
+corrected DEV-041 and DEV-042. A negative break verdict prevents
+its listed pieces from joining or omitting content.
 The totals are 22 of 32 findings and 44 of 77 primary cases.
 Formal disposition remains with Reviewer. All 18 batches and resolved
 controls remain in the plan. Pause for continuation with DEV-045 only.
@@ -13663,6 +13666,89 @@ families and reload. Check the index 55 heading and table controls.
   `AFTER_IMPLEMENTATION`, `FULL_DELIVERABLE` and independent gates.
   Pause before DEV-045 with 40 done and 22 pending. Suggested commit
   `fix(assembly): skip page-break joins with incompatible sources`.
+
+#### Eighteenth group 5 check and correction
+
+- **Assignment.** Reviewed the 13 outcomes and 17 earlier checks.
+  The prior check covered individual joins. This check asked whether
+  the break as a whole permits any of them. Reopened DEV-041 and
+  DEV-042 together for the shared cause of unauthorized omissions
+  and changes in list depth. Kept the batch 7 mappings for
+  [F-036](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-036)
+  and I-84 and
+  [F-035](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-035)
+  and I-62. No change in scope, names or retry policy.
+- **Revision.** Worked from `/Users/tzz/Projects/private/idi/pydelity`
+  on `tz6/evals`, macOS, Python 3.13.9. The staged seventeenth
+  correction was separately committed at
+  `3d81f3d4117587f5d1465d44eda76ec0ff7b5ee4` before edits.
+  Confirmed its patch digest, clean checkout, source tree
+  `b957876ab0fa82796573337bb8d444f932c2e227`, tests
+  `d491308ce053cc437ee51470c42d296182dedc99`, plan and state SHA-256
+  prefixes `72c2ccaf5bfb5d0b` and `6764342aeeaf88a5`. Scope, design,
+  context, verification, review, decisions and both issue reports
+  matched DEV-037. For the two changed sources,
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `f21eb78aa561db8102c401939b895f7df57e53967e7d0430e173fafb0fe65db7`.
+- **Problem.** Used `PYTHONPATH=src .venv/bin/python -B -u -` with
+  setup A, synthetic pages, disposable outputs, loopback stand-ins,
+  dummy keys, external connections blocked and supplements off.
+  Give January and February their own headings and tables with
+  Item and Amount above Rent and 125 or 900. Both judgments say
+  `continues=false`. The first also lists `append_rows` with one
+  repeated header. The strict check flagged the contradiction.
+  After two retries the judgments agreed on no continuation, so
+  comparison ignored the pieces. Assembly still dispatched a joiner.
+  With a response following the append, February's 900 appeared
+  under January. Reversing the judgments kept both tables separate.
+  Other scripted controls showed a lost payment, two joined amounts
+  and top-level entries moved to level 2.
+- **Correction.** In `assembling/chains.py` skip each piece of a
+  negative verdict before resolving joins, shifts, markers or drops.
+  Retain the original judgment and report each skipped position with
+  `verdict_not_applied`. Preserve caption links and box decisions.
+  In `pipeline/current.py` refresh the existing document check for
+  chains and skipped instructions. Ordinary verdicts are in separate
+  files, so this also rechecks valid chains.
+- **Checks.** Seven monthly cases covered both orders, consistent
+  verdicts, repair, exhaustion and a contradictory arbiter decision.
+  Both amounts now stay under their own headings after exhaustion.
+  The positive control still joined. For all five joins the two
+  negative orders produced identical units, with no marker, drop
+  or joiner. Positive controls kept the specified joins. Confirmed
+  acceptance of a repaired decision, rejection of an invalid
+  correction, explicit caption links, continuing boxes and a box in
+  two forms. Box fixtures also reported unrelated label issues.
+  All three provider stand-ins kept the separate payments, their
+  page citations and a valid continuation at the next break. Each
+  projected seven values without gaps, planning 31 attempts and
+  sending 17 requests. AJ and I-62 retained their expected outcomes.
+- **Reuse.** Used separate `.venv/bin/python -B -u -` processes
+  importing `git --no-optional-locks archive 3d81f3d src/pydelity`
+  and the checkout. Load kept the independent document and withheld
+  three older chains. Estimates changed no files. Async resume
+  corrected the two affected results and retained the valid join.
+  All four preserved page and break bytes and needed no requests
+  on resume or restart. Ledger bytes stayed unchanged on restart.
+- **Regression.** Ran the three exact pytest commands and source
+  checks in the [seventeenth check](#seventeenth-group-5-check-and-correction).
+  Before and after, 209 passed with the same 63 baseline failures
+  by name, and all 11 and 34 focused checks passed. AG with its valid
+  picture control, five Z interruptions, seven AA preparation failures
+  and four AF partial selections matched. Used the approved scan for
+  Z and AA. Ruff, formatting, ty, editable imports, seven doctest
+  examples and 100% docstring coverage passed.
+- **Limits and resumption.** A contradictory response and a joiner
+  following it were scripted. The checks establish the effect on
+  ordinary layouts. They cannot quantify incidence in real runs.
+  No further material failure hypothesis supported another pass.
+  Changed downstream requests can cost money. No live calls, private
+  inputs, obscured content recovery, edits to saved runs or tests,
+  formal disposition, staging or commit. Restored both steps to
+  `DONE`. Preserve frame 1, locked style, `STEPWISE`, `AFTER_IMPLEMENTATION`,
+  `FULL_DELIVERABLE` and the independent gates. Pause before DEV-045
+  with 40 done and 22 pending. Suggested commit
+  `fix(assembly): skip joins when the verdict says nothing continues`.
 
 ---
 

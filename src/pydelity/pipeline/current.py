@@ -2921,7 +2921,7 @@ def document_fingerprint(value: dict[str, Any]) -> str:
     # An incompatible join can change depth, text and omissions. It can
     # also conflict with a valid join and leave no chain in the document.
     if has_chain or skipped:
-        inputs.append("one compatible continuation per item at each break")
+        inputs.append("one compatible join per item only when the verdict continues")
     # Two nested boxes on one page may belong to the same continuation.
     # An older chain could include items past that break in the box path.
     if has_chain and any(

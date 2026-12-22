@@ -559,6 +559,21 @@ def _applicable_pieces(
 ) -> tuple[list[tuple[int, ContinuingPiece]], list[ReviewIssue]]:
     """Keep usable pieces at their original positions and reject competing joins."""
 
+    # The two judgments can agree that nothing continues without comparing
+    # their pieces. Those pieces cannot authorize joins or omissions.
+    if not verdict.continues:
+        return [], [
+            pages.skip(
+                f"continues is false, so assembly skips pieces[{position}] "
+                f"from {piece.earlier_item} to {piece.later_item}",
+                details={"field": f"pieces[{position}]", "item": piece.later_item},
+                item=piece.later_item
+                if piece.later_item in pages.later_items
+                else None,
+            )
+            for position, piece in enumerate(verdict.pieces)
+        ]
+
     pieces: list[tuple[int, ContinuingPiece]] = []
     issues: list[ReviewIssue] = []
     by_item: dict[str, ContinuingPiece] = {}
@@ -3814,6 +3829,9 @@ def apply_verdict(
     verdict: BreakVerdict, *, decided: bool, earlier: PageFile, later: PageFile
 ) -> BreakLinks:
     """Keep the values of a break's effective verdict that assembly can apply.
+
+    When ``continues`` is false, assembly skips all pieces. Caption links,
+    continuing containers and boxes in two forms apply independently.
 
     A value is skipped, and listed as a ``verdict_not_applied`` issue, when it names
     an item, list entry or container its page does not have, or a link to page
