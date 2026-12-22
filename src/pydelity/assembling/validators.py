@@ -328,6 +328,34 @@ def _by_item(atoms: Sequence[Reference]) -> dict[str, list[Reference]]:
     return groups
 
 
+def _cell_source_failure(
+    *, path: str, sources: Sequence[Reference | None]
+) -> CheckFailure | None:
+    """Keep distinct cells from one physical row out of the same slot.
+
+    A split row can join fragments from different pages. A continuing
+    label can span several rows. A slot still needs a separate source
+    row for each cell, even when a box becomes a list.
+    """
+
+    first: dict[tuple[str, int], Reference] = {}
+    for source in sources:
+        if source is None or source.row is None or source.cell is None:
+            continue
+        other = first.setdefault((source.item, source.row), source)
+        if other != source:
+            return _failure(
+                check="verdict_joins",
+                details={"field": path, "item": source.item, "row": source.row},
+                message=(
+                    f"{path} combines {other} and {source} from the same row. "
+                    "Keep them in separate table cells."
+                ),
+                page_index=source.page_index,
+            )
+    return None
+
+
 def _continuing(context: ChainContext) -> list[_Continuing]:
     """List the chain's continuing cells that apply, in break order.
 
@@ -1772,6 +1800,10 @@ def _slot_join_failures(
     }
     for slot in slots:
         sources = [context.parse(source) for source in slot.sources]
+        if len(sources) > 1:
+            failure = _cell_source_failure(path=slot.path, sources=sources)
+            if failure is not None:
+                failures.append(failure)
         missing = None
         for index, (earlier, later) in enumerate(pairwise(sources)):
             if slot.is_cell and earlier is not None and later is not None:
@@ -2842,7 +2874,8 @@ def check_verdict_joins(
     their entries in separate, consecutive slots in page order. Only an explicit
     continuation can extend an entry across a break. Table joins and boxes
     in two forms keep the cells of each source row together
-    in their original row order. Only the two parts of a split row combine.
+    in their original row order. Each slot takes at most one cell
+    from each source row. Only the two parts of a split row combine.
 
     One table unit holds the rows of a ``merge_split_row`` piece's two tables, and
     exactly one of its rows, the merged row, holds cells of both. The merged row,

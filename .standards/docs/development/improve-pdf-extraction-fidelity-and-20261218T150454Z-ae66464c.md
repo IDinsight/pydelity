@@ -217,6 +217,9 @@ The [seventh group 5 check](#seventh-group-5-check-and-correction)
 corrected DEV-011 and DEV-041. Failed repeat instructions preserve
 marks, amounts and picture links. A skipped continuation still
 protects its start from another piece's omission.
+The [eighth group 5 check](#eighth-group-5-check-and-correction)
+corrected DEV-011. Distinct cells in a source row keep their
+boundaries through table joins and boxes rendered as lists.
 The totals are 22 of 32 findings and 44 of 77 primary cases.
 Formal disposition remains with Reviewer. All 18 batches and resolved
 controls remain in the plan. Pause for continuation with DEV-045 only.
@@ -12495,6 +12498,132 @@ families and reload. Check the index 55 heading and table controls.
   Pause before DEV-045 with 40 done and 22 pending.
   Suggested commit
   `fix(assembly): preserve sources after invalid repeat decisions`.
+
+#### Eighth group 5 check and correction
+
+- **Assignment.** Compared the 13 Group 5 outcomes with all seven
+  previous checks. The last check concerned omissions. This time
+  I checked whether keeping each source once in the right row also
+  keeps independent values, pictures, marks and readings distinct.
+  Reopened only DEV-011 under the approved scope of
+  [F-023](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-023),
+  I-17 and I-60. Kept I-51 as a duplicate control.
+- **Inputs.** Worked at `/Users/tzz/Projects/private/idi/pydelity`,
+  `tz6/evals`, macOS, Python 3.13.9. Started clean at
+  `7a73885704de187596f9d41857e70f0883984afc`. Source and test trees
+  were `9bb5c43257cb392f2423cec5b2357c5eaa42eb54` and
+  `d491308ce053cc437ee51470c42d296182dedc99`. Plan and state SHA-256
+  prefixes were `1b0069809a12215b` and `eee628ffe75ebbb5`. Checked the
+  previous correction's digest, approved controls, assignment, frame 1
+  and locked style. Scope, design, context, verification, implementation
+  review, decisions and both issue reports matched the DEV-037 hashes.
+  For the two source edits,
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `d097006d1951b53641d2c4830cb7d1a229be4aefd49fe6e82ea8ee59f667c7da`.
+- **Problem.** Ran `PYTHONPATH=src .venv/bin/python -B -u -` with
+  setup A, synthetic blank pages, dummy keys, external access blocked,
+  loopback stand-ins, supplemental rendering disabled and disposable
+  outputs. Appended Cy's row after Ana and Bo under Name, Q1 and Q2.
+  In a correction, put `p0000-001/r1/c1` and `p0000-001/r1/c2` in a
+  single two-column cell with `no_space`. The document and projection
+  reported 1090 for Ana instead of 10 and 90. Combining Bo's illustrated
+  blank and 80 put the picture on 80. Combining two marked cells put
+  both halves of a crossing reading in one place. Assembly reported
+  none of the changes. Every reference still occurred once in its
+  source row and the reconstructed spans filled the grid.
+- **Correction.** A table-only check still let a list entry in a
+  continued box turn 10 and 90 into 1090 in either page order.
+  In `assembling/validators.py` check the resolved references of each
+  proposed slot. Two different cells of one page table row in a
+  single slot cause a strict `verdict_joins` failure naming the slot
+  and both sources. A copied row already preserves its listed cells.
+  This leaves the model free to align columns, change widths, span
+  rows and join fragments across pages. In `pipeline/current.py`
+  bind both linked tables and continued boxes to the check. The
+  latter can produce a unit from only one page or a list with no
+  table left. Earlier windows can affect a later request even when
+  the final answer shows separate cells.
+- **Boundaries.** Tried all 1,920 permutations and groupings of a row
+  with a name, two amounts, a blank and a mark. All 1,800 that
+  combined cells failed. All 120 with distinct cells passed. Checked
+  matching and unequal intervals with one or two listed cells on
+  either page. Twelve joins kept `125`, `1 25` or
+  `1\n25` as directed. All six ambiguous cases also allowed
+  separate cells. In both style modes the 5/6/6 control kept the
+  expansion, blanks, marks and picture. Both the joiner and verifier
+  received the source coordinates on retry.
+- **Failure paths.** Thirty-two two-page runs covered ordinary appends,
+  split rows, marks and readings, alternate coordinate spellings,
+  retry, corrected and rejected answers, verification off and
+  exhaustion. A rejected review kept the usable original. Unusable
+  answers kept all page tables with `chain_split`. Checked both
+  box directions, one or two output units, genuine one-column lists
+  and attempts to merge columns into a list entry. Seven three-page
+  runs checked early and late errors and corrections across windows.
+  The five pieces of `p0001-002/r7` kept their ranges in row 12 or
+  row 7 on a split. AJ retained both independent 125 payments and
+  all four list entries. A legitimate preceding repeat still applied.
+- **Projection.** Twelve runs covered Opus, Astra and Carbon with
+  styles off and on, PDF and text fallback. Separate citations
+  supported 10 and 90. The reading quoted `go home` once from the
+  ranges [2, 4) and [2, 6). Each mark kept [0, 1) in its own cell.
+  Citing just the picture left the link open. With explicit support
+  the picture and its link to `u-p0000-001/r2/c1` both cited page 0.
+  Review and HTML showed the verifier's concern. Unquoted values
+  kept their coverage warning. Each run planned 35 attempts. Fourteen
+  replies including one retry used 3,000 input and 600 output tokens
+  each, with no cache reads or writes. Text fallback added two
+  rejections without usage. The Opus join carried two 1688 × 2184
+  images. Simulated totals were USD 0.336 on Opus and Carbon and
+  USD 0.672 on Astra. All reservations cleared.
+- **Reuse.** Compared `git --no-optional-locks archive 7a73885 src/pydelity`
+  in a temporary directory with the checkout using separate
+  `.venv/bin/python -B -u -` processes. Load withheld 20 of 22 prior
+  documents, including valid joins to recheck. Plain text and a
+  standalone table remained current. Estimates changed no files.
+  Twenty async runs planned and sent zero requests. Each of two
+  changed projections planned twelve and sent five including the
+  upload refresh. The original page, figure, break and assembly
+  answers stayed byte-identical. A changed early review invalidated
+  the later window's input and left the chain split. A rejected
+  last correction restored the valid join. All 22 restarts were
+  free. Reviewed windows could refresh `assembled_at`. Five more
+  runs reused judgments and locally rebuilt documents through
+  `verify_breaks` and `assemble`. A USD 0.0001 limit blocked the
+  changed projection before dispatch. The full run then restored
+  both amounts.
+- **Regression.** AG, five Z cancellations, seven AA preparation
+  failures and four AF partial selections matched before and after
+  the change to currentness and on the final sources. Only unchanged
+  AF kept the first break. Used the approved scan for interruptions.
+  `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/assembling/test_assembly.py tests/pydelity/projecting/test_projection.py tests/pydelity/assembling/test_chains.py tests/pydelity/assembling/test_reruns.py tests/pydelity/extracting/test_validators.py tests/pydelity/extracting/test_readings.py tests/pydelity/report/test_html.py tests/pydelity/verifying/test_validators.py`
+  gave 209 passes and the same 63 failures by name before and after.
+  The same six disjoint pictures, reversed caption, ancestry warning
+  and HTTP 400 expectation remained. For the 54 missing container
+  statuses, `.venv/bin/python -B -u -` with in-memory fixture values
+  and `pytest.main` gave 62 of 63 passes in the break validators.
+  The remaining assertion expects only the mismatch. Confirmed the
+  strict post-start failure and separate non-strict text mismatch.
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings tests/pydelity/pipeline/test_runner.py tests/pydelity/test_context_window.py tests/pydelity/projecting/test_projection.py -k 'a_rerun_with_unchanged_inputs or a_run_stopped_after_a_survey or a_run_that_fails_after_a_new_language or changing_styles_extracts_every_page or with_styles_off_no_request or a_pdf_too_long_for_one_request or a_chain_whose_two_page_window or a_crossing_answer_is_quoted'`
+  passed all 11.
+  `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/assembling/test_chains.py -k 'spanning or label or goes_on or split_row or empty_cell or columns or row_span or repeats or crossing'`
+  passed all 34. `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check` on the two sources,
+  `.venv/bin/ty check src --output-format concise`, checkout imports
+  and nine examples via `.venv/bin/python -B -c` and `doctest.testmod`,
+  and `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed. Docstring coverage was 100%.
+- **Limits and resumption.** Found no further major issue. Column
+  order and meaning remain model judgments. A multi-column row that
+  would become a single list entry must retain separate cells or
+  the chain stays split. A changed projection can require paid
+  requests on real inputs. No live calls, private PDFs, obscured
+  content recovery, saved run or test edits, formal disposition,
+  staging or commit. Restored DEV-011 to `DONE`. Preserve the
+  approved mappings, recovery frame 1, locked style, `STEPWISE`,
+  `AFTER_IMPLEMENTATION`, `FULL_DELIVERABLE` and independent gates.
+  Pause before DEV-045 with 40 done and 22 pending. Suggested commit
+  `fix(assembly): keep distinct source cells separate across page joins`.
 
 ---
 
