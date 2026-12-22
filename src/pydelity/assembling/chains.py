@@ -2830,36 +2830,32 @@ class ChainContext:
     shifts: dict[str, int]
 
     @cached_property
-    def _repeated_cells(self) -> dict[Reference, Reference]:
-        """Each later cell a ``repeat`` continuing cell names, with its earlier cell.
+    def _resolved_joins(
+        self,
+    ) -> tuple[dict[tuple[Reference, Reference], _Join], dict[Reference, Reference]]:
+        """Resolve verdict joins and the kept source of each paired repeat.
 
-        The continuing cells are those that apply and whose text join is ``repeat``,
-        so the verdicts leave their later cells out. When two name one later cell,
-        the first is kept.
+        Visit breaks in page order. A named continuation or an aligned split
+        can repeat a cell at one break and join more text at the next. Map
+        each repeat directly to the source that still holds the text.
         """
 
-        repeated: dict[Reference, Reference] = {}
+        joins: dict[tuple[Reference, Reference], _Join] = {}
+        repeats: dict[Reference, Reference] = {}
         for _, _, piece in self.pieces:
-            earlier_page = self.items[piece.earlier_item][0]
-            later_page = self.items[piece.later_item][0]
-            count = piece.repeated_header_rows or 0
-            for cell in self.continuing_cells(piece):
-                if cell.text_join != "repeat" or cell.later_cell is None:
-                    continue
-                later = Reference(
-                    later_page, piece.later_item, None, count, cell.later_cell
+            how = self.text_join(piece)
+            if how is not None:
+                earlier, later = self.ends(piece)
+                joins[self.reference(earlier), self.reference(later)] = _Join(
+                    how=how, required_in_cell=False
                 )
-                repeated.setdefault(
-                    later,
-                    Reference(
-                        earlier_page,
-                        piece.earlier_item,
-                        None,
-                        cell.earlier_row,
-                        cell.earlier_cell,
-                    ),
-                )
-        return repeated
+            elif piece.join in ("append_rows", "merge_split_row"):
+                pairs = self._cell_joins(piece=piece, repeats=repeats)
+                joins.update(pairs)
+                for (before, after), join in pairs.items():
+                    if join.how == "repeat" and before not in self.left_out_atoms:
+                        repeats.setdefault(after, before)
+        return joins, repeats
 
     @cached_property
     def entries(self) -> dict[str, str]:
@@ -2881,28 +2877,23 @@ class ChainContext:
         to the receiving cell's sources.
         """
 
-        repeats = {
-            later: earlier
-            for (earlier, later), join in self.joins.items()
-            if join.how == "repeat"
-        }
-        repeats.update(self._repeated_cells)
         cells = self.placed.copy()
         for figure, (item, row, cell) in self.placed.items():
             if item not in self.items:
                 continue
-            target = Reference(
+            source = Reference(
                 cell=cell,
                 entry=None,
                 item=item,
                 page_index=self.items[item][0],
                 row=row,
             )
-            # Each pair points one page back. Without a pair the omitted
-            # source cannot match any assembled cell.
-            while target in repeats:
-                target = repeats[target]
-            if target.row is not None and target.cell is not None:
+            target = self.stands_on(source)
+            if (
+                target is not None
+                and target.row is not None
+                and target.cell is not None
+            ):
                 cells[figure] = (target.item, target.row, target.cell)
         return cells
 
@@ -2929,7 +2920,7 @@ class ChainContext:
             if item.id in wanted
         }
 
-    @cached_property
+    @property
     def joins(self) -> dict[tuple[Reference, Reference], _Join]:
         """Verdict joins by resolved source pair, earlier first.
 
@@ -2938,16 +2929,7 @@ class ChainContext:
         chooses the neighbors and the later cell supplies the operation.
         """
 
-        joins: dict[tuple[Reference, Reference], _Join] = {}
-        for _, _, piece in self.pieces:
-            how = self.text_join(piece)
-            if how is not None:
-                earlier, later = self.ends(piece)
-                joins[self.reference(earlier), self.reference(later)] = _Join(
-                    how=how, required_in_cell=False
-                )
-            elif piece.join in ("append_rows", "merge_split_row"):
-                joins |= self._cell_joins(piece)
+        joins, _ = self._resolved_joins
         return joins
 
     @cached_property
@@ -3056,7 +3038,7 @@ class ChainContext:
         return _Join(how=how, required_in_cell=required)
 
     def _cell_joins(
-        self, piece: ContinuingPiece
+        self, *, piece: ContinuingPiece, repeats: Mapping[Reference, Reference]
     ) -> dict[tuple[Reference, Reference], _Join]:
         """Collect the joins for a table piece, giving named cells precedence.
 
@@ -3064,6 +3046,8 @@ class ChainContext:
         ----------
         piece
             A piece that appends rows or merges a split row.
+        repeats
+            The kept source of each paired repeat on earlier pages.
 
         Returns
         -------
@@ -3078,16 +3062,15 @@ class ChainContext:
         count = piece.repeated_header_rows or 0
         joins: dict[tuple[Reference, Reference], _Join] = {}
         for cell in cells:
-            standing = self.stands_on(
-                Reference(
-                    cell=cell.earlier_cell,
-                    entry=None,
-                    item=piece.earlier_item,
-                    page_index=earlier_page,
-                    row=cell.earlier_row,
-                )
+            earlier = Reference(
+                cell=cell.earlier_cell,
+                entry=None,
+                item=piece.earlier_item,
+                page_index=earlier_page,
+                row=cell.earlier_row,
             )
-            if standing is not None and cell.later_cell is not None:
+            standing = repeats.get(earlier, earlier)
+            if standing not in self.left_out_atoms and cell.later_cell is not None:
                 later = Reference(
                     cell=cell.later_cell,
                     entry=None,
@@ -3101,7 +3084,9 @@ class ChainContext:
 
         rows = self.merged_rows(piece)
         if piece.join == "merge_split_row" and rows is not None:
-            joins |= self._split_joins(cells=cells, piece=piece, rows=rows)
+            joins |= self._split_joins(
+                cells=cells, piece=piece, repeats=repeats, rows=rows
+            )
         return joins
 
     def _split_joins(
@@ -3109,9 +3094,28 @@ class ChainContext:
         *,
         cells: Sequence[ContinuingCell],
         piece: ContinuingPiece,
+        repeats: Mapping[Reference, Reference],
         rows: tuple[int, int],
     ) -> dict[tuple[Reference, Reference], _Join]:
-        """Apply the later cell's join to its counterpart or chosen neighbor."""
+        """Apply the later cell's join to its counterpart or chosen neighbor.
+
+        Parameters
+        ----------
+        cells
+            Continuing cells already paired by the verdict.
+        piece
+            The break that splits the row.
+        repeats
+            The kept source of each paired repeat on earlier pages.
+        rows
+            The two source row indices in page order.
+
+        Returns
+        -------
+        dict[tuple[Reference, Reference], _Join]
+            The operations between source cells. Only an aligned pair
+            can require a join or establish the source of a repeat.
+        """
 
         last, merged = rows
         earlier_page, earlier_item = self.items[piece.earlier_item]
@@ -3119,7 +3123,7 @@ class ChainContext:
         aligned = _aligned_cells(earlier=earlier_item, later=later_item, rows=rows)
         named_earlier = {(cell.earlier_row, cell.earlier_cell) for cell in cells}
         named_later = {cell.later_cell for cell in cells}
-        above = {
+        boundary = {
             index: Reference(
                 cell=index,
                 entry=None,
@@ -3130,6 +3134,8 @@ class ChainContext:
             for index in range(len(_rows(earlier_item)[last]))
             if (last, index) not in named_earlier
         }
+        # Match columns on the two physical pages before following repeats.
+        above = {i: repeats.get(ref, ref) for i, ref in boundary.items()}
         joins: dict[tuple[Reference, Reference], _Join] = {}
         values = (piece.cell_joins or [])[: len(_rows(later_item)[merged])]
         for index, how in enumerate(values):
@@ -3359,33 +3365,24 @@ class ChainContext:
         return found
 
     def stands_on(self, cell: Reference) -> Reference | None:
-        """Find the earlier cell a continuing cell stands on.
-
-        A continuing cell stands on its own earlier cell when the verdicts keep it.
-        When they leave it out as the later cell of a continuing cell at the break
-        before whose text join is ``repeat``, it stands on the cell that one stands
-        on, so a label printed again on a middle page goes on from the cell that
-        printed it first. A continuing cell whose earlier cell is left out in any
-        other way stands on none.
+        """Follow a repeated label to its retained source.
 
         Parameters
         ----------
         cell
-            The continuing cell's earlier cell.
+            A page cell, possibly omitted by an earlier verdict.
 
         Returns
         -------
         Reference | None
-            The cell it stands on, or ``None`` when it stands on none.
+            The cell itself when kept, or the source identified by named
+            or aligned repeats. Other omissions have no known source.
         """
 
-        # Each step goes back one break, so the loop ends at the chain's first page.
-        while cell in self.left_out_atoms:
-            earlier = self._repeated_cells.get(cell)
-            if earlier is None:
-                return None
-            cell = earlier
-        return cell
+        if cell not in self.left_out_atoms:
+            return cell
+        _, repeats = self._resolved_joins
+        return repeats.get(cell)
 
     def text(self, reference: Reference) -> StyledText | None:
         """Copy the text of a text or code item, a list entry or a table cell.

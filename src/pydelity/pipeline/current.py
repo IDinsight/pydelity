@@ -2874,9 +2874,9 @@ def document_fingerprint(value: dict[str, Any]) -> str:
         inputs.extend(
             [
                 "bounded table grid",
-                "ordered source rows",
+                "ordered source rows at every table break",
                 "reading sources",
-                "explicit cell joins",
+                "explicit cell joins through repeated labels",
             ]
         )
     # A later window can omit an earlier picture link. Check the chain

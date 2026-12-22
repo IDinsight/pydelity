@@ -204,8 +204,28 @@ def _append_problems(
     context: ChainContext,
     piece: ContinuingPiece,
     spanning: Collection[Reference],
+    split: Collection[Reference],
 ) -> list[str]:
-    """Compare appended rows by their source cells, independent of column layout."""
+    """Check source rows in order, treating a split row as one group.
+
+    Parameters
+    ----------
+    rows
+        The rows proposed for the joined table.
+    context
+        The chain and its page evidence.
+    piece
+        The break between the two source tables.
+    spanning
+        Anchors of labels that continue across breaks.
+    split
+        The cells of the two row fragments to combine, if any.
+
+    Returns
+    -------
+    list[str]
+        A problem if the remaining rows change membership or order.
+    """
 
     tables = (piece.earlier_item, piece.later_item)
     # A continuing label can collect cells from several rows. Its own checks
@@ -217,12 +237,14 @@ def _append_problems(
         if _is_spanning(cell=cell, context=context, spanning=spanning)
         for atom in _source_atoms(context=context, sources=cell.sources)
     }
-    expected: dict[tuple[str, int], set[Reference]] = {}
+    expected: dict[tuple[str, int] | None, set[Reference]] = {}
     for atom in context.member_atoms:
         if atom.item not in tables or atom.row is None:
             continue
         if atom not in context.left_out_atoms and atom not in carried:
-            expected.setdefault((atom.item, atom.row), set()).add(atom)
+            # Only the two fragments at this break share a row.
+            group = None if atom in split else (atom.item, atom.row)
+            expected.setdefault(group, set()).add(atom)
 
     actual = []
     for row in rows:
@@ -314,11 +336,11 @@ def _continuing(context: ChainContext) -> list[_Continuing]:
 def _copied_problems(
     piece: ContinuingPiece, *, answer: ChainAnswer, context: ChainContext
 ) -> list[str]:
-    """Tell where a copied row holds the anchor of a piece's continuing cell.
+    """Find copied rows that contain either end of a continuing cell.
 
-    An anchor belongs in a spanning cell, so a cell of its own must hold it. Each
-    anchor is named once, with the first continuing cell, in break order, whose
-    anchor it is.
+    A repeat can put the anchor several pages before the later cell.
+    Both kept sources belong in the spanning cell. Name each source once,
+    at its first break.
 
     Parameters
     ----------
@@ -343,17 +365,19 @@ def _copied_problems(
     ]
     firsts: dict[Reference, _Continuing] = {}
     for found in _continuing(context):
-        if found.anchor is not None:
-            firsts.setdefault(found.anchor, found)
+        if found.standing is not None:
+            firsts.setdefault(found.standing, found)
+        if found.later is not None and found.later not in context.left_out_atoms:
+            firsts.setdefault(found.later, found)
     problems = []
-    for anchor, found in firsts.items():
+    for cell, found in firsts.items():
         if found.piece is not piece:
             continue
         problems += [
-            f"{anchor} {_goes_on(found)}, so a cell of its own must hold it, not the "
-            f"copied row {source}"
+            f"{cell} {_goes_on(cell=cell, found=found)}, so a cell of its own "
+            f"must hold it, not the copied row {source}"
             for source in copied
-            if anchor in _source_atoms([source], context=context)
+            if cell in _source_atoms([source], context=context)
         ]
     return problems
 
@@ -561,23 +585,26 @@ def _first_item(
     return min(items, key=context.places.__getitem__, default=None)
 
 
-def _goes_on(found: _Continuing) -> str:
-    """Say how a continuing cell's anchor goes on, for a message.
+def _goes_on(found: _Continuing, *, cell: Reference | None = None) -> str:
+    """Describe the page cell that a continuation needs.
 
     Parameters
     ----------
     found
         A continuing cell with an anchor.
+    cell
+        Its retained earlier or later cell. Defaults to the anchor.
 
     Returns
     -------
     str
-        ``goes on past the break`` when the anchor is the cell it stands on, else
-        such as ``goes on from the left-out cell p0001-001/r2/c0``.
+        How the cell connects to the other side of the break.
     """
 
-    if found.anchor == found.standing:
+    if (cell or found.anchor) == found.standing:
         return "goes on past the break"
+    if found.standing == found.earlier:
+        return f"goes on from {found.earlier}"
     return f"goes on from the left-out cell {found.earlier}"
 
 
@@ -1822,7 +1849,7 @@ def _spanning_problems(
     table unit that holds both tables, and holds the later cell of each of them when
     one is named and the verdicts keep it. Each spanning cell is checked once against
     `_page_cell_problems` and `_reach_problems`, with the first piece whose continuing
-    cells it carries. No copied row holds a continuing cell's anchor
+    cells it carries. No copied row holds either end of a continuing cell
     (`_copied_problems`). A continuing cell with no anchor is not checked, and a cell
     no table unit holds is left to the ``coverage`` check.
 
@@ -2029,27 +2056,28 @@ def _table_join_problems(
         piece, answer=answer, context=context, spanning=spanning, unit=index
     )
     split = _split_cells(piece, context=context)
+    problems = _append_problems(
+        context=context,
+        piece=piece,
+        rows=rows,
+        spanning=spanning,
+        split=set(split or []),
+    )
     if split is not None:
         cells = [
             found
             for found in _spanning_cells(answer, context=context)
             if found.unit == index
         ]
-        return (
-            _merged_table_problems(
-                rows,
-                cells=cells,
-                context=context,
-                piece=piece,
-                spanning=spanning,
-                split=split,
-            )
-            + spans
+        problems += _merged_table_problems(
+            cells=cells,
+            context=context,
+            piece=piece,
+            rows=rows,
+            spanning=spanning,
+            split=split,
         )
-    return (
-        _append_problems(context=context, piece=piece, rows=rows, spanning=spanning)
-        + spans
-    )
+    return problems + spans
 
 
 def _unit_problems(index: int, unit: ChainUnit, *, context: ChainContext) -> list[str]:
@@ -2630,8 +2658,8 @@ def check_verdict_joins(
     slot, in order. Those of a ``new_entry`` piece end one entry of a list unit and
     start the next. Each continued list keeps its entries in separate, consecutive
     slots in page order. Only an explicit continuation can extend an entry across
-    a break. An ``append_rows`` piece keeps the cells of each source row
-    together in one table, in their original row order across both pages.
+    a break. Both table joins keep the cells of each source row together
+    in their original row order. Only the two parts of a split row combine.
 
     One table unit holds the rows of a ``merge_split_row`` piece's two tables, and
     exactly one of its rows, the merged row, holds cells of both. The merged row,
@@ -2647,11 +2675,10 @@ def check_verdict_joins(
     left out by the verdicts or is the later cell of one of the piece's continuing
     cells, the piece is checked as an ``append_rows`` piece is.
 
-    A continuing cell that applies stands on its own earlier cell, or, when the
-    verdicts leave that out as the ``repeat`` later cell of a continuing cell at the
-    break before, on the cell that one stands on. A continuing cell whose earlier
-    cell is left out in any other way, such as a split row's ``repeat`` cell, stands
-    on none. A spanning cell is an answer cell that holds the cell a continuing cell
+    A continuing cell stands on its earlier cell when retained. Named or
+    uniquely aligned repeats lead back to the retained cell, including
+    across split rows. Other omissions have no known source.
+    A spanning cell is an answer cell that holds the cell a continuing cell
     stands on, or, for a continuing cell that stands on none, its later cell when
     one is named and the verdicts keep it, and it carries each such continuing cell.
     Its page cells are the cells it holds and the later cells of the continuing
