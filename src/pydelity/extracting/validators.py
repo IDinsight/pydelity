@@ -50,7 +50,7 @@ from typing import NamedTuple
 
 # Package Library
 from pydelity.config.schemas import is_language_tag
-from pydelity.extracting.readings import resolve_readings
+from pydelity.extracting.readings import _grid_problems, resolve_readings
 from pydelity.extracting.schemas import (
     AnswerContainer,
     AnswerItem,
@@ -1558,57 +1558,6 @@ def _piece_trigrams(piece: str, *, stored: Counter[str]) -> Counter[str]:
     return whole
 
 
-def _place_cells(table: AnswerTable) -> tuple[list[int], list[str]]:
-    """Lay a table's cells on a grid, as HTML does, and measure each row.
-
-    Each cell takes the first column in its row that no cell above covers with its
-    row span, then covers ``row_span`` rows and ``col_span`` columns.
-
-    Parameters
-    ----------
-    table
-        The table.
-
-    Returns
-    -------
-    tuple[list[int], list[str]]
-        How many columns each row covers, and what is wrong: a span below 1, a cell
-        that overlaps another, or a row span past the last row.
-    """
-
-    rows = len(table.rows)
-    covered: set[tuple[int, int]] = set()
-    problems: list[str] = []
-    for row_index, row in enumerate(table.rows):
-        column = 0
-        for cell in row:
-            if cell.row_span < 1 or cell.col_span < 1:
-                problems.append(f"has a span below 1 in row {row_index + 1}")
-                continue
-            while (row_index, column) in covered:
-                column += 1
-            if row_index + cell.row_span > rows:
-                problems.append(
-                    f"has a cell in row {row_index + 1} that spans past the last row"
-                )
-            spots = {
-                (row_index + down, column + across)
-                for down in range(cell.row_span)
-                for across in range(cell.col_span)
-            }
-            if spots & covered:
-                problems.append(
-                    f"has a cell in row {row_index + 1} that overlaps another"
-                )
-            covered |= spots
-            column += cell.col_span
-    widths = [
-        max((spot[1] + 1 for spot in covered if spot[0] == row_index), default=0)
-        for row_index in range(rows)
-    ]
-    return widths, problems
-
-
 def _quoted(text: str) -> str:
     r"""Quote a text as JSON for a failure message, cut to `_LINE_SHOWN_CHARS`.
 
@@ -2056,22 +2005,18 @@ def _table_problems(table: AnswerTable) -> list[_Problem]:
     Returns
     -------
     list[_Problem]
-        What is wrong: no rows, bad spans, rows of different widths, header rows
+        What is wrong: missing cells, bad spans, rows of different widths, header rows
         out of range, no text in any cell, or, in a table of two or more columns, a
         row that is one cell across every column holding a heading line followed by
         list lines. The last two are not strict, since a page can print such a
         table.
     """
 
-    if not table.rows:
-        return [_Problem("has no rows")]
-    widths, cell_problems = _place_cells(table)
+    columns, cell_problems = _grid_problems(table)
     problems = [_Problem(problem) for problem in cell_problems]
     problems.extend(_Problem(message) for message in resolve_readings(table)[1])
-    if len(set(widths)) > 1:
-        problems.append(
-            _Problem(f"has rows covering different numbers of columns, {widths}")
-        )
+    if not any(table.rows):
+        return problems
     if not 0 <= table.header_rows <= len(table.rows):
         problems.append(
             _Problem(
@@ -2080,7 +2025,6 @@ def _table_problems(table: AnswerTable) -> list[_Problem]:
         )
     if not any(cell.text and cell.text.strip() for row in table.rows for cell in row):
         problems.append(_Problem("has no text in any cell", strict=False))
-    columns = max(widths)
     problems += [
         _Problem(
             f"has row {index + 1} as one cell across every column, holding a heading "

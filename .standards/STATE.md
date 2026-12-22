@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-037 only to check every occupied position in a page grid?`
+`Continue with DEV-011 only to preserve table sources and crossing readings through joins?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

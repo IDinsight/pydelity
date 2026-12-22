@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Twenty-seven of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Twenty-eight of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -157,10 +157,14 @@ recovery setting recorded beside a supplied schema.
 The [fourth group 2 check](#fourth-group-2-check-and-correction)
 restored DEV-024. Upload and cleanup writes now preserve the proof
 needed to withdraw interrupted reports and reuse reviewed surveys.
-Groups 1 through 4 are complete at the Developer level. Fifteen of 32
-findings and 28 of 77 primary cases have their assigned implementation.
+Groups 1 through 4 are complete at the Developer level. DEV-037 starts
+group 5 by rejecting gaps hidden by spans in page tables, including
+on reuse. Fifteen of 32 findings and 29 of 77 primary cases have their
+assigned implementation.
+[F-023](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-023)
+also requires DEV-011.
 Formal disposition remains with Reviewer. All 18 batches and resolved
-controls remain in the plan. Pause for explicit continuation with DEV-037 only.
+controls remain in the plan. Pause for continuation with DEV-011 only.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -9608,7 +9612,7 @@ valid key and supplied-schema rejection before spend.
 
 ### DEV-037 — Check every occupied position in a page grid
 
-`Status`: `PENDING` `Depends On`: `DEV-034, DEV-035, DEV-036` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-034, DEV-035, DEV-036` `Acceptance`:
 `AC-010, AC-011, AC-013, AC-029, AC-030`
 
 Batch 7 · I-56
@@ -9636,6 +9640,128 @@ Run `extracting/test_validators.py`, `extracting/test_readings.py`. AG with the
 same right edge on a complete grid and a grid missing an interior amount. Vary
 explicit blanks, spanning rows, corrected answers and styles. Compare retained
 cells and failures.
+
+**Developer self-check · [F-023](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-023) · I-56**
+
+- **Assessment.** Started clean in `/Users/tzz/Projects/private/idi/pydelity`
+  on `tz6/evals` at `a2223087778ff4b7187ce4ffd0796803f5bdaf44`. The
+  `src` and `tests` tree IDs were `d9a1d1a554029cc751adb1b964908938a3948dd6`
+  and `d491308ce053cc437ee51470c42d296182dedc99`. Entry SHA-256 prefixes
+  for plan and state were `d2670ff59c8668fd` and `0ec022926e5007a1`.
+  Checked the approved step, handoff and frame 1 against scope
+  `3b46a2b06efc5746`, design `c3082b239987d61b`, context
+  `3ca8d32462a98cf7`, verification `36867857342dd76a`, implementation
+  review `1efaaa02ad1a5b42` including AG, Z, AA and AF, decisions
+  `3ad365ffa85105a0`, issue catalogue `33af226c65e87237` and
+  validation `2a5630af3517b70b`. Read the decisions and both reports
+  in full. The assessed working source diff from
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  was `3d5cb41d1fcecd988c34184f8120076a50199cbc9753ad2c6affab164bc324ce`.
+- **Cause and change.** Both answer forms and both correction paths
+  used the rightmost occupied column as proof of a complete row.
+  A later span could conceal any number of missing cells. In
+  `extracting/readings.py`, place listed cells in order around the
+  surviving spans. Check both ends of each interval and gaps before
+  any remaining spans, without expanding the span area. In
+  `extracting/validators.py`, use the shared grid check for strict
+  `content` failures, including tables attached to mixed items.
+  Kept listed cell indices for readings and figures. Kept the existing
+  retry, correction, prompt, schema and version rules.
+- **Saved answers.** After changing the fresh check alone, both an
+  accepted correction and an unflagged original with a gap still
+  loaded with their domain and a zero-request estimate. In
+  `pipeline/current.py`, check the bound page before reuse, publication
+  or use as a dependency. Recheck the bytes on every read and cache
+  only the grid decision per digest within the call. A faulty correction
+  cannot qualify. A retained original must account for each grid
+  problem in its strict failures. The saved check has no separate grid
+  code, so the comparison uses the recorded problem wording and counts
+  duplicate occurrences. A wording change could make a flagged page
+  pending again. Valid pages need no new fingerprint or request.
+- **Direct evidence.** Ran `.venv/bin/python -B -c` against a separate
+  small-grid oracle that expands each cell and checks every position.
+  For each of `AnswerTable` and `TextOnlyAnswerTable` the checks agreed
+  on 19,730 grids, 359 valid and 19,371 invalid. Covered zero through
+  three rows with up to two cells and spans one or two, 10,000 seeded
+  grids (seed 37) and six targeted combinations. Five further cases
+  per form with spans of 2³¹ checked complete coverage, an interior
+  gap, overflow below the table and overlap without expanding the
+  large intervals.
+- **Offline comparison.** Ran `PYTHONPATH=src .venv/bin/python -B -u -`
+  in the review's A setup with disposable folders, dummy keys, loopback
+  only and supplementary rendering disabled. In AG the complete row
+  still passed. The equal-width omission went from passing to a strict
+  failure naming row 2, column 2. The legitimate append still had six
+  correctly paired cells. The swapped amounts, zero span in a chain
+  and omitted repeated picture link still reproduced. A negative
+  repeat still kept the units separate with `verdict_not_applied`.
+  Leave the chain and repeated-picture work with DEV-011 and DEV-014.
+- **Correction and cost.** Before the change, all six combinations
+  of Opus, Astra and Gemini Carbon stand-ins and styles on or off
+  accepted the incomplete correction on attempt one. The amount
+  disappeared from the projection input. Afterward all six rejected
+  it on three attempts and kept all five physical cells, including
+  the amount and the two-row span, with the verifier issue. Also
+  compared both sides with the same stand-in copying the available
+  cells and only the gap check suppressed for the old behavior.
+  Supported values rose from four to five. The six kept checks
+  passed. Load matched, unchanged estimates planned zero requests
+  and resume added no response or ledger row.
+  Each fresh estimate planned 18 requests including six for extraction.
+  Actual responses went from five to seven with two admitted verifier
+  retries. One clean extractor image and two images per verifier
+  attempt measured 1688 × 2184. Each reply recorded 3,000 input and
+  600 output tokens with zero cache reads or writes. Simulated USD
+  totals went from 0.120 to 0.168 on Opus and Carbon and 0.240 to
+  0.336 on Astra. All holds returned to zero. Actual provider cost was
+  USD 0.
+- **Boundary controls.** In both forms an explicit null passed on the
+  first correction. A gap followed by overlap then a complete answer
+  passed only on the third. Separate status cells, nonpositive spans
+  and spans past the last row still protected the complete original.
+  Three incomplete extractor attempts could be repaired by a complete
+  correction. At zero or one retry, missing cell citations stayed out
+  of readings and figure placements while the valid crossing, valid
+  link, both independent figures, physical text and review survived.
+  HTML named the gap. Checked empty rows, a row fully occupied from
+  above, duplicate tables, marks, nulls, styles and fill through
+  standalone extraction and load.
+- **Reuse controls.** Simulated the earlier omission only in temporary
+  producer calls. Load withheld both faulty page variants and their
+  dependent results. Estimate changed no files. Repair reused the survey.
+  With two pages and an unrelated strict reading failure already on
+  the faulty page, selecting the intact page cost zero requests.
+  Async repair sent just page index 1, with no further sync send.
+  Before and after the reuse change, Z (five cancellations), AA
+  (seven preparation failures) and AF (four partial runs) matched on
+  the approved scan and synthetic pages. Same-settings restart was
+  free. For neighbors, styles, language and instructions the restart
+  counts were 3, 8, 2 and 3. The supplied schema needed one mapping,
+  and a replacement survey sent once before failure. Only unchanged
+  AF retained the first break. Each partial run sent one extraction.
+- **Existing tests.** Ran
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings tests/pydelity/extracting/test_validators.py tests/pydelity/extracting/test_readings.py`.
+  All 39 passed. Before and after, extending the same command with
+  `tests/pydelity/extracting/test_extraction.py` and
+  `--deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models`
+  gave 80 passes, two failures and one deselection. Line 728 expects
+  raw provider wording where the exception gives the filtered HTTP
+  status. Line 937 expects removal of untracked temporary files.
+  Both remain baseline failures. The same pytest options with
+  `tests/pydelity/pipeline/test_runner.py -k 'a_rerun_with_unchanged_inputs or a_run_stopped_after_a_survey or a_run_that_fails_after_a_new_language or changing_styles_extracts_every_page or with_styles_off_no_request'`
+  passed all six selected cases.
+- **Engineering and resumption.** From the same root,
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check` on the three source paths,
+  `.venv/bin/ty check src --output-format concise` and all three
+  checkout import checks passed. Ran
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  with a disposable directory and got 100% coverage. Checked on
+  macOS with Python 3.13.9. No Windows, 3.14, live model or private
+  data checks. No obscured content recovery, saved run edits,
+  test changes, formal disposition or commit. Keep frame 1,
+  `AFTER_IMPLEMENTATION` and `FULL_DELIVERABLE`. Pause before DEV-011
+  with 28 steps done and 34 pending.
 
 ---
 

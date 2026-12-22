@@ -25,6 +25,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 # Package Library
 from pydelity.errors import ConfigError, OutputError, PdfError
+from pydelity.extracting.readings import _grids_checked
+from pydelity.extracting.schemas import PageFile
 from pydelity.proposing import validators as schema_rules
 from pydelity.utils import files
 from pydelity.utils.fingerprints import fingerprint
@@ -221,6 +223,7 @@ class _Session:
     # Keep the last committed bytes separate from in-progress changes such
     # as the first half of a domain and coverage pair.
     bindings: dict[Path, tuple[_File, bytes]] = field(default_factory=dict, repr=False)
+    checked_grids: dict[str, bool] = field(default_factory=dict)
     editable: _EditableSchema | None = None
     indexes: dict[Path, _Index] = field(default_factory=dict)
     inputs: list[_Input] = field(default_factory=list, repr=False)
@@ -1285,11 +1288,36 @@ def _matches_asset(path: Path) -> bool:
 def _matches_bytes(*, entry: _Output, path: Path) -> bool:
     """Check a bound file again before publishing it or using its dependents."""
 
-    _locate(path)
+    bound = _locate(path)
     try:
-        return _digest(path.read_bytes()) == entry.sha256
+        return _matches_data(
+            data=path.read_bytes(), entry=entry, name=bound[1] if bound else path.name
+        )
     except FileNotFoundError:
         return False
+
+
+def _matches_data(
+    *, data: bytes, entry: _Output, model: BaseModel | None = None, name: str
+) -> bool:
+    """Recheck a page once per digest before using it or any dependent result."""
+
+    if entry.sha256 != _digest(data):
+        return False
+    active = _ACTIVE.get()
+    if active is None or not name.startswith("pages/"):
+        return True
+    if entry.sha256 not in active.checked_grids:
+        try:
+            page = (
+                model
+                if isinstance(model, PageFile)
+                else PageFile.model_validate_json(data)
+            )
+        except ValidationError:
+            return False
+        active.checked_grids[entry.sha256] = _grids_checked(page)
+    return active.checked_grids[entry.sha256]
 
 
 def _matches_facts(
@@ -2691,7 +2719,9 @@ def matches(*, data: bytes, model: BaseModel, path: Path) -> bool:
         return True
     index, name = bound
     entry = index._lookup(name)
-    if entry is None or entry.sha256 != _digest(data):
+    if entry is None or not _matches_data(
+        data=data, entry=entry, model=model, name=name
+    ):
         return False
     if name in index.candidates and _is_answer(name):
         value = model.model_dump(mode="json")
@@ -2855,7 +2885,7 @@ def read(path: Path, *, validate: bool = False) -> bytes:
     ):
         raise FileNotFoundError(path)
     data = path.read_bytes()
-    if not validate and entry.sha256 != _digest(data):
+    if not validate and not _matches_data(data=data, entry=entry, name=name):
         raise FileNotFoundError(path)
     return data
 
