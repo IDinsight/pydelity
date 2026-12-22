@@ -1309,6 +1309,32 @@ def _new_entry_kept(answer: ChainAnswer, *, earlier: str, later: str) -> bool:
     )
 
 
+def _ordinary_spans(
+    answer: ChainAnswer, *, context: ChainContext, spanning: Collection[Reference]
+) -> dict[Reference, tuple[int, range]]:
+    """Locate ordinary cells and their paired repeats in the joined tables.
+
+    A split row can repeat a payment that also covers the next record.
+    Its text appears once, but each page supplies its own row span to
+    check against the cell holding the payment. Continuing labels use
+    the same pairing in `_page_cells`.
+    """
+
+    spans = {
+        source: (index, extent)
+        for index, unit in enumerate(answer.units)
+        for source, extent in _row_extents(
+            context=context, spanning=spanning, unit=unit
+        ).items()
+        if source.row is not None
+    }
+    for repeat in context.left_out_atoms:
+        kept = context.stands_on(repeat)
+        if kept is not None and kept in spans:
+            spans[repeat] = spans[kept]
+    return spans
+
+
 def _page_cell_problems(
     found: _Spanning, *, context: ChainContext, split: Collection[str]
 ) -> list[str]:
@@ -1831,22 +1857,17 @@ def _row_span_failures(
     extend onto another page without changing these relationships.
     """
 
+    spans = _ordinary_spans(answer=answer, context=context, spanning=spanning)
     positions: dict[str, dict[int, tuple[int, int]]] = {}
-    spans: dict[Reference, tuple[int, range]] = {}
-    for index, unit in enumerate(answer.units):
-        for source, extent in _row_extents(
-            context=context, spanning=spanning, unit=unit
-        ).items():
-            if source.row is None:
-                continue
+    for source, (index, extent) in spans.items():
+        if source.row is not None:
             positions.setdefault(source.item, {})[source.row] = (index, extent.start)
-            spans[source] = index, extent
 
-    failures = (
-        _continuing_span_failures(answer=answer, context=context, ordinary=spans)
-        if spanning
-        else []
-    )
+    failures = _unpaired_span_failures(context)
+    if spanning:
+        failures += _continuing_span_failures(
+            answer=answer, context=context, ordinary=spans
+        )
     for source, (unit_index, extent) in spans.items():
         original = _page_rows(cell=source, context=context)
         if original.stop == original.start + 1 and extent.stop == extent.start + 1:
@@ -1859,7 +1880,8 @@ def _row_span_failures(
                 _failure(
                     check="verdict_joins",
                     details={"item": source.item, "row": row, "unit": unit_index},
-                    message=f"The cell holding {source} {action} the content of "
+                    message=f"The cell holding {context.stands_on(source)} "
+                    f"{action} the content of "
                     f"{source.item}/r{row}. Preserve the source row span.",
                     page_index=source.page_index,
                 )
@@ -2559,6 +2581,44 @@ def _unit_source_problems(
     if ItemRole.CAPTION in roles and len(roles) > 1:
         return [f"units[{index}] must keep the caption separate from other content"]
     return []
+
+
+def _unpaired_span_failures(context: ChainContext) -> list[CheckFailure]:
+    """Keep an omitted cell from disappearing beside a retained record.
+
+    A repeated header or a split cell without a known counterpart can
+    span further rows. If one of those rows survives, the join cannot
+    preserve the relationship without guessing where the cell belongs.
+    """
+
+    unpaired = {
+        atom: _page_rows(cell=atom, context=context)
+        for atom in context.left_out_atoms
+        if atom.cell is not None and context.stands_on(atom) is None
+    }
+    if not unpaired:
+        return []
+
+    retained: dict[str, set[int]] = {}
+    for atom in context.member_atoms:
+        if atom.row is not None and atom not in unpaired:
+            retained.setdefault(atom.item, set()).add(atom.row)
+
+    failures = []
+    for source, rows in unpaired.items():
+        if rows.stop <= rows.start + 1:
+            continue
+        if any(rows.start < row < rows.stop for row in retained.get(source.item, ())):
+            failures.append(
+                _failure(
+                    check="verdict_joins",
+                    details={"cell": str(source)},
+                    message=f"The omitted cell {source} spans a later record "
+                    "without a known matching cell. Keep these tables separate.",
+                    page_index=source.page_index,
+                )
+            )
+    return failures
 
 
 def _uses(answer: ChainAnswer, *, context: ChainContext | None = None) -> list[_Use]:

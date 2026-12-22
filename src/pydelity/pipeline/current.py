@@ -2912,6 +2912,7 @@ def document_fingerprint(value: dict[str, Any]) -> str:
                 "source row order, cell boundaries and spans across linked tables",
                 "unambiguous table continuations and comparable cell repeats",
                 "source columns, row limits and shared rows of continuing cells",
+                "source row spans of repeated table cells",
                 "reading sources",
                 "explicit cell joins through repeated labels",
             ]
