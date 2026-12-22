@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-041 only to keep named repeats before the continuation?`
+`Continue with DEV-042 only to preserve numbered entries and cumulative list depth?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

@@ -111,6 +111,26 @@ def _repeat_state_problem(item: Item, *, earlier: PageFile) -> str | None:
     return "its checked state is opposite to every comparable state on the earlier page"
 
 
+def _repeats_after_start(
+    *, later: PageFile, verdict: "BreakVerdict"
+) -> set[tuple[str, str]]:
+    """Pair each continuation start with repeats that follow it in reading order.
+
+    A page can have several continuations. A repeat belongs to the piece
+    that names it. Missing IDs and items that are themselves starts have
+    separate checks.
+    """
+
+    positions = {item.id: index for index, item in enumerate(later.items)}
+    return {
+        (piece.later_item, item)
+        for piece in verdict.pieces
+        if piece.later_item in positions
+        for item in piece.repeated_items
+        if item in positions and positions[item] > positions[piece.later_item]
+    }
+
+
 class _Output(BaseModel):
     """Base for the models the model answers and the files pydelity writes."""
 

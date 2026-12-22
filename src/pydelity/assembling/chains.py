@@ -87,6 +87,7 @@ from pydelity.verifying.schemas import (
     ContinuingPiece,
     MismatchedBox,
     TextJoin,
+    _repeats_after_start,
 )
 
 # The most atoms the atom check's error lists in each group (missing, not on any
@@ -1962,16 +1963,19 @@ def _placed_in(sources: Sequence[str], *, context: "ChainContext") -> list[str]:
 def _repeats(
     piece: ContinuingPiece,
     *,
+    late: set[tuple[str, str]],
     pages: _BreakPages,
     position: int,
     starts: Collection[str],
 ) -> tuple[list[tuple[str, str]], list[ReviewIssue]]:
-    """Keep a piece's repeated items that are content items on the later page.
+    """Keep only repeated content that precedes this piece's start.
 
     Parameters
     ----------
     piece
         The piece.
+    late
+        Each start paired with a claimed repeat that follows it.
     pages
         The break's pages.
     position
@@ -1997,6 +2001,8 @@ def _repeats(
             problem = "page furniture, so"
         elif repeated in starts:
             problem = "also where a piece starts, so assembly keeps it and"
+        elif (piece.later_item, repeated) in late:
+            problem = f"after the continuation starts at {piece.later_item}, so"
         else:
             kept.append((repeated, piece.later_item))
             continue
@@ -3468,9 +3474,10 @@ def apply_verdict(
     list's levels. Assembly skips a table piece if either table has no rows, the
     repeated header count falls outside either table, or no row remains for a
     split-row merge. A skipped piece takes its repeated items and markers with it.
-    A repeated item that is also where a piece starts is kept as content. A box in
-    two forms that names two tables is skipped, and one that names two containers
-    links them as continuing containers. When ``cell_joins`` does not give one value
+    A repeat cannot remove any piece's start or an item that follows the start of
+    the piece claiming it. A box in two forms that names two tables is skipped.
+    One that names two containers links them as continuing containers.
+    When ``cell_joins`` does not give one value
     per cell of the merged row, the values of the cells that exist apply.
     A continuing cell is skipped when it names a cell its table, or its
     later table's first row after the repeated header rows, does not have, or a cell
@@ -3519,11 +3526,12 @@ def apply_verdict(
         else:
             issues.append(problem)
 
+    late = _repeats_after_start(later=later, verdict=verdict)
     starts = {piece.later_item for _, piece in pieces}
     repeats, markers, drops = [], [], {}
     for position, piece in pieces:
         piece_repeats, repeat_issues = _repeats(
-            piece, pages=pages, position=position, starts=starts
+            late=late, pages=pages, piece=piece, position=position, starts=starts
         )
         piece_markers, marker_issues = _markers(piece, pages=pages, position=position)
         row_drops, row_issues = _row_drops(piece, pages=pages, position=position)

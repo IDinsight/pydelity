@@ -6,10 +6,10 @@ it names, ``continues`` agrees with the pieces, no item ends or starts two piece
 each join fits the kinds of the items it joins and sets only the fields it uses, each
 piece joins items of one role, no text carries on into a list entry with its own
 marker, a new list entry's level change fits the entry before it, no piece ends or
-starts in page furniture, repeated items agree with earlier text or field states,
-repeated header rows and markers match printed text, and each caption link joins
-a caption on one page to tables or figures on the other. New and strict failures
-go back to the model while retries remain.
+starts in page furniture, and repeated items precede their continuation and agree
+with earlier text or field states. Repeated header rows and markers match printed
+text. Each caption link joins a caption on one page to tables or figures on the
+other. New and strict failures go back to the model while retries remain.
 
 The hint compares the verdict with the survey's start markers, text that marks where
 a new unit of content starts. A piece whose start on the later page begins with one
@@ -73,6 +73,7 @@ from pydelity.verifying.schemas import (
     MismatchedBox,
     TextJoin,
     _repeat_state_problem,
+    _repeats_after_start,
 )
 
 # The kinds of item a caption link can name on the page across the break.
@@ -2957,29 +2958,46 @@ def _repeat_note(text_join: TextJoin | None) -> str:
     return ". repeat is only for cells, in cell_joins and continuing_cells"
 
 
-def _repeat_problems(piece: _Piece, *, printed: Sequence[str]) -> list[CheckFailure]:
-    """Check the text and recorded field state of each claimed repeat.
+def _repeat_problems(
+    piece: _Piece, *, late: set[tuple[str, str]], printed: Sequence[str]
+) -> list[CheckFailure]:
+    """Check each claimed repeat's position, text and recorded field state.
 
     Parameters
     ----------
     piece
         The piece.
+    late
+        Each start paired with a claimed repeat that follows it.
     printed
         The texts printed on the earlier page, from `_printed_forms`.
 
     Returns
     -------
     list[CheckFailure]
-        Non-strict failures for unmatched text, opposite field states and marks
-        with no comparable evidence. The ID check handles missing items.
+        Strict failures for misplaced repeats and non-strict failures for
+        unmatched text or unsupported marks. The ID check handles missing items.
     """
 
     failures = []
+    start = piece.piece.later_item
     for item_id in piece.piece.repeated_items:
         item = piece.later_items.get(item_id)
         if item is None:
             continue
         claim = f"{piece.name} names {item_id} as a repeated item"
+        if (start, item_id) in late:
+            failures.append(
+                _failure(
+                    check="repeats",
+                    details={"item": item_id, "later_item": start},
+                    message=(
+                        f"{claim}, but it follows {start}. Repeated items must "
+                        "come before the continuation starts"
+                    ),
+                    page=piece.later,
+                )
+            )
         problem = _repeat_state_problem(earlier=piece.earlier, item=item)
         if problem is not None:
             failures.append(
@@ -3638,8 +3656,9 @@ def check_repeats(
     still match. A continuing cell whose text join is ``repeat`` must have a later
     cell with text that matches its earlier cell's text.
 
-    The model can reaffirm a text or field mismatch on retry. A missing
-    required cell text is a strict failure.
+    A repeated item must precede its piece's start. A later item is a strict
+    failure, as is missing required cell text. The duplicates check handles
+    the start itself. The model can reaffirm a text or field mismatch on retry.
 
     Parameters
     ----------
@@ -3653,16 +3672,17 @@ def check_repeats(
     Returns
     -------
     list[CheckFailure]
-        A failure for each unsupported field state or unmatched item text,
+        A failure for each late repeat, unsupported field state or unmatched text,
         for each ``repeat`` cell with no text or no matching cell, and for
         each continuing cell joined by ``repeat`` whose later cell does not repeat
         its earlier cell.
     """
 
+    late = _repeats_after_start(later=later, verdict=verdict)
     printed = _printed_forms(earlier)
     failures = []
     for piece in _pieces(verdict, earlier=earlier, later=later):
-        failures += _repeat_problems(piece, printed=printed)
+        failures += _repeat_problems(late=late, piece=piece, printed=printed)
         failures += _repeat_cell_problems(piece)
         failures += _continuing_repeat_problems(piece)
     return failures

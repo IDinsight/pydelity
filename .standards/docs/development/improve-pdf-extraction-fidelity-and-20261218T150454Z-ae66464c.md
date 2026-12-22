@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Thirty-three of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Thirty-four of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -171,9 +171,12 @@ DEV-039 includes printed options in line and language checks through
 correction, translation and reuse for I-83.
 DEV-040 flags unsupported checkbox and radio repeats during judgment,
 correction and reuse for I-41.
-The totals are 17 of 32 findings and 35 of 77 primary cases.
+DEV-041 keeps later sources out of repeat omissions for
+[F-036](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-036)
+and I-84, including on exhaustion and reuse.
+The totals are 18 of 32 findings and 36 of 77 primary cases.
 Formal disposition remains with Reviewer. All 18 batches and resolved
-controls remain in the plan. Pause for continuation with DEV-041 only.
+controls remain in the plan. Pause for continuation with DEV-042 only.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -10460,7 +10463,7 @@ discrepancy, repeated ruling, retry budget and preserved non-strict behavior.
 
 ### DEV-041 — Keep named repeats before the continuation
 
-`Status`: `PENDING` `Depends On`: `DEV-040, DEV-034` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-040, DEV-034` `Acceptance`:
 `AC-029, AC-030`
 
 Batch 7 · I-84
@@ -10487,6 +10490,99 @@ Run `verifying/test_validators.py`, `assembling/test_chains.py`. AJ with two
 equal payments of 125, a legal preceding repeat and an at-boundary claim. Trace
 the independent judgment, decision, kept sources, omitted items, review and
 restart.
+
+**Developer self-check · [F-036](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-036) / I-84**
+
+- **Assessment.** Started clean in `/Users/tzz/Projects/private/idi/pydelity`
+  on `tz6/evals` at `31806bb622f6cab247eae328b6a722e75b5e4998`.
+  The `src` and `tests` trees were `d927c5051c4a37e9c45d64f5d1072f878429412f`
+  and `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan and state
+  SHA-256 prefixes were `b7e15ea1b401366c` and `e8c6b7f10a9964b0`.
+  Checked frame 1, the approved batch 7 assignment, AJ, both I-84
+  accounts, DEV-034 and DEV-040. Scope, design, context, verification,
+  review, decisions and both issue reports matched DEV-037.
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `c0769bd0f7c26c7f3c97ee1166b10fced6ac6f18cf823a65422c529465e30426`.
+- **Problem.** AJ kept one 125 with the repeat claim and two without
+  it. In the longer payment case both judgments accepted the second
+  amount. Assembly protected the start itself but allowed an item
+  after it to join the chain and go into `left_out`. The incomplete
+  projection then had no warning or gap. Removing the claim exposed
+  one uncited source. Unchanged resume repeated neither request.
+- **Fix.** Pair each claim with its own start in the later page's
+  item order in `verifying/schemas.py`. In `verifying/validators.py`
+  report a later item as a strict `repeats` failure. Existing ID and
+  duplicate checks handle missing items and the start itself. Text
+  and field comparisons retain their separate non-strict outcomes.
+  In `assembling/chains.py` skip the impossible repeat before linking
+  or dropping anything. Keep the join and a `verdict_not_applied`
+  issue naming the item. The arbiter, correction checks and recorded
+  decision already use the shared checks and effective verdict.
+  In `pipeline/current.py` require evidence for each start and item
+  on each judgment, original decision and applied correction. A text
+  or state warning alone cannot validate a misplaced omission.
+- **Checks.** Ran `PYTHONPATH=src .venv/bin/python -B -u -` with
+  setup A, synthetic inputs, disposable outputs, loopback stand-ins
+  and supplemental rendering disabled. Both amounts now have their
+  own sources, including after zero, one and two retries. The same
+  projection gave one `section_uncited` gap. Citing both gave both
+  amounts and no gap. Checked separate feedback, successful retry,
+  a failure on either judgment alone, HTML and saved review, valid
+  titles mixed with invalid repeats, opposite marks, and a failed
+  chain that split without losing either amount. Eleven decision
+  cases covered arbitration, a passing review of an impossible claim,
+  exhaustion, rejection of an invalid correction with the original
+  retained, successful correction and a valid preceding title.
+  With `PYTHONPATH=src .venv/bin/python -B -c`, checked 200 combinations
+  of reading order, direction and rotation including IDs across 999,
+  multiple continuations in both orders, missing IDs, another piece's
+  start, separate proof per claim, list entries and tables.
+- **Cost and reuse.** Across Opus, Astra and Carbon with styles on
+  and off, the full case planned 27 attempts. Compared with eight
+  sends and USD 0.192 on baseline Opus, four strict retries gave
+  twelve sends and simulated USD 0.288 on Opus and Carbon, USD 0.576
+  on Astra. Every break request used two 1688 × 2184 images. Each
+  reply reported 3,000 input and 600 output tokens, zero cache reads
+  or writes. Grants covered requests and holds cleared.
+  Used `.venv/bin/python -B -u -` with
+  `git --no-optional-locks archive 31806bb src/pydelity` and separate
+  processes. Of eleven prior results, load withheld seven affected
+  results. Four controls resumed for free. Estimates changed no files.
+  All page files stayed byte-identical. A stale independent review
+  or applied correction reused its valid first answer. Four refusals
+  left no stale document and resumed successfully. Declining an arbiter
+  repair sent nothing. On approval the forecast updated after three
+  arbiter sends and before the one newly needed join. Standalone,
+  sync and async runs agreed across review toggles and reload. An
+  invalid page raised `OutputError`. Restoring it allowed free reuse.
+  AG and batch 2 matched DEV-037 before and after, including five Z
+  interruptions, seven AA preparation failures and four AF selections.
+- **Existing tests and Tester follow-up.** `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings tests/pydelity/verifying/test_validators.py tests/pydelity/assembling/test_chains.py`
+  passed 126 before. Both runs after with `--tb=short` passed 125.
+  The sole changed assertion at `verifying/test_validators.py:1406`
+  expects only a non-strict text mismatch. The named sentence also
+  follows the table it supposedly precedes. Confirmed the additional
+  strict failure and the original text warning in isolation. Moving
+  the sentence before that table left only the original warning.
+  Kept both checks and left the assertion to Tester.
+  `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings tests/pydelity/verifying/test_verification.py tests/pydelity/assembling/test_assembly.py`
+  gave 58 passes and the same three failures before and after
+  (final run with `--tb=no`). Two expect detailed logs for paired
+  boxes and failed checks. One expects earlier HTTP 400 wording.
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check` on the four changed
+  sources, `.venv/bin/ty check src --output-format concise`, imports
+  via `.venv/bin/python -B -c` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed. Imports resolved here. Docstring coverage was 100%.
+- **Limits and resumption.** macOS, Python 3.13.9 and offline replies.
+  The page's recorded order and the model's chosen continuation
+  determine eligibility. Meaning remains a model judgment. Affected
+  results can need fresh requests. No live calls, recovery, private
+  inputs, saved run edits, test changes, formal disposition or commit.
+  Preserve the approval, locked style, frame 1, `AFTER_IMPLEMENTATION`
+  and `FULL_DELIVERABLE`. Pause before DEV-042 with 34 steps done and
+  28 pending.
 
 ---
 

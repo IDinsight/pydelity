@@ -43,6 +43,7 @@ from pydelity.verifying.schemas import (
     BreakFile,
     BreakVerdict,
     _repeat_state_problem,
+    _repeats_after_start,
 )
 
 if TYPE_CHECKING:
@@ -1904,21 +1905,22 @@ def _remove_old_crops(*, folder: Path, page_index: int) -> list[Path]:
 
 
 def _repeats_checked(*, folder: Path, result: BreakFile | DecisionAnswerFile) -> bool:
-    """Require evidence for field omissions in each judgment and decision."""
+    """Require evidence for repeat positions and field states on each verdict."""
 
+    judgments: list[tuple[BreakVerdict, list[BreakCheckResult]]]
     if isinstance(result, BreakFile):
-        pending = _unreported_repeats(checks=result.checks, verdict=result.verdict)
+        judgments = [(result.verdict, result.checks)]
         if result.verification is not None:
-            pending |= _unreported_repeats(
-                checks=result.verification.checks, verdict=result.verification.verdict
-            )
+            judgments.append((result.verification.verdict, result.verification.checks))
     else:
-        pending = _unreported_repeats(checks=result.checks, verdict=result.answer)
+        judgments = [(result.answer, result.checks)]
         # An applied correction must pass its own checks. A rejected correction
-        # cannot omit a field.
+        # cannot omit an item.
         if result.verification is not None and result.verification.correction_applied:
-            pending |= _unreported_repeats(checks=(), verdict=result.kept)
-    if not pending:
+            judgments.append((result.kept, []))
+    if not any(
+        piece.repeated_items for verdict, _ in judgments for piece in verdict.pieces
+    ):
         return True
 
     pages = []
@@ -1929,6 +1931,35 @@ def _repeats_checked(*, folder: Path, result: BreakFile | DecisionAnswerFile) ->
         pages.append(PageFile.model_validate_json(data))
     earlier, later = pages
     return all(
+        _repeats_reported(checks=checks, earlier=earlier, later=later, verdict=verdict)
+        for verdict, checks in judgments
+    )
+
+
+def _repeats_reported(
+    *,
+    checks: Iterable[BreakCheckResult],
+    earlier: PageFile,
+    later: PageFile,
+    verdict: BreakVerdict,
+) -> bool:
+    """Check each omission against the failures recorded for this verdict alone."""
+
+    late = _repeats_after_start(later=later, verdict=verdict)
+    pending = {item for piece in verdict.pieces for item in piece.repeated_items}
+    for check in checks:
+        if check.name != "repeats" or check.passed:
+            continue
+        for failure in check.failures:
+            item = failure.details.get("item")
+            if not isinstance(item, str):
+                continue
+            start = failure.details.get("later_item")
+            if failure.strict and isinstance(start, str):
+                late.discard((start, item))
+            if failure.details.get("field") == "checked":
+                pending.discard(item)
+    return not late and all(
         _repeat_state_problem(earlier=earlier, item=item) is None
         for item in later.items
         if item.id in pending
@@ -2550,21 +2581,6 @@ def _suspend_asset(*, index: _Index, name: str) -> None:
     entry = index.outputs[name]
     entry.dependencies = {}
     entry.fingerprint = entry.suspended_fingerprint(name)
-
-
-def _unreported_repeats(
-    *, checks: Iterable[BreakCheckResult], verdict: BreakVerdict
-) -> set[str]:
-    """Find repeat claims without a recorded field discrepancy on this verdict."""
-
-    claimed = {item for piece in verdict.pieces for item in piece.repeated_items}
-    for check in checks:
-        if check.name == "repeats" and not check.passed:
-            for failure in check.failures:
-                item = failure.details.get("item")
-                if failure.details.get("field") == "checked" and isinstance(item, str):
-                    claimed.discard(item)
-    return claimed
 
 
 def _unused_crops(*, index: _Index, page_index: int) -> set[str]:
