@@ -130,6 +130,29 @@ class _Continuing:
 
 
 @dataclass(frozen=True)
+class _RowSpan:
+    """The rows a cell occupies before and after a join.
+
+    Attributes
+    ----------
+    source
+        A source that identifies the cell in feedback.
+    page
+        The rows known to belong to the cell in one source table.
+    joined
+        Its rows in the proposed table.
+    open_end
+        Whether the label continues without a named cell on this page.
+        It may then cover more rows than the page identifies.
+    """
+
+    source: Reference
+    page: range
+    joined: range
+    open_end: bool = False
+
+
+@dataclass(frozen=True)
 class _Slot:
     """A slot of an answer: a unit's text, a list entry or a table cell.
 
@@ -407,6 +430,65 @@ def _continuing(context: ChainContext) -> list[_Continuing]:
                 )
             )
     return found
+
+
+def _continuing_span_failures(
+    answer: ChainAnswer,
+    *,
+    context: ChainContext,
+    ordinary: Mapping[Reference, tuple[int, range]],
+) -> list[CheckFailure]:
+    """Preserve shared rows even when only a continuing label starts there.
+
+    A payment can span two names, the second of which continues on the
+    next page. No ordinary cell starts beside that second name. Compare
+    the rows covered by both cells, including when both continue.
+
+    Parameters
+    ----------
+    answer
+        The proposed units.
+    context
+        The chain and its page evidence.
+    ordinary
+        The unit and output rows of each cell outside continuing labels.
+
+    Returns
+    -------
+    list[CheckFailure]
+        A failure for each label that gains or loses a neighboring record
+        or changes the order of separate records on a source page.
+    """
+
+    spans: dict[tuple[int, str], list[_RowSpan]] = {}
+    for source, (unit, extent) in ordinary.items():
+        original = _page_rows(cell=source, context=context)
+        spans.setdefault((unit, source.item), []).append(
+            _RowSpan(joined=extent, page=original, source=source)
+        )
+
+    failures = []
+    for label in _spanning_cells(answer=answer, context=context):
+        for item, span in _label_spans(context=context, label=label).items():
+            neighbors = spans.setdefault((label.unit, item), [])
+            for other in neighbors:
+                if _keeps_row_order(first=span, second=other):
+                    continue
+                failures.append(
+                    _failure(
+                        check="verdict_joins",
+                        details={"cell": str(span.source), "other": str(other.source)},
+                        message=(
+                            f"Keep the continuing cell for {span.source} and the "
+                            f"cell for {other.source} in their original row order "
+                            f"in {item}, preserving the rows they share."
+                        ),
+                        page_index=context.items[item][0],
+                    )
+                )
+                break
+            neighbors.append(span)
+    return failures
 
 
 def _copied_problems(
@@ -759,6 +841,53 @@ def _is_spanning(
     return any(
         atom in spanning for atom in _source_atoms(cell.sources, context=context)
     )
+
+
+def _keeps_row_order(first: _RowSpan, *, second: _RowSpan) -> bool:
+    """Keep separate cells in order and cells that share a row together.
+
+    Checking both directions distinguishes sharing a row from one cell
+    lying entirely above the other. Only an unknown end can extend to
+    reach another record on the same page.
+    """
+
+    for left, right in ((first, second), (second, first)):
+        above = left.page.stop <= right.page.start
+        if above and left.open_end:
+            continue
+        if above != (left.joined.stop <= right.joined.start):
+            return False
+    return True
+
+
+def _label_spans(label: _Spanning, *, context: ChainContext) -> dict[str, _RowSpan]:
+    """Find a continuing label's known rows in each source table.
+
+    The label's consecutive fragments include paired repeats. When the
+    break names no later cell, the label still covers the first row
+    after the headers and may cover further rows on that page.
+    """
+
+    joined = range(label.number, label.number + label.cell.row_span)
+    spans = {}
+    for item, cells in _page_cells(context=context, found=label).items():
+        start = _page_rows(cell=cells[0], context=context).start
+        stop = _page_rows(cell=cells[-1], context=context).stop
+        spans[item] = _RowSpan(joined=joined, page=range(start, stop), source=cells[0])
+
+    for carried in label.carried:
+        item = carried.piece.later_item
+        start = carried.first_row
+        if carried.later is not None or start >= len(_rows(context.items[item][1])):
+            continue
+        stop = spans[item].page.stop if item in spans else start + 1
+        spans[item] = _RowSpan(
+            joined=joined,
+            open_end=True,
+            page=range(start, stop),
+            source=carried.earlier,
+        )
+    return spans
 
 
 def _left_out_text(found: Reference, *, context: ChainContext) -> str | None:
@@ -1713,7 +1842,11 @@ def _row_span_failures(
             positions.setdefault(source.item, {})[source.row] = (index, extent.start)
             spans[source] = index, extent
 
-    failures = []
+    failures = (
+        _continuing_span_failures(answer=answer, context=context, ordinary=spans)
+        if spanning
+        else []
+    )
     for source, (unit_index, extent) in spans.items():
         original = _page_rows(cell=source, context=context)
         if original.stop == original.start + 1 and extent.stop == extent.start + 1:
@@ -2996,8 +3129,9 @@ def check_verdict_joins(
     that names no later cell, for the later table's first row after the repeated
     header rows, every row of the table unit that holds a cell outside spanning
     cells from those page rows lies within the spanning cell's rows, its own row and
-    the rows its ``row_span`` covers. Other spanning cells never count, so a label
-    inside another label is checked against the cells beside it. A continuing cell
+    the rows its ``row_span`` covers. The joined cells must also keep the rows
+    they shared and the order of separate records in each source table, even
+    when every cell on a row continues across a break. A continuing cell
     that stands on no cell and has no later cell the verdicts keep is not checked.
 
     An explicit join between two nonempty, named or uniquely aligned cells

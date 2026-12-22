@@ -29,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `IMPLEMENTATION` `Reason`:
-`The twelfth group 5 Developer self-check reopened DEV-040. A repeat claim hid a changed payment without a warning during verification or reuse. The user authorized correction before continuing.`
+`The thirteenth group 5 Developer self-check reopened DEV-011. A continuing name lost a payment when a row covered by two spans disappeared. The user authorized correction before continuing.`
 
 ## Recovery
 

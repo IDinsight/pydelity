@@ -232,6 +232,9 @@ the rows they span when tables are joined or rebuilt.
 The [twelfth group 5 check](#twelfth-group-5-check-and-correction)
 corrected DEV-040. A repeat claim can no longer hide a changed
 payment in a field, list or table without a warning in the cases checked.
+The [thirteenth group 5 check](#thirteenth-group-5-check-and-correction)
+corrected DEV-011. Continuing labels keep the rows they share with
+other cells even when no ordinary cell starts on the shared row.
 The totals are 22 of 32 findings and 44 of 77 primary cases.
 Formal disposition remains with Reviewer. All 18 batches and resolved
 controls remain in the plan. Pause for continuation with DEV-045 only.
@@ -13097,6 +13100,122 @@ families and reload. Check the index 55 heading and table controls.
   `AFTER_IMPLEMENTATION`, `FULL_DELIVERABLE` and the independent
   gates. Pause before DEV-045 with 40 done and 22 pending. Suggested
   commit `fix(verification): flag unsupported repeats of structured page items`.
+
+#### Thirteenth group 5 check and correction
+
+- **Assignment.** Revisited all 13 Group 5 steps and the 12 previous
+  checks for major defects. The sixth checked continuing labels and the
+  eleventh checked ordinary spans. Neither established what happens
+  when a source row has no ordinary cell starting in it. Reopened
+  DEV-011 only, batch 7,
+  [F-023](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-023),
+  I-17 and I-60. Retained I-51 as a duplicate and the approved
+  mappings, scope and names.
+- **Revision.** Worked from `/Users/tzz/Projects/private/idi/pydelity`
+  on `tz6/evals`, macOS, Python 3.13.9. Started clean at
+  `999b28dab422303e36d686b763643dd789cfcd74`. Confirmed the twelfth
+  patch digest, source tree `7a13ad4616c5d8217d4c23173c8913c1b8509604`,
+  tests `d491308ce053cc437ee51470c42d296182dedc99`, plan and state
+  SHA-256 prefixes `d61f3ea65bf01be5` and `8775a584d5e78787`.
+  Checked assignment, handoff, recovery and locked style. Scope,
+  design, context, review, verification, decisions and both issue
+  reports matched the DEV-037 reads. After correction,
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `900fc26f2f9937b3d76d0e6a432e85bbc6fd196a2630a13bf50c7b5320348d48`.
+- **Reproduction.** Used `PYTHONPATH=src .venv/bin/python -B -u -`
+  with setup A, temporary output, blank synthetic PDFs, dummy keys,
+  loopback stand-ins, external connections blocked and supplements
+  disabled. On the first page, 100 spans Ana and Bo. The second
+  page has 900 and Bo. Append with no headers and a continuing
+  repeat from `p0000-001/r1/c0` to `p0001-001/r0/c1`. Shorten both
+  spans to one row and put Bo beside 900 alone. Every reference
+  was accounted for. The join and an applied correction silently
+  lost the 100 payment for Bo. A picture moved with the name.
+  The projected answer lacked that payment with no coverage gap.
+  The loss also occurred with continued text and with a payment
+  and name continuing at opposite ends of a three-page table.
+- **Cause and fix.** Both checks relied on ordinary cells starting
+  beside a continuing label. In `assembling/validators.py`, compare
+  the source and joined intervals of continuing labels with ordinary
+  cells and each other in the same table. Include paired omissions
+  and contiguous fragments. Preserve overlap and the order of separate
+  records. A change gives a strict `verdict_joins` failure naming the
+  cells. In `pipeline/current.py`, bind the check to the document
+  fingerprint of joined and split tables before exposing dependent
+  results. Raw answers can be checked again locally.
+- **Boundaries.** The first correction rejected a valid label with no
+  named later cell and a blank fragment below the break. The first
+  row after the headers belongs to it, but its last row can be unknown.
+  All four open-ended controls now pass. On a middle page containing
+  only Bo, with and without a repeated header, the new check rejected
+  the lost record and kept the correct join and picture. It also
+  rejected overlapping two previously separate names in a rectangular
+  grid. Disabling only the new check in memory reproduced these
+  failures. `PYTHONPATH=src .venv/bin/python -B -c` compared all
+  40,000 pairs of source and output intervals in four rows with
+  each source's last row known or open. Explicit
+  sets of occupied rows and every allowed extension agreed with the
+  interval check.
+- **Joins and review.** All 36 combinations passed for a payment
+  spanning names on either page or continuing across a second break,
+  with repeated or added text. Checked valid joins, exhaustion,
+  rejected corrections, repaired originals, retry and repaired
+  corrections. Exhaustion preserved separate tables and the picture.
+  Rejected corrections preserved the original with a verifier issue.
+  Seven windowed runs covered failure and review in either window,
+  retry and repair. A reviewed rerun changed only
+  `assembly.assembled_at` in the document. Reload and repeat runs
+  agreed on content with no new sends or costs. Six cases of a middle
+  table claimed as both a repeat and a continuation kept the tables
+  separate.
+  Two legal three-page splits kept 1225 and both picture links with
+  and without the repeated title. All eight matched the baseline.
+- **Projection.** Across all three stand-ins, with styles off and
+  with styles on and forced text fallback, both 100 and 900 for Bo
+  had the expected source pages and cells. No gaps or conflicts.
+  Checked the HTML row span. Each estimate planned 35 attempts.
+  Fourteen metered replies cost a simulated USD 0.336 on Opus and
+  Carbon or 0.672 on Astra. Fallback added two rejected requests.
+- **Reuse.** Compared `git --no-optional-locks archive 999b28d src/pydelity`
+  with the checkout in separate `.venv/bin/python -B -u -` processes.
+  Of 11 synthetic outputs, text and unlinked tables remained current.
+  Loading withheld the other nine documents and their dependents.
+  Estimates made no writes. Async resume reused pages, crops, break
+  files and raw assembly answers byte for byte. Invalid originals
+  split safely. A rejected early correction invalidated the later
+  window and split the chain. A late one kept the original. Only
+  two changed projections needed requests, five sends each for 12
+  planned. The USD 0.0001 cap stopped dispatch. All subsequent
+  restarts added no requests or ledger entries.
+- **Regression.** AG including a valid placed picture, five Z
+  interruptions, seven AA preparation failures and four AF partial
+  selections matched the baseline. The interruption controls used
+  the approved scan.
+  `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/assembling/test_assembly.py tests/pydelity/projecting/test_projection.py tests/pydelity/assembling/test_chains.py tests/pydelity/assembling/test_reruns.py tests/pydelity/extracting/test_validators.py tests/pydelity/extracting/test_readings.py tests/pydelity/report/test_html.py tests/pydelity/verifying/test_validators.py`
+  gave 209 passes and the same 63 failures by name before and after.
+  With missing container statuses, six picture positions and a middle
+  caption page supplied in memory via `.venv/bin/python -B -u -` and
+  `pytest.main`, 69 of 70 passed. The remaining repeat assertion omits
+  a strict position failure. Two further baseline assertions concern
+  ancestry and HTTP 400 wording.
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings tests/pydelity/pipeline/test_runner.py tests/pydelity/test_context_window.py tests/pydelity/projecting/test_projection.py -k 'a_rerun_with_unchanged_inputs or a_run_stopped_after_a_survey or a_run_that_fails_after_a_new_language or changing_styles_extracts_every_page or with_styles_off_no_request or a_pdf_too_long_for_one_request or a_chain_whose_two_page_window or a_crossing_answer_is_quoted'`
+  passed all 11 and
+  `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/assembling/test_chains.py -k 'spanning or label or goes_on or split_row or empty_cell or columns or row_span or repeats or crossing'`
+  passed all 34 before and after. `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check --diff` on the two sources,
+  `.venv/bin/ty check src --output-format concise`, editable imports and
+  two examples via `.venv/bin/python -B -c` with `doctest.testmod`,
+  and `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed. Docstring coverage was 100%.
+- **Limits and resumption.** No other major issue established. The
+  model still decides column alignment and the unknown extent of
+  an unnamed continuation. Changed downstream work may cost money
+  in a real run. No live calls, private input, obscured content
+  recovery, saved run or test edits, formal disposition, staging or
+  commit. Restored DEV-011 to `DONE`. Keep frame 1, locked style,
+  `STEPWISE`, `AFTER_IMPLEMENTATION`, `FULL_DELIVERABLE` and independent
+  gates. Pause before DEV-045 with 40 done and 22 pending. Suggested
+  commit `fix(assembly): preserve shared rows across continuing table cells`.
 
 ---
 
