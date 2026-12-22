@@ -1579,6 +1579,38 @@ def _row_atoms(
     )
 
 
+def _row_extents(
+    unit: ChainUnit, *, context: ChainContext, spanning: Collection[Reference]
+) -> dict[Reference, range]:
+    """Find the output rows covered by each ordinary source cell.
+
+    A copied row keeps the original spans. A box can also become a list,
+    where each entry occupies one row. Continuing labels have their own
+    checks because they can collect several cells of the same column.
+    """
+
+    extents = {
+        source: range(number, number + 1)
+        for number, entry in enumerate(unit.entries or [])
+        for source in _source_atoms(context=context, sources=entry.sources)
+    }
+    if unit.table is None:
+        return extents
+
+    for number, row in enumerate(unit.table.rows):
+        if row.source is not None:
+            for source in _source_atoms(context=context, sources=[row.source]):
+                original = _page_rows(cell=source, context=context)
+                extents[source] = range(number, number + original.stop - original.start)
+        for cell in row.cells or []:
+            sources = _source_atoms(context=context, sources=cell.sources)
+            if any(source in spanning for source in sources):
+                continue
+            for source in sources:
+                extents[source] = range(number, number + cell.row_span)
+    return extents
+
+
 def _row_items(
     row: RowAnswer, *, context: ChainContext, spanning: Collection[Reference]
 ) -> set[str]:
@@ -1658,6 +1690,49 @@ def _row_references(
         if not _is_spanning(cell, context=context, spanning=spanning):
             references += cell.sources
     return references
+
+
+def _row_span_failures(
+    answer: ChainAnswer, *, context: ChainContext, spanning: Collection[Reference]
+) -> list[CheckFailure]:
+    """Keep a cell beside the same records as in its source table.
+
+    Only compare rows identified by surviving cells of that table.
+    A row can move after a header omission or split, and a span can
+    extend onto another page without changing these relationships.
+    """
+
+    positions: dict[str, dict[int, tuple[int, int]]] = {}
+    spans: dict[Reference, tuple[int, range]] = {}
+    for index, unit in enumerate(answer.units):
+        for source, extent in _row_extents(
+            context=context, spanning=spanning, unit=unit
+        ).items():
+            if source.row is None:
+                continue
+            positions.setdefault(source.item, {})[source.row] = (index, extent.start)
+            spans[source] = index, extent
+
+    failures = []
+    for source, (unit_index, extent) in spans.items():
+        original = _page_rows(cell=source, context=context)
+        if original.stop == original.start + 1 and extent.stop == extent.start + 1:
+            continue
+        for row, (other, number) in positions[source.item].items():
+            if (row in original) == (other == unit_index and number in extent):
+                continue
+            action = "must cover" if row in original else "must not cover"
+            failures.append(
+                _failure(
+                    check="verdict_joins",
+                    details={"item": source.item, "row": row, "unit": unit_index},
+                    message=f"The cell holding {source} {action} the content of "
+                    f"{source.item}/r{row}. Preserve the source row span.",
+                    page_index=source.page_index,
+                )
+            )
+            break
+    return failures
 
 
 def _row_uses(
@@ -2874,7 +2949,8 @@ def check_verdict_joins(
     their entries in separate, consecutive slots in page order. Only an explicit
     continuation can extend an entry across a break. Table joins and boxes
     in two forms keep the cells of each source row together
-    in their original row order. Each slot takes at most one cell
+    in their original row order. Each cell still spans the same
+    surviving rows of its source table. Each slot takes at most one cell
     from each source row. Only the two parts of a split row combine.
 
     One table unit holds the rows of a ``merge_split_row`` piece's two tables, and
@@ -2969,6 +3045,10 @@ def check_verdict_joins(
             )
     failures += _list_entry_failures(answer, context=context)
     failures += _table_row_failures(answer=answer, context=context, spanning=spanning)
+    if not failures and any(atom.cell is not None for atom in context.member_atoms):
+        failures += _row_span_failures(
+            answer=answer, context=context, spanning=spanning
+        )
     return failures + _slot_join_failures(context=context, slots=slots)
 
 

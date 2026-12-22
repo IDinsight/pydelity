@@ -2906,7 +2906,7 @@ def document_fingerprint(value: dict[str, Any]) -> str:
         inputs.extend(
             [
                 "bounded table grid",
-                "ordered source rows with distinct cells across linked tables",
+                "source row order, cell boundaries and spans across linked tables",
                 "unambiguous table continuations and comparable cell repeats",
                 "source columns and row limits of continuing cells",
                 "reading sources",
@@ -2938,7 +2938,7 @@ def document_fingerprint(value: dict[str, Any]) -> str:
             for unit in units
         )
     ):
-        inputs.append("source rows, distinct cells and list entries in continued boxes")
+        inputs.append("source rows, cell spans and list entries in continued boxes")
     # A later window can omit an earlier picture link. Check the chain
     # even when the final table no longer shows the picture.
     if (
