@@ -236,6 +236,7 @@ class _Session:
     reviewers: dict[str, str] = field(default_factory=dict)
     prompts: dict[str, str] = field(default_factory=dict)
     proposals: dict[str, list[str]] = field(default_factory=dict)
+    renamed: set[Path] = field(default_factory=set)
     root: Path = field(init=False)
     selected: Path = field(init=False)
     source: _Snapshot | None = field(default=None, repr=False)
@@ -352,7 +353,9 @@ def _bind_index(*, active: _Session, digest: str, folder: Path) -> None:
     shared = ()
     if folder != active.selected and index.pdf_sha256 == digest:
         shared = tuple(name for name in _NEUTRAL if name in index.replacements)
-    renamed = _recover_writes(folder=folder, index=index, shared=shared)
+    renamed = _recover_writes(
+        folder=folder, index=index, shared=("uploads.json", *shared)
+    )
     if index.pdf_sha256 == digest:
         names = tuple(index.replacements) if folder == active.selected else shared
         if names:
@@ -673,12 +676,17 @@ def _check_schema() -> None:
 def _check_shared_report(active: _Session) -> None:
     """Protect inputs at the root when a neutral repair may retire its HTML."""
 
+    index = active.indexes.get(active.root)
     path = active.root / "report.html"
     if (
         active.selected != active.root
-        and path in active.asset_hashes
-        and "pdf_facts.json" in active.indexes[active.root].outputs
+        and index is not None
+        and "pdf_facts.json" in index.outputs
         and any(not (active.root / name).exists() for name in _NEUTRAL)
+        and (
+            path in active.asset_hashes
+            or any(entry.file == path.name for entry in index.pending_writes.values())
+        )
     ):
         _check_destination(path=path, planning=True)
 
@@ -1462,7 +1470,13 @@ def _persist_writes(*, folder: Path, index: _Index) -> None:
         )
     )
     published.owned_files = index.owned_files
-    published.pending_writes = index.pending_writes
+    # Cleanup and uploads can save ownership before the results are committed.
+    # Keep proof of completed renames until the result index changes.
+    published.pending_writes = {
+        key: entry
+        for key, entry in published.pending_writes.items()
+        if folder / key in active.renamed
+    } | index.pending_writes
     files.replace_bytes(
         data=(published.model_dump_json(indent=2) + "\n").encode(), path=folder / _INDEX
     )
@@ -1671,7 +1685,7 @@ def _recover_writes(
     for key, entry in list(index.pending_writes.items()):
         if not _pending_name(entry=entry, key=key, shared=folder == active.root):
             continue
-        if folder != active.selected and entry.file not in ("uploads.json", *shared):
+        if folder != active.selected and entry.file not in shared:
             continue
         path = folder / entry.file
         _check_destination(folder / key)
@@ -1692,10 +1706,11 @@ def _recover_writes(
             )
             if entry.file == "report.html":
                 active.asset_hashes.setdefault(path, entry.sha256)
-        # An upload can update the root index during a child run. Keep
-        # the rename proof for the next ordinary call to check for itself.
-        if entry.file not in shared:
-            del index.pending_writes[key]
+            if entry.file == "report.html" or entry.file in index.replacements:
+                active.renamed.add(folder / key)
+        elif folder != active.selected and entry.file != "uploads.json":
+            continue
+        del index.pending_writes[key]
     return renamed
 
 
@@ -2503,10 +2518,15 @@ def _withdraw_report(folder: Path) -> None:
     """Withdraw only the exact report whose inputs are no longer published."""
 
     active = _ACTIVE.get()
+    if active is None:
+        return
     path = folder / "report.html"
-    if active is not None and path in active.asset_hashes:
-        # Neutral publication can retire only the old HTML of the binding
-        # it is updating. Never follow links from that report.
+    if folder != active.selected:
+        # Only a shared input repair can retire an interrupted root report.
+        _recover_writes(
+            folder=folder, index=active.indexes[folder], shared=("report.html",)
+        )
+    if path in active.asset_hashes:
         _check_destination(path)
         if _owns_output(
             digest=active.asset_hashes[path], folder=folder, name="report.html"

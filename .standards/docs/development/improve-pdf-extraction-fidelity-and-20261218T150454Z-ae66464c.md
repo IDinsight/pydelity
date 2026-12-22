@@ -154,6 +154,9 @@ survey and its review after an interrupted save.
 The [third group 2 check](#third-group-2-check-and-correction)
 restored DEV-004. Moving a result folder no longer bypasses the
 recovery setting recorded beside a supplied schema.
+The [fourth group 2 check](#fourth-group-2-check-and-correction)
+restored DEV-024. Upload and cleanup writes now preserve the proof
+needed to withdraw interrupted reports and reuse reviewed surveys.
 Groups 1 through 4 are complete at the Developer level. Fifteen of 32
 findings and 28 of 77 primary cases have their assigned implementation.
 Formal disposition remains with Reviewer. All 18 batches and resolved
@@ -4907,6 +4910,130 @@ identity.
   gate reached. Preserve frame 1, all prior controls and the pause before
   DEV-037. Suggested commit
   `fix(pipeline): protect reports and survey reuse during shared input repair`.
+
+#### Fourth group 2 check and correction
+
+- **Scope.** The user requested a major-only Developer recheck and fixes.
+  Reopened only DEV-024 for I-13 and
+  [F-043](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-043)
+  under AC-028 and AC-034.
+  The [first check](#group-2-check-and-correction-after-group-4) covered
+  shared repairs with published HTML. The
+  [second check](#second-group-2-check-and-correction) covered interrupted
+  surveys and the [third](#third-group-2-check-and-correction) covered
+  moved schemas. The remaining question was whether a verified rename
+  still identified the file after a different operation saved the index
+  before the result was published.
+- **Inputs.** Clean `tz6/evals` at `c925f0958c768cf032b7997b88cd6831da220542`,
+  source tree `00d7bf3d3bcf826fd2b45b5fa62382842825e112`, tests
+  `d491308ce053cc437ee51470c42d296182dedc99`. Source changes since
+  `8784a9f` matched the third check. Entry plan, state and locked style
+  SHA-256 prefixes `f971f6f0b6623958`, `3a90f03c6a853a05`, `2095f01e0370fdf5`.
+  The scope, design, decisions, context, review, verification and both
+  issue reports retained their DEV-007 hashes. Rechecked design lines
+  183–252 and 988–1026, AK and both I-13 accounts.
+  From the repository root on macOS and Python 3.13.9, used
+  `PYTHONPATH=src .venv/bin/python -B -` with `.venv/bin/python -B -c`
+  children, the approved 1965 scan, a synthetic one-page PDF, review A's
+  local providers, dummy keys, disposable roots and loopback-only sockets.
+  Stubbed the supplement as absent and blocked replay.
+- **Wrong document.** Exit with `os._exit(67)` after renaming A's HTML
+  and before committing its index. Remove the upload cache and change
+  the survey instructions in the simulated authorized call for A.
+  Exit with code 68 before renaming the replacement upload cache.
+  Measuring A cleaned the recorded temporary file. Measuring B then
+  running B twice left A's HTML and JPEG at the usual paths. Both runs
+  matched `load` for B. Skipping the cleanup, using a different PDF for
+  the interrupted upload or starting with committed HTML avoided the
+  defect. Independently interrupted A's report at a budget stop. A
+  standalone survey then uploaded successfully and received HTTP 400.
+  A subsequent full run of B also left A's HTML and image. A successful
+  survey or an immediate switch published B correctly.
+- **Shared repairs and reuse.** After the report rename, remove A's
+  survey and run `aextract` with a matching configured grant and a
+  90-degree replacement survey. Ordinary inspection hid the old pages
+  and record. The interrupted HTML survived at the normal path, unlike
+  published HTML. Separately, interrupt a reviewed survey before its
+  index commit, then interrupt an upload and measure A as above.
+  Estimate planned a survey. Resume repeated the survey and verification
+  before the two pages. Without cleanup only the pages ran.
+- **Cause and correction.** In `src/pydelity/pipeline/current.py`,
+  binding consumed the rename proof in memory. Upload and cleanup
+  writes copied that change into the still unpublished index. File
+  ownership alone cannot authorize HTML retirement or identify which
+  survey reached its destination. Retain the checked temporary paths
+  for this call. Ownership updates keep the corresponding original
+  records until the result index commits. A shared repair now checks
+  input conflicts for pending HTML and validates its completed rename
+  against the ordinary binding at withdrawal. The only additional
+  destination checked for retirement is the root report. No new
+  permission, public name, file format or result visibility.
+- **Results.** Both PDF switches now publish B with its own images.
+  Measurement withdrew the proven stale HTML. All repeats were free.
+  A shared repair withdrew it before the survey rename, including on
+  failure before rename and interruption just after. Unlink refusal
+  kept the proof intact. A healthy root kept both pages and its HTML.
+  A cut before HTML rename left the temporary file for ordinary cleanup.
+  The interrupted survey and review now survive cleanup. Estimate and
+  resume need only extraction. Changing instructions still repeats both.
+  Repeated the five earlier survey exit controls with intact, missing
+  or damaged measurements, direct denial and missing uploads.
+- **Protection.** Edited, identical substitute, hard-linked, untracked
+  and conflicting reports retained their images through the switch.
+  An input at the report path or a symlink blocked changes and requests.
+  A different PDF's child left the ordinary report alone. Checked loss
+  of proof and substitutions after saving upload metadata and during
+  withdrawal. Only proven HTML was replaced. Clearing the test collision
+  allowed free regeneration. Corrected a probe variable that shadowed
+  the socket guard and repeated all five cases with explicit upload 200
+  and model 400 checks. Cancellation and failure between images and
+  HTML each left B's record, no HTML and a free retry.
+- **Neighboring paths.** All 17 Z, AA and AF observations matched before
+  and after the source change. R, S, U, T, W and X preserved matching
+  pages, breaks, edits and text variants. Unchanged turns resumed for
+  free and changed turns required four requests. AD retained the opened
+  source through four path swaps and released 12 snapshots. CLI notices,
+  20 grant mismatches, direct denial, input aliases, cleanup of only the
+  recorded file, crop protection and A, B, G and H passed. The moved
+  proposal was rejected without requests or writes. Editing during pair
+  replacement hid the pair and HTML. Replanning took two requests, then
+  zero. Each provider used one original upload through a swap, survey
+  interruption, verification, French translation and both modes. Checked
+  manifests, images, HTML, reload and distinct receipts. Each provider
+  recorded 20 responses then 18 more at 3,000 input and 600 output tokens
+  apiece and zero cached. Final simulated totals were USD 0.912 for
+  Claude Opus 5.5, 1.824 for GPT-6.3 Astra and 0.684 for Gemini 4 Neon.
+  Repeats and manifest repair needed no requests.
+- **Existing checks.** Repeated both pytest commands in DEV-024 above
+  and the focused DEV-002 command with the same offline exclusions.
+  Each exited 1 before and after. Sorted failing node IDs matched in
+  every pair. The wider suite had 656 passes, 39 failures and 42
+  warnings in 127.56 and 131.57 seconds. Report, runner and file checks
+  had 35 passes, one failure and nine warnings in 46.91 and 49.33 seconds.
+  All report tests passed. The runner still expects removal by suffix.
+  The direct check repaired damaged facts and survey and preserved the
+  untracked file. PDF and survey checks had 21 passes, two failures
+  and five warnings in 25.48 and 29.79 seconds. The existing diagnostic
+  assertions at `test_survey.py:268,702` remain open.
+- **Engineering.** Passed `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src/pydelity/pipeline/current.py`,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  at 100% with a disposable badge. Confirmed 12 checkout imports with
+  `.venv/bin/python -B -c`, `find_spec` and `Path.samefile`.
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `4f61d5af87dca33fbb4e5a691ca80d81735af5a400d338e504e052bdd74d450a`.
+  Checked `node .standards/bin/check.mjs`, `markdownlint-cli2 --no-globs`
+  on the plan and state and `git --no-optional-locks diff --check`.
+- **Limits and resumption.** A report already missing ownership proof
+  remains protected. One writer per root. No power loss, native Windows
+  or Python 3.14 coverage. No further major issue established in group 2.
+  No live calls, actual charges, obscured content recovery or changes
+  to private PDFs, saved runs, tests, issue reports, other roles' evidence,
+  user style or Git index. Restored DEV-024 to `DONE`. Keep frame 1, all
+  mappings and controls, and the pause before DEV-037. No assignment
+  gate reached. Suggested commit
+  `fix(pipeline): preserve interrupted saves through upload and cleanup`.
 
 ---
 

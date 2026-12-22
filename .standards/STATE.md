@@ -29,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `IMPLEMENTATION` `Reason`:
-`The third group 2 Developer self-check reopened DEV-004. After a directory rename an ordinary run could send a proposal from a result still marked as recovery enabled. The user authorized correction before continuing.`
+`The fourth group 2 Developer self-check reopened DEV-024. An upload update could discard proof of an interrupted report save and leave a different PDF's report in place after successful runs. The user authorized correction before continuing.`
 
 ## Recovery
 
