@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Thirty-four of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Thirty-five of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -174,9 +174,13 @@ correction and reuse for I-41.
 DEV-041 keeps later sources out of repeat omissions for
 [F-036](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-036)
 and I-84, including on exhaustion and reuse.
-The totals are 18 of 32 findings and 36 of 77 primary cases.
+DEV-042 preserves continued list entries, order and depth through
+correction and reuse for
+[F-035](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-035)
+and I-62.
+The totals are 19 of 32 findings and 37 of 77 primary cases.
 Formal disposition remains with Reviewer. All 18 batches and resolved
-controls remain in the plan. Pause for continuation with DEV-042 only.
+controls remain in the plan. Pause for continuation with DEV-009 only.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -10588,7 +10592,7 @@ restart.
 
 ### DEV-042 — Preserve numbered entries and cumulative list depth
 
-`Status`: `PENDING` `Depends On`: `DEV-041, DEV-038` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-041, DEV-038` `Acceptance`:
 `AC-029, AC-030`
 
 Batch 7 · I-62
@@ -10613,6 +10617,110 @@ split safely on an impossible assignment.
 Run `assembling/test_chains.py`. AJ with four entries squashed into three,
 legitimate continuation, a level change and a sub-list across several breaks.
 Compare markers, levels and sources after correction and reload.
+
+**Developer self-check · [F-035](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-035) / I-62**
+
+- **Assessment.** Started clean in `/Users/tzz/Projects/private/idi/pydelity`
+  on `tz6/evals` at `fb8edd6e7cc5f42d60a254afea671fcaa0e252f2`.
+  The `src` and `tests` trees were `3cf9a1cbfd32cb343c93e553069b5bfb9bbda8ca`
+  and `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan and state
+  SHA-256 prefixes were `d25c728fa9f652d9` and `9d0a1dd3207f4510`.
+  Checked frame 1, the approved batch 7 assignment, both I-62 accounts,
+  AJ, list decisions, DEV-011, DEV-038 and DEV-041. Scope, design,
+  context, verification, review, decisions and both issue reports
+  matched DEV-037. With the source edits below,
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `16d9c07910200255777007d71fc9b4733b55e9f5f19a6f13865e3cbb6e0d191d`.
+- **Problem.** AJ kept four entries in the control and three after
+  a join with a space. The verifier could also swap later entries
+  or move the last to a separate list or paragraph. The boundary
+  pair stayed intact and each source appeared once. Assembly took
+  only the first marker and depth of each slot. Both the three-value
+  projection and the reordered one reported zero gaps.
+- **Fix.** In `assembling/validators.py` check each continued source
+  list against consecutive slots of one list unit in page order.
+  Count a later source in a slot only if explicit continuations connect
+  it to the first source. Check the actual last and first entries
+  at a break. Use strict `verdict_joins` in the existing answer,
+  correction, window and saved chain checks. The first source now
+  identifies the entry that `assembling/chains.py` uses for its marker
+  and cumulative shift. The shift calculation and retry policy stay
+  unchanged. In `pipeline/current.py` and `pipeline/runner.py` bind the
+  rule to joined units with list sources, including entries moved to
+  text or cells. Keep independent page, break and chain answers.
+- **Checks.** Used `PYTHONPATH=src .venv/bin/python -B -u -` with
+  setup A, synthetic inputs, isolated outputs, loopback stand-ins and
+  supplemental recovery disabled. AJ on either page split safely after
+  three invalid answers. A repaired second answer joined. For I-62
+  the original kept four markers, sources, projected values and
+  levels 0, 1, 1, 0 through report and reload. Checked swaps, a
+  missing, repeated or unknown source, joining the boundary, a
+  detached entry and moves into text and a cell. A valid second
+  correction applied. With no retries a valid correction could
+  rescue an invalid answer, a bad correction left a usable original
+  and two invalid answers kept the pages split with review.
+- **Boundaries.** Tried every permutation and partition of four
+  references under five verdicts. Of 192 layouts each, only the
+  intended layout passed for a new entry and for a genuine continued
+  entry. Neither interior endpoint nor a text join between lists
+  admitted a layout. Checked order across suffixes 9 and 10, repeated
+  bullets, unmarked entries, text on either side, a lead-in and a
+  continuation through two intervening text pages. A five-page list
+  kept levels 0, 1, 1, 2, 2, 2, 0 and seven values, including both
+  sources of a split entry. Changes above one or below the available
+  depth kept page levels and `verdict_not_applied`. In overlapping
+  windows a bad early or late review kept the original, a corrected
+  initial answer joined and an exhausted last window split all
+  three pages. Switching assembly review on planned and sent three
+  verifier requests only. Switching off sent none. Standalone,
+  async, full and loaded results agreed on list content.
+- **Reuse.** Ran `.venv/bin/python -B -u -` with separate imports from
+  `git --no-optional-locks archive fb8edd6 src/pydelity` and the working
+  tree against eleven temporary results. Load kept an unrelated text
+  join and withheld ten with joined list sources, including wholly
+  text and table outputs. Estimates left the assessed files intact.
+  Reassembly needed no request. An invalid original split. Rejected
+  reviews restored valid answers unless a later window had seen
+  different inputs, in which case the chain split. The saved page,
+  break and chain files compared were byte-identical. One dependent
+  projection changed from three values to four. Nine attempts were
+  planned. The new stand-in needed a refreshed upload. One proposer,
+  one projector and one verifier response were metered. Unchanged
+  resume added no charge. As in DEV-038, locally reassembled reviewed
+  windows refreshed `assembled_at` and the report while preserving
+  document content and issues.
+- **Cost and controls.** The full two-page case planned 36 attempts.
+  Baseline Opus used ten sends and simulated USD 0.240. With two
+  strict review retries, Opus and Carbon used twelve and USD 0.288
+  each, Astra twelve and USD 0.576. Checked English without styles
+  and Persian with styles on all three. The join and three reviews
+  each had two 1688 × 2184 images. Each reply reported 3,000 input
+  and 600 output tokens with zero cache reads or writes. Holds
+  cleared. AG and batch 2 matched DEV-037 before and after the
+  currentness change, including the deferred picture case, five Z
+  cancellations, seven AA preparation failures and four AF selections.
+- **Existing checks.** `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings tests/pydelity/assembling/test_chains.py`
+  passed all 63 before and after.
+  `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings tests/pydelity/assembling/test_assembly.py tests/pydelity/assembling/test_reruns.py`
+  gave 41 passes and one failure both times (baseline with `--tb=no`,
+  final with `--show-capture=no`). The existing assertion at
+  `assembling/test_reruns.py:225` expects earlier HTTP 400 wording.
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings tests/pydelity/pipeline/test_runner.py tests/pydelity/test_context_window.py tests/pydelity/projecting/test_projection.py -k 'a_rerun_with_unchanged_inputs or a_run_stopped_after_a_survey or a_run_that_fails_after_a_new_language or changing_styles_extracts_every_page or with_styles_off_no_request or a_pdf_too_long_for_one_request or a_chain_whose_two_page_window or a_crossing_answer_is_quoted'`
+  passed all 11 selected cases.
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check` on the three changed
+  sources, `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/python -B -c` for installed imports and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed. Imports resolved here. Docstring coverage was 100%.
+- **Limits and resumption.** macOS, Python 3.13.9 and offline replies.
+  The checks rely on the extracted entries, their relative levels
+  and the effective break verdict. Incorrect same-page extraction
+  remains outside this correction. No live requests, recovery,
+  private inputs, saved run edits, test changes, formal disposition
+  or commit. Keep the approval, locked style, frame 1,
+  `AFTER_IMPLEMENTATION` and `FULL_DELIVERABLE`. Pause before DEV-009
+  with 35 steps done and 27 pending.
 
 ---
 

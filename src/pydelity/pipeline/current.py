@@ -935,6 +935,10 @@ def _entry_inputs(*, digest: str, name: str, value: dict[str, Any]) -> str:
     if name == "document.json":
         return document_fingerprint(
             assembly=value["assembly"]["fingerprint"],
+            joined_lists=any(
+                unit["joined"] and any(piece["entries"] for piece in unit["pieces"])
+                for unit in value["units"]
+            ),
             joined_tables=any(
                 unit["joined"] and unit["table"] is not None for unit in value["units"]
             ),
@@ -2830,13 +2834,15 @@ def damaged(path: Path) -> bool:
 
 
 def document_fingerprint(
-    *, assembly: str, joined_tables: bool, translation: str | None
+    *, assembly: str, joined_lists: bool, joined_tables: bool, translation: str | None
 ) -> str:
     """Identify the assembled document including its translation, if present."""
 
     inputs = [assembly, translation]
     # Bind local checks to the result so a change can reuse the original
-    # chain answers and reviews without trusting the table they produced.
+    # chain answers and reviews without trusting the units they produced.
+    if joined_lists:
+        inputs.append("ordered source entries")
     if joined_tables:
         inputs.extend(
             [

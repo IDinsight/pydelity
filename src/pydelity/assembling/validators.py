@@ -355,6 +355,49 @@ def _copied_problems(
     return problems
 
 
+def _entry_positions(
+    answer: ChainAnswer, *, context: ChainContext
+) -> dict[str, tuple[int, int]]:
+    """Locate sources that start a list entry or explicitly continue it.
+
+    Parameters
+    ----------
+    answer
+        The proposed units.
+    context
+        The chain's page items and verdicts.
+
+    Returns
+    -------
+    dict[str, tuple[int, int]]
+        The unit and entry indexes for each source connected to the first
+        source of its slot. That first source supplies the marker and level.
+    """
+
+    continuations = {
+        (
+            piece.earlier_entry or piece.earlier_item,
+            piece.later_entry or piece.later_item,
+        )
+        for _, _, piece in context.pieces
+        if piece.join == "continue_entry"
+    }
+    # A fragment between two parts of an entry can itself span text items.
+    continuations.update(
+        (piece.earlier_item, piece.later_item)
+        for _, _, piece in context.pieces
+        if piece.join == "continue_text"
+    )
+    positions = {}
+    for index, unit in enumerate(answer.units):
+        for number, slot in enumerate(unit.entries or []):
+            for offset, source in enumerate(slot.sources):
+                if offset and (slot.sources[offset - 1], source) not in continuations:
+                    break
+                positions[source] = (index, number)
+    return positions
+
+
 def _failure(
     check: AssemblyCheckName,
     message: str,
@@ -618,6 +661,58 @@ def _left_out_text(found: Reference, *, context: ChainContext) -> str | None:
         "which the verdict for the break after page index "
         f"{record.earlier_page_index} leaves out as a {record.reason}"
     )
+
+
+def _list_entry_failures(
+    answer: ChainAnswer, *, context: ChainContext
+) -> list[CheckFailure]:
+    """Check the order and boundaries of every entry of a continued list.
+
+    Parameters
+    ----------
+    answer
+        The proposed units.
+    context
+        The chain's page items and verdicts.
+
+    Returns
+    -------
+    list[CheckFailure]
+        One failure for each source list that lost its sequence of entries.
+    """
+
+    members = {
+        item
+        for _, _, piece in context.pieces
+        if piece.join in ("new_entry", "continue_entry", "continue_text")
+        for item in (piece.earlier_item, piece.later_item)
+    }
+    if not members:
+        return []
+    positions = _entry_positions(answer, context=context)
+    failures = []
+    for item_id in context.chain.items:
+        page_index, item = context.items[item_id]
+        if item_id not in members or not item.entries:
+            continue
+
+        first = positions.get(item.entries[0].id)
+        if first is not None and all(
+            positions.get(entry.id) == (first[0], first[1] + offset)
+            for offset, entry in enumerate(item.entries)
+        ):
+            continue
+        failures.append(
+            _failure(
+                check="verdict_joins",
+                details={"item": item_id},
+                message=f"Keep the entries of {item_id} in consecutive entries of "
+                "one list unit in page order. Only a continue_entry piece can "
+                "carry an entry into another.",
+                page_index=page_index,
+            )
+        )
+    return failures
 
 
 def _loops(parents: Mapping[str, str | None]) -> list[list[str]]:
@@ -1104,6 +1199,14 @@ def _piece_join_problems(
     """
 
     earlier, later = context.ends(piece)
+    if piece.join in ("continue_entry", "new_entry"):
+        end = context.items[piece.earlier_item][1].entries
+        start = context.items[piece.later_item][1].entries
+        if (end and earlier != end[-1].id) or (start and later != start[0].id):
+            return [
+                "must join a list at its last entry on the earlier page and its "
+                "first entry on the later page"
+            ]
     if piece.join in ("continue_text", "continue_entry"):
         if any(_neighbors(slot.sources, earlier, later) for slot in slots):
             return []
@@ -2437,7 +2540,9 @@ def check_verdict_joins(
 
     The ends of a ``continue_text`` or ``continue_entry`` piece are neighbors in one
     slot, in order. Those of a ``new_entry`` piece end one entry of a list unit and
-    start the next. An ``append_rows`` piece keeps the cells of each source row
+    start the next. Each continued list keeps its entries in separate, consecutive
+    slots in page order. Only an explicit continuation can extend an entry across
+    a break. An ``append_rows`` piece keeps the cells of each source row
     together in one table, in their original row order across both pages.
 
     One table unit holds the rows of a ``merge_split_row`` piece's two tables, and
@@ -2504,8 +2609,8 @@ def check_verdict_joins(
     Returns
     -------
     list[CheckFailure]
-        A failure for each way the units break a piece, and for each slot that
-        needs a separator.
+        A failure for each way the units break a piece, each list that loses its
+        entry boundaries or order, and each slot that needs a separator.
     """
 
     if not answer.joined:
@@ -2531,6 +2636,7 @@ def check_verdict_joins(
                     page_index=index,
                 )
             )
+    failures += _list_entry_failures(answer, context=context)
     return failures + _slot_join_failures(context=context, slots=slots)
 
 
