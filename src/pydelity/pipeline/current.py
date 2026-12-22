@@ -2869,12 +2869,12 @@ def document_fingerprint(value: dict[str, Any]) -> str:
         unit["joined"] and any(piece["entries"] for piece in unit["pieces"])
         for unit in units
     ):
-        inputs.append("ordered source entries")
+        inputs.append("ordered source entries with depth across text fragments")
     if any(unit["joined"] and unit["table"] is not None for unit in units):
         inputs.extend(
             [
                 "bounded table grid",
-                "ordered source rows at every table break",
+                "ordered source rows across linked tables",
                 "reading sources",
                 "explicit cell joins through repeated labels",
             ]

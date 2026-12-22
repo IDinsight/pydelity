@@ -29,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `IMPLEMENTATION` `Reason`:
-`The first group 5 Developer self-check reopened DEV-011 and DEV-038. A split row allowed reassignment of unrelated amounts. A repeat could defeat an explicit join on the next page. The user authorized correction before continuing.`
+`The second group 5 Developer self-check reopened DEV-011 and DEV-042. Across intervening pages a spanning label could hide reordered or combined records and a text fragment could reset a nested list's depth. The user authorized correction before continuing.`
 
 ## Recovery
 

@@ -1951,7 +1951,7 @@ def _piece_problem(
 def _piece_shift(
     piece: ContinuingPiece, *, end: Item, end_shift: int, start: Item
 ) -> int:
-    """Work out how far a piece moves the levels of the list item it starts in.
+    """Carry list depth into the next list or text fragment.
 
     Parameters
     ----------
@@ -1960,28 +1960,27 @@ def _piece_shift(
     end
         The item it ends in.
     end_shift
-        That item's own shift.
+        That list's shift or the depth inherited by a text fragment.
     start
         The item it starts in.
 
     Returns
     -------
     int
-        For ``new_entry``, the depth of its end, which is the level of the end's
-        last entry plus the end's shift, or 0 for a text item, plus its
-        ``level_change``, less the level of the start's first entry. For
-        ``continue_entry`` between two list entries, the level of the earlier entry
-        plus the end's shift, less the level of the later entry. 0 for every other
-        piece, and for a ``new_entry`` with no ``level_change``.
+        The shift that places the first entry at the continued depth,
+        including any explicit level change. A text fragment starts at
+        level zero on its page, so its shift is the depth to carry forward.
     """
 
+    if piece.join == "continue_text":
+        return end_shift
+
+    depth = end_shift + (end.entries[-1].level if end.entries else 0)
+    first = start.entries[0].level if start.entries else 0
+    if piece.join == "continue_entry":
+        return depth - first
     if piece.join == "new_entry" and piece.level_change is not None and start.entries:
-        depth = end.entries[-1].level + end_shift if end.entries else 0
-        return depth + piece.level_change - start.entries[0].level
-    if piece.join == "continue_entry" and piece.earlier_entry and piece.later_entry:
-        earlier = next(e for e in end.entries or [] if e.id == piece.earlier_entry)
-        later = next(e for e in start.entries or [] if e.id == piece.later_entry)
-        return earlier.level + end_shift - later.level
+        return depth + piece.level_change - first
     return 0
 
 
@@ -2817,8 +2816,8 @@ class ChainContext:
     pages
         The page files of the chain's pages, in page order.
     shifts
-        How far the levels of each of the chain's list items move, by ID, for the
-        items whose levels move, from `level_shifts`.
+        List shifts and depths carried through text fragments by item ID,
+        from `level_shifts`.
     """
 
     chain: Chain
@@ -3710,7 +3709,7 @@ def chain_context(
     pages
         Every page's page file, in page order.
     shifts
-        How far each list item's levels move, from `level_shifts`.
+        List shifts and inherited depths from `level_shifts`.
 
     Returns
     -------
@@ -3982,10 +3981,10 @@ def level_shifts(
     across a break can start again at level 0. A list item's levels move by its
     shift, which is 0 unless a piece that applies starts in it. The breaks are
     taken in order, so the shift of the item a piece ends in is known. A
-    ``new_entry`` piece gives the item it starts in the shift that puts its first
-    entry ``level_change`` levels below the entry the piece ends in, and a
-    ``continue_entry`` piece between two list entries the shift that keeps the
-    entry's level. When an item starts more than one piece, the first counts. A
+    ``new_entry`` piece puts its first entry ``level_change`` levels below the
+    entry the piece ends in. A ``continue_entry`` piece keeps the entry's level,
+    even through intervening text fragments joined by ``continue_text``.
+    When an item starts more than one piece, the first counts. A
     ``level_change`` above 1, or a shift that would put an entry below level 0,
     does not apply: the item keeps shift 0 and the piece is listed as a
     ``verdict_not_applied`` issue on its break.
@@ -4000,8 +3999,8 @@ def level_shifts(
     Returns
     -------
     tuple[dict[str, int], list[BreakLinks]]
-        The shift of each list item whose levels move, by ID, and the links, each
-        with an issue added for each piece whose levels cannot apply.
+        Nonzero list shifts and depths carried by text fragments, by ID,
+        and the links with an issue for each move that cannot apply.
     """
 
     shifts: dict[str, int] = {}

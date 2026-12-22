@@ -44,6 +44,7 @@ from pydelity.assembling.chains import (
     OutlineContext,
     Reference,
     WindowContext,
+    _Groups,
     broken_figures,
     broken_readings,
 )
@@ -198,14 +199,14 @@ class _Use:
     cell_pages: frozenset[int] = frozenset()
 
 
-def _append_problems(
+def _appended_rows_match(
     rows: Sequence[RowAnswer],
     *,
     context: ChainContext,
-    piece: ContinuingPiece,
+    merged: Mapping[tuple[str, int], tuple[str, int]],
     spanning: Collection[Reference],
-    split: Collection[Reference],
-) -> list[str]:
+    tables: Collection[str],
+) -> bool:
     """Check source rows in order, treating a split row as one group.
 
     Parameters
@@ -214,20 +215,19 @@ def _append_problems(
         The rows proposed for the joined table.
     context
         The chain and its page evidence.
-    piece
-        The break between the two source tables.
+    merged
+        The first source row of each split row by fragment.
     spanning
         Anchors of labels that continue across breaks.
-    split
-        The cells of the two row fragments to combine, if any.
+    tables
+        The page tables connected by table joins.
 
     Returns
     -------
-    list[str]
-        A problem if the remaining rows change membership or order.
+    bool
+        Whether the proposed rows keep the source groups in page order.
     """
 
-    tables = (piece.earlier_item, piece.later_item)
     # A continuing label can collect cells from several rows. Its own checks
     # establish which rows it covers. The cells beside it must stay together.
     carried = {
@@ -237,14 +237,13 @@ def _append_problems(
         if _is_spanning(cell=cell, context=context, spanning=spanning)
         for atom in _source_atoms(context=context, sources=cell.sources)
     }
-    expected: dict[tuple[str, int] | None, set[Reference]] = {}
+    expected: dict[tuple[str, int], set[Reference]] = {}
     for atom in context.member_atoms:
         if atom.item not in tables or atom.row is None:
             continue
         if atom not in context.left_out_atoms and atom not in carried:
-            # Only the two fragments at this break share a row.
-            group = None if atom in split else (atom.item, atom.row)
-            expected.setdefault(group, set()).add(atom)
+            source = (atom.item, atom.row)
+            expected.setdefault(merged.get(source, source), set()).add(atom)
 
     actual = []
     for row in rows:
@@ -252,12 +251,7 @@ def _append_problems(
         held = {atom for atom in atoms if atom.item in tables}
         if held:
             actual.append(held)
-    if actual == list(expected.values()):
-        return []
-    return [
-        f"keep the cells of each source row together in their original row order, "
-        f"first {piece.earlier_item} and then {piece.later_item}"
-    ]
+    return actual == list(expected.values())
 
 
 def _by_item(atoms: Sequence[Reference]) -> dict[str, list[Reference]]:
@@ -2056,13 +2050,7 @@ def _table_join_problems(
         piece, answer=answer, context=context, spanning=spanning, unit=index
     )
     split = _split_cells(piece, context=context)
-    problems = _append_problems(
-        context=context,
-        piece=piece,
-        rows=rows,
-        spanning=spanning,
-        split=set(split or []),
-    )
+    problems: list[str] = []
     if split is not None:
         cells = [
             found
@@ -2078,6 +2066,68 @@ def _table_join_problems(
             split=split,
         )
     return problems + spans
+
+
+def _table_row_failures(
+    answer: ChainAnswer, *, context: ChainContext, spanning: Collection[Reference]
+) -> list[CheckFailure]:
+    """Check row membership and order across each continued table.
+
+    A middle page may contribute only to a spanning cell. Comparing each
+    break separately then leaves the rows on either side unrelated.
+
+    Parameters
+    ----------
+    answer
+        The proposed join.
+    context
+        The chain and its page evidence.
+    spanning
+        Anchors of labels that continue across breaks.
+
+    Returns
+    -------
+    list[CheckFailure]
+        One failure for each group missing its ordered source rows.
+    """
+
+    groups = _Groups()
+    merged: dict[tuple[str, int], tuple[str, int]] = {}
+    for _, _, piece in context.pieces:
+        if piece.join not in ("append_rows", "merge_split_row"):
+            continue
+        groups.join(first=piece.earlier_item, second=piece.later_item)
+        if piece.join == "merge_split_row" and (rows := context.merged_rows(piece)):
+            # A row can continue through several consecutive breaks.
+            earlier = (piece.earlier_item, rows[0])
+            merged[piece.later_item, rows[1]] = merged.get(earlier, earlier)
+
+    failures = []
+    for group in groups.groups():
+        tables = set(group)
+        if any(
+            _appended_rows_match(
+                context=context,
+                merged=merged,
+                rows=unit.table.rows,
+                spanning=spanning,
+                tables=tables,
+            )
+            for unit in answer.units
+            if unit.table is not None
+        ):
+            continue
+        failures.append(
+            _failure(
+                check="verdict_joins",
+                details={"items": group},
+                message=f"Keep the cells of each source row together in one table "
+                f"in their original row order across {', '.join(group)}. Combine "
+                "only the fragments of a split row.",
+                page_index=context.items[group[0]][0],
+            )
+        )
+    return failures
 
 
 def _unit_problems(index: int, unit: ChainUnit, *, context: ChainContext) -> list[str]:
@@ -2752,6 +2802,7 @@ def check_verdict_joins(
                 )
             )
     failures += _list_entry_failures(answer, context=context)
+    failures += _table_row_failures(answer=answer, context=context, spanning=spanning)
     return failures + _slot_join_failures(context=context, slots=slots)
 
 
