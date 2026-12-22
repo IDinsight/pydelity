@@ -67,12 +67,11 @@ from pydelity.verifying.prompts import json_line, with_user_instructions
 _PACK_FIELDS = """\
 A section of the outline comes with the ID of its heading unit, its parent's ID or \
 null at the top level, and its printed heading. A box (a bordered or shaded area of \
-a page, which can run across pages) comes with its ID, the ID of the box it sits in \
-when it has one, its label and its page indexes (from 0). A unit comes with its ID, \
-kind, role, label and page indexes, the ID of the box it sits in and of the section \
-it sits under when it has them, and its content as printed: its text, a list's \
-entries, a table's rows of cells, a figure's description and printed text, or a form \
-field's prompt, value and options."""
+a page, which can run across pages) comes with its ID, its shared parent when \
+known, its label and its page indexes (from 0). A unit comes with its ID, kind, \
+role, label, page indexes, shared box and section when known, and its printed \
+content. This includes its text, a list's entries, a table's rows of cells, a \
+figure's description and printed text, or a form field's prompt, value and options."""
 
 # What the evidence pack's lines hold about styles and fills, while they give them.
 _PACK_STYLES = """\
@@ -81,7 +80,8 @@ prompt_styles, value_styles or option_styles for a form field (one entry per opt
 null for an option with none): each stretch's characters as text and only the styles \
 it has, from bold, italic, underline, strikethrough, and color as #rrggbb. A box or \
 table cell printed on a colored background also has that color as fill, as \
-#rrggbb."""
+#rrggbb. For a continued box, use the fill on the corresponding page path. \
+Never extend a color to another page or through an unfilled inner box."""
 
 # What the evidence pack lists, after the PDF.
 _PACK_LINES = f"""\
@@ -143,14 +143,12 @@ or a box without a heading of its own. Name it by its ID from the lines, give ea
 once, and set path to the node it fills. A section's heading unit goes with its \
 section and is never in parts.
 
-Each unit goes where the most specific entry puts it: its own entry in parts; \
-otherwise the entry of the innermost box that holds it and has an entry (a box holds \
-the units in it and in every box inside it); otherwise its section's entry; or, for \
-the text before the first heading, before_first_heading. A unit whose section is left \
-out goes nowhere unless it or a box holding it has an entry. Page furniture follows \
-the same rule, and furniture with no section goes where before_first_heading puts it, \
-or nowhere when before_first_heading is null. Give an entry in parts only for a unit \
-or box that would otherwise go to a different place."""
+For other units, an entry for the unit in parts applies to the whole unit. \
+Otherwise follow each piece's own path to its innermost box with an entry. \
+Without one, use the section or before_first_heading only on a complete path. \
+Page furniture outside the reading flow needs its own entry or a box entry. \
+When paths lead to different destinations, give the whole unit one entry if \
+the evidence supports it. Do not split a unit or guess across a broken link."""
 
 # How the verifier reviews an answer, after the instructions the answer was given.
 _REVIEW = """\
@@ -339,8 +337,7 @@ def evidence_pack(document: DocumentFile) -> EvidencePack:
     styles = document.assembly.inputs.styles
     evidence = Evidence(document)
     outline = _outline_lines(document.outline, units=evidence.units)
-    direct = [unit.container for unit in evidence.units.values() if unit.container]
-    boxes = evidence.box_lines([*evidence.boxes, *direct])
+    boxes = evidence.box_lines(evidence.boxes)
     flow = [evidence.line(unit) for unit in document.units]
     furniture = [evidence.line(unit) for unit in document.furniture]
     text = (

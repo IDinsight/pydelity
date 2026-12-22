@@ -54,6 +54,7 @@ from pydelity.assembling.schemas import (
 from pydelity.costs.budget import _format_accounting
 from pydelity.extracting.schemas import (
     Container,
+    ContainerStatus,
     Entry,
     FieldContent,
     Figure,
@@ -153,7 +154,7 @@ _TEXT_COMPARISON = {
 # Why the coverage report lists a place, for projection's counts.
 _UNCITED_REASONS: dict[UncitedReason, str] = {
     "left_out": "left out by the notes",
-    "not_placed": "placed by no entry",
+    "not_placed": "no agreed placement",
     "partly_cited": "sent in a window and cited in part",
     "uncited": "sent in a window and not cited",
     "unknown_path": "placed at a path the schema lacks",
@@ -822,6 +823,18 @@ def _container_link(container_id: str) -> str:
     return f'<a class="ref" href="#container-{escaped}">{escaped}</a>'
 
 
+def _container_parent(
+    *, boxed: set[int], page_index: int, parent: str | None, status: ContainerStatus
+) -> str:
+    """Show a local parent or distinguish a known root from a failed link."""
+
+    if status == "broken":
+        return "broken box link"
+    if parent is None:
+        return "root"
+    return "inside " + _page_item_link(parent, boxed=boxed, page_index=page_index)
+
+
 def _containers_table(containers: list[DocumentContainer], *, boxed: set[int]) -> str:
     """List the document's containers, each with the page containers it joins.
 
@@ -851,6 +864,14 @@ def _containers_table(containers: list[DocumentContainer], *, boxed: set[int]) -
                     _page_item_link(
                         piece.container, boxed=boxed, page_index=piece.page_index
                     )
+                    + " "
+                    + _container_parent(
+                        boxed=boxed,
+                        page_index=piece.page_index,
+                        parent=piece.parent,
+                        status=piece.status,
+                    )
+                    + (f" (fill {_escape(piece.fill)})" if piece.fill else "")
                     for piece in container.pieces
                 )
             ),
@@ -864,7 +885,7 @@ def _containers_table(containers: list[DocumentContainer], *, boxed: set[int]) -
     ]
     return _table(
         caption=None,
-        headers=["ID", "Label", "Pages", "Page containers", "Inside"],
+        headers=["ID", "Label", "Pages", "Page containers", "Shared parent"],
         rows=rows,
     )
 
@@ -965,6 +986,13 @@ def _coverage_reason(place: CoveragePlace) -> str:
     path = place.path or "the root"
     if place.reason == "left_out":
         return f"left out by the notes ({place.entry_reason or ''})"
+    if place.destinations:
+        return " / ".join(
+            f"page {route.page_index + 1}, {route.status.replace('_', ' ')}"
+            + (f" at {route.path or 'the root'}" if route.path is not None else "")
+            + (f" ({route.reason})" if route.reason else "")
+            for route in place.destinations
+        )
     if place.reason == "not_placed":
         return "no entry of the notes places it"
     if place.reason == "unknown_path":
@@ -1653,7 +1681,9 @@ def _item_entry(item: Item, *, issues: list[ReviewIssue]) -> str:
     if item.language is not None:
         about.append(item.language)
     meta = f'<a href="#box-{item_id}">{item_id}</a>, {_escape(", ".join(about))}'
-    if item.container is not None:
+    if item.container_status == "broken":
+        meta += ", broken box link"
+    elif item.container is not None:
         meta += f", in container {_item_link(item.container)}"
     if item.caption_of is not None:
         meta += ", caption of " + ", ".join(map(_item_link, item.caption_of))
@@ -3102,6 +3132,13 @@ def _unit_card(
         meta += ", in section " + " / ".join(map(_unit_link, unit.section_path))
     pieces = ", ".join(
         _page_item_link(piece.item, boxed=boxed, page_index=piece.page_index)
+        + " "
+        + _container_parent(
+            boxed=boxed,
+            page_index=piece.page_index,
+            parent=piece.container,
+            status=piece.status,
+        )
         for piece in unit.pieces
     )
     flags = (

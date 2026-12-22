@@ -8,8 +8,8 @@ section is cut into several, and gives its context (the headings above its first
 that it does not hold, then the page furniture printed on its pages) and its units in
 reading order. Each heading and unit is one line of JSON, as in the domain schema's
 evidence pack, with ``place`` on each list entry, table row and cell, its printed text
-with its styled stretches, each cell's fill, the fill of the box it sits in as
-``container_fill``, and a figure's description. A formula's LaTeX is left out. A unit of
+with its styled stretches, each cell's fill, the physical paths of the pieces
+and a figure's description. A formula's LaTeX is left out. A unit of
 page furniture is a line like any other, with the role ``artifact``. A unit's line gives
 the schema node its content goes at as ``node``, unless that is the root. A verifier
 request's instructions hold the projector's, answer form included, and its text is the
@@ -152,7 +152,9 @@ A text printed with styles also has its styled stretches, under styles, or \
 prompt_styles, value_styles or option_styles for a form field (one entry per option, \
 null for an option with none): each stretch's characters as text and only the styles \
 it has, from bold, italic, underline, strikethrough, and color as #rrggbb. A table \
-cell or box on a colored background gives that color as fill in #rrggbb."""
+cell or box on a colored background gives that color as fill in #rrggbb. Use \
+the fill of the innermost holder on the cited pages only when those fills agree. \
+Never use an outer box's color for an unfilled holder."""
 
 # How the answer fills the form, after the sentence that says where values come from.
 _FILLING = """\

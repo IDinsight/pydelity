@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Thirty-nine of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Forty of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -190,9 +190,13 @@ DEV-014 preserves picture links across repeated labels and window
 cuts and reports unresolved placements for
 [F-021](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-021)
 and I-19.
-The totals are 21 of 32 findings and 43 of 77 primary cases.
+DEV-012 completes group 5 at the Developer level. It preserves each
+piece's physical ancestry through mapping, citation fills and reuse for
+[F-033](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-033)
+and I-21.
+The totals are 22 of 32 findings and 44 of 77 primary cases.
 Formal disposition remains with Reviewer. All 18 batches and resolved
-controls remain in the plan. Pause for continuation with DEV-012 only.
+controls remain in the plan. Pause for continuation with DEV-045 only.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -11408,7 +11412,7 @@ groups, competing links, partial placement and rejection of unseen targets.
 
 ### DEV-012 — Persist each piece’s physical ancestry beside the outline
 
-`Status`: `PENDING` `Depends On`: `DEV-014, DEV-042` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-014, DEV-042` `Acceptance`:
 `AC-014, AC-015, AC-017, AC-023, AC-027, AC-028, AC-030, AC-032`
 
 Batch 15 · I-21
@@ -11439,6 +11443,149 @@ then B, truly continued parents, root change, missing links and cycles. Inspect
 second-page and spanning units, fills on cells, rows and units, explicit
 mapping, conflicting paths, text fallback, alternate style setting, both request
 families and reload. Check the index 55 heading and table controls.
+
+**Developer self-check · [F-033](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-033) · I-21**
+
+- **Assessment.** Started clean in `/Users/tzz/Projects/private/idi/pydelity`
+  on `tz6/evals` at `73b980872d89c909b82f744b44eefe618895de39`.
+  The `src` and `tests` trees were `dcd1882770ad395f7f2b16144e2544367ec45543`
+  and `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan and state
+  SHA-256 prefixes were `a99c088ebd8355e1` and `87e5ae26cbd76a6c`.
+  The committed DEV-014 source diff matched its recorded digest.
+  Checked frame 1, approved names, batch 15, both I-21 accounts,
+  AO2, physical ancestry, outline, placement and holder rules.
+  Scope, design, context, verification, review, decisions and both
+  reports matched the DEV-037 hashes. With the 17 source edits,
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `70abebfd1ede7991f4d0ed1dc5145f89957b64ef162064ebdcb7278fcaa00a0c`.
+- **Problem.** A missing page reference and a root both became null.
+  A continuation established one box identity, but assembly also
+  took its first parent for every page. Joined units used their first
+  piece in the same way. The request pack, box notes, placement and
+  citation fills all depended on those summaries. On the baseline,
+  AO2 showed only the first parent and no warning. In selective runs
+  the second parent missed the later amount, the first wrongly included
+  it and even a direct mapping still gave it the first page's fill.
+- **Fix.** `extracting/schemas.py`, `extracting/extraction.py` and
+  `verifying/prompts.py` distinguish roots, links and broken references.
+  In `assembling/schemas.py` and `assembling/chains.py` preserve each
+  page's local parent, status and optional fill. Resolve each edge on
+  the originating page. Stop before an ambiguous, absent or repeated
+  target and keep the proven prefix. Summarize only common direct
+  parents. Keep the first label, ID and descriptive fill. In
+  `assembling/assembly.py`, `assembling/evidence.py` and `review.py`
+  report broken and differing paths as `container_ancestry` without
+  another request. `proposing/domain_schema.py`, `proposing/prompts.py`
+  and `proposing/schemas.py` use physical membership alongside the
+  independent outline.
+- In `projecting/places.py`, `projecting/schemas.py`, `projecting/prompts.py`
+  and `projecting/merging.py` keep the heading's entry and other units'
+  own parts first. Otherwise follow each proven path to its nearest
+  mapped box. Allow section or preamble fallback only for complete
+  walks in the reading flow. Place once on agreement, require a
+  nonblank reason for exclusion and expose failed or competing
+  destinations through coverage, existing review details and
+  `report/html.py`. Use all unit pieces, actual entry and cell sources
+  and their union per row. A common cell keeps its first-source fill.
+  A common box needs consistent nesting and equal local fills. Stop
+  at the innermost common holder even when unfilled.
+- **Offline checks.** `PYTHONPATH=src .venv/bin/python -B -u -` used
+  review setup A with dummy credentials, loopback stand-ins, synthetic
+  pages and disposable outputs. Compared AO2 with separate and genuinely
+  continued parents. The former flagged the box and spanning unit.
+  The latter kept the shared parent with no warning. Both took five
+  requests against a plan of 18 and no retry. Replayed selective
+  mapping in separate processes on the committed and working sources.
+  Only the second parent now includes the later amount. Actual page
+  color survived both direct placement and true parent continuation.
+  Removing the continuation kept independent paths.
+- Eleven cases covered root changes, different direct boxes, ambiguous
+  and missing links, self-links, cycles and unlinked boxes. Also checked
+  duplicate targets and a group containing its own parent. A mapping
+  before the break remained usable. Fallback past the break failed.
+  Different destinations gave `not_placed` with both routes. One
+  nonexistent destination gave `unknown_path`. Empty, missing and
+  whitespace reasons retained `section_uncited`. Valid exclusions kept
+  their escaped reasons. Explicit parts settled placement while the
+  ancestry issue remained. Three invalid link corrections exhausted
+  three attempts each and retained the original. A valid repair of a
+  missing parent applied on the first review. No additional review
+  was triggered by an assembly diagnostic.
+- Verified styled and unstyled copies, per-entry fills, two-page tables,
+  first-source color on joined cells, row unions, mixed citations in
+  both orders, reversed nesting, matching colors, conflicting colors
+  and an unfilled child inside a colored parent. A synthetic equivalent
+  of indexes 55 and 56 retained 90 nested boxes among 182. Checked the
+  continued heading's omission reason, section, heading in the child
+  box, table in its parent, first-member heading paths, and JSON replay
+  with the specified IDs. Proposal, supplied mapping, projection and
+  reviews agreed. The five picture groups still held 2, 3, 3, 2 and 2
+  links across windows of 1, 13 and 1 units, with twelve independent
+  picture credits and no gaps.
+- **Requests and reuse.** Six full Opus, Astra and Carbon runs used
+  both schema modes, both style settings and PDF and text forms.
+  Checked serialized paths, section details, coverage, HTML, reload,
+  estimate and restart. The initial plan allowed 45 requests against
+  13 metered replies. Each had 3000 input, 600 output and zero cache
+  tokens. Simulated USD 0.312 for Opus and Carbon, 0.624 for Astra.
+  Fallback added two unmetered HTTP 400 responses. The joiner and its
+  reviewer received two 1688 × 2184 images each. Holds cleared, the next
+  estimate was zero and restart added no requests or ledger rows.
+  AG and batch 2 before and after changing reuse matched DEV-014 across
+  five Z cancellations, seven AA preparation failures and four AF
+  selections. Only unchanged AF kept the first break.
+- In `pipeline/current.py` bind document reuse to the actual piece
+  inventory and withhold intact pages lacking required evidence before
+  validation. Compared isolated imports from
+  `git --no-optional-locks archive 73b9808 src/pydelity` and the working
+  tree with `.venv/bin/python -B -u -`. Load withheld old documents
+  and affected pages. Estimates left bytes unchanged. For document,
+  full, empty and one affected page cases, plans of 15, 36, 0 and 12
+  corresponded to 4, 11, 0 and 1 requests. Compatible empty pages
+  and surveys stayed reusable. Nonempty older pages can require paid
+  extraction on a real run. Missing status, invalid fill and malformed
+  JSON produced damage errors on direct load. A changed parent with
+  valid syntax was withheld. Reassembly restored all four documents
+  and their coverage with no requests.
+- **Existing checks.** `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/assembling/test_assembly.py tests/pydelity/projecting/test_projection.py`
+  gave 82 passes and the same three picture failures before and after.
+  `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/proposing/test_domain_schema.py tests/pydelity/assembling/test_chains.py tests/pydelity/assembling/test_reruns.py tests/pydelity/report/test_html.py tests/pydelity/extracting/test_extraction.py`
+  gave 161 passes and seven failures before, 159 and nine after.
+  The six picture assertions across both commands passed with the
+  picture inside its named table in memory. The three old HTTP 400
+  message expectations and unowned temporary file assertion persist.
+  Two further assertions require the previous behavior.
+  `assembling/test_chains.py:4060` expects no issue on a transition
+  from a frame to root after passing the content and outline checks.
+  `proposing/test_domain_schema.py:1734` expects unmapped furniture
+  to inherit the preamble. Verified both prompt forms and furniture
+  with no mapping, its own part, a mapped box and a broken link.
+- `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/proposing/test_validators.py tests/pydelity/verifying/test_prompts.py tests/pydelity/verifying/test_verification.py`
+  on isolated committed and working imports gave 37 passes and four
+  failures then 35 and six. Three prompt checks use the old
+  `verifying/conftest.py:257` item shape. All passed in memory with
+  the required root status. Repeated without `-n 4` using
+  `-k 'a_box_in_two_forms_both or a_failed_check_is_sent or break_requests_sent_at_once or a_failed_request_stops'`.
+  On both revisions the spend check passed and three log or error
+  expectations failed. The table-to-frame test now first differs
+  at line 506 on the additional ancestry warning, previously at 511.
+  The parallel baseline spend failure did not recur.
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings tests/pydelity/pipeline/test_runner.py tests/pydelity/test_context_window.py tests/pydelity/projecting/test_projection.py -k 'a_rerun_with_unchanged_inputs or a_run_stopped_after_a_survey or a_run_that_fails_after_a_new_language or changing_styles_extracts_every_page or with_styles_off_no_request or a_pdf_too_long_for_one_request or a_chain_whose_two_page_window or a_crossing_answer_is_quoted'`
+  gave 11 passes. `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check` on the 17 sources,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/python -B -c` for installed imports and 52 examples via
+  `doctest.testmod` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed. Imports resolved here and docstring coverage was 100%.
+- **Limits and resumption.** macOS, Python 3.13.9. Model choices and
+  private pages remain unassessed. Tester owns the fixture and assertion
+  updates. DEV-048 retains distinct non-text furniture. DEV-061 checks
+  both endpoints of link exclusions. No private inputs, saved run edits,
+  live calls, charges, recovery, test edits, formal disposition, staging
+  or commit. Preserve approval, locked style, frame 1, `AFTER_IMPLEMENTATION`
+  and `FULL_DELIVERABLE`. Pause before DEV-045 with 40 steps done and
+  22 pending.
 
 ---
 

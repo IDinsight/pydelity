@@ -616,6 +616,7 @@ def _coverage_place(
     reason = "uncited" if outcome == "placed" else outcome
     return CoveragePlace(
         **gap.model_dump(),
+        destinations=list(placement.destinations),
         entry_reason=placement.reason if outcome == "left_out" else None,
         path=placement.path if outcome in ("placed", "unknown_path") else None,
         reason="partly_cited" if partly and outcome == "placed" else reason,
@@ -873,16 +874,26 @@ def _holder_fill(
         cell or box holds every place, or when no place is given.
     """
 
-    if not references:
+    paths = [path for ref in references for path in places[ref].holders]
+    if not paths or not all(paths):
         return None
-    others = [
-        {holder for holder, _ in places[reference].holders}
-        for reference in references[1:]
-    ]
-    for holder, fill in places[references[0]].holders:
-        if all(holder in held for held in others):
-            return fill
-    return None
+    # A cell has one assembled fill, copied from its first source.
+    first, fill = paths[0][0]
+    if all(ref == first for ref in references):
+        return fill
+
+    common = set.intersection(*({key for key, _ in path} for path in paths))
+    if not common:
+        return None
+    # A shared ID is insufficient when two pieces reverse the nesting order.
+    orders = {tuple(key for key, _ in path if key in common) for path in paths}
+    if len(orders) != 1:
+        return None
+    order = orders.pop()
+    if len(order) != len(common):
+        return None
+    colors = {color for path in paths for key, color in path if key == order[0]}
+    return colors.pop() if len(colors) == 1 else None
 
 
 def _holds_records(value: _Array) -> bool:

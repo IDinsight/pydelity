@@ -72,6 +72,7 @@ from pydelity.extracting.schemas import (
     AnswerItem,
     AnswerTable,
     Container,
+    ContainerStatus,
     Entry,
     ExtractionCheckResult,
     ExtractionHintResult,
@@ -226,6 +227,16 @@ class _StepRun:
     model: StepModel
     output_folder: Path
     worker: PdfWorker
+
+
+def _container_status(
+    ref: str | None, *, containers: Mapping[str, str], own: str | None = None
+) -> ContainerStatus:
+    """Distinguish a root from a missing, ambiguous or self-referential link."""
+
+    if ref is None:
+        return "root"
+    return "linked" if ref in containers and ref != own else "broken"
 
 
 def _cost_of_page(*, page_index: int, run: _StepRun) -> str:
@@ -631,6 +642,7 @@ def _item(
         container=None
         if item.container is None
         else refs.containers.get(item.container),
+        container_status=_container_status(item.container, containers=refs.containers),
         entries=entries,
         field=None if item.field is None else _field(item.field),
         figure=figure,
@@ -912,7 +924,10 @@ def _page_items(answer: PageAnswer, context: PageContext) -> _PageItems:
                 if container.container is None
                 else container_by_ref.get(container.container)
             ),
-            fill=parse_fill(container.fill),
+            container_status=_container_status(
+                container.container, containers=container_by_ref, own=container.ref
+            ),
+            fill=parse_fill(container.fill) if context.styles else None,
             id=proposal_id(
                 kind=entry.kind, page_index=context.page_index, position=entry.position
             ),

@@ -45,7 +45,11 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, model_validator
 
 # Package Library
-from pydelity.extracting.schemas import FieldItemType, RenderingSettings
+from pydelity.extracting.schemas import (
+    ContainerStatus,
+    FieldItemType,
+    RenderingSettings,
+)
 from pydelity.providers.profiles import Effort
 from pydelity.review import (
     AssemblyCheckName,
@@ -726,8 +730,17 @@ class ContainerPiece(_Output):
     container: str
     """The container's ID in the page file, such as ``p0003-c01``."""
 
+    fill: str | None
+    """The background recorded on this page when styles are enabled."""
+
     page_index: int
     """The page (0-based)."""
+
+    parent: str | None
+    """The enclosing box's ID on this page, when identified."""
+
+    status: ContainerStatus
+    """The status of this page's parent link."""
 
 
 class DecisionInputs(_Output):
@@ -823,7 +836,7 @@ class DocumentContainer(_Output):
     """A bordered or shaded box in the document, which can span pages."""
 
     container: str | None
-    """The ID of the document container this one sits inside, or ``None``."""
+    """The direct parent shared by all pieces, if established."""
 
     fill: str | None
     """The color printed behind its first page container as ``#rrggbb``, or ``None``
@@ -1324,6 +1337,9 @@ class UnitPiece(_Output):
     page_index: int
     """The page (0-based)."""
 
+    status: ContainerStatus
+    """The status of the item's link to its enclosing box on this page."""
+
 
 class UnitReadingPiece(_Output):
     """A page source and the retained range in an assembled cell."""
@@ -1379,7 +1395,7 @@ class Unit(_Output):
     and when no unit holds any of those items."""
 
     container: str | None
-    """The ID of the document container its first piece sits inside, or ``None``."""
+    """The direct container shared by all pieces, if established."""
 
     entries: list[UnitEntry] | None
     """A list's entries in reading order; ``None`` for other kinds."""

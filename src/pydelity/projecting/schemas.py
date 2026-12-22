@@ -45,6 +45,8 @@ type Component = Literal[
 ]
 
 
+type PlacementOutcome = Literal["placed", "left_out", "not_placed", "unknown_path"]
+
 # The model's role in one of projection's requests: the projector, which fills a
 # window, or the verifier, which reviews the projector's answer.
 type ProjectionAgent = Literal["projector", "verifier"]
@@ -62,6 +64,15 @@ class _Output(BaseModel):
     """Base for the models stored in output files."""
 
     model_config = ConfigDict(use_attribute_docstrings=True)
+
+
+class _Destination(_Output):
+    """The mapping decision for one piece of an unplaced unit."""
+
+    page_index: int
+    path: str | None
+    reason: str | None
+    status: PlacementOutcome
 
 
 class Citation(_Output):
@@ -100,6 +111,9 @@ class CoverageComponent(Citation):
 
 class CoveragePlace(CoverageComponent):
     """A place of the reading flow that ``domain.json`` cites only in part, or not."""
+
+    destinations: list[_Destination]
+    """Each piece's route when placement failed or the pieces disagree."""
 
     entry_reason: str | None
     """For a place left out, the reason its entry in the notes gives; else ``None``."""
@@ -255,9 +269,8 @@ class DomainString(_Output):
     """The places whose printed text the string copies, in reading order."""
 
     fill: str | None
-    """The fill, as ``#rrggbb``, of the innermost table cell or box that holds every
-    place the string cites; ``None`` when that holder has no fill or no box holds them
-    all."""
+    """The innermost common cell's fill, or the common box's fill as
+    ``#rrggbb`` when its cited pieces agree. Absent or ambiguous fills are null."""
 
     plain: str | None
     """The plain version of the copied text, as ``document.json`` holds it, when the

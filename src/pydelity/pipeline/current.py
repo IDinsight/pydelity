@@ -2855,6 +2855,11 @@ def document_fingerprint(value: dict[str, Any]) -> str:
         assembly["fingerprint"],
         translation.get("fingerprint"),
         value["unresolved_figures"],
+        [(box["id"], box["container"], box["pieces"]) for box in value["containers"]],
+        [
+            (unit["id"], unit["container"], unit["pieces"])
+            for unit in [*units, *value["furniture"]]
+        ],
     ]
     # Bind local checks to the result so a change can reuse the original
     # chain answers and reviews without trusting the units they produced.
@@ -3114,11 +3119,11 @@ def read(path: Path, *, validate: bool = False) -> bytes:
     ):
         raise FileNotFoundError(path)
     data = path.read_bytes()
-    # An intact document can predate the required picture links. Withhold
-    # it before schema validation, just as we do for its dependents. Let
-    # the reader diagnose damage when the actual bytes have changed.
+    # Withhold intact pages and documents lacking required relationship
+    # evidence before decoding them, including when read on their own.
+    # Let the reader diagnose damage when the actual bytes have changed.
     if (
-        (not validate or name == "document.json")
+        (not validate or name == "document.json" or name.startswith("pages/"))
         and not _matches_data(data=data, entry=entry, name=name)
         and (not validate or _digest(data) == entry.sha256)
     ):

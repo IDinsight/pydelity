@@ -70,6 +70,7 @@ from pydelity.errors import AssemblyError
 from pydelity.extracting.readings import _place_cells
 from pydelity.extracting.schemas import (
     Container,
+    ContainerStatus,
     Entry,
     Item,
     PageFile,
@@ -111,12 +112,76 @@ _SEPARATORS = {"newline": "\n", "no_space": "", "space": " "}
 type _BoxForm = Literal["table", "container", "furniture"]
 
 
-class _Extent(NamedTuple):
-    """Map original offsets by shift, clipped to the retained destination interval."""
+class _Ancestry:
+    """Resolve links by page and local ID, including after document reload."""
 
-    shift: int
-    start: int
-    end: int
+    def __init__(self, containers: Sequence[DocumentContainer]) -> None:
+        """Withhold ambiguous targets even if one of them looks plausible."""
+
+        self._pieces: dict[tuple[int, str], tuple[str, ContainerPiece] | None] = {}
+        for box in containers:
+            for piece in box.pieces:
+                key = piece.page_index, piece.container
+                self._pieces[key] = None if key in self._pieces else (box.id, piece)
+
+    def parent(self, pieces: Sequence[ContainerPiece | UnitPiece]) -> str | None:
+        """Summarize only direct links supported by every piece."""
+
+        parents = set()
+        for piece in pieces:
+            path = self.walk(piece)
+            if not path.boxes:
+                return None
+            if isinstance(piece, ContainerPiece) and (
+                path.boxes[-1][1].parent == piece.container
+            ):
+                return None
+            parents.add(path.boxes[0][0])
+        return next(iter(parents)) if len(parents) == 1 else None
+
+    def walk(self, piece: ContainerPiece | UnitPiece) -> "_BoxPath":
+        """Stop before a missing, ambiguous or repeated box on this page."""
+
+        seen: set[str] = set()
+        if isinstance(piece, ContainerPiece):
+            own = self._pieces.get((piece.page_index, piece.container))
+            if own is None:
+                return _BoxPath(boxes=(), piece=piece, status="broken")
+            seen.add(own[0])
+            target = piece.parent
+        else:
+            target = piece.container
+        status = piece.status
+        boxes: list[tuple[str, ContainerPiece]] = []
+        while status == "linked" and target is not None:
+            found = self._pieces.get((piece.page_index, target))
+            # Read the next edge from the local piece. Two local boxes
+            # in one continuation group cannot be nested in themselves.
+            if found is None or found[0] in seen:
+                break
+            seen.add(found[0])
+            boxes.append(found)
+            _, box = found
+            target, status = box.parent, box.status
+        if status != "root" or target is not None:
+            status = "broken"
+        elif boxes:
+            status = "linked"
+        return _BoxPath(boxes=tuple(boxes), piece=piece, status=status)
+
+
+class _BoxPath(NamedTuple):
+    """One local walk, with each proven box paired with its document ID."""
+
+    piece: ContainerPiece | UnitPiece
+    boxes: tuple[tuple[str, ContainerPiece], ...]
+    status: ContainerStatus
+
+    @property
+    def ids(self) -> tuple[str, ...]:
+        """List the enclosing boxes from innermost to outermost."""
+
+        return tuple(key for key, _ in self.boxes)
 
 
 @dataclass(frozen=True)
@@ -180,6 +245,14 @@ class _BreakPages:
             page_index=index,
             step="assembly",
         )
+
+
+class _Extent(NamedTuple):
+    """Map original offsets by shift, clipped to the retained destination interval."""
+
+    shift: int
+    start: int
+    end: int
 
 
 class _Groups:
@@ -448,7 +521,7 @@ def _answer_table(table: TableAnswer, *, context: "ChainContext") -> UnitTable:
 
 
 def _answer_unit(
-    unit: ChainUnit, *, containers: Mapping[str, str], context: "ChainContext"
+    unit: ChainUnit, *, containers: _Ancestry, context: "ChainContext"
 ) -> Unit:
     """Build a unit from one unit of a chain's answer that passed every check.
 
@@ -457,7 +530,7 @@ def _answer_unit(
     unit
         The answer's unit.
     containers
-        The ID of each page container's document container, by page container ID.
+        The page boxes indexed by page and local ID.
     context
         The chain's context.
 
@@ -465,9 +538,9 @@ def _answer_unit(
     -------
     Unit
         The unit, its text copied from the page files and joined, with no section
-        path and its caption not yet linked. Its ID and container come from its
-        first piece, and its role and label from its first piece whose item has the
-        unit's kind, or from its first piece when none has.
+        path and its caption not yet linked. Its first piece gives its ID.
+        Its role and label come from the first piece of the unit's kind,
+        or from the first piece when none has that kind.
     """
 
     if unit.item is not None:
@@ -490,7 +563,7 @@ def _answer_unit(
     unit_id = f"u-{first.id}"
     return Unit(
         caption_of=None,
-        container=None if first.container is None else containers.get(first.container),
+        container=containers.parent(pieces),
         entries=None
         if unit.entries is None
         else [
@@ -1266,7 +1339,7 @@ def _item_atoms(item: Item, *, page_index: int) -> list["Reference"]:
 def _item_unit(
     item: Item,
     *,
-    containers: Mapping[str, str],
+    containers: _Ancestry,
     page_index: int,
     placed: Mapping[str, tuple[str, int, int]],
 ) -> Unit:
@@ -1277,7 +1350,7 @@ def _item_unit(
     item
         The item.
     containers
-        The ID of each page container's document container, by page container ID.
+        The page boxes indexed by page and local ID.
     page_index
         The item's page (0-based).
     placed
@@ -1291,9 +1364,18 @@ def _item_unit(
     """
 
     unit_id = f"u-{item.id}"
+    piece = UnitPiece(
+        bbox=item.bbox,
+        bbox_valid=item.bbox_valid,
+        container=item.container,
+        entries=None if item.entries is None else [entry.id for entry in item.entries],
+        item=item.id,
+        page_index=page_index,
+        status=item.container_status,
+    )
     return Unit(
         caption_of=None,
-        container=None if item.container is None else containers.get(item.container),
+        container=containers.parent([piece]),
         entries=_entries(item, page_index=page_index, unit_id=unit_id),
         field=_field(item),
         figure=_figure(item),
@@ -1303,18 +1385,7 @@ def _item_unit(
         label=item.label,
         latex=item.latex,
         pages=[page_index],
-        pieces=[
-            UnitPiece(
-                bbox=item.bbox,
-                bbox_valid=item.bbox_valid,
-                container=item.container,
-                entries=None
-                if item.entries is None
-                else [entry.id for entry in item.entries],
-                item=item.id,
-                page_index=page_index,
-            )
-        ],
+        pieces=[piece],
         role=item.role,
         section_path=[],
         section_path_text=[],
@@ -2552,6 +2623,7 @@ def _unit_pieces(
                 else [entry.id for entry in item.entries if entry.id in named],
                 item=item.id,
                 page_index=page_index,
+                status=item.container_status,
             )
         )
     return pieces
@@ -3491,7 +3563,7 @@ class WindowContext:
 
 
 def answer_units(
-    answer: ChainAnswer, *, containers: Mapping[str, str], context: ChainContext
+    answer: ChainAnswer, *, containers: _Ancestry, context: ChainContext
 ) -> list[Unit]:
     """Build a chain's units from its answer, copying and joining the page text.
 
@@ -3508,8 +3580,7 @@ def answer_units(
     answer
         The chain's answer.
     containers
-        The ID of each page container's document container, by page container ID,
-        from `container_ids`.
+        The page boxes indexed by page and local ID.
     context
         The chain's context.
 
@@ -3726,7 +3797,7 @@ def broken_readings(answer: ChainAnswer, *, context: ChainContext) -> bool:
                 expected[sources] += 1
     if not expected:
         return False
-    units = answer_units(answer, containers={}, context=context)
+    units = answer_units(answer, containers=_Ancestry([]), context=context)
     actual = Counter(
         tuple(_source_atom(piece.source) for piece in reading.pieces)
         for unit in units
@@ -3794,27 +3865,6 @@ def check_atoms(
         )._for_display(
             "Assembly could not account for every piece. No document.json was written."
         )
-
-
-def container_ids(containers: Sequence[DocumentContainer]) -> dict[str, str]:
-    """Map each page container to the document container it belongs to.
-
-    Parameters
-    ----------
-    containers
-        The document containers, from `merge_containers`.
-
-    Returns
-    -------
-    dict[str, str]
-        The document container's ID by page container ID.
-    """
-
-    return {
-        piece.container: container.id
-        for container in containers
-        for piece in container.pieces
-    }
 
 
 def find_chains(
@@ -3896,16 +3946,13 @@ def in_reading_order(units: Iterable[Unit], *, pages: Sequence[PageFile]) -> lis
     return sorted(units, key=lambda unit: places[unit.pieces[0].item])
 
 
-def item_units(
-    *, containers: Mapping[str, str], pages: Sequence[PageFile]
-) -> list[Unit]:
+def item_units(*, containers: _Ancestry, pages: Sequence[PageFile]) -> list[Unit]:
     """Copy every item of every page into a unit of its own, in reading order.
 
     Parameters
     ----------
     containers
-        The ID of each page container's document container, by page container ID,
-        from `container_ids`.
+        The page boxes indexed by page and local ID.
     pages
         Every page's page file, in page order.
 
@@ -4090,8 +4137,8 @@ def merge_containers(
 
     Every page container belongs to one document container, alone or with the
     containers it continues into. A document container takes its ID, label and fill
-    from its first page container, and its parent is the document container of that
-    page container's parent.
+    from its first page container. Its pieces keep their individual parent
+    links and fills. Only a shared direct parent appears on the merged box.
 
     Parameters
     ----------
@@ -4123,10 +4170,9 @@ def merge_containers(
     merged = []
     for group in members:
         first = found[group[0]][1]
-        parent = None if first.container is None else ids.get(first.container)
         merged.append(
             DocumentContainer(
-                container=None if parent == ids[first.id] else parent,
+                container=None,
                 fill=first.fill,
                 id=ids[first.id],
                 label=first.label,
@@ -4136,12 +4182,18 @@ def merge_containers(
                         bbox=found[member][1].bbox,
                         bbox_valid=found[member][1].bbox_valid,
                         container=member,
+                        fill=found[member][1].fill,
                         page_index=found[member][0],
+                        parent=found[member][1].container,
+                        status=found[member][1].container_status,
                     )
                     for member in group
                 ],
             )
         )
+    ancestry = _Ancestry(merged)
+    for box in merged:
+        box.container = ancestry.parent(box.pieces)
     return merged
 
 

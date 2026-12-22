@@ -36,11 +36,12 @@ type AssemblyCheckName = Literal[
     "plain_versions",
 ]
 
-# Assembly's other review issues, which never send an answer back: a chain left
-# split, a contents-page entry or bookmark that matches no heading in the outline, a
-# heading the outline leaves out, and a verdict value assembly could not apply.
+# Assembly also reports split chains, broken or inconsistent physical paths,
+# unmatched titles, omitted headings and verdicts it could not apply. These
+# issues never send an answer back.
 type AssemblyIssueName = Literal[
     "chain_split",
+    "container_ancestry",
     "contents_unmatched",
     "heading_left_out",
     "verdict_not_applied",

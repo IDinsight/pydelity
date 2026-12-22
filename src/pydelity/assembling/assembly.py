@@ -92,11 +92,11 @@ from pydelity.assembling.chains import (
     Chain,
     ChainContext,
     OutlineContext,
+    _Ancestry,
     answer_units,
     apply_verdict,
     chain_context,
     check_atoms,
-    container_ids,
     find_chains,
     in_reading_order,
     item_units,
@@ -111,6 +111,7 @@ from pydelity.assembling.chains import (
     unresolved_figures,
     window_context,
 )
+from pydelity.assembling.evidence import _ancestry_issues
 from pydelity.assembling.llm import (
     ARBITER,
     JOINER,
@@ -1009,6 +1010,9 @@ def _build(  # noqa: PLR0913 - document inputs and logging
     check_atoms(furniture=furniture, left_out=left_out, pages=pages, units=flow)
     unresolved = unresolved_figures(pages=pages, units=units)
     issues.extend(_figure_issue(link) for link in unresolved)
+    issues.extend(
+        _ancestry_issues(containers=plan.containers, styles=config.styles, units=units)
+    )
 
     if not quiet:
         split = sum(issue.check == "chain_split" for issue in issues)
@@ -1701,7 +1705,7 @@ def _join_units(
         The units in reading order, with the chain answers used and what they found.
     """
 
-    ids = container_ids(containers)
+    ancestry = _Ancestry(containers)
     issues: list[ReviewIssue] = []
     joined: set[str] = set()
     left_out: list[LeftOut] = []
@@ -1725,7 +1729,7 @@ def _join_units(
         )
         records.append(record)
         if kept.joined and all(check.passed for check in checks):
-            units += answer_units(kept, containers=ids, context=planned.context)
+            units += answer_units(kept, containers=ancestry, context=planned.context)
             joined.update(chain.items)
             left_out += planned.context.left_out
         else:
@@ -1743,7 +1747,7 @@ def _join_units(
 
     units += [
         unit
-        for unit in item_units(containers=ids, pages=pages)
+        for unit in item_units(containers=ancestry, pages=pages)
         if unit.pieces[0].item not in joined
     ]
     return _Joined(

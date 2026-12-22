@@ -334,17 +334,11 @@ class SchemaNotesFile(_Output):
     It holds the domain schema in use, and where the document's content goes in it.
     A schema node is named by its JSON Pointer, ``""`` for the root.
 
-    Each unit of ``document.json`` goes where the most specific entry puts it. A
-    section's heading unit goes with its section. Any other unit goes where its own
-    entry in ``parts`` puts it. Without one, it goes where the entry of the innermost
-    box holding it puts it, among the boxes with an entry in ``parts``. A box holds
-    the units whose ``container`` is that box or a box inside it. Without such a box,
-    a unit goes where the entry of its section, the last ID of its ``section_path``,
-    puts it, and with an empty ``section_path``, where ``before_first_heading`` puts
-    it. A unit whose section is left out goes nowhere unless it or a box holding it
-    has an entry. Page furniture outside the reading flow follows the same rule by its
-    own ``section_path``. With an empty one and no ``before_first_heading`` entry, it
-    goes nowhere.
+    A section's heading goes with its section. Other units use their own entry
+    in ``parts`` when present. Otherwise each piece uses the nearest mapped box
+    on its page. A complete path without a mapped box uses the unit's section
+    or ``before_first_heading``. Furniture outside the reading flow can use only
+    an entry for itself or a box. All pieces must agree on one destination.
     """
 
     answer: AnswerRecord | None

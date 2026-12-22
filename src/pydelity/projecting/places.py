@@ -7,8 +7,8 @@ table cell as ``<unit id>/r<row>/c<cell>``. Rows count from 0 in the table's row
 and a cell is its position in its row's list of cells, from 0. A place's printed
 lines are its printed texts with each list entry's starting with its marker and a
 space, when ``document.json`` records one. Quotes are checked against them. A place's
-holders are the table cell it is, when it is one, then the boxes that hold its unit,
-innermost first, each with its fill. A unit of page furniture sorts just before the
+holders follow its own sources, from a cell out through the enclosing boxes on
+each page, each with its local fill. A unit of page furniture sorts just before the
 first unit of the reading flow printed on its first page or a later one, so a page's
 header sorts at the start of that page's content.
 
@@ -45,12 +45,11 @@ import unicodedata
 
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Literal
 
 # Package Library
+from pydelity.assembling.chains import _Ancestry, _BoxPath
 from pydelity.assembling.evidence import Evidence
 from pydelity.assembling.schemas import (
-    DocumentContainer,
     DocumentFile,
     Source,
     Text,
@@ -59,7 +58,7 @@ from pydelity.assembling.schemas import (
     UnitReading,
     UnitTable,
 )
-from pydelity.projecting.schemas import Component
+from pydelity.projecting.schemas import Component, PlacementOutcome, _Destination
 from pydelity.proposing.schemas import SchemaNotesFile
 from pydelity.proposing.validators import schema_nodes
 
@@ -74,10 +73,7 @@ _FURNITURE_RANK = 0
 # Each run of whitespace, which the whitespace-free form drops.
 _WHITESPACE = re.compile(r"\s+")
 
-# What happened to a unit of the reading flow: its entry places it at a schema node,
-# its entry leaves it out, no entry places it, or its entry names a path that is no
-# node of the domain schema. Only placed units are sent to be filled.
-type PlacementOutcome = Literal["placed", "left_out", "not_placed", "unknown_path"]
+type _Holders = tuple[tuple[str, str | None], ...]
 
 
 @dataclass(frozen=True)
@@ -132,6 +128,84 @@ class _Printed:
     prefix: str = ""
 
 
+class _Routing:
+    """Resolve the same mapping independently along every page path."""
+
+    def __init__(self, document: DocumentFile, *, notes: SchemaNotesFile) -> None:
+        """Index physical links separately from outline membership."""
+
+        self._entries = _entries(notes)
+        self._headings = {node.unit for node in document.outline.nodes}
+        self._index = _Ancestry(document.containers)
+        self._nodes = {pointer for pointer, _ in schema_nodes(notes.domain_schema)}
+
+    def _destination(
+        self, path: _BoxPath, *, furniture: bool, unit: Unit
+    ) -> _Destination:
+        """Explain a missing route or an invalid exclusion on this page."""
+
+        entry = self._entry(path, furniture=furniture, unit=unit)
+        status = _outcome(entry, nodes=self._nodes)
+        if entry is None:
+            reason = (
+                "No mapping before the broken box link."
+                if path.status == "broken"
+                else "No applicable mapping."
+            )
+        elif status == "not_placed":
+            reason = "The exclusion has no nonblank reason."
+        else:
+            reason = entry.reason
+        return _Destination(
+            page_index=path.piece.page_index,
+            path=entry.path if entry else None,
+            reason=reason,
+            status=status,
+        )
+
+    def _entry(self, path: _BoxPath, *, furniture: bool, unit: Unit) -> _Entry | None:
+        """Keep a section heading's own entry and otherwise prefer explicit parts."""
+
+        if not furniture and unit.id in self._headings:
+            return self._entries.get(f"section:{unit.id}")
+        for key in (unit.id, *path.ids):
+            if entry := self._entries.get(f"part:{key}"):
+                return entry
+        if furniture or path.status == "broken":
+            return None
+        if unit.section_path:
+            return self._entries.get(f"section:{unit.section_path[-1]}")
+        return self._entries.get(_BEFORE_FIRST_HEADING)
+
+    def placement(self, unit: Unit, *, furniture: bool) -> "Placement":
+        """Place the intact unit only when all pieces give the same result."""
+
+        routes = tuple(
+            self._destination(self._index.walk(piece), furniture=furniture, unit=unit)
+            for piece in unit.pieces
+        )
+        choices = {
+            (
+                route.status,
+                route.path,
+                route.reason if route.status == "left_out" else None,
+            )
+            for route in routes
+        }
+        if len(choices) == 1:
+            outcome, path, reason = choices.pop()
+        else:
+            outcome, path, reason = "not_placed", None, None
+        return Placement(
+            destinations=routes if outcome in ("not_placed", "unknown_path") else (),
+            outcome=outcome,
+            path=path,
+            reason=reason,
+            section=_section(unit, headings=set() if furniture else self._headings),
+            unit=unit.id,
+        )
+
+
 @dataclass(frozen=True)
 class Place:
     """A place in ``document.json``: a unit, or a list entry, table row or cell in one.
@@ -141,9 +215,8 @@ class Place:
     furniture
         Whether it is a unit of page furniture or inside one.
     holders
-        The table cell it is, when it is one, then the boxes that hold its unit,
-        innermost first, each as its reference or ID and its fill as ``#rrggbb`` or
-        ``None``.
+        The holders of each contributing piece, innermost first. A cell
+        precedes the boxes on that page. Each holder has its ID and fill.
     id
         The place's reference, such as ``u-p0003-007``, ``u-p0003-007.2``,
         ``u-p0003-007/r2`` or ``u-p0003-007/r2/c1``.
@@ -170,7 +243,7 @@ class Place:
     """
 
     furniture: bool
-    holders: tuple[tuple[str, str | None], ...]
+    holders: tuple[_Holders, ...]
     id: str
     pages: tuple[int, ...]
     parts: tuple[_Printed, ...]
@@ -229,6 +302,8 @@ class Placement:
 
     Attributes
     ----------
+    destinations
+        The routes to report when the unit could not be placed.
     outcome
         What happened to the unit.
     path
@@ -249,6 +324,7 @@ class Placement:
     reason: str | None
     section: str | None
     unit: str
+    destinations: tuple[_Destination, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -296,68 +372,13 @@ class Window:
     units: tuple[str, ...]
 
 
-def _box_entry(
-    unit: Unit, *, boxes: dict[str, DocumentContainer], entries: dict[str, _Entry]
-) -> _Entry | None:
-    """Find the entry of the innermost box holding a unit that has one.
-
-    Parameters
-    ----------
-    unit
-        The unit.
-    boxes
-        The document's boxes, by ID.
-    entries
-        The notes' entries, by ID.
-
-    Returns
-    -------
-    _Entry | None
-        The entry of the first box with an entry in ``parts``, walking from the
-        unit's box to the box holding it and so on, or ``None``. The walk stops at a
-        box seen before.
-    """
-
-    seen: set[str] = set()
-    box_id = unit.container
-    while box_id is not None and box_id not in seen:
-        seen.add(box_id)
-        entry = entries.get(f"part:{box_id}")
-        if entry is not None:
-            return entry
-        box = boxes.get(box_id)
-        box_id = None if box is None else box.container
-    return None
-
-
 def _box_holders(
-    unit: Unit, *, boxes: Mapping[str, DocumentContainer]
-) -> tuple[tuple[str, str | None], ...]:
-    """List the boxes that hold a unit, innermost first, each with its fill.
+    sources: Iterable[Source], *, boxes: Mapping[tuple[int, str], _Holders]
+) -> tuple[_Holders, ...]:
+    """Keep one path per contributing item, including any missing support."""
 
-    Parameters
-    ----------
-    unit
-        The unit.
-    boxes
-        The document's boxes, by ID.
-
-    Returns
-    -------
-    tuple[tuple[str, str | None], ...]
-        Each box's ID and fill, walking from the unit's box to the box holding it and
-        so on. The walk stops at a box seen before or not in the document.
-    """
-
-    holders: list[tuple[str, str | None]] = []
-    seen: set[str] = set()
-    box_id = unit.container
-    while box_id is not None and box_id in boxes and box_id not in seen:
-        seen.add(box_id)
-        box = boxes[box_id]
-        holders.append((box_id, box.fill))
-        box_id = box.container
-    return tuple(holders)
+    keys = dict.fromkeys((source.page_index, source.item) for source in sources)
+    return tuple(boxes.get(key, ()) for key in keys) or ((),)
 
 
 def _context(unit_ids: Sequence[str], *, layout: _Layout) -> tuple[str, ...]:
@@ -517,14 +538,14 @@ def _outcome(entry: _Entry | None, *, nodes: set[str]) -> PlacementOutcome:
     Returns
     -------
     PlacementOutcome
-        ``not_placed`` with no entry, ``left_out`` when the entry gives no path,
-        ``placed`` when its path names a schema node, else ``unknown_path``.
+        An exclusion needs a reason. Otherwise report the missing entry
+        or the validity of the schema path.
     """
 
     if entry is None:
         return "not_placed"
     if entry.path is None:
-        return "left_out"
+        return "left_out" if entry.reason and entry.reason.strip() else "not_placed"
     if entry.path in nodes:
         return "placed"
     return "unknown_path"
@@ -612,7 +633,12 @@ def _section(unit: Unit, *, headings: set[str]) -> str | None:
 
 
 def _table_places(
-    table: UnitTable, *, children: Mapping[str, _Printed], parent: Place, start: int
+    table: UnitTable,
+    *,
+    boxes: Mapping[tuple[int, str], _Holders],
+    children: Mapping[str, _Printed],
+    parent: Place,
+    start: int,
 ) -> list[Place]:
     """List a table's rows and cells in reading order.
 
@@ -620,6 +646,8 @@ def _table_places(
     ----------
     table
         The unit's table.
+    boxes
+        Physical holders by page and source item.
     children
         Printed parts by entry or cell ID.
     parent
@@ -643,7 +671,10 @@ def _table_places(
             cells.append(
                 Place(
                     furniture=parent.furniture,
-                    holders=((key, cell.fill), *parent.holders),
+                    holders=tuple(
+                        ((key, cell.fill), *path)
+                        for path in _box_holders(cell.sources, boxes=boxes)
+                    ),
                     id=key,
                     pages=_pages(cell.sources, fallback=parent.pages),
                     parts=() if cell.text is None else (children[key],),
@@ -652,15 +683,13 @@ def _table_places(
                     within=(parent.id, row_id),
                 )
             )
+        sources = [source for cell in row for source in cell.sources]
         places.append(
             Place(
                 furniture=parent.furniture,
-                holders=parent.holders,
+                holders=_box_holders(sources, boxes=boxes),
                 id=row_id,
-                pages=_pages(
-                    (source for cell in row for source in cell.sources),
-                    fallback=parent.pages,
-                ),
+                pages=_pages(sources, fallback=parent.pages),
                 parts=tuple(part for child in cells for part in child.parts),
                 position=position,
                 within=(parent.id,),
@@ -692,49 +721,6 @@ def _top_section(unit: Unit, *, headings: set[str]) -> str | None:
     return unit.id if unit.id in headings else None
 
 
-def _unit_entry(
-    unit: Unit,
-    *,
-    boxes: dict[str, DocumentContainer],
-    entries: dict[str, _Entry],
-    headings: set[str],
-) -> _Entry | None:
-    """Find the most specific entry for a unit of the reading flow.
-
-    Parameters
-    ----------
-    unit
-        The unit.
-    boxes
-        The document's boxes, by ID.
-    entries
-        The notes' entries, by ID.
-    headings
-        The heading units of the outline's sections.
-
-    Returns
-    -------
-    _Entry | None
-        For a section's heading unit, its section's entry. Otherwise the unit's own
-        entry in ``parts``, else the entry of the innermost box holding it that has
-        one, else its section's entry, the last ID of its ``section_path``, else,
-        with an empty ``section_path``, the entry for the text before the first
-        heading. ``None`` when that entry is missing.
-    """
-
-    if unit.id in headings:
-        return entries.get(f"section:{unit.id}")
-    own = entries.get(f"part:{unit.id}")
-    if own is not None:
-        return own
-    box = _box_entry(unit, boxes=boxes, entries=entries)
-    if box is not None:
-        return box
-    if unit.section_path:
-        return entries.get(f"section:{unit.section_path[-1]}")
-    return entries.get(_BEFORE_FIRST_HEADING)
-
-
 def _unit_parts(unit: Unit) -> Iterator[_Printed]:
     """Attach each printed text to its source, including extra retained content."""
 
@@ -759,8 +745,8 @@ def _unit_parts(unit: Unit) -> Iterator[_Printed]:
 def _unit_places(
     unit: Unit,
     *,
-    boxes: tuple[tuple[str, str | None], ...],
     furniture: bool,
+    index: _Ancestry,
     position: tuple[int, ...],
 ) -> list[Place]:
     """List a unit and its list entries, or its table's rows and cells, as places.
@@ -769,10 +755,10 @@ def _unit_places(
     ----------
     unit
         The unit.
-    boxes
-        The boxes that hold the unit, from `_box_holders`.
     furniture
         Whether the unit is page furniture.
+    index
+        The document's physical box index.
     position
         The unit's position, from `unit_positions`.
 
@@ -782,10 +768,16 @@ def _unit_places(
         The unit, then its list entries, then its table's rows and cells.
     """
 
+    boxes = {
+        (piece.page_index, piece.item): tuple(
+            (key, box.fill) for key, box in index.walk(piece).boxes
+        )
+        for piece in unit.pieces
+    }
     parts = tuple(_unit_parts(unit))
     parent = Place(
         furniture=furniture,
-        holders=boxes,
+        holders=tuple(boxes.values()) or ((),),
         id=unit.id,
         pages=tuple(unit.pages),
         parts=parts,
@@ -798,20 +790,24 @@ def _unit_places(
     entries = [
         Place(
             furniture=furniture,
-            holders=boxes,
+            holders=_box_holders(entry.sources, boxes=boxes),
             id=entry.id,
             pages=_pages(entry.sources, fallback=parent.pages),
             parts=(children[entry.id],),
-            position=(*position, index),
+            position=(*position, number),
             within=(unit.id,),
         )
-        for index, entry in enumerate(unit.entries or ())
+        for number, entry in enumerate(unit.entries or ())
     ]
     places = [parent, *entries]
     if unit.table is not None:
         places.extend(
             _table_places(
-                children=children, parent=parent, start=len(entries), table=unit.table
+                boxes=boxes,
+                children=children,
+                parent=parent,
+                start=len(entries),
+                table=unit.table,
             )
         )
     return places
@@ -862,7 +858,8 @@ def document_places(
         entries or its table's rows and cells, by reference, in reading order.
     """
 
-    boxes = {box.id: box for box in document.containers}
+    if evidence is None:
+        evidence = Evidence(document)
     positions = unit_positions(document)
     found = [
         place
@@ -870,16 +867,14 @@ def document_places(
         for unit in units
         for place in _unit_places(
             unit,
-            boxes=_box_holders(unit, boxes=boxes),
             furniture=furniture,
+            index=evidence.index,
             position=positions[unit.id],
         )
     ]
     indexed = {
         place.id: place for place in sorted(found, key=lambda place: place.position)
     }
-    if evidence is None:
-        evidence = Evidence(document)
     for figure in evidence.owners:
         cell = str(evidence.cells[figure][0]["place"])
         indexed[figure] = replace(indexed[figure], cell=cell)
@@ -1033,49 +1028,30 @@ def place_furniture(
         section is the last ID of its ``section_path``, or ``None``.
     """
 
-    entries = _entries(notes)
-    boxes = {box.id: box for box in document.containers}
-    nodes = {pointer for pointer, _ in schema_nodes(notes.domain_schema)}
-
+    routing = _Routing(document, notes=notes)
     printed: set[tuple[str, str]] = set()
     placements: list[Placement] = []
     for unit in document.furniture:
-        entry = entries.get(f"part:{unit.id}")
-        if entry is None:
-            entry = _box_entry(unit, boxes=boxes, entries=entries)
-        if (
-            entry is None
-            or entry.path is None
-            or _outcome(entry, nodes=nodes) != "placed"
-        ):
+        route = routing.placement(unit, furniture=True)
+        if route.outcome != "placed" or route.path is None:
             continue
         text = whitespace_free_form(
             "\n".join(text.text for text in printed_texts(unit))
         )
-        if (entry.path, text) in printed:
+        if (route.path, text) in printed:
             continue
-        printed.add((entry.path, text))
-        placements.append(
-            Placement(
-                outcome="placed",
-                path=entry.path,
-                reason=None,
-                section=_section(unit, headings=set()),
-                unit=unit.id,
-            )
-        )
+        printed.add((route.path, text))
+        placements.append(route)
     return placements
 
 
 def place_units(document: DocumentFile, *, notes: SchemaNotesFile) -> list[Placement]:
     """Find where each unit of the reading flow goes, by the notes' entries.
 
-    A section's heading unit goes with its section. Any other unit goes where its own
-    entry in ``parts`` puts it, else where the entry of the innermost box holding it
-    puts it, else where its section's entry puts it, else, before the first heading,
-    where the entry for that text puts it. When the notes give a section, unit or
-    box twice, the first entry counts. An entry that names no schema node does not
-    stop the run.
+    Each piece follows its own physical links unless the section heading
+    or an explicit unit entry supplies the destination. A broken link blocks
+    fallback to the section or preamble. The first entry for each ID counts.
+    Disagreement leaves the whole unit unplaced.
 
     Parameters
     ----------
@@ -1090,25 +1066,8 @@ def place_units(document: DocumentFile, *, notes: SchemaNotesFile) -> list[Place
         One placement per unit of the reading flow, in reading order.
     """
 
-    entries = _entries(notes)
-    boxes = {box.id: box for box in document.containers}
-    headings = {node.unit for node in document.outline.nodes}
-    nodes = {pointer for pointer, _ in schema_nodes(notes.domain_schema)}
-
-    placements: list[Placement] = []
-    for unit in document.units:
-        entry = _unit_entry(unit, boxes=boxes, entries=entries, headings=headings)
-        outcome = _outcome(entry, nodes=nodes)
-        placements.append(
-            Placement(
-                outcome=outcome,
-                path=None if entry is None else entry.path,
-                reason=entry.reason if entry and outcome == "left_out" else None,
-                section=_section(unit, headings=headings),
-                unit=unit.id,
-            )
-        )
-    return placements
+    routing = _Routing(document, notes=notes)
+    return [routing.placement(unit, furniture=False) for unit in document.units]
 
 
 def printed_texts(unit: Unit) -> list[Text]:

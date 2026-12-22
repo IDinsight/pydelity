@@ -385,6 +385,7 @@ def container_line(container: Container, page: PageFile) -> str:
             "id": container.id,
             "label": container.label,
             "container": container.container,
+            "container_status": container.container_status,
             "box": _box(container.bbox, page) if container.bbox_valid else None,
         }
     )
@@ -415,6 +416,7 @@ def item_line(item: Item, page: PageFile) -> str:
         "role": item.role.value,
         "label": item.label,
         "container": item.container,
+        "container_status": item.container_status,
         "caption_of": item.caption_of,
         "caption_of_page": item.caption_of_page,
         "box": _box(item.bbox, page) if item.bbox_valid else None,

@@ -66,6 +66,8 @@ _MARKED_FIELD_TYPES = frozenset({"checkbox", "radio"})
 # The order in which a page's columns of vertical text are read.
 type ColumnOrder = Literal["left_to_right", "right_to_left"]
 
+type ContainerStatus = Literal["root", "linked", "broken"]
+
 # The type of a field item: a text box or line, a checkbox, a radio button, a choice
 # among options, or a signature.
 type FieldItemType = Literal["text", "checkbox", "radio", "choice", "signature"]
@@ -386,6 +388,9 @@ class Container(_Output):
     container: str | None
     """The ID of the container this box sits inside, or ``None``."""
 
+    container_status: ContainerStatus
+    """Whether the parent is absent, identified or unresolved on this page."""
+
     fill: str | None
     """The color printed behind the box as ``#rrggbb``, or ``None`` when it is white
     or the page's background."""
@@ -599,6 +604,9 @@ class Item(_Output):
 
     container: str | None
     """The ID of the container the item sits inside, or ``None``."""
+
+    container_status: ContainerStatus
+    """Whether the enclosing box is absent, identified or unresolved."""
 
     entries: list[Entry] | None
     """A list's entries in reading order; ``None`` for other kinds."""
