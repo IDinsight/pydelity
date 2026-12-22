@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Thirty-two of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Thirty-three of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -169,9 +169,11 @@ states and options by declared type, completing the assigned work for
 [F-041](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-041).
 DEV-039 includes printed options in line and language checks through
 correction, translation and reuse for I-83.
-The totals are 17 of 32 findings and 34 of 77 primary cases.
+DEV-040 flags unsupported checkbox and radio repeats during judgment,
+correction and reuse for I-41.
+The totals are 17 of 32 findings and 35 of 77 primary cases.
 Formal disposition remains with Reviewer. All 18 batches and resolved
-controls remain in the plan. Pause for continuation with DEV-040 only.
+controls remain in the plan. Pause for continuation with DEV-041 only.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -10335,7 +10337,7 @@ tokens separately.
 
 ### DEV-040 — Compare structured states under the repeat rule
 
-`Status`: `PENDING` `Depends On`: `DEV-013` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-013` `Acceptance`:
 `AC-016, AC-029, AC-030`
 
 Batch 14 · I-41
@@ -10361,6 +10363,98 @@ text or classify images.
 Run `verifying/test_validators.py`. Contrast opposite and equal unlabeled states
 before a continuation and a pair with no comparable evidence. Check the first
 discrepancy, repeated ruling, retry budget and preserved non-strict behavior.
+
+**Developer self-check · I-41**
+
+- **Assessment.** Started clean at
+  `3f687b1117d316147c0d077dac4c913fb758a7ff` on `tz6/evals` in
+  `/Users/tzz/Projects/private/idi/pydelity`. The `src` and `tests`
+  trees were `b968d7291fef0d40ca872295bad29cece085ee4b` and
+  `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan and state
+  SHA-256 prefixes were `b4bfe4a5dd2d74c5` and `a5bd0c74e19dbc2f`.
+  Reconciled both I-41 accounts with frame 1, DEV-013 and batch 14.
+  Scope, design, context, verification, review, decisions and both
+  issue reports matched DEV-037. On the six changed sources,
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `e7dad7d5f7965d37ad6fa7909169cc9b64cf404bdfbc9fdcc53aad40caa75205`.
+- **Problem.** The repeat check skipped empty item text even when
+  `field.checked` held the answer. Both judgments passed all nine
+  checks on opposite states. Assembly omitted the second control.
+  Projection kept `true` with no gap, warning or pending work on
+  resume. Removing the claim kept both fields and exposed two
+  uncited places with the same scripted projection.
+- **Fix.** Share the state comparison in `verifying/schemas.py`
+  between `verifying/validators.py` and `pipeline/current.py`.
+  Compare recorded booleans on the same control type and normalized
+  printed prompt, including two unlabeled controls. An equal state
+  on any comparable control suffices. Distinguish opposite states,
+  a missing later state and no comparable earlier state. Keep text
+  checks separate. Apply the existing non-strict rule to each
+  judgment, decision and proposed correction. Check saved claims
+  against their bound page files before reusing dependent results.
+  In `verifying/verification.py` and `assembling/assembly.py` retain
+  a matching first answer when only its review needs repeating.
+  In `pipeline/runner.py` account for the pending review in both
+  forecasts before assembly can use the combined file.
+- **Checks.** Ran `PYTHONPATH=src .venv/bin/python -B -u -` from the
+  same root with setup A, disposable synthetic forms, loopback-only
+  stand-ins and supplemental rendering disabled. Checked 36 combinations
+  of checkbox or radio, prompt presence and both three-way states,
+  plus 15 contrasts including duplicate, unrelated, numeric and
+  multilingual prompts, other field types and matching and differing
+  titles. Each independent judgment received feedback on its own
+  retry. New item IDs received fresh feedback. Reaffirmation kept the
+  omission and showed `model_kept` on the later item in review and
+  HTML. Zero retries gave `retries_ran_out`. Removing the claim
+  kept both marks. A failure only on the second judgment stayed in
+  its checks. Repeat lists alone still do not trigger arbitration.
+  Seven decision cases included disagreement, exhaustion, valid
+  correction, failed correction retaining the original with an issue
+  and successful correction on retry.
+- **Requests.** The full case planned 27 attempts before and after.
+  Two retries raised actual sends from eight to ten and simulated
+  Opus cost from USD 0.192 to 0.240. Across Opus, Astra and Carbon
+  with styles on and off, the document cases planned 21 attempts
+  and used eight including two retries. Simulated cost was USD 0.192
+  for Opus and Carbon and USD 0.384 for Astra. Each break request
+  had two 1688 × 2184 images. Each stand-in response reported 3,000
+  input and 600 output tokens, zero cache reads and writes. Grants
+  covered dispatch and holds cleared.
+- **Reuse.** Used `.venv/bin/python -B -u -` with
+  `git --no-optional-locks archive 3f687b1 src/pydelity` and separate
+  processes for committed and working imports. Load withheld seven
+  affected results. Equal states, unclaimed items and repeated titles
+  reused for free. Estimates changed no files. All ten retained both
+  page files byte for byte. A stale second judgment needed two verifier
+  sends. A stale applied correction needed two reviews and a changed
+  chain with review. Neither repeated the original producer, even
+  after a simulated refusal. Standalone and full runs, enabling and
+  disabling review, sync load and async resume agreed. An invalid
+  page raised `OutputError`. Restoring it allowed free reuse. AG and
+  batch 2 matched DEV-037 before and after the reuse changes, including
+  five Z interruptions, seven AA preparation failures and four AF
+  partial selections.
+- **Tests.** `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings tests/pydelity/verifying/test_validators.py`
+  passed all 63 before and after. `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings tests/pydelity/verifying/test_verification.py tests/pydelity/assembling/test_assembly.py tests/pydelity/assembling/test_chains.py`
+  gave 121 passes and the same three failures before and after
+  (final run with `--tb=no`). Two expect detailed logs for paired
+  boxes and a failed check. One expects earlier HTTP 400 wording.
+  `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings tests/pydelity/pipeline/test_runner.py -k 'page_break or reuses_everything or review_issues'`
+  passed all three. `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check` on the six changed sources,
+  `.venv/bin/ty check src --output-format concise`, installed imports
+  via `.venv/bin/python -B -c` and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed. Imports resolved to this checkout. Docstring coverage was 100%.
+- **Limits and resumption.** macOS, Python 3.13.9 and scripted replies
+  only. A reaffirmed repeat can still omit a changed field with a
+  warning and no projection gap. No inference about field identity,
+  images or meaning. Affected saved results can need new requests.
+  No live calls, recovery, private inputs, saved run edits, test
+  changes, formal disposition or commit. Preserve the approved
+  revision, locked style, frame 1, `AFTER_IMPLEMENTATION` and
+  `FULL_DELIVERABLE`. Pause before DEV-041 with 33 steps done and
+  29 pending.
 
 ---
 

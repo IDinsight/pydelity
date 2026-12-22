@@ -1464,7 +1464,7 @@ def _breaks_estimate(
     sizes = break_request_sizes(to_judge) + request_sizes_before_pages(
         config=config, earlier_page_indexes=touched, facts=facts.facts, survey=survey
     )
-    new = bool(touched) or any(one.unverified is None for one in to_judge)
+    new = bool(touched) or any(not one._available_for_assembly for one in to_judge)
     stops = config.pause and bool(to_judge)
     return [estimate_page_breaks(breaks=sizes, config=config)], new or stops, unchanged
 
@@ -2277,7 +2277,7 @@ async def _judge_breaks(
             if (
                 follows
                 and run.survey is not None
-                and all(one.unverified is not None for one in to_judge)
+                and all(one._available_for_assembly for one in to_judge)
             ):
                 # A nonempty list of following steps means this call continues
                 # past the judgment, even with the default full-run pause.

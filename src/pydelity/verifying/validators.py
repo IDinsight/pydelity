@@ -6,10 +6,10 @@ it names, ``continues`` agrees with the pieces, no item ends or starts two piece
 each join fits the kinds of the items it joins and sets only the fields it uses, each
 piece joins items of one role, no text carries on into a list entry with its own
 marker, a new list entry's level change fits the entry before it, no piece ends or
-starts in page furniture, repeated header rows, repeated items and continuation
-markers match text printed on the pages, and each caption link joins a caption on one
-page to tables or figures on the other. While retries remain, a verdict that fails a
-check is sent back to the model.
+starts in page furniture, repeated items agree with earlier text or field states,
+repeated header rows and markers match printed text, and each caption link joins
+a caption on one page to tables or figures on the other. New and strict failures
+go back to the model while retries remain.
 
 The hint compares the verdict with the survey's start markers, text that marks where
 a new unit of content starts. A piece whose start on the later page begins with one
@@ -72,6 +72,7 @@ from pydelity.verifying.schemas import (
     Join,
     MismatchedBox,
     TextJoin,
+    _repeat_state_problem,
 )
 
 # The kinds of item a caption link can name on the page across the break.
@@ -2957,7 +2958,7 @@ def _repeat_note(text_join: TextJoin | None) -> str:
 
 
 def _repeat_problems(piece: _Piece, *, printed: Sequence[str]) -> list[CheckFailure]:
-    """Check that each of a piece's repeated items repeats text on the earlier page.
+    """Check the text and recorded field state of each claimed repeat.
 
     Parameters
     ----------
@@ -2969,21 +2970,39 @@ def _repeat_problems(piece: _Piece, *, printed: Sequence[str]) -> list[CheckFail
     Returns
     -------
     list[CheckFailure]
-        A ``repeats`` failure for each repeated item with text that matches none of
-        them. Items that are not on the later page or have no text are left out.
+        Non-strict failures for unmatched text, opposite field states and marks
+        with no comparable evidence. The ID check handles missing items.
     """
 
     failures = []
     for item_id in piece.piece.repeated_items:
         item = piece.later_items.get(item_id)
-        form = comparison_form(item.text or "") if item is not None else ""
-        if form and not any(_repeat_matches(form, text) for text in printed):
+        if item is None:
+            continue
+        claim = f"{piece.name} names {item_id} as a repeated item"
+        problem = _repeat_state_problem(earlier=piece.earlier, item=item)
+        if problem is not None:
             failures.append(
                 _failure(
-                    "repeats",
-                    f"{piece.name} names {item_id} as a repeated item, but its text "
-                    "matches no text printed on the earlier page",
+                    check="repeats",
+                    details={"field": "checked", "item": item_id},
+                    message=f"{claim}, but {problem}",
+                    page=piece.later,
+                    strict=False,
+                )
+            )
+        form = comparison_form(item.text or "")
+        if form and not any(
+            _repeat_matches(form=form, printed=text) for text in printed
+        ):
+            failures.append(
+                _failure(
+                    check="repeats",
                     details={"item": item_id},
+                    message=(
+                        f"{claim}, but its text matches no text printed on the earlier "
+                        "page"
+                    ),
                     page=piece.later,
                     strict=False,
                 )
@@ -3606,8 +3625,10 @@ def check_markers(
 def check_repeats(
     verdict: BreakVerdict, earlier: PageFile, later: PageFile
 ) -> list[CheckFailure]:
-    """Check that repeated items and ``repeat`` cells repeat text on the earlier page.
+    """Check repeated items and cells against the earlier page.
 
+    A repeated checkbox or radio button needs a recorded state that matches
+    a field of the same type and prompt, including when both have no prompt.
     A repeated item with text matches when its text matches an item's text, a list
     entry's text, or a table row's cell texts joined in order, or when either
     contains the other in comparison form. A cell of a merged row whose cell join is
@@ -3617,8 +3638,8 @@ def check_repeats(
     still match. A continuing cell whose text join is ``repeat`` must have a later
     cell with text that matches its earlier cell's text.
 
-    The failures for text that matches no text on the earlier page are not strict.
-    The others are strict.
+    The model can reaffirm a text or field mismatch on retry. A missing
+    required cell text is a strict failure.
 
     Parameters
     ----------
@@ -3632,8 +3653,8 @@ def check_repeats(
     Returns
     -------
     list[CheckFailure]
-        A failure for each repeated item whose text matches no text on the earlier
-        page, for each ``repeat`` cell with no text or no matching cell, and for
+        A failure for each unsupported field state or unmatched item text,
+        for each ``repeat`` cell with no text or no matching cell, and for
         each continuing cell joined by ``repeat`` whose later cell does not repeat
         its earlier cell.
     """

@@ -23,6 +23,8 @@ with the same major ``schema_version`` still loads.
 """
 
 # Standard Library
+import unicodedata
+
 from datetime import datetime
 from typing import Literal
 
@@ -30,7 +32,13 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 # Package Library
-from pydelity.extracting.schemas import RenderingSettings
+from pydelity.extracting.schemas import (
+    _MARKED_FIELD_TYPES,
+    FieldContent,
+    Item,
+    PageFile,
+    RenderingSettings,
+)
 from pydelity.providers.profiles import Effort
 from pydelity.review import BreakCheckName, BreakHintName, CheckFailure, ReviewIssue
 from pydelity.surveying.schemas import StartMarker
@@ -61,6 +69,46 @@ type Judgment = Literal["model", "no_content"]
 # split row: the later cell only repeats the text of the cell above it, so the text
 # is kept once.
 type TextJoin = Literal["space", "no_space", "dehyphenate", "newline", "repeat"]
+
+
+def _field_prompt(field: FieldContent) -> str:
+    """Compare prompts across line breaks, preserving numbers and symbols."""
+
+    text = unicodedata.normalize("NFKC", field.prompt or "")
+    return " ".join(text.casefold().split())
+
+
+def _repeat_state_problem(item: Item, *, earlier: PageFile) -> str | None:
+    """Compare a claimed repeat with recorded marks of the same type and prompt.
+
+    Two unlabeled controls can still have comparable states. A missing state
+    provides no evidence for either a checked or an unchecked control.
+    """
+
+    field = item.field
+    if field is None or field.field_type not in _MARKED_FIELD_TYPES:
+        return None
+    if field.checked is None:
+        return "it has no recorded checked state to compare"
+
+    prompt = _field_prompt(field)
+    comparable = False
+    for candidate in earlier.items:
+        other = candidate.field
+        if (
+            other is None
+            or other.field_type != field.field_type
+            or other.checked is None
+            or _field_prompt(other) != prompt
+        ):
+            continue
+        if other.checked == field.checked:
+            return None
+        comparable = True
+
+    if not comparable:
+        return "the earlier page has no comparable checked state"
+    return "its checked state is opposite to every comparable state on the earlier page"
 
 
 class _Output(BaseModel):

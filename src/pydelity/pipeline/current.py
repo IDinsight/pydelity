@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Annotated, Any, TypedDict
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 # Package Library
+from pydelity.assembling.schemas import DecisionAnswerFile
 from pydelity.errors import ConfigError, OutputError, PdfError
 from pydelity.extracting.readings import _grids_checked
 from pydelity.extracting.schemas import PageFile, _field_values
@@ -37,6 +38,12 @@ from pydelity.utils.pdf import (
     _transport_sha256,
 )
 from pydelity.utils.visibility import VISIBILITY_SHA256
+from pydelity.verifying.schemas import (
+    BreakCheckResult,
+    BreakFile,
+    BreakVerdict,
+    _repeat_state_problem,
+)
 
 if TYPE_CHECKING:
     # Package Library
@@ -1326,29 +1333,28 @@ def _matches_data(
         path.startswith("assembly/chain-") for path in entry.dependencies
     ):
         return _matches_document(active=active, data=data, entry=entry)
-    if not name.startswith("pages/"):
+    if not name.startswith(("pages/", "page_breaks/", "assembly/decision-")):
         return True
     key = f"{entry.sha256}/{entry.verification_fingerprint}"
     if key not in active.checked_evidence:
         try:
-            page = (
-                model
-                if isinstance(model, PageFile)
-                else PageFile.model_validate_json(data)
-            )
-        except ValidationError:
+            if name.startswith("pages/"):
+                page = (
+                    model
+                    if isinstance(model, PageFile)
+                    else PageFile.model_validate_json(data)
+                )
+                checked = _matches_page(entry=entry, name=name, page=page)
+            else:
+                result = (
+                    BreakFile.model_validate_json(data)
+                    if name.startswith("page_breaks/")
+                    else DecisionAnswerFile.model_validate_json(data)
+                )
+                checked = _repeats_checked(folder=active.selected, result=result)
+        except (FileNotFoundError, ValidationError):
             return False
-        # Only the kept items supply evidence. A rejected correction may
-        # still contain the incompatible attributes that caused its rejection.
-        active.checked_evidence[key] = (
-            _grids_checked(page)
-            and all(
-                _field_values(item.field) == (item.field.checked, item.field.options)
-                for item in page.items
-                if item.field is not None
-            )
-            and _review_matches(entry=entry, name=name, value=page.model_dump())
-        )
+        active.checked_evidence[key] = checked
     return active.checked_evidence[key]
 
 
@@ -1437,6 +1443,20 @@ def _matches_file(
         if _digest(handle.read()) != expected.sha256:
             return False
     return os.path.samestat(s1=stat, s2=path.lstat())
+
+
+def _matches_page(*, entry: _Output, name: str, page: PageFile) -> bool:
+    """Check the kept items, leaving rejected corrections out of page evidence."""
+
+    return (
+        _grids_checked(page)
+        and all(
+            _field_values(item.field) == (item.field.checked, item.field.options)
+            for item in page.items
+            if item.field is not None
+        )
+        and _review_matches(entry=entry, name=name, value=page.model_dump())
+    )
 
 
 def _owned(
@@ -1881,6 +1901,38 @@ def _remove_old_crops(*, folder: Path, page_index: int) -> list[Path]:
             index.owned_files.pop(name, None)
         _persist_writes(folder=folder, index=index)
         return removed
+
+
+def _repeats_checked(*, folder: Path, result: BreakFile | DecisionAnswerFile) -> bool:
+    """Require evidence for field omissions in each judgment and decision."""
+
+    if isinstance(result, BreakFile):
+        pending = _unreported_repeats(checks=result.checks, verdict=result.verdict)
+        if result.verification is not None:
+            pending |= _unreported_repeats(
+                checks=result.verification.checks, verdict=result.verification.verdict
+            )
+    else:
+        pending = _unreported_repeats(checks=result.checks, verdict=result.answer)
+        # An applied correction must pass its own checks. A rejected correction
+        # cannot omit a field.
+        if result.verification is not None and result.verification.correction_applied:
+            pending |= _unreported_repeats(checks=(), verdict=result.kept)
+    if not pending:
+        return True
+
+    pages = []
+    for source in (result.inputs.earlier, result.inputs.later):
+        data = read(folder / "pages" / f"{source.page_index:04d}.json")
+        if _digest(data) != source.page_file_sha256:
+            return False
+        pages.append(PageFile.model_validate_json(data))
+    earlier, later = pages
+    return all(
+        _repeat_state_problem(earlier=earlier, item=item) is None
+        for item in later.items
+        if item.id in pending
+    )
 
 
 def _replace_results(
@@ -2500,6 +2552,21 @@ def _suspend_asset(*, index: _Index, name: str) -> None:
     entry.fingerprint = entry.suspended_fingerprint(name)
 
 
+def _unreported_repeats(
+    *, checks: Iterable[BreakCheckResult], verdict: BreakVerdict
+) -> set[str]:
+    """Find repeat claims without a recorded field discrepancy on this verdict."""
+
+    claimed = {item for piece in verdict.pieces for item in piece.repeated_items}
+    for check in checks:
+        if check.name == "repeats" and not check.passed:
+            for failure in check.failures:
+                item = failure.details.get("item")
+                if failure.details.get("field") == "checked" and isinstance(item, str):
+                    claimed.discard(item)
+    return claimed
+
+
 def _unused_crops(*, index: _Index, page_index: int) -> set[str]:
     """Find this page's indexed crops that no published result still needs."""
 
@@ -2515,6 +2582,47 @@ def _unused_crops(*, index: _Index, page_index: int) -> set[str]:
         if not candidates:
             break
     return candidates
+
+
+def _unverified_judgment[ResultT: (BreakFile, DecisionAnswerFile)](
+    *, expected: str, model_type: type[ResultT], path: Path, schema_version: str
+) -> ResultT | None:
+    """Keep a matching first answer for a fresh review of disputed repeats.
+
+    Only the planner requesting a new review can use this copy. The combined
+    file and its dependents remain unavailable until that review succeeds.
+    """
+
+    active = _ACTIVE.get()
+    bound = _locate(path)
+    if active is None or active.inspecting or active.overwrite or bound is None:
+        return None
+    index, name = bound
+    entry = index._lookup(name)
+    if entry is None or entry.fingerprint != expected:
+        return None
+    key = f"{entry.sha256}/{entry.verification_fingerprint}"
+    if active.checked_evidence.get(key) is not False:
+        return None
+
+    try:
+        data = read(path, validate=True)
+        result = model_type.model_validate_json(data)
+        major = schema_version.partition(".")[0]
+        if (
+            _digest(data) == entry.sha256
+            and result.verification is not None
+            and result.schema_version.partition(".")[0] == major
+            and _result_matches(
+                entry=entry, name=name, value=result.model_dump(mode="json")
+            )
+        ):
+            first = result.model_copy(update={"verification": None})
+            if _repeats_checked(folder=active.selected, result=first):
+                return first
+    except (FileNotFoundError, ValidationError):
+        return None
+    return None
 
 
 def _visible_fingerprint(

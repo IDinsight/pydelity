@@ -2491,12 +2491,21 @@ def _plan_decisions(  # noqa: PLR0913 - inputs and both pages of each break
                 later=pages[inputs.later.page_index],
             ),
         )
+        saved = found.get(expected)
+        if saved is None and config.verify_assembly:
+            saved = publication._unverified_judgment(
+                expected=expected,
+                model_type=DecisionAnswerFile,
+                path=config.output_folder
+                / _answer_file(fingerprint=expected, kind=_DECISION_KIND),
+                schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
+            )
         planned.append(
             PlannedDecision(
                 break_file=current.break_file,
                 fingerprint=expected,
                 inputs=inputs,
-                saved=found.get(expected),
+                saved=saved,
             )
         )
     return planned

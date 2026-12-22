@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-040 only to compare structured states under the repeat rule?`
+`Continue with DEV-041 only to keep named repeats before the continuation?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

@@ -944,9 +944,8 @@ class PlannedBreak:
         The verdict file to reuse as it is, or ``None`` when the break is to be
         judged.
     unverified
-        The verdict file a model judged without the verifier, whose judge's verdict
-        is kept while only the verifier judges the break now; ``None`` when the
-        break is reused or needs the judge.
+        The first judgment retained for independent review, or ``None`` when
+        the break is reused or needs the judge.
     """
 
     earlier: CurrentPage
@@ -955,6 +954,9 @@ class PlannedBreak:
     later: CurrentPage
     saved: BreakFile | None
     unverified: BreakFile | None
+    # A first judgment can still be usable when its combined file cannot
+    # supply assembly estimates until the verifier finishes.
+    _available_for_assembly: bool
 
     @property
     def earlier_page_index(self) -> int:
@@ -1096,16 +1098,27 @@ def plan_breaks(
             output_folder=output_folder,
             quiet=quiet,
         )
-        matching = _matching_break(saved, config=config, expected=expected)
+        matching = _matching_break(config=config, expected=expected, saved=saved)
+        available = matching is not None
+        if matching is None and config.verify_page_breaks:
+            matching = publication._unverified_judgment(
+                expected=expected,
+                model_type=BreakFile,
+                path=output_folder / _break_file_name(earlier.page_index),
+                schema_version=BREAK_SCHEMA_VERSION,
+            )
         unverified = matching is not None and _needs_verifier(matching, config=config)
         if unverified and not quiet:
             logger.info(
                 "{label}: no verifier judged it, so the verifier judges it now and the "
-                "judge's verdict is kept",
+                "judge's verdict is kept"
+                if available
+                else "{label}: keeping the judge's verdict for a fresh review",
                 label=_break_label(earlier.page_index),
             )
         planned.append(
             PlannedBreak(
+                _available_for_assembly=available,
                 earlier=earlier,
                 fingerprint=expected,
                 inputs=inputs,
