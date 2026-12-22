@@ -1665,18 +1665,14 @@ def _joined_text(
     Returns
     -------
     Text | None
-        The text with its sources' runs, from `_join`, in the language of the first
-        source's item, or ``None`` when no source has text.
+        The joined text with its runs and the languages of the parts that remain
+        after boundary edits, or ``None`` when no source has text.
     """
 
     references = [context.reference(source) for source in sources]
     texts = [context.text(reference) for reference in references]
     joined = texts[0] if texts else None
-    extents = (
-        [_Extent(0, 0, len(joined.text) if joined else 0)]
-        if sources and ranges is not None
-        else None
-    )
+    extents = [_Extent(0, 0, len(joined.text) if joined else 0)] if sources else []
     for earlier, later, text in zip(
         references, references[1:], texts[1:], strict=False
     ):
@@ -1686,13 +1682,18 @@ def _joined_text(
             if how is None and joined and joined.text and text and text.text:
                 how = separator or "space"
         joined = _join(earlier=joined, extents=extents, how=how, later=text)
-    if ranges is not None and extents is not None:
+    if ranges is not None:
         ranges.update(zip(references, extents, strict=True))
     if joined is None:
         return None
     return _text(
         joined.text,
         language=context.items[references[0].item][1].language,
+        source_languages=[
+            context.items[reference.item][1].language
+            for reference, extent in zip(references, extents, strict=True)
+            if joined.text[extent.start : extent.end].strip()
+        ],
         styles=joined.runs,
     )
 
@@ -2718,7 +2719,13 @@ def _table_texts(table: UnitTable, change: Callable[[Text], Text]) -> UnitTable:
     return table.model_copy(update={"rows": rows})
 
 
-def _text(text: str, *, language: str | None, styles: Sequence[StyleRun]) -> Text:
+def _text(
+    text: str,
+    *,
+    language: str | None,
+    source_languages: list[str | None] | None = None,
+    styles: Sequence[StyleRun],
+) -> Text:
     """Wrap a string of the document's words, with no plain version or translation.
 
     Parameters
@@ -2727,6 +2734,8 @@ def _text(text: str, *, language: str | None, styles: Sequence[StyleRun]) -> Tex
         The words as printed.
     language
         The BCP-47 tag of their language, or ``None``.
+    source_languages
+        The tags of a join's nonblank parts. A single source uses ``language``.
     styles
         The runs of ``text``.
 
@@ -2736,10 +2745,13 @@ def _text(text: str, *, language: str | None, styles: Sequence[StyleRun]) -> Tex
         The text.
     """
 
+    if source_languages is None:
+        source_languages = [language] if text.strip() else []
     return Text(
         language=language,
         plain=None,
         plain_styles=[],
+        source_languages=source_languages,
         styles=list(styles),
         text=text,
         translation=None,

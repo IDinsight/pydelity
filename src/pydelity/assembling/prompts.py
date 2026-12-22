@@ -1224,7 +1224,7 @@ def plain_batches(
                 PlainSent(
                     id=f"t{place}",
                     key=key,
-                    language=text.language,
+                    language=text._batch_language,
                     styles=text.styles,
                     text=text.text,
                 )

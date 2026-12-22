@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Forty of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Forty-one of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -250,9 +250,11 @@ combine values, change list depth or omit a payment.
 The [eighteenth group 5 check](#eighteenth-group-5-check-and-correction)
 corrected DEV-041 and DEV-042. A negative break verdict prevents
 its listed pieces from joining or omitting content.
-The totals are 22 of 32 findings and 44 of 77 primary cases.
+DEV-045 began group 6. Joined text now copies locally only when
+all nonblank sources match the target language and script.
+The totals are 23 of 32 findings and 45 of 77 primary cases.
 Formal disposition remains with Reviewer. All 18 batches and resolved
-controls remain in the plan. Pause for continuation with DEV-045 only.
+controls remain in the plan. Paused before DEV-046.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -13754,7 +13756,7 @@ families and reload. Check the index 55 heading and table controls.
 
 ### DEV-045 — Decide translation from every nonempty contributor
 
-`Status`: `PENDING` `Depends On`: `DEV-012, DEV-039` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-012, DEV-039` `Acceptance`:
 `AC-027, AC-028, AC-030, AC-031`
 
 Batch 11 · I-42
@@ -13782,6 +13784,113 @@ Run `assembling/test_chains.py`, `translating/test_translation.py`. AJ with
 text, list and cell joins in both orders, compatible scripts, unknown and mixed
 tags, empty pieces, option-only and all-target controls. Compare requests,
 retained tags, batches, rerun cost and unchanged reuse.
+
+**Developer self-check · I-42**
+
+- **Assessment.** Started clean in `/Users/tzz/Projects/private/idi/pydelity`
+  on `tz6/evals` at `71be5e27786b4b845ce5f094d2df6f36dc6c1436`.
+  Entry plan and state SHA-256 prefixes were `1d62ea2aeb665d91` and
+  `b4c04ee36fc1ce23`. Checked frame 1, the approved revision,
+  DEV-012, DEV-039, [F-037](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-037),
+  AJ, both I-42 accounts and the retained controls. Scope, design,
+  context, verification, review, decisions and both issue reports matched
+  the assignment. `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `5d9bf19416ca75aaab14e52345561d726b0fbdec65f6225b5096cb1c7afe5561`.
+- **Problem.** Assembly described a join by its first item. Planning,
+  local copying and matching held wording trusted that tag for the
+  whole. In AJ with French selected, French followed by English cost
+  zero requests and stayed mixed. English followed by French sent one
+  translation and one review. Text, list entries and cells all showed
+  the same order dependence. The all-French control needed neither.
+- **Fix.** In `assembling/schemas.py` and `assembling/chains.py`, keep
+  `language` and record `Text.source_languages` from the intervals
+  remaining after joins, trimming and dehyphenation. Keep repeated tags
+  and unknowns in order. In `translating/translation.py` require a known
+  language and matching language and script for every nonblank part.
+  Check unknowns before filling likely subtags. Otherwise `und` as a
+  target could silently match English. Blank text can copy locally.
+  Planning, estimates, consent and execution share the decision.
+- **Reuse.** In `assembling/assembly.py`, `assembling/prompts.py` and
+  translation, use the common tag for uniform wording and ordered
+  evidence for mixed wording in answer keys, held variants and pending
+  plain versions. Send the existing nullable language field as null
+  when there is no single tag. Keep the complete list on the document.
+  In `pipeline/current.py` require the new assembly check for documents
+  and dependents. No new request fields, versions or migrations.
+- **Method.** Ran `env PYTHONPATH=src PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  at the same root with setup A, synthetic blank pages, the approved
+  1965 scan, dummy credentials, disposable folders and loopback-only
+  stand-ins. Kept supplemental rendering off. For AJ used French as
+  target, translation verification on and zero translation check
+  retries. Compared assembly, estimate, run, reload and restart.
+  Both mixed orders now send the whole once and review it once. All
+  three all-target controls still copy. No images in translation or
+  review. All nine restarts left requests and ledger bytes unchanged.
+- **Boundaries.** Passed 29 cases with missing, undetermined and
+  malformed tags, regional French, Serbian and Chinese scripts, null
+  cells, whitespace, empty ends, all-empty and fully removed parts.
+  Also checked unknown targets, four option-only controls and four
+  three-page joins with only the middle tag varying. Whole translations
+  retained notation and styles. In all three structures an accepted
+  correction reached the report and cited domain string with its plain
+  version, both source pages and no coverage gaps. Five identical
+  strings shared three mixed translation jobs and one local copy,
+  including one duplicate mixed input. Switching both options off
+  and back retained all five sets with no requests.
+- **Requests.** The new unstyled AJ pair planned 366 and 8,366 input
+  tokens and 8,000 output each, estimated USD 0.363660 on Opus.
+  Confirmed one batch for 200 distinct inputs and two for 201,
+  including a duplicate control, plus the 12,000-character cut and
+  an oversized text. Styled Opus, Astra and Carbon plans matched
+  their single consent question. Decline and a USD 0.01 limit sent
+  nothing. Approval sent exactly two requests, each reporting a fixed
+  3,000 input and 600 output tokens with zero cache reads and writes.
+  Simulated totals were USD 0.048, 0.096 and 0.048 respectively.
+  Reservations returned to zero.
+- **Saved results.** With the first tag and text fixed, changing only
+  the later tag in the scripted extraction withheld mismatched plain
+  and translated variants. Reverting reused matching answers for free.
+  Enabling verification asked only for the two reviews. Used separate
+  processes importing `git --no-optional-locks archive 71be5e2 src/pydelity`
+  and the checkout on five fresh outputs. Load withheld older documents
+  and dependents. Only the two mixed joins needed new requests. Both
+  uniform joins and the scan with 36 texts rebuilt for free. Estimates
+  preserved the result index. Unchanged resumes matched reload.
+- **Regression.** Before and after, seven Z cancellations, eight AA
+  preparation failures, four AF partial selections, K, W and N matched.
+  Checked changed settings, hints, schema edits, selection and rotation,
+  interruption on either side of replacement and at index publication,
+  and damaged bytes. Compatible work resumed for free. N restored all
+  36 translations on intact writes and none after damage. L kept the
+  cited note and its variants in six cases. P separated PDF digests and
+  bindings. R, S, T and U hid unvalidated work. X2 used blank pages and
+  an absent-view stub with replay disabled. Both child resumes kept the
+  ordinary index intact. AF still loses objections on retained variants
+  as recorded in [F-020](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-020),
+  assigned to DEV-047.
+- **Existing checks.** Ran
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/assembling/test_chains.py tests/pydelity/translating/test_translation.py tests/pydelity/assembling/test_reruns.py tests/pydelity/pipeline/test_runner.py`.
+  Before and after, 109 passed with the same six failures by name
+  and assertion. Three picture cases and one ancestry case in
+  `test_chains.py`, a provider error message in `test_reruns.py` and
+  temporary cleanup in `test_runner.py` failed. Translation passed.
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/proposing/test_domain_schema.py tests/pydelity/projecting/test_projection.py tests/pydelity/test_api.py -k 'a_correction_saved_before or a_proposal_left_by or a_pause_after_translation or a_number_cited_from_a_cell or load_returns_the_document_only or cancelling_arun'`
+  passed seven. Passed `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise`, `env PYTHONPATH=src .venv/bin/python -B -c`
+  with `doctest.testmod` on the six changed modules (13 examples),
+  and `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  with 100% coverage and the badge confined to a temporary directory.
+- **Limits and resumption.** Scripted tags and responses establish the
+  failure mechanism. They do not measure incidence, live quality or
+  actual charges. Mixed joins can add paid work. Local Python 3.13.9
+  only. No full suite, private input, live call, recovery of obscured
+  content, edit to existing runs or tests, formal disposition, staging
+  or commit. No further material defect emerged within this step.
+  Preserve frame 1, `STEPWISE`, locked `tony`, `AFTER_IMPLEMENTATION`,
+  `FULL_DELIVERABLE` and the independent gates. Pause before DEV-046
+  with 41 done and 21 pending. Suggested commit
+  `fix(translation): check every contributing language before copying joined text`.
 
 ---
 

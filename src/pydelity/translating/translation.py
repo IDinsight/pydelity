@@ -5,10 +5,10 @@ for, ``translate_to``, ``plain_text``, and translation's model, settings, instru
 and prompt version. When ``document.json``'s translations have a matching fingerprint
 and ``overwrite`` is not set, the file is used as it is.
 
-Otherwise every text gets its translation. A text whose language and script already
-match ``translate_to`` is not sent: its translation is a copy of it, runs included.
+Otherwise every text gets its translation. When all nonblank sources match
+``translate_to`` in language and script, the text is copied locally, runs included.
 Every other text's translation is found by a key made from the text, its runs, its
-language and what else a translation depends on, in the answers saved in
+language evidence and what else a translation depends on, in the answers saved in
 ``translation/``, so a batch's other texts do not matter and a change of style asks
 again. The texts with no saved translation go to the model in batches, each text and
 language once, in reading order. A translation keeps the styles the answer gives its
@@ -86,7 +86,7 @@ from pydelity.assembling.schemas import (
 )
 from pydelity.assembling.validators import check_results as plain_check_results
 from pydelity.assembling.validators import run_plain_checks
-from pydelity.config.schemas import Config
+from pydelity.config.schemas import Config, is_language_tag
 from pydelity.costs.budget import (
     AssemblyRequestSize,
     _Job,
@@ -802,9 +802,9 @@ def _held_plain(
 def _in_language(text: Text, *, translate_to: str) -> bool:
     """Tell whether a text is already in the language to translate into.
 
-    The text's language and the target are compared by language and script, each
-    with its likely script filled in, so ``fr-CA`` text counts as ``fr``. A text
-    with no language, or one whose tag names no language, is not.
+    Compare every contributor with the target by language and script, filling
+    in likely scripts so ``fr-CA`` counts as ``fr``. A missing or unknown language
+    on any nonblank part calls for translation of the whole text.
 
     Parameters
     ----------
@@ -816,33 +816,45 @@ def _in_language(text: Text, *, translate_to: str) -> bool:
     Returns
     -------
     bool
-        Whether the text's language and script match the target's.
+        Whether all contributors match or the text is blank.
 
     Examples
     --------
-    >>> def text(language):
-    ...     return Text(language=language, plain=None, plain_styles=[], styles=[],
+    >>> def text(*languages):
+    ...     return Text(language=languages[0], plain=None, plain_styles=[],
+    ...                 source_languages=list(languages), styles=[],
     ...                 text="x", translation=None, translation_plain=None,
     ...                 translation_plain_styles=[], translation_styles=[])
-    >>> _in_language(text("fr-CA"), translate_to="fr")
+    >>> _in_language(text("fr", "fr-CA"), translate_to="fr")
     True
+    >>> _in_language(text("fr", "en"), translate_to="fr")
+    False
     >>> _in_language(text("sr"), translate_to="sr-Latn")
     False
     >>> _in_language(text("und"), translate_to="en")
     False
+    >>> _in_language(text("en"), translate_to="und")
+    False
     """
 
-    if text.language is None:
+    if not text.source_languages:
+        return not text.text.strip()
+
+    # Filling in likely subtags can supply a language even for an unknown tag.
+    target = langcodes.Language.get(translate_to)
+    if target.language is None:
         return False
-    try:
-        language = langcodes.Language.get(text.language)
-    except ValueError:
-        return False
-    if language.language is None:
-        return False
-    found = language.maximize()
-    target = langcodes.Language.get(translate_to).maximize()
-    return (found.language, found.script) == (target.language, target.script)
+    target = target.maximize()
+    for tag in text.source_languages:
+        if tag is None or not is_language_tag(tag):
+            return False
+        language = langcodes.Language.get(tag)
+        if language.language is None:
+            return False
+        found = language.maximize()
+        if (found.language, found.script) != (target.language, target.script):
+            return False
+    return True
 
 
 def _index(
@@ -953,8 +965,8 @@ def _key(text: Text, *, base: PlainInputs | TranslationBatchInputs) -> str:
     Returns
     -------
     str
-        The ``sha256:`` fingerprint of the text, its runs, its language, ``base`` and
-        the answer file's schema version.
+        The ``sha256:`` fingerprint of the text, its runs, its language evidence,
+        ``base`` and the answer file's schema version.
     """
 
     # The inputs record has its own entry, so the text's runs under "styles" cannot
@@ -963,7 +975,7 @@ def _key(text: Text, *, base: PlainInputs | TranslationBatchInputs) -> str:
         {
             "inputs": base.model_dump(mode="json", exclude={"texts"}),
             "prompt_sha256": _batch_rules(base),
-            "language": text.language,
+            "language": text._language_key,
             "schema_version": TRANSLATION_ANSWER_SCHEMA_VERSION,
             "styles": [run.model_dump(mode="json") for run in text.styles],
             "text": text.text,
@@ -1472,6 +1484,7 @@ def _target_text(translation: StyledText, *, translate_to: str) -> Text:
         language=translate_to,
         plain=None,
         plain_styles=[],
+        source_languages=[translate_to] if translation.text.strip() else [],
         styles=list(translation.runs),
         text=translation.text,
         translation=None,
@@ -1838,7 +1851,7 @@ class TranslationResult:
 def current_translations(document: DocumentFile, *, config: Config) -> DocumentFile:
     """Keep only translations that can be shown before the translation step.
 
-    Assembly has already matched the source text, language and runs. When a
+    Assembly has already matched the source text, language evidence and runs. When a
     target is selected, check each held value against the answers translation
     would use, including any required reviews. This also works after a run with
     translation off, when the held record has no inputs.
@@ -1928,7 +1941,9 @@ def pending_plain_hashes(
     for old, new in zip(before, texts, strict=True):
         if new.translation is not None:
             continue
-        source = prompt_hash(target, config.styles, old.text, old.language, old.styles)
+        source = prompt_hash(
+            target, config.styles, old.text, old._language_key, old.styles
+        )
         if (
             same_language
             and old.translation is not None

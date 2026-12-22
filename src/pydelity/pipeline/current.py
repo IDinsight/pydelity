@@ -2857,6 +2857,7 @@ def document_fingerprint(value: dict[str, Any]) -> str:
     inputs = [
         assembly["fingerprint"],
         translation.get("fingerprint"),
+        "language evidence for every nonblank text source",
         value["unresolved_figures"],
         [(box["id"], box["container"], box["pieces"]) for box in value["containers"]],
         [

@@ -1212,6 +1212,10 @@ class Text(_Output):
     plain_styles: list[StyleRun]
     """The runs of ``plain``; empty when it is ``None`` or has no style."""
 
+    source_languages: list[str | None]
+    """The BCP-47 tag of each source that contributed nonblank text, in order,
+    including repeated tags and ``None`` for each unknown language."""
+
     styles: list[StyleRun]
     """The runs of ``text``; empty when it has no style."""
 
@@ -1230,6 +1234,21 @@ class Text(_Output):
 
     translation_styles: list[StyleRun]
     """The runs of ``translation``; empty when it is ``None`` or has no style."""
+
+    @property
+    def _batch_language(self) -> str | None:
+        """Give the request a single tag only when it describes every source."""
+
+        key = self._language_key
+        return key if isinstance(key, str) else None
+
+    @property
+    def _language_key(self) -> str | tuple[str | None, ...] | None:
+        """Share answers for one common tag and distinguish mixed sources in order."""
+
+        if len(set(self.source_languages)) == 1:
+            return self.source_languages[0]
+        return tuple(self.source_languages)
 
 
 class UnitCell(_Output):

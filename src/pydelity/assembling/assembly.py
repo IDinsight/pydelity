@@ -1501,8 +1501,8 @@ def _figure_issue(link: UnresolvedFigure) -> ReviewIssue:
     )
 
 
-def _held_key(text: Text) -> tuple[str, str, str | None]:
-    """Name a text by what its plain version depends on, to find one held for it.
+def _held_key(text: Text) -> str:
+    """Match held plain versions and translations to their sources.
 
     Parameters
     ----------
@@ -1511,17 +1511,16 @@ def _held_key(text: Text) -> tuple[str, str, str | None]:
 
     Returns
     -------
-    tuple[str, str, str | None]
-        The text, its runs as JSON and its language.
+    str
+        A fingerprint of the text, its runs and its language evidence.
     """
 
-    runs = json.dumps([run.model_dump(mode="json") for run in text.styles])
-    return text.text, runs, text.language
+    return prompt_hash(text.text, text.styles, text._language_key)
 
 
 def _held_plain(
     previous: DocumentFile | None,
-) -> dict[tuple[str, str, str | None], tuple[str, list[StyleRun]]]:
+) -> dict[str, tuple[str, list[StyleRun]]]:
     """Collect the plain versions the previous ``document.json`` holds.
 
     Parameters
@@ -1531,14 +1530,14 @@ def _held_plain(
 
     Returns
     -------
-    dict[tuple[str, str, str | None], tuple[str, list[StyleRun]]]
+    dict[str, tuple[str, list[StyleRun]]]
         Each held plain version with its runs, by its text's `_held_key`, the first
         one found when the same text, runs and language have more than one.
     """
 
     if previous is None:
         return {}
-    held: dict[tuple[str, str, str | None], tuple[str, list[StyleRun]]] = {}
+    held: dict[str, tuple[str, list[StyleRun]]] = {}
     for unit in [*previous.units, *previous.furniture]:
         for text in unit_texts(unit):
             if text.plain is not None:
@@ -1584,7 +1583,7 @@ def _hold_translations(
         "translation_plain_styles",
         "translation_styles",
     )
-    held: dict[tuple[str, str, str | None], dict[str, object]] = {}
+    held: dict[str, dict[str, object]] = {}
     for unit in [*previous.units, *previous.furniture]:
         for text in unit_texts(unit):
             if text.translation is not None:
@@ -2349,8 +2348,8 @@ def _plain_key(text: Text, *, base: PlainInputs) -> str:
     Returns
     -------
     str
-        The ``sha256:`` fingerprint of the text, its runs, its language, ``base`` and
-        the answer file's schema version.
+        The ``sha256:`` fingerprint of the text, its runs, its language evidence,
+        ``base`` and the answer file's schema version.
     """
 
     # The inputs record has its own entry, so the text's runs under "styles" cannot
@@ -2359,7 +2358,7 @@ def _plain_key(text: Text, *, base: PlainInputs) -> str:
         {
             "inputs": base.model_dump(mode="json", exclude={"texts"}),
             "prompt_sha256": _batch_rules(base),
-            "language": text.language,
+            "language": text._language_key,
             "schema_version": ASSEMBLY_ANSWER_SCHEMA_VERSION,
             "styles": [run.model_dump(mode="json") for run in text.styles],
             "text": text.text,
