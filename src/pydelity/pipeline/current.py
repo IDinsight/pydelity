@@ -2950,7 +2950,7 @@ def document_fingerprint(value: dict[str, Any]) -> str:
         and any(unit["table"] is not None for unit in units)
         and any(unit["kind"] == "figure" for unit in units)
     ):
-        inputs.append("figure pages in assembled cells")
+        inputs.append("figure pages in assembled cells and row order around blanks")
     return fingerprint(inputs)
 
 

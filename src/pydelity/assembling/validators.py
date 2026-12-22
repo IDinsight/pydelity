@@ -277,6 +277,57 @@ def _appended_rows_match(
     return actual == list(expected.values())
 
 
+def _blank_row_pages(
+    table: TableAnswer, *, context: ChainContext | None
+) -> list[frozenset[int]]:
+    """Find possible pages for pictures in cells with no sources.
+
+    A continuing label can reach a different page from the cell beside it.
+    If a row holds only labels and blanks, use the surrounding rows of
+    the same ordered table to bound its pages. A box alone gives no such
+    order across items.
+    """
+
+    if context is None or not any(
+        cell.figures and not cell.sources
+        for row in table.rows
+        for cell in row.cells or []
+    ):
+        return []
+
+    spanning = {c.anchor for c in _continuing(context) if c.anchor is not None}
+    pages = []
+    for row in table.rows:
+        references = _row_references(context=context, row=row, spanning=spanning)
+        sources = [s for ref in references if (s := context.parse(ref)) is not None]
+        pages.append(_source_pages(context=context, sources=sources))
+    if all(pages):
+        return pages
+
+    items = {
+        item
+        for row in table.rows
+        for item in _row_items(context=context, row=row, spanning=())
+    }
+    group = next((g for g in _table_groups(context) if items.issubset(g)), None)
+    if not items or group is None:
+        return pages
+
+    available = {context.items[item][0] for item in group}
+    known = [i for i, row_pages in enumerate(pages) if row_pages]
+    for before, after in pairwise([-1, *known, len(pages)]):
+        if after == before + 1:
+            continue
+        # A blank after a split row can start on its last page. A blank
+        # before a split row can reach only as far as its first page.
+        first = max(pages[before]) if before >= 0 else min(available)
+        last = min(pages[after]) if after < len(pages) else max(available)
+        possible = frozenset(page for page in available if first <= page <= last)
+        for i in range(before + 1, after):
+            pages[i] = possible
+    return pages
+
+
 def _box_order(answer: ChainAnswer, *, context: ChainContext) -> ChainAnswer:
     """Order units by their earliest item, as they will appear in the document.
 
@@ -621,7 +672,7 @@ def _failure(
 def _figure_pages(
     cell: CellAnswer, *, context: ChainContext, rows: Sequence[RowAnswer]
 ) -> frozenset[int]:
-    """Find the pages on which a cell can show a picture.
+    """Find the pages on which a cell with sources can show a picture.
 
     Parameters
     ----------
@@ -653,19 +704,13 @@ def _figure_pages(
             pages.add(carried.earlier.page_index)
             pages.add(context.items[carried.piece.later_item][0])
 
-    # A neighboring spanning label can reach a different page without
-    # extending the row beside it. Only use the rows a span or blank covers.
-    if cell.row_span > 1 or not cell.sources:
+    if cell.row_span > 1:
         for row in rows:
             for ref in _row_references(context=context, row=row, spanning=spanning):
                 if (source := context.parse(ref)) is not None:
                     held.add(source)
 
-    for source in held:
-        pages.add(source.page_index)
-        if source.row is not None:
-            pages.update(context.split_pages.get((source.item, source.row), ()))
-    return frozenset(pages)
+    return _source_pages(context=context, sources=held).union(pages)
 
 
 def _figure_problem(
@@ -1891,7 +1936,12 @@ def _row_span_failures(
 
 
 def _row_uses(
-    table: TableAnswer, *, context: ChainContext | None, index: int, position: int
+    table: TableAnswer,
+    *,
+    blank_pages: Sequence[frozenset[int]],
+    context: ChainContext | None,
+    index: int,
+    position: int,
 ) -> list[_Use]:
     """List the references of one row of a joined table with where they are.
 
@@ -1899,6 +1949,8 @@ def _row_uses(
     ----------
     table
         The proposed table.
+    blank_pages
+        The possible pages of each row when checking pictures in blank cells.
     context
         The chain's context when checking references.
     index
@@ -1925,15 +1977,14 @@ def _row_uses(
         ]
         if not cell.figures:
             continue
-        pages = (
-            _figure_pages(
-                cell=cell,
-                context=context,
-                rows=table.rows[position : position + cell.row_span],
+        end = position + cell.row_span
+        pages: frozenset[int] = frozenset()
+        if context is not None and cell.sources:
+            pages = _figure_pages(
+                cell=cell, context=context, rows=table.rows[position:end]
             )
-            if context is not None
-            else frozenset()
-        )
+        elif not cell.sources:
+            pages = pages.union(*blank_pages[position:end])
         uses += [
             _Use(
                 cell_pages=pages,
@@ -2130,6 +2181,18 @@ def _source_atoms(sources: Sequence[str], *, context: ChainContext) -> list[Refe
         if (found := context.parse(reference)) is not None
         for atom in context.atoms(found)
     ]
+
+
+def _source_pages(
+    sources: Collection[Reference], *, context: ChainContext
+) -> frozenset[int]:
+    """Include all fragments of a split row even when some text repeats."""
+
+    pages = {source.page_index for source in sources}
+    for source in sources:
+        if source.row is not None:
+            pages.update(context.split_pages.get((source.item, source.row), ()))
+    return frozenset(pages)
 
 
 def _spanning_cells(answer: ChainAnswer, *, context: ChainContext) -> list[_Spanning]:
@@ -2344,6 +2407,16 @@ def _table_grid_problems(table: TableAnswer, *, context: ChainContext) -> list[s
     return _grid_problems(header_rows=table.header_rows, joined=True, rows=rows)[1]
 
 
+def _table_groups(context: ChainContext) -> list[list[str]]:
+    """Group the page tables whose rows must stay in order across breaks."""
+
+    groups = _Groups()
+    for _, _, piece in context.pieces:
+        if piece.join in ("append_rows", "merge_split_row"):
+            groups.join(first=piece.earlier_item, second=piece.later_item)
+    return groups.groups()
+
+
 def _table_join_problems(
     answer: ChainAnswer,
     *,
@@ -2427,19 +2500,15 @@ def _table_row_failures(
         One failure for each group missing its ordered source rows.
     """
 
-    groups = _Groups()
     merged: dict[tuple[str, int], tuple[str, int]] = {}
     for _, _, piece in context.pieces:
-        if piece.join not in ("append_rows", "merge_split_row"):
-            continue
-        groups.join(first=piece.earlier_item, second=piece.later_item)
         if piece.join == "merge_split_row" and (rows := context.merged_rows(piece)):
             # A row can continue through several consecutive breaks.
             earlier = (piece.earlier_item, rows[0])
             merged[piece.later_item, rows[1]] = merged.get(earlier, earlier)
 
     failures = []
-    linked = groups.groups()
+    linked = _table_groups(context)
     for group in linked:
         tables = set(group)
         if any(
@@ -2657,9 +2726,14 @@ def _uses(answer: ChainAnswer, *, context: ChainContext | None = None) -> list[_
                 for number, reference in enumerate(entry.sources)
             ]
         if unit.table is not None:
+            blank_pages = _blank_row_pages(context=context, table=unit.table)
             for position in range(len(unit.table.rows)):
                 uses += _row_uses(
-                    context=context, index=index, position=position, table=unit.table
+                    blank_pages=blank_pages,
+                    context=context,
+                    index=index,
+                    position=position,
+                    table=unit.table,
                 )
         if unit.item is not None:
             uses.append(_Use(f"{path}.item", "item", unit.item, index))

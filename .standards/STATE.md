@@ -29,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `IMPLEMENTATION` `Reason`:
-`The fourteenth group 5 Developer self-check reopened DEV-011. A repeated cell lost its association with the following payment row. The user authorized correction before continuing.`
+`The fifteenth group 5 Developer self-check reopened DEV-043. A verifier moved a picture to a blank cell outside its possible pages. The user authorized correction before continuing.`
 
 ## Recovery
 
