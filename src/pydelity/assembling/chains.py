@@ -78,6 +78,7 @@ from pydelity.extracting.schemas import (
     Table,
     TableCell,
 )
+from pydelity.extracting.text_layer import comparison_form
 from pydelity.extracting.validators import _figure_cell_problem
 from pydelity.review import ReviewIssue
 from pydelity.styles import StyledText, StyleRun
@@ -92,7 +93,7 @@ from pydelity.verifying.schemas import (
     TextJoin,
     _repeats_after_start,
 )
-from pydelity.verifying.validators import _earlier_cell_problem
+from pydelity.verifying.validators import _earlier_cell_problem, _repeat_matches
 
 # The most atoms the atom check's error lists in each group (missing, not on any
 # page, in more than one place). It counts the rest, as in "and 45 more".
@@ -334,31 +335,6 @@ class _Join(NamedTuple):
     required_in_cell: bool
 
 
-class _SkippedCell(NamedTuple):
-    """A continuing cell assembly skips, with the cell it names that cannot apply.
-
-    Attributes
-    ----------
-    cell
-        That cell's position in its row, from 0.
-    item
-        The ID of the table the cell is named in.
-    position
-        The continuing cell's position in its piece's ``continuing_cells``, from 0.
-    problem
-        What it names and why that cannot apply, such as ``names cell 4 of row 2 of
-        p0003-005, which that table does not have``.
-    row
-        That cell's row's position in its table, from 0.
-    """
-
-    cell: int
-    item: str
-    position: int
-    problem: str
-    row: int
-
-
 def _aligned_cells(
     *, earlier: Item, later: Item, rows: tuple[int, int]
 ) -> dict[int, int]:
@@ -594,6 +570,51 @@ def _answer_unit(
             unit.text.sources, context=context, separator=unit.text.separator
         ),
     )
+
+
+def _applicable_pieces(
+    verdict: BreakVerdict, *, pages: _BreakPages
+) -> tuple[list[tuple[int, ContinuingPiece]], list[ReviewIssue]]:
+    """Keep the original positions of usable pieces and reject competing table joins."""
+
+    pieces: list[tuple[int, ContinuingPiece]] = []
+    issues: list[ReviewIssue] = []
+    tables: dict[str, ContinuingPiece] = {}
+    conflicts: set[str] = set()
+    for position, piece in enumerate(verdict.pieces):
+        problem = _piece_problem(pages=pages, piece=piece, position=position)
+        if problem is not None:
+            issues.append(problem)
+            continue
+        applied = piece
+        if piece.join in ("append_rows", "merge_split_row"):
+            applied, skipped = _table_piece(pages=pages, piece=piece, position=position)
+            issues.extend(skipped)
+            if applied is None:
+                continue
+            for item in (piece.earlier_item, piece.later_item):
+                if tables.setdefault(item, applied) != applied:
+                    conflicts.add(item)
+        pieces.append((position, applied))
+
+    kept = []
+    for position, piece in pieces:
+        item = (
+            piece.earlier_item if piece.earlier_item in conflicts else piece.later_item
+        )
+        if item not in conflicts:
+            kept.append((position, piece))
+            continue
+        name = f"pieces[{position}]"
+        issues.append(
+            pages.skip(
+                f"{name} conflicts with another continuation of table {item}, "
+                "so assembly skips the piece",
+                details={"field": name, "item": item},
+                item=item,
+            )
+        )
+    return kept, issues
 
 
 def _atom_key(atom: "Reference") -> tuple[int, str, str, int, int]:
@@ -973,90 +994,68 @@ def _cell_figures(cell: CellAnswer, *, context: "ChainContext") -> list[str]:
 
 
 def _continuing_cells(
-    piece: ContinuingPiece, *, earlier: Item, later: Item
-) -> tuple[list[ContinuingCell], list[_SkippedCell]]:
-    """Sort a table piece's continuing cells into those assembly applies and the rest.
+    piece: ContinuingPiece, *, pages: _BreakPages, position: int
+) -> tuple[list[ContinuingCell] | None, list[ReviewIssue]]:
+    """Select the continuing cells with real, unambiguous endpoints.
 
-    A continuing cell applies when its earlier cell ends at the last row,
-    its later cell, if it names one, is a cell of the later table's first row after
-    the repeated header rows, and no continuing cell before it that applies names
-    either cell.
-
-    Parameters
-    ----------
-    piece
-        A piece that applies.
-    earlier
-        The item where it ends.
-    later
-        The item where it starts.
-
-    Returns
-    -------
-    tuple[list[ContinuingCell], list[_SkippedCell]]
-        The continuing cells that apply, in order, and each other one. Both are
-        empty unless the piece's join is ``append_rows`` or ``merge_split_row``.
+    Skip a missing endpoint or an identical duplicate individually. If two
+    different continuations claim the same cell, neither order can resolve
+    the conflict. Return ``None`` to skip that table piece.
     """
 
-    if piece.join not in ("append_rows", "merge_split_row"):
-        return [], []
+    earlier = pages.earlier_items[piece.earlier_item]
+    later = pages.later_items[piece.later_item]
     earlier_rows, later_rows = _rows(earlier), _rows(later)
     count = piece.repeated_header_rows or 0
-    later_row = later_rows[count] if 0 <= count < len(later_rows) else []
+    later_row = later_rows[count] if count < len(later_rows) else []
+    cells = piece.continuing_cells or []
     applied: list[ContinuingCell] = []
-    skipped = []
+    issues: list[ReviewIssue] = []
     named_earlier: dict[tuple[int, int], int] = {}
     named_later: dict[int, int] = {}
-    for position, cell in enumerate(piece.continuing_cells or []):
+    name = f"pieces[{position}].continuing_cells"
+    for index, cell in enumerate(cells):
         row, place, below = cell.earlier_row, cell.earlier_cell, cell.later_cell
-        earlier_cell = f"cell {place} of row {row} of {earlier.id}"
-        later_cell = f"cell {below} of row {count} of {later.id}"
-        # The table, row and cell the problem is about, and the problem.
-        skip: tuple[str, int, int, str] | None = None
-        problem = _earlier_cell_problem(cell=cell, item=earlier.id, rows=earlier_rows)
-        if problem is not None:
-            skip = (earlier.id, row, place, problem)
-        elif (row, place) in named_earlier:
-            skip = (
-                earlier.id,
-                row,
-                place,
-                f"names {earlier_cell}, which "
-                f"continuing_cells[{named_earlier[row, place]}] names",
+        item = earlier.id
+        problem = _earlier_cell_problem(cell=cell, item=item, rows=earlier_rows)
+        if problem is None and below is not None and not 0 <= below < len(later_row):
+            item, row, place = later.id, count, below
+            problem = (
+                f"names cell {place} of row {row} of {item} as its later cell, but "
+                "that row, the first after the repeated header rows, does not have it"
             )
-        elif below is not None and not 0 <= below < len(later_row):
-            skip = (
-                later.id,
-                count,
-                below,
-                f"names {later_cell} as its later cell, but that row, the first "
-                "after the repeated header rows, does not have it",
+        conflict = False
+        if problem is None:
+            other = named_earlier.get((row, place))
+            if other is None and below is not None and below in named_later:
+                item, row, place = later.id, count, below
+                other = named_later[below]
+            if other is None:
+                applied.append(cell)
+                named_earlier[row, place] = index
+                if below is not None:
+                    named_later[below] = index
+                continue
+            conflict = cells[other] != cell
+            problem = (
+                f"names cell {place} of row {row} of {item}, which "
+                f"continuing_cells[{other}] names"
             )
-        elif below is not None and below in named_later:
-            skip = (
-                later.id,
-                count,
-                below,
-                f"names {later_cell} as its later cell, which "
-                f"continuing_cells[{named_later[below]}] names",
-            )
-        if skip is None:
-            applied.append(cell)
-            named_earlier[row, place] = position
-            if below is not None:
-                named_later[below] = position
-            continue
-        item_id, at_row, at_cell, problem = skip
-        skipped.append(
-            _SkippedCell(
-                cell=at_cell,
-                item=item_id,
-                position=position,
-                problem=problem,
-                row=at_row,
+        action = (
+            "the piece because the joins conflict"
+            if conflict
+            else "the continuing cell"
+        )
+        issues.append(
+            pages.skip(
+                f"{name}[{index}] {problem}, so assembly skips {action}",
+                details={"cell": place, "field": name, "item": item, "row": row},
+                item=item,
             )
         )
-    return applied, skipped
+        if conflict:
+            return None, issues
+    return applied, issues
 
 
 def _count(number: int, noun: str) -> str:
@@ -1266,11 +1265,20 @@ def _header_problem(
     if piece.join not in ("append_rows", "merge_split_row"):
         return None
 
-    count = piece.repeated_header_rows or 0
     later = pages.later_items[piece.later_item]
+    count = piece.repeated_header_rows
+    # An append without cell links can keep every row. A join that needs
+    # the first body row also needs to know where the headers end.
+    if count is None and (
+        (piece.join == "append_rows" and not piece.continuing_cells)
+        or (later.table is not None and later.table.header_rows == 0)
+    ):
+        count = 0
     for item in (later, pages.earlier_items[piece.earlier_item]):
         size = len(_rows(item))
-        if count < 0:
+        if count is None:
+            problem = "the first row after the headers is unknown"
+        elif count < 0:
             problem = "the count must be at least 0"
         elif not size:
             problem = f"{item.id} has no table rows"
@@ -2161,7 +2169,7 @@ def _repeats(
     position
         Its position in ``pieces``, from 0.
     starts
-        The items where the verdict's pieces that apply start on the later page.
+        Every start named in the verdict, including those of skipped pieces.
 
     Returns
     -------
@@ -2300,8 +2308,8 @@ def _row_drops(
         For ``append_rows`` and ``merge_split_row``, the later table's repeated
         header rows, each later cell of a continuing cell that applies whose text
         join is ``repeat``, and for ``merge_split_row`` each other cell of the
-        merged row whose cell join is ``repeat``. Issues cover skipped continuing
-        cells, a cell join count that differs from the merged row's cell count, and
+        merged row whose cell join is ``repeat``. Issues cover a cell join count
+        that differs from the merged row's cell count and
         a non-null join for a cell that a continuing cell names.
     """
 
@@ -2314,25 +2322,11 @@ def _row_drops(
         _left_out(pages, cell=None, item=item.id, reason="repeated_header_row", row=row)
         for row in range(count)
     ]
-    cells, skipped = _continuing_cells(
-        piece, earlier=pages.earlier_items[piece.earlier_item], later=item
-    )
-    issues = [
-        pages.skip(
-            f"{name}.continuing_cells[{skip.position}] {skip.problem}, so assembly "
-            "skips the continuing cell",
-            details={
-                "cell": skip.cell,
-                "field": f"{name}.continuing_cells",
-                "item": skip.item,
-                "row": skip.row,
-            },
-            item=skip.item,
-        )
-        for skip in skipped
-    ]
+    issues: list[ReviewIssue] = []
     later_cells = {
-        cell.later_cell: cell for cell in cells if cell.later_cell is not None
+        cell.later_cell: cell
+        for cell in piece.continuing_cells or []
+        if cell.later_cell is not None
     }
     drops += [
         _left_out(pages, cell=cell, item=item.id, reason="repeat_cell", row=count)
@@ -2557,6 +2551,90 @@ def _table(
         readings=_readings(items={item.id: (page_index, item)}, ranges={}, rows=rows),
         rows=rows,
     )
+
+
+def _table_piece(
+    piece: ContinuingPiece, *, pages: _BreakPages, position: int
+) -> tuple[ContinuingPiece | None, list[ReviewIssue]]:
+    """Apply the same cell joins to omissions, prompts, checks and picture links.
+
+    A repeat needs comparable text on the later page. With an explicit
+    header count the model can reaffirm a mismatch. Without a count the
+    break check can miss the comparison, so require a matching earlier
+    cell before omitting anything from the first row.
+    """
+
+    cells, issues = _continuing_cells(pages=pages, piece=piece, position=position)
+    if cells is None:
+        return None, issues
+
+    item = pages.later_items[piece.later_item]
+    earlier = _rows(pages.earlier_items[piece.earlier_item])
+    rows = _rows(item)
+    row = piece.repeated_header_rows or 0
+    later = rows[row] if row < len(rows) else []
+
+    def _checked(
+        join: TextJoin | None,
+        *,
+        cell: int | None,
+        field: str,
+        source: ContinuingCell | None = None,
+    ) -> TextJoin | None:
+        """Ignore a repeat that lacks the required text evidence."""
+
+        if join != "repeat" or cell is None or not 0 <= cell < len(later):
+            return join
+        form = comparison_form(later[cell].text or "")
+        if not form:
+            problem = "it has no text to compare"
+        elif piece.repeated_header_rows is not None:
+            return join
+        else:
+            candidates = (
+                [earlier[source.earlier_row][source.earlier_cell]]
+                if source is not None
+                else earlier[-1]
+            )
+            if any(
+                _repeat_matches(form=form, printed=printed)
+                for candidate in candidates
+                if (printed := comparison_form(candidate.text or ""))
+            ):
+                return join
+            problem = "the header count is missing and no earlier text matches"
+        name = f"pieces[{position}].{field}"
+        issues.append(
+            pages.skip(
+                f"{name} repeats cell {cell} of row {row} of {item.id}, but "
+                f"{problem}, so assembly keeps the cell",
+                details={"cell": cell, "field": name, "item": item.id, "row": row},
+                item=item.id,
+            )
+        )
+        return None
+
+    applied = piece.model_copy()
+    if piece.continuing_cells is not None:
+        applied.continuing_cells = [
+            cell.model_copy(
+                update={
+                    "text_join": _checked(
+                        cell.text_join,
+                        cell=cell.later_cell,
+                        field="continuing_cells",
+                        source=cell,
+                    )
+                }
+            )
+            for cell in cells
+        ]
+    if piece.join == "merge_split_row" and piece.cell_joins is not None:
+        applied.cell_joins = [
+            _checked(join, cell=index, field=f"cell_joins[{index}]")
+            for index, join in enumerate(piece.cell_joins)
+        ]
+    return applied, issues
 
 
 def _table_texts(table: UnitTable, change: Callable[[Text], Text]) -> UnitTable:
@@ -2860,7 +2938,7 @@ class BreakLinks:
     markers
         The continuation markers, with the unit that holds each not yet set.
     pieces
-        The continuing pieces that apply.
+        Each applied piece with its original position in the verdict.
     repeats
         Each repeated item of a piece that applies, with the item where that piece
         starts on the later page.
@@ -2876,7 +2954,7 @@ class BreakLinks:
     earlier_page_index: int
     issues: list[ReviewIssue]
     markers: list[MarkerRecord]
-    pieces: list[ContinuingPiece]
+    pieces: list[tuple[int, ContinuingPiece]]
     repeats: list[tuple[str, str]]
     verdict: BreakVerdict
 
@@ -3078,9 +3156,9 @@ class ChainContext:
         """
 
         return [
-            (link.earlier_page_index, link.verdict.pieces.index(piece), piece)
+            (link.earlier_page_index, position, piece)
             for link in self.links
-            for piece in link.pieces
+            for position, piece in link.pieces
             if piece.later_item in self.chain.items
         ]
 
@@ -3319,12 +3397,9 @@ class ChainContext:
             them; none unless its join is ``append_rows`` or ``merge_split_row``.
         """
 
-        cells, _ = _continuing_cells(
-            piece,
-            earlier=self.items[piece.earlier_item][1],
-            later=self.items[piece.later_item][1],
-        )
-        return cells
+        if piece.join in ("append_rows", "merge_split_row"):
+            return piece.continuing_cells or []
+        return []
 
     def ends(self, piece: ContinuingPiece) -> tuple[str, str]:
         """Name where a piece ends on the earlier page and starts on the later page.
@@ -3717,7 +3792,10 @@ def apply_verdict(
     each end stays in a unit of its own role and a skipped ``new_entry`` shifts no
     list's levels. Assembly skips a table piece if either table has no rows, the
     repeated header count falls outside either table, or no row remains for a
-    split-row merge. A skipped piece takes its repeated items and markers with it.
+    split-row merge. Conflicting table or cell continuations and an unknown
+    first body row also prevent a join that needs them. A skipped piece takes
+    its repeated items and markers with it. A cell repeat needs comparable
+    later text. With a missing header count it must also match the earlier text.
     A repeat cannot remove any piece's start or an item that follows the start of
     the piece claiming it. A box in two forms that names two tables is skipped.
     One that names two containers links them as continuing containers.
@@ -3762,17 +3840,13 @@ def apply_verdict(
     containers, container_issues = _container_links(verdict, pages=pages)
     boxes, box_containers, box_issues = _box_links(verdict, pages=pages)
     caption_links, caption_issues = _caption_links(verdict, pages=pages)
-    issues = container_issues + box_issues + caption_issues
-    pieces = []
-    for position, piece in enumerate(verdict.pieces):
-        problem = _piece_problem(piece, pages=pages, position=position)
-        if problem is None:
-            pieces.append((position, piece))
-        else:
-            issues.append(problem)
+    pieces, piece_issues = _applicable_pieces(pages=pages, verdict=verdict)
+    issues = container_issues + box_issues + caption_issues + piece_issues
 
     late = _repeats_after_start(later=later, verdict=verdict)
-    starts = {piece.later_item for _, piece in pieces}
+    # Rejecting a join cannot authorize another piece to omit its start.
+    # Use the same starts as the duplicate check on the original verdict.
+    starts = {piece.later_item for piece in verdict.pieces}
     repeats, markers, drops = [], [], {}
     for position, piece in pieces:
         piece_repeats, repeat_issues = _repeats(
@@ -3799,7 +3873,7 @@ def apply_verdict(
         earlier_page_index=earlier.page_index,
         issues=issues,
         markers=markers,
-        pieces=[piece for _, piece in pieces],
+        pieces=pieces,
         repeats=repeats,
         verdict=verdict,
     )
@@ -4012,7 +4086,7 @@ def find_chains(
     }
     groups = _Groups()
     for link in links:
-        for piece in link.pieces:
+        for _, piece in link.pieces:
             groups.join(first=piece.earlier_item, second=piece.later_item)
         for table, container in link.boxes:
             for item in _items_inside(container, containers=containers, pages=pages):
@@ -4140,7 +4214,7 @@ def level_shifts(
             later_items={item.id: item for item in later.items},
         )
         issues = []
-        for piece in link.pieces:
+        for position, piece in link.pieces:
             if piece.later_item in started:
                 continue
             started.add(piece.later_item)
@@ -4150,11 +4224,6 @@ def level_shifts(
                 end=break_pages.earlier_items[piece.earlier_item],
                 end_shift=shifts.get(piece.earlier_item, 0),
                 start=start,
-            )
-            position = next(
-                number
-                for number, given in enumerate(link.verdict.pieces)
-                if given is piece
             )
             problem = _shift_problem(
                 piece, pages=break_pages, position=position, shift=shift, start=start

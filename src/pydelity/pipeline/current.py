@@ -2863,7 +2863,11 @@ def document_fingerprint(value: dict[str, Any]) -> str:
     ]
     # Bind local checks to the result so a change can reuse the original
     # chain answers and reviews without trusting the units they produced.
-    if any(record["reason"] == "repeated_item" for record in value["left_out"]):
+    whole_repeat = any(
+        record["reason"] == "repeated_item" for record in value["left_out"]
+    )
+    skipped = any(issue["check"] == "verdict_not_applied" for issue in value["issues"])
+    if whole_repeat:
         inputs.append("caption and picture targets across whole-item repeats")
     # A shared repeat can connect separate continuations even if the
     # omitted item was later restored. A box can contain both a caption
@@ -2873,7 +2877,7 @@ def document_fingerprint(value: dict[str, Any]) -> str:
         or value["left_out"]
         or value["markers"]
         or any(unit["role"] == "caption" for unit in units)
-        or any(issue["check"] == "verdict_not_applied" for issue in value["issues"])
+        or skipped
     ):
         inputs.append("independent continuations and links to split sources")
     if any(
@@ -2881,11 +2885,29 @@ def document_fingerprint(value: dict[str, Any]) -> str:
         for unit in units
     ):
         inputs.append("ordered source entries with depth across text fragments")
-    if any(unit["joined"] and unit["table"] is not None for unit in units):
+    # A failed chain keeps separate units. Its old request may have asked
+    # for a cell to be omitted that the new checks require it to keep.
+    split_items = {
+        item
+        for issue in value["issues"]
+        if issue["check"] == "chain_split"
+        for item in issue["details"]["items"]
+    }
+    if skipped and (whole_repeat or split_items):
+        inputs.append("continuation starts protected across skipped pieces")
+    if any(
+        unit["table"] is not None
+        and (
+            unit["joined"]
+            or any(piece["item"] in split_items for piece in unit["pieces"])
+        )
+        for unit in units
+    ):
         inputs.extend(
             [
                 "bounded table grid",
                 "ordered source rows across linked tables",
+                "unambiguous table continuations and comparable cell repeats",
                 "source columns and row limits of continuing cells",
                 "reading sources",
                 "explicit cell joins through repeated labels",

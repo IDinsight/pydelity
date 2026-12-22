@@ -29,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `IMPLEMENTATION` `Reason`:
-`The sixth group 5 Developer self-check reopened DEV-011. A continuing cell could take an amount from a different column or omit a later source despite ending before the break. The user authorized correction before continuing.`
+`The seventh group 5 Developer self-check reopened DEV-011 and DEV-041. Assembly could omit a mark or amount, move its picture or drop a whole continuation start despite a failed break check. The user authorized correction before continuing.`
 
 ## Recovery
 
