@@ -58,7 +58,7 @@ def _grid_problems(
         return 0, ["has no rows"]
     if not any(rows):
         return 0, ["has no cells"]
-    widths, problems = _place_cells(joined=joined, rows=rows)
+    widths, problems, _ = _place_cells(joined=joined, rows=rows)
     # The parts of a joined table can use different column layouts. Each
     # row must still be occupied all the way through its last span.
     if joined and 0 in widths:
@@ -100,6 +100,14 @@ def _grids_checked(page: PageFile) -> bool:
     return problems <= reported
 
 
+def _next_column(*, above: deque[_Span], column: int) -> int:
+    """Skip the contiguous run of occupied columns from earlier rows."""
+
+    while above and above[0].start <= column:
+        column = max(column, above.popleft().stop)
+    return column
+
+
 def _piece(piece: AnswerReadingPiece, *, table: AnswerTable) -> ReadingPiece | None:
     """Count exact matches by starting position, including overlapping matches."""
 
@@ -128,8 +136,8 @@ def _piece(piece: AnswerReadingPiece, *, table: AnswerTable) -> ReadingPiece | N
 
 
 def _place_cells(
-    rows: Sequence[Sequence[_GridCell]], *, joined: bool
-) -> tuple[list[int], list[str]]:
+    rows: Sequence[Sequence[_GridCell]], *, joined: bool, boundary: int | None = None
+) -> tuple[list[int], list[str], list[tuple[int, int]]]:
     """Lay a table's cells on a grid, as HTML does, and measure each row.
 
     Each listed cell starts at the first free column. Track spans as intervals
@@ -141,14 +149,18 @@ def _place_cells(
         The listed cells of each row in order.
     joined
         Whether the answer names source cells instead of giving their text.
+    boundary
+        Optional row index for comparing cells across a page break.
 
     Returns
     -------
-    tuple[list[int], list[str]]
-        Each row's width and any gaps, overlaps or invalid spans.
+    tuple[list[int], list[str], list[tuple[int, int]]]
+        Row widths, any grid problems and the half-open column intervals of
+        listed cells in the requested row, in source order.
     """
 
     problems: list[str] = []
+    columns: list[tuple[int, int]] = []
     spans: list[_Span] = []
     widths: list[int] = []
     for row_index, row in enumerate(rows):
@@ -164,8 +176,7 @@ def _place_cells(
                 problems.append(
                     f"has a cell in row {row_index + 1} that spans past the last row"
                 )
-            while above and above[0].start <= column:
-                column = max(column, above.popleft().stop)
+            column = _next_column(above=above, column=column)
             stop = column + cell.col_span
             if above and above[0].start < stop:
                 problems.append(
@@ -173,6 +184,8 @@ def _place_cells(
                 )
             if cell.row_span > 1:
                 spans.append(_Span(bottom=bottom, start=column, stop=stop))
+            if row_index == boundary:
+                columns.append((column, stop))
             column = stop
 
         # Once the listed cells run out, only adjacent spans can finish the row.
@@ -189,7 +202,7 @@ def _place_cells(
                 )
             column = max(column, span.stop)
         widths.append(column)
-    return widths, problems
+    return widths, problems, columns
 
 
 def _problem(pieces: list[ReadingPiece]) -> str | None:

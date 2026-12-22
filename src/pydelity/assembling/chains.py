@@ -66,6 +66,7 @@ from pydelity.assembling.schemas import (
     UnitTable,
 )
 from pydelity.errors import AssemblyError
+from pydelity.extracting.readings import _place_cells
 from pydelity.extracting.schemas import (
     Container,
     Entry,
@@ -249,6 +250,13 @@ class _Groups:
         self._parent[self._root(second)] = self._root(first)
 
 
+class _Join(NamedTuple):
+    """A verdict's text operation and whether it requires one output cell."""
+
+    how: TextJoin | None
+    required_in_cell: bool
+
+
 class _SkippedCell(NamedTuple):
     """A continuing cell assembly skips, with the cell it names that cannot apply.
 
@@ -272,6 +280,42 @@ class _SkippedCell(NamedTuple):
     position: int
     problem: str
     row: int
+
+
+def _aligned_cells(
+    *, earlier: Item, later: Item, rows: tuple[int, int]
+) -> dict[int, int]:
+    """Match listed cells that occupy the same columns across a page break.
+
+    Parameters
+    ----------
+    earlier
+        The table before the break.
+    later
+        The table after the break.
+    rows
+        The two source row indices, earlier first.
+
+    Returns
+    -------
+    dict[int, int]
+        Earlier cell index by later cell index. Different grid widths, invalid
+        spans and intervals split into several cells give no match.
+    """
+
+    last, merged = rows
+    widths, problems, above = _place_cells(
+        boundary=last, joined=False, rows=_rows(earlier)
+    )
+    other_widths, other_problems, below = _place_cells(
+        boundary=merged, joined=False, rows=_rows(later)
+    )
+    if problems or other_problems or len(set(widths + other_widths)) != 1:
+        return {}
+    positions = {span: index for index, span in enumerate(above)}
+    return {
+        index: positions[span] for index, span in enumerate(below) if span in positions
+    }
 
 
 def _ancestors(container: str | None, *, parents: Mapping[str, str | None]) -> set[str]:
@@ -1459,10 +1503,12 @@ def _joined_text(
         if sources and ranges is not None
         else None
     )
-    for earlier, later, text in zip(sources, sources[1:], texts[1:], strict=False):
+    for earlier, later, text in zip(
+        references, references[1:], texts[1:], strict=False
+    ):
         how: TextJoin | None = separator
-        if (earlier, later) in context.joins:
-            how = context.joins[earlier, later]
+        if (join := context.joins.get((earlier, later))) is not None:
+            how = join.how
             if how is None and joined and joined.text and text and text.text:
                 how = separator or "space"
         joined = _join(earlier=joined, extents=extents, how=how, later=text)
@@ -2769,25 +2815,22 @@ class ChainContext:
         }
 
     @cached_property
-    def joins(self) -> dict[tuple[str, str], TextJoin | None]:
-        """How the verdicts join pairs of references, by the pair, earlier first.
+    def joins(self) -> dict[tuple[Reference, Reference], _Join]:
+        """Verdict joins by resolved source pair, earlier first.
 
-        The ends of each ``continue_text`` and ``continue_entry`` piece, from
-        `ends`, join by the piece's text join when assembly applies it, from
-        `text_join`. For ``append_rows`` and ``merge_split_row``, the cell each
-        continuing cell that applies stands on, from `stands_on`, joins the
-        continuing cell's later cell by its text join. For ``merge_split_row``, each
-        other cell of the earlier
-        table's last row joins each other cell of the later table's merged row by
-        that later cell's value in ``cell_joins``, when it has one. No other pair is
-        here, so the slot's separator joins it.
+        A named or unambiguously aligned pair with an explicit text operation
+        must be adjacent in one cell. Where alignment is uncertain, the answer
+        chooses the neighbors and the later cell supplies the operation.
         """
 
-        joins: dict[tuple[str, str], TextJoin | None] = {}
+        joins: dict[tuple[Reference, Reference], _Join] = {}
         for _, _, piece in self.pieces:
             how = self.text_join(piece)
             if how is not None:
-                joins[self.ends(piece)] = how
+                earlier, later = self.ends(piece)
+                joins[self.reference(earlier), self.reference(later)] = _Join(
+                    how=how, required_in_cell=False
+                )
             elif piece.join in ("append_rows", "merge_split_row"):
                 joins |= self._cell_joins(piece)
         return joins
@@ -2862,63 +2905,118 @@ class ChainContext:
             if item.id in self.items
         }
 
+    def _cell_join(
+        self, *, earlier: Reference, how: TextJoin | None, later: Reference
+    ) -> _Join:
+        """Check whether a known pair has two retained texts to join."""
+
+        required = how not in (None, "repeat") and all(
+            ref not in self.left_out_atoms
+            and (text := self.text(ref)) is not None
+            and text.text.strip()
+            for ref in (earlier, later)
+        )
+        return _Join(how=how, required_in_cell=required)
+
     def _cell_joins(
         self, piece: ContinuingPiece
-    ) -> dict[tuple[str, str], TextJoin | None]:
-        """Pair the cells a table piece joins with how each pair joins.
+    ) -> dict[tuple[Reference, Reference], _Join]:
+        """Collect the joins for a table piece, giving named cells precedence.
 
         Parameters
         ----------
         piece
-            The piece, whose join is ``append_rows`` or ``merge_split_row``.
+            A piece that appends rows or merges a split row.
 
         Returns
         -------
-        dict[tuple[str, str], TextJoin | None]
-            The cell each continuing cell stands on, from `stands_on`, with its
-            later cell, when it names one and stands on a cell, and the continuing
-            cell's text join. For ``merge_split_row``, also each cell of the earlier
-            table's last row with each cell of the later table's merged row that has
-            a value in ``cell_joins``, and that value, leaving out the cells a
-            continuing cell names.
+        dict[tuple[Reference, Reference], _Join]
+            Each continuing cell that stands on a retained cell and names
+            a later cell, plus the remaining split row joins.
         """
 
         cells = self.continuing_cells(piece)
         earlier_page = self.items[piece.earlier_item][0]
+        later_page = self.items[piece.later_item][0]
         count = piece.repeated_header_rows or 0
-        joins: dict[tuple[str, str], TextJoin | None] = {}
+        joins: dict[tuple[Reference, Reference], _Join] = {}
         for cell in cells:
             standing = self.stands_on(
                 Reference(
-                    earlier_page,
-                    piece.earlier_item,
-                    None,
-                    cell.earlier_row,
-                    cell.earlier_cell,
+                    cell=cell.earlier_cell,
+                    entry=None,
+                    item=piece.earlier_item,
+                    page_index=earlier_page,
+                    row=cell.earlier_row,
                 )
             )
             if standing is not None and cell.later_cell is not None:
-                later = f"{piece.later_item}/r{count}/c{cell.later_cell}"
-                joins[str(standing), later] = cell.text_join
+                later = Reference(
+                    cell=cell.later_cell,
+                    entry=None,
+                    item=piece.later_item,
+                    page_index=later_page,
+                    row=count,
+                )
+                joins[standing, later] = self._cell_join(
+                    earlier=standing, how=cell.text_join, later=later
+                )
+
         rows = self.merged_rows(piece)
-        if piece.join != "merge_split_row" or rows is None:
-            return joins
+        if piece.join == "merge_split_row" and rows is not None:
+            joins |= self._split_joins(cells=cells, piece=piece, rows=rows)
+        return joins
+
+    def _split_joins(
+        self,
+        *,
+        cells: Sequence[ContinuingCell],
+        piece: ContinuingPiece,
+        rows: tuple[int, int],
+    ) -> dict[tuple[Reference, Reference], _Join]:
+        """Apply the later cell's join to its counterpart or chosen neighbor."""
+
         last, merged = rows
+        earlier_page, earlier_item = self.items[piece.earlier_item]
+        later_page, later_item = self.items[piece.later_item]
+        aligned = _aligned_cells(earlier=earlier_item, later=later_item, rows=rows)
         named_earlier = {(cell.earlier_row, cell.earlier_cell) for cell in cells}
         named_later = {cell.later_cell for cell in cells}
-        earlier_cells = _rows(self.items[piece.earlier_item][1])[last]
-        later_cells = _rows(self.items[piece.later_item][1])[merged]
-        values = (piece.cell_joins or [])[: len(later_cells)]
-        return joins | {
-            (
-                f"{piece.earlier_item}/r{last}/c{earlier}",
-                f"{piece.later_item}/r{merged}/c{later}",
-            ): value
-            for earlier in range(len(earlier_cells))
-            if (last, earlier) not in named_earlier
-            for later, value in enumerate(values)
-            if later not in named_later
+        above = {
+            index: Reference(
+                cell=index,
+                entry=None,
+                item=earlier_item.id,
+                page_index=earlier_page,
+                row=last,
+            )
+            for index in range(len(_rows(earlier_item)[last]))
+            if (last, index) not in named_earlier
         }
+        joins: dict[tuple[Reference, Reference], _Join] = {}
+        values = (piece.cell_joins or [])[: len(_rows(later_item)[merged])]
+        for index, how in enumerate(values):
+            if index in named_later or how == "repeat":
+                continue
+            later = Reference(
+                cell=index,
+                entry=None,
+                item=later_item.id,
+                page_index=later_page,
+                row=merged,
+            )
+            earlier = above.get(aligned[index]) if index in aligned else None
+            if earlier is not None:
+                join = self._cell_join(earlier=earlier, how=how, later=later)
+                if join.required_in_cell:
+                    joins[earlier, later] = join
+                    continue
+
+            # The model can expand a span or align a blank with either side.
+            optional = _Join(how=how, required_in_cell=False)
+            for candidate in above.values():
+                joins[candidate, later] = optional
+        return joins
 
     def atoms(self, reference: Reference) -> list[Reference]:
         """List the atoms a reference to the chain's content covers.

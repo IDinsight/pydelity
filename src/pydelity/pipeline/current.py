@@ -2683,7 +2683,14 @@ def document_fingerprint(
     # Bind local checks to the result so a change can reuse the original
     # chain answers and reviews without trusting the table they produced.
     if joined_tables:
-        inputs.extend(["bounded table grid", "ordered source rows", "reading sources"])
+        inputs.extend(
+            [
+                "bounded table grid",
+                "ordered source rows",
+                "reading sources",
+                "explicit cell joins",
+            ]
+        )
     return fingerprint(inputs)
 
 

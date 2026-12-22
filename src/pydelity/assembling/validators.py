@@ -140,11 +140,14 @@ class _Slot:
         Its separator.
     sources
         Its references, in order.
+    is_cell
+        Whether the slot belongs to a table cell.
     """
 
     path: str
     separator: Separator | None
     sources: list[str]
+    is_cell: bool = False
 
 
 @dataclass(frozen=True)
@@ -1478,6 +1481,55 @@ def _rows_with_both(
     ]
 
 
+def _slot_join_failures(
+    *, context: ChainContext, slots: Sequence[_Slot]
+) -> list[CheckFailure]:
+    """Check cell neighbors and separators using the same pairs as copying."""
+
+    failures = []
+    required = {
+        pair: join.how for pair, join in context.joins.items() if join.required_in_cell
+    }
+    for slot in slots:
+        sources = [context.parse(source) for source in slot.sources]
+        missing = None
+        for index, (earlier, later) in enumerate(pairwise(sources)):
+            if slot.is_cell and earlier is not None and later is not None:
+                required.pop((earlier, later), None)
+            if (
+                missing is None
+                and slot.separator is None
+                and (earlier, later) not in context.joins
+            ):
+                missing = slot.sources[index], slot.sources[index + 1]
+        if missing is not None:
+            failures.append(
+                _failure(
+                    check="verdict_joins",
+                    details={"field": slot.path},
+                    message=(
+                        f"{slot.path} has the neighbors {missing[0]} and {missing[1]}, "
+                        "which no piece of the verdicts joins, so give it a separator"
+                    ),
+                    page_index=None,
+                )
+            )
+
+    for (earlier, later), how in required.items():
+        failures.append(
+            _failure(
+                check="verdict_joins",
+                details={"earlier": str(earlier), "later": str(later)},
+                message=(
+                    f"keep {earlier} immediately before {later} in one table "
+                    f"cell for the {how} join"
+                ),
+                page_index=earlier.page_index,
+            )
+        )
+    return failures
+
+
 def _slots(answer: ChainAnswer) -> list[_Slot]:
     """List every slot of an answer.
 
@@ -1505,9 +1557,10 @@ def _slots(answer: ChainAnswer) -> list[_Slot]:
             for cell_number, cell in enumerate(row.cells or []):
                 slots.append(
                     _Slot(
-                        f"{path}.table.rows[{row_number}].cells[{cell_number}]",
-                        cell.separator,
-                        cell.sources,
+                        is_cell=True,
+                        path=f"{path}.table.rows[{row_number}].cells[{cell_number}]",
+                        separator=cell.separator,
+                        sources=cell.sources,
                     )
                 )
     return slots
@@ -2435,6 +2488,8 @@ def check_verdict_joins(
     inside another label is checked against the cells beside it. A continuing cell
     that stands on no cell and has no later cell the verdicts keep is not checked.
 
+    An explicit join between two nonempty, named or uniquely aligned cells
+    requires those sources to be neighbors in one table cell, earlier first.
     A slot with neighbors that no piece joins has a separator. The ends of a piece
     whose text join is ``repeat`` or ``null`` are such neighbors. An answer that
     cannot join the chain passes.
@@ -2476,22 +2531,7 @@ def check_verdict_joins(
                     page_index=index,
                 )
             )
-    for slot in slots:
-        unjoined = next(
-            (pair for pair in pairwise(slot.sources) if pair not in context.joins),
-            None,
-        )
-        if slot.separator is None and unjoined is not None:
-            failures.append(
-                _failure(
-                    "verdict_joins",
-                    f"{slot.path} has the neighbors {unjoined[0]} and {unjoined[1]}, "
-                    "which no piece of the verdicts joins, so give it a separator",
-                    details={"field": slot.path},
-                    page_index=None,
-                )
-            )
-    return failures
+    return failures + _slot_join_failures(context=context, slots=slots)
 
 
 def retry_message(failures: Mapping[AssemblyCheckName, list[CheckFailure]]) -> str:

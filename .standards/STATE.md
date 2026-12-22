@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-038 only to honor an explicit unambiguous boundary join?`
+`Continue with DEV-013 only to keep field type, state and options consistent?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

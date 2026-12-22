@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Twenty-nine of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Thirty of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -163,9 +163,11 @@ on reuse. DEV-011 checks joined grids, source rows and crossing
 readings through correction, split and reuse. Together these steps
 complete the assigned implementation for
 [F-023](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-023)
-and bring the totals to 16 of 32 findings and 31 of 77 primary cases.
+in batch 7. DEV-038 keeps explicit joins between clearly paired
+cells through correction, projection and reuse. The totals are
+16 of 32 findings and 32 of 77 primary cases.
 Formal disposition remains with Reviewer. All 18 batches and resolved
-controls remain in the plan. Pause for continuation with DEV-038 only.
+controls remain in the plan. Pause for continuation with DEV-013 only.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -9923,7 +9925,7 @@ reload.
 
 ### DEV-038 — Honor an explicit unambiguous boundary join
 
-`Status`: `PENDING` `Depends On`: `DEV-011` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-011` `Acceptance`:
 `AC-010, AC-011, AC-029, AC-030`
 
 Batch 14 · I-86
@@ -9949,6 +9951,108 @@ expansion.
 Run `assembling/test_chains.py`. Compare 1 joined to 25 as 125 with two
 incorrect cells, one and two columns, explicit spaces and newlines and an
 ambiguous expansion. Inspect stored offsets, styles and independent readings.
+
+**Developer self-check · I-86 · supplementary case in batch 14**
+
+- **Assessment.** Started clean in `/Users/tzz/Projects/private/idi/pydelity`
+  on `tz6/evals` at `5336e3840839a5e389e3e9c84dcce862332da25d`.
+  The `src` and `tests` trees were `2099674e8a62ca2da74ab8fdb6f8129b706d6bfa`
+  and `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan and state
+  SHA-256 prefixes were `a09720791c49d7c6` and `1007aaae66e52a08`.
+  Reconciled the approval, active frame, issue accounts, prior row
+  and reading checks, design and controls. Scope, design, context,
+  decisions, verification, review and both reports matched DEV-037.
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `eec7ddfa377e4062cb827ac5df105d732e9b94a5e3c39ddf5a90bb934ac93110`.
+- **Problem and fix.** Row coverage allowed a verifier to separate
+  two fragments. Ordering applied only inside a cell and copying
+  used a join only on neighbors. Even two spellings of one coordinate
+  could select different separators. In `assembling/chains.py` use
+  resolved source pairs for both validation and copying. Require
+  earlier then later as direct neighbors in a single table cell in
+  `assembling/validators.py` for an explicit operation on two retained
+  nonblank texts when the verdict names the pair or the grids identify
+  it. Reuse the interval placement in `extracting/readings.py` for the
+  two boundary rows. Match equal column intervals on consistent grids
+  of equal width. Keep uncertain alignments with the model. Bind the
+  rule to joined table documents in `pipeline/current.py` so previously
+  accepted answers go through the local checks on reuse.
+- **Reproduction.** Ran `PYTHONPATH=src .venv/bin/python -B -u -`
+  from the same root with setup A, loopback-only stand-ins, dummy
+  credentials, synthetic tables on blank pages and disposable outputs.
+  Used the approved scan for interruption checks. Disabled supplemental
+  rendering. Before changes, both break judgments selected `no_space`
+  yet the first correction produced `["1", "25"]` or `["25", "1"]`
+  with no issue or gap through projection and load. Two columns also
+  allowed a split of either pair and crossed fragments. Reversing
+  neighbors inside one cell already failed. Writing row 0 as `r00`
+  let a newline override the verdict.
+- **Retained output.** Splitting, reversing, crossing or interleaving
+  the pairs now failed `verdict_joins`. Three failed reviews retained
+  `["125"]` or `["125", "North East"]` with both sources per cell,
+  one verifier issue and no projection gaps. Alternate coordinate
+  spelling and a conflicting slot separator still gave 125. Zero retries
+  retained the good original. A valid second correction applied, as did
+  a repair after original retries ran out. Exhausted originals without
+  a valid repair kept both source tables and `chain_split`. An unknown
+  reference failed safely. Enabling review after standalone assembly
+  sent only the three reviews in both style modes. Disabling it reused
+  the result.
+- **Positive controls.** Repeated headers, a named continuing label
+  and a span from above shifting listed cell 0 to column 1 preserved
+  the intended pairs. A matching two-column span required the join.
+  An expansion from one cell to two admitted separate cells and a
+  selected neighbor. A neighboring unexpanded pair still required
+  its own join. Checked null operations, printed blanks, differing
+  widths, invalid spans and intervals of width 10¹⁸. A ragged source
+  kept its existing content warning. Two independent readings retained
+  their page, styles and source text on reload. For no space, space,
+  newline and dehyphenation the later digits occupied [1, 3), [2, 4),
+  [2, 4) and [1, 3) respectively. East occupied [6, 10) throughout.
+- **Reuse.** Ran `.venv/bin/python -B -u -` with temporary imports
+  from `git --no-optional-locks archive 5336e38 src/pydelity` and then
+  the working tree against the same six disposable runs. Load withheld
+  old joins and dependent values. Estimate wrote nothing. Async resume
+  restored an original, split an unsafe initial answer, kept a valid
+  expansion and rejected an unsafe final window without paid requests.
+  A rejected earlier correction changed the next window's input and
+  safely split all three pages. Page, break and chain files stayed
+  byte-identical. Full projection changed from 25 and 1 to 125 with
+  six requests allowed. The new stand-in lacked the earlier upload,
+  so one proposer attempt refreshed it. One proposer and one projector
+  response were metered. The report and reload agreed. Identical
+  restarts added no charges. On both revisions reviewed windows have
+  individual reviews and no joint review. Local reassembly refreshed
+  `assembled_at` and republished the report, with equal document content
+  and issues. This existing timestamp behavior remains.
+- **Regression and cost.** Before and after the currentness change,
+  AG and the five Z cancellations, seven AA preparation failures and
+  four AF partial selections kept their DEV-011 outcomes. Unchanged
+  restart cost no requests. Only the unchanged AF case kept its first
+  break. All 12 one- and two-column runs across Opus, Astra and Carbon
+  with styles on and off planned 33 requests and sent 11 each, including
+  two admitted retries. The styled two-column join and three reviews
+  carried two 1688 × 2184 images each. Usage was 3,000 input and 600
+  output tokens per response with zero cache reads or writes. Simulated
+  totals per run were USD 0.264 on Opus and Carbon and 0.528 on Astra.
+  Grants were released and the ledger stayed unchanged on resume.
+- **Checks.** `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings tests/pydelity/assembling/test_chains.py tests/pydelity/extracting/test_readings.py tests/pydelity/extracting/test_validators.py tests/pydelity/verifying/test_validators.py`
+  passed all 165. `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings tests/pydelity/pipeline/test_runner.py tests/pydelity/test_context_window.py tests/pydelity/projecting/test_projection.py -k 'a_rerun_with_unchanged_inputs or a_run_stopped_after_a_survey or a_run_that_fails_after_a_new_language or changing_styles_extracts_every_page or with_styles_off_no_request or a_pdf_too_long_for_one_request or a_chain_whose_two_page_window or a_crossing_answer_is_quoted'`
+  passed all 11 selected cases. The separate baseline HTTP 400
+  assertion documented under DEV-011 was outside this selection.
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check` on the four changed
+  source files, `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/python -B -c` for installed import paths and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed. All four imports resolved to this checkout and docstring
+  coverage was 100%.
+- **Limits and resumption.** macOS, Python 3.13.9 and scripted replies
+  only. No live calls, charges, private inputs, recovery of obscured
+  material, saved run changes, test edits, formal verification,
+  Reviewer disposition or commit. Preserve the approved revision,
+  locked style, frame 1, `AFTER_IMPLEMENTATION` and `FULL_DELIVERABLE`.
+  Pause before DEV-013 with 30 steps done and 32 pending.
 
 ---
 
