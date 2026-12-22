@@ -35,6 +35,7 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    StrictBool,
     StrictInt,
     model_validator,
 )
@@ -58,6 +59,8 @@ from pydelity.surveying.schemas import (
     Label,
     TextQuality,
 )
+
+_MARKED_FIELD_TYPES = frozenset({"checkbox", "radio"})
 
 # The order in which a page's columns of vertical text are read.
 type ColumnOrder = Literal["left_to_right", "right_to_left"]
@@ -94,6 +97,16 @@ type RepeatedLineUse = Literal["artifact", "content", "unclassified"]
 type TextComparison = Literal[
     "compared", "no_text_layer", "garbled_text_layer", "text_layer_mismatch"
 ]
+
+
+def _field_values(
+    field: "AnswerField | FieldContent",
+) -> tuple[bool | None, list[str]]:
+    """Keep only the mark or choices that the declared field type supports."""
+
+    checked = field.checked if field.field_type in _MARKED_FIELD_TYPES else None
+    options = field.options if field.field_type == "choice" else []
+    return checked, options
 
 
 class _Output(BaseModel):
@@ -143,7 +156,7 @@ class AnswerEntry(_Output):
 class AnswerField(_Output):
     """A form field: a place on a form for a value, a mark or a signature."""
 
-    checked: bool | None
+    checked: StrictBool | None
     """Whether a checkbox or radio button is marked; null for other fields."""
 
     field_type: FieldItemType
@@ -411,7 +424,7 @@ class ExtractionSettings(_Output):
 class FieldContent(_Output):
     """A form field: a place on a form for a value, a mark or a signature."""
 
-    checked: bool | None
+    checked: StrictBool | None
     """Whether a checkbox or radio button is marked; ``None`` for other fields."""
 
     field_type: FieldItemType

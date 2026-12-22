@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-013 only to keep field type, state and options consistent?`
+`Continue with DEV-039 only to include printed choices in line and language checks?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

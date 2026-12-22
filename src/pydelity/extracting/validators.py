@@ -52,7 +52,9 @@ from typing import NamedTuple
 from pydelity.config.schemas import is_language_tag
 from pydelity.extracting.readings import _grid_problems, resolve_readings
 from pydelity.extracting.schemas import (
+    _MARKED_FIELD_TYPES,
     AnswerContainer,
+    AnswerField,
     AnswerItem,
     AnswerTable,
     ColumnOrder,
@@ -62,6 +64,7 @@ from pydelity.extracting.schemas import (
     PageAnswer,
     PageContext,
     TextComparison,
+    _field_values,
 )
 from pydelity.extracting.text_layer import (
     DrawnFill,
@@ -146,9 +149,6 @@ _KIND_FIELDS: dict[ItemKind, frozenset[str]] = {
 
 # How much of a line a text difference quotes, in characters.
 _LINE_SHOWN_CHARS = 100
-
-# The field item types that are marked or not, so they need ``checked``.
-_MARKED_FIELD_TYPES = frozenset({"checkbox", "radio"})
 
 # The fewest characters in a row a stored line and an answer text must share, in
 # comparison form, for the style hint to compare their styles there.
@@ -981,6 +981,21 @@ def _field_mismatch(
     )
 
 
+def _field_problems(field: AnswerField) -> list[_Problem]:
+    """Check the declared field type independently of any PDF widget hints."""
+
+    checked, options = _field_values(field)
+    kind = field.field_type
+    problems = []
+    if kind in _MARKED_FIELD_TYPES and field.checked is None:
+        problems.append(_Problem(f"is a {kind} field without checked"))
+    if field.checked is not checked:
+        problems.append(_Problem(f"is a {kind} field, so checked must be null"))
+    if field.options != options:
+        problems.append(_Problem(f"is a {kind} field, so options must be empty"))
+    return problems
+
+
 def _figure_cell_problem(
     item: AnswerItem, *, items: Mapping[str, AnswerItem]
 ) -> str | None:
@@ -1210,12 +1225,8 @@ def _item_content_problems(item: AnswerItem) -> list[_Problem]:
         ]
     if item.figure is not None and not item.figure.description.strip():
         problems.append(_Problem("is a figure with a blank description"))
-    if (
-        item.field is not None
-        and item.field.field_type in _MARKED_FIELD_TYPES
-        and item.field.checked is None
-    ):
-        problems.append(_Problem(f"is a {item.field.field_type} field without checked"))
+    if item.field is not None:
+        problems += _field_problems(item.field)
     return problems + _style_problems(item)
 
 
@@ -2359,7 +2370,9 @@ def check_content(
 ) -> list[CheckFailure]:
     """Check that refs are unique and each item holds the content its kind needs.
 
-    Each text's style pieces join to the text, a null text has no pieces, a field has
+    Only checkboxes and radio buttons have a checked state, and each needs
+    one. Only choices can have options. Each text's style pieces join to
+    the text, a null text has no pieces, a field has
     one ``option_styles`` entry per option, and every style color and cell fill is
     ``#rrggbb``. A figure shown in a table cell names a table item on the page and a
     cell that table has. A table of two or more columns fails when a row is one cell

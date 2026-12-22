@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Thirty of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Thirty-one of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -164,10 +164,12 @@ readings through correction, split and reuse. Together these steps
 complete the assigned implementation for
 [F-023](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-023)
 in batch 7. DEV-038 keeps explicit joins between clearly paired
-cells through correction, projection and reuse. The totals are
-16 of 32 findings and 32 of 77 primary cases.
+cells through correction, projection and reuse. DEV-013 checks field
+states and options by declared type, completing the assigned work for
+[F-041](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-041).
+The totals are 17 of 32 findings and 33 of 77 primary cases.
 Formal disposition remains with Reviewer. All 18 batches and resolved
-controls remain in the plan. Pause for continuation with DEV-013 only.
+controls remain in the plan. Pause for continuation with DEV-039 only.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -10058,7 +10060,7 @@ ambiguous expansion. Inspect stored offsets, styles and independent readings.
 
 ### DEV-013 — Keep field type, state and options consistent
 
-`Status`: `PENDING` `Depends On`: `DEV-037` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-037` `Acceptance`:
 `AC-016, AC-017, AC-023, AC-028, AC-029, AC-030, AC-032`
 
 Batch 14 · I-15
@@ -10086,6 +10088,115 @@ Run `extracting/test_validators.py`, `projecting/test_projection.py`. AK with
 true and false controls, a checked signature, valid signatures, text and
 choices, original and corrected. Check ordinary printed forms and both index 6
 signatures under a permissive schema. Verify no new forced fields.
+
+**Developer self-check · [F-041](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-041) · I-15**
+
+- **Assessment.** Started clean in `/Users/tzz/Projects/private/idi/pydelity`
+  on `tz6/evals` at `10af1ed3bf0f152add5faf20004562a45f297689`.
+  The `src` and `tests` trees were `e7ace3e5a313a28bd11c0586db8c5b28c950542d`
+  and `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan and state
+  SHA-256 prefixes were `25cc85f7f8cab86f` and `2792e03d6fef1e2a`.
+  Reconciled the approved revision, handoff, frame 1, AK, both issue
+  accounts, prior field work and batch 14. Scope, design, context,
+  verification, review, decisions and issue reports matched DEV-037.
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `caac09e77e47887201d8f8f3529969ae3a0e8f03db35479066189837d98a2aac`.
+- **Problem.** Extraction checked for a missing mark on checkbox and
+  radio fields but accepted marks on other types and options on any
+  type. AK's signature with a true state passed all six checks. A
+  verifier could add either state or choices in one attempt. In the
+  baseline projection the scripted `approved` value received checked
+  support alongside the two quoted texts and coverage showed no gap.
+  This required a separate scripted projection decision.
+- **Fix.** In `extracting/schemas.py` require actual booleans for
+  states and share the rules for which attributes a field may carry.
+  In `extracting/validators.py` report each contradiction as a strict
+  content failure on initial and corrected answers. In
+  `extracting/extraction.py` withhold incompatible attributes and
+  their option styles on exhaustion. Preserve the field, prompt,
+  value, valid choices, styles and issues. Never invent a missing
+  state. In `pipeline/current.py` check the retained page items before
+  reusing a page or a dependent result. A rejected correction may
+  still record its bad field in the review. Checking the combination
+  during page parsing instead made load fail for the whole folder.
+  Moved this decision to the existing per-digest evidence check.
+- **Checks on fields.** Ran `PYTHONPATH=src .venv/bin/python -B -u -`
+  from the same root in review setup A with disposable outputs, dummy
+  credentials, loopback-only providers and supplemental rendering
+  disabled. All 60 combinations of five types, three states, presence
+  of choices and both answer forms behaved as specified. Eighteen
+  malformed state checks rejected numeric, string and list inputs.
+  In public runs a valid false state after a malformed number or string
+  succeeded on attempt two for the extractor and verifier. Invalid
+  combinations retried up to the existing limit. Three failed reviews
+  or a zero-retry failure kept the original with review. An exhausted
+  original kept its content issue even with a passing verdict.
+  Confirmed repair by retry or valid correction, simultaneous failures,
+  missing marks, false and true controls, and an empty choice list.
+  Enabling standalone review repeated the unreviewed extraction and
+  sent three reviews. Disabling it sent nothing.
+- **Evidence.** Traced the common serializer in `assembling/prompts.py`
+  and `assembling/evidence.py` through proposal, mapping, projection,
+  their reviews and outline text fallback. The existing paths already
+  pass the field type. No prompt or schema property needed adding.
+  Seven synthetic fields retained all five types, four distinct marks,
+  two printed choices and only enabled styles. A contradictory widget
+  hint caused no additional extraction and never changed false to true.
+  Checked positive-area synthetic widget hints and widget-free forms.
+  Printed options passed enum checks. A type alone failed them.
+- Used the two recorded widget-free positions `u-p0006-008` and
+  `u-p0006-011` on seven synthetic pages. Both appeared as signatures
+  in break, outline fallback, schema, projection and review evidence.
+  A permissive proposal and its reviewer fell back to text. Both
+  prompts and both nonverbatim type values survived with zero gaps.
+  A supplied fixed schema and PDF mapping kept both prompts without
+  adding types or rewriting the schema. No type earned text or mark
+  support. Separately forced the projector to assert approval anyway.
+  The independent claim survived exhausted projection with a `places`
+  issue and no checked support. Field consistency cannot determine
+  arbitrary domain semantics. No approval rule or forced property.
+- **Saved results.** Ran `.venv/bin/python -B -u -` with temporary
+  `git --no-optional-locks archive 10af1ed src/pydelity` imports as
+  producer, followed by the working tree on the same isolated outputs.
+  Load withheld old signatures with either an illegal mark or choices,
+  and their dependent results. Estimate wrote nothing. Async repair
+  reused the survey. The corrected projection had only prompt and
+  value support and zero gaps. The fresh provider needed an upload
+  refresh. A valid reviewed false state and a flagged missing state
+  reused without requests. On three pages only the middle page was
+  stale. The other two loaded, remained byte-identical and cost no
+  requests when selected. Repair sent one extraction, three reviews
+  and just the two adjacent breaks. Identical restarts were free.
+- **Regression and cost.** Ran AG, five Z cancellations, seven AA
+  preparation failures and four AF partial selections before and after
+  each reuse change. Outcomes matched DEV-037, including zero dispatch
+  for an unchanged restart and only unchanged AF retaining its first
+  break. Used the approved scan and synthetic inputs. Across 12 Opus,
+  Astra and Carbon runs with styles on and off, direct PDF and text
+  fallback, each had nine metered responses including two retries.
+  Forced proposal fallback added one rejected PDF attempt. The widget
+  control also forced mapper and reviewer fallback. A direct run planned
+  24 requests. The extractor saw one 1688 × 2184 image and each
+  extraction review saw three. Recorded 3,000 input and 600 output
+  tokens per response, zero cache reads or writes, positive grants
+  and released holds. Simulated totals per run were USD 0.216 for
+  Opus and Carbon and 0.432 for Astra. No live calls or charges.
+- **Tests.** `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings tests/pydelity/extracting/test_validators.py tests/pydelity/projecting/test_projection.py`
+  passed all 85 before and after. `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings tests/pydelity/extracting/test_extraction.py tests/pydelity/proposing/test_domain_schema.py tests/pydelity/pipeline/test_runner.py tests/pydelity/test_context_window.py -k 'form_field or never_answers_in_the_format or keeps_its_extraction or styled_answer or a_verifier_correction or turning_the_verifier_on or a_kept_correction or styles_and_fills or field_per_language or the_proposer_s_text_form or is_mapped_as_the_user_s_edit or a_rerun_with_unchanged_inputs or changing_styles or with_styles_off or a_pdf_too_long_for_one_request'`
+  passed 21 selected controls. `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check` on the four changed
+  sources, `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/python -B -c` for installed imports and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed. All four imports resolved to this checkout. Docstring
+  coverage was 100%.
+- **Limits and resumption.** macOS, Python 3.13.9 and scripted replies
+  only. Used the documented positions and synthetic equivalents,
+  with no private PDFs, saved run edits, obscured content recovery,
+  test changes, formal disposition or commit. Preserve the approved
+  revision, locked style, frame 1, `AFTER_IMPLEMENTATION` and
+  `FULL_DELIVERABLE`. Pause before DEV-039 with 31 steps done and
+  31 pending. Option-only language and line checks belong to DEV-039.
 
 ---
 

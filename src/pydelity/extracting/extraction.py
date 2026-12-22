@@ -97,6 +97,7 @@ from pydelity.extracting.schemas import (
     TextOnlyVerifierVerdict,
     VerifierProblem,
     VerifierVerdict,
+    _field_values,
 )
 from pydelity.extracting.text_layer import PageText, guide_lines, read_page_text
 from pydelity.extracting.validators import (
@@ -493,18 +494,21 @@ def _field(field: AnswerField) -> FieldContent:
         no runs when ``option_styles`` does not give one entry per option.
     """
 
-    option_styles = [[] for _ in field.options]
-    if len(field.option_styles) == len(field.options):
+    # An exhausted answer keeps its content failures. Do not pass an
+    # incompatible mark or list of choices on as evidence.
+    checked, options = _field_values(field)
+    option_styles = [[] for _ in options]
+    if len(field.option_styles) == len(options):
         option_styles = [
             runs_from_pieces(pieces, text=option)
-            for option, pieces in zip(field.options, field.option_styles, strict=True)
+            for option, pieces in zip(options, field.option_styles, strict=True)
         ]
     return FieldContent(
-        checked=field.checked,
+        checked=checked,
         field_type=field.field_type,
         fillable_name=field.fillable_name,
         option_styles=option_styles,
-        options=field.options,
+        options=options,
         prompt=field.prompt,
         prompt_styles=runs_from_pieces(field.prompt_styles, text=field.prompt),
         value=field.value,

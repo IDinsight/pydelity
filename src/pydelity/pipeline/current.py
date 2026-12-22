@@ -26,7 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 # Package Library
 from pydelity.errors import ConfigError, OutputError, PdfError
 from pydelity.extracting.readings import _grids_checked
-from pydelity.extracting.schemas import PageFile
+from pydelity.extracting.schemas import PageFile, _field_values
 from pydelity.proposing import validators as schema_rules
 from pydelity.utils import files
 from pydelity.utils.fingerprints import fingerprint
@@ -223,7 +223,7 @@ class _Session:
     # Keep the last committed bytes separate from in-progress changes such
     # as the first half of a domain and coverage pair.
     bindings: dict[Path, tuple[_File, bytes]] = field(default_factory=dict, repr=False)
-    checked_grids: dict[str, bool] = field(default_factory=dict)
+    checked_evidence: dict[str, bool] = field(default_factory=dict)
     editable: _EditableSchema | None = None
     indexes: dict[Path, _Index] = field(default_factory=dict)
     inputs: list[_Input] = field(default_factory=list, repr=False)
@@ -1303,7 +1303,7 @@ def _matches_bytes(*, entry: _Output, path: Path) -> bool:
 def _matches_data(
     *, data: bytes, entry: _Output, model: BaseModel | None = None, name: str
 ) -> bool:
-    """Check table evidence before using a page, document or dependent result."""
+    """Check saved evidence before using a page, document or dependent result."""
 
     if entry.sha256 != _digest(data):
         return False
@@ -1316,7 +1316,7 @@ def _matches_data(
         return _matches_document(active=active, data=data, entry=entry)
     if not name.startswith("pages/"):
         return True
-    if entry.sha256 not in active.checked_grids:
+    if entry.sha256 not in active.checked_evidence:
         try:
             page = (
                 model
@@ -1325,23 +1325,29 @@ def _matches_data(
             )
         except ValidationError:
             return False
-        active.checked_grids[entry.sha256] = _grids_checked(page)
-    return active.checked_grids[entry.sha256]
+        # Only the kept items supply evidence. A rejected correction may
+        # still contain the incompatible attributes that caused its rejection.
+        active.checked_evidence[entry.sha256] = _grids_checked(page) and all(
+            _field_values(item.field) == (item.field.checked, item.field.options)
+            for item in page.items
+            if item.field is not None
+        )
+    return active.checked_evidence[entry.sha256]
 
 
 def _matches_document(*, active: _Session, data: bytes, entry: _Output) -> bool:
     """Require the join checks even when reading only a document's dependents."""
 
     key = f"{entry.sha256}/{entry.fingerprint}"
-    if key not in active.checked_grids:
+    if key not in active.checked_evidence:
         try:
             inputs = _entry_inputs(
                 digest=entry.sha256, name="document.json", value=json.loads(data)
             )
         except (AttributeError, KeyError, RecursionError, TypeError, ValueError):
             return False
-        active.checked_grids[key] = inputs == entry.fingerprint
-    return active.checked_grids[key]
+        active.checked_evidence[key] = inputs == entry.fingerprint
+    return active.checked_evidence[key]
 
 
 def _matches_facts(
