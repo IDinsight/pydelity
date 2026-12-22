@@ -189,7 +189,6 @@ from pydelity.assembling.schemas import (
     VerifierOutcome,
 )
 from pydelity.assembling.validators import (
-    check_references,
     check_results,
     run_checks,
     run_outline_checks,
@@ -1143,7 +1142,7 @@ def _checked_chain(
 def _checked_windows(
     file: ChainAnswerFile, *, context: ChainContext
 ) -> ChainAnswerFile:
-    """Check the retained references before using a window that saw them."""
+    """Check the retained sources before using a window that saw them."""
 
     changed = False
     units: list[ChainUnit] = []
@@ -1178,12 +1177,12 @@ def _checked_windows(
         if not kept.joined:
             return file.model_copy(update={"answer": kept, "windows": windows})
         units = [*window.earlier, *kept.units]
-        # The next window may replace the illustrated cell or omit its link.
-        # Stop where a fresh join would have stopped on the original answer.
+        # A later window can replace an invalid unit or drop a picture link.
+        # Stop at the same failed check as a fresh join.
         if (
             kept is saved.answer
             and saved is not file.windows[-1]
-            and check_references(answer=kept, context=window.through)
+            and any(run_window_checks(answer=kept, window=window).values())
         ):
             changed = True
             break

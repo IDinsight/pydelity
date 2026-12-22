@@ -64,7 +64,7 @@ from pydelity.extracting.readings import _grid_problems
 from pydelity.extracting.schemas import Item, TableCell
 from pydelity.extracting.validators import extra_content
 from pydelity.review import AssemblyCheckName, CheckFailure
-from pydelity.surveying.schemas import ItemKind
+from pydelity.surveying.schemas import ItemKind, ItemRole
 from pydelity.utils.check_retries import failure_groups
 from pydelity.verifying.schemas import ContinuingPiece
 
@@ -547,36 +547,6 @@ def _figure_problem(
             "that reaches its page"
         )
     return None
-
-
-def _first_item(
-    unit: int, *, context: ChainContext, uses: Sequence[_Use]
-) -> str | None:
-    """Find the earliest of the chain's items a unit names.
-
-    Parameters
-    ----------
-    unit
-        The unit's position in ``units``, from 0.
-    context
-        The chain's context.
-    uses
-        Every reference of the answer, from `_uses`.
-
-    Returns
-    -------
-    str | None
-        The item's ID, or ``None`` when the unit names none of the chain's items.
-    """
-
-    items = [
-        found.item
-        for use in uses
-        if use.unit == unit and use.place != "figure"
-        if (found := context.parse(use.reference)) is not None
-        and found.item in context.chain.items
-    ]
-    return min(items, key=context.places.__getitem__, default=None)
 
 
 def _goes_on(found: _Continuing, *, cell: Reference | None = None) -> str:
@@ -2130,6 +2100,19 @@ def _table_row_failures(
     return failures
 
 
+def _unit_items(*, context: ChainContext, uses: Sequence[_Use]) -> dict[int, set[str]]:
+    """Collect each unit's source items, excluding the figures its cells show."""
+
+    items: dict[int, set[str]] = {}
+    for use in uses:
+        if use.place == "figure":
+            continue
+        found = context.parse(use.reference)
+        if found is not None and found.item in context.chain.items:
+            items.setdefault(use.unit, set()).add(found.item)
+    return items
+
+
 def _unit_problems(index: int, unit: ChainUnit, *, context: ChainContext) -> list[str]:
     """Find how one unit fails to fill the field its kind uses.
 
@@ -2187,6 +2170,25 @@ def _unit_problems(index: int, unit: ChainUnit, *, context: ChainContext) -> lis
                 "one and set the other to null"
             )
     return problems
+
+
+def _unit_source_problems(
+    *, context: ChainContext, index: int, items: Collection[str]
+) -> list[str]:
+    """Keep separate continuations and prevent a caption from becoming its target."""
+
+    if not items:
+        return [f"units[{index}] names none of the chain's content"]
+    groups = {context.chain.source_groups[item] for item in items}
+    if len(groups) > 1:
+        return [
+            f"units[{index}] mixes independent continuations. Keep their content "
+            "in separate units even when they name the same repeated item."
+        ]
+    roles = {context.items[item][1].role for item in items}
+    if ItemRole.CAPTION in roles and len(roles) > 1:
+        return [f"units[{index}] must keep the caption separate from other content"]
+    return []
 
 
 def _uses(answer: ChainAnswer, *, context: ChainContext | None = None) -> list[_Use]:
@@ -2286,10 +2288,8 @@ def check_coverage(answer: ChainAnswer, context: ChainContext) -> list[CheckFail
                 )
             )
     starts: dict[str, int] = {}
-    for index in range(len(answer.units)):
-        first = _first_item(index, context=context, uses=uses)
-        if first is None:
-            continue
+    for index, items in _unit_items(context=context, uses=uses).items():
+        first = min(items, key=context.places.__getitem__)
         if first in starts:
             failures.append(
                 _failure(
@@ -2372,7 +2372,8 @@ def check_kinds(answer: ChainAnswer, context: ChainContext) -> list[CheckFailure
     A text or code unit fills text, a list unit entries, a table unit table, and a
     figure, field or formula unit item, which names one of the chain's items of the
     unit's kind. Each text and list entry has a source, each table row gives either
-    a copied row or its cells, and each unit names some of the chain's content.
+    a copied row or its cells. Each unit holds content from one connected
+    group of sources. Captions stay separate from other roles.
     The resulting table must have valid spans and a header within its rows.
     An answer that cannot join the chain gives no units.
 
@@ -2401,7 +2402,7 @@ def check_kinds(answer: ChainAnswer, context: ChainContext) -> list[CheckFailure
             )
         ]
     failures = []
-    uses = _uses(answer)
+    items = _unit_items(context=context, uses=_uses(answer))
     for index, unit in enumerate(answer.units):
         problems = _unit_problems(index, unit, context=context)
         if unit.table is not None and not problems:
@@ -2409,8 +2410,9 @@ def check_kinds(answer: ChainAnswer, context: ChainContext) -> list[CheckFailure
                 f"units[{index}].table {problem}"
                 for problem in _table_grid_problems(context=context, table=unit.table)
             )
-        if _first_item(index, context=context, uses=uses) is None:
-            problems.append(f"units[{index}] names none of the chain's content")
+        problems += _unit_source_problems(
+            context=context, index=index, items=items.get(index, ())
+        )
         failures += [
             _failure("kinds", problem, details={"unit": index}, page_index=None)
             for problem in problems

@@ -29,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `IMPLEMENTATION` `Reason`:
-`The third group 5 Developer self-check reopened DEV-044 and DEV-014. A whole-item repeat could silently remove a caption target or the independent picture still named by a table cell. The user authorized correction before continuing.`
+`The fourth group 5 Developer self-check reopened DEV-011 and DEV-044. Independent continuations could mix through a shared repeat. Splitting a source could drop caption targets and misplace continuation notes. The user authorized correction before continuing.`
 
 ## Recovery
 

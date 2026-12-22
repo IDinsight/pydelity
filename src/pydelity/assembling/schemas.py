@@ -906,8 +906,8 @@ class MarkerRecord(_Output):
     """The marker, as printed."""
 
     unit: str | None
-    """The ID of the unit that holds the marker's item, or ``None`` when the item is
-    left out."""
+    """The ID of the unit holding the marker. For a split item, the marker's
+    cell identifies that unit. ``None`` when no single unit can be identified."""
 
 
 class OutlineLeftOut(_Output):
@@ -1390,9 +1390,9 @@ class Unit(_Output):
 
     caption_of: list[str] | None
     """For a caption, the IDs of the units that hold the items it captions, each
-    once. Each piece's local targets come first in reading order, followed by
-    the tables and figures linked across page breaks. ``None`` for other units
-    and when no unit holds any of those items."""
+    once. A split target lists all its units in reading order. Each piece's local
+    targets come first, followed by the tables and figures linked across page
+    breaks. ``None`` for other units and when no unit holds any of those items."""
 
     container: str | None
     """The direct container shared by all pieces, if established."""

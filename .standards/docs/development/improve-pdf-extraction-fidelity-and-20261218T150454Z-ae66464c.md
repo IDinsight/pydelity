@@ -204,6 +204,9 @@ through intervening text.
 The [third group 5 check](#third-group-5-check-and-correction)
 corrected DEV-044 and DEV-014. Whole-item repeats now preserve
 the targets of surviving caption and picture links.
+The [fourth group 5 check](#fourth-group-5-check-and-correction)
+corrected DEV-011 and DEV-044. Shared repeats keep independent
+continuations separate. Captions and markers follow split sources.
 The totals are 22 of 32 findings and 44 of 77 primary cases.
 Formal disposition remains with Reviewer. All 18 batches and resolved
 controls remain in the plan. Pause for continuation with DEV-045 only.
@@ -11984,6 +11987,136 @@ families and reload. Check the index 55 heading and table controls.
   `FULL_DELIVERABLE` and independent gates. Pause before DEV-045
   with 40 done and 22 pending. Suggested commit
   `fix(assembly): preserve caption and picture targets across repeats`.
+
+#### Fourth group 5 check and correction
+
+- **Assignment.** The user requested another major-only check and
+  corrections before continuing. Revisited the 13 outcomes and the
+  three prior checks. They covered shared cells across pages and
+  whole items lost to repeats. This time checked whether one source
+  can belong to several units and whether two continuations can
+  share an omission without sharing content. Reopened DEV-011 for
+  [F-023](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-023)
+  and DEV-044 for
+  [F-034](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-034).
+  Kept the approved mappings and the existing decisions about roles,
+  boxes in two forms, repeats and continuation notes.
+- **Inputs.** Worked from `/Users/tzz/Projects/private/idi/pydelity`
+  on `tz6/evals`, macOS, Python 3.13.9. The preceding correction
+  was staged at entry and committed separately as
+  `5c00fadd89bf0a4663baf716c9d343943030fc75` before these edits.
+  Confirmed the previous patch digest, clean checkout, source tree
+  `c2e455bd95c67dbdeb766b564ab941a78a122d09` and tests
+  `d491308ce053cc437ee51470c42d296182dedc99`. Entry plan and
+  state SHA-256 prefixes were `7526609d5f6040cb` and
+  `10fa3f53d8435c41`. Checked the locked style, assignment,
+  handoff and frame 1. Scope, design, context, verification, review,
+  decisions and both issue reports matched DEV-037.
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  over the five changed sources gave
+  `d89456318016248eac0c58df5fdcfa4776157cd3b89df2bbe65ef84e2a818d40`.
+- **Split sources.** Used `PYTHONPATH=src .venv/bin/python -B -u -`
+  with setup A, synthetic blank pages, loopback stand-ins, dummy
+  credentials, external access blocked, no supplement and disposable
+  outputs. Linked a box containing two labels to a two-row table on
+  the next page. Each label and its amount formed one output table.
+  Both units contained a piece of `p0001-001`. A local caption and
+  an explicit link from the preceding page each kept only the second
+  unit. A marker in the first amount pointed at the second. The
+  existing notices concerned box form and ancestry alone.
+  `assembling/chains.py` now indexes every holder in reading order.
+  Resolve each target to all its units before deduplicating. Locate
+  a marker on a split item by the original cell. Leave the unit
+  unset if the marker is ambiguous. Updated the field descriptions
+  in `assembling/schemas.py`. Checked both answer orders, both cells,
+  an unlocated marker, overlapping local and adjacent targets on
+  joined caption fragments and a picture that belongs to one cell.
+- **Independent continuations.** Two appends each named the same
+  preceding repeated title. Joining their four page tables side by
+  side paired unrelated records without a warning. Each append saw
+  only its own rows and coverage counted each source once. Two text
+  continuations sharing the title could likewise turn a caption
+  into body text. Even without a repeat, combining a caption with
+  its own target inside a box produced a table pointing to itself.
+  In `assembling/chains.py` keep the groups connected by actual
+  continuations and box links before collecting shared omissions.
+  Still account for a repeat once in one request. In
+  `assembling/validators.py` require each unit's content to come
+  from one such group and keep captions separate from other roles.
+  A picture link supplies no content to that test. Other mixed box
+  sources remain legal. Fifteen fresh runs across the three failures
+  covered rejected corrections, successful repairs, retry, exhaustion
+  and a repaired correction. A strict `kinds` failure preserved the
+  usable original or left all sources separate with `chain_split`.
+- **Reuse.** Compared `git --no-optional-locks archive 5c00fad src/pydelity`
+  against checkout imports in separate `.venv/bin/python -B -u -`
+  processes. In `pipeline/current.py` recheck combined units with
+  boxes, omissions, markers, captions or unapplied judgments. The
+  first version withheld an unaffected plain join. After narrowing
+  the condition both that join and a single-page caption remained
+  current. A valid box join can still require local reassembly.
+  In an overlapping three-page chain a later answer could hide an
+  earlier mixed unit. Fresh assembly stopped while reuse continued.
+  In `assembling/assembly.py` apply the same checks before relying
+  on a later window. Fresh and resumed units, omissions and issues
+  now match for that case. Six window runs covered early and late
+  errors in originals and corrections, successful repair and a
+  valid join. A rejected early correction invalidated the following
+  window. A rejected final correction preserved the original.
+- Across 17 temporary prior outputs, load withheld 15 documents.
+  Estimates changed no bytes. Page, figure, break and assembly
+  answers stayed byte-identical. Sixteen async resumes sent nothing.
+  The changed projection planned 12 attempts and used five, including
+  an upload refresh. Only proposal, projection and both reviews were
+  metered. Unchanged restarts of all 11 non-window cases sent nothing.
+- **Full runs.** Twelve runs covered Opus, Astra and Carbon with
+  both style settings, proposed and supplied schema, PDF and text
+  fallback. Verified both amounts, the caption's three targets in
+  evidence and HTML, the picture's cell citation, no coverage gaps,
+  holds, release, load and free restart. The joiner received two
+  1688 × 2184 images. Each run planned 39 attempts and metered 11
+  replies of 3,000 input and 600 output tokens with zero cache
+  tokens. Text fallback added two unmetered rejections. Simulated
+  totals were USD 0.264 for Opus and Carbon and 0.528 for Astra.
+- **Regression.** AG and the five Z cancellations, seven AA
+  preparation failures and four AF selections produced identical
+  results before and after. Replayed the two intermediate reuse
+  conditions in isolated temporary copies with the same outcomes.
+  Only unchanged AF retained the first break. AK rejected each
+  impossible direction on three attempts. AO kept both targets.
+  With styles on and off the five disjoint pieces of
+  `p0001-002/r7` kept their ranges and page sources through row 12
+  and on row 7 when a reversed tail split the chain. Both checkbox
+  states and the caption survived. Rechecked width expansion, swapped
+  amounts, the five-page split with three pictures, the six-page list
+  at levels 0, 1, 1, 0 and the prior whole-repeat corrections.
+- **Existing checks.** `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/assembling/test_assembly.py tests/pydelity/projecting/test_projection.py tests/pydelity/assembling/test_chains.py tests/pydelity/assembling/test_reruns.py tests/pydelity/extracting/test_validators.py tests/pydelity/extracting/test_readings.py tests/pydelity/report/test_html.py`
+  gave 200 passes and the same nine failures by name on the committed
+  and final source. Six disjoint picture cases and one impossible
+  direction passed with legitimate locations in memory. The other
+  two expect no ancestry issue and previous HTTP 400 wording.
+  `.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/verifying/test_validators.py tests/pydelity/extracting/test_extraction.py tests/pydelity/verifying/test_verification.py tests/pydelity/assembling/test_assembly.py tests/pydelity/assembling/test_reruns.py tests/pydelity/report/test_html.py tests/pydelity/proposing/test_domain_schema.py tests/pydelity/projecting/test_projection.py -k 'caption or check_caption_links or a_verifier_correction or turning_the_verifier_on or keeps_its_extraction or the_verifier_s_verdict or the_proposer_s_text_form'`
+  gave 15 passes and the same 12 fixture failures as the prior
+  check. All twelve passed with the missing `container_status`
+  supplied in memory. No test or fixture edits.
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings tests/pydelity/pipeline/test_runner.py tests/pydelity/test_context_window.py tests/pydelity/projecting/test_projection.py -k 'a_rerun_with_unchanged_inputs or a_run_stopped_after_a_survey or a_run_that_fails_after_a_new_language or changing_styles_extracts_every_page or with_styles_off_no_request or a_pdf_too_long_for_one_request or a_chain_whose_two_page_window or a_crossing_answer_is_quoted'`
+  passed all 11. `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check` on the five changed sources,
+  `.venv/bin/ty check src --output-format concise`, `.venv/bin/python -B -c`
+  for installed imports and nine examples via `doctest.testmod`, and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  passed. Imports resolved here. Docstring coverage was 100%.
+- **Limits and resumption.** No further major issue established.
+  The model still decides which sources continue and how to arrange
+  content within a supported group. A changed projection can require
+  new paid requests on a real restart. Live quality and private
+  documents remain unassessed. No live calls, spend, recovery of
+  obscured content, saved run edits, formal disposition, staging or
+  commit. Restored DEV-011 and DEV-044 to `DONE`. Keep frame 1, the
+  approved mappings, locked style, `STEPWISE`, `AFTER_IMPLEMENTATION`,
+  `FULL_DELIVERABLE` and independent gates. Pause before DEV-045
+  with 40 done and 22 pending. Suggested commit
+  `fix(assembly): separate continuations and preserve split caption targets`.
 
 ---
 

@@ -2865,8 +2865,17 @@ def document_fingerprint(value: dict[str, Any]) -> str:
     # chain answers and reviews without trusting the units they produced.
     if any(record["reason"] == "repeated_item" for record in value["left_out"]):
         inputs.append("caption and picture targets across whole-item repeats")
-    if any(unit["role"] == "caption" and len(unit["pieces"]) > 1 for unit in units):
-        inputs.append("caption links from every piece")
+    # A shared repeat can connect separate continuations even if the
+    # omitted item was later restored. A box can contain both a caption
+    # and its target. Check these joins even if the caption's role was lost.
+    if any(len(unit["pieces"]) > 1 for unit in units) and (
+        value["containers"]
+        or value["left_out"]
+        or value["markers"]
+        or any(unit["role"] == "caption" for unit in units)
+        or any(issue["check"] == "verdict_not_applied" for issue in value["issues"])
+    ):
+        inputs.append("independent continuations and links to split sources")
     if any(
         unit["joined"] and any(piece["entries"] for piece in unit["pieces"])
         for unit in units

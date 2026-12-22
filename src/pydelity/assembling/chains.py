@@ -1349,6 +1349,16 @@ def _item_atoms(item: Item, *, page_index: int) -> list["Reference"]:
     ]
 
 
+def _item_holders(units: Sequence[Unit]) -> dict[str, list[Unit]]:
+    """List each item's units in reading order, including split tables and lists."""
+
+    holders: dict[str, list[Unit]] = {}
+    for unit in units:
+        for piece in unit.pieces:
+            holders.setdefault(piece.item, []).append(unit)
+    return holders
+
+
 def _item_targets(
     *, links: Sequence["BreakLinks"], pages: Sequence[PageFile]
 ) -> dict[str, list[str]]:
@@ -1786,6 +1796,23 @@ def _marker_problem(
     if 0 <= marker.row < len(rows) and 0 <= marker.cell < len(rows[marker.row]):
         return None
     return f"which {item.id} does not have"
+
+
+def _marker_unit(marker: MarkerRecord, *, holders: Sequence[Unit]) -> str | None:
+    """Locate a marker on a split item only when its cell identifies the unit."""
+
+    if len(holders) == 1:
+        return holders[0].id
+    if marker.row is None or marker.cell is None:
+        return None
+    source = Reference(
+        cell=marker.cell,
+        entry=None,
+        item=marker.item,
+        page_index=marker.page_index,
+        row=marker.row,
+    )
+    return next((unit.id for unit in holders if source in _unit_atoms(unit)), None)
 
 
 def _markers(
@@ -2865,10 +2892,15 @@ class Chain:
         The items' IDs, in reading order.
     pages
         The pages they are on (0-based), in order.
+    source_groups
+        Each item's group of sources connected by continuations or boxes.
+        Sharing an omission puts two groups in one request but leaves their
+        content separate.
     """
 
     items: list[str]
     pages: list[int]
+    source_groups: dict[str, str]
 
     @property
     def unit_id(self) -> str:
@@ -3620,7 +3652,8 @@ class WindowContext:
         pages = [page for page in context.pages if page.page_index <= last]
         on_pages = {item.id for page in pages for item in page.items}
         return ChainContext(
-            chain=Chain(
+            chain=replace(
+                context.chain,
                 items=[item for item in context.chain.items if item in on_pages],
                 pages=[index for index in context.chain.pages if index <= last],
             ),
@@ -3980,12 +4013,17 @@ def find_chains(
     groups = _Groups()
     for link in links:
         for piece in link.pieces:
-            groups.join(piece.earlier_item, piece.later_item)
-        for repeated, start in link.repeats:
-            groups.join(start, repeated)
+            groups.join(first=piece.earlier_item, second=piece.later_item)
         for table, container in link.boxes:
             for item in _items_inside(container, containers=containers, pages=pages):
-                groups.join(table, item)
+                groups.join(first=table, second=item)
+
+    # A shared repeat must be accounted for once. It supplies no evidence
+    # that two otherwise independent continuations belong in the same unit.
+    sources = {item: group[0] for group in groups.groups() for item in group}
+    for link in links:
+        for repeated, start in link.repeats:
+            groups.join(first=start, second=repeated)
 
     chains = []
     for members in groups.groups():
@@ -3993,7 +4031,11 @@ def find_chains(
             continue
         items = sorted(members, key=lambda item: places[item])
         chains.append(
-            Chain(items=items, pages=sorted({places[item][0] for item in items}))
+            Chain(
+                items=items,
+                pages=sorted({places[item][0] for item in items}),
+                source_groups={item: sources.get(item, item) for item in items},
+            )
         )
     return sorted(chains, key=lambda chain: places[chain.items[0]])
 
@@ -4151,7 +4193,7 @@ def link_captions(
     """
 
     items = {item.id: item for page in pages for item in page.items}
-    unit_of = {piece.item: unit.id for unit in units for piece in unit.pieces}
+    holders = _item_holders(units)
     across: dict[str, list[str]] = {}
     for break_links in links:
         for link in break_links.caption_links:
@@ -4165,9 +4207,11 @@ def link_captions(
         ]
         for piece in unit.pieces:
             captioned.extend(across.get(piece.item, ()))
-        # Two parts that assembly joined into one unit name that unit once.
-        holders = dict.fromkeys(unit_of[item] for item in captioned if item in unit_of)
-        linked.append(unit.model_copy(update={"caption_of": list(holders) or None}))
+        # A target can span several units. Several targets can also share one.
+        targets = dict.fromkeys(
+            holder.id for item in captioned for holder in holders.get(item, ())
+        )
+        linked.append(unit.model_copy(update={"caption_of": list(targets) or None}))
     return linked
 
 
@@ -4327,13 +4371,18 @@ def place_markers(
     Returns
     -------
     list[MarkerRecord]
-        The markers in page order, each with ``unit`` set, or ``None`` when no unit
-        holds its item.
+        The markers in page order. A missing or ambiguous unit stays ``None``.
     """
 
-    unit_of = {piece.item: unit.id for unit in units for piece in unit.pieces}
+    holders = _item_holders(units)
     return [
-        marker.model_copy(update={"unit": unit_of.get(marker.item)})
+        marker.model_copy(
+            update={
+                "unit": _marker_unit(
+                    holders=holders.get(marker.item, ()), marker=marker
+                )
+            }
+        )
         for link in links
         for marker in link.markers
     ]
