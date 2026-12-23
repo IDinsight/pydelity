@@ -95,12 +95,13 @@ _SCHEMA_OUTPUTS = ("schema_notes.json", *_PAIR)
 _SHARED = (_CHECKPOINT, _LEDGER, "uploads.json")
 type _Hash = Annotated[str, Field(pattern=r"^sha256:[a-f0-9]{64}$")]
 type _PdfHash = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+type _PlainHashes = dict[_Hash, _Hash]
 _Retained = TypedDict(
     "_Retained",
     {
         "document.json": tuple[_Hash] | tuple[_Hash, _Hash],
         "run.json": tuple[_PdfHash, _Hash],
-        "translation": dict[_Hash, _Hash],
+        "translation": _PlainHashes | tuple[_PlainHashes, _PlainHashes],
     },
     total=False,
 )
@@ -212,6 +213,41 @@ class _Index(BaseModel):
         if active is None or active.inspecting:
             return self.outputs.get(name)
         return self.outputs.get(name) or self.candidates.get(name)
+
+    def _plain_hashes(self) -> _PlainHashes:
+        """Read source links only after resolving any interrupted replacement."""
+
+        links = self.dependencies.get("translation", {})
+        if isinstance(links, tuple):
+            raise OutputError(
+                "Unresolved document replacement in current.json."
+            )._for_display()
+        return links
+
+    def _recover_document(self, *, renamed: bool) -> None:
+        """Keep the document hash and plain answers from the same file."""
+
+        hashes = self.dependencies.get("document.json")
+        if hashes is None or len(hashes) == 1:
+            return
+        side = 0 if renamed else 1
+        self.dependencies["document.json"] = (hashes[side],)
+        links = self.dependencies.pop("translation", None)
+        if isinstance(links, tuple) and links[side]:
+            self.dependencies["translation"] = links[side]
+
+    def _replace_document(
+        self, *, intended: _PlainHashes, replacement: _Output
+    ) -> None:
+        """Record both sets of source links until the document write commits."""
+
+        previous = self._plain_hashes()
+        prior = self.dependencies["document.json"][0]
+        # Both pairs put the intended version first. An empty map on either
+        # side means that version no longer holds any plain answers.
+        self.dependencies["document.json"] = (replacement.sha256, prior)
+        if intended or previous:
+            self.dependencies["translation"] = (intended, previous)
 
     def _retain_dependencies(self, removed: set[str]) -> None:
         """Keep evidence for accounting and translation when results are hidden."""
@@ -861,21 +897,6 @@ def _digest(data: bytes) -> str:
     """Hash the exact bytes read or written."""
 
     return f"sha256:{hashlib.sha256(data).hexdigest()}"
-
-
-def _document_hashes(
-    *, folder: Path, index: _Index, replacement: _Output
-) -> tuple[_Hash] | tuple[_Hash, _Hash]:
-    """Keep the possible identities of the file across an atomic replacement."""
-
-    hashes = index.dependencies["document.json"]
-    if len(hashes) == 1:
-        return replacement.sha256, hashes[0]
-    # A prior replacement was interrupted. Keep only the file still on disk.
-    data = previous_document(folder)
-    if data is None:
-        return (replacement.sha256,)
-    return replacement.sha256, _digest(data)
 
 
 def _entry(*, data: bytes, index: _Index, name: str) -> _Output:
@@ -1765,6 +1786,8 @@ def _recover_replacements(
         for name in _PAIR:
             recovered.pop(name, None)
 
+    if "document.json" in names:
+        index._recover_document(renamed="document.json" in renamed)
     index.candidates.update(recovered)
     for name in names:
         del index.replacements[name]
@@ -2727,11 +2750,10 @@ def _withdraw(
         and replacement is not None
         and "document.json" in index.dependencies
     ):
-        index.dependencies["document.json"] = _document_hashes(
-            folder=folder, index=index, replacement=replacement
+        index._replace_document(
+            intended=active.pending_plain if active is not None else {},
+            replacement=replacement,
         )
-        if active is not None and active.pending_plain:
-            index.dependencies["translation"] = active.pending_plain
     elif "schema_proposed.json" in names:
         index.proposal_sha256 = _schema_replacement(
             folder=folder, index=index, replacement=replacement
@@ -3207,7 +3229,7 @@ def previous_plain() -> dict[str, str]:
     active = _ACTIVE.get()
     if active is None or active.inspecting:
         return {}
-    pending = active.indexes[active.selected].dependencies.get("translation")
+    pending = active.indexes[active.selected]._plain_hashes()
     if pending and previous_document(active.selected) is not None:
         return pending
     return {}

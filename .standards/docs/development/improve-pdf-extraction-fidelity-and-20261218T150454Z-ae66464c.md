@@ -262,6 +262,9 @@ translations look alike, change places or regain styles.
 The [second group 6 check](#second-group-6-check-and-correction)
 corrected DEV-047. An unreviewed cached translation can no longer
 inherit another answer's verified status.
+The [third group 6 check](#third-group-6-check-and-correction)
+corrected DEV-047. Interrupted document replacement now preserves the
+links to the plain answers for the version that reached disk.
 The totals are 25 of 32 findings and 50 of 77 primary cases.
 Formal disposition remains with Reviewer. All 18 batches and resolved
 controls remain in the plan. Pause before DEV-049.
@@ -14536,6 +14539,92 @@ places, prefix size, fingerprint changes, conditional count and unchanged reuse.
   DEV-047 done again. Pause before DEV-049 with 44 done and 18 pending.
   Suggested commit
   `fix(translation): require reviews for every retained answer before marking verified`.
+
+#### Third group 6 check and correction
+
+- **Assignment.** Reviewed DEV-045 through DEV-048 for major issues.
+  The first two corrections distinguished sources and review histories.
+  The earlier interrupted writes kept the same plain answers. This
+  check changed which answers survived during replacement. Reopened
+  DEV-047 for [F-020](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-020),
+  I-71, batch 11, with I-70 and DEV-003 as controls. No change to scope,
+  assignments or mappings.
+- **Revision.** Started clean on `tz6/evals` at
+  `6e8dafde67c3eb77cf84183974e19131e3748ab5` in
+  `/Users/tzz/Projects/private/idi/pydelity`, macOS, Python 3.13.9.
+  The second correction matched its recorded source digest. Source tree
+  `bb29e08b0199f99e4e8b258dbddc96c7c8b1a015`, tests
+  `d491308ce053cc437ee51470c42d296182dedc99`, plan and state SHA-256
+  prefixes `f6d714a2b9bcead0` and `3f0031c40bc9efbb`.
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `7a5993f4cce799c7b486ba50c1912f93e1579b5a44edbf693659feb4ca337701`.
+- **Reproduction.** Translated two sources, simplified both and
+  objected to each plain answer. Disabled simplification, kept the
+  target, changed translation instructions and changed only the first
+  translation. Stopped `os.replace` just before replacing `document.json`.
+  Load withheld the document and domain. Resuming with the prior
+  instructions or translation off displayed both plain versions and
+  warnings. Changing only assembly instructions then lost the first
+  version and warning. The loss persisted on reload and restart.
+- **Cause and correction.** Withdrawal recorded both possible document
+  hashes in `current.json` but replaced the links from sources to plain
+  answers as soon as the new set was nonempty. Recovery could select
+  the old file with the new links. Traced standalone assembly and
+  translation through withdrawal, rename, publication, inspection and
+  reuse. In `pipeline/current.py` keep both sets of hashes in the
+  existing private translation entry during replacement, including an
+  empty side. Resolve both the document hash and its links using the
+  same rename evidence as the document candidate. Reads still check
+  the bytes and revalidate answers. Committed documents keep one map
+  when needed. No change to requests or published document fields.
+- **Checks.** Used
+  `env PYTHONPATH=src PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  from the same root with setup A, synthetic pages, approved fixtures
+  under 500 KB, disposable folders, dummy keys and loopback providers.
+  Blocked supplemental rendering. Stopped immediately before and after
+  rename, then resumed with old instructions, new instructions or
+  translation off. All six paths preserved each surviving version and
+  its own warning through another assembly, load and free restart.
+  Estimates left the index unchanged. Replacing both translations
+  cleared both links once the write took effect, including a stop
+  during the final index write. Compared with uninterrupted replacement.
+  Five sequences of two interrupted writes kept exactly the surviving
+  links. Six standalone assembly cases covered newly retained links
+  and a changed source page at all three stops. Only the changed
+  extraction needed a request when returning to the prior page.
+- **Across the group.** Rechecked styles, source reordering, damaged
+  answers and unchanged translations. In a combined run the joined
+  French and English text reached the translator once per request.
+  The rejected blank correction stayed out. Mapped controls and
+  pictures kept their places. Mapping and projection received no
+  wording variants. The pause and HTML identified one reviewed answer
+  out of two and kept the figure objection. Load agreed on the document
+  and review. A verifier refusal withheld the document and domain.
+  Only the missing review ran on resume. Restart sent no requests.
+- **Regression.** Before and after, seven Z cancellations, eight AA
+  failures, four AF partial selections, both AF objections, K, W, N,
+  nine AJ cases, P, L, R, S, T, U and blank synthetic X2 agreed.
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/translating/test_translation.py tests/pydelity/assembling/test_assembly.py tests/pydelity/assembling/test_reruns.py tests/pydelity/pipeline/test_runner.py`
+  gave 85 passes before and after. The same two failures remained
+  for HTTP 400 wording in `test_reruns.py:225` and temporary file
+  cleanup in `test_runner.py:578`.
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/proposing/test_domain_schema.py tests/pydelity/projecting/test_projection.py tests/pydelity/test_api.py tests/pydelity/report/test_html.py -k 'a_correction_saved_before or a_proposal_left_by or a_pause_after_translation or a_number_cited_from_a_cell or load_returns_the_document_only or cancelling_arun or each_unit_s_translations or plain_versions_and_verifier or projection_s_domain_coverage or no_verifier_reviewed'`
+  passed 11. Passed `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise`, installed import
+  identity and `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  with 100% coverage and a disposable badge. `doctest.testmod` found
+  no examples in `pipeline.current`.
+- **Limits and resumption.** Scripted interruptions demonstrate the
+  failure mechanism. Real incidence is unknown. The change cannot
+  reconstruct links already lost. No other major issue emerged. No
+  full suite, live requests, spending, private inputs, obscured content
+  recovery, edits to existing runs or tests, formal disposition, staging
+  or commit. Preserve frame 1, locked `tony`, `STEPWISE`,
+  `AFTER_IMPLEMENTATION`, `FULL_DELIVERABLE` and independent gates.
+  DEV-047 done again. Pause before DEV-049 with 44 done and 18 pending.
+  Suggested commit
+  `fix(pipeline): preserve plain answer links across interrupted document writes`.
 
 ---
 
