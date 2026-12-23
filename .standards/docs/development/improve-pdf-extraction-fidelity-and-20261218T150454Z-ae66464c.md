@@ -259,6 +259,9 @@ places even when their printed labels match or are empty.
 The [first group 6 check](#first-group-6-check-and-correction) corrected
 DEV-047. Plain versions and warnings stay with their sources when
 translations look alike, change places or regain styles.
+The [second group 6 check](#second-group-6-check-and-correction)
+corrected DEV-047. An unreviewed cached translation can no longer
+inherit another answer's verified status.
 The totals are 25 of 32 findings and 50 of 77 primary cases.
 Formal disposition remains with Reviewer. All 18 batches and resolved
 controls remain in the plan. Pause before DEV-049.
@@ -14445,6 +14448,94 @@ places, prefix size, fingerprint changes, conditional count and unchanged reuse.
   and independent gates. DEV-047 done again. Pause before DEV-049 with
   44 done and 18 pending. Suggested commit
   `fix(translation): keep retained plain versions and warnings with their sources`.
+
+#### Second group 6 check and correction
+
+- **Assignment.** Reviewed DEV-045 through DEV-048 and the first
+  correction at the major-only threshold. The first check distinguished
+  identical wording from different sources. This time the same source
+  and words had different cached answers and review histories. Reopened
+  DEV-047 for [F-020](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-020),
+  I-70 and I-71, batch 11. Kept the approved scope and mapping.
+- **Revision.** Started clean on `tz6/evals` at
+  `e28a169377ab718fe31a5ba21f5773d528d997b3` in
+  `/Users/tzz/Projects/private/idi/pydelity`, macOS, Python 3.13.9.
+  The prior source patch matched the recorded digest. Source tree
+  `fc2492bb4b767e062a699a5950856d3f564bc089`, tests
+  `d491308ce053cc437ee51470c42d296182dedc99`, plan and state SHA-256
+  prefixes `37fb5b825c27c89f` and `ebda504af96967c5`.
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `4935ba07756c9507c36a39c0af3b469ecd6c9f351a32d5e5989b4c5e8377a9f1`.
+- **Problem.** Cached an unreviewed translation, then translated the
+  same text under different instructions with review. Both answers
+  gave the same words. Switching back at standalone assembly selected
+  the unreviewed answer and cleared the other answer's objections.
+  The document still claimed `translation.verified` even with no
+  reviewed answers. Reproduced with and without plain versions. The
+  false status survived changed assembly instructions, translation
+  off, load and unchanged restart. Requesting review again still
+  scheduled the missing reviews.
+- **Cause and correction.** Assembly replaced the list of answers on
+  the translation record while copying its previous verification flag.
+  Compared translation completion, retained answers, assembly's own
+  status, reuse, reporting and inspection. In
+  `translating/translation.py` use the same test for fresh and retained
+  results. Assembly may keep a verified status only if every selected
+  translation and plain answer has a review. It cannot grant that status.
+  In `pipeline/current.py` withhold a contradictory document and its
+  dependents on inspection and reuse. Preserve its bound answers for
+  local rebuilding. No change to prompts, output fields or request policy.
+- **Evidence.** Used
+  `env PYTHONPATH=src PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  from the same root with setup A, synthetic pages, approved fixtures
+  under 500 KB, disposable folders, loopback stand-ins and dummy
+  credentials. Blocked supplemental rendering. Both reproductions now
+  showed unverified at assembly and on reload. Asking for review sent
+  only one verifier for translation alone and two with plain versions.
+  Switching back to the reviewed answers restored their own objections
+  without calls. Twelve controls from the first check passed, including
+  the swaps, shared answers, changed sources, null copies and styles.
+- **Across the group.** On Opus, Astra and Carbon joined French and
+  English once per translation request. Kept a rejected blank correction
+  out of the result. Switched back to an unreviewed translation while
+  retaining the reviewed plain answer. Its figure objection and cited
+  variants survived. Both controls and pictures kept their mapped places.
+  Mapping and projection did not receive the variants. Reused the window
+  answer. The one missing review estimated USD 0.16518, 0.33036 and
+  0.164144 respectively and each stand-in received one verifier request.
+  The full assembly pause and HTML showed one of two answers reviewed.
+  Load returned the same document and review, plus the unchanged schema
+  notes that the paused call omitted. A verifier refusal withheld the
+  document and domain. Resume sent only the verifier. Restart was free.
+- **Prior results.** Imported `git --no-optional-locks archive e28a169 src/pydelity`
+  in a separate process to create five disposable runs. The inconsistent
+  document, its domain, coverage and run record were withheld. Four
+  controls loaded directly, including verified held text and a valid
+  unreviewed translation. Rebuilding preserved wording, selected
+  answers, the surviving objection and domain value. All five estimated
+  and used zero calls and kept ledger bytes unchanged.
+- **Regression.** Before and after, seven Z cancellations, eight AA
+  failures, four AF partial selections, both AF objections, K, W, N,
+  nine AJ cases, P, L, R, S, T, U and blank synthetic X2 agreed.
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/translating/test_translation.py tests/pydelity/assembling/test_assembly.py tests/pydelity/assembling/test_reruns.py tests/pydelity/pipeline/test_runner.py`
+  gave 85 passes before and after. The same failures remained for
+  HTTP 400 wording in `test_reruns.py:225` and temporary file cleanup
+  in `test_runner.py:578`. `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/proposing/test_domain_schema.py tests/pydelity/projecting/test_projection.py tests/pydelity/test_api.py tests/pydelity/report/test_html.py -k 'a_correction_saved_before or a_proposal_left_by or a_pause_after_translation or a_number_cited_from_a_cell or load_returns_the_document_only or cancelling_arun or each_unit_s_translations or plain_versions_and_verifier or projection_s_domain_coverage or no_verifier_reviewed'`
+  passed 11. Passed `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise`, installed import
+  identity, six doctest examples in the two changed modules and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  with 100% coverage and a disposable badge.
+- **Limits and resumption.** The status error was deterministic with
+  scripted answers. Real incidence is unknown. No other major issue
+  emerged. No full suite, live calls, spending, private inputs, obscured
+  content recovery, edits to existing runs or tests, formal disposition,
+  staging or commit. Preserve frame 1, locked `tony`, `STEPWISE`,
+  `AFTER_IMPLEMENTATION`, `FULL_DELIVERABLE` and independent gates.
+  DEV-047 done again. Pause before DEV-049 with 44 done and 18 pending.
+  Suggested commit
+  `fix(translation): require reviews for every retained answer before marking verified`.
 
 ---
 

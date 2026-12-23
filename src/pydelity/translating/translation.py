@@ -622,8 +622,7 @@ def _build(
                 inputs=plan.inputs,
                 language=translate_to,
                 translated_at=datetime.now(UTC),
-                verified=config.verify_translation
-                and all(record.verification is not None for record in records),
+                verified=_verified(enabled=config.verify_translation, records=records),
             ),
             "units": units,
         }
@@ -1775,6 +1774,12 @@ def _used_batches(
         yield answers[name], places
 
 
+def _verified(*, enabled: bool, records: Sequence[AnswerRecord]) -> bool:
+    """Require a review for every translation and plain answer in use."""
+
+    return enabled and all(record.verification is not None for record in records)
+
+
 def _verifier_issues(
     record: AnswerRecord, *, holders: Mapping[str, Unit], sent: Sequence[PlainSent]
 ) -> list[ReviewIssue]:
@@ -2016,12 +2021,19 @@ def current_translations(document: DocumentFile, *, config: Config) -> DocumentF
         translation_answers=translation_answers,
     )
     issues = [issue for issue in document.issues if issue.step != "translation"]
+    # Different saved answers can give the same wording. Assembly can
+    # preserve a verified result only while every selected answer has a review.
     return document.model_copy(
         update={
             "furniture": furniture,
             "issues": [*issues, *translation_issues],
             "translation": record.model_copy(
-                update={"answers": records, "fingerprint": None, "inputs": inputs}
+                update={
+                    "answers": records,
+                    "fingerprint": None,
+                    "inputs": inputs,
+                    "verified": _verified(enabled=record.verified, records=records),
+                }
             )
             if kept
             else None,

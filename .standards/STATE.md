@@ -29,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `IMPLEMENTATION` `Reason`:
-`The first group 6 Developer self-check reopened DEV-047. Style and translation changes lost plain versions or reassigned them and their verifier objections to other sources. The user authorized correction before continuing.`
+`The second group 6 Developer self-check reopened DEV-047. Retained translations inherited a verified status from different answers even when none of the selected answers had a review. The user authorized correction before continuing.`
 
 ## Recovery
 

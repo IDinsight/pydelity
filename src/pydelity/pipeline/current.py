@@ -1362,8 +1362,14 @@ def _matches_document(*, active: _Session, data: bytes, entry: _Output) -> bool:
     key = f"{entry.sha256}/{entry.fingerprint}"
     if key not in active.checked_evidence:
         try:
+            document = json.loads(data)
+            translation = document.get("translation") or {}
+            if translation.get("verified") and any(
+                answer["verification"] is None for answer in translation["answers"]
+            ):
+                return False
             inputs = _entry_inputs(
-                digest=entry.sha256, name="document.json", value=json.loads(data)
+                digest=entry.sha256, name="document.json", value=document
             )
         except (AttributeError, KeyError, RecursionError, TypeError, ValueError):
             return False
