@@ -42,7 +42,7 @@ from datetime import datetime
 from typing import Literal, Self
 
 # Third Party Library
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # Package Library
 from pydelity.extracting.schemas import (
@@ -88,6 +88,35 @@ type LeftOutReason = Literal["repeated_item", "repeated_header_row", "repeat_cel
 type Separator = Literal["space", "no_space", "newline"]
 
 
+class _CorrectionProblem(BaseModel):
+    """Describe an unreadable correction without retaining its keys or values."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    location: str = Field(
+        pattern=r"^corrected(?:\.value)?(?:, (?:field|item) [1-9]\d*)*$"
+    )
+    reason: Literal[
+        "a field name is repeated",
+        "a fraction loses precision",
+        "a number exceeds the finite range",
+        "a number is not finite",
+        "an integer exceeds the supported size",
+        "the correction cannot be saved and read unchanged",
+    ]
+
+    def failure(self, *, kept: bool) -> CheckFailure:
+        """Describe the strict failure on a retry or the final review."""
+
+        return CheckFailure(
+            details=self.model_dump(),
+            left_because="retries_ran_out" if kept else None,
+            message=f"shape: {self.reason} at {self.location}.",
+            page_index=None,
+            strict=True,
+        )
+
+
 class _Output(BaseModel):
     """Base for the models stored in output files."""
 
@@ -127,6 +156,19 @@ def _projection_results(data: dict[str, object], *, field: str) -> dict[str, obj
             for result in results
         ],
     }
+
+
+def _window_review(data: dict[str, object]) -> dict[str, object]:
+    """Read the same projection review in the window file and its summary."""
+
+    verification = data.get("verification")
+    if not isinstance(verification, dict):
+        return data
+    review = _projection_results(verification, field="correction_failures")
+    # A malformed rejection must not load as an ordinary failed review.
+    if "rejected_correction" in review:
+        return {**data, "verification": RejectedCorrection.model_validate(review)}
+    return {**data, "verification": review}
 
 
 class AnswerProblem(_Output):
@@ -309,6 +351,35 @@ class VerifierOutcome(_Output):
     relevant to the texts in use. The answer file keeps the full verdict."""
 
 
+class RejectedCorrection(VerifierOutcome):
+    """A failed window review whose correction could not be decoded safely."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    rejected_correction: _CorrectionProblem
+    """The reason and location of the first error in the proposed correction."""
+
+    @model_validator(mode="after")
+    def _check_rejection(self) -> Self:
+        """Require a failed review and the matching strict shape failure."""
+
+        expected = ProjectionCheckResult(
+            attempts=self.attempts,
+            failures=[self.rejected_correction.failure(kept=True)],
+            name="shape",
+            passed=False,
+        )
+        if (
+            self.attempts < 1
+            or self.passed
+            or self.correction_applied
+            or not self.problems
+            or self.correction_failures != [expected]
+        ):
+            raise ValueError("Inconsistent rejected correction.")
+        return self
+
+
 class AnswerRecord(_Output):
     """A model answer that an output file was built from.
 
@@ -346,7 +417,7 @@ class AnswerRecord(_Output):
     """What the answer is about besides its page: a chain's unit ID, a window's ID,
     or ``None``, as for a batch of plain versions."""
 
-    verification: VerifierOutcome | None
+    verification: RejectedCorrection | VerifierOutcome | None
     """What the step's verifier made of the answer, or ``None`` when no verifier
     reviewed it."""
 
@@ -393,13 +464,7 @@ class AnswerRecord(_Output):
         if not isinstance(data, dict) or data.get("kind") != "window":
             return data
 
-        data = _projection_results(dict(data), field="checks")
-        verification = data.get("verification")
-        if isinstance(verification, dict):
-            data["verification"] = _projection_results(
-                verification, field="correction_failures"
-            )
-        return data
+        return _window_review(_projection_results(data, field="checks"))
 
 
 class AssemblySettings(_Output):

@@ -60,6 +60,7 @@ from pydelity.assembling.schemas import (
     AnswerRecord,
     AnswerVerification,
     DocumentFile,
+    RejectedCorrection,
     VerifierOutcome,
 )
 from pydelity.config.schemas import Config
@@ -480,7 +481,7 @@ def _log_plan(plan: "ProjectionPlan") -> None:
 
 
 def _outcome(
-    verification: AnswerVerification[WindowVerifierVerdict] | None,
+    verification: AnswerVerification[WindowVerifierVerdict] | RejectedCorrection | None,
 ) -> VerifierOutcome | None:
     """Summarize the verifier's review of a window's answer for ``domain.json``.
 
@@ -496,8 +497,8 @@ def _outcome(
         correction is used, or ``None`` with no review.
     """
 
-    if verification is None:
-        return None
+    if verification is None or isinstance(verification, RejectedCorrection):
+        return verification
     verdict = verification.verdict
     return VerifierOutcome(
         attempts=verification.attempts,
@@ -754,6 +755,13 @@ def _verifier_issues(record: AnswerRecord) -> list[ReviewIssue]:
     verification = record.verification
     if verification is None or verification.correction_applied:
         return []
+    explanation = ""
+    if isinstance(verification, RejectedCorrection):
+        rejection = verification.rejected_correction
+        explanation = (
+            f" The correction was rejected because {rejection.reason} "
+            f"at {rejection.location}."
+        )
     return [
         ReviewIssue(
             check="verifier",
@@ -765,7 +773,7 @@ def _verifier_issues(record: AnswerRecord) -> list[ReviewIssue]:
             },
             item_id=None,
             left_because=None,
-            message=f"verifier: {problem.description}",
+            message=f"verifier: {problem.description}{explanation}",
             page_index=None,
             step="projection",
         )
@@ -895,7 +903,11 @@ def _with_saved(
     name = answer_file_name(fingerprint=planned.fingerprint, kind=_WINDOW_KIND)
     path = folder / PROJECTION_FOLDER_NAME / name
     review = publication.reviewed(saved, path=path).verification
-    if review is not None and _correction_matches(review, request=planned.request):
+    if isinstance(review, RejectedCorrection):
+        # Its strict failure is final only after the shared retries ran out.
+        if review.attempts == planned.inputs.settings.check_retries + 1:
+            return replace(planned, saved=saved)
+    elif review is not None and _correction_matches(review, request=planned.request):
         return replace(planned, saved=saved)
 
     # A change to the verifier alone leaves the original answer usable.

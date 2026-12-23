@@ -22,7 +22,11 @@ from pydantic_ai.messages import CachePoint
 # Package Library
 from pydelity.assembling.llm import StepModel, run_agent
 from pydelity.assembling.prompts import review_text
-from pydelity.assembling.schemas import AnswerVerification, ProjectionCheckResult
+from pydelity.assembling.schemas import (
+    AnswerVerification,
+    ProjectionCheckResult,
+    RejectedCorrection,
+)
 from pydelity.projecting.agents import (
     PROJECTOR,
     VERIFIER,
@@ -30,6 +34,7 @@ from pydelity.projecting.agents import (
     create_verifier_agent,
     window_label,
 )
+from pydelity.projecting.decoding import _RejectedVerdict
 from pydelity.projecting.places import Place, Window
 from pydelity.projecting.schemas import (
     SentBackAnswer,
@@ -43,11 +48,11 @@ from pydelity.utils.prompts import PromptPair
 
 
 def _verification(
-    verdict: WindowVerifierVerdict,
+    verdict: WindowVerifierVerdict | _RejectedVerdict,
     *,
     attempts: int,
     checks: Sequence[ProjectionCheckResult],
-) -> AnswerVerification[WindowVerifierVerdict]:
+) -> AnswerVerification[WindowVerifierVerdict] | RejectedCorrection:
     """Record the verifier's review, using its correction when it passes every check.
 
     Parameters
@@ -61,9 +66,19 @@ def _verification(
 
     Returns
     -------
-    AnswerVerification[WindowVerifierVerdict]
+    AnswerVerification[WindowVerifierVerdict] | RejectedCorrection
         The review, with the checks a correction that is not used still fails.
     """
+
+    if isinstance(verdict, _RejectedVerdict):
+        return RejectedCorrection(
+            attempts=attempts,
+            correction_applied=False,
+            correction_failures=[*checks],
+            passed=False,
+            problems=verdict.problems,
+            rejected_correction=verdict.problem,
+        )
 
     applied = verdict.corrected is not None and all(check.passed for check in checks)
     return AnswerVerification[WindowVerifierVerdict](
@@ -164,7 +179,7 @@ class WindowReview:
     """
 
     sent_back: list[SentBackAnswer]
-    verification: AnswerVerification[WindowVerifierVerdict]
+    verification: AnswerVerification[WindowVerifierVerdict] | RejectedCorrection
 
 
 async def ask_projector(request: WindowRequest, *, model: StepModel) -> WindowResult:
@@ -275,13 +290,16 @@ async def verify_window(
         where=label,
     )
     verdict, attempts = result.output, result.usage.requests
+    has_correction = (
+        isinstance(verdict, _RejectedVerdict) or verdict.corrected is not None
+    )
     return WindowReview(
         sent_back=sent_back,
         verification=_verification(
             verdict,
             attempts=attempts,
             checks=check_results(
-                {} if verdict.corrected is None else retry_rule.kept,
+                retry_rule.kept if has_correction else {},
                 attempts=attempts,
             ),
         ),

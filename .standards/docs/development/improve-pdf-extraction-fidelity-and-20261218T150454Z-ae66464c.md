@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Forty-five of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Forty-six of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -267,9 +267,11 @@ corrected DEV-047. Interrupted document replacement now preserves the
 links to the plain answers for the version that reached disk.
 DEV-049 begins group 7. Each projection attempt requires complete JSON
 text and a lossless value. Inspection and reuse check that proof.
-The totals are 25 of 32 findings and 52 of 77 primary cases.
+DEV-050 keeps the original and the failed review when a correction
+cannot be decoded safely. Publication and reuse agree on the outcome.
+The totals are 25 of 32 findings and 53 of 77 primary cases.
 Formal disposition remains with Reviewer. All 18 batches and resolved
-controls remain in the plan. Pause before DEV-050.
+controls remain in the plan. Pause before DEV-015.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -14872,7 +14874,7 @@ reconstruct proof from a dictionary.
 
 ### DEV-050 — Persist a finite rejected-correction outcome
 
-`Status`: `PENDING` `Depends On`: `DEV-049` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-049` `Acceptance`:
 `AC-017, AC-023, AC-025, AC-027, AC-028, AC-029, AC-030`
 
 Batch 16 · I-48
@@ -14901,6 +14903,117 @@ Run `projecting/test_projection.py`. Contrast `1e400`, duplicate members and
 lossy corrections with genuine absence, a valid correction and a broken
 envelope. Compare zero and positive retries, exact charges, saved window,
 summary, domain, diagnostics, load and free resume. No substitution with null.
+
+**Developer self-check · I-48**
+
+- **Assessment.** Started clean at
+  `24038375e702cdd3576fdc3583f28c1b0075a923` on `tz6/evals`, macOS,
+  Python 3.13.9. Ran the checks from
+  `/Users/tzz/Projects/private/idi/pydelity`. Entry plan and state
+  SHA-256 prefixes were `3e3644f69eb0f9d3` and `4166582b20169924`.
+  Checked the committed sources against the DEV-049 evidence, frame 1,
+  batch 16, both accounts of I-48, the design and the prior controls.
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `0329407e58a21791786faaaf30976331dec967516346a6d41e12f08fa99a0b49`
+  for the six changed sources.
+- **Cause and reproduction.** The original report found that one
+  rejected value could serialize as null and fail the domain hash.
+  DEV-049 prevented the conversion but discarded the whole review
+  on a bad token. On entry, a synthetic original of 100 and repeated
+  corrections of `1e400` raised `ProjectionError` both with zero
+  retries and with two. The original stayed unreviewed. No domain
+  or coverage appeared. Estimates planned one or three new requests.
+  The review findings can survive a bad correction if the complete
+  response and the other fields establish a failed verdict.
+- **Correction.** In `projecting/decoding.py` keep field pairs and
+  number tokens until the containing field is known. Check the rest
+  of the verdict independently before retaining a rejection. Leave
+  absent corrections and valid values on the typed path. The agent
+  withholds the unsafe response on retry. `projecting/agents.py` and
+  `projecting/llm.py` use the existing strict checks and shared retry
+  allowance. `assembling/schemas.py` and `projecting/schemas.py`
+  read the same `RejectedCorrection` in both records. Require a failed
+  review, findings, positive attempts, no applied correction and a
+  matching strict shape failure. Use controlled reasons and field or
+  item numbers so a location cannot repeat a rejected key. In
+  `projecting/projection.py` show the reason and location with the
+  verifier issue and require exhausted retries for reuse. The request
+  and proposal proofs stay unchanged. The saved file digest and domain
+  fingerprint cover the finite outcome.
+- **Offline setup.** Ran
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -u -`
+  with temporary folders, synthetic blank pages, the approved public
+  scan under 500 KB, dummy credentials, loopback stand-ins and a socket
+  guard. Stubbed supplemental rendering. Used one-character pieces
+  for streams and disabled event handling in memory for whole replies.
+- **First publication.** Tested Astra, Opus 5.5 and Gemini 4 Carbon
+  with both delivery modes. For each, tried overflow with two retries,
+  an escaped duplicate name with zero and a lossy decimal inside an
+  array with one. All 18 kept 100 and published the issue on the first
+  run. Compared findings and refs, attempts, strict `shape`, retry
+  records, window and domain JSON, hashes, coverage, HTML, load, zero
+  planned requests and free resume. Checked the native and prompted
+  formats. No rejected key or value markers appeared in any output,
+  log or follow-up request. All 54 projection receipts had distinct
+  attempts within their runs, 3,000 input and 600 output tokens, no
+  cached tokens and USD 0.048 each for Astra or 0.024 for the others.
+  Actual spend was zero.
+- **Boundaries.** Mixed format, finite check and decoding failures
+  shared one limit. A corrected retry applied 101. A pass, a genuine
+  `corrected: null`, an applied answer with `value: null` and an
+  ordinary finite failure kept their separate meanings. Twelve broken
+  final verdicts after a rejection produced format errors. Refusal and
+  output limit retained their own errors. Each resumed with the verifier
+  alone. Four unusable originals never published. A dropped stream
+  retained its usage. HTTP 400 added no receipt. Both provider failures
+  preserved the original. Incomplete, parsed, mismatched and consumed
+  evidence could not supply a verdict. Also checked nonfinite constants,
+  underflow, extreme exponents, surrogate escapes and malformed findings.
+  Repeated the 13 integer, seven fraction, 19 invalid number and nine
+  structural controls from DEV-049, eight file round trips, adjacent
+  product codes in two windows and the 7 or 20 enum.
+- **Persistence.** Eight inconsistent rejection variants failed to
+  load in both records. Separate runs have different document digests.
+  Held one synthetic document fixed and refreshed only its verifier.
+  Changing the discarded key and overflowing token left the domain
+  fingerprint unchanged. Changing the reason, retained finding or
+  correction status changed it. Checked stale proof, damaged data,
+  review toggles, changed instructions, clearing stale verifier retries
+  and rebuilding missing coverage. Interrupted before and after the
+  original, review, domain and coverage writes. Estimated and actual
+  requests on `aproject` were 2/1, 1/0, 0/0 and 0/0 respectively.
+  A fresh interpreter with sockets disabled loaded the rejection and
+  reused the answer through `project`.
+- **Controls.** Before and after, seven Z cancellations, eight AA
+  preparation failures, four AF partial selections and both wording
+  objections matched. Checked language, styles, neighbors, extraction
+  and break instructions, custom schema, a fresh survey, verification
+  and model changes. No unchecked output appeared. Estimates left the
+  index intact. Ordinary K, both N, R, S, T, U and both W controls
+  passed. Recovery was off. X and X2 remain outside these results.
+- **Existing checks.** Ran
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/projecting/test_projection.py tests/pydelity/providers/test_ledger_model.py`.
+  The 55 passes and four failures matched the DEV-049 baseline.
+  The assertions at projection lines 2668, 2709 and 2804 expect earlier
+  table picture placement. The ledger assertion at line 117 expects
+  the underlying HTTP exception as the cause.
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/test_api.py tests/pydelity/pipeline/test_runner.py tests/pydelity/test_context_window.py tests/pydelity/report/test_html.py -k 'test_load_ or cancelling_arun or a_rerun_with_unchanged_inputs or a_mapping_too_long or a_pdf_too_long or report_shows_projection or report_shows_the_domain_schema or apropose_schema_runs or a_run_stopped_after_a_survey or a_new_survey_with_other or changing_styles'`
+  passed 22. Passed source identity and 19 examples with
+  `env PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -c` and
+  `doctest.testmod` on the six changed modules and retry and fingerprint
+  helpers, `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise` and
+  `env PYTHONDONTWRITEBYTECODE=1 .venv/bin/interrogate -c /dev/null -f 100`
+  on the six sources.
+- **Limits and resumption.** These are scripted failure mechanisms.
+  Live incidence is unknown. No full suite, live requests, spending,
+  private inputs, obscured content recovery, changes to existing runs
+  or tests, staging, commit or formal disposition. Preserve frame 1,
+  locked `tony`, `STEPWISE`, `AFTER_IMPLEMENTATION`, `FULL_DELIVERABLE`
+  and independent gates. Pause before DEV-015 with 46 done and 16
+  pending. Suggested commit
+  `fix(projection): retain failed reviews when corrections are unsafe`.
 
 ---
 

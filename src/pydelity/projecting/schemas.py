@@ -35,6 +35,8 @@ from pydelity.assembling.schemas import (
     AnswerVerdict,
     AnswerVerification,
     ProjectionCheckResult,
+    RejectedCorrection,
+    _window_review,
 )
 from pydelity.providers.profiles import Effort
 from pydelity.review import CheckFailure, ProjectionCheckName, ReviewIssue
@@ -474,7 +476,7 @@ class WindowAnswerFile(_Output):
     """Each answer sent back for another try, the projector's and then the
     verifier's corrections', in the order given."""
 
-    verification: AnswerVerification[WindowVerifierVerdict] | None
+    verification: RejectedCorrection | AnswerVerification[WindowVerifierVerdict] | None
     """The verifier's review of the answer, or ``None`` when no verifier reviewed
     it."""
 
@@ -498,31 +500,17 @@ class WindowAnswerFile(_Output):
             `ProjectionCheckResult`.
         """
 
-        if not isinstance(data, dict):
-            return data
-        verification = data.get("verification")
-        if not isinstance(verification, dict):
-            return data
-        failures = verification.get("correction_failures")
-        if not isinstance(failures, list):
-            return data
-
-        results = [
-            ProjectionCheckResult.model_validate(result)
-            if isinstance(result, dict)
-            else result
-            for result in failures
-        ]
-        return {
-            **data,
-            "verification": {**verification, "correction_failures": results},
-        }
+        return _window_review(data) if isinstance(data, dict) else data
 
     @property
     def kept(self) -> WindowAnswer:
         """The verifier's correction when it is used, else the answer."""
 
         verification = self.verification
-        if verification is None or not verification.correction_applied:
+        if (
+            verification is None
+            or isinstance(verification, RejectedCorrection)
+            or not verification.correction_applied
+        ):
             return self.answer
         return verification.verdict.corrected or self.answer
