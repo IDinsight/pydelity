@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-015 only to resolve quotes against distinct contributing positions?`
+`Continue with DEV-051 only to limit marker omission and variants to the cited text?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

@@ -31,6 +31,8 @@ _CHECKS_SHA256 = fingerprint(
         WindowAnswer.model_json_schema(),
         WindowVerifierVerdict.model_json_schema(),
         "check shape, places, citations and verbatim text on the decoded values",
+        "copy one printed text or quote distinct leaf positions in document order",
+        "follow only complete readings with their recorded cells and ranges",
         "share retries with format failures and apply only a passing correction",
         "recheck the original answer and correction before reuse and inspection",
     ]

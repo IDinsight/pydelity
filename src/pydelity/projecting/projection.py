@@ -265,7 +265,11 @@ def _answer_fingerprint(
     """
 
     window = request.window
-    members = [*window.context, *window.units]
+    # Context lines precede the window in the prompt. An ordinary quote can
+    # span both and follows their relative order in the document.
+    members = sorted(
+        (*window.context, *window.units), key=lambda key: request.places[key].position
+    )
     return publication.request(
         inputs=PROJECTION_RULES,
         prompt=prompt_hash(
@@ -275,7 +279,7 @@ def _answer_fingerprint(
             request.schema,
             window,
             request.markers,
-            [placements.get(unit) for unit in members],
+            [(unit, placements.get(unit)) for unit in members],
         ),
     )
 

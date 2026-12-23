@@ -128,6 +128,12 @@ class _Printed:
     component: Component = "text"
     prefix: str = ""
 
+    @property
+    def line(self) -> str:
+        """Give the printed text with its entry marker, if any."""
+
+        return self.prefix + self.text.text
+
 
 class _Routing:
     """Resolve the same mapping independently along every page path."""
@@ -268,12 +274,6 @@ class Place:
         if all(part.leaf == self.id for part in self.parts):
             return ()
         return tuple(part.leaf for part in self.parts)
-
-    @property
-    def lines(self) -> tuple[str, ...]:
-        """Give printed lines with their list markers."""
-
-        return tuple(part.prefix + part.text.text for part in self.parts)
 
     def offsets(self) -> Iterator[tuple[_Printed, int]]:
         """Give each text's start in its source place, excluding list markers."""

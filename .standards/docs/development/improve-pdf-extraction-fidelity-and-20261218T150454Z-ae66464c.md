@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Forty-six of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Forty-seven of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -269,9 +269,11 @@ DEV-049 begins group 7. Each projection attempt requires complete JSON
 text and a lossless value. Inspection and reuse check that proof.
 DEV-050 keeps the original and the failed review when a correction
 cannot be decoded safely. Publication and reuse agree on the outcome.
-The totals are 25 of 32 findings and 53 of 77 primary cases.
+DEV-015 counts each ordinary quoted position once in document order
+and keeps the explicit sequence of a crossing reading.
+The totals are 26 of 32 findings and 54 of 77 primary cases.
 Formal disposition remains with Reviewer. All 18 batches and resolved
-controls remain in the plan. Pause before DEV-015.
+controls remain in the plan. Pause before DEV-051.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -15019,7 +15021,7 @@ summary, domain, diagnostics, load and free resume. No substitution with null.
 
 ### DEV-015 — Resolve quotes against distinct contributing positions
 
-`Status`: `PENDING` `Depends On`: `DEV-050, DEV-011, DEV-014` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-050, DEV-011, DEV-014` `Acceptance`:
 `AC-006, AC-010, AC-011, AC-017, AC-018, AC-020, AC-023, AC-027, AC-028, AC-030, AC-032`
 
 Batch 8 · I-22
@@ -15049,6 +15051,122 @@ parent and child in both orders, reversed text, doubled occurrence, two true
 occurrences, narrow citations and gaps. Compare valid and partial crossing
 answers including a return to one cell, pages and offsets. Reject unseen places
 on resolve as well as check.
+
+**Developer self-check · [F-024](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-024) · I-22**
+
+- **Assessment.** Worked from
+  `/Users/tzz/Projects/private/idi/pydelity`, macOS, Python 3.13.9.
+  Started clean at `24fa2abae3018fe4571c34c5da22949018e64ca5` on
+  `tz6/evals`. Entry plan and state SHA-256 prefixes were
+  `584380300885cd61` and `5509ca65f164c020`. The committed source
+  changes matched DEV-050. Checked frame 1, batch 8, both accounts of
+  I-22, the design, AE, DEV-011, DEV-014 and prior reading evidence.
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `4ea8a19de04749b9895cbc12cf4e03b36e7a425f53afb7a0ed179969b6c0340c`
+  for the seven tracked sources. New `projecting/positions.py` has
+  SHA-256 `10a0e26bf0a6f34ef37d5ffe99fc1a063ea220cee7d7c6c381a538e5d1cdea08`.
+- **Cause.** With `env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src .venv/bin/python -B -c`
+  adapted AE to current printed parts and source languages. On entry,
+  a row and its first cell accepted South North from North South and
+  credited both cells. One North supported North North. The validator,
+  merge and coverage each visited the same text under different IDs.
+  Merge also joined two printed texts when a parent copy failed.
+- **Correction.** In `projecting/places.py` and `positions.py` expand
+  the visible references in document order. Take each printed part
+  once by owning place and original start. Keep distinct occurrences
+  even when their wording matches. `validators.py` and `merging.py`
+  share that resolution. `support.py` consumes the resulting offsets.
+  Invalid copies and quotes retain the answer and failed checks for
+  review but supply no domain text, string citations or support. Only
+  a single printed text can be copied. A crossing keeps its explicit
+  order and exact contributing cells. Check its original sources,
+  ranges, separators and pages on both paths. `prompts.py` explains
+  overlap to both agents. `decoding.py` and `projection.py` bind the
+  rules and relative document order of context and owned units to
+  reuse. Moving an unrelated unit left the request key unchanged.
+- **Ordinary quotes.** Checked 62 citation subsets and orders across
+  a table, row and two cells against reversed, complete, partial,
+  repeated and ambiguous quotes. Verified narrowed support and exact
+  remaining gaps. Covered more than one component on a single place,
+  blank, single-text and multi-text places, a list and its entry, duplicate
+  IDs, context on either side and unseen or missing sources. Only
+  positions common to every match earn credit. Each position spans one
+  contiguous group in the comparison text, so the first and last
+  matches establish that intersection. Compared with enumerating every
+  match in 4,346 small cases and 3,000 seeded cases including Unicode
+  and line breaks. All agreed. For a synthetic 4,000-character run and
+  half-length quote, one local measurement fell from about 0.24 seconds
+  to 0.005. Timing applies only to this synthetic input.
+- **Offline execution.** Ran
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -u -`
+  with temporary directories, synthetic blank pages, an approved
+  public scan under 500 KB, dummy credentials, loopback stand-ins and
+  a socket guard. Stubbed supplemental rendering. Astra, Opus 5.5 and
+  Gemini 4 Carbon each exercised whole and streamed replies. All 18
+  ordinary cases passed. A bad projector answer and bad correction
+  each retried once before a valid narrow correction. Repeated invalid
+  corrections kept the valid original. With no retries a manufactured
+  quote yielded null, the strict issue and the uncovered cell. Checked
+  sent-back records, report, JSON, index digests, estimates, load,
+  standalone projection and free full resume. The 54 projection
+  receipts each had 3,000 input and 600 output tokens and USD 0.048
+  for Astra or 0.024 for Opus and Carbon. Actual spend was zero.
+- **Crossings.** Six additional runs covered all three adapters with
+  styles on and off. Checked the sequence in proposal, projection and
+  review, incomplete answers, reordered or partial corrections,
+  both checkbox states, the unquoted option and first occurrence,
+  exact ranges and free resume. A two-page synthetic append with
+  repeated header produced row 12. The single answer went from
+  cell 1 to cell 2 and back to cell 1. Its ranges were [3,5), [5,8)
+  and [6,10), on page index 1 alone. Bold survived at [0,2) and
+  [7,11). No whole-text variant appeared. In memory, rejected wrong
+  ordinals, tables, cells, order, text, offsets, pages, separators,
+  overlapping ranges and out-of-window readings. Ordinary quotes
+  could not assume the crossing order.
+- **Reuse.** Used a temporary extraction of
+  `git --no-optional-locks archive --format=tar 24fa2abae3018fe4571c34c5da22949018e64ca5 src/pydelity`.
+  The old synthetic run published the reversed quote. Inspection
+  withheld its domain, coverage and dependent record and kept the
+  upstream document, notes and seven ledger entries. Estimate planned
+  only projection with up to six requests including retries and
+  changed no file. A USD 0.01 cap sent nothing. Refresh asked the
+  projector and verifier once each and subsequent reuse was free.
+  Checked a fresh interpreter with sockets disabled, a local coverage
+  rebuild via `aproject` and a missing review fingerprint. Only the
+  latter required a verifier and its narrow correction updated gaps.
+- **Controls.** Before and after the request change, seven Z
+  cancellations, eight AA preparation failures, four AF partial
+  selections and both wording objections matched. No unchecked result
+  appeared and estimates left the index intact. Ordinary K, both N,
+  R, S, T, U and both W controls passed. Recovery remained off. X
+  and X2 are outside these results.
+- **Existing checks.** Ran
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/projecting/test_projection.py tests/pydelity/extracting/test_readings.py`
+  before and after and also against the refreshed installed package
+  without `PYTHONPATH`. Each gave 51 passes and the same three
+  baseline table picture assertions at projection lines 2668, 2709
+  and 2804.
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/assembling/test_chains.py tests/pydelity/test_api.py tests/pydelity/pipeline/test_runner.py tests/pydelity/test_context_window.py tests/pydelity/report/test_html.py -k 'a_reading_on_a_later_page or test_load_ or cancelling_arun or a_rerun_with_unchanged_inputs or a_mapping_too_long or a_pdf_too_long or report_shows_projection or report_shows_the_domain_schema or apropose_schema_runs or a_run_stopped_after_a_survey or a_new_survey_with_other or changing_styles'`
+  passed 23, as did the installed-package run. Passed
+  `uv sync --offline --locked --inexact --reinstall-package pydelity`
+  for the local package alone, `uv pip check --offline`, source identity,
+  88 examples with `env PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -c`
+  and `doctest.testmod` on the eight sources, styles, retry and
+  fingerprint helpers, `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise` and
+  `env PYTHONDONTWRITEBYTECODE=1 .venv/bin/interrogate -c /dev/null -f 100`
+  on the eight sources.
+- **Limits and resumption.** These scripted cases establish the
+  mechanism. Live frequency is unknown. Refreshing prior projection
+  results can cost money on a live run. Marker omission and variant
+  eligibility remain with DEV-051, style mapping with DEV-052.
+  No full suite, live calls, private inputs, recovery, changes to saved
+  user runs or tests, staging, commit or formal disposition. Preserve
+  frame 1, locked `tony`, `STEPWISE`, `AFTER_IMPLEMENTATION`,
+  `FULL_DELIVERABLE` and independent gates. Pause before DEV-051
+  with 47 done and 15 pending. Suggested commit
+  `fix(projection): count each cited text position once`.
 
 ---
 

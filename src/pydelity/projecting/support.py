@@ -14,16 +14,14 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
 # Package Library
 from pydelity.projecting.places import Place
+from pydelity.projecting.positions import character_groups
 from pydelity.projecting.schemas import Component, CoverageComponent, CoverageSupport
 from pydelity.proposing.validators import escape
-from pydelity.utils.text import starts_with_bullet
 
 _CELL_DEPTH = 2
-_HANGUL_JAMO = 0x1100
 _WORD = re.compile(r"\S+")
 
 type _Basis = Literal["copy", "quote", "value", "record"]
-type _Position = tuple[str, int]
 type _Scalar = bool | float | int | str
 
 
@@ -110,24 +108,6 @@ def _attribute(  # noqa: PLR0913 - record and source locations for this entry
         return
     saved = result.values.setdefault(at + entry.pointer, [])
     saved.extend(part for part in support if part not in saved)
-
-
-def _characters(text: str) -> Iterator[tuple[int, int]]:
-    """Keep combining characters with their base, including composed Hangul."""
-
-    start = 0
-    for index in range(1, len(text)):
-        if unicodedata.category(text[index]).startswith("M"):
-            continue
-        if ord(text[index]) >= _HANGUL_JAMO and (
-            unicodedata.normalize("NFC", text[start : index + 1])
-            != unicodedata.normalize("NFC", text[start:index]) + text[index]
-        ):
-            continue
-        yield start, index
-        start = index
-    if text:
-        yield start, len(text)
 
 
 def _checked(place: Place) -> bool | None:
@@ -226,76 +206,6 @@ def _fragment(
     return _scalar(place, basis="value", span=(start, end), value=value)
 
 
-def _hits(text: str, *, needle: str) -> Iterator[int]:
-    """Yield every match start, including overlapping matches."""
-
-    start = text.find(needle)
-    while start >= 0:
-        yield start
-        start = text.find(needle, start + 1)
-
-
-def _lines(
-    sources: Sequence[Place],
-) -> Iterator[tuple[str, str, int]]:
-    """Give each printed line its source leaf and offset, excluding entry markers."""
-
-    for source in sorted(sources, key=lambda part: part.position):
-        for part, offset in source.offsets():
-            yield part.prefix + part.text.text, part.leaf, offset - len(part.prefix)
-
-
-def _mapped(
-    lines: Iterator[tuple[str, str, int]], *, markers: Sequence[str] | None
-) -> tuple[str, list[tuple[_Position, ...]]]:
-    """Map normalized characters back to original offsets across line breaks."""
-
-    output: list[str] = []
-    positions: list[tuple[_Position, ...]] = []
-    for line, key, offset in lines:
-        base = offset
-        for part in line.splitlines(keepends=True):
-            kept = (
-                part
-                if markers is None
-                else without_marker(part.rstrip("\r\n").lstrip(), markers=markers)
-            )
-            skipped = len(part if markers is None else part.rstrip("\r\n")) - len(kept)
-            for start, end in _characters(kept):
-                normalized = unicodedata.normalize("NFC", kept[start:end])
-                if normalized.isspace():
-                    continue
-                output.append(normalized)
-                group = tuple(
-                    (key, base + skipped + i)
-                    for i in range(start, end)
-                    if base + skipped + i >= 0
-                )
-                positions.extend([group] * len(normalized))
-            base += len(part)
-    return "".join(output), positions
-
-
-def _matching(
-    sources: Sequence[Place], *, markers: Sequence[str] | None, quote: str
-) -> set[_Position] | None:
-    """Credit only positions common to every possible reading of a quote."""
-
-    needle, _ = _mapped(iter([(quote, "", 0)]), markers=markers)
-    if not needle:
-        return None
-    text, positions = _mapped(_lines(sources), markers=markers)
-    common = None
-    for start in _hits(text, needle=needle):
-        hit = {
-            pair for group in positions[start : start + len(needle)] for pair in group
-        }
-        common = hit if common is None else common & hit
-        if not common:
-            break
-    return common
-
-
 def _missing(
     part: _Range, *, covered: set[int], text: str
 ) -> Iterator[tuple[int, int]]:
@@ -327,7 +237,7 @@ def _parts(text: str, *, component: Component, offset: int) -> Iterator[_Range]:
     for token in _WORD.finditer(text):
         word = token.group()
         punctuation = all(unicodedata.category(c)[0] in "PSM" for c in word)
-        for a, b in _characters(word):
+        for a, b in character_groups(word):
             if not punctuation and not unicodedata.category(word[a]).startswith("S"):
                 continue
             left, right = token.start() + a, token.start() + b
@@ -617,38 +527,14 @@ def unsupported(
 
 
 def verbatim_support(
-    sources: Sequence[Place],
-    *,
-    markers: Sequence[str],
-    places: Mapping[str, Place],
-    quote: str | None,
+    offsets: Mapping[str, set[int]], *, copy: bool, places: Mapping[str, Place]
 ) -> list[CoverageSupport]:
-    """Resolve unambiguous parts of copies and quotes in source order."""
+    """Credit only the positions established when resolving a copy or quote."""
 
-    if quote is None:
-        if len(sources) != 1 or len(sources[0].parts) != 1:
-            return []
-        leaf = places[sources[0].parts[0].leaf]
-        return _printed(leaf, basis="copy", offsets=set(range(len(leaf.text))))
-    common = _matching(sources, markers=None, quote=quote)
-    if common is None:
-        common = _matching(sources, markers=markers, quote=quote)
-    grouped: dict[str, set[int]] = {}
-    for key, index in common or ():
-        grouped.setdefault(key, set()).add(index)
     return [
         part
-        for key in sorted(grouped, key=lambda k: places[k].position)
-        for part in _printed(places[key], basis="quote", offsets=grouped[key])
+        for key in sorted(offsets, key=lambda k: places[k].position)
+        for part in _printed(
+            places[key], basis="copy" if copy else "quote", offsets=offsets[key]
+        )
     ]
-
-
-def without_marker(line: str, *, markers: Sequence[str]) -> str:
-    """Drop a recorded entry marker or leading bullet for quote comparisons."""
-
-    for marker in markers:
-        if line.startswith(marker) and line[len(marker) : len(marker) + 1].isspace():
-            return line[len(marker) :]
-    if starts_with_bullet(line):
-        return line[1:]
-    return line

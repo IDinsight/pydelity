@@ -84,8 +84,9 @@ from pydantic import JsonValue
 # Package Library
 from pydelity.assembling.schemas import DocumentFile, ProjectionCheckResult, UnitReading
 from pydelity.projecting.places import Place, Window, local_places, whitespace_free_form
+from pydelity.projecting.positions import resolve_text, without_marker
 from pydelity.projecting.prompts import citation_property, object_node, support_property
-from pydelity.projecting.support import contributions, without_marker
+from pydelity.projecting.support import contributions
 from pydelity.proposing.validators import (
     escape,
     key_fields,
@@ -1073,51 +1074,35 @@ def _place_failures(
     return failures
 
 
-def _quote_problem(
-    cited: Cited, *, markers: Sequence[str], places: Mapping[str, Place]
-) -> str | None:
-    """Check that a quote is part of the printed lines of the places it comes from.
+def _reading_ranges(
+    reading: UnitReading, *, places: Mapping[str, Place], table: str
+) -> bool:
+    """Check the recorded slices without searching for another equal occurrence."""
 
-    Parameters
-    ----------
-    cited
-        The quote.
-    markers
-        The list markers ``document.json`` records, longest first.
-    places
-        Every place of ``document.json``, by reference.
-
-    Returns
-    -------
-    str | None
-        What is wrong, or ``None`` when the quote fits or names a place that is not
-        in the document, which the ``places`` check reports. The quote fits when its
-        whitespace-free form is in that of the places' printed lines, joined by line
-        breaks in reading order, or its comparison form is not empty and is in that
-        of those lines.
-    """
-
-    quote = cited.quote or ""
-    if not whitespace_free_form(quote):
-        return f"the quote {json_line(quote)} holds no text once whitespace is left out"
-    if any(reference not in places for reference in cited.places):
-        return None
-    sources = sorted(
-        {reference: places[reference] for reference in cited.places}.values(),
-        key=lambda place: place.position,
-    )
-    lines = [line for place in sources for line in place.lines]
-    text = "\n".join(lines)
-    if whitespace_free_form(quote) in whitespace_free_form(text):
-        return None
-    compared = comparison_form(quote, markers=markers)
-    if compared and compared in comparison_form(text, markers=markers):
-        return None
-    return (
-        f"the quote {json_line(quote)} is not word for word in the printed lines of "
-        f"its places, {json_line(lines)}. Quote the text as printed, or cite the "
-        "places it comes from"
-    )
+    sources = set()
+    used: set[tuple[str, int]] = set()
+    for piece in reading.pieces:
+        place = piece.place(table)
+        cell = places.get(place)
+        if cell is None or len(cell.texts) != 1 or piece.source not in cell.sources:
+            return False
+        text = cell.texts[0].text
+        if (
+            not 0 <= piece.start < piece.end <= len(text)
+            or text[piece.start : piece.end] != piece.text
+            or not piece.text.strip()
+            or piece.separator not in ("", " ", "\n")
+            or piece.source.page_index not in reading.pages
+        ):
+            return False
+        source = piece.source
+        sources.add((source.page_index, source.item, source.row, source.cell))
+        # A return to a cell can take a new range, never an earlier character.
+        for index in range(piece.start, piece.end):
+            if (place, index) in used:
+                return False
+            used.add((place, index))
+    return len(sources) > 1
 
 
 def _reading_ref(value: JsonValue) -> tuple[str, int] | None:
@@ -1489,21 +1474,43 @@ def _verbatim_problem(
     """
 
     if cited.reading is not None:
-        if checked_reading(cited, places=places) is None:
-            return (
-                "the reading must name a visible table and ordinal, quote its "
-                "complete text and cite its cells once each in first-use order"
-            )
+        return (
+            None
+            if checked_reading(cited, places=places) is not None
+            else "the reading must name a visible table and ordinal, quote its "
+            "complete text and cite its cells once each in first-use order"
+        )
+    if cited.quote is not None and not whitespace_free_form(cited.quote):
+        return (
+            f"the quote {json_line(cited.quote)} holds no text once "
+            "whitespace is left out"
+        )
+
+    source = resolve_text(
+        cited.places, markers=markers, places=places, quote=cited.quote
+    )
+    # The places check reports references outside this window.
+    if source is None:
+        return (
+            None
+            if any(key not in places for key in cited.places)
+            else "the cited text includes a source outside this window"
+        )
+    if source.offsets is not None:
         return None
     if cited.kind == "quote":
-        return _quote_problem(cited, markers=markers, places=places)
-    place = places.get(cited.places[0])
-    if place is None or len(place.texts) == 1:
-        return None
-    holds = "no printed text" if not place.texts else f"{len(place.texts)} texts"
+        lines = [part.line for part in source.parts]
+        return (
+            f"the quote {json_line(cited.quote)} is not word for word in the "
+            f"printed lines of its places, {json_line(lines)}. Quote the text "
+            "as printed, or cite the places it comes from"
+        )
+    count = len(source.parts)
+    holds = f"{count} texts" if count else "no printed text"
     return (
-        f"the copy names {json_line(place.id)}, which holds {holds}. Copy a place "
-        "with one text, such as one of its entries or cells, or quote the text"
+        f"the copy names {json_line(cited.places[0])}, which holds {holds}. "
+        "Copy a place with one text, such as one of its entries or cells, "
+        "or quote the text"
     )
 
 
@@ -1760,18 +1767,10 @@ def checked_reading(cited: Cited, *, places: Mapping[str, Place]) -> UnitReading
         or reading.text != cited.quote
         or not cells
         or cells != cited.places
+        or reading.pieces[0].separator
+        or not _reading_ranges(reading, places=places, table=key)
     ):
         return None
-    for piece in reading.pieces:
-        cell = places.get(piece.place(key))
-        if cell is None or len(cell.texts) != 1 or piece.source not in cell.sources:
-            return None
-        text = cell.texts[0].text
-        if (
-            not 0 <= piece.start < piece.end <= len(text)
-            or text[piece.start : piece.end] != piece.text
-        ):
-            return None
     return reading
 
 

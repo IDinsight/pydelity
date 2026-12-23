@@ -4,20 +4,16 @@ Code merges the answers in window order and decides no content:
 
 - Each value is read as the walk of the answer with the schema finds it
   (`walk_answer`). Each record becomes an object, its citation property removed and
-  kept as its own citations. Each copy resolves to its place's printed text and each
-  quote to its ``quote``. A copy of a place that is not in ``document.json``, and an
-  object given for a verbatim string that is neither a copy nor a quote, resolve to
-  ``null``. Places that are not in ``document.json`` are dropped from citations.
+  kept as its own citations. A copy requires one printed text. A quote must match
+  the cited positions in the window. Unresolved forms yield ``null`` without
+  citations or credit.
   Each record remembers the windows whose answers gave it.
-- Each verbatim string keeps the styles of the characters it copies, as runs. A copy's
-  runs are its place's texts' runs, moved to where each text starts in the copy, and
-  each line break between two texts takes their style when both have the same one. A
+- Each verbatim string keeps the styles of the characters it copies, as runs. A
   quote's characters other than whitespace are matched with the printed lines of its
   places, in reading order, as the ``verbatim`` check compares them without whitespace,
   and each takes the style of the character it matches (`pydelity.styles.quote_runs`).
   Whitespace in the quote takes the style of the characters on both sides of it when the
-  two have the same style. A quote that matches nothing there, such as one kept after
-  failing the check, has no runs. A string's fill is the fill of the innermost table
+  two have the same style. A string's fill is the fill of the innermost table
   cell or box that holds every place it cites, or ``None`` when that holder has none or
   no box holds them all. A string that copies a whole text also gets the runs of that
   text's plain version, translation and translation's plain version. When
@@ -115,6 +111,7 @@ from pydantic import JsonValue
 from pydelity.assembling.evidence import unresolved_links
 from pydelity.assembling.schemas import DocumentFile, Text, UnitReading
 from pydelity.projecting.places import Place, Placement, Window, local_places
+from pydelity.projecting.positions import resolve_text
 from pydelity.projecting.prompts import citation_property, support_property
 from pydelity.projecting.schemas import (
     Citation,
@@ -1391,31 +1388,6 @@ def _place_unit(reference: str, *, places: Mapping[str, Place]) -> str:
     return place.within[0] if place.within else place.id
 
 
-def _printed_lines(sources: Sequence[Place]) -> StyledText:
-    """Give places' printed lines with their runs, as a quote of them is checked.
-
-    Parameters
-    ----------
-    sources
-        The places.
-
-    Returns
-    -------
-    StyledText
-        Their printed lines, in reading order, joined by line breaks. Each line keeps
-        its text's runs after the list marker that starts it.
-    """
-
-    lines = []
-    for place in sorted(sources, key=lambda place: place.position):
-        for part in place.parts:
-            printed = StyledText(runs=tuple(part.text.styles), text=part.text.text)
-            lines.append(
-                StyledText.join(parts=[StyledText(part.prefix), printed], separator="")
-            )
-    return StyledText.join(parts=lines, separator="\n")
-
-
 def _read(
     value: JsonValue, *, at: str, context: _Context, holder: tuple[str, ...]
 ) -> _Value:
@@ -1549,73 +1521,53 @@ def _records(value: _Value, *, at: str) -> dict[str, _Object]:
 
 
 def _resolve(cited: Cited, *, context: _Context) -> _String:
-    """Resolve a copy or a quote to its text.
+    """Resolve a copy or quote against the same printed positions as the check.
 
     Parameters
     ----------
     cited
         The copy or quote.
     context
-        What reading the answer needs.
+        The window's visible places and comparison rules.
 
     Returns
     -------
     _String
-        A copy's place's printed text, or ``None`` when the place is not in
-        ``document.json``, or a quote's text as given, with the places that are and
-        the text's runs. It copies a whole text when it is a copy of a place with one
-        printed text, or a quote of one such place that equals its text in the
-        comparison form.
+        The resolved text and its sources. An invalid reference, copy or quote
+        supplies no text, styles, citations or support.
     """
 
     if cited.reading is not None:
         return _reading_string(cited, context=context)
-    places = context.places
-    if any(key not in places for key in cited.places):
-        return _unresolved(context)
-    references = tuple(dict.fromkeys(cited.places))
-    sources = [places[reference] for reference in references]
-    single = (
-        sources[0].texts[0]
-        if len(sources) == 1 and len(sources[0].texts) == 1
-        else None
+
+    source = resolve_text(
+        cited.places, markers=context.markers, places=context.places, quote=cited.quote
     )
-    if cited.kind == "copy":
-        copied = (
-            StyledText.join(
-                [
-                    StyledText(runs=tuple(printed.styles), text=printed.text)
-                    for printed in sources[0].texts
-                ],
-                separator="\n",
-            )
-            if sources
-            else None
-        )
-        text = None if copied is None else copied.text
-        runs = () if copied is None else copied.runs
-        whole = single
+    if source is None or source.offsets is None:
+        return _unresolved(context)
+
+    references = tuple(dict.fromkeys(cited.places))
+    if cited.quote is None:
+        whole = source.parts[0].text
+        text = whole.text
+        runs = tuple(whole.styles)
     else:
         text = cited.quote
-        runs = (
-            tuple(quote_runs(text, source=_printed_lines(sources)))
-            if text and sources
-            else ()
-        )
-        whole = (
-            single
-            if single is not None
-            and len(set(cited.places)) == 1
-            and comparison_form(text or "", markers=context.markers)
-            == comparison_form(single.text, markers=context.markers)
-            else None
-        )
+        runs = tuple(quote_runs(text, source=source.styled()))
+        whole = None
+        if len(references) == 1 and len(source.parts) == 1:
+            single = source.parts[0].text
+            if comparison_form(text, markers=context.markers) == comparison_form(
+                single.text, markers=context.markers
+            ):
+                whole = single
+
     return _String(
         citations=references,
         ordering=(),
         origins=tuple(
             verbatim_support(
-                sources, markers=context.markers, places=places, quote=cited.quote
+                source.offsets, copy=cited.quote is None, places=context.places
             )
         ),
         reading=None,

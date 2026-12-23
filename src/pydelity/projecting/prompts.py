@@ -290,7 +290,8 @@ is the document's text, word for word. Give {"copy": "<place>"} when the value i
 the whole printed text of a place that prints one text, such as a list entry, a cell \
 or a unit with one text. Otherwise give {"quote": "<text>", "from": ["<place>", \
 ...]}, with the text exactly as the places print it. A quote may run across places in \
-reading order. Code compares a quote with its places' text leaving out spaces, line \
+reading order. Citing a row and one of its cells still gives that cell's text \
+only once. Code compares a quote with its places' text leaving out spaces, line \
 breaks and the list markers that start lines, and nothing else. A quote of a list \
 entry may keep the marker that starts it, leave it out, or be the marker alone. When \
 an array of strings is filled from a place whose lines start with list markers, such \
