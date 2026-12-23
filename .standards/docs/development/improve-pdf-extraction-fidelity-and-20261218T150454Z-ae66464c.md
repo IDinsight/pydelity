@@ -14626,6 +14626,78 @@ places, prefix size, fingerprint changes, conditional count and unchanged reuse.
   Suggested commit
   `fix(pipeline): preserve plain answer links across interrupted document writes`.
 
+#### Fourth group 6 check
+
+- **Result.** No further major issue reproduced in DEV-045 through
+  DEV-048. The previous checks covered source identity, review status
+  and interrupted document writes. This check followed earlier writes
+  to individual answers, repeated IDs across batches and the behavior
+  of mapped evidence when the reading flow is empty.
+- **Revision.** Started clean in `/Users/tzz/Projects/private/idi/pydelity`
+  on `tz6/evals`, macOS, Python 3.13.9, at
+  `d3fdb322d04f681d46c13617a15f7ae1390e5bfe`. The third correction
+  matched its recorded source digest. Source tree
+  `f4d038f8122bc750caad3bc6ed68637a982b0622`, tests
+  `d491308ce053cc437ee51470c42d296182dedc99`, plan and state SHA-256
+  prefixes `292f7fd9225755f8` and `fc7aaa01f490b8b8`.
+  `git --no-optional-locks diff 71be5e2 HEAD -- src/pydelity | shasum -a 256`
+  gave `c42d566bd4c4ae4cf929684a4f0cc5f858ef3ce94a3205ae5bae414d881a168d`.
+- **Answer recovery.** Used
+  `env PYTHONPATH=src PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  from the same root with setup A, synthetic pages, disposable folders,
+  loopback providers, dummy credentials and supplemental rendering off.
+  Enabled review on saved translations and both kinds of plain text.
+  Stopped immediately before and after replacing each answer file for
+  both an accepted correction and a rejected blank. Load withheld
+  unfinished documents. With review required, all 12 resumes matched
+  the six uninterrupted controls. Only a missing verifier ran. Another
+  24 resumes disabled review or both wording options. None sent a
+  request. Saved objections followed their surviving wording. Inactive
+  steps omitted superseded wording. Unchanged estimates preserved the
+  index and restarts preserved ledger bytes.
+- **Batch identity.** Two batches per wording type each used the same
+  two local IDs and had individual and batch objections. After changing
+  extraction, the run and document kept all 18 objections. Selecting
+  one source from each batch in reverse order kept the expected 12.
+  Restoring all four in a new order restored 18. Each issue matched
+  its answer file and current holder through assembly with both options
+  off, load and restart.
+- **Language and shared evidence.** Held the print fixed and changed
+  only the second contributor's language in successive extractions.
+  A matching tag allowed a local copy. A new mixed pair needed one
+  translation and its review. The original mixed pair reused its
+  translation and the objection to the rejected blank correction.
+  Re-enabling plain text restored the cited version without another
+  simplifier request. The figure objection, states, pictures and
+  mapping survived. Projection answers stayed byte-identical.
+- **Furniture boundary.** With only controls, pictures and repeated
+  headers, all three provider stand-ins gave zero conditional projection
+  calls before proposal and two after mapping. Decline sent nothing.
+  Approval sent one proposal, one projection and both reviews. Both
+  states and both pictures survived with one printed header. Corrected
+  the initial probe's expectation for a supplied schema. As documented
+  in `docs/src/content/docs/reference/schema-notes-json.md`, with no
+  outline sections or reading-flow units that path skips mapping.
+  All three controls made no requests and created no placements.
+- **Baseline.** `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/translating/test_translation.py tests/pydelity/assembling/test_assembly.py tests/pydelity/assembling/test_reruns.py tests/pydelity/pipeline/test_runner.py tests/pydelity/assembling/test_chains.py tests/pydelity/projecting/test_projection.py tests/pydelity/proposing/test_domain_schema.py`
+  gave 228 passes and 11 failures. Extracted
+  `git --no-optional-locks archive 71be5e2 src/pydelity` in a temporary
+  directory. Confirmed imports there and ran the 11 failing IDs alone
+  via `env PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -u -` and
+  `pytest.main` with the same offline filters and no workers. All
+  names, assertion locations and errors matched. Six picture cases,
+  one ancestry case, two HTTP error messages, temporary file cleanup
+  and the old furniture prompt expectation remain unresolved.
+  Ruff check and format with `--no-cache` and `.venv/bin/ty check src`
+  passed.
+- **Limits and resumption.** Scripted evidence cannot establish live
+  incidence. No full suite, live calls, spending, private inputs,
+  obscured content recovery, changes to saved runs, tests or source,
+  staging or commit. No change to scope, assignment, frame 1, independent
+  gates or formal disposition. Keep locked `tony`, `STEPWISE`,
+  `AFTER_IMPLEMENTATION`, `FULL_DELIVERABLE` and the pause before
+  DEV-049. 44 of 62 steps done.
+
 ---
 
 ### DEV-049 — Validate complete projection text before typed decoding
