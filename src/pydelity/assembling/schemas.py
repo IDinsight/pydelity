@@ -305,8 +305,8 @@ class VerifierOutcome(_Output):
     """Whether the verifier passed the answer."""
 
     problems: list[AnswerProblem]
-    """The problems the verifier found; empty when it passed the answer. Those its
-    correction did not fix are review issues."""
+    """The problems the verifier found. A partial batch lists only problems
+    relevant to the texts in use. The answer file keeps the full verdict."""
 
 
 class AnswerRecord(_Output):
@@ -349,6 +349,29 @@ class AnswerRecord(_Output):
     verification: VerifierOutcome | None
     """What the step's verifier made of the answer, or ``None`` when no verifier
     reviewed it."""
+
+    def _without_texts(self, omitted: set[str]) -> Self:
+        """Limit a batch summary to texts in use while preserving the verdict."""
+
+        if not omitted:
+            return self
+        checks = []
+        for check in self.checks:
+            failures = [
+                failure
+                for failure in check.failures
+                if str(failure.details.get("id")) not in omitted
+            ]
+            checks.append(
+                check.model_copy(update={"failures": failures, "passed": not failures})
+            )
+        review = self.verification
+        if review is not None:
+            problems = [
+                problem for problem in review.problems if problem.ref not in omitted
+            ]
+            review = review.model_copy(update={"problems": problems})
+        return self.model_copy(update={"checks": checks, "verification": review})
 
     @model_validator(mode="before")
     @classmethod
@@ -1515,17 +1538,15 @@ class TranslationRecord(_Output):
 
     answers: list[AnswerRecord]
     """The model answers the translations and their plain versions were taken from,
-    batches of translations first, each in the order of its first text; empty while
-    the translations are held from an earlier run, or when no model answer was
-    needed."""
+    including answers for retained wording. Translation batches come first,
+    each in the order of its first text. Local copies need no answer."""
 
     fingerprint: str | None
     """``sha256:`` fingerprint of ``inputs``; ``None`` while the translations are held
     from an earlier run."""
 
-    inputs: TranslationInputs | None
-    """What the translations depend on; ``None`` while they are held from an earlier
-    run."""
+    inputs: TranslationInputs
+    """The inputs that produced the translations, including held translations."""
 
     language: str
     """The language of the translations, as a BCP-47 tag."""

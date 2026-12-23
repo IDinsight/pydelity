@@ -194,6 +194,12 @@ def _answer_verifier_text(outcome: VerifierOutcome | None) -> str:
     if outcome.passed:
         return "passed"
     count = len(outcome.problems)
+    if not count:
+        return (
+            "correction kept"
+            if outcome.correction_applied
+            else "no problem with the texts in use"
+        )
     problems = f"{count} problem{'' if count == 1 else 's'}"
     if outcome.correction_applied:
         return f"found {problems} and its correction was kept"
@@ -297,10 +303,15 @@ def _answers_verifier(
         return "no verifier ran"
     corrected = sum(outcome.correction_applied for outcome in outcomes)
     passed = sum(outcome.passed for outcome in outcomes)
+    omitted = sum(
+        not outcome.passed and not outcome.correction_applied and not outcome.problems
+        for outcome in outcomes
+    )
+    listed = len(outcomes) - passed - corrected - omitted
+    other = f", {omitted} with problems only in unused texts" if omitted else ""
     return (
         f"{len(outcomes)} of {len(every)} answers reviewed: {passed} passed, "
-        f"{corrected} corrected, {len(outcomes) - passed - corrected} listed for "
-        "review"
+        f"{corrected} corrected, {listed} listed for review{other}"
     )
 
 

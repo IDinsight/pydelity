@@ -443,33 +443,30 @@ def _apply_plain(
         document's texts and its verifier issues.
     """
 
-    if not config.plain_text:
-        held = _held_plain(plan.previous)
-
-        def keep(text: Text) -> Text:
-            """Give one text the plain version held for it, or none."""
-
-            plain, plain_styles = held.get(_held_key(text), (None, []))
-            return text.model_copy(
-                update={
-                    "plain": plain,
-                    "plain_styles": plain_styles if config.styles else [],
-                }
-            )
-
-        return [map_texts(unit, keep) for unit in units], [], []
-    base = _plain_base(config, pdf_sha256=plan.inputs.pdf_sha256)
     found = _plain_index(plan.plain_answers)
     holders: dict[str, Unit] = {}
-    changed = [
-        _plain_unit(unit, base=base, found=found, holders=holders) for unit in units
-    ]
+    if config.plain_text:
+        base = _plain_base(config, pdf_sha256=plan.inputs.pdf_sha256)
+        changed = [
+            _plain_unit(unit, base=base, found=found, holders=holders) for unit in units
+        ]
+    else:
+        held = _held_plain(plan, found=found)
+        changed = [
+            _keep_plain(unit, held=held, holders=holders, styles=config.styles)
+            for unit in units
+        ]
     records: list[AnswerRecord] = []
     issues: list[ReviewIssue] = []
     for name in dict.fromkeys(
         found[key].fingerprint for key in holders if key in found
     ):
         answer_file = plan.plain_answers[name]
+        used = {
+            sent.key: holders[sent.key]
+            for sent in answer_file.inputs.texts
+            if sent.key in holders and found[sent.key].fingerprint == name
+        }
         file = _answer_file(fingerprint=name, kind=_PLAIN_KIND)
         checks = check_results(
             mark_kept(
@@ -485,15 +482,17 @@ def _apply_plain(
             page_index=None,
             target=None,
             verification=_outcome(answer_file.verification),
+        )._without_texts(
+            {sent.id for sent in answer_file.inputs.texts if sent.key not in used}
         )
         records.append(record)
-        issues += _plain_issues(answer_file, checks=checks, file=file, holders=holders)
+        issues += _plain_issues(answer_file, checks=checks, file=file, holders=used)
         issues += _verifier_issues(
             record,
             places={
                 sent.id: (holder.pieces[0].item, holder.pages[0])
                 for sent in answer_file.inputs.texts
-                if (holder := holders.get(sent.key)) is not None
+                if (holder := used.get(sent.key)) is not None
             },
         )
     return changed, records, issues
@@ -1535,31 +1534,37 @@ def _held_key(text: Text) -> str:
 
 
 def _held_plain(
-    previous: DocumentFile | None,
-) -> dict[str, tuple[str, list[StyleRun]]]:
-    """Collect the plain versions the previous ``document.json`` holds.
+    plan: "AssemblyPlan", *, found: Mapping[str, _FoundPlain]
+) -> dict[str, tuple[str, Text]]:
+    """Match held wording to the actual answer used for the same source.
 
-    Parameters
-    ----------
-    previous
-        The previous document, or ``None``.
-
-    Returns
-    -------
-    dict[str, tuple[str, list[StyleRun]]]
-        Each held plain version with its runs, by its text's `_held_key`, the first
-        one found when the same text, runs and language have more than one.
+    The new assembly instructions can differ from the ones that produced the
+    plain text. Use the saved batch inputs when looking up its language key.
     """
 
+    previous = plan.previous
     if previous is None:
         return {}
-    held: dict[str, tuple[str, list[StyleRun]]] = {}
+    inputs = {
+        sent.text: file.inputs
+        for file in plan.plain_answers.values()
+        for sent in file.inputs.texts
+    }
+    held: dict[str, tuple[str, Text]] = {}
     for unit in [*previous.units, *previous.furniture]:
         for text in unit_texts(unit):
-            if text.plain is not None and not _blank_replacement(
-                plain=True, source=text.text, value=text.plain
+            if text.plain is None or text.text not in inputs:
+                continue
+            key = _plain_key(base=inputs[text.text], text=text)
+            answer = found.get(key)
+            if answer is None or not answer.given:
+                continue
+            value = text.text if answer.plain is None else answer.plain
+            runs = text.styles if answer.plain is None else answer.plain_styles
+            if value == text.plain and (
+                not text.plain_styles or runs == text.plain_styles
             ):
-                held.setdefault(_held_key(text), (text.plain, text.plain_styles))
+                held.setdefault(_held_key(text), (key, text))
     return held
 
 
@@ -1604,9 +1609,8 @@ def _hold_translations(
     Returns
     -------
     tuple[list[Unit], TranslationRecord | None]
-        The units with their held translations, and the previous translation record
-        with no fingerprint, inputs or answers, or ``None`` when no text keeps a
-        translation.
+        The units and the source record for matching translations. Publication
+        checks which answers still apply before making the document available.
     """
 
     record = None if previous is None else previous.translation
@@ -1636,9 +1640,7 @@ def _hold_translations(
     changed = [map_texts(unit, keep) for unit in units]
     if not kept:
         return changed, None
-    return changed, record.model_copy(
-        update={"answers": [], "fingerprint": None, "inputs": None}
-    )
+    return changed, record.model_copy(update={"fingerprint": None})
 
 
 def _in_page_order(
@@ -1947,6 +1949,33 @@ async def _join_concurrently(  # noqa: PLR0913 - the step's shared parts
 
     await _run_all([join(planned) for planned in chains])
     return found
+
+
+def _keep_plain(
+    unit: Unit,
+    *,
+    held: Mapping[str, tuple[str, Text]],
+    holders: dict[str, Unit],
+    styles: bool,
+) -> Unit:
+    """Register the new location of each retained plain version."""
+
+    def keep(text: Text) -> Text:
+        """Copy the version only when its source still matches."""
+
+        match = held.get(_held_key(text))
+        if match is None:
+            return text
+        key, old = match
+        holders.setdefault(key, unit)
+        return text.model_copy(
+            update={
+                "plain": old.plain,
+                "plain_styles": old.plain_styles if styles else [],
+            }
+        )
+
+    return map_texts(unit, keep)
 
 
 def _log_chain(chain: Chain, *, reused: bool) -> None:
@@ -3995,8 +4024,11 @@ def plan_assembly(
         saved is not None
         and saved.assembly.fingerprint == _document_fingerprint(inputs)
         and not config.overwrite
-        and (saved.assembly.verified or not config.verify_assembly)
-        and publication._reviews_current(saved.assembly.answers)
+        and publication._reviews_current(
+            saved.assembly.answers,
+            plain_text=config.plain_text,
+            require_review=config.verify_assembly and not saved.assembly.verified,
+        )
     ):
         if not quiet:
             logger.info("Assembly: {name} reused", name=DOCUMENT_FILE_NAME)
@@ -4058,14 +4090,27 @@ def plan_assembly(
             schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
         )
     )
+    previous = _previous_document(
+        config=config, pdf_sha256=inputs.pdf_sha256, saved=saved
+    )
+    retained = (
+        {
+            record.file
+            for record in previous.assembly.answers
+            if record.kind == _PLAIN_KIND
+        }
+        if previous is not None
+        else set()
+    )
     plain_answers = (
         {}
-        if config.overwrite or not config.plain_text
+        if config.overwrite or not (config.plain_text or retained)
         else load_answers(
             answers_folder,
+            check_review=config.plain_text,
             kind=_PLAIN_KIND,
             model_type=PlainAnswerFile,
-            quiet=quiet,
+            quiet=quiet or not config.plain_text,
             schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
         )
     )
@@ -4099,12 +4144,13 @@ def plan_assembly(
         outline_answers=outline_answers,
         pages=page_files,
         plain_answers={
-            name: _checked_plain(file) for name, file in plain_answers.items()
+            name: _checked_plain(file)
+            for name, file in plain_answers.items()
+            if config.plain_text
+            or _answer_file(fingerprint=name, kind=_PLAIN_KIND) in retained
         },
         plain_batches=[],
-        previous=_previous_document(
-            config=config, pdf_sha256=inputs.pdf_sha256, saved=saved
-        ),
+        previous=previous,
         saved=None,
         verify=config.verify_assembly,
     )

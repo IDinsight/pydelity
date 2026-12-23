@@ -73,8 +73,6 @@ from pydelity.assembling.prompts import PROMPT_VERSION as PLAIN_PROMPT_VERSION
 from pydelity.assembling.schemas import (
     AnswerKind,
     AnswerRecord,
-    AnswerVerdict,
-    AnswerVerification,
     AssemblyCheckResult,
     DocumentFile,
     PlainAnswer,
@@ -203,7 +201,7 @@ class _Translator:
         *,
         base: TranslationBatchInputs,
         found: dict[str, _Found],
-        held: Mapping[tuple[str, str], StyledText],
+        held: Mapping[tuple[str, str], str],
         plain_base: PlainInputs,
         plain_found: dict[str, _Found],
         plain_text: bool,
@@ -218,8 +216,7 @@ class _Translator:
         found
             Each text's translation in the answers, by the text's key.
         held
-            The plain version and its runs ``document.json`` holds for each
-            translation, by its `_held_key`, used while ``plain_text`` is off.
+            The saved plain answer key for each retained translation and runs.
         plain_base
             What every batch of plain versions depends on, besides its texts.
         plain_found
@@ -242,30 +239,30 @@ class _Translator:
         self.plain_found = plain_found
         self.plain_holders: dict[str, Unit] = {}
 
-    def _plain(self, translation: StyledText, *, unit: Unit) -> StyledText | None:
-        """Return a translation's plain version, noting the unit that holds it.
+    def _plain(
+        self, *, previous: Text | None, translation: StyledText, unit: Unit
+    ) -> StyledText | None:
+        """Register only plain versions that survive the assembly pause."""
 
-        Parameters
-        ----------
-        translation
-            The translation and its runs.
-        unit
-            The unit that holds its text.
-
-        Returns
-        -------
-        StyledText | None
-            The plain version and its runs, the translation itself when the answer
-            gives ``null``, or ``None`` when none is found or held.
-        """
-
-        if not self._plain_text:
-            return self._held.get(_held_key(translation))
-        target = _target_text(translation, translate_to=self._translate_to)
-        key = _key(target, base=self._plain_base)
+        if self._plain_text:
+            target = _target_text(translation, translate_to=self._translate_to)
+            key = _key(base=self._plain_base, text=target)
+        else:
+            key = self._held.get(_held_key(translation))
+            if key is None:
+                return None
+        answer = self.plain_found.get(key)
+        if answer is None:
+            return None
+        plain = answer.plain(translation)
+        if previous is not None and (
+            plain is None
+            or plain.text != previous.translation_plain
+            or plain.runs != tuple(previous.translation_plain_styles)
+        ):
+            return None
         self.plain_holders.setdefault(key, unit)
-        held = self.plain_found.get(key)
-        return None if held is None else held.plain(translation)
+        return plain
 
     def changer(
         self, unit: Unit, *, held: TranslationRecord | None = None
@@ -291,11 +288,6 @@ class _Translator:
 
             if held is not None and text.translation is None:
                 return text
-            if held is None:
-                if _in_language(text, translate_to=self._translate_to):
-                    self.copied += 1
-                else:
-                    self.holders.setdefault(_key(text, base=self._base), unit)
             translation = _translation(
                 text, base=self._base, found=self.found, translate_to=self._translate_to
             )
@@ -307,6 +299,8 @@ class _Translator:
                     or translation.runs != tuple(text.translation_styles)
                 )
             ):
+                if held is None:
+                    self.holders.setdefault(_key(base=self._base, text=text), unit)
                 return text.model_copy(
                     update={
                         "translation": None,
@@ -315,16 +309,15 @@ class _Translator:
                         "translation_styles": [],
                     }
                 )
-            plain = self._plain(translation, unit=unit)
-            if (
-                held is not None
-                and plain is not None
-                and (
-                    plain.text != text.translation_plain
-                    or plain.runs != tuple(text.translation_plain_styles)
-                )
-            ):
-                plain = None
+            if _in_language(text, translate_to=self._translate_to):
+                self.copied += 1
+            else:
+                self.holders.setdefault(_key(base=self._base, text=text), unit)
+            plain = self._plain(
+                previous=text if held is not None else None,
+                translation=translation,
+                unit=unit,
+            )
             return text.model_copy(
                 update={
                     "translation": translation.text,
@@ -582,68 +575,13 @@ def _build(
     units = [map_texts(unit, texts.changer(unit)) for unit in document.units]
     furniture = [map_texts(unit, texts.changer(unit)) for unit in document.furniture]
 
-    records: list[AnswerRecord] = []
+    records, translation_issues = _records(
+        plain_answers=plain_answers,
+        texts=texts,
+        translation_answers=translation_answers,
+    )
     issues = [issue for issue in document.issues if issue.step != "translation"]
-    for name in dict.fromkeys(
-        texts.found[key].fingerprint for key in texts.holders if key in texts.found
-    ):
-        answer_file = translation_answers[name]
-        file = _answer_file(fingerprint=name, kind=_TRANSLATION_KIND)
-        checks = check_results(
-            mark_kept(
-                run_checks(answer_file.kept, answer_file.inputs.texts),
-                saved=answer_file.checks,
-            ),
-            attempts=answer_file.attempts,
-        )
-        record = _record(
-            checks,
-            file=file,
-            kind=_TRANSLATION_KIND,
-            verification=answer_file.verification,
-        )
-        records.append(record)
-        issues += _issues(
-            checks,
-            file=file,
-            holders=texts.holders,
-            kind=_TRANSLATION_KIND,
-            sent=answer_file.inputs.texts,
-        )
-        issues += _verifier_issues(
-            record, holders=texts.holders, sent=answer_file.inputs.texts
-        )
-    for name in dict.fromkeys(
-        texts.plain_found[key].fingerprint
-        for key in texts.plain_holders
-        if key in texts.plain_found
-    ):
-        answer_file = plain_answers[name]
-        file = _answer_file(fingerprint=name, kind=_PLAIN_KIND)
-        plain_checks = plain_check_results(
-            mark_kept(
-                run_plain_checks(answer_file.kept, answer_file.inputs.texts),
-                saved=answer_file.checks,
-            ),
-            attempts=answer_file.attempts,
-        )
-        record = _record(
-            plain_checks,
-            file=file,
-            kind=_PLAIN_KIND,
-            verification=answer_file.verification,
-        )
-        records.append(record)
-        issues += _issues(
-            plain_checks,
-            file=file,
-            holders=texts.plain_holders,
-            kind=_PLAIN_KIND,
-            sent=answer_file.inputs.texts,
-        )
-        issues += _verifier_issues(
-            record, holders=texts.plain_holders, sent=answer_file.inputs.texts
-        )
+    issues.extend(translation_issues)
 
     every = [text for unit in [*units, *furniture] for text in unit_texts(unit)]
     logger.info(
@@ -786,49 +724,48 @@ def _held_key(translation: StyledText) -> tuple[str, str]:
 
 
 def _held_plain(
-    document: DocumentFile, *, styles: bool, translate_to: str
-) -> dict[tuple[str, str], StyledText]:
-    """Collect the plain versions of translations into a language a document holds.
-
-    Parameters
-    ----------
-    document
-        The document.
-    styles
-        The ``styles`` setting. While it is off, the plain versions keep no runs.
-    translate_to
-        The language, as a BCP-47 tag.
-
-    Returns
-    -------
-    dict[tuple[str, str], StyledText]
-        Each held plain version with its runs, by its translation's `_held_key`, the
-        first one found when the same translation and runs have more than one; empty
-        when the document's translations are into another language or it has none.
-    """
+    *,
+    answers: Mapping[str, PlainAnswerFile],
+    document: DocumentFile,
+    pending: set[str],
+    styles: bool,
+    translate_to: str,
+) -> dict[tuple[str, str], tuple[str, _Found]]:
+    """Keep each visible or withheld plain version with its exact answer."""
 
     record = document.translation
-    if record is None or record.language != translate_to:
-        return {}
-    held: dict[tuple[str, str], StyledText] = {}
-    for unit in [*document.units, *document.furniture]:
-        for text in unit_texts(unit):
-            if text.translation is None or text.translation_plain is None:
-                continue
-            if _blank_replacement(
-                plain=True, source=text.translation, value=text.translation_plain
-            ):
+    files: set[str] = set()
+    visible: dict[tuple[str, str], StyledText] = {}
+    if record is not None and record.language == translate_to:
+        files = {answer.file for answer in record.answers if answer.kind == _PLAIN_KIND}
+        visible = _visible_plain(document)
+
+    held: dict[tuple[str, str], tuple[str, _Found]] = {}
+    for name, answer in answers.items():
+        linked = _answer_file(fingerprint=name, kind=_PLAIN_KIND) in files
+        if not (linked or pending) or answer.inputs.pdf_sha256 != document.pdf_sha256:
+            continue
+        found = _plain_index({name: answer})
+        for sent in answer.inputs.texts:
+            if sent.language != translate_to:
                 continue
             translation = StyledText(
-                runs=tuple(text.translation_styles), text=text.translation
+                runs=tuple(sent.styles) if styles else (), text=sent.text
             )
-            held.setdefault(
-                _held_key(translation),
-                StyledText(
-                    runs=tuple(text.translation_plain_styles) if styles else (),
-                    text=text.translation_plain,
-                ),
-            )
+            entry = found[sent.key]
+            if not styles:
+                entry = dataclasses.replace(entry, runs=[])
+            plain = entry.plain(translation)
+            if plain is None:
+                continue
+            key = _held_key(translation)
+            if linked and visible.get(key) == plain:
+                held[key] = sent.key, entry
+            elif (
+                pending
+                and prompt_hash(name, sent.key, plain.text, plain.runs) in pending
+            ):
+                held.setdefault(key, (sent.key, entry))
     return held
 
 
@@ -1074,47 +1011,6 @@ def _log_requests(
         )
 
 
-def _pending_plain(
-    *, config: Config, document: DocumentFile, translate_to: str
-) -> dict[tuple[str, str], StyledText]:
-    """Find only the plain versions withheld at the assembly pause.
-
-    The translation can change during review. Match both values and their
-    runs against the held pair, then let the completed translation select
-    its own plain version by wording and runs.
-    """
-
-    pending = set(pending_plain_hashes(document, config=config).values())
-    if not pending:
-        return {}
-    answers = load_answers(
-        config.output_folder / TRANSLATION_FOLDER_NAME,
-        check_review=False,
-        kind=_PLAIN_KIND,
-        model_type=PlainAnswerFile,
-        quiet=True,
-        schema_version=TRANSLATION_ANSWER_SCHEMA_VERSION,
-    )
-    held: dict[tuple[str, str], StyledText] = {}
-    for name, answer in answers.items():
-        if answer.inputs.pdf_sha256 != document.pdf_sha256:
-            continue
-        found = _plain_index({name: _checked_plain(answer)})
-        for sent in answer.inputs.texts:
-            if sent.language != translate_to:
-                continue
-            translation = StyledText(runs=tuple(sent.styles), text=sent.text)
-            plain = found[sent.key].plain(translation)
-            if plain is None:
-                continue
-            digest = prompt_hash(
-                translate_to, sent.text, sent.styles, plain.text, plain.runs
-            )
-            if digest in pending:
-                held.setdefault(_held_key(translation), plain)
-    return held
-
-
 def _plain_base(config: Config, *, pdf_sha256: str) -> PlainInputs:
     """Collect what every batch of translations' plain versions depends on.
 
@@ -1329,34 +1225,15 @@ def _plan_translations(
     return planned
 
 
-def _record[VerdictT: AnswerVerdict](
-    checks: Sequence[AssemblyCheckResult | TranslationCheckResult],
+def _record(
     *,
-    file: str,
-    kind: AnswerKind,
-    verification: AnswerVerification[VerdictT] | None,
+    answer: TranslationAnswerFile | PlainAnswerFile,
+    checks: Sequence[AssemblyCheckResult | TranslationCheckResult],
+    holders: Mapping[str, Unit],
 ) -> AnswerRecord:
-    """Record an answer the translations were taken from.
+    """Record the answer and the verdict for the texts in use."""
 
-    Parameters
-    ----------
-    checks
-        Each check's result on the answer used.
-    file
-        The answer file, relative to the output folder.
-    kind
-        What the answer is about, `_TRANSLATION_KIND` or `_PLAIN_KIND`.
-    verification
-        The verifier's review in the answer file, or ``None`` when no verifier
-        reviewed it.
-
-    Returns
-    -------
-    AnswerRecord
-        The record, with no page and no target, and what the verifier made of the
-        answer when it reviewed it.
-    """
-
+    verification = answer.verification
     outcome = None
     if verification is not None:
         verdict = verification.verdict
@@ -1369,12 +1246,61 @@ def _record[VerdictT: AnswerVerdict](
         )
     return AnswerRecord(
         checks=[*checks],
-        file=file,
-        kind=kind,
+        file=_answer_file(fingerprint=answer.fingerprint, kind=answer.kind),
+        kind=answer.kind,
         page_index=None,
         target=None,
         verification=outcome,
+    )._without_texts(
+        {text.id for text in answer.inputs.texts if text.key not in holders}
     )
+
+
+def _records(
+    *,
+    plain_answers: Mapping[str, PlainAnswerFile],
+    texts: _Translator,
+    translation_answers: Mapping[str, TranslationAnswerFile],
+) -> tuple[list[AnswerRecord], list[ReviewIssue]]:
+    """Record checks and objections for the batches and texts actually used."""
+
+    translations = _used_batches(
+        answers=translation_answers, found=texts.found, holders=texts.holders
+    )
+    plain = _used_batches(
+        answers=plain_answers, found=texts.plain_found, holders=texts.plain_holders
+    )
+    records: list[AnswerRecord] = []
+    issues: list[ReviewIssue] = []
+    for answer, holders in [*translations, *plain]:
+        sent = answer.inputs.texts
+        if isinstance(answer, TranslationAnswerFile):
+            checks = check_results(
+                attempts=answer.attempts,
+                failures=mark_kept(
+                    failures=run_checks(answer=answer.kept, texts=sent),
+                    saved=answer.checks,
+                ),
+            )
+        else:
+            checks = plain_check_results(
+                attempts=answer.attempts,
+                failures=mark_kept(
+                    failures=run_plain_checks(answer=answer.kept, texts=sent),
+                    saved=answer.checks,
+                ),
+            )
+        record = _record(answer=answer, checks=checks, holders=holders)
+        records.append(record)
+        issues += _issues(
+            checks=checks,
+            file=record.file,
+            holders=holders,
+            kind=answer.kind,
+            sent=sent,
+        )
+        issues += _verifier_issues(holders=holders, record=record, sent=sent)
+    return records, issues
 
 
 def _reusable(
@@ -1386,8 +1312,11 @@ def _reusable(
         saved is not None
         and saved.fingerprint == _document_fingerprint(inputs)
         and not config.overwrite
-        and (saved.verified or not config.verify_translation)
-        and publication._reviews_current(saved.answers)
+        and publication._reviews_current(
+            saved.answers,
+            plain_text=config.plain_text,
+            require_review=config.verify_translation and not saved.verified,
+        )
     )
 
 
@@ -1417,7 +1346,7 @@ async def _run_all(jobs: Sequence[Coroutine[object, object, None]]) -> None:
 
 
 def _saved_answers(
-    *, config: Config, quiet: bool
+    *, config: Config, document: DocumentFile, quiet: bool
 ) -> tuple[dict[str, TranslationAnswerFile], dict[str, PlainAnswerFile]]:
     """Read translation and plain answers without scheduling any requests."""
 
@@ -1426,22 +1355,42 @@ def _saved_answers(
     folder = config.output_folder / TRANSLATION_FOLDER_NAME
     translations = load_answers(
         folder,
+        check_review=config.translate_to is not None,
         kind=_TRANSLATION_KIND,
         model_type=TranslationAnswerFile,
         quiet=quiet,
         schema_version=TRANSLATION_ANSWER_SCHEMA_VERSION,
     )
-    checked = {name: _checked_translation(file) for name, file in translations.items()}
-    if not config.plain_text:
+    source = document.translation
+    retained = (
+        {answer.file for answer in source.answers} if source is not None else set()
+    )
+    checked = {
+        name: _checked_translation(file)
+        for name, file in translations.items()
+        if config.translate_to is not None
+        or _answer_file(fingerprint=name, kind=_TRANSLATION_KIND) in retained
+    }
+    active = config.plain_text and config.translate_to is not None
+    if not active and not retained and not publication.previous_plain():
         return checked, {}
+    return checked, _saved_plain(config, active=active, quiet=quiet)
+
+
+def _saved_plain(
+    config: Config, *, active: bool, quiet: bool
+) -> dict[str, PlainAnswerFile]:
+    """Read held reviews under the instructions used when they were given."""
+
     plain = load_answers(
-        folder,
+        config.output_folder / TRANSLATION_FOLDER_NAME,
+        check_review=active,
         kind=_PLAIN_KIND,
         model_type=PlainAnswerFile,
-        quiet=quiet,
+        quiet=quiet or not active,
         schema_version=TRANSLATION_ANSWER_SCHEMA_VERSION,
     )
-    return checked, {name: _checked_plain(file) for name, file in plain.items()}
+    return {name: _checked_plain(file) for name, file in plain.items()}
 
 
 def _settings(config: Config) -> TranslationSettings:
@@ -1683,24 +1632,71 @@ def _translator(
 ) -> _Translator:
     """Use the same answer keys for held texts and completed translations."""
 
-    translate_to = _language(config)
-    held = {}
-    if not config.plain_text and not config.overwrite:
-        held = _pending_plain(
-            config=config, document=document, translate_to=translate_to
+    record = document.translation
+    active = config.translate_to is not None
+    plain_text = active and config.plain_text
+    if active:
+        base = _base(config, pdf_sha256=document.pdf_sha256)
+    else:
+        if record is None:
+            raise RuntimeError("held translations need their original inputs")
+        base = TranslationBatchInputs.model_validate(
+            record.inputs.model_dump()
+            | {"pdf_sha256": document.pdf_sha256, "texts": []}
         )
-        held.update(
-            _held_plain(document, styles=config.styles, translate_to=translate_to)
+    found = _translation_index(translation_answers)
+    # A previous styles-off assembly may already have removed every run.
+    # Turning styles on while translation stays off keeps the displayed pair.
+    styles = config.styles and (
+        active
+        or any(
+            text.translation_styles or text.translation_plain_styles
+            for text in _texts(document)
         )
-    return _Translator(
-        base=_base(config, pdf_sha256=document.pdf_sha256),
-        found=_translation_index(translation_answers),
-        held=held,
-        plain_base=_plain_base(config, pdf_sha256=document.pdf_sha256),
-        plain_found=_plain_index(plain_answers),
-        plain_text=config.plain_text,
-        translate_to=translate_to,
     )
+    if not active and not styles:
+        found = {
+            key: dataclasses.replace(entry, runs=[]) for key, entry in found.items()
+        }
+
+    held = {}
+    if plain_text:
+        plain_found = _plain_index(plain_answers)
+    else:
+        pending = pending_plain_hashes(document, config=config)
+        held = _held_plain(
+            answers=plain_answers,
+            document=document,
+            pending=set(pending.values()),
+            styles=styles,
+            translate_to=base.translate_to,
+        )
+        plain_found = dict(held.values())
+    return _Translator(
+        base=base,
+        found=found,
+        held={key: pair[0] for key, pair in held.items()},
+        plain_base=_plain_base(config, pdf_sha256=document.pdf_sha256),
+        plain_found=plain_found,
+        plain_text=plain_text,
+        translate_to=base.translate_to,
+    )
+
+
+def _used_batches(
+    *,
+    answers: Mapping[str, TranslationAnswerFile | PlainAnswerFile],
+    found: Mapping[str, _Found],
+    holders: Mapping[str, Unit],
+) -> Iterable[tuple[TranslationAnswerFile | PlainAnswerFile, dict[str, Unit]]]:
+    """Group current locations by the batch that supplied the chosen wording."""
+
+    batches: dict[str, dict[str, Unit]] = {}
+    for key, unit in holders.items():
+        if key in found:
+            batches.setdefault(found[key].fingerprint, {})[key] = unit
+    for name, places in batches.items():
+        yield answers[name], places
 
 
 def _verifier_issues(
@@ -1772,6 +1768,22 @@ def _verifier_issues(
             )
         )
     return issues
+
+
+def _visible_plain(document: DocumentFile) -> dict[tuple[str, str], StyledText]:
+    """Pair the translated and simplified wording and runs in the document."""
+
+    visible: dict[tuple[str, str], StyledText] = {}
+    for text in _texts(document):
+        if text.translation is None or text.translation_plain is None:
+            continue
+        translation = StyledText(
+            runs=tuple(text.translation_styles), text=text.translation
+        )
+        visible[_held_key(translation)] = StyledText(
+            runs=tuple(text.translation_plain_styles), text=text.translation_plain
+        )
+    return visible
 
 
 def _write_answer(
@@ -1891,16 +1903,22 @@ def current_translations(document: DocumentFile, *, config: Config) -> DocumentF
     Assembly has already matched the source text, language evidence and runs. When a
     target is selected, check each held value against the answers translation
     would use, including any required reviews. This also works after a run with
-    translation off, when the held record has no inputs.
+    translation off, using the original inputs for retained versions.
     """
 
     record = document.translation
-    if record is None or config.translate_to is None:
+    if record is None:
         return document
-    inputs = _translation_inputs(document, config=config)
-    if _reusable(config=config, inputs=inputs, saved=record):
+    inputs = record.inputs
+    if config.translate_to is not None:
+        inputs = _translation_inputs(document, config=config)
+        if _reusable(config=config, inputs=inputs, saved=record):
+            return document
+    elif record.fingerprint is not None:
         return document
-    translation_answers, plain_answers = _saved_answers(config=config, quiet=True)
+    translation_answers, plain_answers = _saved_answers(
+        config=config, document=document, quiet=True
+    )
     texts = _translator(
         config=config,
         document=document,
@@ -1908,7 +1926,7 @@ def current_translations(document: DocumentFile, *, config: Config) -> DocumentF
         translation_answers=translation_answers,
     )
     # A pending review can change the answer before it is used.
-    if config.verify_translation:
+    if config.translate_to is not None and config.verify_translation:
         texts.found = {
             key: answer
             for key, answer in texts.found.items()
@@ -1917,7 +1935,8 @@ def current_translations(document: DocumentFile, *, config: Config) -> DocumentF
         texts.plain_found = {
             key: answer
             for key, answer in texts.plain_found.items()
-            if plain_answers[answer.fingerprint].verification is not None
+            if not config.plain_text
+            or plain_answers[answer.fingerprint].verification is not None
         }
     units = [map_texts(u, texts.changer(u, held=record)) for u in document.units]
     furniture = [
@@ -1928,13 +1947,18 @@ def current_translations(document: DocumentFile, *, config: Config) -> DocumentF
         for unit in [*units, *furniture]
         for text in unit_texts(unit)
     )
+    records, translation_issues = _records(
+        plain_answers=plain_answers,
+        texts=texts,
+        translation_answers=translation_answers,
+    )
     issues = [issue for issue in document.issues if issue.step != "translation"]
     return document.model_copy(
         update={
             "furniture": furniture,
-            "issues": issues,
+            "issues": [*issues, *translation_issues],
             "translation": record.model_copy(
-                update={"answers": [], "fingerprint": None, "inputs": None}
+                update={"answers": records, "fingerprint": None, "inputs": inputs}
             )
             if kept
             else None,
@@ -1974,6 +1998,19 @@ def pending_plain_hashes(
         return {}
     texts = _texts(document)
     before = _texts(previous) if previous is not None else texts
+    held = {}
+    if (
+        same_language
+        and previous is not None
+        and any(text.translation is None for text in texts)
+    ):
+        held = _held_plain(
+            answers=_saved_plain(config, active=False, quiet=True),
+            document=previous,
+            pending=set(),
+            styles=config.styles,
+            translate_to=target,
+        )
     pending = {}
     for old, new in zip(before, texts, strict=True):
         if new.translation is not None:
@@ -1986,13 +2023,18 @@ def pending_plain_hashes(
             and old.translation is not None
             and old.translation_plain is not None
         ):
-            pending[source] = prompt_hash(
-                target,
-                old.translation,
-                old.translation_styles,
-                old.translation_plain,
-                old.translation_plain_styles,
+            translation = StyledText(
+                runs=tuple(old.translation_styles), text=old.translation
             )
+            pair = held.get(_held_key(translation))
+            if pair is not None:
+                key, entry = pair
+                pending[source] = prompt_hash(
+                    entry.fingerprint,
+                    key,
+                    old.translation_plain,
+                    old.translation_plain_styles,
+                )
         elif source in saved:
             pending[source] = saved[source]
     return pending
@@ -2043,7 +2085,9 @@ def plan_translation(
             translation_batches=[],
         )
 
-    translation_answers, plain_answers = _saved_answers(config=config, quiet=quiet)
+    translation_answers, plain_answers = _saved_answers(
+        config=config, document=document, quiet=quiet
+    )
     found = _translation_index(translation_answers)
     batches = _plan_translations(document, answers=translation_answers, config=config)
     if not quiet:

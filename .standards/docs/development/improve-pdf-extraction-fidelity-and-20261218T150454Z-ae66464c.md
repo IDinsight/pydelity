@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Forty-two of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Forty-three of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -253,9 +253,10 @@ its listed pieces from joining or omitting content.
 DEV-045 began group 6. Joined text now copies locally only when
 all nonblank sources match the target language and script.
 DEV-046 protects wording from blank translations and plain versions.
-The totals are 24 of 32 findings and 47 of 77 primary cases.
+DEV-047 keeps unresolved objections with retained wording and its answers.
+The totals are 25 of 32 findings and 49 of 77 primary cases.
 Formal disposition remains with Reviewer. All 18 batches and resolved
-controls remain in the plan. Pause before DEV-047.
+controls remain in the plan. Pause before DEV-048.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -14043,7 +14044,7 @@ review and free reload.
 
 ### DEV-047 — Keep objections with the wording they concern
 
-`Status`: `PENDING` `Depends On`: `DEV-003, DEV-046` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-003, DEV-046` `Acceptance`:
 `AC-028, AC-029, AC-030`
 
 Batch 11 · I-70, I-71
@@ -14072,6 +14073,126 @@ Run `assembling/test_reruns.py`, `translating/test_translation.py`. AF on
 reassembly, partial rerun, instructions, target and plain off/on changes.
 Inspect held wording and objections at pause, load, resolution, replacement and
 unchanged resume. Compare calls and fingerprints separately.
+
+**Developer self-check · I-70 and I-71**
+
+- **Assessment.** Started clean in `/Users/tzz/Projects/private/idi/pydelity`
+  on `tz6/evals` at `e1e5154ee0d6ad1163def3c76c619afb8f5186fc`.
+  Entry plan and state SHA-256 prefixes were `3498e93c2cefe5ac` and
+  `6eb3da0e188b9529`. Checked frame 1, the approved revision, DEV-003,
+  DEV-045, DEV-046, [F-020](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-020),
+  AF, both issue accounts, the design and retained controls.
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `e63e3b009c8639b184bb07eb8ba85f680338f678846a909f09e68e27c2a830de`.
+- **Problem.** Assembly carried wording forward separately from its
+  answers and issues. The translation pause discarded review records,
+  and the disabled simplifier bypassed the lookup used to place
+  issues. In AF, changing assembly instructions with translation off
+  kept nine translations but dropped one objection. Turning plain text
+  off kept both sets of nine versions but dropped two objections.
+  Reload confirmed both losses.
+- **Fix.** In `assembling/assembly.py` and `translating/translation.py`
+  match surviving wording to the original answers using source text,
+  language evidence, style runs, batch inputs and the retained result.
+  Collect issues at the current unit and page, once per used text.
+  Withheld plain versions also depend on their batch and text keys
+  through a pause. Keep translation inputs and answer records while
+  clearing the whole-result fingerprint on reassembly. In
+  `assembling/schemas.py` restrict batch summaries to relevant IDs.
+  Preserve batch-wide problems and the original verdict in its file.
+  `report/html.py` distinguishes objections only to unused texts.
+  The runner already reads the document's issues.
+- **Reuse.** In `pipeline/current.py` bind the new check to documents
+  with held wording. Existing publication dependencies verify the
+  linked file bytes. The active review requirement applies to enabled
+  work. An unreviewed held plain version stays visibly unreviewed and
+  does not keep forcing a rebuild. A later style switch keeps the
+  displayed wording even if a previous run stripped all runs.
+  No additional output file, prompt field or model request.
+- **Method.** Ran `env PYTHONPATH=src PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  from the same root with setup A, synthetic pages, the approved 1965
+  scan, temporary folders, dummy credentials and loopback stand-ins.
+  Blocked supplementary rendering. After the fix AF kept one and
+  two objections respectively through reload with the same requests
+  as before, one joiner and none. Checked three distinct objections
+  together through five switches with styles off and with styles on
+  for all three providers. All 20 transitions kept the expected
+  records, indexed dependencies, runs, source tags, cited whole values,
+  review and HTML. No additional calls or ledger changes. A source-only
+  run also kept its plain objection without translation.
+- **Selection.** On two pages changed assembly instructions, checked
+  the pause and standalone assembly, then changed translation
+  instructions or target. Withheld both translated forms and their
+  warnings before new work. The same translated wording restored the
+  bound plain warning. New wording or another target did not. Changing
+  just the translator's decision on identical wording removed its
+  objection while preserving both plain objections. For partial reruns
+  with three objections per batch, replacing one source reduced nine
+  issues to six, including batch-wide problems. Moving the surviving
+  source moved all three specific links. Replacing both cleared all
+  nine. Corrected a stale HTML count found during this check.
+- **Correction and damage.** Successful corrections for all three
+  variants updated the domain fingerprint and cited value. Schema and
+  projection answer hashes stayed identical. Neither variants nor
+  objections appeared in the captured proposal or projection requests.
+  Switching off, on and back to prior settings reused the appropriate
+  decisions for free. Three rejected blank corrections kept their
+  two-attempt failures on hold. Damaging each kind of answer in turn
+  withheld unsupported wording and dependent versions. Fixed and
+  rechecked style removal and repeated reuse with unreviewed held text.
+- **Previous revision.** Imported `git --no-optional-locks archive e1e5154 src/pydelity`
+  in a separate process for five disposable runs. Three unaffected
+  controls loaded directly. Load withheld the two documents and domain
+  results whose held versions lacked review links. With the original
+  options enabled, both rebuilt with all three objections from their
+  saved answers. All five estimated and used zero requests and retained
+  their ledger bytes. Older held results without the required inputs
+  cannot establish their own provenance.
+- **Cost.** On Opus, Astra and Carbon, disabling both options needed
+  no grant. Changing translation instructions with plain text off
+  planned four requests including retries. Estimate and consent agreed
+  at USD 0.368950, 0.73790 and 0.35916, with 895 and 8,895 input
+  tokens and 8,000 output each. Declines and a USD 0.01 limit sent
+  nothing. Approval sent one translation and one review, no images or
+  PDF pages. Each reported 3,000 input and 600 output tokens, no cache
+  reads or writes. Simulated totals were USD 0.048, 0.096 and 0.048.
+  All reservations returned to zero.
+- **Regression.** Before and after publication changes, seven Z
+  cancellations, eight AA failures, four AF partial selections, K, W
+  and N agreed. Only the two intended AF objection counts changed.
+  Estimates left the index alone. Intact interrupted writes retained
+  36 translations, damage none. L retained cited variants in six cases.
+  P separated bindings. R, S, T and U withheld unvalidated results.
+  X2 used empty synthetic pages with an absent-view stub and replay
+  forbidden. Both child resumes preserved the ordinary index. Nine AJ
+  controls preserved the language decision in both orders and all-target
+  text, lists and cells.
+- **Existing checks.** Ran
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/translating/test_translation.py tests/pydelity/assembling/test_assembly.py tests/pydelity/assembling/test_reruns.py tests/pydelity/pipeline/test_runner.py`.
+  Before and after, 85 passed with the same two failures by name and
+  assertion, HTTP 400 wording in `test_reruns.py:225` and temporary file
+  cleanup in `test_runner.py:578`. Translation and assembly passed.
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/proposing/test_domain_schema.py tests/pydelity/projecting/test_projection.py tests/pydelity/test_api.py -k 'a_correction_saved_before or a_proposal_left_by or a_pause_after_translation or a_number_cited_from_a_cell or load_returns_the_document_only or cancelling_arun'`
+  passed seven and
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/report/test_html.py -k 'each_unit_s_translations or plain_versions_and_verifier or projection_s_domain_coverage or no_verifier_reviewed'`
+  passed four. Passed `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise`,
+  `env PYTHONPATH=src .venv/bin/python -B -c` with `doctest.testmod` on
+  all five changed modules (21 examples) and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  with 100% coverage and the badge confined to a temporary directory.
+- **Limits and resumption.** The lost review links were reproducible.
+  The disputed wording and verdicts were scripted. Provider frequency
+  and translation quality remain unknown. Local Python 3.13.9 only.
+  The translation guide's statement that held translations have no
+  answers needs a later documentation update. No full suite, live
+  calls, spending, private inputs, obscured content recovery, edits
+  to existing runs or tests, formal disposition, staging or commit.
+  Preserve frame 1, `STEPWISE`, locked `tony`, `AFTER_IMPLEMENTATION`,
+  `FULL_DELIVERABLE` and independent gates. Pause before DEV-048
+  with 43 done and 19 pending. Suggested commit
+  `fix(review): keep verifier objections with retained wording`.
 
 ---
 

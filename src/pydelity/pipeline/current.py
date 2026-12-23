@@ -1119,25 +1119,6 @@ def _generated(name: str, *, shared: bool) -> bool:
     )
 
 
-def _has_blank_variant(value: object) -> bool:
-    """Find a blank translation or plain version in any part of a saved unit."""
-
-    if isinstance(value, list):
-        return any(_has_blank_variant(child) for child in value)
-    if not isinstance(value, dict):
-        return False
-    if "source_languages" in value:
-        return any(
-            isinstance(variant, str) and not variant.strip()
-            for variant in (
-                value.get("plain"),
-                value.get("translation"),
-                value.get("translation_plain"),
-            )
-        )
-    return any(_has_blank_variant(child) for child in value.values())
-
-
 def _in_recovered(path: Path) -> bool:
     """Recognize reserved paths even when their index is missing."""
 
@@ -2207,14 +2188,24 @@ def _review_matches(*, entry: _Output, name: str, value: dict[str, Any]) -> bool
     )
 
 
-def _reviews_current(answers: Iterable["AnswerRecord"]) -> bool:
+def _reviews_current(
+    answers: list["AnswerRecord"], *, plain_text: bool, require_review: bool
+) -> bool:
     """Check the reviews a saved assembly or translation would reuse wholesale."""
 
+    # A held plain version depends on its original file, whose exact bytes
+    # are already checked. Disabling simplification schedules no review.
+    current = [record for record in answers if plain_text or record.kind != "plain"]
+    if require_review and (
+        len(current) == len(answers)
+        or any(record.verification is None for record in current)
+    ):
+        return False
     active = _ACTIVE.get()
     if active is None:
         return True
     index = active.indexes[active.selected]
-    for record in answers:
+    for record in current:
         name = record.file
         # Chain windows can have individual reviews and no joint verdict.
         # Reusing an entire document also bypasses individual answer loading.
@@ -2782,15 +2773,51 @@ def _withdraw_report(folder: Path) -> None:
         active.indexes[folder].owned_files.pop("report.html", None)
 
 
-def _wording_checks(units: list[dict[str, Any]]) -> list[str]:
+def _wording_checks(value: dict[str, Any]) -> list[str]:
     """Identify the checks that affect the wording in these units."""
 
     checks = ["language evidence for every nonblank text source"]
-    # A saved review could approve a blank. Recheck the answer against the
-    # source before reusing a document that contains one.
-    if _has_blank_variant(units):
+    units = [*value["units"], *value["furniture"]]
+    translation = value.get("translation") or {}
+    texts = list(_wording_texts(units))
+    # Only earlier documents with held wording could have omitted its
+    # answer dependencies. Leave unrelated documents current.
+    plain = value["assembly"]["inputs"]["plain_text"]
+    translated_plain = (translation.get("inputs") or {}).get("plain_text")
+    if (
+        (translation and not translation.get("fingerprint"))
+        or (not plain and any(text.get("plain") is not None for text in texts))
+        or (
+            not translated_plain
+            and any(text.get("translation_plain") is not None for text in texts)
+        )
+    ):
+        checks.append("answer records and objections for retained wording")
+    if any(
+        isinstance(variant, str) and not variant.strip()
+        for text in texts
+        for variant in (
+            text.get("plain"),
+            text.get("translation"),
+            text.get("translation_plain"),
+        )
+    ):
         checks.append("blank translations and plain versions checked against source")
     return checks
+
+
+def _wording_texts(value: object) -> Iterable[dict[str, Any]]:
+    """Find each text in a saved unit, including list entries and table cells."""
+
+    if isinstance(value, list):
+        for child in value:
+            yield from _wording_texts(child)
+    elif isinstance(value, dict):
+        if "source_languages" in value:
+            yield value
+        else:
+            for child in value.values():
+                yield from _wording_texts(child)
 
 
 def _write_folder(*, active: _Session, path: Path) -> Path:
@@ -2887,7 +2914,7 @@ def document_fingerprint(value: dict[str, Any]) -> str:
     inputs = [
         assembly["fingerprint"],
         translation.get("fingerprint"),
-        *_wording_checks([*units, *value["furniture"]]),
+        *_wording_checks(value),
         value["unresolved_figures"],
         [(box["id"], box["container"], box["pieces"]) for box in value["containers"]],
         [
