@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Forty-three of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Forty-four of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -254,9 +254,11 @@ DEV-045 began group 6. Joined text now copies locally only when
 all nonblank sources match the target language and script.
 DEV-046 protects wording from blank translations and plain versions.
 DEV-047 keeps unresolved objections with retained wording and its answers.
-The totals are 25 of 32 findings and 49 of 77 primary cases.
+DEV-048 completes group 6. Mapped controls and pictures keep separate
+places even when their printed labels match or are empty.
+The totals are 25 of 32 findings and 50 of 77 primary cases.
 Formal disposition remains with Reviewer. All 18 batches and resolved
-controls remain in the plan. Pause before DEV-048.
+controls remain in the plan. Pause before DEV-049.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -14198,7 +14200,7 @@ unchanged resume. Compare calls and fingerprints separately.
 
 ### DEV-048 — Retain distinct non-text furniture in mapped evidence
 
-`Status`: `PENDING` `Depends On`: `DEV-047, DEV-013, DEV-014` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-047, DEV-013, DEV-014` `Acceptance`:
 `AC-012, AC-016, AC-017, AC-023, AC-027, AC-028, AC-030`
 
 Batch 14 · I-57
@@ -14225,6 +14227,124 @@ Run `projecting/test_projection.py`, `proposing/test_domain_schema.py`. Place
 two unlabeled states, two pictures and repeated printed headers together.
 Inspect proposal, mapping, projection and verifier inputs, soft cuts, own
 places, prefix size, fingerprint changes, conditional count and unchanged reuse.
+
+**Developer self-check · I-57**
+
+- **Assessment.** Started clean in `/Users/tzz/Projects/private/idi/pydelity`
+  on `tz6/evals` at `27c59caf8e63496fe3167e3005618a204dcd7cfd`.
+  Entry plan and state SHA-256 prefixes were `ab56a65bb7d87d1e` and
+  `798be2f6105b5e25`. Checked frame 1, batch 14, both I-57 accounts,
+  the approved placement and window rules, DEV-013, DEV-014, DEV-031
+  and the retained controls. The three source changes assessed with
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `ad8004a8f8b6e746d3e749d9b257c1f5940a70585c57d6debc1c6afb9f7d5e22`.
+- **Loss and correction.** On two synthetic pages the mapping request
+  and its review contained seven units. Matching path and normalized
+  print reduced the projector and its review to four. The second
+  control and picture shared empty keys with the first at their
+  respective destinations. The second header was a genuine repeat.
+  A scripted one-state result resumed unchanged. Citing both missing
+  units produced place failures. In `projecting/places.py` compare only
+  nonempty print from furniture without a picture, a linked cell picture
+  or a checkbox or radio button. These units neither suppress a printed
+  header nor lose their own placement to it. Keep the original section,
+  box and part rules, whitespace removal and Unicode normalization.
+- **Earlier results.** After the placement change alone, estimates
+  recognized two stale windows in two runs while direct load still
+  returned both old results. In `projecting/projection.py` share
+  placement, evidence and cuts between planning and inspection. Use
+  the saved output limit and compare the ordered window bodies with
+  the existing text digests. In `pipeline/runner.py` withhold a stale
+  pair and the run record that names it. Keep matching inputs, notes
+  and unaffected answers. No new stored field or blanket version change.
+  Inspection can now spend additional local time rebuilding windows
+  for documents with furniture.
+- **Evidence.** Ran `env PYTHONPATH=src PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  with the isolated review setup, dummy credentials, loopback stand-ins
+  and synthetic pages. Compared imports from
+  `git --no-optional-locks archive 27c59ca src/pydelity` and this tree
+  in temporary directories. With empty or matching labels the old
+  domain, coverage and dependent record were withheld. Each refresh
+  took one projector request and one review. A compatible mapping
+  loaded and resumed without requests. When one old window split into
+  two, the estimate was four calls with review. Declining sent nothing.
+  A refusal on the second window left two calls to resume. The unrelated
+  section answer stayed byte-identical. Checked standalone projection,
+  full runs, sync load, HTML, review and unchanged ledger and index on
+  estimate. Unchanged resume required zero requests.
+- **Membership and results.** Checked opposite states in both orders
+  and two false states in the minimal case. Each array kept both
+  booleans and their page citations. Twelve combinations across the
+  Opus, Astra and Carbon stand-ins exercised proposal and supplied-schema
+  mapping with both reviews, PDF input with styles off and forced text
+  fallback with styles on. Each pack kept all seven units. Projection
+  owned six and showed the second header as citable page context.
+  Both picture records and both states survived with their own citations
+  and no furniture gaps. Fallback reported the two text requests. The
+  two proposals mapping everything to the same array also reported
+  `reach` for the unused destination. Checked reversed order, identical
+  pictures, equal labels, unknown marks, normalized headers, separate
+  paths, missing mappings and an empty window set. A valid correction
+  restored the second state. Invalid corrections with zero and one retry
+  kept the original and the objection. A corrected producer retry passed.
+- **Links and cost.** Two same-print furniture tables placed through
+  boxes kept their independently mapped pictures. Limits 1, 8, 9, 10,
+  18 and 19 gave 3, 3, 3, 2, 2 and 1 windows. Each group had four
+  printed characters and a five-character picture description counted
+  once for the cut. At nine the request bodies had 1,398, 1,456 and
+  1,398 characters including context. Verified both directions, original
+  paths, pages, nodes and cell citations. Box and unseen IDs failed
+  local checks and received no credit on merge. Changing a description
+  affected only its owner and windows showing it as context. Changing
+  a mark changed the pack and window fingerprints.
+- With concurrency one, zero retries and a synthetic limit of 28 output
+  tokens, two conditional projection requests became four after mapping.
+  Projector and verifier prefixes were 14,301 and 16,964 characters.
+  The two bodies were 930 and 1,493 characters. Expected input tokens
+  were 3,809, 4,502, 3,950 and 4,643 with 28 output tokens each and
+  3,576 and 4,241 cache reads on the second pair. Projection estimates
+  in USD changed from 0.042505 to 0.0492384, 0.08501 to 0.0984768 and
+  0.034228 to 0.0401514 in provider order above. Each mapping and review
+  used two PDF pages. Projection sent no pages or images. All six
+  reservations cleared per run. Scripted responses reported 3,000
+  input and 600 output tokens regardless of the cap, zero cache reads
+  or writes and USD 0.024, 0.048 and 0.024 per call respectively.
+  These are stand-in figures. Decline and a USD 0.01 cap blocked sends.
+  One consent covered the revised work. Enabling projection verification
+  later cost just the two reviews. Disabling it again required no calls.
+- **Regression controls.** The same isolated command gave identical
+  observations before and after for seven Z cancellations, eight AA
+  preparation failures, four AF partial selections, both wording
+  objections, K, W and N. Only unchanged AF kept the first break.
+  The nine AJ language controls and P, L, R, S, T, U and simulated
+  X2 also passed. Used only synthetic inputs and approved public
+  fixtures under 500 KB. Supplemental rendering was disabled.
+- **Existing checks.** `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/projecting/test_projection.py tests/pydelity/proposing/test_domain_schema.py`
+  gave 84 passes and the same five failures before and after. The
+  three picture assertions at lines 2668, 2709 and 2804 passed with
+  synthetic pictures placed inside the named tables in memory. The
+  other two still expect the older HTTP 400 wording and preamble
+  inheritance for unmapped furniture at lines 556 and 1734.
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/test_api.py tests/pydelity/pipeline/test_runner.py tests/pydelity/test_context_window.py tests/pydelity/report/test_html.py -k 'test_load_ or cancelling_arun or a_rerun_with_unchanged_inputs or a_mapping_too_long or a_pdf_too_long or report_shows_projection or report_shows_the_domain_schema or apropose_schema_runs'`
+  passed 18. Passed `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/python -B -c` for installed imports,
+  `env PYTHONPATH=src .venv/bin/python -B -c` with `doctest.testmod`
+  on the three modules (four examples) and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  with 100% docstring coverage and the badge in a temporary directory.
+- **Limits and resumption.** The placement loss was deterministic.
+  The answers and corrections were scripted. Neither model incidence
+  nor semantic completeness on real documents was measured. Refreshing
+  affected windows on a live run can incur charges. The projection
+  guide still needs the printed-repeat exception. macOS, Python 3.13.9.
+  No full suite, live calls, spending, private inputs, obscured content
+  recovery, edits to existing runs or tests, formal disposition, staging
+  or commit. Preserve frame 1, locked `tony`, `STEPWISE`,
+  `AFTER_IMPLEMENTATION`, `FULL_DELIVERABLE` and independent gates.
+  Pause before DEV-049 with 44 done and 18 pending. Suggested commit
+  `fix(projection): retain distinct mapped controls and pictures`.
 
 ---
 

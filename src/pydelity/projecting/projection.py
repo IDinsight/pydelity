@@ -64,6 +64,7 @@ from pydelity.assembling.schemas import (
 )
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import WindowRequestSize
+from pydelity.errors import OutputError
 from pydelity.pipeline import current as publication
 from pydelity.projecting.llm import (
     WindowRequest,
@@ -159,6 +160,30 @@ DOMAIN_FILE_NAME = "domain.json"
 
 # Projection's folder in the output folder, which holds its answer files.
 PROJECTION_FOLDER_NAME = "projection"
+
+
+class _MappedWindows:
+    """Place the document and build the windows for execution or inspection."""
+
+    def __init__(
+        self, *, document: DocumentFile, limit: int, notes: SchemaNotesFile
+    ) -> None:
+        """Keep furniture in the request and the reading flow in coverage."""
+
+        self.placements = place_units(document=document, notes=notes)
+        furniture = place_furniture(document=document, notes=notes)
+        self.by_unit = {p.unit: p for p in [*self.placements, *furniture]}
+        self.evidence = Evidence(
+            document=document,
+            placements={key: (p.outcome, p.reason) for key, p in self.by_unit.items()},
+        )
+        self.windows = make_windows(
+            document=document,
+            evidence=self.evidence,
+            furniture=furniture,
+            limit=limit,
+            placements=self.placements,
+        )
 
 
 def _answer_fingerprint(
@@ -690,13 +715,13 @@ def _text_sha256(prompts: PromptPair) -> str:
     return f"sha256:{hashlib.sha256(body.encode('utf-8')).hexdigest()}"
 
 
-def _window_limit(config: Config) -> int:
+def _window_limit(max_output_tokens: int) -> int:
     """Give the most printed characters a window holds, unless it is one unit.
 
     Parameters
     ----------
-    config
-        The run's settings.
+    max_output_tokens
+        The output limit for each projection answer.
 
     Returns
     -------
@@ -705,7 +730,7 @@ def _window_limit(config: Config) -> int:
         window's text with the structure around it.
     """
 
-    return config.advanced.projection.max_output_tokens // 2
+    return max_output_tokens // 2
 
 
 def _window_uncited(
@@ -1019,29 +1044,62 @@ class ProjectionResult:
     domain: DomainFile
 
 
-def coverage_is_current(domain: DomainFile, *, folder: Path) -> bool:
-    """Check the saved merge against the current coverage rule during inspection.
+def coverage_is_current(
+    domain: DomainFile, *, document: DocumentFile, folder: Path, notes: SchemaNotesFile
+) -> bool:
+    """Check the saved merge and its mapped evidence during inspection.
 
     Parameters
     ----------
     domain
         The published domain with its answer files in merge order.
+    document
+        The document used for projection.
     folder
         The selected result directory.
+    notes
+        The mapping that places the document's units.
 
     Returns
     -------
     bool
-        Whether those answers and the current rules give the saved fingerprint.
+        Whether the saved windows still contain the mapped furniture.
+
+    Raises
+    ------
+    OutputError
+        If the saved answers and coverage rules no longer give the recorded merge.
     """
 
-    files = []
+    files: list[WindowAnswerFile] = []
     for record in domain.answers:
         saved = load_model(model_type=WindowAnswerFile, path=folder / record.file)
         if saved.model is None:
-            return False
+            raise OutputError("Run projection again to refresh the saved coverage.")
         files.append(saved.model)
-    return domain.fingerprint == _domain_fingerprint(domain.inputs, files=files)
+    if domain.fingerprint != _domain_fingerprint(files=files, inputs=domain.inputs):
+        raise OutputError("Run projection again to refresh the saved coverage.")
+
+    if not document.furniture:
+        return True
+    if not files:
+        return not place_furniture(document=document, notes=notes)
+
+    # A matching document and mapping can still have lost a unit during placement.
+    mapped = _MappedWindows(
+        document=document,
+        limit=_window_limit(files[0].inputs.settings.max_output_tokens),
+        notes=notes,
+    )
+    if len(files) != len(mapped.windows):
+        return False
+    for answer, window in zip(files, mapped.windows, strict=True):
+        prompts = window_request(
+            evidence=mapped.evidence, system_message="", window=window
+        )
+        if answer.inputs.text_sha256 != _text_sha256(prompts):
+            return False
+    return True
 
 
 async def make_projection(
@@ -1165,27 +1223,18 @@ def plan_projection(
         instructions, citation=citation, form=form, styles=styles
     )
     markers = entry_markers(document)
-    placements = place_units(document, notes=notes)
-    furniture = place_furniture(document, notes=notes)
-    by_unit = {placement.unit: placement for placement in [*placements, *furniture]}
     publication.reviewer(folder=PROJECTION_FOLDER_NAME, rules=verifier_message)
     settings = _settings(config)
-    evidence = Evidence(
-        document, placements={key: (p.outcome, p.reason) for key, p in by_unit.items()}
+    mapped = _MappedWindows(
+        document=document, limit=_window_limit(settings.max_output_tokens), notes=notes
     )
-    places = document_places(document, evidence=evidence)
+    places = document_places(document=document, evidence=mapped.evidence)
     windows: list[PlannedWindow] = []
-    for window in make_windows(
-        document,
-        evidence=evidence,
-        furniture=furniture,
-        limit=_window_limit(config),
-        placements=placements,
-    ):
+    for window in mapped.windows:
         prompts = window_request(
-            window,
-            evidence=evidence,
+            evidence=mapped.evidence,
             system_message=system_message,
+            window=window,
         )
         window_inputs = WindowInputs(
             answer_form_sha256=form_sha256,
@@ -1207,7 +1256,7 @@ def plan_projection(
         windows.append(
             PlannedWindow(
                 fingerprint=_answer_fingerprint(
-                    window_inputs, placements=by_unit, request=request
+                    inputs=window_inputs, placements=mapped.by_unit, request=request
                 ),
                 inputs=window_inputs,
                 request=request,
@@ -1235,7 +1284,7 @@ def plan_projection(
         ),
         markers=markers,
         notes=notes,
-        placements=placements,
+        placements=mapped.placements,
         places=places,
         verify=config.verify_projection,
         windows=windows,
@@ -1403,7 +1452,7 @@ def window_request_sizes_before_notes(
             document,
             evidence=evidence,
             furniture=[],
-            limit=_window_limit(config),
+            limit=_window_limit(config.advanced.projection.max_output_tokens),
             placements=placements,
         )
     ]

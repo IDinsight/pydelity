@@ -14,9 +14,10 @@ header sorts at the start of that page's content.
 
 Each unit of the reading flow goes where the most specific entry of
 ``schema_notes.json`` puts it (`place_units`). A unit of page furniture is sent only
-when its own entry or the entry of a box holding it puts it at a schema node, and
-only once for each printed text at each node (`place_furniture`). Its section is
-where its page broke, not what it labels, so its section's entry does not place it.
+when its own entry or the entry of a box holding it puts it at a schema node.
+Repeated printed headers fill each node once. Pictures and marked or unmarked
+controls keep their own places (`place_furniture`). The section where the page
+broke does not place its furniture.
 
 One request fills each window (`make_windows`). A window holds the units sent of one
 top-level section of the outline, wherever the reading order puts them, or the units
@@ -610,6 +611,24 @@ def _pages(sources: Iterable[Source], *, fallback: tuple[int, ...]) -> tuple[int
     return pages or fallback
 
 
+def _repeat_text(unit: Unit) -> str | None:
+    """Return the print that can identify repeated page furniture.
+
+    Equal labels can accompany different marks or pictures. A table can
+    also carry a picture through a cell link.
+    """
+
+    if unit.figure is not None:
+        return None
+    if unit.field is not None and unit.field.field_type in {"checkbox", "radio"}:
+        return None
+    if unit.table and any(cell.figures for row in unit.table.rows for cell in row):
+        return None
+
+    printed = "\n".join(text.text for text in printed_texts(unit))
+    return whitespace_free_form(printed) or None
+
+
 def _section(unit: Unit, *, headings: set[str]) -> str | None:
     """Give the heading unit of the section a unit belongs to.
 
@@ -1010,9 +1029,9 @@ def place_furniture(
     A unit of page furniture goes where its own entry in ``parts`` puts it, else where
     the entry of the innermost box holding it puts it. Its section's entry and the
     entry for the text before the first heading do not place it, since its section
-    is where its page broke, not what it labels. Of the units placed at one schema
-    node, one whose printed text, in whitespace-free form, equals that of an earlier
-    one is not sent, so one copy of a repeated header or logo fills the node.
+    is where its page broke. Each node gets one copy of repeated printed furniture
+    after whitespace removal. Keep each picture, table with pictures, checkbox,
+    radio button and unit without print, even when their labels match.
 
     Parameters
     ----------
@@ -1035,12 +1054,12 @@ def place_furniture(
         route = routing.placement(unit, furniture=True)
         if route.outcome != "placed" or route.path is None:
             continue
-        text = whitespace_free_form(
-            "\n".join(text.text for text in printed_texts(unit))
-        )
-        if (route.path, text) in printed:
-            continue
-        printed.add((route.path, text))
+        text = _repeat_text(unit)
+        if text is not None:
+            key = (route.path, text)
+            if key in printed:
+                continue
+            printed.add(key)
         placements.append(route)
     return placements
 

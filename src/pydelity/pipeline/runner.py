@@ -2459,7 +2459,8 @@ def _load_domain(
     tuple[DomainFile | None, DomainCoverageFile | None]
         The filled domain and the coverage report, or two ``None`` unless
         ``domain.json`` was made from ``document.json`` as written and from the
-        notes, and the report describes it.
+        notes, the windows still contain the mapped furniture and the report
+        describes it.
 
     Raises
     ------
@@ -2489,8 +2490,10 @@ def _load_domain(
     )
     if coverage is None or coverage.domain_fingerprint != domain.fingerprint:
         return None, None
-    if not coverage_is_current(domain, folder=folder):
-        raise OutputError("Run projection again to refresh the saved coverage.")
+    if not coverage_is_current(
+        document=document, domain=domain, folder=folder, notes=notes
+    ):
+        return None, None
     return domain, coverage
 
 
@@ -2645,6 +2648,12 @@ def _load_result(folder: Path) -> RunResult:
     document = _load_document(folder, breaks=breaks, pages=pages, sha256=sha256)
     notes = _load_schema_notes(folder, document=document)
     domain, coverage = _load_domain(folder, document=document, notes=notes)
+    if (
+        domain is None
+        and record is not None
+        and any(DOMAIN_FILE_NAME in step.outputs for step in record.steps)
+    ):
+        record = None
     return RunResult(
         accounting=history,
         breaks=breaks,
