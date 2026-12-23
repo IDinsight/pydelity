@@ -231,8 +231,8 @@ from pydelity.translating.translation import (
     TranslationPlan,
     TranslationResult,
     current_translations,
-    pending_plain_hashes,
     plan_translation,
+    retained_plain_hashes,
     translate_document,
     translation_plain_request_sizes,
     translation_plain_request_sizes_before_document,
@@ -3613,7 +3613,7 @@ def _publish_assembly(
         _select_document(config=config, document=document)
         return document
     publication.retain_plain(
-        pending_plain_hashes(checked, config=config, previous=document)
+        retained_plain_hashes(checked, config=config, previous=document)
     )
     if checked.translation is not None:
         kept = sum(

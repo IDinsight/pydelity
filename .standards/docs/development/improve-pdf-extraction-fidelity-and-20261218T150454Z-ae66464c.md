@@ -256,6 +256,9 @@ DEV-046 protects wording from blank translations and plain versions.
 DEV-047 keeps unresolved objections with retained wording and its answers.
 DEV-048 completes group 6. Mapped controls and pictures keep separate
 places even when their printed labels match or are empty.
+The [first group 6 check](#first-group-6-check-and-correction) corrected
+DEV-047. Plain versions and warnings stay with their sources when
+translations look alike, change places or regain styles.
 The totals are 25 of 32 findings and 50 of 77 primary cases.
 Formal disposition remains with Reviewer. All 18 batches and resolved
 controls remain in the plan. Pause before DEV-049.
@@ -14345,6 +14348,103 @@ places, prefix size, fingerprint changes, conditional count and unchanged reuse.
   `AFTER_IMPLEMENTATION`, `FULL_DELIVERABLE` and independent gates.
   Pause before DEV-049 with 44 done and 18 pending. Suggested commit
   `fix(projection): retain distinct mapped controls and pictures`.
+
+#### First group 6 check and correction
+
+- **Assignment.** Reviewed DEV-045 through DEV-048 at the major-only
+  threshold. The earlier checks covered single setting changes, distinct
+  translations and partial reruns. This check asked whether different
+  sources can become indistinguishable during reuse. Reopened DEV-047
+  for [F-020](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-020),
+  I-71, batch 11. Kept I-70 as a control. No change to the approved
+  mapping, scope or independent gates.
+- **Revision.** Started clean at
+  `cc6a1b32cd933fd2de10d149394d61a6a8b6c139` on `tz6/evals` in
+  `/Users/tzz/Projects/private/idi/pydelity`, macOS, Python 3.13.9.
+  Source tree `db694464d011be9906f3c3ff907a4fb7587c9082`, tests
+  `d491308ce053cc437ee51470c42d296182dedc99`, plan and state SHA-256
+  prefixes `8cb365ebe6bc0731` and `b1b08dfb4d53c7d5`.
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `327f35c1c69400e23b18516168babbb5d3156d98d384fbcd12141ed7422b3a46`.
+- **Problem.** Two translations with the same words differed in italics.
+  Removing styles while disabling translation and plain text moved
+  the second objection to the first source. Different plain answers
+  lost the first version and its objection. A changed translation
+  instruction exposed the same assumption across a standalone assembly.
+  Swapping the translations swapped both plain versions and a warning.
+  Converging on the second translation gave both sources its plain
+  version. Restoring styles when only the simplification had runs
+  also lost that version and its objection on translated and locally
+  copied text. Reload and unchanged reuse preserved the losses.
+- **Cause and correction.** The display text and its remaining runs
+  could identify several sources. The pending lookup discarded source
+  keys and accepted any matching answer hash. In
+  `translating/translation.py`, match the original source, language
+  evidence, runs and target to the full translated input and saved
+  simplifier answer. Compare the prior display before applying the new
+  style setting. In `pipeline/runner.py` and `pipeline/current.py`,
+  keep the existing source-to-answer hashes through assembly and
+  completed runs with simplification off. Bind the local check to
+  documents with retained translated plain text. No new file, field,
+  prompt or provider request.
+- **Method and result.** Ran
+  `env PYTHONPATH=src PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  from the same root with setup A, disposable folders, synthetic inputs,
+  approved public fixtures under 500 KB and local stand-ins. Blocked
+  supplementary rendering. Both plain versions and their own objections
+  survived style removal and restoration. A swap kept neither old
+  version. Convergence kept only the unchanged source's version and
+  warning. Reordering sources moved their warnings with them. A new
+  source with matching translated words inherited nothing. A genuine
+  shared answer still served both sources with one objection. Null
+  copies, a changed translated run, a damaged plain answer, repeated
+  assembly and stops immediately before and after document replacement
+  all behaved as expected. Unchanged resumes left ledger bytes intact.
+- **Across the group.** Joined French and English text was sent once.
+  A rejected blank correction kept the original translation and its
+  warning. The figure description's separate plain warning stayed
+  on the picture. Mapped checkboxes, radio controls and pictures kept
+  their places and citations. Neither translated variant entered the
+  mapping or projection requests. Disabling wording options alone
+  preserved projection answers with no calls. Changing the style
+  setting refreshed extraction and dependent work.
+- **Prior results.** Used `git --no-optional-locks archive cc6a1b3 src/pydelity`
+  in a separate process for five fresh synthetic runs. Two unaffected
+  documents and one awaiting translation loaded. Load withheld the
+  two affected documents. The style case recovered both original
+  warnings locally. The swap lost the unsupported associations.
+  Neither rebuild sent a request. Older outputs missing the source
+  evidence can lose held plain versions until simplification is enabled.
+- **Cost and controls.** With converging answers, estimates and consent
+  matched for four requests including retries at USD 0.364110, 0.72822
+  and 0.355288 on Opus, Astra and Carbon respectively. Declining or
+  setting a USD 0.01 limit sent nothing. Approval issued one translator
+  and one verifier request. Simulated totals were USD 0.048, 0.096
+  and 0.048. Reservations cleared. Before and after, seven Z stops,
+  eight AA failures, four AF partial selections, both AF objection
+  controls, K, W and N gave identical results. P, L, R, S, T, U,
+  empty synthetic X2 and nine AJ controls across text, list entries
+  and cells also passed.
+- **Existing checks.** `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/translating/test_translation.py tests/pydelity/assembling/test_assembly.py tests/pydelity/assembling/test_reruns.py tests/pydelity/pipeline/test_runner.py`
+  gave 85 passes before and after with the same failures for the
+  HTTP 400 wording in `test_reruns.py:225` and temporary file cleanup
+  in `test_runner.py:578`.
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/proposing/test_domain_schema.py tests/pydelity/projecting/test_projection.py tests/pydelity/test_api.py tests/pydelity/report/test_html.py -k 'a_correction_saved_before or a_proposal_left_by or a_pause_after_translation or a_number_cited_from_a_cell or load_returns_the_document_only or cancelling_arun or each_unit_s_translations or plain_versions_and_verifier or projection_s_domain_coverage or no_verifier_reviewed'`
+  passed 11. Passed `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise`, installed import
+  identity, seven doctest examples across the three modules and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  with 100% coverage in a disposable directory.
+- **Limits and resumption.** The failure mechanisms were reproducible
+  with scripted responses. Incidence in real documents is unknown.
+  No further major issue found. No full suite, live calls, spending,
+  private inputs, obscured content recovery, edits to existing runs or
+  tests, formal disposition, staging or commit. Preserve frame 1,
+  locked `tony`, `STEPWISE`, `AFTER_IMPLEMENTATION`, `FULL_DELIVERABLE`
+  and independent gates. DEV-047 done again. Pause before DEV-049 with
+  44 done and 18 pending. Suggested commit
+  `fix(translation): keep retained plain versions and warnings with their sources`.
 
 ---
 

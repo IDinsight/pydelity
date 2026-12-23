@@ -2784,15 +2784,15 @@ def _wording_checks(value: dict[str, Any]) -> list[str]:
     # answer dependencies. Leave unrelated documents current.
     plain = value["assembly"]["inputs"]["plain_text"]
     translated_plain = (translation.get("inputs") or {}).get("plain_text")
+    held_plain = any(text.get("translation_plain") is not None for text in texts)
     if (
         (translation and not translation.get("fingerprint"))
         or (not plain and any(text.get("plain") is not None for text in texts))
-        or (
-            not translated_plain
-            and any(text.get("translation_plain") is not None for text in texts)
-        )
+        or (not translated_plain and held_plain)
     ):
         checks.append("answer records and objections for retained wording")
+    if held_plain and (not translation.get("fingerprint") or not translated_plain):
+        checks.append("retained plain answers matched to source and translated runs")
     if any(
         isinstance(variant, str) and not variant.strip()
         for text in texts
@@ -3196,7 +3196,7 @@ def previous_document(folder: Path) -> bytes | None:
 
 
 def previous_plain() -> dict[str, str]:
-    """Identify plain versions withheld while their translations were pending."""
+    """Identify retained or withheld plain answers by their original sources."""
 
     active = _ACTIVE.get()
     if active is None or active.inspecting:
@@ -3291,7 +3291,7 @@ def request(
 
 
 def retain_plain(hashes: dict[str, str]) -> None:
-    """Keep plain-version hashes with the next assembly until translation finishes."""
+    """Keep plain answer hashes with the next document while simplification is off."""
 
     active = _ACTIVE.get()
     if active is not None:
