@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-046 only to reject blank replacements of meaningful wording?`
+`Continue with DEV-047 only to keep objections with the wording they concern?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

@@ -1119,6 +1119,25 @@ def _generated(name: str, *, shared: bool) -> bool:
     )
 
 
+def _has_blank_variant(value: object) -> bool:
+    """Find a blank translation or plain version in any part of a saved unit."""
+
+    if isinstance(value, list):
+        return any(_has_blank_variant(child) for child in value)
+    if not isinstance(value, dict):
+        return False
+    if "source_languages" in value:
+        return any(
+            isinstance(variant, str) and not variant.strip()
+            for variant in (
+                value.get("plain"),
+                value.get("translation"),
+                value.get("translation_plain"),
+            )
+        )
+    return any(_has_blank_variant(child) for child in value.values())
+
+
 def _in_recovered(path: Path) -> bool:
     """Recognize reserved paths even when their index is missing."""
 
@@ -2763,6 +2782,17 @@ def _withdraw_report(folder: Path) -> None:
         active.indexes[folder].owned_files.pop("report.html", None)
 
 
+def _wording_checks(units: list[dict[str, Any]]) -> list[str]:
+    """Identify the checks that affect the wording in these units."""
+
+    checks = ["language evidence for every nonblank text source"]
+    # A saved review could approve a blank. Recheck the answer against the
+    # source before reusing a document that contains one.
+    if _has_blank_variant(units):
+        checks.append("blank translations and plain versions checked against source")
+    return checks
+
+
 def _write_folder(*, active: _Session, path: Path) -> Path:
     """Confine metadata and replacements to the selected output or shared root."""
 
@@ -2857,7 +2887,7 @@ def document_fingerprint(value: dict[str, Any]) -> str:
     inputs = [
         assembly["fingerprint"],
         translation.get("fingerprint"),
-        "language evidence for every nonblank text source",
+        *_wording_checks([*units, *value["furniture"]]),
         value["unresolved_figures"],
         [(box["id"], box["container"], box["pieces"]) for box in value["containers"]],
         [

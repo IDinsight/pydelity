@@ -189,6 +189,7 @@ from pydelity.assembling.schemas import (
     VerifierOutcome,
 )
 from pydelity.assembling.validators import (
+    _blank_replacement,
     check_results,
     run_checks,
     run_outline_checks,
@@ -306,8 +307,8 @@ class _FoundPlain:
     fingerprint
         The fingerprint of the batch whose answer holds it.
     given
-        Whether the answer gives the text's ID. A text the model missed has no plain
-        version, and is not sent again while the answer file is kept.
+        Whether the answer gives a usable version, including a null copy.
+        Missing or rejected versions stay absent while the answer file is kept.
     plain
         The plain version, or ``None`` when it is the text itself or not given.
     plain_styles
@@ -1139,6 +1140,21 @@ def _checked_chain(
     return file, checks
 
 
+def _checked_plain(file: PlainAnswerFile) -> PlainAnswerFile:
+    """Recheck a saved correction before indexing either kind of plain version."""
+
+    review = file.verification
+    if review is None or not review.correction_applied:
+        return file
+    failures = run_plain_checks(
+        answer=file.kept, original=file.answer, texts=file.inputs.texts
+    )
+    if not any(failures.values()):
+        return file
+    rejected = _rejected_review(failures=failures, review=review)
+    return file.model_copy(update={"verification": rejected})
+
+
 def _checked_windows(
     file: ChainAnswerFile, *, context: ChainContext
 ) -> ChainAnswerFile:
@@ -1540,9 +1556,31 @@ def _held_plain(
     held: dict[str, tuple[str, list[StyleRun]]] = {}
     for unit in [*previous.units, *previous.furniture]:
         for text in unit_texts(unit):
-            if text.plain is not None:
+            if text.plain is not None and not _blank_replacement(
+                plain=True, source=text.text, value=text.plain
+            ):
                 held.setdefault(_held_key(text), (text.plain, text.plain_styles))
     return held
+
+
+def _held_translation(*, styles: bool, text: Text) -> dict[str, object] | None:
+    """Keep usable variants from a document that may predate the blank checks."""
+
+    if text.translation is None or _blank_replacement(
+        plain=False, source=text.text, value=text.translation
+    ):
+        return None
+    plain = text.translation_plain
+    if _blank_replacement(plain=True, source=text.translation, value=plain):
+        plain = None
+    return {
+        "translation": text.translation,
+        "translation_plain": plain,
+        "translation_plain_styles": text.translation_plain_styles
+        if styles and plain is not None
+        else [],
+        "translation_styles": text.translation_styles if styles else [],
+    }
 
 
 def _hold_translations(
@@ -1577,22 +1615,11 @@ def _hold_translations(
     if config.translate_to is not None and config.translate_to != record.language:
         return list(units), None
 
-    fields = (
-        "translation",
-        "translation_plain",
-        "translation_plain_styles",
-        "translation_styles",
-    )
     held: dict[str, dict[str, object]] = {}
     for unit in [*previous.units, *previous.furniture]:
         for text in unit_texts(unit):
-            if text.translation is not None:
-                found = {name: getattr(text, name) for name in fields}
-                if not config.styles:
-                    found |= {
-                        "translation_plain_styles": [],
-                        "translation_styles": [],
-                    }
+            found = _held_translation(styles=config.styles, text=text)
+            if found is not None:
                 held.setdefault(_held_key(text), found)
     kept = 0
 
@@ -2251,14 +2278,12 @@ def _plain_index(answers: Mapping[str, PlainAnswerFile]) -> dict[str, _FoundPlai
     -------
     dict[str, _FoundPlain]
         Each text sent, by its key. When more than one answer holds the same key,
-        one that gives its ID is kept over one that does not.
+        prefer a usable version to a missing or rejected one.
     """
 
     found: dict[str, _FoundPlain] = {}
     for name, answer_file in answers.items():
-        given: dict[str, PlainText] = {}
-        for text in answer_file.kept.texts:
-            given.setdefault(text.id, text)
+        given = _plain_texts(answer_file)
         for sent in answer_file.inputs.texts:
             held = found.get(sent.key)
             answered = given.get(sent.id)
@@ -2364,6 +2389,19 @@ def _plain_key(text: Text, *, base: PlainInputs) -> str:
             "text": text.text,
         }
     )
+
+
+def _plain_texts(file: PlainAnswerFile) -> dict[str, PlainText]:
+    """Keep the first usable plain version per ID, including a null copy."""
+
+    sent = {text.id: text.text for text in file.inputs.texts}
+    given: dict[str, PlainText] = {}
+    for text in file.kept.texts:
+        if text.id in sent and not _blank_replacement(
+            plain=True, source=sent[text.id], value=text.plain
+        ):
+            given.setdefault(text.id, text)
+    return given
 
 
 def _plain_unit(
@@ -2802,11 +2840,11 @@ def _read_breaks(
     return breaks
 
 
-def _rejected_review(
+def _rejected_review[VerdictT: ChainVerifierVerdict | PlainVerifierVerdict](
     *,
     failures: Mapping[AssemblyCheckName, list[CheckFailure]],
-    review: AnswerVerification[ChainVerifierVerdict],
-) -> AnswerVerification[ChainVerifierVerdict]:
+    review: AnswerVerification[VerdictT],
+) -> AnswerVerification[VerdictT]:
     """Keep the review and record the checks that ruled out its correction."""
 
     checks = check_results(
@@ -4060,7 +4098,9 @@ def plan_assembly(
         outline=None,
         outline_answers=outline_answers,
         pages=page_files,
-        plain_answers=plain_answers,
+        plain_answers={
+            name: _checked_plain(file) for name, file in plain_answers.items()
+        },
         plain_batches=[],
         previous=_previous_document(
             config=config, pdf_sha256=inputs.pdf_sha256, saved=saved

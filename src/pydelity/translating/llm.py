@@ -161,7 +161,9 @@ async def verify_translations(
         """Run the check on the verdict's correction, if it has one."""
 
         corrected = verdict.corrected
-        return {} if corrected is None else run_checks(corrected, batch.texts)
+        if corrected is None:
+            return {}
+        return run_checks(answer=corrected, original=answer, texts=batch.texts)
 
     label = f"{translation_label(batch, translate_to=translate_to)}, {VERIFIER}"
     retry_rule: RetryRule[TranslationCheckName] = RetryRule()

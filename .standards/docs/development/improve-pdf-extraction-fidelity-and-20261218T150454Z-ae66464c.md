@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Forty-one of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Forty-two of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -252,9 +252,10 @@ corrected DEV-041 and DEV-042. A negative break verdict prevents
 its listed pieces from joining or omitting content.
 DEV-045 began group 6. Joined text now copies locally only when
 all nonblank sources match the target language and script.
-The totals are 23 of 32 findings and 45 of 77 primary cases.
+DEV-046 protects wording from blank translations and plain versions.
+The totals are 24 of 32 findings and 47 of 77 primary cases.
 Formal disposition remains with Reviewer. All 18 batches and resolved
-controls remain in the plan. Paused before DEV-046.
+controls remain in the plan. Pause before DEV-047.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -13896,7 +13897,7 @@ retained tags, batches, rerun cost and unchanged reuse.
 
 ### DEV-046 — Reject blank replacements of meaningful wording
 
-`Status`: `PENDING` `Depends On`: `DEV-045` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-045` `Acceptance`:
 `AC-028, AC-029, AC-030`
 
 Batch 16 · I-25, I-38
@@ -13924,6 +13925,119 @@ Run `translating/test_translation.py`, `assembling/test_assembly.py`. AO with
 blank, whitespace, valid and null responses in each path. Compare initial
 failure, retry, exhaustion, failed correction, retained text, styles, saved
 review and free reload.
+
+**Developer self-check · I-25 and I-38**
+
+- **Assessment.** Started clean in `/Users/tzz/Projects/private/idi/pydelity`
+  on `tz6/evals` at `5fc754f660ea435f9c205a68956321b8c0b4d470`.
+  Entry plan and state SHA-256 prefixes were `184b30876913a9b5` and
+  `ea2d8c963c1b5daf`. Checked frame 1, the approved revision, DEV-003,
+  DEV-045, [F-038](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-038),
+  AO, both accounts of I-25 and I-38, the design and controls.
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `1000f09a074bdad0ca18160da807c27aeaae41876517493d8199f4e157ddf5f0`.
+- **Problem.** The batch checks verified IDs and style pieces. A blank
+  could pass with no pieces or with pieces matching the blank. In AO
+  a space-only correction replaced the full translation, the original
+  plain version or the translation's plain version in separate runs.
+  Each reached the cited whole value, survived reload and resumed
+  without a warning. Empty initial answers also passed on attempt one.
+- **Fix.** Both sets of validators and their verifier calls compare
+  by ID with the text sent and the version being corrected. Full
+  translations protect every nonblank source. For plain versions,
+  protect Unicode letters and numbers while allowing marks alone to
+  simplify to nothing. Null still copies the corresponding full text
+  and its runs. A blank that loses wording is a strict failure under
+  the existing retry rule. Only a complete passing correction replaces
+  a batch. A failed correction keeps the earlier version and objection.
+  After retries a missing or unusable initial version stays absent
+  with a check failure. Other usable entries survive.
+- **Reuse.** Assembly and translation recheck applied corrections
+  before indexing saved answers and filter invalid held versions.
+  `pipeline/current.py` binds the new check to documents containing
+  blank variants, including nested text and furniture. This prevents
+  direct reuse of unchecked documents and their dependents while
+  keeping valid answers available. No new request fields or migration.
+- **Method.** Ran `env PYTHONPATH=src PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  from the same root with setup A, synthetic pages, the approved 1965
+  scan, dummy credentials, temporary folders and loopback stand-ins.
+  Blocked supplementary rendering. All 38 AO combinations passed.
+  Covered each path with styles off and on, up to two retries, empty,
+  ASCII and Unicode whitespace, producer repair, repeated failure,
+  rejected and successful corrections, verifier repair after exhaustion
+  and null copies from producer and reviewer. Checked style runs,
+  whole copies, review details, load, estimate and unchanged resume.
+  No extra request or ledger change on restart.
+- **Boundaries.** Reordered two-text answers kept the valid entry.
+  A correction with one blank and one change replaced neither.
+  Missing translations generated no plain work for the missing value.
+  Null full translations remained shape errors in both calls. Checked
+  genuine empties, notation alone, words within notation, different
+  scripts, digits, unknown IDs and duplicate IDs. A duplicate after
+  exhaustion exposed a difference between comparing the last answer
+  and using the first. Aligned both paths and confirmed a blank
+  correction cannot erase the first usable wording on an empty input.
+- **Saved outputs.** Used a second process importing
+  `git --no-optional-locks archive 5fc754f src/pydelity` to create
+  13 disposable runs. Load withheld the six affected documents and
+  dependents in the first comparison. Three initial blanks became
+  missing with issues and three corrections reverted with issues.
+  All six rebuilt locally. Three clean controls loaded directly.
+  Three option-off runs excluded unsafe blanks and restored usable
+  versions on re-enabling for free. In the last case the restored
+  translation needed a new plain version. Four requests were budgeted,
+  only the simplifier and verifier ran, and unchanged reuse was free.
+- **Requests.** Standalone sync producers followed by async review
+  asked only for reviews. For full, plain and translated plain the
+  review plans allowed 2, 2 and 4 calls and used 2, 2 and 3. Opus
+  estimates used 931/8,000, 957/1,500 and 931/8,000 plus 951/1,500
+  input/output tokens respectively. No images or PDF pages in these
+  wording requests. The saved rejection, report and full run agreed.
+  Across Opus, Astra and Carbon stand-ins with one retry, consent
+  matched plans of 4, 4 and 8. Decline and a USD 0.01 limit sent
+  nothing. Approval used 4, 4 and 6 calls respectively. Each reported
+  3,000 input and 600 output tokens with no cache reads or writes,
+  simulated USD 0.024, 0.048 or 0.024 per call by provider. All holds
+  returned to zero.
+- **Regression.** Before and after the document check, seven Z
+  cancellations, eight AA preparation failures, four AF partial
+  selections, K, W and N matched. Compared changed options, hints,
+  survey, rotation, schema, budget, interrupted writes and damage.
+  Estimates preserved the index. Intact N cases recovered all 36
+  translations and damage recovered none. L preserved the cited note
+  and its variants in six cases. P separated PDF bindings. R, S, T and U withheld
+  unvalidated work. X2 on empty synthetic pages used an absent-view
+  stub with replay forbidden and kept the ordinary index unchanged.
+  Nine AJ joins still agreed across both orders, all-target controls,
+  text, entries and cells. The separate AF loss of objections on held
+  variants remains with [F-020](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-020)
+  and DEV-047.
+- **Existing checks.** Ran
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/translating/test_translation.py tests/pydelity/assembling/test_assembly.py tests/pydelity/assembling/test_reruns.py tests/pydelity/pipeline/test_runner.py`.
+  The required translation and assembly modules passed. Before and
+  after, 85 passed with the same two failures by name and assertion,
+  HTTP 400 wording in `test_reruns.py:225` and temporary file cleanup
+  in `test_runner.py:578`. Also ran
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/proposing/test_domain_schema.py tests/pydelity/projecting/test_projection.py tests/pydelity/test_api.py -k 'a_correction_saved_before or a_proposal_left_by or a_pause_after_translation or a_number_cited_from_a_cell or load_returns_the_document_only or cancelling_arun'`.
+  Seven passed. Passed `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise`,
+  `env PYTHONPATH=src .venv/bin/python -B -c` with `doctest.testmod`
+  on all seven changed modules (eight examples) and
+  `.venv/bin/interrogate --generate-badge "$temporary_directory" src`
+  with 100% coverage and the badge confined to a temporary directory.
+- **Limits and resumption.** Scripted answers establish the failure
+  mechanism. The validation report found no blanks among 16,949
+  present non-parent plain versions with nonblank sources and no
+  translated leaf texts in those replays. Provider incidence and
+  linguistic quality remain unknown. Local Python 3.13.9 only. No
+  full suite, live calls, spending, private inputs, obscured content
+  recovery, edits to existing runs or tests, formal disposition,
+  staging or commit. No further material defect emerged in this step.
+  Preserve frame 1, `STEPWISE`, locked `tony`, `AFTER_IMPLEMENTATION`,
+  `FULL_DELIVERABLE` and independent gates. Pause before DEV-047 with
+  42 done and 20 pending. Suggested commit
+  `fix(translation): reject blank translations and plain versions that erase wording`.
 
 ---
 

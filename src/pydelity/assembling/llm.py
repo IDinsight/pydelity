@@ -1912,7 +1912,9 @@ async def verify_plain(
         """Run the check on the verdict's correction, if it has one."""
 
         corrected = verdict.corrected
-        return {} if corrected is None else run_plain_checks(corrected, batch.texts)
+        if corrected is None:
+            return {}
+        return run_plain_checks(answer=corrected, original=answer, texts=batch.texts)
 
     label = f"{plain_label(batch)}, {VERIFIER}"
     retry_rule: RetryRule[AssemblyCheckName] = RetryRule()

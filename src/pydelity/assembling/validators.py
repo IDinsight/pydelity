@@ -17,12 +17,10 @@ children in reading order (``order``), every heading unit is a node or left out,
 bookmark (``navigation``). An outline that still fails one is used, and its failures
 are listed.
 
-The check on a batch of plain versions tests only that every text sent gets exactly
-one plain version, that no plain version names a text not sent, and that each plain
-version's style pieces join to it (``plain_versions``). Nothing checks what a plain
-version says or which of its words carry styles. A batch that still fails it is used.
-A text it gives no plain version keeps none and is listed, and a plain version whose
-pieces do not join to it keeps no styles.
+The ``plain_versions`` check tests the IDs, blanks and style pieces of a batch.
+It does not judge the wording or which words carry styles. When retries run out,
+a missing version or a blank that loses words is listed and left out. A version
+whose pieces do not join to it keeps no styles.
 
 While retries remain, an answer that fails a check is sent back to the model. Nothing
 is compared with the survey, and no text is compared with the contents pages or the
@@ -276,6 +274,22 @@ def _appended_rows_match(
         if held:
             actual.append(held)
     return actual == list(expected.values())
+
+
+def _blank_replacement(
+    *, plain: bool, previous: str | None = None, source: str, value: str | None
+) -> bool:
+    """Check whether a blank erases the source or the version being corrected.
+
+    Null copies the source in a plain version. Only the simplifier can remove
+    notation, so a source made entirely of marks may have no plain words left.
+    """
+
+    if value is None or value.strip():
+        return False
+    if plain:
+        return any(char.isalnum() for text in (source, previous or "") for char in text)
+    return bool(source.strip() or (previous or "").strip())
 
 
 def _blank_row_pages(
@@ -3076,7 +3090,10 @@ def check_order(answer: OutlineAnswer, context: OutlineContext) -> list[CheckFai
 
 
 def check_plain_versions(
-    answer: PlainAnswer, texts: Sequence[PlainSent]
+    answer: PlainAnswer,
+    texts: Sequence[PlainSent],
+    *,
+    original: PlainAnswer | None = None,
 ) -> list[CheckFailure]:
     """Check that every text sent gets one plain version, and no other text does.
 
@@ -3090,18 +3107,24 @@ def check_plain_versions(
         The batch's answer.
     texts
         The texts sent.
+    original
+        The answer under review when checking a proposed correction.
 
     Returns
     -------
     list[CheckFailure]
         One failure per plain version for an ID not sent, then one per ID sent that
         is given more than once or not at all, in the order the texts were sent, then
-        one per plain version whose pieces are given for a null plain version or do
-        not join to it, in the answer's order.
+        failures for blanks that lose words and for mismatched style pieces.
     """
 
-    sent = [text.id for text in texts]
-    known = set(sent)
+    sent = {text.id: text.text for text in texts}
+    previous: dict[str, str | None] = {}
+    if original is not None:
+        # A duplicate can survive exhaustion. The first version takes priority.
+        for text in original.texts:
+            previous.setdefault(text.id, text.plain)
+
     counts = Counter(text.id for text in answer.texts)
     failures = [
         _failure(
@@ -3112,7 +3135,7 @@ def check_plain_versions(
             page_index=None,
         )
         for index, text in enumerate(answer.texts)
-        if text.id not in known
+        if text.id not in sent
     ]
     for text_id in sent:
         count = counts[text_id]
@@ -3135,6 +3158,23 @@ def check_plain_versions(
                     page_index=None,
                 )
             )
+    failures += [
+        _failure(
+            "plain_versions",
+            f"{text.id} has a blank plain version. Keep the words or give null "
+            "to copy the text unchanged",
+            details={"id": text.id},
+            page_index=None,
+        )
+        for text in answer.texts
+        if text.id in sent
+        and _blank_replacement(
+            plain=True,
+            previous=previous.get(text.id),
+            source=sent[text.id],
+            value=text.plain,
+        )
+    ]
     for text in answer.texts:
         pieces = text.plain_styles or []
         if not pieces:
@@ -3523,7 +3563,10 @@ def run_outline_checks(
 
 
 def run_plain_checks(
-    answer: PlainAnswer, texts: Sequence[PlainSent]
+    answer: PlainAnswer,
+    texts: Sequence[PlainSent],
+    *,
+    original: PlainAnswer | None = None,
 ) -> dict[AssemblyCheckName, list[CheckFailure]]:
     """Run the check on a batch of plain versions.
 
@@ -3533,6 +3576,8 @@ def run_plain_checks(
         The batch's answer.
     texts
         The texts sent.
+    original
+        The answer under review when checking a proposed correction.
 
     Returns
     -------
@@ -3540,7 +3585,11 @@ def run_plain_checks(
         The ``plain_versions`` check's failures, empty when it passed.
     """
 
-    return {"plain_versions": check_plain_versions(answer, texts)}
+    return {
+        "plain_versions": check_plain_versions(
+            answer=answer, original=original, texts=texts
+        )
+    }
 
 
 def run_window_checks(

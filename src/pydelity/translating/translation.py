@@ -51,7 +51,13 @@ import langcodes
 from loguru import logger
 
 # Package Library
-from pydelity.assembling.assembly import DOCUMENT_FILE_NAME, PlannedBatch, _plain_jobs
+from pydelity.assembling.assembly import (
+    DOCUMENT_FILE_NAME,
+    PlannedBatch,
+    _checked_plain,
+    _plain_jobs,
+    _plain_texts,
+)
 from pydelity.assembling.chains import map_texts, unit_texts
 from pydelity.assembling.llm import StepModel, ask_simplifier, verify_plain
 from pydelity.assembling.prompts import (
@@ -84,8 +90,8 @@ from pydelity.assembling.schemas import (
     Unit,
     VerifierOutcome,
 )
+from pydelity.assembling.validators import _blank_replacement, run_plain_checks
 from pydelity.assembling.validators import check_results as plain_check_results
-from pydelity.assembling.validators import run_plain_checks
 from pydelity.config.schemas import Config, is_language_tag
 from pydelity.costs.budget import (
     AssemblyRequestSize,
@@ -149,8 +155,8 @@ class _Found:
     fingerprint
         The fingerprint of the batch whose answer holds it.
     given
-        Whether the answer gives the text's ID. A text the model missed has no
-        answer, and is not sent again while the answer file is kept.
+        Whether the answer gives a usable version, including a null copy.
+        Missing or rejected versions stay absent while the answer file is kept.
     runs
         The runs of ``value``, from `pydelity.styles.runs_from_pieces`.
     value
@@ -668,6 +674,29 @@ def _build(
     )
 
 
+def _checked_translation(file: TranslationAnswerFile) -> TranslationAnswerFile:
+    """Restore the original batch if a saved correction fails the current checks."""
+
+    review = file.verification
+    if review is None or not review.correction_applied:
+        return file
+    failures = run_checks(
+        answer=file.kept, original=file.answer, texts=file.inputs.texts
+    )
+    if not any(failures.values()):
+        return file
+    checks = check_results(
+        attempts=review.attempts, failures=mark_kept(failures=failures, saved=[])
+    )
+    rejected = review.model_copy(
+        update={
+            "correction_applied": False,
+            "correction_failures": [check for check in checks if not check.passed],
+        }
+    )
+    return file.model_copy(update={"verification": rejected})
+
+
 def _count(number: int, noun: str) -> str:
     """Write a count with its noun, adding ``s`` for any number but 1.
 
@@ -786,6 +815,10 @@ def _held_plain(
         for text in unit_texts(unit):
             if text.translation is None or text.translation_plain is None:
                 continue
+            if _blank_replacement(
+                plain=True, source=text.translation, value=text.translation_plain
+            ):
+                continue
             translation = StyledText(
                 runs=tuple(text.translation_styles), text=text.translation
             )
@@ -874,7 +907,7 @@ def _index(
     -------
     dict[str, _Found]
         Each text sent, by its key. When more than one answer holds the same key,
-        one that gives its ID is kept over one that does not.
+        prefer a usable version to a missing or rejected one.
     """
 
     found: dict[str, _Found] = {}
@@ -1066,7 +1099,7 @@ def _pending_plain(
     for name, answer in answers.items():
         if answer.inputs.pdf_sha256 != document.pdf_sha256:
             continue
-        found = _plain_index({name: answer})
+        found = _plain_index({name: _checked_plain(answer)})
         for sent in answer.inputs.texts:
             if sent.language != translate_to:
                 continue
@@ -1126,12 +1159,10 @@ def _plain_index(answers: Mapping[str, PlainAnswerFile]) -> dict[str, _Found]:
 
     entries = []
     for name, answer_file in answers.items():
-        given: dict[str, tuple[str | None, list[StyleRun]]] = {}
-        for text in answer_file.kept.texts:
-            given.setdefault(
-                text.id,
-                (text.plain, runs_from_pieces(text.plain_styles, text=text.plain)),
-            )
+        given = {
+            text.id: (text.plain, runs_from_pieces(text.plain_styles, text=text.plain))
+            for text in _plain_texts(answer_file).values()
+        }
         entries.append((name, answer_file.inputs.texts, given))
     return _index(entries)
 
@@ -1400,8 +1431,9 @@ def _saved_answers(
         quiet=quiet,
         schema_version=TRANSLATION_ANSWER_SCHEMA_VERSION,
     )
+    checked = {name: _checked_translation(file) for name, file in translations.items()}
     if not config.plain_text:
-        return translations, {}
+        return checked, {}
     plain = load_answers(
         folder,
         kind=_PLAIN_KIND,
@@ -1409,7 +1441,7 @@ def _saved_answers(
         quiet=quiet,
         schema_version=TRANSLATION_ANSWER_SCHEMA_VERSION,
     )
-    return translations, plain
+    return checked, {name: _checked_plain(file) for name, file in plain.items()}
 
 
 def _settings(config: Config) -> TranslationSettings:
@@ -1594,7 +1626,12 @@ def _translation_index(
     entries = []
     for name, answer_file in answers.items():
         given: dict[str, tuple[str | None, list[StyleRun]]] = {}
+        sent = {text.id: text.text for text in answer_file.inputs.texts}
         for text in answer_file.kept.texts:
+            if text.id not in sent or _blank_replacement(
+                plain=False, source=sent[text.id], value=text.translation
+            ):
+                continue
             runs = runs_from_pieces(text.translation_styles, text=text.translation)
             given.setdefault(text.id, (text.translation, runs))
         entries.append((name, answer_file.inputs.texts, given))

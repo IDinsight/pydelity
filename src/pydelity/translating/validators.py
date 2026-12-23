@@ -1,12 +1,10 @@
 """Translation's check on a batch of translations.
 
-Pydantic checks only an answer's shape. The ``translations`` check tests only that
-every text sent gets exactly one translation, that no translation names a text not
-sent, and that each translation's style pieces join to it. Nothing checks what a
-translation says or which of its words carry styles. Each list entry and table cell is
-a text of its own, so a list or table keeps its entries and cells. A batch that still
-fails the check when the retries run out is used. A text it gives no translation keeps
-none and is listed, and a translation whose pieces do not join to it keeps no styles.
+Pydantic checks only an answer's shape. The ``translations`` check tests the IDs,
+blanks and style pieces of a batch. It does not judge the wording or which words
+carry styles. Each list entry and table cell is a text of its own. When retries
+run out, a missing translation or a blank that loses text is listed and left out.
+A translation whose pieces do not join to it keeps no styles.
 
 The plain versions of translations get assembly's ``plain_versions`` check
 (`pydelity.assembling.validators.run_plain_checks`).
@@ -22,6 +20,7 @@ from collections.abc import Mapping, Sequence
 
 # Package Library
 from pydelity.assembling.schemas import PlainSent, TranslationCheckResult
+from pydelity.assembling.validators import _blank_replacement
 from pydelity.review import CheckFailure, TranslationCheckName
 from pydelity.translating.schemas import TranslationAnswer
 from pydelity.utils.check_retries import failure_groups
@@ -82,7 +81,10 @@ def check_results(
 
 
 def check_translations(
-    answer: TranslationAnswer, texts: Sequence[PlainSent]
+    answer: TranslationAnswer,
+    texts: Sequence[PlainSent],
+    *,
+    original: TranslationAnswer | None = None,
 ) -> list[CheckFailure]:
     """Check that every text sent gets one translation, and no other text does.
 
@@ -95,17 +97,24 @@ def check_translations(
         The batch's answer.
     texts
         The texts sent.
+    original
+        The answer under review when checking a proposed correction.
 
     Returns
     -------
     list[CheckFailure]
         One failure per translation for an ID not sent, then one per ID sent that is
         given more than once or not at all, in the order the texts were sent, then
-        one per translation whose pieces do not join to it, in the answer's order.
+        failures for blanks that lose text and for mismatched style pieces.
     """
 
-    sent = [text.id for text in texts]
-    known = set(sent)
+    sent = {text.id: text.text for text in texts}
+    previous: dict[str, str] = {}
+    if original is not None:
+        # A duplicate can survive exhaustion. The first version takes priority.
+        for text in original.texts:
+            previous.setdefault(text.id, text.translation)
+
     counts = Counter(text.id for text in answer.texts)
     failures = [
         _failure(
@@ -114,7 +123,7 @@ def check_translations(
             text_id=text.id,
         )
         for index, text in enumerate(answer.texts)
-        if text.id not in known
+        if text.id not in sent
     ]
     for text_id in sent:
         count = counts[text_id]
@@ -132,6 +141,20 @@ def check_translations(
                     text_id=text_id,
                 )
             )
+    failures += [
+        _failure(
+            f"{text.id} has a blank translation. Give the full translation",
+            text_id=text.id,
+        )
+        for text in answer.texts
+        if text.id in sent
+        and _blank_replacement(
+            plain=False,
+            previous=previous.get(text.id),
+            source=sent[text.id],
+            value=text.translation,
+        )
+    ]
     failures += [
         _failure(
             f"{text.id} has translation_styles whose pieces do not join to its "
@@ -170,7 +193,10 @@ def retry_message(failures: Mapping[TranslationCheckName, list[CheckFailure]]) -
 
 
 def run_checks(
-    answer: TranslationAnswer, texts: Sequence[PlainSent]
+    answer: TranslationAnswer,
+    texts: Sequence[PlainSent],
+    *,
+    original: TranslationAnswer | None = None,
 ) -> dict[TranslationCheckName, list[CheckFailure]]:
     """Run the check on a batch of translations.
 
@@ -180,6 +206,8 @@ def run_checks(
         The batch's answer.
     texts
         The texts sent.
+    original
+        The answer under review when checking a proposed correction.
 
     Returns
     -------
@@ -187,4 +215,8 @@ def run_checks(
         The ``translations`` check's failures, empty when it passed.
     """
 
-    return {"translations": check_translations(answer, texts)}
+    return {
+        "translations": check_translations(
+            answer=answer, original=original, texts=texts
+        )
+    }
