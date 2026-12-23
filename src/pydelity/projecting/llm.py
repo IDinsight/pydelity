@@ -8,8 +8,7 @@ instructions, then the window's text, the answer with the checks it still fails,
 cache point. Both go through assembly's `run_agent` with projection's model and
 settings, so they stream and their errors are projection's.
 
-The verifier's correction is used only when it passes every check, and a correction
-holding ``NaN`` or an infinity, which JSON cannot hold, fails the ``shape`` check.
+The verifier's correction is used only when it passes every check.
 """
 
 # Standard Library
@@ -40,7 +39,6 @@ from pydelity.projecting.schemas import (
 from pydelity.projecting.validators import check_results, run_projection_checks
 from pydelity.review import CheckFailure, ProjectionCheckName
 from pydelity.utils.check_retries import RetryRule
-from pydelity.utils.fingerprints import canonical_json
 from pydelity.utils.prompts import PromptPair
 
 
@@ -118,32 +116,16 @@ class WindowRequest:
         Returns
         -------
         dict[ProjectionCheckName, list[CheckFailure]]
-            Each check's failures, in the order the checks run, with one more
-            ``shape`` failure when the value holds ``NaN`` or an infinity.
+            Each check's failures, in the order the checks run.
         """
 
-        failures = run_projection_checks(
+        return run_projection_checks(
             value,
             markers=self.markers,
             places=self.places,
             schema=self.schema,
             window=self.window,
         )
-        try:
-            canonical_json(value)
-        except ValueError:
-            failures["shape"] = [
-                *failures["shape"],
-                CheckFailure(
-                    details={"pointer": "", "window": self.window.id},
-                    left_because=None,
-                    message="shape: the value holds NaN or an infinity, which JSON "
-                    "does not allow",
-                    page_index=None,
-                    strict=True,
-                ),
-            ]
-        return failures
 
 
 @dataclass(frozen=True)
@@ -206,7 +188,7 @@ async def ask_projector(request: WindowRequest, *, model: StepModel) -> WindowRe
     ------
     ProjectionError
         If the model refuses, runs out of output tokens, or never gives an answer
-        that matches the answer format and holds only finite numbers.
+        that matches the answer format and preserves its JSON values.
     ProviderError
         If a request fails after the provider retries.
     """

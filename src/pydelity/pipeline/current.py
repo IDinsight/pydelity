@@ -33,6 +33,7 @@ from pydelity.extracting.schemas import (
     _caption_targets,
     _field_values,
 )
+from pydelity.projecting.decoding import PROJECTION_RULES
 from pydelity.proposing import validators as schema_rules
 from pydelity.utils import files
 from pydelity.utils.fingerprints import fingerprint
@@ -1348,12 +1349,14 @@ def _matches_data(
     if entry.sha256 != _digest(data):
         return False
     active = _ACTIVE.get()
-    if active is None:
+    if active is None or not name.startswith(
+        ("document.json", "projection/", "pages/", "page_breaks/", "assembly/decision-")
+    ):
         return True
     if name == "document.json":
         return _matches_document(active=active, data=data, entry=entry)
-    if not name.startswith(("pages/", "page_breaks/", "assembly/decision-")):
-        return True
+    if name.startswith("projection/"):
+        return _matches_projection(data=data, entry=entry)
     key = f"{entry.sha256}/{entry.verification_fingerprint}"
     if key not in active.checked_evidence:
         try:
@@ -1490,6 +1493,23 @@ def _matches_page(*, entry: _Output, name: str, page: PageFile) -> bool:
         )
         and _review_matches(entry=entry, name=name, value=page.model_dump())
     )
+
+
+def _matches_projection(*, data: bytes, entry: _Output) -> bool:
+    """Require the decoder and checks used for the recorded request and answer."""
+
+    if entry.prompt_sha256 is None or entry.fingerprint != fingerprint(
+        PROJECTION_RULES | {"prompt_sha256": entry.prompt_sha256}
+    ):
+        return False
+    try:
+        value = json.loads(data)
+        return (
+            value["fingerprint"] == entry.fingerprint
+            and _answer_proposal(value) == entry.proposal_sha256
+        )
+    except (AttributeError, KeyError, RecursionError, TypeError, ValueError):
+        return False
 
 
 def _owned(
@@ -3273,7 +3293,11 @@ def read(path: Path, *, validate: bool = False) -> bytes:
     # evidence before decoding them, including when read on their own.
     # Let the reader diagnose damage when the actual bytes have changed.
     if (
-        (not validate or name == "document.json" or name.startswith("pages/"))
+        (
+            not validate
+            or name == "document.json"
+            or name.startswith(("pages/", "projection/"))
+        )
         and not _matches_data(data=data, entry=entry, name=name)
         and (not validate or _digest(data) == entry.sha256)
     ):

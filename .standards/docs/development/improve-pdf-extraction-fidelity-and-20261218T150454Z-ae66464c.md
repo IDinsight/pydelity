@@ -32,7 +32,7 @@ by withholding uncertain control states and invalidating unsafe saved evidence
 together. Approval grants no permission to spend, send a PDF, recover
 obscured content, erase outputs or commit.
 
-Forty-four of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
+Forty-five of 62 approved steps are done. DEV-001 and DEV-010 carried forward.
 DEV-007, DEV-019, DEV-002, DEV-020, DEV-022 and DEV-023 remain complete.
 DEV-024 now preserves the linked images identified by the
 [report check](#major-report-issue-found-after-dev-005).
@@ -265,9 +265,11 @@ inherit another answer's verified status.
 The [third group 6 check](#third-group-6-check-and-correction)
 corrected DEV-047. Interrupted document replacement now preserves the
 links to the plain answers for the version that reached disk.
-The totals are 25 of 32 findings and 50 of 77 primary cases.
+DEV-049 begins group 7. Each projection attempt requires complete JSON
+text and a lossless value. Inspection and reuse check that proof.
+The totals are 25 of 32 findings and 52 of 77 primary cases.
 Formal disposition remains with Reviewer. All 18 batches and resolved
-controls remain in the plan. Pause before DEV-049.
+controls remain in the plan. Pause before DEV-050.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -14702,7 +14704,7 @@ places, prefix size, fingerprint changes, conditional count and unchanged reuse.
 
 ### DEV-049 — Validate complete projection text before typed decoding
 
-`Status`: `PENDING` `Depends On`: `DEV-048, DEV-001` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-048, DEV-001` `Acceptance`:
 `AC-017, AC-023, AC-024, AC-028, AC-029, AC-030`
 
 Batch 16 · I-47, I-68
@@ -14734,6 +14736,137 @@ whole. Compare escaped nested duplicates, split tokens, missing text, adjacent
 large integers and decimals, underflow, overflow and safe fractions. Compare
 exact retained values, retries, hashes and actual file round trips. Never
 reconstruct proof from a dictionary.
+
+**Developer self-check · I-47 and I-68**
+
+- **Assessment.** Started clean at
+  `3b617f70258d24b18d53a886a5d198b0a8cd91f7` on `tz6/evals`, in
+  `/Users/tzz/Projects/private/idi/pydelity`, macOS, Python 3.13.9.
+  Entry plan and state SHA-256 prefixes were `a490fe9b63cb6873` and
+  `fc7aaa01f490b8b8`. Checked frame 1, batch 16, both issue accounts,
+  approved design, original reproductions and earlier controls.
+  `git --no-optional-locks diff HEAD -- src/pydelity | shasum -a 256`
+  gave `b1df233f5eb2f812ebefcfd739281b22df7568480bd92a5f4388e34b41086e9a`
+  for the four tracked sources. The new `projecting/decoding.py` has
+  SHA-256 `360443f2b8a207d68723576c6cc27f85055e67a2024e3817e927e184fa7947d9`.
+- **Cause.** Both agents first saw typed objects. Duplicate names had
+  already collapsed and decimals had rounded before the checks. The
+  committed code kept the second of 100 and 900 under two spellings
+  of one name, accepted a correction of 19.999999999999999 as 20 and
+  reused answers without proof of the input. An overflow could also
+  serialize as null. A finite value alone cannot prove its source.
+- **Correction.** `projecting/agents.py` gives each agent its own
+  `ProjectionOutput`. The installed PydanticAI adapter hook receives
+  the final parts on whole and drained streamed responses. In
+  `projecting/decoding.py` require completion, join ordered text parts,
+  retain the installed fence handling and consume the checked object
+  once for matching complete text. Reject repeated decoded names at
+  every level. Bound decimals before conversion and check canonical
+  and file spellings and reload. Keep integral values as integers.
+  Withhold unsafe bodies on retry. Both agents use the existing output
+  budget and `projecting/llm.py` checks the values they actually keep.
+  The common hook left provider modes and ledger dispatch unchanged.
+- **Proof.** In `projecting/projection.py` share request construction
+  between planning and inspection. Bind the decoder and checks to the
+  actual request and schema. `pipeline/current.py` checks the proof
+  and proposal for direct reads and dependent outputs. Recheck saved
+  answers and reviews locally. An intermediate control changed only
+  the check on the correction. Checking the original alone still
+  exposed that correction. Recomputing the review outcome now hides
+  it, asks only the verifier with review on and restores the original
+  with zero requests when off. Discard stale verifier retry records.
+  No version, output field or stored response text added.
+- **Setup.** From the repository root ran
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -u -`
+  with disposable directories, synthetic blank pages, approved public
+  fixtures under 500 KB, dummy credentials, loopback stand-ins and a
+  socket guard. Stubbed supplemental rendering. Used the test server's
+  raw string replies and one-character pieces. Disabled the event
+  handler in memory for whole responses. Compared against a temporary
+  extraction of `git --no-optional-locks archive --format=tar 3b617f7 src/pydelity`.
+- **Adapters.** Scripted nested escaped duplicate names and overflow
+  before a fenced valid answer, then a lossy decimal and duplicate
+  names before a valid correction. All six combinations of Opus 5.5,
+  Gemini 4 Carbon and Astra with streams and whole responses took
+  three attempts per agent. Prompted and native non-strict output
+  stayed unchanged. The original 9007199254740992 and correction
+  9007199254740993 survived as integers. Compared the proposal,
+  request and file digests, review, domain, coverage, HTML, sync load
+  and free resume. Rejected values were absent from subsequent
+  requests. The 36 separate receipts each reported 3,000 input and
+  600 output tokens, zero cache reads or writes and USD 0.024 for
+  Opus and Carbon or USD 0.048 for Astra. Actual spend was zero.
+- **Boundaries.** Thirteen integer and seven fractional controls passed.
+  Nineteen invalid numeric forms and nine structural or string cases
+  failed safely, including escaped surrogate pairs duplicating a name,
+  nonfinite constants, extreme exponents, nonzero underflow, a decimal
+  above the finite maximum and a 4,301-digit integer. Eight actual
+  write and reload cases included a 4,300-digit integer, the finite
+  maximum, signed zero, 0.1 and 5e-324. Two concurrent windows kept
+  the adjacent product codes distinct as integer, decimal and exponent
+  tokens with independent IDs. The 7 or 20 enum stayed at 7 after a
+  lossy correction and a passing retry. Missing, parsed, partial,
+  mismatched, interrupted and already consumed evidence failed.
+  A dropped stream retained reported usage. HTTP 400 added no charge.
+- **Retries.** Invalid JSON values, malformed envelopes and strict
+  failures together took four attempts per agent with three retries.
+  Only the strict failures entered the sent-back list at attempts
+  three and one. A strict last answer retained its failure. An unsafe
+  last correction left the saved original intact and unreviewed.
+  Checked both agents with zero and positive retries, refusal, output
+  limit, distinct errors, missing downstream outputs and exact resume
+  counts. Exhausting format retries still raises `ProjectionError`.
+  DEV-050 owns the separate finite rejected-correction outcome.
+- **Reuse.** Loading the old synthetic run withheld domain, coverage
+  and their dependent run record. It retained the document, notes
+  and five ledger entries. Estimate left all bytes unchanged and
+  allowed six projection requests with retries. The USD 0.01 cap sent
+  nothing. Refresh used one producer and one review. The next run used
+  neither. Tested missing prompt, proposal and review hashes, changed
+  decoder and check rules, damaged bytes, changed verifier instructions
+  and enabling review. Only the unproven window of two was replaced.
+  Missing coverage rebuilt locally. Stopped before and after writing
+  the original, review, domain and coverage. Estimated and actual
+  requests on async standalone resume were 2/1, 1/0, 0/0 and 0/0,
+  respectively. Full reruns were free. A new interpreter with sockets
+  disabled read the exact correction and reused it via `project`.
+- **Controls.** Before and after, seven Z cancellations, eight AA
+  preparation failures, four AF partial selections and both wording
+  objections matched. Checked same inputs, language, styles, neighbors,
+  extraction and break instructions, supplied schema, survey refresh,
+  break verification and model changes. No unchecked results appeared.
+  Estimates left the index intact. K, N on both sides of the document
+  write, R, S, T, U and both W cases matched on ordinary outputs.
+  The initial simulated X comparison did not establish byte-identical
+  ordinary indexes. Automatic approval review declined the diagnostic
+  rerun because it invoked the recovery option even with rendering
+  stubbed. X and X2 have no post-change result here.
+- **Existing checks.** Ran
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/projecting/test_projection.py tests/pydelity/providers/test_ledger_model.py`
+  before and after, then without `PYTHONPATH` against the refreshed
+  strict editable package. Each gave 55 passes and the same four
+  baseline failures. Three picture assertions at lines 2668, 2709
+  and 2804 assume the earlier table placement. The ledger assertion
+  at line 117 expects the original HTTP exception as the cause.
+  `env PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/test_api.py tests/pydelity/pipeline/test_runner.py tests/pydelity/test_context_window.py tests/pydelity/report/test_html.py -k 'test_load_ or cancelling_arun or a_rerun_with_unchanged_inputs or a_mapping_too_long or a_pdf_too_long or report_shows_projection or report_shows_the_domain_schema or apropose_schema_runs or a_run_stopped_after_a_survey or a_new_survey_with_other or changing_styles'`
+  passed 22. Passed `uv sync --offline --locked --inexact --reinstall-package pydelity`
+  for the local package alone, `uv pip check --offline`, installed
+  source identity, 19 examples via `.venv/bin/python -B -c` and
+  `doctest.testmod` on the changed modules and retry and fingerprint
+  helpers, `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate -c /dev/null -f 100` on the five sources.
+- **Limits and resumption.** These scripts demonstrate failure
+  mechanisms. Real incidence is unknown. The guarantee begins with
+  text received by the adapter. Local inspection now rebuilds window
+  requests and checks. Replacing unproven answers can cost money on
+  a live run. No full suite, live calls, private PDFs, obscured
+  content recovery, edits to existing runs or tests, staging, commit
+  or formal disposition. Preserve frame 1, locked `tony`, `STEPWISE`,
+  `AFTER_IMPLEMENTATION`, `FULL_DELIVERABLE` and independent gates.
+  Pause before DEV-050 with 45 done and 17 pending. Suggested commit
+  `fix(projection): validate original JSON before decoding window answers`.
 
 ---
 

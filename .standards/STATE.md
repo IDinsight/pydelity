@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-049 only to validate complete projection text before typed decoding?`
+`Continue with DEV-050 only to persist a finite rejected-correction outcome?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

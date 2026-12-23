@@ -9,9 +9,9 @@ node its entry names. Requests run at once, up to
 ``advanced.projection.concurrent_requests``.
 
 A window's answer fingerprint covers its name, context, ordered units, schema nodes
-and printed text. It includes the answer form, instructions, model, settings and
-prompt version. New
-translations or plain versions reuse every answer, while a changed unit, schema or
+and printed text. It includes the answer form, instructions, model, settings,
+prompt version, decoder and checks. New translations or plain versions reuse
+every answer, while a changed unit, schema or
 setting asks again only for the windows it touches. Each answer is saved in
 ``projection/`` as soon as it is accepted, with each answer sent back for failing a
 check. An interrupted run keeps the answers it got, and the next run asks only for
@@ -66,8 +66,10 @@ from pydelity.config.schemas import Config
 from pydelity.costs.budget import WindowRequestSize
 from pydelity.errors import OutputError
 from pydelity.pipeline import current as publication
+from pydelity.projecting.decoding import PROJECTION_RULES
 from pydelity.projecting.llm import (
     WindowRequest,
+    _verification,
     ask_projector,
     verify_window,
 )
@@ -166,9 +168,15 @@ class _MappedWindows:
     """Place the document and build the windows for execution or inspection."""
 
     def __init__(
-        self, *, document: DocumentFile, limit: int, notes: SchemaNotesFile
+        self,
+        *,
+        document: DocumentFile,
+        instructions: str | None,
+        model: str,
+        notes: SchemaNotesFile,
+        settings: ProjectionSettings,
     ) -> None:
-        """Keep furniture in the request and the reading flow in coverage."""
+        """Build the same requests when planning a run and inspecting its output."""
 
         self.placements = place_units(document=document, notes=notes)
         furniture = place_furniture(document=document, notes=notes)
@@ -177,13 +185,62 @@ class _MappedWindows:
             document=document,
             placements={key: (p.outcome, p.reason) for key, p in self.by_unit.items()},
         )
-        self.windows = make_windows(
+        windows = make_windows(
             document=document,
             evidence=self.evidence,
             furniture=furniture,
-            limit=limit,
+            limit=_window_limit(settings.max_output_tokens),
             placements=self.placements,
         )
+
+        schema = notes.domain_schema
+        form = answer_form(schema)
+        form_sha256 = fingerprint(form)
+        citation = citation_property(schema)
+        styles = document.assembly.inputs.styles
+        system_message = projector_instructions(
+            instructions, citation=citation, form=form, styles=styles
+        )
+        verifier_message = verifier_instructions(
+            instructions, citation=citation, form=form, styles=styles
+        )
+        self.markers = entry_markers(document)
+        publication.reviewer(folder=PROJECTION_FOLDER_NAME, rules=verifier_message)
+        self.places = document_places(document=document, evidence=self.evidence)
+        self.windows: list[PlannedWindow] = []
+        for window in windows:
+            prompts = window_request(
+                evidence=self.evidence,
+                system_message=system_message,
+                window=window,
+            )
+            window_inputs = WindowInputs(
+                answer_form_sha256=form_sha256,
+                instructions=instructions,
+                model=model,
+                prompt_version=PROMPT_VERSION,
+                settings=settings,
+                styles=styles,
+                text_sha256=_text_sha256(prompts),
+            )
+            request = WindowRequest(
+                markers=self.markers,
+                places=self.places,
+                prompts=prompts,
+                schema=schema,
+                verifier_instructions=verifier_message,
+                window=window,
+            )
+            self.windows.append(
+                PlannedWindow(
+                    fingerprint=_answer_fingerprint(
+                        inputs=window_inputs, placements=self.by_unit, request=request
+                    ),
+                    inputs=window_inputs,
+                    request=request,
+                    saved=None,
+                )
+            )
 
 
 def _answer_fingerprint(
@@ -203,17 +260,18 @@ def _answer_fingerprint(
     Returns
     -------
     str
-        The ``sha256:`` fingerprint of the inputs and the answer file's schema
-        version.
+        The fingerprint of the request, decoder and validation rules.
     """
 
     window = request.window
     members = [*window.context, *window.units]
     return publication.request(
-        inputs=inputs.model_dump(mode="json")
-        | {"schema_version": PROJECTION_ANSWER_SCHEMA_VERSION},
+        inputs=PROJECTION_RULES,
         prompt=prompt_hash(
+            inputs,
+            PROJECTION_ANSWER_SCHEMA_VERSION,
             request.prompts,
+            request.schema,
             window,
             request.markers,
             [placements.get(unit) for unit in members],
@@ -272,6 +330,24 @@ async def _answer_window(
         )
         _write_answer(answer_file, folder=folder)
     return answer_file
+
+
+def _correction_matches(
+    review: AnswerVerification[WindowVerifierVerdict], *, request: WindowRequest
+) -> bool:
+    """Check that the same correction still gives the recorded review outcome."""
+
+    correction = review.verdict.corrected
+    failures = (
+        mark_kept(request.checks(correction.value), saved=review.correction_failures)
+        if correction is not None
+        else {}
+    )
+    return review == _verification(
+        review.verdict,
+        attempts=review.attempts,
+        checks=check_results(failures, attempts=review.attempts),
+    )
 
 
 def _current(
@@ -527,6 +603,7 @@ def _saved_answers(*, config: Config, quiet: bool) -> dict[str, WindowAnswerFile
         return {}
     return load_answers(
         config.output_folder / PROJECTION_FOLDER_NAME,
+        check_review=False,
         kind=_WINDOW_KIND,
         model_type=WindowAnswerFile,
         quiet=quiet,
@@ -798,6 +875,35 @@ def _window_uncited(
     ]
 
 
+def _with_saved(
+    planned: "PlannedWindow", *, folder: Path, saved: WindowAnswerFile | None
+) -> "PlannedWindow":
+    """Check the original answer and its review against this window's evidence."""
+
+    if (
+        saved is None
+        or saved.fingerprint != planned.fingerprint
+        or saved.inputs != planned.inputs
+    ):
+        return planned
+    failures = mark_kept(planned.request.checks(saved.answer.value), saved=saved.checks)
+    if saved.checks != check_results(failures, attempts=saved.attempts):
+        return planned
+
+    if saved.verification is None:
+        return replace(planned, saved=saved)
+    name = answer_file_name(fingerprint=planned.fingerprint, kind=_WINDOW_KIND)
+    path = folder / PROJECTION_FOLDER_NAME / name
+    review = publication.reviewed(saved, path=path).verification
+    if review is not None and _correction_matches(review, request=planned.request):
+        return replace(planned, saved=saved)
+
+    # A change to the verifier alone leaves the original answer usable.
+    sent_back = [item for item in saved.sent_back if item.agent == "projector"]
+    original = saved.model_copy(update={"sent_back": sent_back, "verification": None})
+    return replace(planned, _discard_review=True, saved=original)
+
+
 def _write_answer(answer_file: WindowAnswerFile, *, folder: Path) -> None:
     """Write an answer file in projection's folder, and log its name.
 
@@ -940,6 +1046,7 @@ class PlannedWindow:
     inputs: WindowInputs
     request: WindowRequest
     saved: WindowAnswerFile | None
+    _discard_review: bool = False
 
 
 @dataclass(frozen=True)
@@ -1063,7 +1170,7 @@ def coverage_is_current(
     Returns
     -------
     bool
-        Whether the saved windows still contain the mapped furniture.
+        Whether the saved answers and reviews match the current requests and checks.
 
     Raises
     ------
@@ -1080,26 +1187,27 @@ def coverage_is_current(
     if domain.fingerprint != _domain_fingerprint(files=files, inputs=domain.inputs):
         raise OutputError("Run projection again to refresh the saved coverage.")
 
-    if not document.furniture:
-        return True
     if not files:
-        return not place_furniture(document=document, notes=notes)
+        return not domain.inputs.windows and not place_furniture(
+            document=document, notes=notes
+        )
 
-    # A matching document and mapping can still have lost a unit during placement.
+    inputs = files[0].inputs
     mapped = _MappedWindows(
         document=document,
-        limit=_window_limit(files[0].inputs.settings.max_output_tokens),
+        instructions=inputs.instructions,
+        model=inputs.model,
         notes=notes,
+        settings=inputs.settings,
     )
+    if domain.inputs.windows != [window.fingerprint for window in mapped.windows]:
+        return False
     if len(files) != len(mapped.windows):
         return False
-    for answer, window in zip(files, mapped.windows, strict=True):
-        prompts = window_request(
-            evidence=mapped.evidence, system_message="", window=window
-        )
-        if answer.inputs.text_sha256 != _text_sha256(prompts):
-            return False
-    return True
+    return all(
+        _with_saved(window, folder=folder, saved=answer).saved == answer
+        for window, answer in zip(mapped.windows, files, strict=True)
+    )
 
 
 async def make_projection(
@@ -1146,11 +1254,12 @@ async def make_projection(
     if config.overwrite:
         for removed in clear_answers(folder):
             logger.debug("Removed {path}, for overwrite", path=removed)
-    found = {
-        planned.request.window.id: planned.saved
-        for planned in plan.windows
-        if planned.saved is not None
-    }
+    found: dict[str, WindowAnswerFile] = {}
+    for planned in plan.windows:
+        if planned.saved is not None:
+            if planned._discard_review and not plan.verify:
+                _write_answer(planned.saved, folder=folder)
+            found[planned.request.window.id] = planned.saved
     pending = plan.pending
     if pending:
         if model is None:
@@ -1210,59 +1319,13 @@ def plan_projection(
     """
 
     output_folder = config.output_folder
-    schema = notes.domain_schema
-    form = answer_form(schema)
-    form_sha256 = fingerprint(form)
-    citation = citation_property(schema)
-    instructions = config.advanced.projection.instructions
-    styles = document.assembly.inputs.styles
-    system_message = projector_instructions(
-        instructions, citation=citation, form=form, styles=styles
-    )
-    verifier_message = verifier_instructions(
-        instructions, citation=citation, form=form, styles=styles
-    )
-    markers = entry_markers(document)
-    publication.reviewer(folder=PROJECTION_FOLDER_NAME, rules=verifier_message)
-    settings = _settings(config)
     mapped = _MappedWindows(
-        document=document, limit=_window_limit(settings.max_output_tokens), notes=notes
+        document=document,
+        instructions=config.advanced.projection.instructions,
+        model=config.projection_model.setting,
+        notes=notes,
+        settings=_settings(config),
     )
-    places = document_places(document=document, evidence=mapped.evidence)
-    windows: list[PlannedWindow] = []
-    for window in mapped.windows:
-        prompts = window_request(
-            evidence=mapped.evidence,
-            system_message=system_message,
-            window=window,
-        )
-        window_inputs = WindowInputs(
-            answer_form_sha256=form_sha256,
-            instructions=instructions,
-            model=config.projection_model.setting,
-            prompt_version=PROMPT_VERSION,
-            settings=settings,
-            styles=styles,
-            text_sha256=_text_sha256(prompts),
-        )
-        request = WindowRequest(
-            markers=markers,
-            places=places,
-            prompts=prompts,
-            schema=schema,
-            verifier_instructions=verifier_message,
-            window=window,
-        )
-        windows.append(
-            PlannedWindow(
-                fingerprint=_answer_fingerprint(
-                    inputs=window_inputs, placements=mapped.by_unit, request=request
-                ),
-                inputs=window_inputs,
-                request=request,
-                saved=None,
-            )
-        )
 
     # A preview can precede publication or replace a withdrawn document.
     # Execution always checks the actual bytes in the selected directory.
@@ -1280,21 +1343,23 @@ def plan_projection(
             document_sha256=f"sha256:{digest.hexdigest()}",
             notes_fingerprint=notes.fingerprint,
             prompt_version=PROMPT_VERSION,
-            windows=[planned.fingerprint for planned in windows],
+            windows=[planned.fingerprint for planned in mapped.windows],
         ),
-        markers=markers,
+        markers=mapped.markers,
         notes=notes,
         placements=mapped.placements,
-        places=places,
+        places=mapped.places,
         verify=config.verify_projection,
-        windows=windows,
+        windows=mapped.windows,
     )
     saved = _saved_answers(config=config, quiet=quiet)
     plan = replace(
         plan,
         windows=[
-            replace(planned, saved=saved.get(planned.fingerprint))
-            for planned in windows
+            _with_saved(
+                planned, folder=output_folder, saved=saved.get(planned.fingerprint)
+            )
+            for planned in mapped.windows
         ],
     )
     if not config.overwrite and all(
