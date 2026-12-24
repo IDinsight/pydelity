@@ -23,7 +23,7 @@ from pydelity.utils.files import (
     write_bytes_atomic,
     write_model_atomic,
 )
-from pydelity.utils.pdf import _snapshot_sha256
+from pydelity.utils.pdf import _check_document, _snapshot_sha256
 
 # The JPEG quality of the page images, from 0 to 100.
 _JPEG_QUALITY = 80
@@ -143,6 +143,7 @@ def render_pages(
         The manifest published after all its images are ready.
     """
 
+    _check_document(document=document, pdf_sha256=pdf_sha256)
     folder = output_folder / REPORT_FOLDER_NAME
     publication._check_destination(folder / "pages")
     manifest_path = folder / MANIFEST_FILE_NAME

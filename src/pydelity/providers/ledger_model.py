@@ -82,9 +82,16 @@ from pydelity.costs.schemas import LedgerEntry, StepEstimate
 from pydelity.errors import ProviderError, _http_status
 from pydelity.pipeline import current as publication
 from pydelity.providers.profiles import ModelChoice, _AnswerFormat, _RequestModel
+from pydelity.providers.uploads import _UploadedPdf
 from pydelity.schema_versions import LEDGER_SCHEMA_VERSION
 from pydelity.utils.fingerprints import _RequestInputs, fingerprint
-from pydelity.utils.pdf import PdfInfo, PdfRange
+from pydelity.utils.pdf import (
+    PdfInfo,
+    PdfRange,
+    _pdf_evidence,
+    _PdfEvidence,
+    _snapshot_sha256,
+)
 
 if TYPE_CHECKING:
     # Package Library
@@ -179,10 +186,47 @@ class _Send:
 class _Signature:
     """Match by attachment bytes across runs and by upload handle within a send."""
 
+    attachment: _PdfEvidence | None
     fingerprint: str
     part_count: int
+    snapshot_sha256: str
     uploads: tuple[str, ...]
     token: object = field(compare=False, default_factory=object, repr=False)
+
+
+def _attachment_evidence(
+    *,
+    documents: Sequence[BinaryContent | UploadedFile],
+    inputs: _RequestInputs,
+    live: bool,
+    pdf: PdfInfo | None,
+) -> _PdfEvidence | None:
+    """Identify the one PDF in this request, independently of its handle."""
+
+    if not documents:
+        if inputs.step == "survey" or inputs.bounds is not None:
+            raise _outside_plan()
+        return None
+    if len(documents) != 1 or pdf is None:
+        raise _outside_plan()
+
+    item = documents[0]
+    evidence = _pdf_evidence(
+        bounds=inputs.bounds,
+        pdf_sha256=pdf.sha256,
+        source_sha256=inputs.pdf_sha256,
+        transport="upload" if isinstance(item, UploadedFile) else "request",
+    )
+    if (
+        live
+        and isinstance(item, UploadedFile)
+        and (
+            not isinstance(item, _UploadedPdf)
+            or not item._matches(evidence=evidence, pdf=pdf)
+        )
+    ):
+        raise _outside_plan()
+    return evidence
 
 
 def _content_part(item: UserContent, *, pdf: PdfInfo | None) -> str:
@@ -219,10 +263,7 @@ def _content_part(item: UserContent, *, pdf: PdfInfo | None) -> str:
                 item.vendor_metadata,
             )
         )
-    if (
-        len(item.data) != pdf.bytes
-        or hashlib.sha256(item.data).hexdigest() != pdf.sha256
-    ):
+    if not pdf._matches_bytes(item.data):
         raise _outside_plan()
     return fingerprint(
         (item.kind, item.media_type, pdf.bytes, pdf.sha256, item.vendor_metadata)
@@ -473,6 +514,7 @@ def _schema_chars(parameters: ModelRequestParameters) -> int:
 def _signature(  # noqa: PLR0913 - the prepared request and its source
     *,
     inputs: _RequestInputs,
+    live: bool = False,
     message: ModelRequest,
     parameters: ModelRequestParameters,
     pdf: PdfInfo | None,
@@ -482,7 +524,7 @@ def _signature(  # noqa: PLR0913 - the prepared request and its source
     """Compare the complete initial request separately from any later attempts."""
 
     parts: list[str] = []
-    uploads: list[str] = []
+    documents: list[BinaryContent | UploadedFile] = []
     try:
         for part in message.parts:
             if isinstance(part, SystemPromptPart):
@@ -493,19 +535,36 @@ def _signature(  # noqa: PLR0913 - the prepared request and its source
                 )
                 values = [_content_part(item=item, pdf=pdf) for item in items]
                 parts.append(fingerprint((part.part_kind, values)))
-                uploads.extend(
-                    fingerprint(item.file_id)
+                documents.extend(
+                    item
                     for item in items
                     if isinstance(item, UploadedFile)
+                    or (
+                        isinstance(item, BinaryContent)
+                        and item.media_type == "application/pdf"
+                    )
                 )
             else:
                 raise _outside_plan()
+        attachment = _attachment_evidence(
+            documents=documents, inputs=inputs, live=live, pdf=pdf
+        )
         key = inputs._fingerprint(
             parameters=parameters, parts=parts, settings=settings, streamed=streamed
         )
     except (TypeError, ValueError):
         raise _outside_plan() from None
-    return _Signature(fingerprint=key, part_count=len(parts), uploads=tuple(uploads))
+    return _Signature(
+        attachment=attachment,
+        fingerprint=key,
+        part_count=len(parts),
+        snapshot_sha256=_snapshot_sha256(inputs.pdf_sha256),
+        uploads=tuple(
+            fingerprint(item.file_id)
+            for item in documents
+            if isinstance(item, UploadedFile)
+        ),
+    )
 
 
 def _user_content_size(content: str | Sequence[UserContent]) -> _ContentSize:
@@ -651,6 +710,20 @@ class LedgerModel(WrapperModel):
         pages = self._context.pdf_range
         return self._context.pdf if pages is None else pages.pdf
 
+    def _check_attachment(self, evidence: _PdfEvidence) -> None:
+        """Require the admitted source and the retained bytes on each send."""
+
+        pdf = self._context.pdf
+        if pdf is None:
+            raise _outside_plan()
+        pages = self._context.pdf_range
+        if pages is not None and pages.source != pdf:
+            raise _outside_plan()
+        # Inline bytes were hashed directly in the message. Check the retained
+        # buffer for remote references and the cutter inputs for every range.
+        if pages is not None or evidence.transport == "upload":
+            publication._attachment_bytes(pages or pdf)
+
     def _check_dispatch(
         self, request: _Request | None = None, *, send: _Send | None = None
     ) -> None:
@@ -698,6 +771,7 @@ class LedgerModel(WrapperModel):
         )
         actual = _signature(
             inputs=self._inputs(),
+            live=True,
             message=send._initial(
                 answer=self._answer, part_count=self._invocation.part_count
             ),
@@ -708,6 +782,8 @@ class LedgerModel(WrapperModel):
         )
         if actual != self._invocation or _feedback(send.messages) != self._retry_digest:
             raise _outside_plan()
+        if actual.attachment is not None:
+            self._check_attachment(actual.attachment)
         return settings, parameters
 
     @asynccontextmanager

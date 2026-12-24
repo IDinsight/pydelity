@@ -24,8 +24,8 @@ The user approved the revised plan with SHA-256 prefix
 `d8b72bfc3d9741d4`, including the
 [reuse names](#proposed-reuse-names), [cost and restart cases](#request-counts-and-restart-checks)
 and locked `tony` style. The [two design revisions](#return-from-the-two-reuse-revisions)
-add 20 shared steps before DEV-053. Of 82 approved steps, 53 are complete
-and 29 pending. The 18 batches and 77 primary assignments are unchanged.
+add 20 shared steps before DEV-053. Of 82 approved steps, 54 are complete
+and 28 pending. The 18 batches and 77 primary assignments are unchanged.
 
 [DEV-063](#dev-063--check-the-actual-model-request-before-dispatch)
 checks the prepared request before dispatch.
@@ -35,9 +35,10 @@ captures each producer's original retry decision.
 keeps the submitted survey and page answers with their checks.
 [DEV-066](#dev-066--choose-between-an-original-a-correction-and-a-fresh-request)
 uses retry evidence to choose an original, a correction or a fresh request.
-Pause before
 [DEV-067](#dev-067--verify-the-source-and-the-pdf-actually-attached)
-to verify the source and the PDF actually attached.
+checks the original PDF and the bytes attached to each request. Pause before
+[DEV-068](#dev-068--bind-visible-evidence-and-rebuild-proven-local-images)
+to bind visible evidence and rebuild proven local images.
 A newly strict failure on a needed original can require a fresh call under
 normal spending controls. A proven exhausted occurrence alone costs no more.
 Keep `STEPWISE`, `AFTER_IMPLEMENTATION`, no increment and `FULL_DELIVERABLE`.
@@ -16511,7 +16512,7 @@ env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src \
 
 ### DEV-067 — Verify the source and the PDF actually attached
 
-`Status`: `PENDING` `Depends On`: `DEV-063, DEV-002, DEV-020, DEV-021`
+`Status`: `DONE` `Depends On`: `DEV-063, DEV-002, DEV-020, DEV-021`
 `Acceptance`:
 `AC-003, AC-005, AC-023, AC-027, AC-028, AC-031`
 
@@ -16539,6 +16540,94 @@ Run `utils/test_pdf.py` and `providers/test_uploads.py`. Change the source
 after acquisition, vary one bound, then vary only a regenerated file ID.
 Compare whole, inline, uploaded, cut, retry and text paths. Expire a handle
 on an otherwise reusable run and check for zero uploads and requests.
+
+**Developer results**
+
+- **Problem and correction.** The transport hash described both full PDFs
+  and cuts. Upload handles were compared with the planned handle, but that
+  comparison alone could not establish which bytes the provider received.
+  `SNAPSHOT_VERSION` now covers acquisition. `PDF_TRANSPORT_VERSION` applies
+  to PDF requests and uploads. `PDF_RANGE_VERSION` covers only cuts. All
+  three are 1. Existing schema and prompt versions are unchanged.
+- **Provenance.** Check the open worker buffer before taking its identity,
+  cutting pages or rendering report images. Measure a cut from its serialized
+  bytes. Bind the actual attachment digest to the source, inclusive indexes,
+  deflate and garbage settings and both PyMuPDF and MuPDF versions. Compare
+  recorded evidence without cutting again. Check the bytes before upload and
+  again on each send. Inline and uploaded PDFs have distinct evidence.
+  Text fallback retains its source binding without a PDF requirement.
+- **Lifetime.** A remote reference carries its receipt locally. Check the
+  provider, size, digest, ID, dates and expiry independently of the answer.
+  Keep the one-hour minimum for cache reuse. A survey upload can expire
+  before its pending review. Refresh it at that point. Only whole PDFs
+  enter the shared cache. Preserve the file ownership checks.
+- **Assessed tree.** Ran in `/Users/tzz/Projects/private/idi/pydelity` on
+  `tz6/evals` at `88de53698c470950c162b1fa69a4590b81b06831`. SHA-256 of
+  `git diff HEAD -- src/pydelity` was
+  `e60de0f31364475cd61dfabe99b907caf1d1ea74c66a77d585a0f7d64c8d4348`.
+  Changed `utils/pdf.py`, `pipeline/current.py`, `providers/uploads.py`,
+  `providers/ledger_model.py`, `surveying/llm.py` and `report/images.py`
+  under `src/pydelity/`. Only this plan and the workflow state changed
+  outside those modules.
+- **Required checks.** The command below exited 1 before and after with
+  14 passes, two failures and five warnings. `test_a_damaged_uploads_file_counts_as_empty`
+  expects replacement of an unrecognized file. `test_uploads.py:175` expects
+  the provider's raw rejection in the public error. Both safeguards remain.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src \
+  .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=line --disable-warnings --show-capture=no \
+  tests/pydelity/utils/test_pdf.py tests/pydelity/providers/test_uploads.py
+```
+
+- **Related tests.** Replaced the two paths with
+  `tests/pydelity/providers/test_ledger_model.py tests/pydelity/test_context_window.py`.
+  Exit 1 with 19 passes and one failure. All 11 context-window cases passed.
+  `test_ledger_model.py:117` expects the underlying SDK exception on the
+  public error. The same selection via `pytest.main` with `--tb=no` on
+  `git archive 88de53698c470950c162b1fa69a4590b81b06831 src/pydelity`
+  had the same passes and failure.
+- **Local probes.** Ran `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  with in-memory probes, `MockProviders`, dummy credentials, a nonlocal
+  socket guard and disposable folders. Used synthetic blank pages and the
+  85,909-byte `irs_form_1040a_1965_scan.pdf` fixture. Replaced the input
+  after acquisition with a different two-page or four-page PDF. The
+  Anthropic, Google and OpenAI doubles received the original digest via
+  multipart or resumable upload and inline data. Checked the first attempt,
+  retry, review, original manifest and both image digests.
+- **Cuts and text.** Two independent cuts of page zero differed only by
+  `/ID`. The recorded comparison passed with cutting disabled. Changing
+  one bound, source, actual digest, transport, either save setting, either
+  runtime or any applicable version failed comparison. Range-only changes
+  preserved whole-PDF matches. Checked two uploaded ranges and their
+  reviews on all three doubles, then forced inline cuts including a retry.
+  The received bytes matched the prepared digests. Outline and schema text
+  fallbacks had no attachment evidence.
+- **Expiry and changes.** Simulated expiry on completed four-page runs.
+  Estimates left the index intact. Unchanged reruns sent zero uploads and
+  zero model requests without recutting. A changed survey instruction
+  needed one upload, one producer and one reviewer. Expiry between the
+  survey and review refreshed the handle once on each double. Nine
+  alterations to upload bytes, inline bytes, cuts, IDs, receipts or expiry
+  stopped the affected send, including retry cases. No survey was published.
+- **Restart and engineering checks.** Compared the archived package and
+  current source in isolated processes with `.venv/bin/python -B -u -`.
+  All five Z cancellations, seven AA preparation failures and four AF
+  partial-page cases matched. `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise` and `git diff --check HEAD`
+  passed. `.venv/bin/interrogate -c /dev/null -f 100` gave 100% on all six
+  modules. `PYTHONPATH=src .venv/bin/python -B -c` and
+  `.venv/bin/python -I -B -c` verified all six import paths and passed both
+  examples via `doctest.testmod` on Python 3.13.9.
+- **Limits and pause.** Exercised the request evidence directly. DEV-070
+  adds the independent records to the index. DEV-071 replays individual
+  survey ranges. No live requests, charges, private inputs, changes to
+  saved runs, concealed-content recovery, test edits or formal verification.
+  Preserve the recovery frame and Group 7 dispositions. Pause before
+  DEV-068 with 54 of 82 complete. Suggested commit
+  `fix(pdf): verify source and attachment bytes on each send`.
 
 ---
 

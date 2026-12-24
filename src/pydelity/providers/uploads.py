@@ -46,18 +46,25 @@ from pydantic_ai.models.openai import OpenAIResponsesModel
 from pydelity.config.schemas import Config
 from pydelity.errors import PdfError, ProviderError, _http_status
 from pydelity.pipeline import current as publication
-from pydelity.providers.ledger_model import LedgerModel
 from pydelity.providers.profiles import ModelChoice, PdfTransport
 from pydelity.providers.schemas import Upload, Uploads
 from pydelity.schema_versions import UPLOADS_SCHEMA_VERSION
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import load_model, write_model_atomic
 from pydelity.utils.fingerprints import fingerprint
-from pydelity.utils.pdf import PdfInfo, PdfRange, _read_snapshot, _transport_sha256
+from pydelity.utils.pdf import (
+    PdfInfo,
+    PdfRange,
+    _pdf_evidence,
+    _PdfEvidence,
+)
 
 if TYPE_CHECKING:
     # Third Party Library
     from openai.types import FilePurpose
+
+    # Package Library
+    from pydelity.providers.ledger_model import LedgerModel
 
 # The lowest HTTP status code of a server error, which the SDKs retry.
 _FIRST_SERVER_ERROR_CODE = 500
@@ -114,42 +121,39 @@ class _FileNotReadyError(Exception):
     """Google failed to process an uploaded PDF, or did not finish in time."""
 
 
-async def _attachment_bytes(pdf: PdfInfo | PdfRange) -> bytes:
-    """Get the original bytes or a range made from the same open PDF.
+class _UploadedPdf(UploadedFile):
+    """Keep the upload receipt local while the provider sees its file reference."""
 
-    Parameters
-    ----------
-    pdf
-        The selected PDF or its in-memory range.
+    def __init__(self, upload: Upload) -> None:
+        """Associate this handle with the provider's original record."""
 
-    Returns
-    -------
-    bytes
-        The verified attachment, shared by upload and inline fallback.
+        super().__init__(
+            file_id=upload.file_id,
+            media_type=_PDF_MEDIA_TYPE,
+            provider_name=upload.provider,
+        )
+        self._record = upload
 
-    Raises
-    ------
-    PdfError
-        If the source or range does not match its recorded identity.
-    """
+    def _expired(self) -> bool:
+        """Return whether the provider's recorded lifetime has ended."""
 
-    original = pdf.source if isinstance(pdf, PdfRange) else pdf
-    source = publication._source(original.path)
-    if source is None:
-        source = await asyncio.to_thread(_read_snapshot, original.path)
-    if source.sha256 != original.sha256 or len(source.data) != original.bytes:
-        raise PdfError("The attachment does not match the opened PDF.")._for_display()
-    if isinstance(pdf, PdfRange):
-        source = pdf._snapshot
-        if source.sha256 != pdf.pdf.sha256 or len(source.data) != pdf.pdf.bytes:
-            raise PdfError(
-                "The attachment does not match the page range."
-            )._for_display()
-    return source.data
+        expires = self._record.expires_at
+        return expires is not None and expires <= datetime.now(UTC)
+
+    def _matches(self, *, evidence: _PdfEvidence, pdf: PdfInfo) -> bool:
+        """Check the file reference and its lifetime again on every attempt."""
+
+        return self.file_id == self._record.file_id and _valid_upload(
+            evidence=evidence,
+            now=datetime.now(UTC),
+            pdf=pdf,
+            provider=self.provider_name,
+            record=self._record,
+        )
 
 
 def _client(
-    model: LedgerModel,
+    model: "LedgerModel",
 ) -> anthropic.AsyncAnthropic | openai.AsyncOpenAI | Client:
     """Return the SDK client of a model that `build_model` built.
 
@@ -428,25 +432,17 @@ def _reusable_upload(
             details={"file": UPLOADS_FILE_NAME},
         )
     now = datetime.now(UTC)
+    evidence = _pdf_evidence(
+        bounds=None, pdf_sha256=pdf.sha256, source_sha256=pdf.sha256, transport="upload"
+    )
     for record in records:
         if (
-            record.provider == provider
-            and record.pdf_sha256 == pdf.sha256
-            and record.bytes == pdf.bytes
-            and record.file_id
-            and record.uploaded_at <= now
-            and (
-                record.expires_at is None
-                or record.expires_at - now >= REUSE_MIN_REMAINING
-            )
-            and record.snapshot_sha256
-            == _upload_sha256(
-                expires_at=record.expires_at,
-                file_id=record.file_id,
-                pdf_sha256=pdf.sha256,
-                provider=provider,
-                uploaded_at=record.uploaded_at,
-            )
+            record.expires_at is not None
+            and record.expires_at - now < REUSE_MIN_REMAINING
+        ):
+            continue
+        if _valid_upload(
+            evidence=evidence, now=now, pdf=pdf, provider=provider, record=record
         ):
             return record
     return None
@@ -511,10 +507,14 @@ async def _upload(  # noqa: PLR0913 - the provider, the PDF and the timeout
 
     Raises
     ------
+    PdfError
+        If the upload buffer differs from the selected attachment.
     _FileNotReadyError
         If Google fails to process the upload, or does not finish in time.
     """
 
+    if not await asyncio.to_thread(pdf._matches_bytes, data):
+        raise PdfError("The upload differs from the verified PDF.")._for_display()
     if isinstance(client, Client):
         return await _upload_to_google(
             client=client, data=data, pdf=pdf, wait_seconds=request_timeout_seconds
@@ -542,7 +542,7 @@ async def _upload_or_fall_back(  # noqa: PLR0913 - the step's model, the PDF and
     choice: ModelChoice,
     config: Config,
     data: bytes,
-    model: LedgerModel,
+    model: "LedgerModel",
     output_folder: Path,
     pdf: PdfInfo | PdfRange,
     request_timeout_seconds: float,
@@ -579,6 +579,12 @@ async def _upload_or_fall_back(  # noqa: PLR0913 - the step's model, the PDF and
     """
 
     is_range = isinstance(pdf, PdfRange)
+    evidence = _pdf_evidence(
+        bounds=(pdf.first, pdf.last) if is_range else None,
+        pdf_sha256=pdf.pdf.sha256 if is_range else pdf.sha256,
+        source_sha256=pdf.source.sha256 if is_range else pdf.sha256,
+        transport="upload",
+    )
     if is_range:
         pdf = pdf.pdf
     else:
@@ -626,9 +632,9 @@ async def _upload_or_fall_back(  # noqa: PLR0913 - the step's model, the PDF and
         pdf_sha256=pdf.sha256,
         provider=choice.provider,
         snapshot_sha256=_upload_sha256(
+            evidence=evidence,
             expires_at=expires_at,
             file_id=file_id,
-            pdf_sha256=pdf.sha256,
             provider=choice.provider,
             uploaded_at=uploaded_at,
         ),
@@ -650,9 +656,9 @@ async def _upload_or_fall_back(  # noqa: PLR0913 - the step's model, the PDF and
 
 def _upload_sha256(
     *,
+    evidence: _PdfEvidence,
     expires_at: datetime | None,
     file_id: str,
-    pdf_sha256: str,
     provider: str,
     uploaded_at: datetime,
 ) -> str:
@@ -660,12 +666,12 @@ def _upload_sha256(
 
     Parameters
     ----------
+    evidence
+        The uploaded PDF's origin, selection and actual content.
     expires_at
         The provider's expiry, if any.
     file_id
         The ID returned by the upload.
-    pdf_sha256
-        The digest of the attached bytes.
     provider
         The provider that accepted them.
     uploaded_at
@@ -682,7 +688,7 @@ def _upload_sha256(
             "expires_at": expires_at.isoformat() if expires_at is not None else None,
             "file_id": file_id,
             "provider": provider,
-            "snapshot_sha256": _transport_sha256(pdf_sha256),
+            "snapshot_sha256": evidence.compatibility,
             "uploaded_at": uploaded_at.isoformat(),
         }
     )
@@ -739,6 +745,34 @@ async def _upload_to_google(
     return file.uri, file.expiration_time
 
 
+def _valid_upload(
+    *,
+    evidence: _PdfEvidence,
+    now: datetime,
+    pdf: PdfInfo,
+    provider: str,
+    record: Upload,
+) -> bool:
+    """Verify the handle separately from the identity of an answer it supplied."""
+
+    return (
+        record.provider == provider
+        and record.pdf_sha256 == pdf.sha256
+        and record.bytes == pdf.bytes
+        and bool(record.file_id.strip())
+        and record.uploaded_at <= now
+        and (record.expires_at is None or now < record.expires_at)
+        and record.snapshot_sha256
+        == _upload_sha256(
+            evidence=evidence,
+            expires_at=record.expires_at,
+            file_id=record.file_id,
+            provider=provider,
+            uploaded_at=record.uploaded_at,
+        )
+    )
+
+
 @dataclass(frozen=True)
 class PdfAttachment:
     """How the PDF goes into a step's requests.
@@ -757,6 +791,11 @@ class PdfAttachment:
     transport: PdfTransport
     upload_error: str | None
 
+    def _expired(self) -> bool:
+        """Check the lifetime when a pending review shares a survey upload."""
+
+        return isinstance(self.content, _UploadedPdf) and self.content._expired()
+
     @classmethod
     def uploaded(cls, upload: Upload) -> "PdfAttachment":
         """Refer to a PDF the provider already has.
@@ -772,19 +811,14 @@ class PdfAttachment:
             The attachment, referring to the uploaded file.
         """
 
-        content = UploadedFile(
-            file_id=upload.file_id,
-            media_type=_PDF_MEDIA_TYPE,
-            provider_name=upload.provider,
-        )
-        return cls(content=content, transport="upload", upload_error=None)
+        return cls(content=_UploadedPdf(upload), transport="upload", upload_error=None)
 
 
 async def attach_pdf(  # noqa: PLR0913 - the step's model, the PDF and the timeout
     *,
     choice: ModelChoice,
     config: Config,
-    model: LedgerModel,
+    model: "LedgerModel",
     output_folder: Path,
     pdf: PdfInfo | PdfRange,
     request_timeout_seconds: float,
@@ -823,7 +857,7 @@ async def attach_pdf(  # noqa: PLR0913 - the step's model, the PDF and the timeo
         If the provider rejects the upload for an invalid API key or as too large.
     """
 
-    data = await _attachment_bytes(pdf)
+    data = await asyncio.to_thread(publication._attachment_bytes, pdf)
     if isinstance(pdf, PdfInfo):
         record = _reusable_upload(
             output_folder=output_folder, pdf=pdf, provider=choice.provider
@@ -887,7 +921,7 @@ async def replace_missing_upload(  # noqa: PLR0913 - the step's model, the PDF a
     attachment: PdfAttachment,
     choice: ModelChoice,
     config: Config,
-    model: LedgerModel,
+    model: "LedgerModel",
     output_folder: Path,
     pdf: PdfInfo | PdfRange,
     request_timeout_seconds: float,
@@ -926,7 +960,7 @@ async def replace_missing_upload(  # noqa: PLR0913 - the step's model, the PDF a
         If the provider rejects the upload for an invalid API key or as too large.
     """
 
-    data = await _attachment_bytes(pdf)
+    data = await asyncio.to_thread(publication._attachment_bytes, pdf)
     logger.info(
         "{provider} no longer has the upload. Uploading {name} again.",
         name=pdf.pdf.name if isinstance(pdf, PdfRange) else pdf.name,

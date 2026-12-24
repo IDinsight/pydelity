@@ -40,6 +40,8 @@ from pydelity.surveying.schemas import PdfSurvey, SurveyOriginal
 from pydelity.utils import files
 from pydelity.utils.fingerprints import fingerprint
 from pydelity.utils.pdf import (
+    PdfInfo,
+    PdfRange,
     _read_snapshot,
     _Snapshot,
     _snapshot_sha256,
@@ -361,6 +363,38 @@ def _answers(folder: Path) -> dict[Path, _Output]:
         for name, entry in (index.outputs | index.candidates).items()
         if Path(name).parent == Path(folder.name)
     }
+
+
+def _attachment_bytes(pdf: PdfInfo | PdfRange) -> bytes:
+    """Get the verified buffer for an upload, replacement or request.
+
+    Parameters
+    ----------
+    pdf
+        The original PDF or its retained in-memory cut.
+
+    Returns
+    -------
+    bytes
+        The bytes for this send. A standalone caller must verify any new read.
+
+    Raises
+    ------
+    PdfError
+        If the selected PDF or range changed after acquisition.
+    """
+
+    original = pdf.source if isinstance(pdf, PdfRange) else pdf
+    source = _source(original.path)
+    if source is None:
+        source = _read_snapshot(original.path)
+    if isinstance(pdf, PdfRange):
+        if source.sha256 != original.sha256 or len(source.data) != original.bytes:
+            raise PdfError(
+                "The selected PDF differs from the range source."
+            )._for_display()
+        return pdf._checked_bytes()
+    return source._checked_bytes(original)
 
 
 def _begin_write(
@@ -2625,7 +2659,11 @@ def _source(path: Path) -> _Snapshot | None:
     active = _ACTIVE.get()
     if active is None:
         return None
-    if active.source is None or active.source.path != path:
+    if (
+        active.source is None
+        or active.source.path != path
+        or active.source.snapshot_sha256 != _snapshot_sha256(active.source.sha256)
+    ):
         raise PdfError("The PDF does not match this call.")._for_display()
     return active.source
 

@@ -463,11 +463,14 @@ async def ask_verifier(
         model=request.ledger(step.model, agent=VERIFIER),
         retry_rule=retry_rule,
     )
+    pdf = request.pdf(step)
+    if attachment._expired():
+        attachment = await attach(pdf=pdf, step=step)
     result, attachment = await _run_with_upload(
         agent=agent,
         agent_name=VERIFIER,
         attachment=attachment,
-        pdf=request.pdf(step),
+        pdf=pdf,
         prompts=prompts,
         step=step,
     )

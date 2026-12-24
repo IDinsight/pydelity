@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-067 to verify the source and the PDF actually attached?`
+`Continue with DEV-068 to bind visible evidence and rebuild proven local images?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

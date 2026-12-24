@@ -8,11 +8,13 @@ carries only those pages.
 
 # Standard Library
 import hashlib
+import re
 
 from contextlib import ContextDecorator
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Lock
+from typing import TYPE_CHECKING
 
 # Third Party Library
 import pymupdf
@@ -20,6 +22,26 @@ import pymupdf
 # Package Library
 from pydelity.errors import PdfError
 from pydelity.utils.fingerprints import fingerprint
+
+if TYPE_CHECKING:
+    # Package Library
+    from pydelity.providers.profiles import PdfTransport
+
+# The bytes used for a survey range depend on these save options.
+_DEFLATE = True
+_GARBAGE = 3
+
+# Surveyors and their reviewers receive an inclusive cut from the verified
+# document. Only cuts depend on the cutter and both PDF runtimes.
+PDF_RANGE_VERSION = 1
+
+# Uploads and inline PDF requests use the verified attachment bytes on every
+# send, including replacements and retries.
+PDF_TRANSPORT_VERSION = 1
+
+# Facts, page views, reports and attachments come from the same immutable
+# buffer used to establish the source's size, page count and identity.
+SNAPSHOT_VERSION = 1
 
 # How a page's stored text is read: ligatures and whitespace as written, only text
 # inside the page's CropBox (PyMuPDF clips to the page's displayed area, despite the
@@ -31,6 +53,28 @@ TEXT_FLAGS = (
     | pymupdf.TEXT_PRESERVE_WHITESPACE
     | pymupdf.TEXT_MEDIABOX_CLIP
 )
+
+
+@dataclass(frozen=True, kw_only=True)
+class _PdfEvidence:
+    """Identify an actual PDF attachment independently of its upload handle."""
+
+    compatibility: str
+    pdf_sha256: str
+    transport: "PdfTransport"
+
+    def _matches(self, *, bounds: tuple[int, int] | None, source_sha256: str) -> bool:
+        """Compare the recorded bytes and today's inputs without another cut."""
+
+        try:
+            return self == _pdf_evidence(
+                bounds=bounds,
+                pdf_sha256=self.pdf_sha256,
+                source_sha256=source_sha256,
+                transport=self.transport,
+            )
+        except ValueError:
+            return False
 
 
 class _QuietPdfMessages(ContextDecorator):
@@ -74,11 +118,23 @@ class _Snapshot:
     data: bytes = field(repr=False)
     path: Path
     sha256: str = field(init=False)
+    snapshot_sha256: str = field(init=False)
 
     def __post_init__(self) -> None:
         """Derive the digest from the buffer that the workers will open."""
 
         object.__setattr__(self, "sha256", hashlib.sha256(self.data).hexdigest())
+        object.__setattr__(self, "snapshot_sha256", _snapshot_sha256(self.sha256))
+
+    def _checked_bytes(self, pdf: "PdfInfo") -> bytes:
+        """Check the retained buffer against the requested PDF before a send."""
+
+        expected = _snapshot_sha256(pdf.sha256)
+        if self.snapshot_sha256 != expected or not pdf._matches_bytes(self.data):
+            raise PdfError(
+                "The attachment does not match the opened PDF."
+            )._for_display()
+        return self.data
 
     def _identity(self, document: pymupdf.Document) -> "PdfInfo":
         """Measure the opened document on the thread that owns it.
@@ -94,6 +150,8 @@ class _Snapshot:
             The identity used for permission, planning and publication.
         """
 
+        if document.stream != self.data or document.is_dirty:
+            raise PdfError("The open PDF differs from the snapshot.")._for_display()
         return PdfInfo(
             bytes=len(self.data),
             page_count=_count_pages(document=document, path=self.path),
@@ -132,6 +190,65 @@ class _Snapshot:
             )._for_display() from None
 
 
+def _attachment_sha256(
+    *, bounds: tuple[int, int] | None, pdf_sha256: str, source_sha256: str
+) -> str:
+    """Bind the actual bytes to the source and, for cuts, the page selection.
+
+    Parameters
+    ----------
+    bounds
+        Inclusive source page indexes or ``None`` for the original.
+    pdf_sha256
+        The digest of the PDF that went to the provider.
+    source_sha256
+        The digest of the verified source.
+
+    Returns
+    -------
+    str
+        The attachment proof before choosing inline delivery or upload.
+    """
+
+    for digest in (pdf_sha256, source_sha256):
+        if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
+            raise ValueError("Invalid PDF digest.")
+    transport = _transport_sha256(source_sha256)
+    if bounds is None:
+        if pdf_sha256 != source_sha256:
+            raise ValueError("The attachment differs from the source PDF.")
+        return transport
+
+    if not isinstance(bounds, tuple):
+        raise ValueError("Invalid page range.")
+    first, last = bounds
+    if type(first) is not int or type(last) is not int or not 0 <= first <= last:
+        raise ValueError("Invalid page range.")
+    return fingerprint(
+        {
+            "bounds": bounds,
+            "deflate": _DEFLATE,
+            "garbage": _GARBAGE,
+            "pdf_sha256": pdf_sha256,
+            "range_version": PDF_RANGE_VERSION,
+            "renderer": [pymupdf.VersionBind, pymupdf.VersionFitz],
+            "transport_sha256": transport,
+        }
+    )
+
+
+def _check_document(*, document: pymupdf.Document, pdf_sha256: str) -> None:
+    """Verify the worker's open buffer before attributing a cut or report to it."""
+
+    data = document.stream
+    if (
+        not isinstance(data, bytes)
+        or hashlib.sha256(data).hexdigest() != pdf_sha256
+        or document.is_dirty
+    ):
+        raise PdfError("The open PDF differs from the verified source.")._for_display()
+
+
 def _count_pages(document: pymupdf.Document, *, path: Path) -> int:
     """Count the pages of a readable PDF.
 
@@ -160,6 +277,27 @@ def _count_pages(document: pymupdf.Document, *, path: Path) -> int:
     if document.page_count == 0:
         raise PdfError(f"{path}: the PDF has no pages")._for_display()
     return document.page_count
+
+
+def _pdf_evidence(
+    *,
+    bounds: tuple[int, int] | None,
+    pdf_sha256: str,
+    source_sha256: str,
+    transport: "PdfTransport",
+) -> _PdfEvidence:
+    """Record the delivery method and attachment observed in a prepared request."""
+
+    if transport not in ("upload", "request"):
+        raise ValueError("Unknown PDF transport.")
+    digest = _attachment_sha256(
+        bounds=bounds, pdf_sha256=pdf_sha256, source_sha256=source_sha256
+    )
+    return _PdfEvidence(
+        compatibility=fingerprint([transport, digest]),
+        pdf_sha256=pdf_sha256,
+        transport=transport,
+    )
 
 
 def _read_snapshot(path: Path) -> _Snapshot:
@@ -210,7 +348,7 @@ def _snapshot_sha256(pdf_sha256: str) -> str:
 
     return fingerprint(
         {
-            "acquisition": "one buffer for size, count, digest, facts and page views",
+            "snapshot_version": SNAPSHOT_VERSION,
             "pdf_sha256": pdf_sha256,
         }
     )
@@ -232,8 +370,7 @@ def _transport_sha256(pdf_sha256: str) -> str:
 
     return fingerprint(
         {
-            "attachment": "same bytes for upload, replacement and inline requests",
-            "ranges": "cut in memory from the verified original",
+            "transport_version": PDF_TRANSPORT_VERSION,
             "snapshot_sha256": _snapshot_sha256(pdf_sha256),
         }
     )
@@ -261,6 +398,15 @@ class PdfInfo:
     path: Path
     sha256: str
 
+    def _matches_bytes(self, data: bytes) -> bool:
+        """Check the bytes about to be sent to the provider."""
+
+        return (
+            isinstance(data, bytes)
+            and len(data) == self.bytes
+            and hashlib.sha256(data).hexdigest() == self.sha256
+        )
+
     @property
     def name(self) -> str:
         """The PDF's file name, without its folder."""
@@ -285,11 +431,30 @@ class PdfRange:
         The PDF the pages were cut from.
     """
 
+    _attachment_sha256: str = field(repr=False)
     _snapshot: _Snapshot = field(repr=False)
     first: int
     last: int
     pdf: PdfInfo
     source: PdfInfo
+
+    def _checked_bytes(self) -> bytes:
+        """Recheck the retained cut and its origin before using its bytes."""
+
+        digest = _attachment_sha256(
+            bounds=(self.first, self.last),
+            pdf_sha256=self.pdf.sha256,
+            source_sha256=self.source.sha256,
+        )
+        if (
+            self.last >= self.source.page_count
+            or self.last - self.first + 1 != self.pdf.page_count
+            or digest != self._attachment_sha256
+        ):
+            raise PdfError(
+                "The attachment does not match the page range."
+            )._for_display()
+        return self._snapshot._checked_bytes(self.pdf)
 
     @staticmethod
     def _label(*, first: int, last: int) -> str:
@@ -342,6 +507,8 @@ def cut_pages(
 
     Raises
     ------
+    PdfError
+        If the open document differs from the source.
     ValueError
         If the pages are not in the source PDF or ``last`` comes before ``first``.
 
@@ -356,19 +523,36 @@ def cut_pages(
         pages.pdf.page_count  # 3
     """
 
-    if not 0 <= first <= last < document.page_count:
+    _check_document(document=document, pdf_sha256=source.sha256)
+    if (
+        type(first) is not int
+        or type(last) is not int
+        or document.page_count != source.page_count
+        or not 0 <= first <= last < document.page_count
+    ):
         raise ValueError(
             f"{source.name}: cannot cut page indexes {first} to {last} from a PDF of "
             f"{document.page_count} pages"
         )
     name = f"{source.path.stem}-pages-{first:04d}-{last:04d}.pdf"
     with pymupdf.open() as part:
-        part.insert_pdf(document, from_page=first, to_page=last)
+        part.insert_pdf(docsrc=document, from_page=first, to_page=last)
         snapshot = _Snapshot(
-            data=part.tobytes(deflate=True, garbage=3), path=Path(name)
+            data=part.tobytes(deflate=_DEFLATE, garbage=_GARBAGE), path=Path(name)
         )
-        pdf = snapshot._identity(part)
-    return PdfRange(_snapshot=snapshot, first=first, last=last, pdf=pdf, source=source)
+    # Measure the attachment from the serialized bytes the provider will get.
+    with snapshot._open() as attachment:
+        pdf = snapshot._identity(attachment)
+    return PdfRange(
+        _attachment_sha256=_attachment_sha256(
+            bounds=(first, last), pdf_sha256=pdf.sha256, source_sha256=source.sha256
+        ),
+        _snapshot=snapshot,
+        first=first,
+        last=last,
+        pdf=pdf,
+        source=source,
+    )
 
 
 @_quiet_pdf_messages
