@@ -95,7 +95,7 @@ from pydelity.utils.pdf import (
 
 if TYPE_CHECKING:
     # Package Library
-    from pydelity.extracting.rendering import UprightImage
+    from pydelity.extracting.rendering import UprightImage, _PageView
 
 # Ledger costs are rounded to this many decimal places of a US dollar.
 _COST_QUANTUM = Decimal("0.000001")
@@ -132,15 +132,31 @@ class _ContentSize(NamedTuple):
 class _Picture(BinaryContent):
     """Keep the render dimensions locally, outside the provider's image metadata."""
 
-    def __init__(self, *, choice: ModelChoice, image: "UprightImage") -> None:
+    def __init__(
+        self,
+        *,
+        choice: ModelChoice,
+        image: "UprightImage",
+        kind: str = "visible",
+        target: tuple[int, int] | None = None,
+    ) -> None:
         """Attach one JPEG with the detail setting the provider accepts."""
 
+        view = image._view
+        if (
+            view is None
+            or view.kind != kind
+            or view.dpi != image.dpi
+            or (target is not None and target != (view.page_index, view.rotation))
+        ):
+            raise _outside_plan()
         detail = choice.profile.image_detail
         super().__init__(
             data=image.data,
             media_type="image/jpeg",
             vendor_metadata=None if detail is None else {"detail": detail},
         )
+        self._view = view
         self.height_px = image.height_px
         self.width_px = image.width_px
 
@@ -191,6 +207,7 @@ class _Signature:
     part_count: int
     snapshot_sha256: str
     uploads: tuple[str, ...]
+    views: tuple["_PageView", ...]
     token: object = field(compare=False, default_factory=object, repr=False)
 
 
@@ -229,6 +246,22 @@ def _attachment_evidence(
     return evidence
 
 
+def _checked_view(*, inputs: _RequestInputs, item: _Picture) -> "_PageView":
+    """Require the right source, role and permission for the picture."""
+
+    view = item._view
+    if view.pdf_sha256 != inputs.pdf_sha256:
+        raise _outside_plan()
+    if view.kind != "visible":
+        if inputs.step != "extraction" or inputs.page_index != view.page_index:
+            raise _outside_plan()
+        if view.kind == "supplement" and inputs.recover_obscured is not True:
+            raise _outside_plan()
+        if view.kind == "sheet" and inputs.agent != "verifier":
+            raise _outside_plan()
+    return view
+
+
 def _content_part(item: UserContent, *, pdf: PdfInfo | None) -> str:
     """Hash an ordered part without keeping text, JPEGs or PDF data."""
 
@@ -237,12 +270,17 @@ def _content_part(item: UserContent, *, pdf: PdfInfo | None) -> str:
     if isinstance(item, CachePoint):
         return fingerprint((item.kind, item.ttl))
     if isinstance(item, _Picture):
+        digest = hashlib.sha256(item.data).hexdigest()
+        if item.media_type != "image/jpeg" or not item._view._matches(
+            height_px=item.height_px, sha256=digest, width_px=item.width_px
+        ):
+            raise _outside_plan()
         return fingerprint(
             (
                 item.kind,
                 item.media_type,
                 len(item.data),
-                hashlib.sha256(item.data).hexdigest(),
+                digest,
                 item.width_px,
                 item.height_px,
                 item.vendor_metadata,
@@ -525,6 +563,7 @@ def _signature(  # noqa: PLR0913 - the prepared request and its source
 
     parts: list[str] = []
     documents: list[BinaryContent | UploadedFile] = []
+    views: list[_PageView] = []
     try:
         for part in message.parts:
             if isinstance(part, SystemPromptPart):
@@ -535,6 +574,11 @@ def _signature(  # noqa: PLR0913 - the prepared request and its source
                 )
                 values = [_content_part(item=item, pdf=pdf) for item in items]
                 parts.append(fingerprint((part.part_kind, values)))
+                views.extend(
+                    _checked_view(inputs=inputs, item=item)
+                    for item in items
+                    if isinstance(item, _Picture)
+                )
                 documents.extend(
                     item
                     for item in items
@@ -564,6 +608,7 @@ def _signature(  # noqa: PLR0913 - the prepared request and its source
             for item in documents
             if isinstance(item, UploadedFile)
         ),
+        views=tuple(views),
     )
 
 

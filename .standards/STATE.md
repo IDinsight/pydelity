@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-068 to bind visible evidence and rebuild proven local images?`
+`Continue with DEV-069 to distinguish historical decoder evidence by agent?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

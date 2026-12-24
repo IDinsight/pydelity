@@ -24,10 +24,10 @@ import math
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import TracebackType
-from typing import Self
+from typing import Literal, Self
 
 # Third Party Library
 import pymupdf
@@ -39,7 +39,14 @@ from pydelity.extracting.schemas import RenderingSettings, Supplement
 from pydelity.pipeline import current as publication
 from pydelity.providers.profiles import PROFILES
 from pydelity.surveying.schemas import Angle
-from pydelity.utils.pdf import _quiet_pdf_messages, _read_snapshot, _Snapshot
+from pydelity.utils.fingerprints import fingerprint
+from pydelity.utils.pdf import (
+    _quiet_pdf_messages,
+    _read_snapshot,
+    _Snapshot,
+    _snapshot_sha256,
+)
+from pydelity.utils.visibility import _visibility_sha256
 
 # PDF points per inch.
 _POINTS_PER_INCH = 72
@@ -51,13 +58,40 @@ _ZOOM_SEARCH_STEPS = 40
 # The units across and down the upright page image in which the model gives boxes.
 GRID = 1000
 
+# Page requests, figure crops and report images must come from the verified
+# source page with the recorded transform, resolution and encoding.
+PAGE_RENDER_VERSION = 1
+
 # How page images and figure crops are made. Crops are 200 DPI PNG images that reach
 # 12 points beyond the figure's box on every side. Page images are JPEG images at
 # quality 90, never above 300 DPI, beyond which a page image shows no more detail.
-# Each page file records these, so changing one extracts the pages again.
+# Crop settings affect the PNGs independently of the model's page image.
 RENDERING_SETTINGS = RenderingSettings(
     crop_dpi=200, crop_margin_pt=12, jpeg_quality=90, max_dpi=300
 )
+
+
+@dataclass(frozen=True, kw_only=True)
+class _PageView:
+    """Keep a rendered view's provenance without retaining its JPEG."""
+
+    compatibility: str
+    dpi: float
+    kind: Literal["visible", "supplement", "sheet"]
+    page_index: int
+    pdf_sha256: str
+    rotation: Angle
+
+    def _matches(self, *, height_px: int, sha256: str, width_px: int) -> bool:
+        """Compare the current recipe and the actual bytes in a request."""
+
+        return self.compatibility == _render_sha256(
+            kind=self.kind,
+            page_index=self.page_index,
+            pdf_sha256=self.pdf_sha256,
+            rotation=self.rotation,
+            settings=[_page_settings(), self.dpi, width_px, height_px, sha256],
+        )
 
 
 def _clamp(value: float, *, high: float, low: float) -> float:
@@ -112,6 +146,37 @@ def _fits_every_provider(*, height_px: int, width_px: int) -> bool:
     return True
 
 
+def _page_settings() -> str:
+    """Identify the JPEG encoding and limits used to choose the page scale."""
+
+    edges = [
+        p.image_max_long_edge_px
+        for p in PROFILES.values()
+        if p.image_max_long_edge_px is not None
+    ]
+    patches = sorted(
+        (p.image_patch_px, p.image_max_patches)
+        for p in PROFILES.values()
+        if p.image_max_patches is not None and p.image_patch_px is not None
+    )
+    return fingerprint(
+        {
+            "jpeg_quality": RENDERING_SETTINGS.jpeg_quality,
+            "long_edge": min(edges, default=None),
+            "max_dpi": RENDERING_SETTINGS.max_dpi,
+            "patches": patches,
+            "points_per_inch": _POINTS_PER_INCH,
+            "zoom_steps": _ZOOM_SEARCH_STEPS,
+        }
+    )
+
+
+def _page_visibility_sha256() -> str:
+    """Check the measured evidence and ordinary target used on every page."""
+
+    return fingerprint([_visibility_sha256(), PAGE_RENDER_VERSION, _page_settings()])
+
+
 def _render_crop(
     document: pymupdf.Document,
     *,
@@ -152,6 +217,24 @@ def _render_crop(
     matrix = pymupdf.Matrix(zoom, zoom).prerotate(rotation)
     pixmap = page.get_pixmap(alpha=False, clip=clip, matrix=matrix)
     return pixmap.tobytes("png")
+
+
+def _render_sha256(
+    *, kind: str, page_index: int, pdf_sha256: str, rotation: Angle, settings: object
+) -> str:
+    """Bind an image to its source, page, turn and applicable render settings."""
+
+    return fingerprint(
+        {
+            "kind": kind,
+            "page_index": page_index,
+            "render_version": PAGE_RENDER_VERSION,
+            "renderer": [pymupdf.VersionBind, pymupdf.VersionFitz],
+            "rotation": rotation,
+            "settings": settings,
+            "snapshot_sha256": _snapshot_sha256(pdf_sha256),
+        }
+    )
 
 
 def _render_upright(
@@ -334,10 +417,68 @@ class UprightImage:
         Its width in pixels.
     """
 
-    data: bytes
+    data: bytes = field(repr=False)
     dpi: float
     height_px: int
     width_px: int
+    _view: _PageView | None = field(default=None, repr=False)
+
+    def _bound(
+        self,
+        *,
+        kind: Literal["visible", "supplement", "sheet"],
+        page_index: int,
+        pdf_sha256: str,
+        rotation: Angle,
+    ) -> Self:
+        """Record the view on the worker immediately after encoding it."""
+
+        digest = hashlib.sha256(self.data).hexdigest()
+        view = _PageView(
+            compatibility=_render_sha256(
+                kind=kind,
+                page_index=page_index,
+                pdf_sha256=pdf_sha256,
+                rotation=rotation,
+                settings=[
+                    _page_settings(),
+                    self.dpi,
+                    self.width_px,
+                    self.height_px,
+                    digest,
+                ],
+            ),
+            dpi=self.dpi,
+            kind=kind,
+            page_index=page_index,
+            pdf_sha256=pdf_sha256,
+            rotation=rotation,
+        )
+        return replace(self, _view=view)
+
+    def _marked(self, data: bytes) -> Self:
+        """Keep marked copies distinct from both clean and supplementary views."""
+
+        marked = replace(self, data=data)
+        view = self._view
+        if view is None:
+            return marked
+        if (
+            view.kind != "visible"
+            or self.dpi != view.dpi
+            or not view._matches(
+                height_px=self.height_px,
+                sha256=hashlib.sha256(self.data).hexdigest(),
+                width_px=self.width_px,
+            )
+        ):
+            raise PdfError("A marked copy needs the original visible page.")
+        return marked._bound(
+            kind="sheet",
+            page_index=view.page_index,
+            pdf_sha256=view.pdf_sha256,
+            rotation=view.rotation,
+        )
 
 
 class PdfWorker:
@@ -450,6 +591,7 @@ class PdfWorker:
         if source is None:
             source = _read_snapshot(self._path)
         self._document = source._open(digest=self._digest)
+        self._source_sha256 = source.sha256
 
     async def call[ResultT](
         self, function: Callable[[pymupdf.Document], ResultT]
@@ -480,6 +622,8 @@ class PdfWorker:
 
         @_quiet_pdf_messages
         def invoke() -> ResultT:
+            """Run the operation with the worker's open PDF."""
+
             return function(document)
 
         # Report writes need the same publication session as the caller.
@@ -530,6 +674,11 @@ class PdfWorker:
         return await self.call(
             lambda document: _render_upright(
                 document, page_index=page_index, rotation=rotation
+            )._bound(
+                kind="visible",
+                page_index=page_index,
+                pdf_sha256=self._source_sha256,
+                rotation=rotation,
             )
         )
 
@@ -540,12 +689,22 @@ class PdfWorker:
         if self._digest is None or not publication.authorized():
             raise PdfError("Supplementary rendering requires permission for this PDF.")
         publication.check_identity(digest=self._digest, recovered=True)
-        try:
-            view = await self.call(
-                lambda document: _supplement(
-                    document, page_index=page_index, rotation=rotation
-                )
+
+        def render(document: pymupdf.Document) -> UprightImage | None:
+            """Bind an available supplement to the permitted target only."""
+
+            image = _supplement(document, page_index=page_index, rotation=rotation)
+            if image is None:
+                return None
+            return image._bound(
+                kind="supplement",
+                page_index=page_index,
+                pdf_sha256=self._source_sha256,
+                rotation=rotation,
             )
+
+        try:
+            view = await self.call(render)
         except Exception:
             # The ordinary render has its own error path. Retry this one on resume.
             return Supplement(

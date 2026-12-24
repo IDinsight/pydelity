@@ -805,7 +805,7 @@ class Supplement(_Output):
 
 
 class PageInputs(_Output):
-    """What a page's extraction depends on, which its fingerprint covers."""
+    """Keep the inputs used to produce the page and its original figures."""
 
     context: PageContext
     """The page's context."""
@@ -825,7 +825,8 @@ class PageInputs(_Output):
     """The version of the extraction and verifier prompts."""
 
     rendering: RenderingSettings
-    """How the page image and the figure crops were made."""
+    """How the page and figures were first rendered. The page fingerprint
+    excludes crop settings. Rebuilt figures have their own current records."""
 
     settings: ExtractionSettings
     """The page extraction settings used."""

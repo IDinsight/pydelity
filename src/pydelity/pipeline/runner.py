@@ -138,6 +138,8 @@ from pydelity.errors import (
 from pydelity.extracting.extraction import (
     FIGURES_FOLDER_NAME,
     PAGES_FOLDER_NAME,
+    _pending_crops,
+    _restore_crops,
     extract_pages,
     page_file_path,
     plan_pages,
@@ -1969,6 +1971,7 @@ async def _extraction(
             page_indexes=run.selected,
             survey=survey,
         )
+        await _restore_crops(folder=config.output_folder, pages=plan, pdf=run.pdf)
         run.pages = {
             page.page_index: page.saved for page in plan if page.saved is not None
         }
@@ -1983,12 +1986,17 @@ async def _extraction(
             survey=survey,
         )
         run.pages.update(
-            {page.page_index: page.saved for page in other if page.saved is not None}
+            {
+                page.page_index: page.saved
+                for page in other
+                if page.saved is not None
+                and not _pending_crops(folder=config.output_folder, page=page.saved)
+            }
         )
         publication.select_outputs(
             expected={
                 f"{PAGES_FOLDER_NAME}/{page.page_index:04d}.json": (
-                    page.fingerprint if page.saved is not None else None
+                    page.fingerprint if page.page_index in run.pages else None
                 )
                 for page in [*plan, *other]
             },
@@ -2541,16 +2549,10 @@ def _load_pages(folder: Path, *, sha256: str | None) -> list[PageFile]:
         publication.check_identity(
             digest=page.inputs.pdf_sha256, recovered=page.inputs.recover_obscured
         )
-        for item in page.items:
-            if (
-                item.figure is not None
-                and item.figure.crop is not None
-                and not publication.asset(folder=folder, name=item.figure.crop)
-            ):
-                raise OutputError(
-                    f"{PAGES_FOLDER_NAME}/{path.name} names the figure image "
-                    f"{item.figure.crop}, which is missing; it cannot be read back"
-                )
+        if _pending_crops(folder=folder, page=page):
+            raise OutputError(
+                f"Cannot verify a figure image for {PAGES_FOLDER_NAME}/{path.name}."
+            )._for_display()
         pages.append(page)
     return pages
 

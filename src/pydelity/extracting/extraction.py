@@ -37,7 +37,8 @@ from pydantic import TypeAdapter
 from pydelity.config.schemas import Config, is_language_tag, standard_language_tag
 from pydelity.costs.budget import PageRequestSize, format_usd
 from pydelity.costs.ledger import LEDGER_FILE_NAME, read_ledger
-from pydelity.errors import PdfError
+from pydelity.errors import OutputError, PdfError
+from pydelity.extracting import rendering
 from pydelity.extracting.llm import (
     ModelPage,
     ModelVerdict,
@@ -63,8 +64,9 @@ from pydelity.extracting.prompts import (
 )
 from pydelity.extracting.readings import resolve_readings
 from pydelity.extracting.rendering import (
-    RENDERING_SETTINGS,
     PdfWorker,
+    _page_visibility_sha256,
+    _render_sha256,
     grid_box_to_points,
 )
 from pydelity.extracting.schemas import (
@@ -126,11 +128,10 @@ from pydelity.utils.coroutines import warn
 from pydelity.utils.files import (
     load_model,
     remove_stale_temp_files,
-    write_bytes_atomic,
     write_model_atomic,
 )
 from pydelity.utils.fingerprints import prompt_hash
-from pydelity.utils.visibility import VISIBILITY_SHA256
+from pydelity.utils.pdf import PdfInfo
 
 # Instructions and a small profile before the survey is available. Count the
 # answer or verdict format separately, along with each available neighbor.
@@ -145,6 +146,14 @@ FIGURES_FOLDER_NAME = "figures"
 
 # The folder in the output folder that holds the page files, ``pages/<NNNN>.json``.
 PAGES_FOLDER_NAME = "pages"
+
+
+@dataclass(frozen=True)
+class _Crop:
+    """The clip and rendering settings for one figure on the displayed page."""
+
+    box: list[float]
+    recipe: str
 
 
 @dataclass(frozen=True)
@@ -275,7 +284,7 @@ def _cost_of_page(*, page_index: int, run: _StepRun) -> str:
 def _crop_box(bbox: Sequence[float], *, context: PageContext) -> list[float]:
     """Choose the part of the page to cut a figure's image from.
 
-    The figure's box is widened by `RENDERING_SETTINGS.crop_margin_pt` on every side
+    The figure box grows by `rendering.RENDERING_SETTINGS.crop_margin_pt` on each side
     and kept inside the page.
 
     Parameters
@@ -302,7 +311,7 @@ def _crop_box(bbox: Sequence[float], *, context: PageContext) -> list[float]:
 
     if not (bbox[2] > bbox[0] and bbox[3] > bbox[1]):
         return [0.0, 0.0, context.width_pt, context.height_pt]
-    margin = RENDERING_SETTINGS.crop_margin_pt
+    margin = rendering.RENDERING_SETTINGS.crop_margin_pt
     return [
         max(bbox[0] - margin, 0.0),
         max(bbox[1] - margin, 0.0),
@@ -311,21 +320,34 @@ def _crop_box(bbox: Sequence[float], *, context: PageContext) -> list[float]:
     ]
 
 
-def _damage(page_file: PageFile, *, output_folder: Path) -> str | None:
-    """Tell why a page file that loaded cannot be used, if it cannot.
+def _crops(page: PageFile) -> dict[str, _Crop]:
+    """Derive each crop from the kept geometry and current PNG settings."""
 
-    Parameters
-    ----------
-    page_file
-        The loaded page file.
-    output_folder
-        The output folder, which the figure crops' paths are relative to.
+    crops = {}
+    context = page.inputs.context
+    for item in page.items:
+        if item.figure is None or item.figure.crop is None:
+            continue
+        box = _crop_box(item.bbox, context=context)
+        recipe = _render_sha256(
+            kind="crop",
+            page_index=page.page_index,
+            pdf_sha256=page.inputs.pdf_sha256,
+            rotation=context.rotation,
+            settings=[
+                item.id,
+                item.bbox,
+                box,
+                rendering.RENDERING_SETTINGS.crop_margin_pt,
+                rendering.RENDERING_SETTINGS.crop_dpi,
+            ],
+        )
+        crops[item.figure.crop] = _Crop(box=box, recipe=recipe)
+    return crops
 
-    Returns
-    -------
-    str | None
-        Why the file is damaged, or ``None`` when it is not.
-    """
+
+def _damage(page_file: PageFile) -> str | None:
+    """Check the page format independently of its replaceable images."""
 
     name = _page_file_name(page_file.page_index)
     found_major = page_file.schema_version.split(".", maxsplit=1)[0]
@@ -335,13 +357,6 @@ def _damage(page_file: PageFile, *, output_folder: Path) -> str | None:
             f"{name} has schema version {page_file.schema_version}; this pydelity "
             f"reads version {major}.x"
         )
-    for item in page_file.items:
-        if (
-            item.figure is not None
-            and item.figure.crop is not None
-            and not publication.asset(folder=output_folder, name=item.figure.crop)
-        ):
-            return f"{name} names the figure image {item.figure.crop}, which is missing"
     return None
 
 
@@ -970,6 +985,50 @@ def _page_items(answer: PageAnswer, context: PageContext) -> _PageItems:
     )
 
 
+def _pending_crops(*, folder: Path, page: PageFile) -> dict[str, _Crop]:
+    """Identify missing or stale images without rendering or changing the page."""
+
+    context = page.inputs.context
+    review = page.verification
+    answer = (
+        review.verdict.corrected
+        if review is not None and review.correction_applied
+        else page.original.answer
+    )
+    if answer is None or context.rotation != page.rotation:
+        raise OutputError("Cannot verify the figure source.")._for_display()
+    if not any(item.figure for item in answer.items) and not any(
+        item.figure for item in page.items
+    ):
+        return {}
+
+    def geometry(items: Sequence[Item]) -> list[tuple[str, list[float], str | None]]:
+        """Include names and boxes so a page cannot redirect a crop."""
+
+        return [
+            (item.id, item.bbox, item.figure.crop)
+            for item in items
+            if item.figure is not None
+        ]
+
+    if geometry(_page_items(answer=answer, context=context).items) != geometry(
+        page.items
+    ):
+        raise OutputError(
+            "The figure boxes differ from the kept answer."
+        )._for_display()
+    return {
+        name: crop
+        for name, crop in _crops(page).items()
+        if not publication._image_matches(
+            folder=folder,
+            name=name,
+            parent=_page_file_name(page.page_index),
+            recipe=crop.recipe,
+        )
+    }
+
+
 def _points_box(
     box: Sequence[int], *, context: PageContext, valid: bool
 ) -> list[float]:
@@ -997,6 +1056,38 @@ def _points_box(
         rotation=context.rotation,
         width_pt=context.width_pt,
     )
+
+
+async def _restore_crops(
+    *, folder: Path, pages: Sequence["PlannedPage"], pdf: PdfInfo
+) -> None:
+    """Restore proven figures on selected pages without opening a model client."""
+
+    pending = []
+    for planned in pages:
+        page = planned.saved
+        if page is None:
+            continue
+        for name, crop in _pending_crops(folder=folder, page=page).items():
+            owner = _page_file_name(page.page_index)
+            publication._crop_owner(folder=folder, name=name, page=owner)
+            pending.append((page, name, crop))
+    if not pending:
+        return
+
+    publication._check_image_writes(folder / name for _, name, _ in pending)
+    (folder / FIGURES_FOLDER_NAME).mkdir(exist_ok=True, parents=True)
+    async with PdfWorker(digest=pdf.sha256, path=pdf.path) as worker:
+        for page, name, crop in pending:
+            data = await worker.crop(
+                box_pt=crop.box, page_index=page.page_index, rotation=page.rotation
+            )
+            publication._write_image(
+                data=data,
+                page=_page_file_name(page.page_index),
+                path=folder / name,
+                recipe=crop.recipe,
+            )
 
 
 def _reusable_page(
@@ -1038,6 +1129,8 @@ def _reusable_page(
     if (
         saved is None
         or saved.fingerprint != expected
+        or saved.inputs.recover_obscured != publication.authorized()
+        or page_fingerprint(saved.inputs) != expected
         or config.overwrite
         or saved.inputs.supplement != evidence.supplement
         or (evidence.supplement.status == "failed" and not evidence.supplement_checked)
@@ -1109,7 +1202,7 @@ def _saved_page(
     loaded = load_model(model_type=PageFile, path=output_folder / name)
     damage = loaded.damage
     if loaded.model is not None:
-        damage = _damage(loaded.model, output_folder=output_folder)
+        damage = _damage(loaded.model)
     if damage is not None and not quiet:
         warn(
             f"{damage}; extracting page {page_index + 1} (index {page_index}) again",
@@ -1251,21 +1344,21 @@ async def _write_page(
         The step's shared state.
     """
 
-    crops = {
-        run.output_folder / item.figure.crop: item
-        for item in page_file.items
-        if item.figure is not None and item.figure.crop is not None
-    }
+    crops = _crops(page_file)
     page_path = run.output_folder / _page_file_name(page_file.page_index)
     if crops:
-        publication._check_image_writes([page_path, *crops])
-    for path, item in crops.items():
+        publication._check_image_writes(
+            [page_path, *(run.output_folder / name for name in crops)]
+        )
+    for name, crop in crops.items():
         data = await run.worker.crop(
-            box_pt=_crop_box(item.bbox, context=context),
+            box_pt=crop.box,
             page_index=page_file.page_index,
             rotation=context.rotation,
         )
-        write_bytes_atomic(data=data, path=path)
+        publication._write_image(
+            data=data, path=run.output_folder / name, recipe=crop.recipe
+        )
 
     write_model_atomic(model=page_file, path=page_path)
 
@@ -1538,13 +1631,15 @@ def page_fingerprint(inputs: PageInputs) -> str:
     """
 
     return publication.request(
-        inputs=inputs.model_dump(mode="json")
+        inputs=inputs.model_dump(
+            exclude={"rendering": {"crop_dpi", "crop_margin_pt"}}, mode="json"
+        )
         | {
             "schema_version": PAGE_SCHEMA_VERSION,
             "recover_obscured": publication.authorized(),
         },
         prompt=publication.page_prompts()[inputs.context.page_index].prompt,
-        visibility_sha256=VISIBILITY_SHA256,
+        visibility_sha256=_page_visibility_sha256(),
     )
 
 
@@ -1578,7 +1673,7 @@ def page_inputs(*, config: Config, page_index: int, survey: PdfSurvey) -> PageIn
         model=config.extraction_model.setting,
         pdf_sha256=survey.inputs.pdf_sha256,
         prompt_version=PROMPT_VERSION,
-        rendering=RENDERING_SETTINGS,
+        rendering=rendering.RENDERING_SETTINGS,
         settings=ExtractionSettings(
             check_retries=settings.check_retries,
             effort=settings.effort,

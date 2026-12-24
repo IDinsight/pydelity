@@ -24,8 +24,8 @@ The user approved the revised plan with SHA-256 prefix
 `d8b72bfc3d9741d4`, including the
 [reuse names](#proposed-reuse-names), [cost and restart cases](#request-counts-and-restart-checks)
 and locked `tony` style. The [two design revisions](#return-from-the-two-reuse-revisions)
-add 20 shared steps before DEV-053. Of 82 approved steps, 54 are complete
-and 28 pending. The 18 batches and 77 primary assignments are unchanged.
+add 20 shared steps before DEV-053. Of 82 approved steps, 55 are complete
+and 27 pending. The 18 batches and 77 primary assignments are unchanged.
 
 [DEV-063](#dev-063--check-the-actual-model-request-before-dispatch)
 checks the prepared request before dispatch.
@@ -36,9 +36,11 @@ keeps the submitted survey and page answers with their checks.
 [DEV-066](#dev-066--choose-between-an-original-a-correction-and-a-fresh-request)
 uses retry evidence to choose an original, a correction or a fresh request.
 [DEV-067](#dev-067--verify-the-source-and-the-pdf-actually-attached)
-checks the original PDF and the bytes attached to each request. Pause before
+checks the original PDF and the bytes attached to each request.
 [DEV-068](#dev-068--bind-visible-evidence-and-rebuild-proven-local-images)
-to bind visible evidence and rebuild proven local images.
+checks visible evidence and rebuilds proven local images. Pause before
+[DEV-069](#dev-069--distinguish-historical-decoder-evidence-by-agent)
+to distinguish historical decoder evidence by agent.
 A newly strict failure on a needed original can require a fresh call under
 normal spending controls. A proven exhausted occurrence alone costs no more.
 Keep `STEPWISE`, `AFTER_IMPLEMENTATION`, no increment and `FULL_DELIVERABLE`.
@@ -16633,7 +16635,7 @@ env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src \
 
 ### DEV-068 — Bind visible evidence and rebuild proven local images
 
-`Status`: `PENDING` `Depends On`: `DEV-067, DEV-007, DEV-008, DEV-023, DEV-024`
+`Status`: `DONE` `Depends On`: `DEV-067, DEV-007, DEV-008, DEV-023, DEV-024`
 `Acceptance`:
 `AC-003, AC-004, AC-005, AC-006, AC-007, AC-008, AC-009, AC-027, AC-028, AC-031`
 
@@ -16663,6 +16665,111 @@ Run `utils/test_visibility.py`, `surveying/test_probe.py` and
 with synthetic visible, overlapping and indeterminate controls. Vary turn, filter, crop margin and report width
 separately. Lose one proven crop, then substitute a linked file. Compare
 render counts, unchanged model evidence, permission and asset ownership.
+
+**Developer results**
+
+- **Problem and correction.** The filter digest described parts of the
+  algorithm in prose. The request checked JPEG bytes without binding them
+  to the source page and turn. A missing crop discarded an otherwise usable
+  extraction. Split these decisions. `VISIBILITY_VERSION` and the applied
+  thresholds, mask and control limits, flags, sample sizes, resolutions
+  and renderer versions identify the filter. Check the facts and their
+  source when sharing a survey. Check the destination before copying.
+- **Views.** Bind each encoded view to `PAGE_RENDER_VERSION`, the snapshot,
+  page, turn, scale limits, resolution, quality, dimensions, role and bytes.
+  Check the ordered views again on each send. Require the visible target
+  before marking it. Keep supplementary views restricted to the permitted
+  target and sheets to its reviewer. Sizing-only patch values do not change
+  an image. These proofs accompany the invocation until DEV-070 records
+  individual outcomes.
+- **Local images.** Retain the original page settings in the page file.
+  Exclude crop margin and DPI from the answer comparison. Check the kept
+  proposal's figure IDs, locations and names, the original page, ownership
+  and the destination before local repair. Check each image's current
+  recipe, source, permission, parent link, digest and file identity. Update
+  only the image and its index link. Report images use their own width and
+  quality. On this Mac, backdating a JPEG also moved its birth time. Allow
+  read-only reuse with the recorded owner, directory, file number and bytes
+  intact. Keep the full identity check for replacement and deletion.
+- **Assessed tree.** Ran in `/Users/tzz/Projects/private/idi/pydelity` on
+  `tz6/evals` at `1687bed338fb066413e6a25955e1dfa5ccc1cf8e`. SHA-256 of
+  `git diff HEAD -- src/pydelity` was
+  `f43d8589f4c55c69bd1cc88c8076253d29647b288b8d5871ac1e741329c80531`.
+  Under `src/pydelity/` changed `utils/visibility.py`, `surveying/facts.py`,
+  `surveying/survey.py`, `extracting/extraction.py`, `extracting/llm.py`,
+  `extracting/overlays.py`, `extracting/rendering.py`, `extracting/schemas.py`,
+  `providers/ledger_model.py`, `pipeline/current.py`, `pipeline/runner.py`
+  and `report/images.py`. Only this plan and the workflow state changed
+  outside those modules.
+- **Required checks.** The following command exited 1 before and after
+  with 32 passes, two failures and five warnings. At `test_probe.py:598`
+  the `first-on` and `all-off` cases expect definite radio states. The
+  fixture assigns the same empty appearance to both states. Preserve
+  `None` when the displayed state cannot be determined.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src \
+  .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=line --disable-warnings --show-capture=no \
+  tests/pydelity/utils/test_visibility.py tests/pydelity/surveying/test_probe.py \
+  tests/pydelity/extracting/test_rendering.py
+```
+
+- **Related checks.** With the same environment and flags, substituted
+  `tests/pydelity/providers/test_ledger_model.py`,
+  `tests/pydelity/test_context_window.py`, `tests/pydelity/extracting/test_overlays.py`,
+  `tests/pydelity/report/test_html.py` and `tests/pydelity/extracting/test_extraction.py`
+  with `-k 'not authorized_page_sends_its_supplement'`. Exit 1 with
+  78 passes, three failures and one deselection. Ran the three failures
+  separately with `pytest.main` against the archived starting source.
+  `test_ledger_model.py:117` expects the provider exception as the cause.
+  `test_extraction.py:728` expects its raw rejection text. Keep both
+  private. The missing-crop test previously failed at line 937 on cleanup
+  of unowned temporary files. It now fails at line 932 because local
+  repair skips the warning and repeat extraction expected by the test.
+- **Offline probes.** Ran `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  in temporary directories with `MockProviders`, dummy credentials and a
+  nonlocal socket guard. Used synthetic forms and figures and the public
+  `irs_form_1040a_1965_scan.pdf` fixture. No test edits.
+  - Repeating [F-012](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-012)
+    with recovery off passed 12 checkbox and radio combinations.
+    Visible controls retained both readings. Overlaps and indistinguishable
+    appearances yielded unknown states in facts and saved page contexts.
+    Both page agents received identical requests across each uncertain pair.
+  - A changed contrast threshold invalidated facts, survey and page. A
+    repeat under that filter reused them. Checked neutral copies in memory
+    before publication. A changed source or filter blocked copying. A page
+    render version change left neutral inputs available.
+  - Checked four turns on all three adapters. Rejected changes to page,
+    turn, source, bytes, dimensions, resolution, quality, effective limits
+    and role. Tested a supplementary label on ordinary bytes without
+    generating supplementary content.
+  - On all three doubles, a missing crop, margin change and DPI change
+    each required one crop render and zero new model requests. In a full
+    two-figure run inspection withheld the damaged result. Estimation
+    reused extraction without writing. Repair preserved the other figure,
+    page bytes and all six prior calls through assembly and readback.
+  - A missing report page needed one render. A width or quality change
+    needed two for the two-page scan. Repeats needed none. Model requests
+    stayed at eight. Refused linked, substituted, damaged and unowned
+    crops. Withheld reports on damaged or substituted images. Rechecking
+    identity at publication also stopped a late hard link and an identical
+    copy introduced after rendering.
+- **Restart and engineering checks.** Compared `git archive HEAD src/pydelity`
+  and the working tree in isolated processes. Five Z cancellations, seven
+  AA preparation failures and four AF partial-page cases matched.
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise` and `git diff --check HEAD`
+  passed. `.venv/bin/interrogate -c /dev/null -f 100` gave 100% on the
+  12 modules. `PYTHONPATH=src .venv/bin/python -B -c` and
+  `.venv/bin/python -I -B -c` verified those imports and each passed 20
+  examples with `doctest.testmod` on Python 3.13.9.
+- **Limits and pause.** No live calls, spending, private documents,
+  concealed-content recovery, changes to saved runs or formal verification.
+  Preserve the recovery frame and Group 7 dispositions. Pause before
+  DEV-069 with 55 of 82 complete. Suggested commit
+  `fix(extraction): verify visible evidence and rebuild local images`.
 
 ---
 

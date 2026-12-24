@@ -38,11 +38,13 @@ _FIELD_ERRORS = (
 _MAX_CONTROL_SIDE = 1024
 # Bound the work for a single-channel opacity or clipping mask.
 _MAX_MASK_PIXELS = 3000 * 3000
+_MAX_SAMPLE_SIDE = 3000
 _MAX_SIDE = 20_000
 _MIN_CONTRAST = 24
 _MIN_COVERAGE = 16
 _OPAQUE = 255
 _SAMPLE_DPI = 144
+_SECOND_SAMPLE_DPI = 200
 _TEXT_FIELDS = (
     pymupdf.PDF_WIDGET_TYPE_COMBOBOX,
     pymupdf.PDF_WIDGET_TYPE_LISTBOX,
@@ -52,38 +54,10 @@ _TILE = 32
 
 type _Character = tuple[int, float, float]
 
-VISIBILITY_SHA256 = fingerprint(
-    {
-        "controls": [
-            "isolated widget, normal appearances, displayed ink and distinct interiors",
-            "reject overlap and extra clips, count visible spans",
-            "allow only thin rectangular frames outside whole interior pixels",
-            "separate labels from uncertain controls and text and choice fields",
-            "check path clips, image and soft masks, groups and shading over graphics",
-            "at uncertain controls require independent page or annotation graphics",
-            "require self-contained resources and visible layers for both appearances",
-            _CONTROL_MARGIN,
-            _CONTROL_STATES,
-            _MAX_CONTROL_SIDE,
-        ],
-        "glyphs": [
-            "uncovered glyph coverage with displayed contrast and complete spans",
-            "measure image, path and text coverage inside clips at overlaps",
-            "require exposed ink on shaped fills, stencils and transformed images",
-            "exclude covered glyphs before measuring page lines and replacements",
-            "ignore transparent paint, groups and empty opacity masks",
-            _MAX_MASK_PIXELS,
-            "keep complete field spans after opaque replacement of earlier text",
-            "keep visible list options without inferring a selection",
-            _MAX_SIDE,
-            _MIN_COVERAGE,
-            TEXT_FLAGS | pymupdf.TEXT_IGNORE_ACTUALTEXT,
-        ],
-        "minimum_contrast": _MIN_CONTRAST,
-        "renderer": [pymupdf.VersionBind, pymupdf.VersionFitz],
-        "sample_dpi": _SAMPLE_DPI,
-    }
-)
+# Facts, page text and model guides require evidence of displayed ink.
+# Change this only when older measurements cannot establish that guarantee.
+VISIBILITY_VERSION = 1
+
 VISIBLE_PAGE = (
     "Use only the displayed pages and supplied evidence. Never search the PDF for "
     "hidden layers, covered text or undisplayed form values."
@@ -2206,6 +2180,30 @@ def _uncovered(
     return candidates
 
 
+def _visibility_sha256() -> str:
+    """Identify the filter that measured visible text and individual controls."""
+
+    return fingerprint(
+        {
+            "control_margin": _CONTROL_MARGIN,
+            "control_states": _CONTROL_STATES,
+            "control_types": _CONTROL_TYPES,
+            "max_control_side": _MAX_CONTROL_SIDE,
+            "max_mask_pixels": _MAX_MASK_PIXELS,
+            "max_sample_side": _MAX_SAMPLE_SIDE,
+            "max_side": _MAX_SIDE,
+            "minimum_contrast": _MIN_CONTRAST,
+            "minimum_coverage": _MIN_COVERAGE,
+            "opaque": _OPAQUE,
+            "renderer": [pymupdf.VersionBind, pymupdf.VersionFitz],
+            "sample_dpi": [_SAMPLE_DPI, _SECOND_SAMPLE_DPI],
+            "text_fields": _TEXT_FIELDS,
+            "text_flags": TEXT_FLAGS | pymupdf.TEXT_IGNORE_ACTUALTEXT,
+            "visibility_version": VISIBILITY_VERSION,
+        }
+    )
+
+
 def _visible(
     page: pymupdf.Page, *, flags: int
 ) -> tuple[set[_Character], pymupdf.TextPage | None]:
@@ -2221,8 +2219,8 @@ def _visible(
     # A narrow stroke can land on whole pixels at 144 dpi. Check its edges
     # at 200 dpi when the box has contrast but the mask is uniform.
     visible = set()
-    limit = 3000 / max(bounds.width, bounds.height)
-    for dpi in (_SAMPLE_DPI, 200):
+    limit = _MAX_SAMPLE_SIDE / max(bounds.width, bounds.height)
+    for dpi in (_SAMPLE_DPI, _SECOND_SAMPLE_DPI):
         if not candidates:
             break
         zoom = min(dpi / 72, limit)

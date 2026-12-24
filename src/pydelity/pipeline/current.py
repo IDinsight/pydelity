@@ -26,6 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 # Package Library
 from pydelity.assembling.schemas import DecisionAnswerFile
 from pydelity.errors import ConfigError, OutputError, PdfError
+from pydelity.extracting import rendering
 from pydelity.extracting.readings import _grids_checked
 from pydelity.extracting.schemas import (
     PageFile,
@@ -47,7 +48,7 @@ from pydelity.utils.pdf import (
     _snapshot_sha256,
     _transport_sha256,
 )
-from pydelity.utils.visibility import VISIBILITY_SHA256
+from pydelity.utils.visibility import _visibility_sha256
 from pydelity.verifying.schemas import (
     BreakCheckResult,
     BreakFile,
@@ -175,7 +176,9 @@ class _Output(BaseModel):
             pdf_sha256=pdf_sha256,
             prompt_sha256=self.prompt_sha256,
             transport=name == "pdf_survey.json",
-            visibility_sha256=VISIBILITY_SHA256,
+            visibility_sha256=rendering._page_visibility_sha256()
+            if name.startswith("pages/")
+            else _visibility_sha256(),
         )
 
 
@@ -274,6 +277,9 @@ class _Session:
     direct: bool | None
     neutral: bool
     asset_hashes: dict[Path, str] = field(default_factory=dict)
+    # Read-only proof for images with a changed birth time. It never grants
+    # permission to replace or remove a file.
+    backdated_images: dict[Path, _File] = field(default_factory=dict)
     # Keep the last committed bytes separate from in-progress changes such
     # as the first half of a domain and coverage pair.
     bindings: dict[Path, tuple[_File, bytes]] = field(default_factory=dict, repr=False)
@@ -824,6 +830,27 @@ def _clean_writes(folder: Path) -> list[Path]:
         return removed
 
 
+def _crop_owner(*, folder: Path, name: str, page: str) -> _Output:
+    """Require a previously published crop of the same intact page."""
+
+    active = _ACTIVE.get()
+    if active is None or folder != active.selected:
+        raise OutputError("The crop needs its original output folder.")._for_display()
+    index = active.indexes[folder]
+    owner = index.owned_files.get(name)
+    parent = index._lookup(page)
+    if (
+        parent is None
+        or owner is None
+        or owner.file != name
+        or owner.sha256 != parent.dependencies.get(name)
+        or not _owns_output(digest=parent.sha256, folder=folder, name=page)
+        or not _matches_bytes(entry=parent, path=folder / page)
+    ):
+        raise OutputError("Cannot verify the original figure crop.")._for_display()
+    return parent
+
+
 def _dependencies(*, index: _Index, name: str, value: dict[str, Any]) -> dict[str, str]:
     """Capture the exact files used to build this output."""
 
@@ -1178,6 +1205,80 @@ def _generated(name: str, *, shared: bool) -> bool:
     )
 
 
+def _image_fingerprint(
+    *, folder: Path, index: _Index, owner: _File, recipe: str, stat: os.stat_result
+) -> str:
+    """Identify the encoded image, its original owner and the file we can read.
+
+    Backdating a JPEG on macOS can also move its birth time. Bind the folder
+    and file numbers independently for reuse. Replacement and deletion still
+    require the complete original file record, including its birth time.
+    """
+
+    directory = folder.stat()
+    return fingerprint(
+        [
+            index.pdf_sha256,
+            index.recover_obscured,
+            owner.file,
+            owner.file_id,
+            owner.sha256,
+            recipe,
+            directory.st_dev,
+            directory.st_ino,
+            stat.st_dev,
+            stat.st_ino,
+        ]
+    )
+
+
+def _image_matches(
+    *, folder: Path, name: str, parent: str, recipe: str, sha256: str | None = None
+) -> bool:
+    """Check the parent link, provenance and owned bytes before reusing an image."""
+
+    bound = _locate(folder / name)
+    if bound is None:
+        return False
+    index, key = bound
+    entry = index.outputs.get(key)
+    owner = index.owned_files.get(key)
+    link = index._lookup(parent)
+    stat = _stat(folder / name)
+    if entry is None or owner is None or link is None or stat is None:
+        return False
+    return (
+        _single_file(stat)
+        and key == name
+        and owner.file == name
+        and owner.sha256 == entry.sha256 == link.dependencies.get(name)
+        and (sha256 is None or entry.sha256 == f"sha256:{sha256}")
+        and not entry.dependencies
+        and entry.fingerprint
+        == _image_fingerprint(
+            folder=folder, index=index, owner=owner, recipe=recipe, stat=stat
+        )
+        and _image_unchanged(folder=folder, owner=owner, stat=stat)
+    )
+
+
+def _image_unchanged(*, folder: Path, owner: _File, stat: os.stat_result) -> bool:
+    """Pin the exact file for later checks after the recipe and identity match."""
+
+    name = owner.file
+    current = _file_record(
+        folder=folder, key=name, name=name, sha256=owner.sha256, stat=stat
+    )
+    if not _matches_file(expected=current, folder=folder, key=name):
+        return False
+    if current != owner:
+        active = _ACTIVE.get()
+        if active is None or getattr(stat, "st_birthtime", None) != stat.st_mtime:
+            return False
+        active.backdated_images[folder / name] = current
+    return True
+
+
 def _in_recovered(path: Path) -> bool:
     """Recognize reserved paths even when their index is missing."""
 
@@ -1371,6 +1472,18 @@ def _matches_bytes(*, entry: _Output, path: Path) -> bool:
 
     bound = _locate(path)
     try:
+        if bound is not None and _is_asset(bound[1]):
+            index, name = bound
+            active = _ACTIVE.get()
+            owner = index.owned_files.get(name)
+            if active is None or owner is None or owner.file != name:
+                return False
+            expected = active.backdated_images.get(path, owner)
+            return (
+                expected.sha256 == owner.sha256 == entry.sha256
+                and entry.fingerprint != entry.suspended_fingerprint(name)
+                and _matches_file(expected=expected, folder=active.selected, key=name)
+            )
         return _matches_data(
             data=path.read_bytes(), entry=entry, name=bound[1] if bound else path.name
         )
@@ -1460,9 +1573,16 @@ def _matches_facts(
         and active.preview_facts is not None
     ):
         return active.preview_facts == expected
-    if entry is None or entry.dependencies:
-        return False
     path = folder / "pdf_facts.json"
+    if (
+        active is None
+        or entry is None
+        or entry.dependencies
+        or not entry.visible_inputs(
+            name=path.name, pdf_sha256=active.indexes[folder].pdf_sha256
+        )
+    ):
+        return False
     _locate(path)
     try:
         data = path.read_bytes()
@@ -1510,7 +1630,8 @@ def _matches_file(
             return False
         if _digest(handle.read()) != expected.sha256:
             return False
-    return os.path.samestat(s1=stat, s2=path.lstat())
+    after = path.lstat()
+    return _single_file(after) and os.path.samestat(s1=stat, s2=after)
 
 
 def _matches_page(page: PageFile) -> bool:
@@ -1833,7 +1954,14 @@ def _proposal_digest(data: bytes) -> str:
     return schema_rules.canonical_sha256(schema)
 
 
-def _publish(*, data: bytes, path: Path, snapshot: _Output | None = None) -> None:
+def _publish(
+    *,
+    crop_owner: _Output | None = None,
+    data: bytes,
+    image_recipe: str | None = None,
+    path: Path,
+    snapshot: _Output | None = None,
+) -> None:
     """Commit a file and publish its hash only after replacement succeeds."""
 
     bound = _locate(path)
@@ -1858,6 +1986,10 @@ def _publish(*, data: bytes, path: Path, snapshot: _Output | None = None) -> Non
         return
     _withdraw(folder=folder, index=index, names={name}, replacement=entry)
     files.replace_bytes(data=data, path=path)
+    if image_recipe is not None:
+        entry.fingerprint = _published_image(
+            folder=folder, index=index, name=name, recipe=image_recipe
+        )
     if name == "run.json":
         index.dependencies.pop(name, None)
     if name == "schema_proposed.json":
@@ -1865,6 +1997,9 @@ def _publish(*, data: bytes, path: Path, snapshot: _Output | None = None) -> Non
         entry.fingerprint = _schema_fingerprint(entry=entry, index=index)
         index.proposal_sha256 = ()
     index.outputs[name] = entry
+    if crop_owner is not None:
+        # The unchanged page stays suspended until every crop is ready.
+        crop_owner.dependencies[name] = entry.sha256
     try:
         _save(folder=folder, index=index)
     except BaseException:
@@ -1892,6 +2027,22 @@ def _publish_report(*, data: bytes, folder: Path, index: _Index) -> None:
         # An input or the report itself changed during the index write.
         _withdraw(folder=folder, index=index, names={"report.html"})
         raise
+
+
+def _published_image(*, folder: Path, index: _Index, name: str, recipe: str) -> str:
+    """Bind the render to the file installed by the completed rename."""
+
+    owner = index.owned_files[name]
+    stat = (folder / name).lstat()
+    if not _single_file(stat) or not _owned(
+        expected=owner, folder=folder, name=name, stat=stat
+    ):
+        raise OutputError(
+            "The rendered image changed during publication."
+        )._for_display()
+    return _image_fingerprint(
+        folder=folder, index=index, owner=owner, recipe=recipe, stat=stat
+    )
 
 
 def _recover_replacements(
@@ -2991,6 +3142,27 @@ def _write_folder(*, active: _Session, path: Path) -> Path:
     raise OutputError("Cannot write outside the selected output.")._for_display()
 
 
+def _write_image(
+    *, data: bytes, page: str | None = None, path: Path, recipe: str
+) -> None:
+    """Publish a newly encoded image and refresh a retained page's link."""
+
+    active = _ACTIVE.get()
+    if active is None or active.inspecting:
+        raise OutputError("An image needs a writable output session.")._for_display()
+    with active.lock:
+        bound = _locate(path)
+        if bound is None or not bound[1].startswith(("figures/", "report/pages/")):
+            raise OutputError("Invalid image path.")._for_display()
+        index, name = bound
+        parent = None
+        if page is not None:
+            parent = _crop_owner(folder=active.selected, name=name, page=page)
+        _publish(crop_owner=parent, data=data, image_recipe=recipe, path=path)
+        active.backdated_images.pop(path, None)
+        active.asset_hashes[path] = index.outputs[name].sha256
+
+
 def asset(*, folder: Path, name: str, sha256: str | None = None) -> bool:
     """Check a relative image link and the bytes of its target."""
 
@@ -3564,7 +3736,9 @@ def snapshot(path: Path, *, source: Path | None = None) -> None:
         with active.lock:
             data = read(source)
             saved = active.indexes[active.root]._lookup(source.name)
-            if saved is None:
+            if saved is None or not saved.visible_inputs(
+                name=source.name, pdf_sha256=active.indexes[active.selected].pdf_sha256
+            ):
                 raise FileNotFoundError(source)
             entry = saved.model_copy(deep=True)
             _publish(data=data, path=path, snapshot=entry)

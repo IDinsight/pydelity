@@ -81,20 +81,30 @@ def _content(*, choice: ModelChoice, page: "PageInput", text: str) -> list[UserC
     for shown in page.neighbors:
         parts = [
             neighbor_label(shown.neighbor, context=page.context),
-            _Picture(choice=choice, image=shown.image),
+            _Picture(
+                choice=choice,
+                image=shown.image,
+                target=(shown.neighbor.page_index, shown.neighbor.rotation),
+            ),
         ]
         if shown.neighbor.page_index < page.context.page_index:
             before += parts
         else:
             after += parts
     extra: list[UserContent] = []
+    target = (page.context.page_index, page.context.rotation)
     if page.supplement is not None:
         text += "\n" + VISIBLE_TARGET
-        extra = [SUPPLEMENT, _Picture(choice=choice, image=page.supplement)]
+        extra = [
+            SUPPLEMENT,
+            _Picture(
+                choice=choice, image=page.supplement, kind="supplement", target=target
+            ),
+        ]
     return [
         *before,
         text,
-        _Picture(choice=choice, image=page.image),
+        _Picture(choice=choice, image=page.image, target=target),
         *extra,
         *after,
         CachePoint(),
@@ -381,7 +391,14 @@ async def ask_verifier(  # noqa: PLR0913 - page, model and the submitted evidenc
     content.append(overlays.legend)
     for number, sheet in enumerate(overlays.sheets, start=1):
         content.append(f"{SHEET_LABEL} {number} of {len(overlays.sheets)}.")
-        content.append(_Picture(choice=model.choice, image=sheet))
+        content.append(
+            _Picture(
+                choice=model.choice,
+                image=sheet,
+                kind="sheet",
+                target=(context.page_index, context.rotation),
+            )
+        )
     result = await _run(
         agent,
         agent_name=VERIFIER,

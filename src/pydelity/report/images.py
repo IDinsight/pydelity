@@ -15,12 +15,12 @@ import pymupdf
 from loguru import logger
 
 # Package Library
+from pydelity.extracting.rendering import _render_sha256
 from pydelity.pipeline import current as publication
 from pydelity.report.schemas import PageImage, ReportManifest
 from pydelity.schema_versions import MANIFEST_SCHEMA_VERSION
 from pydelity.utils.files import (
     load_model,
-    write_bytes_atomic,
     write_model_atomic,
 )
 from pydelity.utils.pdf import _check_document, _snapshot_sha256
@@ -55,6 +55,18 @@ def _image_path(index: int) -> str:
     return f"{REPORT_FOLDER_NAME}/pages/{index:04d}.jpg"
 
 
+def _image_recipe(*, image: PageImage, pdf_sha256: str) -> str:
+    """Identify a displayed report page independently of the extraction scale."""
+
+    return _render_sha256(
+        kind="report",
+        page_index=image.index,
+        pdf_sha256=pdf_sha256,
+        rotation=0,
+        settings=[_PAGE_WIDTH_PX, _JPEG_QUALITY, image.width_px, image.height_px],
+    )
+
+
 def _known_images(
     *, manifest_path: Path, page_count: int, pdf_sha256: str
 ) -> list[PageImage]:
@@ -78,6 +90,7 @@ def _known_images(
     saved = load_model(model_type=ReportManifest, path=manifest_path).model
     if (
         saved is None
+        or not publication._owns_file(path=manifest_path)
         or saved.schema_version != MANIFEST_SCHEMA_VERSION
         or saved.pdf_sha256 != pdf_sha256
         or saved.snapshot_sha256 != _snapshot_sha256(pdf_sha256)
@@ -90,7 +103,9 @@ def _known_images(
     return saved.pages
 
 
-def _render_page(*, document: pymupdf.Document, index: int, path: Path) -> PageImage:
+def _render_page(
+    *, document: pymupdf.Document, index: int, path: Path, pdf_sha256: str
+) -> PageImage:
     """Render one displayed page as a JPEG image and save it atomically.
 
     Parameters
@@ -101,6 +116,8 @@ def _render_page(*, document: pymupdf.Document, index: int, path: Path) -> PageI
         The page's index.
     path
         The image file to write.
+    pdf_sha256
+        The digest of the verified worker document.
 
     Returns
     -------
@@ -113,14 +130,17 @@ def _render_page(*, document: pymupdf.Document, index: int, path: Path) -> PageI
     zoom = _PAGE_WIDTH_PX / page.rect.width
     pixmap = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom))
     data = pixmap.tobytes(jpg_quality=_JPEG_QUALITY, output="jpg")
-    write_bytes_atomic(data=data, path=path)
-    return PageImage(
+    image = PageImage(
         file=_image_path(index),
         height_px=pixmap.height,
         index=index,
         sha256=hashlib.sha256(data).hexdigest(),
         width_px=pixmap.width,
     )
+    publication._write_image(
+        data=data, path=path, recipe=_image_recipe(image=image, pdf_sha256=pdf_sha256)
+    )
+    return image
 
 
 def render_pages(
@@ -156,8 +176,12 @@ def render_pages(
         index: output_folder / _image_path(index)
         for index in range(document.page_count)
         if not known
-        or not publication.asset(
-            folder=output_folder, name=known[index].file, sha256=known[index].sha256
+        or not publication._image_matches(
+            folder=output_folder,
+            name=known[index].file,
+            parent=f"{REPORT_FOLDER_NAME}/{MANIFEST_FILE_NAME}",
+            recipe=_image_recipe(image=known[index], pdf_sha256=pdf_sha256),
+            sha256=known[index].sha256,
         )
     }
     if pending:
@@ -165,7 +189,9 @@ def render_pages(
         publication._check_destination(folder / "pages")
         (folder / "pages").mkdir(exist_ok=True, parents=True)
     images = [
-        _render_page(document=document, index=index, path=pending[index])
+        _render_page(
+            document=document, index=index, path=pending[index], pdf_sha256=pdf_sha256
+        )
         if index in pending
         else known[index]
         for index in range(document.page_count)

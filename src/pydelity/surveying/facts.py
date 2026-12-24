@@ -33,7 +33,7 @@ from pydelity.surveying.schemas import (
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import load_model, write_model_atomic
 from pydelity.utils.pdf import PdfInfo
-from pydelity.utils.visibility import VISIBILITY_SHA256
+from pydelity.utils.visibility import _visibility_sha256
 
 # How much of a repeated line the summary quotes.
 _QUOTED_CHARS = 60
@@ -372,6 +372,8 @@ def _saved_facts(
     current = (
         saved.model is not None
         and saved.model.fingerprint == expected
+        and saved.model.probe_version == PROBE_VERSION
+        and saved.model.schema_version == FACTS_SCHEMA_VERSION
         and saved.model.pdf.sha256 == pdf.sha256
         and saved.model.pdf.bytes == pdf.bytes
         and saved.model.pdf.page_count == pdf.page_count
@@ -493,7 +495,7 @@ def facts_fingerprint(pdf_sha256: str) -> str:
             "schema_version": FACTS_SCHEMA_VERSION,
         },
         prompt=None,
-        visibility_sha256=VISIBILITY_SHA256,
+        visibility_sha256=_visibility_sha256(),
     )
 
 

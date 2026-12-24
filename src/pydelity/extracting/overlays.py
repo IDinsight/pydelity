@@ -4,13 +4,14 @@
 import json
 
 from collections.abc import Iterator
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 
 # Third Party Library
 import pymupdf
 
 # Package Library
-from pydelity.extracting.rendering import GRID, RENDERING_SETTINGS, UprightImage
+from pydelity.extracting import rendering
+from pydelity.extracting.rendering import GRID, UprightImage
 from pydelity.extracting.schemas import PageAnswer
 from pydelity.extracting.validators import Proposal, proposals
 
@@ -153,9 +154,9 @@ def _render(sheet: _Sheet, *, image: UprightImage, size: float) -> UprightImage:
         for mark in sheet.marks:
             _draw(mark, page=page, size=size)
         data = page.get_pixmap().tobytes(
-            "jpeg", jpg_quality=RENDERING_SETTINGS.jpeg_quality
+            "jpeg", jpg_quality=rendering.RENDERING_SETTINGS.jpeg_quality
         )
-    return replace(image, data=data)
+    return image._marked(data)
 
 
 @dataclass(frozen=True)
