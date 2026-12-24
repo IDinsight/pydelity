@@ -14,7 +14,7 @@ from pydantic_ai import Agent, ModelRetry, RunContext
 
 # Package Library
 from pydelity.extracting.schemas import PageFile
-from pydelity.providers.factory import structured_output
+from pydelity.providers.factory import _agent
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.review import BreakCheckName
 from pydelity.utils.check_retries import RetryRule
@@ -80,11 +80,11 @@ def create_break_agent(  # noqa: PLR0913 - the agent's name, its pages and setti
         The agent, to be run once.
     """
 
-    created: Agent[None, BreakVerdict] = Agent(
-        model,
+    created: Agent[None, BreakVerdict] = _agent(
+        check_retries=check_retries,
         instructions=instructions,
-        output_type=structured_output(model, BreakVerdict),
-        retries={"output": check_retries},
+        model=model,
+        output_type=BreakVerdict,
     )
     label = _break_label(earlier, agent=agent)
 

@@ -29,7 +29,7 @@ from pydelity.costs.budget import (
 )
 from pydelity.errors import ProviderError, SurveyError
 from pydelity.pipeline import current as publication
-from pydelity.providers.factory import ignore_events
+from pydelity.providers.factory import _run_model
 from pydelity.providers.ledger_model import LedgerModel, _fallback
 from pydelity.providers.profiles import PdfTransport
 from pydelity.providers.uploads import (
@@ -107,7 +107,7 @@ async def _run_agent[OutputT](
         CachePoint(),
     ]
     try:
-        return await agent.run(content, event_stream_handler=ignore_events)
+        return await _run_model(agent=agent, content=content, streamed=True)
     except ProviderError as error:
         if attachment.upload_error is None:
             raise

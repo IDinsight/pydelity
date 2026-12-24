@@ -29,7 +29,7 @@ from pydelity.extracting.schemas import (
 )
 from pydelity.extracting.text_layer import PageText
 from pydelity.extracting.validators import retry_message, run_checks
-from pydelity.providers.factory import structured_output
+from pydelity.providers.factory import _agent
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.review import ExtractionCheckName
 from pydelity.utils.check_retries import RetryRule, failure_groups
@@ -88,13 +88,11 @@ def create_extraction_agent(  # noqa: PLR0913 - the model, its checks and its re
         The agent, to be run once.
     """
 
-    agent: Agent[None, PageAnswer] = Agent(
-        model,
+    agent: Agent[None, PageAnswer] = _agent(
+        check_retries=check_retries,
         instructions=instructions,
-        output_type=structured_output(
-            model, PageAnswer if context.styles else TextOnlyPageAnswer
-        ),
-        retries={"output": check_retries},
+        model=model,
+        output_type=PageAnswer if context.styles else TextOnlyPageAnswer,
     )
 
     @agent.output_validator
@@ -174,13 +172,11 @@ def create_verifier_agent(  # noqa: PLR0913 - the model, its checks and its retr
         The agent, to be run once.
     """
 
-    agent: Agent[None, VerifierVerdict] = Agent(
-        model,
+    agent: Agent[None, VerifierVerdict] = _agent(
+        check_retries=check_retries,
         instructions=instructions,
-        output_type=structured_output(
-            model, VerifierVerdict if context.styles else TextOnlyVerifierVerdict
-        ),
-        retries={"output": check_retries},
+        model=model,
+        output_type=VerifierVerdict if context.styles else TextOnlyVerifierVerdict,
     )
 
     @agent.output_validator

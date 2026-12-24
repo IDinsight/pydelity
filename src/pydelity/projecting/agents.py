@@ -24,6 +24,7 @@ accepted as it is, and the caller keeps the answer.
 import re
 
 from collections.abc import Callable, Mapping
+from typing import cast
 
 # Third Party Library
 from loguru import logger
@@ -40,7 +41,7 @@ from pydelity.projecting.schemas import (
     WindowVerifierVerdict,
 )
 from pydelity.projecting.validators import retry_message
-from pydelity.providers.factory import structured_output
+from pydelity.providers.factory import _agent
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.review import CheckFailure, ProjectionCheckName
 from pydelity.utils.check_retries import RetryRule, failure_groups
@@ -124,12 +125,13 @@ def create_projector_agent(  # noqa: PLR0913 - the request's parts and checks
         The agent, to be run once.
     """
 
-    created: Agent[None, WindowAnswer] = Agent(
-        model,
+    created: Agent[None, WindowAnswer] = _agent(
         capabilities=[ProjectionOutput()],
+        check_retries=check_retries,
         instructions=instructions,
-        output_type=structured_output(model, WindowAnswer, strict=False),
-        retries={"output": check_retries},
+        model=model,
+        output_type=WindowAnswer,
+        strict=False,
     )
 
     @created.output_validator
@@ -207,12 +209,17 @@ def create_verifier_agent(  # noqa: PLR0913 - the request's parts and checks
         The agent, to be run once.
     """
 
-    created: Agent[None, WindowVerifierVerdict | _RejectedVerdict] = Agent(
-        model,
-        capabilities=[ProjectionOutput(verifier=True)],
-        instructions=instructions,
-        output_type=structured_output(model, WindowVerifierVerdict, strict=False),
-        retries={"output": check_retries},
+    # The decoder can reject a correction without adding a rejection to the schema.
+    created = cast(
+        Agent[None, WindowVerifierVerdict | _RejectedVerdict],
+        _agent(
+            capabilities=[ProjectionOutput(verifier=True)],
+            check_retries=check_retries,
+            instructions=instructions,
+            model=model,
+            output_type=WindowVerifierVerdict,
+            strict=False,
+        ),
     )
 
     @created.output_validator

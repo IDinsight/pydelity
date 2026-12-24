@@ -12,7 +12,7 @@ stream.
 # Standard Library
 import math
 
-from collections.abc import AsyncGenerator, AsyncIterable, Iterator
+from collections.abc import AsyncGenerator, AsyncIterable, Iterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 
@@ -22,12 +22,15 @@ from google.genai import Client
 from google.genai.types import HttpOptions, HttpRetryOptions
 from openai import AsyncOpenAI
 from openai.types import responses
-from pydantic_ai import NativeOutput, PromptedOutput, RunContext
+from pydantic import BaseModel
+from pydantic_ai import Agent, AgentRunResult, NativeOutput, PromptedOutput, RunContext
+from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.messages import (
     AgentStreamEvent,
     ModelResponse,
     ModelResponseStreamEvent,
     TextPart,
+    UserContent,
 )
 from pydantic_ai.models import Model
 from pydantic_ai.models.anthropic import AnthropicModel
@@ -54,7 +57,7 @@ from pydelity.config.schemas import (
     TranslationConfig,
 )
 from pydelity.providers.ledger_model import LedgerContext, LedgerModel
-from pydelity.providers.profiles import PROFILES, ModelChoice, OutputMode
+from pydelity.providers.profiles import ModelChoice, OutputMode, _AnswerFormat
 
 # Milliseconds in a second, for google-genai's timeout.
 _MS_PER_SECOND = 1_000
@@ -158,6 +161,34 @@ class _ProjectionModel(OpenAIResponsesModel):
         return _ProjectionStream
 
 
+def _agent[OutputT: BaseModel](  # noqa: PLR0913 - the output contract and optional decoder
+    *,
+    capabilities: Sequence[AbstractCapability[None]] = (),
+    check_retries: int,
+    instructions: str,
+    model: LedgerModel,
+    output_type: type[OutputT],
+    strict: bool | None = None,
+) -> Agent[None, OutputT]:
+    """Give the agent and the request planner the same answer contract."""
+
+    model._answer = _AnswerFormat(
+        check_retries=check_retries,
+        instructions=instructions,
+        output_type=output_type,
+        strict=strict,
+    )
+    return Agent(
+        capabilities=capabilities,
+        instructions=instructions,
+        model=model,
+        output_type=structured_output(
+            model=model, output_type=output_type, strict=strict
+        ),
+        retries={"output": check_retries},
+    )
+
+
 async def _close(client: AsyncAnthropic | AsyncOpenAI | Client) -> None:
     """Close a provider's SDK client.
 
@@ -217,6 +248,21 @@ def _provider_model(
         provider=OpenAIProvider(openai_client=client),
         settings=settings,
     )
+
+
+async def _run_model[OutputT](
+    *, agent: Agent[None, OutputT], content: list[UserContent], streamed: bool
+) -> AgentRunResult[OutputT]:
+    """Bind one initial request before the agent prepares any provider messages."""
+
+    model = agent.model
+    if not isinstance(model, LedgerModel):
+        raise RuntimeError("A model request requires a ledger.")
+    async with model._planned(content=content, streamed=streamed):
+        return await agent.run(
+            event_stream_handler=ignore_events if streamed else None,
+            user_prompt=content,
+        )
 
 
 def _sdk_client(
@@ -323,8 +369,11 @@ async def build_model(
             survey, transport = await run_survey(model=model, ...)
     """
 
-    settings = choice.profile.effort_settings(step_settings.effort)
-    settings["max_tokens"] = step_settings.max_output_tokens
+    settings = choice._settings(
+        effort=step_settings.effort,
+        max_output_tokens=step_settings.max_output_tokens,
+        step=context.step,
+    )
     client = _sdk_client(
         choice=choice,
         config=config,
@@ -363,7 +412,7 @@ async def ignore_events(
         pass
 
 
-def output_mode(model: Model) -> OutputMode:
+def output_mode(model: LedgerModel) -> OutputMode:
     """Return how a model gives structured output.
 
     Parameters
@@ -378,14 +427,13 @@ def output_mode(model: Model) -> OutputMode:
         or the model has no JSON-schema output, otherwise ``native``.
     """
 
-    provider = PROFILES.get(model.system)
-    if provider is not None and provider.output_mode == "prompted":
-        return "prompted"
-    return "native" if model.profile.get("supports_json_schema_output") else "prompted"
+    return model._choice._output_mode(
+        supports_schema=model.profile.get("supports_json_schema_output", False)
+    )
 
 
 def structured_output[OutputT](
-    model: Model, output_type: type[OutputT], *, strict: bool | None = None
+    model: LedgerModel, output_type: type[OutputT], *, strict: bool | None = None
 ) -> NativeOutput[OutputT] | PromptedOutput[OutputT]:
     """Ask a model for structured output in its `output_mode`.
 

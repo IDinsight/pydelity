@@ -13,11 +13,18 @@ from __future__ import annotations
 # Standard Library
 import math
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
 # Third Party Library
 from google.genai.types import ThinkingLevel
+from pydantic import BaseModel
+from pydantic_ai.messages import InstructionPart, ModelMessage, ModelResponse
+from pydantic_ai.models import Model, ModelRequestParameters, infer_model_profile
+from pydantic_ai.output import OutputObjectDefinition
+from pydantic_ai.profiles import ModelProfile
+from pydantic_ai.settings import ModelSettings
+from pydantic_ai.tools import GenerateToolJsonSchema
 
 if TYPE_CHECKING:
     # Standard Library
@@ -27,7 +34,6 @@ if TYPE_CHECKING:
     from pydantic_ai.models.anthropic import AnthropicModelSettings
     from pydantic_ai.models.google import GoogleModelSettings
     from pydantic_ai.models.openai import OpenAIResponsesModelSettings
-    from pydantic_ai.settings import ModelSettings
 
 # Images Anthropic reads without shrinking them, on Claude 4.7 and later models: at most
 # 2,576 px on the long edge and 4,784 patches of 28 x 28 px, each one input token
@@ -134,6 +140,97 @@ type PdfTransport = Literal["upload", "request"]
 type ProviderName = Literal["anthropic", "google", "openai"]
 
 
+@dataclass(frozen=True)
+class _AnswerFormat:
+    """The instructions, output type and retry allowance chosen for one agent."""
+
+    check_retries: int
+    instructions: str = field(repr=False)
+    output_type: type[BaseModel]
+    strict: bool | None
+
+    def _parameters(self, mode: OutputMode) -> ModelRequestParameters:
+        """Build the input to the adapter for one structured Pydantic answer."""
+
+        schema = self.output_type.model_json_schema(
+            schema_generator=GenerateToolJsonSchema
+        )
+        # PydanticAI sends the top-level description beside the schema.
+        description = schema.pop("description", None)
+        output = OutputObjectDefinition(
+            description=description,
+            json_schema=schema,
+            name=schema.get("title") or self.output_type.__name__,
+            strict=self.strict if mode == "native" else None,
+        )
+        return ModelRequestParameters(
+            allow_text_output=True,
+            instruction_parts=[InstructionPart(content=self.instructions)],
+            output_mode=mode,
+            output_object=output,
+        )
+
+
+class _RequestModel(Model[None]):
+    """Apply PydanticAI's schema and instruction transforms without an SDK client."""
+
+    def __init__(self, choice: ModelChoice) -> None:
+        """Resolve only the selected provider's local profile."""
+
+        self._choice = choice
+        profile: ModelProfile = infer_model_profile(choice.setting)
+        if choice.provider == "openai" and profile.get(
+            "openai_responses_supports_json_schema_output"
+        ):
+            profile = profile.copy()
+            profile["supports_json_schema_output"] = True
+        super().__init__(profile=profile)
+
+    def _prepare(
+        self, answer: _AnswerFormat, *, settings: ModelSettings
+    ) -> tuple[ModelSettings | None, ModelRequestParameters]:
+        """Resolve the effective schema, prompt and output limit for this model."""
+
+        mode = self._choice._output_mode(
+            supports_schema=self.profile.get("supports_json_schema_output", False)
+        )
+        # The Claude API adapter caps the requested limit at the profile maximum.
+        limit = self.profile.get("anthropic_max_output_tokens")
+        if isinstance(limit, int) and settings.get("max_tokens", 0) > limit:
+            settings = {**settings, "max_tokens": limit}
+        return self.prepare_request(
+            model_request_parameters=answer._parameters(mode), model_settings=settings
+        )
+
+    @property
+    def _system_entries_follow_user_turn(self) -> bool:
+        """Place notes about quoted system text where the provider renders them."""
+
+        return self._choice.provider == "anthropic"
+
+    @property
+    def model_name(self) -> str:
+        """The requested model ID."""
+
+        return self._choice.model_id
+
+    async def request(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+    ) -> ModelResponse:
+        """Prevent a planning model from sending a request."""
+
+        raise RuntimeError("An offline model cannot send requests.")
+
+    @property
+    def system(self) -> str:
+        """The provider that will prepare this request."""
+
+        return self._choice.provider
+
+
 def _anthropic_effort_settings(effort: Effort) -> ModelSettings:
     """Return the Anthropic request settings for an effort level.
 
@@ -218,6 +315,26 @@ class ModelChoice:
 
     model_id: str
     provider: ProviderName
+
+    def _output_mode(self, *, supports_schema: bool) -> OutputMode:
+        """Use native output only when the provider and model both allow it."""
+
+        return self.profile.output_mode if supports_schema else "prompted"
+
+    def _settings(
+        self, *, effort: Effort, max_output_tokens: int, step: str
+    ) -> ModelSettings:
+        """Build the same generation and cache settings for planning and sending."""
+
+        settings = self.profile.effort_settings(effort)
+        settings["max_tokens"] = max_output_tokens
+        if self.provider == "anthropic" and step != "survey":
+            cached: AnthropicModelSettings = {
+                **settings,
+                "anthropic_cache_instructions": True,
+            }
+            return cached
+        return settings
 
     @property
     def profile(self) -> ProviderProfile:

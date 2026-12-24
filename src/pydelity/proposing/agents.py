@@ -27,7 +27,7 @@ from pydelity.proposing.validators import (
     run_mapping_checks,
     run_proposal_checks,
 )
-from pydelity.providers.factory import structured_output
+from pydelity.providers.factory import _agent
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.review import CheckFailure, SchemaCheckName
 from pydelity.utils.check_retries import RetryRule
@@ -117,11 +117,11 @@ def create_mapper_agent(  # noqa: PLR0913 - the request's parts and checks
         The agent, to be run once.
     """
 
-    created: Agent[None, MappingAnswer] = Agent(
-        model,
+    created: Agent[None, MappingAnswer] = _agent(
+        check_retries=check_retries,
         instructions=instructions,
-        output_type=structured_output(model, MappingAnswer),
-        retries={"output": check_retries},
+        model=model,
+        output_type=MappingAnswer,
     )
 
     @created.output_validator
@@ -195,11 +195,11 @@ def create_proposer_agent(  # noqa: PLR0913 - the request's parts and checks
         The agent, to be run once.
     """
 
-    created: Agent[None, ProposalAnswer] = Agent(
-        model,
+    created: Agent[None, ProposalAnswer] = _agent(
+        check_retries=check_retries,
         instructions=instructions,
-        output_type=structured_output(model, ProposalAnswer),
-        retries={"output": check_retries},
+        model=model,
+        output_type=ProposalAnswer,
     )
     label = f"{SCHEMA_LABEL}, proposer"
 

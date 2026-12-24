@@ -24,9 +24,7 @@ from pydantic_ai.exceptions import (
     OutputTokenLimitExceeded,
     UnexpectedModelBehavior,
 )
-from pydantic_ai.messages import BinaryContent, CachePoint, UserContent
-from pydantic_ai.models.anthropic import AnthropicModelSettings
-from pydantic_ai.settings import ModelSettings
+from pydantic_ai.messages import CachePoint, UserContent
 
 # Package Library
 from pydelity.config.schemas import ExtractionConfig
@@ -48,8 +46,8 @@ from pydelity.extracting.schemas import (
     VerifierVerdict,
 )
 from pydelity.extracting.text_layer import PageText, guide_lines
-from pydelity.providers.factory import ignore_events
-from pydelity.providers.ledger_model import LedgerModel
+from pydelity.providers.factory import _run_model
+from pydelity.providers.ledger_model import LedgerModel, _Picture
 from pydelity.providers.profiles import ModelChoice
 from pydelity.review import CheckFailure, ExtractionCheckName, ExtractionHintName
 from pydelity.utils.check_retries import RetryRule
@@ -83,7 +81,7 @@ def _content(*, choice: ModelChoice, page: "PageInput", text: str) -> list[UserC
     for shown in page.neighbors:
         parts = [
             neighbor_label(shown.neighbor, context=page.context),
-            _picture(choice=choice, image=shown.image),
+            _Picture(choice=choice, image=shown.image),
         ]
         if shown.neighbor.page_index < page.context.page_index:
             before += parts
@@ -92,60 +90,15 @@ def _content(*, choice: ModelChoice, page: "PageInput", text: str) -> list[UserC
     extra: list[UserContent] = []
     if page.supplement is not None:
         text += "\n" + VISIBLE_TARGET
-        extra = [SUPPLEMENT, _picture(choice=choice, image=page.supplement)]
+        extra = [SUPPLEMENT, _Picture(choice=choice, image=page.supplement)]
     return [
         *before,
         text,
-        _picture(choice=choice, image=page.image),
+        _Picture(choice=choice, image=page.image),
         *extra,
         *after,
         CachePoint(),
     ]
-
-
-def _model_settings(choice: ModelChoice) -> ModelSettings | None:
-    """Return the request settings that cache the instructions, where needed.
-
-    Parameters
-    ----------
-    choice
-        The step's model.
-
-    Returns
-    -------
-    ModelSettings | None
-        Anthropic's instruction caching for Anthropic models; ``None`` for Google and
-        OpenAI, which cache such prefixes themselves.
-    """
-
-    if choice.provider != "anthropic":
-        return None
-    settings: AnthropicModelSettings = {"anthropic_cache_instructions": True}
-    return settings
-
-
-def _picture(*, choice: ModelChoice, image: UprightImage) -> BinaryContent:
-    """Wrap an upright page image for a request.
-
-    Parameters
-    ----------
-    choice
-        The step's model, whose provider decides the image's detail value.
-    image
-        The image.
-
-    Returns
-    -------
-    BinaryContent
-        The JPEG image, with the provider's detail value if it takes one.
-    """
-
-    detail = choice.profile.image_detail
-    return BinaryContent(
-        data=image.data,
-        media_type="image/jpeg",
-        vendor_metadata=None if detail is None else {"detail": detail},
-    )
 
 
 async def _run[OutputT](
@@ -188,11 +141,7 @@ async def _run[OutputT](
     index = page.context.page_index
     where = f"Page {index + 1} (index {index}), {agent_name}"
     try:
-        return await agent.run(
-            content,
-            event_stream_handler=ignore_events,
-            model_settings=_model_settings(model.choice),
-        )
+        return await _run_model(agent=agent, content=content, streamed=True)
     except ContentFilterError:
         raise ExtractionError(f"{where}: the model refused.")._for_display() from None
     except OutputTokenLimitExceeded:
@@ -426,7 +375,7 @@ async def ask_verifier(  # noqa: PLR0913 - page, model and the submitted evidenc
     content.append(overlays.legend)
     for number, sheet in enumerate(overlays.sheets, start=1):
         content.append(f"{SHEET_LABEL} {number} of {len(overlays.sheets)}.")
-        content.append(_picture(choice=model.choice, image=sheet))
+        content.append(_Picture(choice=model.choice, image=sheet))
     result = await _run(
         agent,
         agent_name=VERIFIER,

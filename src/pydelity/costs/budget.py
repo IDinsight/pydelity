@@ -48,6 +48,7 @@ from pydelity.errors import (
 from pydelity.pipeline import current as publication
 from pydelity.providers.profiles import parse_model
 from pydelity.utils.coroutines import run_in_daemon_thread, warn
+from pydelity.utils.fingerprints import _RequestInputs
 from pydelity.utils.pdf import PdfInfo, PdfRange
 
 _BREAK_DISAGREEMENT = "A disagreement between break judgments can require arbitration."
@@ -209,6 +210,7 @@ class _Replacement:
 class _Request:
     """Identify the invocation independently of any provider response."""
 
+    fingerprint: str
     invocation: object
     job: _Job
     model: str
@@ -237,7 +239,7 @@ class _Grant:
         # Forecasting a split does not authorize its replacement requests.
         self._parts: dict[_Job, Decimal | None] = {}
         self._later: tuple[Decimal | None, ...] = ()
-        self._attempts: dict[object, tuple[_Job, int]] = {}
+        self._attempts: dict[object, tuple[_Job, str, int]] = {}
         self._started: set[tuple[_Job, str]] = set()
         self._chains: dict[str, tuple[int, ...]] = {}
 
@@ -246,8 +248,15 @@ class _Grant:
 
         self._check(request)
         job = request.job
-        previous, count = self._attempts.get(request.invocation, (job, 0))
-        if previous != job or request.retry != bool(count) or count >= self._limit():
+        previous, key, count = self._attempts.get(
+            request.invocation, (job, request.fingerprint, 0)
+        )
+        if (
+            previous != job
+            or key != request.fingerprint
+            or request.retry != bool(count)
+            or count >= self._limit()
+        ):
             raise _outside_plan()
         if not request.retry:
             replacement = request.replacement
@@ -263,7 +272,7 @@ class _Grant:
                 self._used += self._limit()
                 del self._pending[job]
             self._started.add((job, condition))
-        self._attempts[request.invocation] = (job, count + 1)
+        self._attempts[request.invocation] = (job, key, count + 1)
 
     def _check(self, request: _Request) -> None:
         """Recheck the run and the actual wrapper at the durable dispatch boundary."""
@@ -389,6 +398,23 @@ class _Grant:
                 *self._later,
                 *(s.expected_usd for s in self._remaining.values()),
             ]
+        )
+
+    def _inputs(self, *, job: _Job, pages: PdfRange | None) -> _RequestInputs:
+        """Keep the selected source even for agents that receive only text."""
+
+        return _RequestInputs(
+            agent=job.agent,
+            bounds=None if pages is None else (pages.first, pages.last),
+            check_retries=self._limit() - 1,
+            model=self._steps[self._step].model,
+            page_index=job.page_index,
+            pdf_sha256=self._pdf.sha256,
+            recover_obscured=None
+            if self._step == "survey"
+            else publication.authorized(),
+            step=self._step,
+            target=job.target,
         )
 
     def _limit(self) -> int:

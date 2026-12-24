@@ -12,7 +12,7 @@ from pydantic_ai import Agent, ModelRetry, RunContext
 
 # Package Library
 from pydelity.assembling.prompts import PlainBatch
-from pydelity.providers.factory import structured_output
+from pydelity.providers.factory import _agent
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.review import TranslationCheckName
 from pydelity.translating.schemas import TextOnlyTranslationAnswer, TranslationAnswer
@@ -54,13 +54,11 @@ def create_translation_agent(  # noqa: PLR0913 - the request's parts and checks
         The agent, to be run once.
     """
 
-    created: Agent[None, TranslationAnswer] = Agent(
-        model,
+    created: Agent[None, TranslationAnswer] = _agent(
+        check_retries=check_retries,
         instructions=instructions,
-        output_type=structured_output(
-            model, TranslationAnswer if batch.styles else TextOnlyTranslationAnswer
-        ),
-        retries={"output": check_retries},
+        model=model,
+        output_type=TranslationAnswer if batch.styles else TextOnlyTranslationAnswer,
     )
     label = f"{translation_label(batch, translate_to=translate_to)}, translator"
 

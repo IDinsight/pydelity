@@ -15,7 +15,7 @@ from loguru import logger
 from pydantic_ai import Agent, ModelRetry, RunContext
 
 # Package Library
-from pydelity.providers.factory import structured_output
+from pydelity.providers.factory import _agent
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.review import CheckFailure, SurveyCheckName
 from pydelity.surveying.schemas import SurveyAnswer, SurveyVerdict
@@ -60,11 +60,11 @@ def create_survey_agent(
         The agent, to be run once.
     """
 
-    agent: Agent[None, SurveyAnswer] = Agent(
-        model,
+    agent: Agent[None, SurveyAnswer] = _agent(
+        check_retries=check_retries,
         instructions=instructions,
-        output_type=structured_output(model, SurveyAnswer),
-        retries={"output": check_retries},
+        model=model,
+        output_type=SurveyAnswer,
     )
 
     @agent.output_validator
@@ -137,11 +137,11 @@ def create_verifier_agent(
         The agent, to be run once.
     """
 
-    agent: Agent[None, SurveyVerdict] = Agent(
-        model,
+    agent: Agent[None, SurveyVerdict] = _agent(
+        check_retries=check_retries,
         instructions=instructions,
-        output_type=structured_output(model, SurveyVerdict),
-        retries={"output": check_retries},
+        model=model,
+        output_type=SurveyVerdict,
     )
 
     @agent.output_validator

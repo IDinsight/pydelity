@@ -41,7 +41,7 @@ from pydelity.assembling.validators import (
     run_plain_checks,
 )
 from pydelity.proposing.schemas import MappingVerifierVerdict, ProposalVerifierVerdict
-from pydelity.providers.factory import structured_output
+from pydelity.providers.factory import _agent
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.review import AssemblyCheckName, CheckFailure
 from pydelity.translating.schemas import TranslationVerifierVerdict
@@ -142,11 +142,11 @@ def create_chain_agent(  # noqa: PLR0913 - the request's parts and checks
         The agent, to be run once.
     """
 
-    created: Agent[None, ChainAnswer] = Agent(
-        model,
+    created: Agent[None, ChainAnswer] = _agent(
+        check_retries=check_retries,
         instructions=instructions,
-        output_type=structured_output(model, ChainAnswer),
-        retries={"output": check_retries},
+        model=model,
+        output_type=ChainAnswer,
     )
 
     @created.output_validator
@@ -213,11 +213,11 @@ def create_outline_agent(
         The agent, to be run once.
     """
 
-    created: Agent[None, OutlineAnswer] = Agent(
-        model,
+    created: Agent[None, OutlineAnswer] = _agent(
+        check_retries=check_retries,
         instructions=instructions,
-        output_type=structured_output(model, OutlineAnswer),
-        retries={"output": check_retries},
+        model=model,
+        output_type=OutlineAnswer,
     )
 
     @created.output_validator
@@ -285,13 +285,11 @@ def create_plain_agent(
         The agent, to be run once.
     """
 
-    created: Agent[None, PlainAnswer] = Agent(
-        model,
+    created: Agent[None, PlainAnswer] = _agent(
+        check_retries=check_retries,
         instructions=instructions,
-        output_type=structured_output(
-            model, PlainAnswer if batch.styles else TextOnlyPlainAnswer
-        ),
-        retries={"output": check_retries},
+        model=model,
+        output_type=PlainAnswer if batch.styles else TextOnlyPlainAnswer,
     )
     label = f"{plain_label(batch)}, simplifier"
 
@@ -382,11 +380,11 @@ def create_verifier_agent[  # noqa: PLR0913 - the request's parts and checks
         The agent, to be run once.
     """
 
-    created: Agent[None, VerdictT] = Agent(
-        model,
+    created: Agent[None, VerdictT] = _agent(
+        check_retries=check_retries,
         instructions=instructions,
-        output_type=structured_output(model, verdict_type),
-        retries={"output": check_retries},
+        model=model,
+        output_type=verdict_type,
     )
 
     @created.output_validator

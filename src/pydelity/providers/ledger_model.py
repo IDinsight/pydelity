@@ -14,6 +14,8 @@ pages.
 """
 
 # Standard Library
+import asyncio
+import hashlib
 import json
 import math
 import re
@@ -21,12 +23,12 @@ import re
 from collections.abc import AsyncGenerator, Generator, Sequence
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from functools import partial
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 # Third Party Library
 from loguru import logger
@@ -40,11 +42,13 @@ from pydantic_ai.exceptions import (
 )
 from pydantic_ai.messages import (
     BinaryContent,
+    CachePoint,
     DocumentUrl,
     ImageUrl,
     ModelMessage,
     ModelRequest,
     ModelResponse,
+    SystemPromptPart,
     TextContent,
     UploadedFile,
     UserContent,
@@ -52,7 +56,7 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse
 from pydantic_ai.models.wrapper import WrapperModel
-from pydantic_ai.settings import ModelSettings, merge_model_settings
+from pydantic_ai.settings import ModelSettings
 from pydantic_core import to_json
 
 # Package Library
@@ -77,9 +81,14 @@ from pydelity.costs.pricing import price_response, price_usage
 from pydelity.costs.schemas import LedgerEntry, StepEstimate
 from pydelity.errors import ProviderError, _http_status
 from pydelity.pipeline import current as publication
-from pydelity.providers.profiles import ModelChoice
+from pydelity.providers.profiles import ModelChoice, _AnswerFormat, _RequestModel
 from pydelity.schema_versions import LEDGER_SCHEMA_VERSION
+from pydelity.utils.fingerprints import _RequestInputs, fingerprint
 from pydelity.utils.pdf import PdfInfo, PdfRange
+
+if TYPE_CHECKING:
+    # Package Library
+    from pydelity.extracting.rendering import UprightImage
 
 # Ledger costs are rounded to this many decimal places of a US dollar.
 _COST_QUANTUM = Decimal("0.000001")
@@ -113,6 +122,113 @@ class _ContentSize(NamedTuple):
     images: int
 
 
+class _Picture(BinaryContent):
+    """Keep the render dimensions locally, outside the provider's image metadata."""
+
+    def __init__(self, *, choice: ModelChoice, image: "UprightImage") -> None:
+        """Attach one JPEG with the detail setting the provider accepts."""
+
+        detail = choice.profile.image_detail
+        super().__init__(
+            data=image.data,
+            media_type="image/jpeg",
+            vendor_metadata=None if detail is None else {"detail": detail},
+        )
+        self.height_px = image.height_px
+        self.width_px = image.width_px
+
+
+@dataclass(frozen=True, repr=False)
+class _Send:
+    """The PydanticAI arguments, including any retry feedback."""
+
+    messages: list[ModelMessage]
+    parameters: ModelRequestParameters
+    settings: ModelSettings | None
+    streamed: bool
+
+    def _initial(self, *, answer: _AnswerFormat, part_count: int) -> ModelRequest:
+        """Separate a retry's framing note from the original user turn."""
+
+        if not self.messages or not isinstance(first := self.messages[0], ModelRequest):
+            raise _outside_plan()
+        if first.instructions != answer.instructions:
+            raise _outside_plan()
+        # A retry can add a leading system note. Keep the original notes in the
+        # identity and count every note when sizing the full history.
+        if (
+            self._retry()
+            and len(first.parts) == part_count + 1
+            and isinstance(first.parts[0], SystemPromptPart)
+        ):
+            return replace(first, parts=first.parts[1:])
+        return first
+
+    def _retry(self) -> bool:
+        """Require each earlier answer to have a corresponding feedback turn."""
+
+        if len(self.messages) % 2 != 1 or any(
+            not isinstance(message, ModelResponse if index % 2 else ModelRequest)
+            for index, message in enumerate(self.messages)
+        ):
+            raise _outside_plan()
+        return len(self.messages) > 1
+
+
+@dataclass(frozen=True)
+class _Signature:
+    """Match by attachment bytes across runs and by upload handle within a send."""
+
+    fingerprint: str
+    part_count: int
+    uploads: tuple[str, ...]
+    token: object = field(compare=False, default_factory=object, repr=False)
+
+
+def _content_part(item: UserContent, *, pdf: PdfInfo | None) -> str:
+    """Hash an ordered part without keeping text, JPEGs or PDF data."""
+
+    if isinstance(item, str):
+        return fingerprint(("text", item))
+    if isinstance(item, CachePoint):
+        return fingerprint((item.kind, item.ttl))
+    if isinstance(item, _Picture):
+        return fingerprint(
+            (
+                item.kind,
+                item.media_type,
+                len(item.data),
+                hashlib.sha256(item.data).hexdigest(),
+                item.width_px,
+                item.height_px,
+                item.vendor_metadata,
+            )
+        )
+    if pdf is None or not isinstance(item, UploadedFile | BinaryContent):
+        raise _outside_plan()
+    if item.media_type != "application/pdf":
+        raise _outside_plan()
+    if isinstance(item, UploadedFile):
+        return fingerprint(
+            (
+                item.kind,
+                item.provider_name,
+                item.media_type,
+                pdf.bytes,
+                pdf.sha256,
+                item.vendor_metadata,
+            )
+        )
+    if (
+        len(item.data) != pdf.bytes
+        or hashlib.sha256(item.data).hexdigest() != pdf.sha256
+    ):
+        raise _outside_plan()
+    return fingerprint(
+        (item.kind, item.media_type, pdf.bytes, pdf.sha256, item.vendor_metadata)
+    )
+
+
 def _definitive_rejection(error: ModelAPIError) -> bool:
     """Keep uncertainty for timeouts, connection failures and server errors."""
 
@@ -144,6 +260,22 @@ def _fallback(*, condition: str, reason: str, typical: int) -> Generator[None]:
         yield
     finally:
         _FALLBACK.reset(token)
+
+
+def _feedback(messages: Sequence[ModelMessage]) -> bytes | None:
+    """Keep retry feedback, history and usage unchanged while reserving its cost.
+
+    The provider can add a note to the first turn when it renders a retry.
+    This digest lasts for one send. Only the original request identifies the job.
+    """
+
+    if len(messages) <= 1:
+        return None
+    first = messages[0]
+    if not isinstance(first, ModelRequest):
+        raise _outside_plan()
+    notes = [part.content for part in first.parts if isinstance(part, SystemPromptPart)]
+    return hashlib.sha256(to_json((notes, messages[1:]), bytes_mode="base64")).digest()
 
 
 def _input_tokens(
@@ -226,6 +358,49 @@ def _is_temporary(error: ModelAPIError) -> bool:
     return False
 
 
+def _plan_request(  # noqa: PLR0913 - the offline inputs to one invocation
+    *,
+    answer: _AnswerFormat,
+    choice: ModelChoice,
+    content: Sequence[UserContent],
+    inputs: _RequestInputs,
+    pdf: PdfInfo | None,
+    settings: ModelSettings,
+    streamed: bool,
+) -> _Signature:
+    """Prepare a structured request using only local provider information."""
+
+    if (
+        inputs.model != choice.setting
+        or inputs.check_retries != answer.check_retries
+        or any(
+            isinstance(item, UploadedFile) and item.provider_name != choice.provider
+            for item in content
+        )
+    ):
+        raise _outside_plan()
+    model = _RequestModel(choice)
+    effective, parameters = model._prepare(answer=answer, settings=settings)
+    request = ModelRequest(
+        instructions=answer.instructions, parts=[UserPromptPart(content=content)]
+    )
+    # A document can quote text that looks like a system instruction. The
+    # provider adds notes about those quotations to the message it sends.
+    messages = model.prepare_messages(
+        messages=[request], model_request_parameters=parameters
+    )
+    if len(messages) != 1 or not isinstance(messages[0], ModelRequest):
+        raise _outside_plan()
+    return _signature(
+        inputs=inputs,
+        message=messages[0],
+        parameters=parameters,
+        pdf=pdf,
+        settings=effective,
+        streamed=streamed,
+    )
+
+
 def _provider_message(error: ModelAPIError) -> str:
     """Return the provider's own error message, or the exception's text.
 
@@ -286,11 +461,51 @@ def _schema_chars(parameters: ModelRequestParameters) -> int:
         chars += len(json.dumps(tool.parameters_json_schema))
     for native in parameters.native_tools:
         chars += len(str(native))
+    if instructions := parameters.prompted_output_instructions:
+        return chars + len(instructions)
     output = parameters.output_object
     if output is not None:
         chars += len(output.name or "") + len(output.description or "")
         chars += len(json.dumps(output.json_schema))
     return chars
+
+
+def _signature(  # noqa: PLR0913 - the prepared request and its source
+    *,
+    inputs: _RequestInputs,
+    message: ModelRequest,
+    parameters: ModelRequestParameters,
+    pdf: PdfInfo | None,
+    settings: ModelSettings | None,
+    streamed: bool,
+) -> _Signature:
+    """Compare the complete initial request separately from any later attempts."""
+
+    parts: list[str] = []
+    uploads: list[str] = []
+    try:
+        for part in message.parts:
+            if isinstance(part, SystemPromptPart):
+                parts.append(fingerprint((part.part_kind, part.content)))
+            elif isinstance(part, UserPromptPart):
+                items = (
+                    [part.content] if isinstance(part.content, str) else part.content
+                )
+                values = [_content_part(item=item, pdf=pdf) for item in items]
+                parts.append(fingerprint((part.part_kind, values)))
+                uploads.extend(
+                    fingerprint(item.file_id)
+                    for item in items
+                    if isinstance(item, UploadedFile)
+                )
+            else:
+                raise _outside_plan()
+        key = inputs._fingerprint(
+            parameters=parameters, parts=parts, settings=settings, streamed=streamed
+        )
+    except (TypeError, ValueError):
+        raise _outside_plan() from None
+    return _Signature(fingerprint=key, part_count=len(parts), uploads=tuple(uploads))
 
 
 def _user_content_size(content: str | Sequence[UserContent]) -> _ContentSize:
@@ -401,8 +616,10 @@ class LedgerModel(WrapperModel):
         self._choice = choice
         self._config = config
         self._context = context
-        self._invocation = object()
+        self._answer: _AnswerFormat | None = None
+        self._invocation: _Signature | None = None
         self._requests = 0
+        self._retry_digest: bytes | None = None
 
     def _agent(self) -> str:
         """Return the agent that makes this wrapper's requests.
@@ -428,7 +645,15 @@ class LedgerModel(WrapperModel):
             )
         return agent
 
-    def _check_dispatch(self, request: _Request | None = None) -> None:
+    def _attachment(self) -> PdfInfo | None:
+        """Return the PDF whose bytes a file reference represents."""
+
+        pages = self._context.pdf_range
+        return self._context.pdf if pages is None else pages.pdf
+
+    def _check_dispatch(
+        self, request: _Request | None = None, *, send: _Send | None = None
+    ) -> None:
         """Recheck the selected schema and ledger before contacting a provider."""
 
         context = self._context
@@ -439,18 +664,21 @@ class LedgerModel(WrapperModel):
             run_id=context.run_id,
             step=context.step,
         )
-        if request is not None and (
-            request.pages != context.pdf_range
-            or request.job
-            != _Job(
-                agent=self._agent(),
-                page_index=context.page_index,
-                target=context.target,
-            )
+        if (
+            self.wrapped.model_name != self._choice.model_id
+            or self.wrapped.system != self._choice.provider
         ):
             raise _outside_plan()
-        if self.wrapped.model_name != self._choice.model_id:
-            raise _outside_plan()
+        if request is not None:
+            if (
+                send is None
+                or request.job != self._job()
+                or request.pages != context.pdf_range
+                or self._invocation is None
+                or request.invocation is not self._invocation.token
+            ):
+                raise _outside_plan()
+            self._check_send(send)
         if self._context.step in ("schema", "projection"):
             publication._check_schema()
         path = self._context.ledger_path
@@ -458,22 +686,49 @@ class LedgerModel(WrapperModel):
         publication._check_ledger(path)
         publication._check_ledger(path.with_name(publication._CHECKPOINT))
 
+    def _check_send(
+        self, send: _Send
+    ) -> tuple[ModelSettings | None, ModelRequestParameters]:
+        """Compare the live adapter's preparation with the client-free plan."""
+
+        if self._answer is None or self._invocation is None:
+            raise _outside_plan()
+        settings, parameters = self.wrapped.prepare_request(
+            model_request_parameters=send.parameters, model_settings=send.settings
+        )
+        actual = _signature(
+            inputs=self._inputs(),
+            message=send._initial(
+                answer=self._answer, part_count=self._invocation.part_count
+            ),
+            parameters=parameters,
+            pdf=self._attachment(),
+            settings=settings,
+            streamed=send.streamed,
+        )
+        if actual != self._invocation or _feedback(send.messages) != self._retry_digest:
+            raise _outside_plan()
+        return settings, parameters
+
     @asynccontextmanager
-    async def _dispatch(
-        self, *, input_tokens: int, retry: bool, upper_bound: Decimal | None
-    ) -> AsyncGenerator[_Attempt]:
-        """Check the invocation and keep its reservation until settlement."""
+    async def _dispatch(self, send: _Send) -> AsyncGenerator[_Attempt]:
+        """Check the initial request on each send and price the complete history."""
 
         context = self._context
-        if not retry:
-            self._invocation = object()
+        invocation = self._invocation
+        if invocation is None:
+            raise _outside_plan()
+        settings, parameters = await asyncio.to_thread(self._check_send, send=send)
+        upper_bound, input_tokens = self._upper_bound(
+            messages=send.messages,
+            model_settings=settings,
+            parameters=parameters,
+        )
+        retry = send._retry()
         request = _Request(
-            invocation=self._invocation,
-            job=_Job(
-                agent=self._agent(),
-                page_index=context.page_index,
-                target=context.target,
-            ),
+            fingerprint=invocation.fingerprint,
+            invocation=invocation.token,
+            job=self._job(),
             model=self._choice.setting,
             pages=context.pdf_range,
             pdf=context.pdf,
@@ -485,7 +740,7 @@ class LedgerModel(WrapperModel):
             step=context.step,
         )
         async with context.guard._dispatch(
-            check=lambda: self._check_dispatch(request),
+            check=lambda: self._check_dispatch(request=request, send=send),
             request=request,
             upper_bound_usd=upper_bound,
         ) as attempt:
@@ -541,6 +796,22 @@ class LedgerModel(WrapperModel):
                 verify=review,
             ),
             reason=reason,
+        )
+
+    def _inputs(self) -> _RequestInputs:
+        """Bind the logical request to the run's selected PDF and permission."""
+
+        return self._context.guard._approved()._inputs(
+            job=self._job(), pages=self._context.pdf_range
+        )
+
+    def _job(self) -> _Job:
+        """Identify this agent's unit of work."""
+
+        return _Job(
+            agent=self._agent(),
+            page_index=self._context.page_index,
+            target=self._context.target,
         )
 
     def _label(self) -> str:
@@ -682,6 +953,40 @@ class LedgerModel(WrapperModel):
             reason=reason,
             step=self._context.step,
         )
+
+    @asynccontextmanager
+    async def _planned(
+        self, *, content: Sequence[UserContent], streamed: bool
+    ) -> AsyncGenerator[None]:
+        """Give each agent run its own plan, including a transport fallback."""
+
+        if self._answer is None:
+            raise _outside_plan()
+        inputs = self._inputs()
+        step = getattr(self._config.advanced, inputs.step)
+        settings = self._choice._settings(
+            effort=step.effort,
+            max_output_tokens=step.max_output_tokens,
+            step=inputs.step,
+        )
+        planned = await asyncio.to_thread(
+            _plan_request,
+            answer=self._answer,
+            choice=self._choice,
+            content=content,
+            inputs=inputs,
+            pdf=self._attachment(),
+            settings=settings,
+            streamed=streamed,
+        )
+        if self._invocation is not None:
+            raise _outside_plan()
+        self._invocation = planned
+        try:
+            yield
+        finally:
+            self._retry_digest = None
+            self._invocation = None
 
     async def _record(self, response: ModelResponse, *, attempt: _Attempt) -> None:
         """Price a returned response once and settle its original attempt."""
@@ -929,6 +1234,19 @@ class LedgerModel(WrapperModel):
             ),
         )
 
+    def prepare_messages(
+        self,
+        messages: list[ModelMessage],
+        model_request_parameters: ModelRequestParameters | None = None,
+    ) -> list[ModelMessage]:
+        """Remember the feedback the adapter rendered for this attempt."""
+
+        prepared = super().prepare_messages(
+            messages=messages, model_request_parameters=model_request_parameters
+        )
+        self._retry_digest = _feedback(prepared)
+        return prepared
+
     async def request(
         self,
         messages: list[ModelMessage],
@@ -964,18 +1282,13 @@ class LedgerModel(WrapperModel):
             If the request falls outside the approved work for this run.
         """
 
-        # Every response is recorded with its agent, so check for one before sending.
-        self._agent()
-        upper_bound, input_tokens = self._upper_bound(
+        send = _Send(
             messages=messages,
-            model_settings=merge_model_settings(self.settings, model_settings),
             parameters=model_request_parameters,
+            settings=model_settings,
+            streamed=False,
         )
-        async with self._dispatch(
-            input_tokens=input_tokens,
-            retry=any(isinstance(message, ModelResponse) for message in messages),
-            upper_bound=upper_bound,
-        ) as attempt:
+        async with self._dispatch(send) as attempt:
             try:
                 response = await super().request(
                     messages, model_settings, model_request_parameters
@@ -1035,18 +1348,13 @@ class LedgerModel(WrapperModel):
             If the request falls outside the approved work for this run.
         """
 
-        # Every response is recorded with its agent, so check for one before sending.
-        self._agent()
-        upper_bound, input_tokens = self._upper_bound(
+        send = _Send(
             messages=messages,
-            model_settings=merge_model_settings(self.settings, model_settings),
             parameters=model_request_parameters,
+            settings=model_settings,
+            streamed=True,
         )
-        async with self._dispatch(
-            input_tokens=input_tokens,
-            retry=any(isinstance(message, ModelResponse) for message in messages),
-            upper_bound=upper_bound,
-        ) as attempt:
+        async with self._dispatch(send) as attempt:
             stream: StreamedResponse | None = None
             completed = False
             try:

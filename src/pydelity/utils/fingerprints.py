@@ -4,10 +4,91 @@
 import hashlib
 import json
 
-from typing import Any
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
 
 # Third Party Library
 from pydantic_core import to_jsonable_python
+
+if TYPE_CHECKING:
+    # Third Party Library
+    from pydantic_ai.models import ModelRequestParameters
+    from pydantic_ai.settings import ModelSettings
+
+# These settings affect how the SDK delivers a request.
+_TRANSPORT_SETTINGS = frozenset(
+    {"first_event_timeout", "max_retries", "request_timeout", "timeout"}
+)
+
+
+@dataclass(frozen=True)
+class _RequestInputs:
+    """Bind one initial model request to its source, role and intended result."""
+
+    agent: str
+    bounds: tuple[int, int] | None
+    check_retries: int
+    model: str
+    page_index: int | None
+    pdf_sha256: str
+    recover_obscured: bool | None
+    step: str
+    target: str | None
+
+    def _fingerprint(
+        self,
+        *,
+        parameters: "ModelRequestParameters",
+        parts: Sequence[str],
+        settings: "ModelSettings | None",
+        streamed: bool,
+    ) -> str:
+        """Hash the prepared instructions, ordered messages and effective output."""
+
+        output = parameters.output_object
+        if (
+            output is None
+            or parameters.function_tools
+            or parameters.output_tools
+            or parameters.native_tools
+        ):
+            raise ValueError("Expected one structured answer without tools.")
+        instructions = [
+            (part.content, part.dynamic, part.on_change)
+            for part in parameters.instruction_parts or ()
+        ]
+        generation = {
+            key: value
+            for key, value in (settings or {}).items()
+            if key not in _TRANSPORT_SETTINGS
+        }
+        return fingerprint(
+            {
+                "agent": self.agent,
+                "bounds": self.bounds,
+                "cache": parameters.cache,
+                "check_retries": self.check_retries,
+                "instructions": instructions,
+                "messages": parts,
+                "model": self.model,
+                "output": {
+                    "description": output.description,
+                    "mode": parameters.output_mode,
+                    "name": output.name,
+                    "schema": output.json_schema,
+                    "strict": output.strict,
+                },
+                "page_index": self.page_index,
+                "pdf_sha256": self.pdf_sha256,
+                "recover_obscured": self.recover_obscured,
+                "settings": generation,
+                "step": self.step,
+                "streamed": streamed,
+                "target": self.target,
+                "thinking": parameters.thinking,
+            }
+        )
 
 
 def canonical_json(value: Any) -> str:  # noqa: ANN401 - any JSON value is accepted
