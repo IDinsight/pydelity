@@ -34,7 +34,7 @@ import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 
 # Third Party Library
 from loguru import logger
@@ -44,6 +44,11 @@ from pydantic_ai import AgentRunResult, RunContext
 # Package Library
 from pydelity.review import CheckFailure, IssueName
 from pydelity.utils.fingerprints import fingerprint
+
+if TYPE_CHECKING:
+    # Package Library
+    from pydelity.extracting.schemas import PageVerification
+    from pydelity.surveying.schemas import SurveyVerification
 
 # Only structured evidence identifies a failure. Extra descriptions and
 # diagnostic values may change when a check is run again.
@@ -129,6 +134,71 @@ class _Checked(Protocol):
     @property
     def name(self) -> str:
         """The check's name."""
+
+
+class _RecordedCheck(_Checked, Protocol):
+    """A check saved with an original or a selected answer."""
+
+    @property
+    def attempts(self) -> int:
+        """The number of answers from the model that supplied this one."""
+
+    @property
+    def passed(self) -> bool:
+        """Whether the check found no failures."""
+
+
+def _check_results(
+    *,
+    attempts: int,
+    checks: Sequence[_RecordedCheck],
+    names: tuple[str, ...],
+    retries: int | None = None,
+) -> None:
+    """Require a complete set of checks for one answer.
+
+    Only an original has a producer retry limit. A joined survey can cover
+    several calls and a selected answer can come from a correction.
+    """
+
+    if tuple(check.name for check in checks) != names:
+        raise ValueError("The answer needs each check once in order.")
+    if any(
+        check.attempts != attempts or check.passed == bool(check.failures)
+        for check in checks
+    ):
+        raise ValueError("The check results disagree with the answer.")
+    if retries is None:
+        return
+
+    if not 1 <= attempts <= retries + 1:
+        raise ValueError("The original attempt count is outside its retry limit.")
+    for check in checks:
+        for failure in check.failures:
+            if failure.left_because == "model_kept":
+                if failure.strict or attempts == 1:
+                    raise ValueError("Only a repeated non-strict failure can be kept.")
+            elif failure.left_because != "retries_ran_out" or attempts != retries + 1:
+                raise ValueError("The original failure needs a valid retry decision.")
+
+
+def _kept_attempts(
+    *,
+    attempts: int,
+    retries: int,
+    verification: "PageVerification | SurveyVerification | None",
+) -> int:
+    """Return the attempt count of the model that supplied the selected answer."""
+
+    if verification is None:
+        return attempts
+    if not 1 <= verification.attempts <= retries + 1:
+        raise ValueError("The review attempt count is outside its retry limit.")
+    if verification.correction_applied:
+        if verification.verdict.corrected is None or verification.correction_failures:
+            raise ValueError("An applied correction needs a complete passing answer.")
+        return verification.attempts
+    return attempts
 
 
 def _key(name: str, failure: CheckFailure) -> _Key:

@@ -87,6 +87,7 @@ from pydelity.extracting.schemas import (
     PageFile,
     PageImageSize,
     PageInputs,
+    PageOriginal,
     PageRepeatedLine,
     PageVerification,
     RepeatedLineUse,
@@ -452,9 +453,10 @@ async def _extract_page(page: "PlannedPage", *, run: _StepRun) -> PageFile:
     )
 
     extracted = await ask_extractor(model=run.model, page=page_input)
+    original = _original(extracted)
+    publication.remember(key=fingerprint, original=original)
     verified = None
     if run.model.verify:
-        publication.remember(key=fingerprint, proposal=extracted.answer)
         verified = await ask_verifier(
             answer=extracted.answer,
             differences=compare_with_hints(extracted.answer, context, page_text),
@@ -484,6 +486,7 @@ async def _extract_page(page: "PlannedPage", *, run: _StepRun) -> PageFile:
             built=built, checks=checks, context=context, hints=hints, kept=kept
         ),
         items=built.items,
+        original=original,
         page_index=page_index,
         page_number=page_index + 1,
         pydelity_version=version("pydelity"),
@@ -798,6 +801,24 @@ def _neighbors(*, context: PageContext, survey: PdfSurvey) -> list[Neighbor]:
             page_index=context.page_index,
         )
     ]
+
+
+def _original(extracted: ModelPage) -> PageOriginal:
+    """Keep the extractor's refs, boxes and marked checks before review.
+
+    Preserve the submitted fields. A blank page has the same fields in
+    both formats, so use the same type for it on creation and reload.
+    """
+
+    return PageOriginal.model_validate(
+        {
+            "answer": extracted.answer.model_dump(),
+            "attempts": extracted.attempts,
+            "checks": check_results(
+                attempts=extracted.attempts, failures=extracted.failures
+            ),
+        }
+    ).model_copy(deep=True)
 
 
 def _page_file_name(page_index: int) -> str:

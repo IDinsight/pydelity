@@ -28,7 +28,7 @@ with the same major ``schema_version`` still loads.
 # Standard Library
 from collections.abc import Mapping
 from datetime import datetime
-from typing import Annotated, Literal, Self
+from typing import Annotated, Literal, Self, get_args
 
 # Third Party Library
 from pydantic import (
@@ -60,6 +60,7 @@ from pydelity.surveying.schemas import (
     Label,
     TextQuality,
 )
+from pydelity.utils.check_retries import _check_results, _kept_attempts
 
 _MARKED_FIELD_TYPES = frozenset({"checkbox", "radio"})
 
@@ -424,20 +425,20 @@ class Entry(_Output):
 
 
 class ExtractionCheckResult(_Output):
-    """The result of one check on the page's kept answer."""
+    """The result of one check on a page answer."""
 
-    attempts: int
+    attempts: StrictInt
     """How many answers were checked: 1 plus the retries used."""
 
     failures: list[CheckFailure]
-    """The problems the check found in the kept answer. A review issue made from a
+    """The problems the check found in the answer. A review issue made from a
     failure names its item by ID in ``item_id``."""
 
     name: ExtractionCheckName
     """The check."""
 
-    passed: bool
-    """Whether the kept answer passed: ``failures`` is empty."""
+    passed: StrictBool
+    """Whether the check found no failures."""
 
 
 class ExtractionHintResult(_Output):
@@ -830,6 +831,21 @@ class PageInputs(_Output):
     """The page extraction settings used."""
 
 
+class PageOriginal(_Output):
+    """The extractor's accepted answer before review and page ID assignment."""
+
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True, strict=True)
+
+    answer: "PageAnswer | TextOnlyPageAnswer" = Field(repr=False)
+    """The unmodified proposal with the extractor's refs and grid coordinates."""
+
+    attempts: StrictInt = Field(ge=1)
+    """The number of extractor answers, including format retries."""
+
+    checks: list[ExtractionCheckResult] = Field(repr=False)
+    """All checks on that proposal with their original retry decisions."""
+
+
 class VerifierProblem(_Output):
     """A problem the verifier found in the extraction."""
 
@@ -885,10 +901,10 @@ class VerifierVerdict(_Output):
 class PageVerification(_Output):
     """The verifier's review of the page's extraction."""
 
-    attempts: int
+    attempts: StrictInt
     """How many verdicts the verifier gave: 1 plus the retries its correction used."""
 
-    correction_applied: bool
+    correction_applied: StrictBool
     """Whether the verifier's corrected extraction replaced the extraction model's.
     A correction replaces it when it passes every check, whatever its hint
     differences."""
@@ -903,6 +919,8 @@ class PageVerification(_Output):
 
 class PageFile(_Output):
     """The contents of ``pages/<NNNN>.json``: one page's items, checks and hints."""
+
+    model_config = ConfigDict(hide_input_in_errors=True)
 
     checks: list[ExtractionCheckResult]
     """The result of each check on the kept answer, in the order the checks run."""
@@ -943,6 +961,9 @@ class PageFile(_Output):
     items: list[Item]
     """The page's items, in reading order."""
 
+    original: PageOriginal = Field(repr=False)
+    """The extractor's answer, even when a correction supplied the page's items."""
+
     page_index: int
     """The page (0-based)."""
 
@@ -970,6 +991,43 @@ class PageFile(_Output):
 
     writing_direction: Direction
     """The page's writing direction."""
+
+    @model_validator(mode="after")
+    def _check_original(self) -> Self:
+        """Check the page identity and separate producer and review counts."""
+
+        context = self.inputs.context
+        if not (
+            self.page_index == context.page_index
+            and 0 <= self.page_index < context.page_count
+            and self.page_number == self.page_index + 1
+        ):
+            raise ValueError("The extraction and its context must name the same page.")
+        original = self.original
+        answer = original.answer
+        if (answer.items or answer.containers) and (
+            isinstance(answer, TextOnlyPageAnswer) == context.styles
+        ):
+            raise ValueError("The original must use the requested page format.")
+        retries = self.inputs.settings.check_retries
+        names = get_args(ExtractionCheckName.__value__)
+        _check_results(
+            attempts=original.attempts,
+            checks=original.checks,
+            names=names,
+            retries=retries,
+        )
+        if any(
+            failure.page_index != self.page_index
+            for check in original.checks
+            for failure in check.failures
+        ):
+            raise ValueError("An original check belongs to a different page.")
+        attempts = _kept_attempts(
+            attempts=original.attempts, retries=retries, verification=self.verification
+        )
+        _check_results(attempts=attempts, checks=self.checks, names=names)
+        return self
 
 
 # The text-only answer classes, which the models answer with while the ``styles``

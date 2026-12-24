@@ -16,14 +16,22 @@ the displayed page, which Python converts to points.
 # Standard Library
 from datetime import datetime
 from enum import StrEnum
-from typing import Literal, Self
+from typing import Literal, Self, get_args
 
 # Third Party Library
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictInt,
+    model_validator,
+)
 
 # Package Library
 from pydelity.providers.profiles import Effort
 from pydelity.review import CheckFailure, ReviewIssue, SurveyCheckName, SurveyHintName
+from pydelity.utils.check_retries import _check_results, _kept_attempts
 
 # A page angle in degrees, counterclockwise.
 type Angle = Literal[0, 90, 180, 270]
@@ -112,7 +120,7 @@ class Bookmark(_Output):
 class CheckResult(_Output):
     """The result of one check on the accepted answer."""
 
-    attempts: int
+    attempts: StrictInt
     """How many model answers were checked: 1 plus the retries used."""
 
     failures: list[CheckFailure]
@@ -121,7 +129,7 @@ class CheckResult(_Output):
     name: SurveyCheckName
     """The check."""
 
-    passed: bool
+    passed: StrictBool
     """Whether the accepted answer passed: ``failures`` is empty."""
 
 
@@ -741,6 +749,27 @@ class SurveyInputs(_Output):
     """The survey settings used."""
 
 
+class SurveyOriginal(_Output):
+    """One surveyor answer before any clipping, joining or correction."""
+
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True, strict=True)
+
+    answer: SurveyAnswer = Field(repr=False)
+    """The full answer about the pages sent to the surveyor."""
+
+    attempts: StrictInt = Field(ge=1)
+    """The number of surveyor answers, including format retries."""
+
+    checks: list[CheckResult] = Field(repr=False)
+    """All checks on the submitted answer with their original retry decisions."""
+
+    first_page_index: StrictInt = Field(ge=0)
+    """The first page sent, counting from zero."""
+
+    last_page_index: StrictInt = Field(ge=0)
+    """The last page sent, inclusive."""
+
+
 class SurveyProblem(_Output):
     """A problem the verifier found in the survey."""
 
@@ -797,10 +826,10 @@ class SurveyVerdict(_Output):
 class SurveyVerification(_Output):
     """The verifier's review of the survey."""
 
-    attempts: int
+    attempts: StrictInt
     """How many verdicts the verifier gave: 1 plus the retries its correction used."""
 
-    correction_applied: bool
+    correction_applied: StrictBool
     """Whether the verifier's corrected answer replaced the survey's answer. A
     correction replaces it when it passes every check."""
 
@@ -820,7 +849,7 @@ class SurveyRange(_Output):
     ranges when its own request about the answer's pages is too long.
     """
 
-    attempts: int
+    attempts: StrictInt
     """How many answers the model that gave the range's kept answer gave: the
     surveyor's for the range, or for the larger range or whole PDF the range was cut
     from for the verifier, and the verifier's when its correction was kept."""
@@ -830,10 +859,10 @@ class SurveyRange(_Output):
     its page-tied fields inside the range and its other fields checked with the
     survey of the earlier ranges."""
 
-    first_page_index: int
+    first_page_index: StrictInt
     """The range's first page (0-based)."""
 
-    last_page_index: int
+    last_page_index: StrictInt
     """The range's last page, inclusive."""
 
     verification: SurveyVerification | None
@@ -843,6 +872,8 @@ class SurveyRange(_Output):
 
 class PdfSurvey(_Output):
     """The contents of ``pdf_survey.json``: the checked survey of one PDF."""
+
+    model_config = ConfigDict(hide_input_in_errors=True)
 
     checks: list[CheckResult]
     """The result of each check on the kept answer, C1 to C8 in order: the survey's
@@ -872,6 +903,9 @@ class PdfSurvey(_Output):
     verifier's problems, when its correction was not kept. The ``hints`` list keeps
     every hint difference either way."""
 
+    originals: list[SurveyOriginal] = Field(min_length=1, repr=False)
+    """One original per surveyor request in page order, even if reviews split."""
+
     profile: Profile
     """How the PDF's pages are laid out, for later steps."""
 
@@ -891,3 +925,75 @@ class PdfSurvey(_Output):
     """The verifier's review of the whole PDF's answer; ``None`` when no verifier
     reviewed the survey, or when it reviewed the survey in ranges, whose entries in
     ``ranges`` hold the reviews."""
+
+    @model_validator(mode="after")
+    def _check_originals(self) -> Self:
+        """Require one ordered partition of the PDF by the surveyor."""
+
+        names = get_args(SurveyCheckName.__value__)
+        retries = self.inputs.settings.check_retries
+        first = 0
+        for original in self.originals:
+            if original.first_page_index != first or original.last_page_index < first:
+                raise ValueError("The survey originals must cover consecutive pages.")
+            _check_results(
+                attempts=original.attempts,
+                checks=original.checks,
+                names=names,
+                retries=retries,
+            )
+            first = original.last_page_index + 1
+        if first != self.inputs.page_count or first != len(self.facts.pages):
+            raise ValueError("The survey originals must cover the PDF exactly once.")
+
+        if self.ranges:
+            attempts = self._range_attempts()
+        else:
+            if len(self.originals) != 1:
+                raise ValueError("A split survey needs its page ranges.")
+            attempts = _kept_attempts(
+                attempts=self.originals[0].attempts,
+                retries=retries,
+                verification=self.verification,
+            )
+        _check_results(attempts=attempts, checks=self.checks, names=names)
+        return self
+
+    def _range_attempts(self) -> int:
+        """Match each kept range to one original and count each surveyor once."""
+
+        if self.verification is not None or len(self.ranges) == 1:
+            raise ValueError("A survey in ranges keeps its reviews on the ranges.")
+        if len({part.verification is None for part in self.ranges}) > 1:
+            raise ValueError("A reviewed survey needs a review for every range.")
+        position = first = 0
+        for part in self.ranges:
+            if position >= len(self.originals) or part.first_page_index != first:
+                raise ValueError("The survey ranges must cover consecutive pages.")
+            original = self.originals[position]
+            if not first <= part.last_page_index <= original.last_page_index:
+                raise ValueError("A survey range must fit within one original.")
+            if part.verification is None and (
+                first != original.first_page_index
+                or part.last_page_index != original.last_page_index
+            ):
+                raise ValueError("Only a review can split an original into ranges.")
+
+            attempts = _kept_attempts(
+                attempts=original.attempts,
+                retries=self.inputs.settings.check_retries,
+                verification=part.verification,
+            )
+            if part.attempts != attempts:
+                raise ValueError("The range must count the selected answer's attempts.")
+            _check_results(
+                attempts=attempts,
+                checks=part.checks,
+                names=get_args(SurveyCheckName.__value__),
+            )
+            first = part.last_page_index + 1
+            if part.last_page_index == original.last_page_index:
+                position += 1
+        if position != len(self.originals):
+            raise ValueError("The survey ranges must cover every original.")
+        return sum(original.attempts for original in self.originals)

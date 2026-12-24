@@ -29,12 +29,14 @@ from pydelity.errors import ConfigError, OutputError, PdfError
 from pydelity.extracting.readings import _grids_checked
 from pydelity.extracting.schemas import (
     PageFile,
+    PageOriginal,
     _caption_page,
     _caption_targets,
     _field_values,
 )
 from pydelity.projecting.decoding import projection_rules
 from pydelity.proposing import validators as schema_rules
+from pydelity.surveying.schemas import PdfSurvey, SurveyOriginal
 from pydelity.utils import files
 from pydelity.utils.fingerprints import fingerprint
 from pydelity.utils.pdf import (
@@ -921,10 +923,11 @@ def _entry(*, data: bytes, index: _Index, name: str) -> _Output:
         and previous_entry.fingerprint == inputs
     ):
         prompt = previous_entry.prompt_sha256
-    proposals = active.proposals.get(
-        index.pdf_sha256 if name == "pdf_survey.json" else inputs
-    )
-    proposal = fingerprint(proposals) if proposals else None
+    proposal = None
+    if name == "pdf_survey.json" or name.startswith("pages/"):
+        proposal = _producer_proposal(
+            active=active, data=data, index=index, name=name, value=value
+        )
     if "answer" in value and value.get("kind"):
         proposal = _answer_proposal(value)
     if name.startswith("page_breaks/"):
@@ -1341,16 +1344,21 @@ def _matches_bytes(*, entry: _Output, path: Path) -> bool:
         return False
 
 
-def _matches_data(
-    *, data: bytes, entry: _Output, model: BaseModel | None = None, name: str
-) -> bool:
+def _matches_data(*, data: bytes, entry: _Output, name: str) -> bool:
     """Check saved evidence before using a page, document or dependent result."""
 
     if entry.sha256 != _digest(data):
         return False
     active = _ACTIVE.get()
     if active is None or not name.startswith(
-        ("document.json", "projection/", "pages/", "page_breaks/", "assembly/decision-")
+        (
+            "document.json",
+            "pdf_survey.json",
+            "projection/",
+            "pages/",
+            "page_breaks/",
+            "assembly/decision-",
+        )
     ):
         return True
     if name == "document.json":
@@ -1358,15 +1366,13 @@ def _matches_data(
     if name.startswith("projection/"):
         return _matches_projection(data=data, entry=entry)
     key = f"{entry.sha256}/{entry.verification_fingerprint}"
+    producer = name == "pdf_survey.json" or name.startswith("pages/")
+    if producer:
+        key = f"{name}/{entry.fingerprint}/{entry.proposal_sha256}/{key}"
     if key not in active.checked_evidence:
         try:
-            if name.startswith("pages/"):
-                page = (
-                    model
-                    if isinstance(model, PageFile)
-                    else PageFile.model_validate_json(data)
-                )
-                checked = _matches_page(entry=entry, name=name, page=page)
+            if producer:
+                checked = _matches_producer(data=data, entry=entry, name=name)
             else:
                 result = (
                     BreakFile.model_validate_json(data)
@@ -1374,7 +1380,7 @@ def _matches_data(
                     else DecisionAnswerFile.model_validate_json(data)
                 )
                 checked = _repeats_checked(folder=active.selected, result=result)
-        except (FileNotFoundError, ValidationError):
+        except (FileNotFoundError, ValueError):
             return False
         active.checked_evidence[key] = checked
     return active.checked_evidence[key]
@@ -1473,7 +1479,7 @@ def _matches_file(
     return os.path.samestat(s1=stat, s2=path.lstat())
 
 
-def _matches_page(*, entry: _Output, name: str, page: PageFile) -> bool:
+def _matches_page(page: PageFile) -> bool:
     """Check the kept items, leaving rejected corrections out of page evidence."""
 
     context = page.inputs.context
@@ -1491,7 +1497,17 @@ def _matches_page(*, entry: _Output, name: str, page: PageFile) -> bool:
             for item in page.items
             if item.field is not None
         )
-        and _review_matches(entry=entry, name=name, value=page.model_dump())
+    )
+
+
+def _matches_producer(*, data: bytes, entry: _Output, name: str) -> bool:
+    """Match the ordered originals to this result, including unreviewed work."""
+
+    result = _producer_result(data=data, name=name)
+    if isinstance(result, PageFile) and not _matches_page(result):
+        return False
+    return result.fingerprint == entry.fingerprint and _review_matches(
+        entry=entry, name=name, value=json.loads(data)
     )
 
 
@@ -1510,6 +1526,27 @@ def _matches_projection(*, data: bytes, entry: _Output) -> bool:
         )
     except (AttributeError, KeyError, RecursionError, TypeError, ValueError):
         return False
+
+
+def _original_digest(*, hashes: list[str], name: str, value: dict[str, Any]) -> str:
+    """Bind the ordered originals to the request, PDF, permission and file."""
+
+    return fingerprint(
+        [
+            name,
+            value["fingerprint"],
+            value["inputs"]["pdf_sha256"],
+            value["inputs"].get("recover_obscured"),
+            hashes,
+        ]
+    )
+
+
+def _original_hashes(*, name: str, value: dict[str, Any]) -> list[str]:
+    """Identify each producer once, regardless of the number of reviews."""
+
+    originals = value["originals"] if name == "pdf_survey.json" else [value["original"]]
+    return [fingerprint(original) for original in originals]
 
 
 def _owned(
@@ -1705,6 +1742,41 @@ def _previous_run() -> tuple[bytes, str] | None:
     if _digest(data) != run_sha256:
         return None
     return data, pdf_sha256
+
+
+def _producer_proposal(
+    *, active: _Session, data: bytes, index: _Index, name: str, value: dict[str, Any]
+) -> str:
+    """Require the exact answers recorded before review and normalization."""
+
+    try:
+        result = _producer_result(data=data, name=name)
+    except ValueError:
+        raise OutputError("Invalid original answer or result.")._for_display() from None
+    key = index.pdf_sha256 if isinstance(result, PdfSurvey) else result.fingerprint
+    hashes = active.proposals.get(key)
+    if (
+        result.inputs.pdf_sha256 != index.pdf_sha256
+        or (
+            isinstance(result, PageFile)
+            and result.inputs.recover_obscured != index.recover_obscured
+        )
+        or hashes is None
+        or hashes != _original_hashes(name=name, value=value)
+    ):
+        raise OutputError("The originals do not match this request.")._for_display()
+    return _original_digest(hashes=hashes, name=name, value=value)
+
+
+def _producer_result(*, data: bytes, name: str) -> PageFile | PdfSurvey:
+    """Validate the saved fields even for a result copied without validation."""
+
+    if name == "pdf_survey.json":
+        return PdfSurvey.model_validate_json(json_data=data, strict=True)
+    page = PageFile.model_validate_json(json_data=data, strict=True)
+    if name != f"pages/{page.page_index:04d}.json":
+        raise ValueError("The original belongs to a different page.")
+    return page
 
 
 def _proposal_current(*, path: Path, sha256: str) -> bool:
@@ -2218,7 +2290,11 @@ def _review_matches(*, entry: _Output, name: str, value: dict[str, Any]) -> bool
     """Check the proposal the verifier saw, even when it corrected the result."""
 
     proposal = entry.proposal_sha256
-    if name.startswith("page_breaks/"):
+    if name == "pdf_survey.json" or name.startswith("pages/"):
+        proposal = _original_digest(
+            hashes=_original_hashes(name=name, value=value), name=name, value=value
+        )
+    elif name.startswith("page_breaks/"):
         proposal = fingerprint(value["verdict"])
     elif name.partition("/")[0] in _ANSWER_FOLDERS:
         proposal = _answer_proposal(value)
@@ -2231,11 +2307,7 @@ def _review_matches(*, entry: _Output, name: str, value: dict[str, Any]) -> bool
     )
     return (
         expected == entry.verification_fingerprint
-        and (
-            expected is None
-            or proposal is not None
-            or (name.startswith("pages/") and value["verification"] is None)
-        )
+        and (expected is None or proposal is not None)
         and proposal == entry.proposal_sha256
     )
 
@@ -3126,9 +3198,7 @@ def matches(*, data: bytes, model: BaseModel, path: Path) -> bool:
         return True
     index, name = bound
     entry = index._lookup(name)
-    if entry is None or not _matches_data(
-        data=data, entry=entry, model=model, name=name
-    ):
+    if entry is None or not _matches_data(data=data, entry=entry, name=name):
         return False
     if name in index.candidates and _is_answer(name):
         value = model.model_dump(mode="json")
@@ -3298,7 +3368,7 @@ def read(path: Path, *, validate: bool = False) -> bytes:
     if (
         (
             not validate
-            or name == "document.json"
+            or name in {"document.json", "pdf_survey.json"}
             or name.startswith(("pages/", "projection/"))
         )
         and not _matches_data(data=data, entry=entry, name=name)
@@ -3308,14 +3378,15 @@ def read(path: Path, *, validate: bool = False) -> bytes:
     return data
 
 
-def remember(*, key: str, proposal: BaseModel) -> None:
-    """Keep only the hash of a survey or extraction before correction."""
+def remember(*, key: str, original: PageOriginal | SurveyOriginal) -> None:
+    """Record one producer hash before any correction or split review."""
 
     active = _ACTIVE.get()
-    if active is not None:
-        active.proposals.setdefault(key, []).append(
-            fingerprint(proposal.model_dump(mode="json"))
-        )
+    if active is None:
+        return
+    if isinstance(original, PageOriginal) or original.first_page_index == 0:
+        active.proposals[key] = []
+    active.proposals[key].append(fingerprint(original.model_dump(mode="json")))
 
 
 def request(

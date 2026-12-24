@@ -78,6 +78,7 @@ from pydelity.surveying.schemas import (
     RotationRange,
     SurveyAnswer,
     SurveyInputs,
+    SurveyOriginal,
     SurveyProblem,
     SurveyRange,
     SurveySettings,
@@ -199,19 +200,19 @@ class _InRanges:
         self.transport = transport
 
     def _review_answer(
-        self, reviewed: "_Original", *, first: int, last: int
+        self, reviewed: SurveyOriginal, *, first: int, last: int
     ) -> SurveyAnswer:
         """Cut an accepted answer using the earlier ranges kept so far."""
 
         carried = (
             reviewed.answer
-            if self.so_far is None or first == reviewed.first
+            if self.so_far is None or first == reviewed.first_page_index
             else self.so_far
         )
         return _range_answer(reviewed.answer, carried=carried, first=first, last=last)
 
     async def _split(
-        self, *, first: int, last: int, reviewed: "_Original | None"
+        self, *, first: int, last: int, reviewed: SurveyOriginal | None
     ) -> list[tuple[int, int]]:
         """Price both ranges with the context available before the first answer."""
 
@@ -225,7 +226,7 @@ class _InRanges:
         for start, end in halves:
             _, prompts = _range_prompts(
                 step,
-                cut_through=None if reviewed is None else reviewed.last,
+                cut_through=None if reviewed is None else reviewed.last_page_index,
                 earlier=self.so_far,
                 first=start,
                 last=end,
@@ -254,7 +255,7 @@ class _InRanges:
         *,
         first: int,
         last: int,
-        reviewed: "_Original | None" = None,
+        reviewed: SurveyOriginal | None = None,
     ) -> None:
         """Ask about pages ``first`` to ``last`` in two ranges, cutting any too long.
 
@@ -332,7 +333,7 @@ class _InRanges:
         )
 
     async def review(
-        self, pages: PdfRange, *, reviewed: "_Original"
+        self, pages: PdfRange, *, reviewed: SurveyOriginal
     ) -> ProviderError | None:
         """Have the verifier review the range's part of a larger accepted answer.
 
@@ -369,7 +370,7 @@ class _InRanges:
         )
         answer = self._review_answer(reviewed, first=pages.first, last=pages.last)
         request = _range_request(
-            step, cut_through=reviewed.last, earlier=self.so_far, pages=pages
+            step, cut_through=reviewed.last_page_index, earlier=self.so_far, pages=pages
         )
         attachment = await attach(pdf=pages, step=step)
         try:
@@ -425,7 +426,9 @@ class _InRanges:
             if not error.context_window_exceeded:
                 raise
             return error
-        original = _original(first=pages.first, last=pages.last, surveyed=surveyed)
+        original = _original(
+            first=pages.first, last=pages.last, step=step, surveyed=surveyed
+        )
         self.originals.append(original)
         self.surveyor_attempts += surveyed.attempts
         if not step.config.verify_survey:
@@ -455,7 +458,9 @@ class _InRanges:
                 pages=pages.label,
                 setting=step.config.survey_model.setting,
             )
-            await self.each(first=pages.first, last=pages.last, reviewed=original)
+            await self.each(
+                first=pages.first, last=pages.last, reviewed=original.record
+            )
             return None
         self._keep(
             _kept_answer(
@@ -489,30 +494,18 @@ class _KeptAnswer:
 
 @dataclass(frozen=True)
 class _Original:
-    """One surveyor decision before any review, clipping or joining.
+    """A surveyor decision without the PDF attachment.
 
     Attributes
     ----------
-    answer
-        The surveyor's accepted answer, about the whole PDF or a range of it.
-    attempts
-        How many answers the surveyor gave for it.
     exhausted_strict
         Strict failures kept at the retry limit, one digest per occurrence.
-    failures
-        Each check result as marked by the retry rule.
-    first
-        The first page it covers.
-    last
-        The last page it covers, inclusive.
+    record
+        The submission, bounds and checks that belong in the survey file.
     """
 
-    answer: SurveyAnswer
-    attempts: int
     exhausted_strict: list[str]
-    failures: dict[SurveyCheckName, list[CheckFailure]]
-    first: int
-    last: int
+    record: SurveyOriginal
 
 
 @dataclass(frozen=True)
@@ -939,17 +932,20 @@ def _marked(
     return mark_kept(failures, saved=[])
 
 
-def _original(*, first: int, last: int, surveyed: ModelSurvey) -> _Original:
-    """Keep one original and its decision without retaining the PDF attachment."""
+def _original(
+    *, first: int, last: int, step: SurveyStep, surveyed: ModelSurvey
+) -> _Original:
+    """Keep one surveyor answer before any review can split its pages."""
 
-    return _Original(
+    record = SurveyOriginal(
         answer=surveyed.answer,
         attempts=surveyed.attempts,
-        exhausted_strict=surveyed.exhausted_strict,
-        failures=surveyed.failures,
-        first=first,
-        last=last,
-    )
+        checks=check_results(attempts=surveyed.attempts, failures=surveyed.failures),
+        first_page_index=first,
+        last_page_index=last,
+    ).model_copy(deep=True)
+    publication.remember(key=step.pdf.sha256, original=record)
+    return _Original(exhausted_strict=surveyed.exhausted_strict, record=record)
 
 
 def _prompt_lengths(
@@ -1283,8 +1279,8 @@ async def _review_in_ranges(step: SurveyStep, *, original: _Original) -> _Outcom
     async with _page_cutter(step.pdf) as cut:
         in_ranges = _InRanges(step, cut=cut)
         in_ranges.originals.append(original)
-        await in_ranges.each(first=0, last=last, reviewed=original)
-    return in_ranges.outcome(attempts=original.attempts)
+        await in_ranges.each(first=0, last=last, reviewed=original.record)
+    return in_ranges.outcome(attempts=original.record.attempts)
 
 
 def _review_list(
@@ -1468,7 +1464,9 @@ async def _verified(
         the whole PDF is too long, the review is made in page ranges.
     """
 
-    original = _original(first=0, last=step.pdf.page_count - 1, surveyed=surveyed)
+    original = _original(
+        first=0, last=step.pdf.page_count - 1, step=step, surveyed=surveyed
+    )
     if not step.config.verify_survey:
         return _Outcome(
             answer=surveyed.answer,
@@ -1593,6 +1591,7 @@ def build_survey(  # noqa: PLR0913 - the kept answer, its reviews and the settin
     attempts: int,
     config: Config,
     facts: PdfFacts,
+    originals: list[SurveyOriginal],
     ranges: list[SurveyRange],
     verification: SurveyVerification | None,
 ) -> PdfSurvey:
@@ -1610,6 +1609,8 @@ def build_survey(  # noqa: PLR0913 - the kept answer, its reviews and the settin
         The run's settings.
     facts
         The measured facts the answer was checked against.
+    originals
+        The surveyor answers with their own checks, in page order.
     ranges
         Each range asked about or reviewed on its own; empty when every request
         carried the whole PDF.
@@ -1644,6 +1645,7 @@ def build_survey(  # noqa: PLR0913 - the kept answer, its reviews and the settin
         hints=hints,
         inputs=inputs,
         issues=issues,
+        originals=originals,
         profile=Profile(
             continuation_notes=answer.continuation_notes,
             labels=labels,
@@ -1738,6 +1740,7 @@ async def run_survey(
         attempts=kept.attempts,
         config=config,
         facts=facts,
+        originals=[item.record for item in kept.originals],
         ranges=kept.ranges,
         verification=kept.verification,
     )

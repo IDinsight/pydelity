@@ -28,7 +28,6 @@ from pydelity.costs.budget import (
     TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS,
 )
 from pydelity.errors import ProviderError, SurveyError
-from pydelity.pipeline import current as publication
 from pydelity.providers.factory import _run_model
 from pydelity.providers.ledger_model import LedgerModel, _fallback
 from pydelity.providers.profiles import PdfTransport
@@ -449,7 +448,6 @@ async def ask_verifier(
         that matches the verdict format.
     """
 
-    publication.remember(key=step.pdf.sha256, proposal=answer)
     prompts = verify_survey(
         answer=answer,
         differences=request.hints(answer),

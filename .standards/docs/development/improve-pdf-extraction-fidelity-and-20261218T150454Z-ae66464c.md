@@ -24,16 +24,17 @@ The user approved the revised plan with SHA-256 prefix
 `d8b72bfc3d9741d4`, including the
 [reuse names](#proposed-reuse-names), [cost and restart cases](#request-counts-and-restart-checks)
 and locked `tony` style. The [two design revisions](#return-from-the-two-reuse-revisions)
-add 20 shared steps before DEV-053. Of 82 approved steps, 51 are complete
-and 31 pending. The 18 batches and 77 primary assignments are unchanged.
+add 20 shared steps before DEV-053. Of 82 approved steps, 52 are complete
+and 30 pending. The 18 batches and 77 primary assignments are unchanged.
 
 [DEV-063](#dev-063--check-the-actual-model-request-before-dispatch)
 checks the prepared request before dispatch.
 [DEV-064](#dev-064--capture-which-strict-failures-survived-the-last-attempt)
-captures each producer's original retry decision. Pause before
+captures each producer's original retry decision.
 [DEV-065](#dev-065--keep-the-survey-and-page-answers-before-normalization)
-to keep survey and page originals. Later steps separate producer and
-reviewer decisions and reconstruct local outputs.
+keeps the submitted survey and page answers with their checks. Pause before
+[DEV-066](#dev-066--choose-between-an-original-a-correction-and-a-fresh-request)
+to choose between the original, a correction and a fresh request.
 A newly strict failure on a needed original can require a fresh call under
 normal spending controls. A proven exhausted occurrence alone costs no more.
 Keep `STEPWISE`, `AFTER_IMPLEMENTATION`, no increment and `FULL_DELIVERABLE`.
@@ -16244,7 +16245,7 @@ translating/test_translation.py::test_a_translation_verifier_correction_that_pas
 
 ### DEV-065 — Keep the survey and page answers before normalization
 
-`Status`: `PENDING` `Depends On`: `DEV-064, DEV-009, DEV-010, DEV-030`
+`Status`: `DONE` `Depends On`: `DEV-064, DEV-009, DEV-010, DEV-030`
 `Acceptance`:
 `AC-005, AC-008, AC-009, AC-010, AC-027, AC-028, AC-029, AC-030, AC-031`
 
@@ -16273,6 +16274,97 @@ recovery exclusions below. Save and reload a corrected page and a single
 survey reviewed in two parts, then a split survey. Compare original and
 kept refs, ranges and marks. Drop or swap one part. Check rejection and
 absence of original-only markers in subsequent prompts, HTML and logs.
+
+**Developer results**
+
+- **Problem and correction.** Page ID assignment, corrections, clipping and
+  joins can remove a submitted answer. A review can also split a single
+  submission. `PageFile.original` now keeps the submitted refs, grid boxes
+  and answer format. `PdfSurvey.originals` keeps one complete answer per
+  successful surveyor request with its inclusive page bounds. Each record
+  includes the original checks, marks and attempt count. The public items,
+  profile, proposal, range checks and reviews still describe the kept work.
+- **Save and read.** Compare the ordered originals with the hashes captured
+  before review. Bind them to the file, request, PDF and applicable permission
+  in the existing proposal digest. Validate the check sequence, attempts,
+  decisions and page association. Require complete nonoverlapping survey
+  coverage and reviews within a single original. An initial text-only
+  conversion wrote empty style fields. Keeping the submitted answer type
+  fixed that regression. A simulated permission change with a refreshed
+  file hash exposed a missing comparison on read. The digest now covers the
+  permission too. Older results without originals cannot be
+  reused. File versions stay unchanged. DEV-070 owns the separate
+  request records.
+- **Assessed tree.** Ran in `/Users/tzz/Projects/private/idi/pydelity` on
+  `tz6/evals` at `89d35cb5eb6c199db28f5eb3a522dd6ad788a454`. SHA-256 of
+  `git diff HEAD -- src/pydelity` was
+  `67c9d1b4d5d886f1b7656b1e499d0cca13bdb76caa25eb25bf460013d1e734f6`.
+  Changed `extracting/extraction.py`, `extracting/schemas.py`,
+  `surveying/llm.py`, `surveying/schemas.py`, `surveying/survey.py`,
+  `pipeline/current.py` and `utils/check_retries.py` under `src/pydelity/`.
+  Only this plan and the workflow state changed outside those files.
+- **Required checks.** The command below exited 1 before and after. The
+  baseline had 59 passes, four failures and one exclusion. After the change
+  it had 58 passes, five failures and the same exclusion. Three existing
+  assertions expect detailed diagnostics (`test_survey.py` lines 268 and 702 and
+  `test_extraction.py:728`). The crop is restored at `test_extraction.py:937`
+  but the temporary files remain. The additional failure at
+  `test_survey.py:742` calls `build_survey` without required `originals`.
+  In memory, supplied the actual original from a one-attempt mock survey
+  with zero retries for its failing label check. All the profile, label and
+  box assertions passed. Leave the fixture update to Tester.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src \
+  .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=line --disable-warnings --show-capture=no \
+  --deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models \
+  tests/pydelity/surveying/test_survey.py tests/pydelity/extracting/test_extraction.py
+```
+
+- **Wider checks.** Appended `tests/pydelity/test_context_window.py` and
+  `tests/pydelity/pipeline/test_runner.py` to that command. Exit 1 with
+  88 passes, six failures and one exclusion on the final tree.
+  All 11 context cases passed. The runner had 19 passes and one failure,
+  matching the baseline via `pytest.main` with `--tb=no`. Line 578 expects
+  removal of a leftover survey temporary file. The style control passed.
+- **Local probes.** Used `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  with `MockProviders`, dummy credentials, a nonlocal socket guard and
+  disposable directories. Used synthetic blank pages and the 85,909-byte
+  `irs_form_1040a_1965_scan.pdf` fixture. Across the Anthropic, Google and
+  OpenAI doubles, corrected survey and page originals each had two attempts
+  and a label failure marked `retries_ran_out`. Each kept correction passed
+  in one attempt. Reload matched and rerun sent zero requests. Markers on
+  the final submissions appeared only in the respective result and direct
+  review request. Checked later requests, HTML, logs and other output files.
+- **Association.** One four-page original supplied two reviews with a
+  correction on the second. Two originals supplied four reviews. Another
+  two-original survey retained three failures and the out-of-range data
+  on the second original while the joined checks passed. Intercepted
+  `_entry` and `_matches_data` in memory. All 33 survey and 60 page
+  alterations failed on save and read, even with the file hash updated.
+  Covered drops, swaps, bounds, checks, attempts, refs, format, ownership
+  and path. Also rejected missing proposal evidence after a valid read.
+- **Restart controls.** Compared isolated imports from
+  `git archive 89d35cb5eb6c199db28f5eb3a522dd6ad788a454 src/pydelity`
+  and the working tree with `.venv/bin/python -B -u -` and fresh folders.
+  All five Z cancellations, seven AA preparation failures and four AF
+  partial-page cases matched. No unchecked pages or dependent outputs
+  appeared on interruption or failure. Estimates left the index intact.
+  Unchanged resumes sent nothing. Each AF case restored one missing page.
+  Only the unchanged break settings retained the earlier break.
+- **Engineering checks.** `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise` and `git diff --check HEAD`
+  passed. `.venv/bin/interrogate -c /dev/null -f 100` gave 100% on the seven
+  modules. `PYTHONPATH=src .venv/bin/python -B -c` and
+  `.venv/bin/python -I -B -c` verified the seven import paths and passed
+  all 32 examples via `doctest.testmod` on Python 3.13.9.
+- **Limits and pause.** No live calls, charges, private inputs, changes to
+  saved runs, obscured-content recovery, test edits or formal verification.
+  Pause for DEV-066 with 52 of 82 steps complete. Keep the recovery frame
+  and Group 7 dispositions unchanged. Suggested commit
+  `fix(outputs): preserve survey and page answers before normalization`.
 
 ---
 
