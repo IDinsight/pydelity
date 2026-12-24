@@ -3,18 +3,48 @@
 # Standard Library
 import unicodedata
 
+from collections import defaultdict, deque
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import groupby
 
 # Package Library
-from pydelity.projecting.places import Place, _Printed
-from pydelity.styles import StyledText
-from pydelity.utils.text import starts_with_bullet
+from pydelity.assembling.schemas import Text
+from pydelity.projecting.places import Place, _Printed, whitespace_free_form
+from pydelity.styles import StyledText, StyleRun, quote_runs
 
 _HANGUL_JAMO = 0x1100
 
 type _Position = tuple[str, int]
+
+
+@dataclass(frozen=True)
+class _Match:
+    """Bounds shared by every match and the path of the first occurrence."""
+
+    start: int
+    end: int
+    unique: bool
+    omissions: dict[int, tuple[int, int]]
+
+    def indices(self, length: int) -> Iterator[int]:
+        """Retrace the first match, skipping only markers it left out."""
+
+        if not self.omissions:
+            return iter(range(self.end - length, self.end))
+
+        end = self.end
+        path = []
+        while length:
+            if end in self.omissions:
+                before, skipped = self.omissions[end]
+                if skipped & (1 << (length - 1)):
+                    end = before
+                    continue
+            end -= 1
+            path.append(end)
+            length -= 1
+        return reversed(path)
 
 
 @dataclass(frozen=True)
@@ -27,75 +57,194 @@ class _Passage:
 
     parts: tuple[_Printed, ...]
     offsets: dict[str, set[int]] | None
-
-    def styled(self) -> StyledText:
-        """Keep the same printed lines and markers when looking up styles."""
-
-        lines = []
-        for part in self.parts:
-            printed = StyledText(runs=tuple(part.text.styles), text=part.text.text)
-            lines.append(
-                StyledText.join(parts=[StyledText(part.prefix), printed], separator="")
-            )
-        return StyledText.join(parts=lines, separator="\n")
+    whole: Text | None = None
+    runs: tuple[StyleRun, ...] = ()
 
 
-def _covered(groups: Sequence[tuple[_Position, ...]]) -> set[_Position]:
-    """Count each source group once even when it produced several characters."""
+@dataclass
+class _Source:
+    """The normalized text and original positions of the distinct cited parts."""
 
-    return {position for group, _ in groupby(groups) for position in group}
+    chunks: list[str] = field(default_factory=list)
+    complete: dict[tuple[int, int], Text] = field(default_factory=dict)
+    groups: list[tuple[_Position, ...]] = field(default_factory=list)
+    markers: dict[int, int] = field(default_factory=dict)
+    origins: list[tuple[int, ...]] = field(default_factory=list)
+
+    def append(self, part: _Printed, *, base: int, offset: int, styles: bool) -> None:
+        """Add one printed text, keeping its optional prefix separate."""
+
+        start = len(self.groups)
+        prefix = whitespace_free_form(part.prefix)
+        self.chunks.append(prefix)
+        self.groups.extend([()] * len(prefix))
+        if styles:
+            self.origins.extend([()] * len(prefix))
+        body = len(self.groups)
+        # A leading marker can already be left out by starting at the body.
+        if start and prefix:
+            self.markers[start] = body
+
+        text = part.text.text
+        for a, b in character_groups(text):
+            normalized = whitespace_free_form(text[a:b])
+            if normalized:
+                self.chunks.append(normalized)
+                group = tuple((part.leaf, offset + i) for i in range(a, b))
+                self.groups.extend([group] * len(normalized))
+                if styles:
+                    self.origins.extend(
+                        _origins(text[a:b], form=normalized, start=base + a)
+                    )
+        end = len(self.groups)
+        if body < end:
+            self.complete[body, end] = self.complete[start, end] = part.text
 
 
-def _mapped(
-    lines: Iterable[tuple[str, str, int]], *, markers: Sequence[str] | None
-) -> tuple[str, list[tuple[_Position, ...]]]:
-    """Map normalized characters back to original offsets across line breaks."""
+def _bounds(
+    needle: str, *, markers: Mapping[int, int], styles: bool, text: str
+) -> _Match | None:
+    """Find the latest start, earliest end and whether both are unique."""
 
-    output: list[str] = []
-    positions: list[tuple[_Position, ...]] = []
-    for line, key, offset in lines:
-        base = offset
-        for part in line.splitlines(keepends=True):
-            kept = (
-                part
-                if markers is None
-                else without_marker(part.rstrip("\r\n").lstrip(), markers=markers)
-            )
-            skipped = len(part if markers is None else part.rstrip("\r\n")) - len(kept)
-            for start, end in character_groups(kept):
-                normalized = unicodedata.normalize("NFC", kept[start:end])
-                if normalized.isspace():
-                    continue
-                output.append(normalized)
-                group = tuple(
-                    (key, base + skipped + i)
-                    for i in range(start, end)
-                    if base + skipped + i >= 0
-                )
-                positions.extend([group] * len(normalized))
-            base += len(part)
-    return "".join(output), positions
-
-
-def _matching(
-    lines: Sequence[tuple[str, str, int]], *, markers: Sequence[str] | None, quote: str
-) -> set[_Position] | None:
-    """Credit only positions common to every possible reading of a quote."""
-
-    needle, _ = _mapped([(quote, "", 0)], markers=markers)
-    if not needle:
+    if not needle or len(needle) > len(text):
         return None
-    text, positions = _mapped(lines, markers=markers)
-    first = text.find(needle)
-    if first < 0:
+    if not markers:
+        first = text.find(needle)
+        if first < 0:
+            return None
+        last = text.rfind(needle)
+        return _Match(
+            end=first + len(needle), omissions={}, start=last, unique=first == last
+        )
+
+    omissions: dict[int, tuple[int, int]] = {}
+    ends = _ends(
+        needle, markers=markers, omissions=omissions if styles else None, text=text
+    )
+    end = next(ends, None)
+    if end is None:
         return None
-    # Each source position occupies one contiguous group. If the first and
-    # last matches both include it, every match between them does too.
-    common = _covered(positions[first : first + len(needle)])
-    last = text.rfind(needle)
-    if last != first:
-        common.intersection_update(_covered(positions[last : last + len(needle)]))
-    return common
+    reverse = {len(text) - b: len(text) - a for a, b in markers.items()}
+    starts = _ends(needle[::-1], markers=reverse, text=text[::-1])
+    start = len(text) - next(starts)
+    # A marker can also match the preceding text when the marker is
+    # omitted. Both readings end together but only one copies a single text.
+    unique = next(starts, None) is None and next(ends, None) is None
+    return _Match(end=end, omissions=omissions, start=start, unique=unique)
+
+
+def _ends(
+    needle: str,
+    *,
+    markers: Mapping[int, int],
+    omissions: dict[int, tuple[int, int]] | None = None,
+    text: str,
+) -> Iterator[int]:
+    """Give each match end allowing each printed marker to be omitted."""
+
+    # Shift-And tracks all matching prefixes in one integer. Bit i means
+    # the last i + 1 characters matched the first i + 1 of the quote.
+    masks: dict[str, int] = {}
+    for index, char in enumerate(needle):
+        masks[char] = masks.get(char, 0) | (1 << index)
+    complete = 1 << (len(needle) - 1)
+    active = before = saved = resume = 0
+    for index, char in enumerate(text):
+        if index in markers:
+            before = index
+            saved = active
+            resume = markers[index]
+        active = ((active << 1) | 1) & masks.get(char, 0)
+        if active & complete:
+            yield index + 1
+        # Record the prefixes that could only have matched by skipping
+        # this marker. Where both paths work, prefer the printed marker.
+        if index + 1 == resume:
+            if omissions is not None and saved & ~active:
+                omissions[resume] = before, saved & ~active
+            active |= saved
+
+
+def _origins(text: str, *, form: str, start: int) -> Iterator[tuple[int, ...]]:
+    """Map each NFC character's decomposed parts to their original offsets."""
+
+    if text == form or text.isascii():
+        for index, char in enumerate(text, start):
+            if not char.isspace():
+                yield (index,) * len(unicodedata.normalize("NFD", char))
+        return
+
+    # Canonical ordering can move a mark past a different mark. Identical
+    # characters keep their order, including repeated vowels and accents.
+    offsets: dict[str, deque[int]] = defaultdict(deque)
+    for index, char in enumerate(text, start):
+        for piece in unicodedata.normalize("NFD", char):
+            offsets[piece].append(index)
+    for char in form:
+        yield tuple(
+            offsets[piece].popleft() for piece in unicodedata.normalize("NFD", char)
+        )
+
+
+def _quote(
+    distinct: Mapping[_Position, _Printed], *, quote: str, styles: bool
+) -> _Passage:
+    """Resolve the quoted characters and credit only positions all matches share."""
+
+    parts = tuple(distinct.values())
+    styled = styles and any(part.text.styles for part in parts)
+    source = _Source()
+    base = 0
+    for (_, offset), part in distinct.items():
+        source.append(part, base=base, offset=offset, styles=styled)
+        base += len(part.text.text)
+
+    needle = whitespace_free_form(quote)
+    match = _bounds(
+        needle, markers=source.markers, styles=styled, text="".join(source.chunks)
+    )
+    if match is None:
+        return _Passage(offsets=None, parts=parts)
+
+    # Only markers can be skipped. Every match includes the body
+    # characters between the latest start and the earliest end.
+    offsets: dict[str, set[int]] = {}
+    for group, _ in groupby(source.groups[match.start : match.end]):
+        for key, index in group:
+            offsets.setdefault(key, set()).add(index)
+    whole = source.complete.get((match.start, match.end)) if match.unique else None
+    runs = ()
+    if styled:
+        runs = tuple(
+            quote_runs(
+                quote,
+                positions=_style_positions(
+                    match, form=needle, origins=source.origins, quote=quote
+                ),
+                sources=(
+                    StyledText(runs=tuple(part.text.styles), text=part.text.text)
+                    for part in parts
+                ),
+            )
+        )
+    return _Passage(offsets=offsets, parts=parts, runs=runs, whole=whole)
+
+
+def _style_positions(
+    match: _Match, *, form: str, origins: Sequence[tuple[int, ...]], quote: str
+) -> Iterable[tuple[int, int]]:
+    """Pair the original offsets on either side of the verified match."""
+
+    targets = _origins(quote, form=form, start=0)
+    positions: dict[int, int] = {}
+    for target, index in zip(targets, match.indices(len(form)), strict=True):
+        printed = origins[index]
+        if not printed:
+            continue
+        for dest, src in zip(target, printed, strict=True):
+            # A composed character takes the style of its first contributor.
+            positions.setdefault(dest, src)
+    return positions.items()
 
 
 def character_groups(text: str) -> Iterator[tuple[int, int]]:
@@ -119,9 +268,9 @@ def character_groups(text: str) -> Iterator[tuple[int, int]]:
 def resolve_text(
     references: Sequence[str],
     *,
-    markers: Sequence[str],
     places: Mapping[str, Place],
     quote: str | None,
+    styles: bool = False,
 ) -> _Passage | None:
     """Resolve a copy or quote once per printed position in the cited places.
 
@@ -129,12 +278,12 @@ def resolve_text(
     ----------
     references
         The places named in the answer.
-    markers
-        Entry markers used for comparison.
     places
         Places visible to the window.
     quote
         The quoted text, or ``None`` for a copy.
+    styles
+        Whether to project styles through the verified quote positions.
 
     Returns
     -------
@@ -156,38 +305,16 @@ def resolve_text(
                 return None
             distinct.setdefault((part.leaf, offset), part)
 
+    if quote is not None:
+        return _quote(distinct, quote=quote, styles=styles)
+
     parts = tuple(distinct.values())
-    if quote is None:
-        if len(parts) != 1:
-            return _Passage(offsets=None, parts=parts)
-        ((leaf, start),) = distinct
-        return _Passage(
-            offsets={leaf: set(range(start, start + len(parts[0].text.text)))},
-            parts=parts,
-        )
-
-    lines = [
-        (part.line, leaf, offset - len(part.prefix))
-        for (leaf, offset), part in distinct.items()
-    ]
-    matched = _matching(lines, markers=None, quote=quote)
-    if matched is None:
-        matched = _matching(lines, markers=markers, quote=quote)
-    if matched is None:
+    if len(parts) != 1:
         return _Passage(offsets=None, parts=parts)
-
-    offsets: dict[str, set[int]] = {}
-    for key, index in matched:
-        offsets.setdefault(key, set()).add(index)
-    return _Passage(offsets=offsets, parts=parts)
-
-
-def without_marker(line: str, *, markers: Sequence[str]) -> str:
-    """Drop a recorded entry marker or leading bullet for quote comparisons."""
-
-    for marker in markers:
-        if line.startswith(marker) and line[len(marker) : len(marker) + 1].isspace():
-            return line[len(marker) :]
-    if starts_with_bullet(line):
-        return line[1:]
-    return line
+    ((leaf, start),) = distinct
+    whole = parts[0].text
+    return _Passage(
+        offsets={leaf: set(range(start, start + len(whole.text)))},
+        parts=parts,
+        whole=whole,
+    )

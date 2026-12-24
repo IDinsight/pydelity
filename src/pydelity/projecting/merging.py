@@ -137,7 +137,6 @@ from pydelity.projecting.validators import (
     ArrayItems,
     Cited,
     checked_reading,
-    comparison_form,
     empty_values,
     validate_value,
     walk_answer,
@@ -145,7 +144,7 @@ from pydelity.projecting.validators import (
 from pydelity.proposing.prompts import heading_paths
 from pydelity.proposing.validators import escape
 from pydelity.review import ReviewIssue
-from pydelity.styles import StyledText, StyleRun, quote_runs
+from pydelity.styles import StyledText, StyleRun
 from pydelity.utils.fingerprints import canonical_json
 
 # A JSON Schema node: a JSON object of a domain schema.
@@ -191,10 +190,10 @@ class _Context:
     identifying
         The units whose places can identify an item: the window's units and the
         heading units of its context, page furniture left out.
-    markers
-        The list markers ``document.json`` records, longest first.
     places
         Every place of ``document.json``, by reference.
+    styles
+        Whether to keep styles on quotes.
     units
         The window's units, page furniture included.
     walk
@@ -207,8 +206,8 @@ class _Context:
     support: str
     origins: Mapping[str, list[CoverageSupport]]
     identifying: frozenset[str]
-    markers: Sequence[str]
     places: Mapping[str, Place]
+    styles: bool
     units: frozenset[str]
     walk: AnswerWalk
     window: str
@@ -1528,7 +1527,7 @@ def _resolve(cited: Cited, *, context: _Context) -> _String:
     cited
         The copy or quote.
     context
-        The window's visible places and comparison rules.
+        The window's visible places.
 
     Returns
     -------
@@ -1541,26 +1540,19 @@ def _resolve(cited: Cited, *, context: _Context) -> _String:
         return _reading_string(cited, context=context)
 
     source = resolve_text(
-        cited.places, markers=context.markers, places=context.places, quote=cited.quote
+        cited.places, places=context.places, quote=cited.quote, styles=context.styles
     )
     if source is None or source.offsets is None:
         return _unresolved(context)
 
     references = tuple(dict.fromkeys(cited.places))
     if cited.quote is None:
-        whole = source.parts[0].text
-        text = whole.text
-        runs = tuple(whole.styles)
+        printed = source.parts[0].text
+        text = printed.text
+        runs = tuple(printed.styles)
     else:
         text = cited.quote
-        runs = tuple(quote_runs(text, source=source.styled()))
-        whole = None
-        if len(references) == 1 and len(source.parts) == 1:
-            single = source.parts[0].text
-            if comparison_form(text, markers=context.markers) == comparison_form(
-                single.text, markers=context.markers
-            ):
-                whole = single
+        runs = source.runs
 
     return _String(
         citations=references,
@@ -1573,7 +1565,7 @@ def _resolve(cited: Cited, *, context: _Context) -> _String:
         reading=None,
         runs=runs,
         text=text,
-        whole=whole,
+        whole=source.whole,
         window=context.window,
     )
 
@@ -1962,7 +1954,6 @@ def coverage_sections(
 def merge_answers(
     answers: Sequence[tuple[Window, JsonValue]],
     *,
-    markers: Sequence[str],
     places: Mapping[str, Place],
     schema: _Node,
     styles: bool,
@@ -1974,8 +1965,6 @@ def merge_answers(
     answers
         Each window and the ``value`` of its kept answer, in window order. A ``None``
         value fills nothing.
-    markers
-        The list markers ``document.json`` records, from `entry_markers`.
     places
         Every place of ``document.json``, by reference, from `document_places`.
     schema
@@ -2006,9 +1995,9 @@ def merge_answers(
         context = _Context(
             cite=cite,
             identifying=_unit_ids([*window.units, *window.context], places=places),
-            markers=markers,
             origins=origins.values,
             places=allowed,
+            styles=styles,
             support=support,
             units=frozenset(window.units),
             walk=walk,

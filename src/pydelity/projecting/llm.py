@@ -97,8 +97,6 @@ class WindowRequest:
 
     Attributes
     ----------
-    markers
-        The list markers ``document.json`` records, for the ``verbatim`` check.
     places
         Every place of ``document.json``, by reference.
     prompts
@@ -113,7 +111,6 @@ class WindowRequest:
         The window.
     """
 
-    markers: tuple[str, ...]
     places: Mapping[str, Place]
     prompts: PromptPair
     schema: Mapping[str, JsonValue]
@@ -136,7 +133,6 @@ class WindowRequest:
 
         return run_projection_checks(
             value,
-            markers=self.markers,
             places=self.places,
             schema=self.schema,
             window=self.window,

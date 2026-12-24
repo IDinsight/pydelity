@@ -12,20 +12,30 @@ stream.
 # Standard Library
 import math
 
-from collections.abc import AsyncGenerator, AsyncIterable
+from collections.abc import AsyncGenerator, AsyncIterable, Iterator
 from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
 
 # Third Party Library
 from anthropic import AsyncAnthropic
 from google.genai import Client
 from google.genai.types import HttpOptions, HttpRetryOptions
 from openai import AsyncOpenAI
+from openai.types import responses
 from pydantic_ai import NativeOutput, PromptedOutput, RunContext
-from pydantic_ai.messages import AgentStreamEvent
+from pydantic_ai.messages import (
+    AgentStreamEvent,
+    ModelResponse,
+    ModelResponseStreamEvent,
+    TextPart,
+)
 from pydantic_ai.models import Model
 from pydantic_ai.models.anthropic import AnthropicModel
 from pydantic_ai.models.google import GoogleModel
-from pydantic_ai.models.openai import OpenAIResponsesModel
+from pydantic_ai.models.openai import (
+    OpenAIResponsesModel,
+    OpenAIResponsesStreamedResponse,
+)
 from pydantic_ai.providers.anthropic import AnthropicProvider
 from pydantic_ai.providers.google import GoogleProvider
 from pydantic_ai.providers.openai import OpenAIProvider
@@ -50,6 +60,104 @@ from pydelity.providers.profiles import PROFILES, ModelChoice, OutputMode
 _MS_PER_SECOND = 1_000
 
 
+@dataclass
+class _ProjectionStream(OpenAIResponsesStreamedResponse):
+    """Require the streamed projection to agree with the completed response.
+
+    PydanticAI builds text parts from deltas. A missing delta can leave valid
+    JSON with a different value. Keep the provider's final text for this
+    request until we can compare it with what the agent will receive.
+    """
+
+    _parts: list[tuple[int, int, str]] = field(default_factory=list, init=False)
+    _messages: list[tuple[int, tuple[str, ...]]] = field(
+        default_factory=list, init=False
+    )
+    _completed: dict[int, tuple[str, ...]] | None = field(default=None, init=False)
+    _conflict: bool = field(default=False, init=False)
+
+    def _agrees(self, response: ModelResponse) -> bool:
+        """Compare the assembled deltas and each finished message and part."""
+
+        if self._completed is None:
+            return False
+        for output, content, text in self._parts:
+            parts = self._completed.get(output, ())
+            if not 0 <= content < len(parts) or parts[content] != text:
+                return False
+        if any(self._completed.get(i) != parts for i, parts in self._messages):
+            return False
+        final = "".join(text for parts in self._completed.values() for text in parts)
+        return final == "".join(
+            part.content for part in response.parts if isinstance(part, TextPart)
+        )
+
+    def _map_event(
+        self, chunk: responses.ResponseStreamEvent
+    ) -> Iterator[ModelResponseStreamEvent]:
+        """Keep final copies of the text before the adapter discards them."""
+
+        if isinstance(chunk, responses.ResponseTextDoneEvent):
+            self._parts.append((chunk.output_index, chunk.content_index, chunk.text))
+        elif isinstance(chunk, responses.ResponseContentPartDoneEvent):
+            if isinstance(chunk.part, responses.ResponseOutputText):
+                self._parts.append(
+                    (chunk.output_index, chunk.content_index, chunk.part.text)
+                )
+        elif isinstance(chunk, responses.ResponseOutputItemDoneEvent):
+            if isinstance(chunk.item, responses.ResponseOutputMessage):
+                self._messages.append((chunk.output_index, self._texts(chunk.item)))
+        elif isinstance(chunk, responses.ResponseCompletedEvent):
+            if self._completed is not None:
+                # Each completion carries the full usage for this request.
+                # Passing it on twice would charge the same response twice.
+                self._conflict = True
+                return iter(())
+            self._completed = {}
+            for index, item in enumerate(chunk.response.output):
+                if isinstance(item, responses.ResponseOutputMessage):
+                    self._completed[index] = self._texts(item)
+        return super()._map_event(chunk)
+
+    def _texts(self, message: responses.ResponseOutputMessage) -> tuple[str, ...]:
+        """Require a complete message of text parts."""
+
+        texts = tuple(
+            part.text
+            for part in message.content
+            if isinstance(part, responses.ResponseOutputText)
+        )
+        if (
+            message.status != "completed"
+            or len(texts) != len(message.content)
+            or not all(isinstance(text, str) for text in texts)
+        ):
+            self._conflict = True
+        return texts
+
+    def get(self) -> ModelResponse:
+        """Preserve usage and route inconsistent text through format retries."""
+
+        response = super().get()
+        if (
+            response.state == "complete"
+            and response.finish_reason == "stop"
+            and (self._conflict or not self._agrees(response))
+        ):
+            response.state = "incomplete"
+        return response
+
+
+class _ProjectionModel(OpenAIResponsesModel):
+    """Check streamed text for the projector and window verifier."""
+
+    @property
+    def _streamed_response_cls(self) -> type[OpenAIResponsesStreamedResponse]:
+        """Use a fresh comparison for each model request."""
+
+        return _ProjectionStream
+
+
 async def _close(client: AsyncAnthropic | AsyncOpenAI | Client) -> None:
     """Close a provider's SDK client.
 
@@ -71,6 +179,7 @@ def _provider_model(
     *,
     choice: ModelChoice,
     client: AsyncAnthropic | AsyncOpenAI | Client,
+    projection: bool,
     settings: ModelSettings,
 ) -> Model:
     """Build the provider's model on its SDK client.
@@ -81,6 +190,8 @@ def _provider_model(
         The provider and model ID.
     client
         The provider's SDK client, from `_sdk_client`.
+    projection
+        Whether to check the streamed text of a projection window.
     settings
         The model's request settings.
 
@@ -100,7 +211,8 @@ def _provider_model(
         return GoogleModel(
             choice.model_id, provider=GoogleProvider(client=client), settings=settings
         )
-    return OpenAIResponsesModel(
+    model = _ProjectionModel if projection else OpenAIResponsesModel
+    return model(
         choice.model_id,
         provider=OpenAIProvider(openai_client=client),
         settings=settings,
@@ -219,7 +331,12 @@ async def build_model(
         request_timeout_seconds=step_settings.request_timeout_seconds,
     )
     try:
-        model = _provider_model(choice=choice, client=client, settings=settings)
+        model = _provider_model(
+            choice=choice,
+            client=client,
+            projection=isinstance(step_settings, ProjectionConfig),
+            settings=settings,
+        )
         yield LedgerModel(model, choice=choice, config=config, context=context)
     finally:
         await _close(client)

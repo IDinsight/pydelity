@@ -24,6 +24,7 @@ from pydantic_ai.models import ModelRequestContext
 # Package Library
 from pydelity.assembling.schemas import AnswerProblem, AnswerVerdict, _CorrectionProblem
 from pydelity.projecting.schemas import WindowAnswer, WindowVerifierVerdict
+from pydelity.providers.profiles import parse_model
 from pydelity.utils.fingerprints import canonical_json, fingerprint
 
 _CHECKS_SHA256 = fingerprint(
@@ -32,6 +33,7 @@ _CHECKS_SHA256 = fingerprint(
         WindowVerifierVerdict.model_json_schema(),
         "check shape, places, citations and verbatim text on the decoded values",
         "copy one printed text or quote distinct leaf positions in document order",
+        "allow omission only of a cited entry's own printed marker",
         "follow only complete readings with their recorded cells and ranges",
         "share retries with format failures and apply only a passing correction",
         "recheck the original answer and correction before reuse and inspection",
@@ -51,12 +53,13 @@ _DECODER_SHA256 = fingerprint(
     ]
 )
 _OMITTED = "Invalid structured response."
+_OPENAI_DECODER_SHA256 = fingerprint(
+    [_DECODER_SHA256, "compare streamed text with finished parts and the full response"]
+)
 _RETRY = (
     "Give the complete JSON object again. Use each field name only once and "
     "only finite numbers that can be written and read without rounding."
 )
-
-PROJECTION_RULES = {"checks_sha256": _CHECKS_SHA256, "decoder_sha256": _DECODER_SHA256}
 
 
 class _Members(list[tuple[str, object]]):
@@ -86,20 +89,31 @@ class _UnsafeValue(ValueError):
 
 
 def _checked(value: JsonValue) -> None:
-    """Require the same JSON values after file serialization and reload."""
+    """Check the answer at the deepest position where it can be saved."""
 
-    saved = _JSON.dump_json(value, indent=2)
-    if canonical_json(_JSON.validate_json(saved)) != canonical_json(value):
+    # A root conflict can put the entire answer's value in a review issue.
+    # Include its enclosing objects and arrays in the JSON reader's depth limit.
+    record: JsonValue = {"review": [{"details": {"values": [value]}}]}
+    saved = _JSON.dump_json(record, indent=2)
+    if canonical_json(_JSON.validate_json(saved)) != canonical_json(record):
         raise ValueError("The saved answer changes when read.")
 
 
 def _correction(
     raw: object, *, envelope: dict[str, JsonValue]
 ) -> dict[str, JsonValue] | _RejectedVerdict:
-    """Separate an unsafe correction only from an otherwise valid failed review."""
+    """Check the verdict before deciding whether it has a usable correction."""
+
+    # A number or string in place of a JSON boolean cannot establish a
+    # verdict, even when the proposed correction would pass every check.
+    verdict = AnswerVerdict.model_validate(envelope, strict=True)
+    if raw is None:
+        return envelope
+    if verdict.passed:
+        raise ValueError("A passing review cannot propose a correction.")
 
     try:
-        value = {**envelope, "corrected": _value(raw, location="corrected")}
+        value = _value(raw, location="corrected")
         _checked(value)
     except _UnsafeValue as error:
         problem = _CorrectionProblem.model_validate(
@@ -111,12 +125,8 @@ def _correction(
             reason="the correction cannot be saved and read unchanged",
         )
     else:
-        return value
+        return {**envelope, "corrected": value}
 
-    _checked(envelope)
-    verdict = AnswerVerdict.model_validate(envelope, strict=True)
-    if verdict.passed:
-        raise ValueError("A passing review cannot propose a correction.")
     return _RejectedVerdict(problem=problem, problems=verdict.problems)
 
 
@@ -141,9 +151,9 @@ def _decode(
         else None
     )
     value = {key: _value(item, location="response") for key, item in fields.items()}
-    if correction is not None:
-        return _correction(correction, envelope=value)
     _checked(value)
+    if verifier:
+        return _correction(correction, envelope=value)
     return value
 
 
@@ -291,3 +301,47 @@ class ProjectionOutput(AbstractCapability[None]):
         if isinstance(attempt[1], _RejectedVerdict):
             return attempt[1]
         return await handler(attempt[1])
+
+
+def can_publish(answer: WindowAnswer) -> bool:
+    """Check whether a saved answer can also be read back in a merge conflict.
+
+    Parameters
+    ----------
+    answer
+        The original answer or a verifier's proposed correction.
+
+    Returns
+    -------
+    bool
+        Whether its value survives serialization and reload in the review.
+    """
+
+    try:
+        _checked({"value": answer.value})
+    except (ArithmeticError, RecursionError, ValueError):
+        return False
+    return True
+
+
+def projection_rules(model: str) -> dict[str, str]:
+    """Return the checks and decoder required for a saved window.
+
+    Parameters
+    ----------
+    model
+        The projection model setting, including the provider.
+
+    Returns
+    -------
+    dict[str, str]
+        The rules included in the request fingerprint. Older OpenAI windows
+        lack the stream events needed to check agreement after the fact.
+    """
+
+    decoder = (
+        _OPENAI_DECODER_SHA256
+        if parse_model(model).provider == "openai"
+        else _DECODER_SHA256
+    )
+    return {"checks_sha256": _CHECKS_SHA256, "decoder_sha256": decoder}

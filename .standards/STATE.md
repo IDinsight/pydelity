@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-051 only to limit marker omission and variants to the cited text?`
+`Route the fingerprinting revision to Architect before continuing with DEV-053?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
@@ -29,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `IMPLEMENTATION` `Reason`:
-`The third group 6 Developer self-check reopened DEV-047. An interrupted document replacement could discard a retained plain version and its warning on the next assembly. The user authorized correction before continuing.`
+`The third Group 7 Developer self-check reopened DEV-050. A coerced verifier flag could approve a review or replace a valid answer. The user authorized correction before rerouting.`
 
 ## Recovery
 

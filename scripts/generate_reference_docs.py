@@ -89,7 +89,6 @@ _CHECK_REFERENCES = {
     " (`place_units`)": "",
     " (`empty_values`)": "",
     " (`walk_answer`)": "",
-    "one of ``markers``": "a list entry's marker that ``document.json`` records",
 }
 
 # The reference page that describes each exported class, by class name.
@@ -1536,7 +1535,7 @@ def projection_checks_page() -> _Page:
         name, text = item.removeprefix("- `").split("`: ", 1)
         checks.append(f"### `{name}`\n\n{text[:1].upper() + text[1:]}")
     _, comparison = _entries(
-        _docstring_parts(projection_checks.comparison_form.__doc__)[1]["Returns"]
+        _docstring_parts(projection_places.whitespace_free_form.__doc__)[1]["Returns"]
     )[0]
     validation = _check_text(projection_checks.validate_value.__doc__).split("\n\n")[1]
     body = "\n\n".join(
@@ -1589,8 +1588,8 @@ def projection_checks_page() -> _Page:
             _prose(failures),
             "### Comparison form",
             _prose(
-                "A quote and the text of its places are compared in this form: "
-                + _check_text(comparison[:1].lower() + comparison[1:])
+                "Projection normalizes the quote and its source to Unicode NFC, "
+                "then compares " + comparison[:1].lower() + comparison[1:]
             ),
             "## How the answers are merged",
             _prose(merge_intro),

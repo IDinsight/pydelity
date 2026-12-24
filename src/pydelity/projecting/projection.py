@@ -26,10 +26,11 @@ issues.
 The kept answers are then merged in window order and written to ``domain.json``,
 then ``domain_coverage.json`` lists what ``domain.json`` cites in part or not at all.
 Each section it lists a place for, other than a place the notes leave out, is a
-``section_uncited`` review issue in ``domain.json``. Both are
-used as they are when ``domain.json``'s fingerprint matches, the coverage report
-describes that ``domain.json``, ``overwrite`` is not set, and while the verifier is on,
-a verifier reviewed every answer. ``domain.json``'s fingerprint covers
+``section_uncited`` review issue in ``domain.json``. Reuse requires a matching
+fingerprint and coverage report and, while the verifier is on, a review for
+every answer. With styles enabled, projection also compares the saved strings
+with a fresh merge of the kept answers. A change to style mapping alone rewrites
+the outputs without a model request. ``domain.json``'s fingerprint covers
 ``document.json``'s bytes, so a new translation or plain version writes both again
 from the saved answers, with no request. With ``overwrite`` set, the step removes
 its saved answers before making requests.
@@ -67,7 +68,7 @@ from pydelity.config.schemas import Config
 from pydelity.costs.budget import WindowRequestSize
 from pydelity.errors import OutputError
 from pydelity.pipeline import current as publication
-from pydelity.projecting.decoding import PROJECTION_RULES
+from pydelity.projecting.decoding import can_publish, projection_rules
 from pydelity.projecting.llm import (
     WindowRequest,
     _verification,
@@ -110,7 +111,7 @@ from pydelity.projecting.schemas import (
     WindowVerifierVerdict,
 )
 from pydelity.projecting.support import contributions
-from pydelity.projecting.validators import check_results, entry_markers, walk_answer
+from pydelity.projecting.validators import check_results, walk_answer
 from pydelity.proposing.schemas import SchemaNotesFile
 from pydelity.review import CheckFailure, ProjectionCheckName, ReviewIssue
 from pydelity.schema_versions import (
@@ -205,7 +206,6 @@ class _MappedWindows:
         verifier_message = verifier_instructions(
             instructions, citation=citation, form=form, styles=styles
         )
-        self.markers = entry_markers(document)
         publication.reviewer(folder=PROJECTION_FOLDER_NAME, rules=verifier_message)
         self.places = document_places(document=document, evidence=self.evidence)
         self.windows: list[PlannedWindow] = []
@@ -225,7 +225,6 @@ class _MappedWindows:
                 text_sha256=_text_sha256(prompts),
             )
             request = WindowRequest(
-                markers=self.markers,
                 places=self.places,
                 prompts=prompts,
                 schema=schema,
@@ -256,7 +255,7 @@ def _answer_fingerprint(
     placements
         The mapping of units to schema locations.
     request
-        The window, its markers and its prepared prompts.
+        The window and its prepared prompts, including each visible entry's marker.
 
     Returns
     -------
@@ -271,14 +270,13 @@ def _answer_fingerprint(
         (*window.context, *window.units), key=lambda key: request.places[key].position
     )
     return publication.request(
-        inputs=PROJECTION_RULES,
+        inputs=projection_rules(inputs.model),
         prompt=prompt_hash(
             inputs,
             PROJECTION_ANSWER_SCHEMA_VERSION,
             request.prompts,
             request.schema,
             window,
-            request.markers,
             [(unit, placements.get(unit)) for unit in members],
         ),
     )
@@ -343,6 +341,8 @@ def _correction_matches(
     """Check that the same correction still gives the recorded review outcome."""
 
     correction = review.verdict.corrected
+    if correction is not None and not can_publish(correction):
+        return False
     failures = (
         mark_kept(request.checks(correction.value), saved=review.correction_failures)
         if correction is not None
@@ -457,6 +457,17 @@ def _issues(
     ]
 
 
+def _kept_answers(
+    windows: Sequence[Window], *, files: Sequence[WindowAnswerFile]
+) -> list[tuple[Window, JsonValue]]:
+    """Pair each window with the answer that survived its review."""
+
+    return [
+        (window, answer.kept.value)
+        for window, answer in zip(windows, files, strict=True)
+    ]
+
+
 def _log_plan(plan: "ProjectionPlan") -> None:
     """Log how many windows the plan sends and how many it reuses.
 
@@ -548,17 +559,15 @@ def _reused(
         quiet=quiet,
         schema_version=DOMAIN_COVERAGE_SCHEMA_VERSION,
     )
+    files = [planned.saved for planned in plan.windows if planned.saved is not None]
     if coverage is None or not _current(
         domain,
         coverage=coverage,
-        fingerprint=_domain_fingerprint(
-            plan.inputs,
-            files=[
-                planned.saved for planned in plan.windows if planned.saved is not None
-            ],
-        ),
+        fingerprint=_domain_fingerprint(plan.inputs, files=files),
         verify=plan.verify,
     ):
+        return None
+    if not _styles_current(domain, files=files, windows=plan.windows):
         return None
     return replace(plan, coverage=coverage, domain=domain)
 
@@ -739,6 +748,29 @@ def _settings(config: Config) -> ProjectionSettings:
     )
 
 
+def _styles_current(
+    domain: DomainFile,
+    *,
+    files: Sequence[WindowAnswerFile],
+    windows: Sequence["PlannedWindow"],
+) -> bool:
+    """Recheck stored styles locally without invalidating answers or reviews."""
+
+    # All windows share the document's places, schema and style setting.
+    if not windows or not windows[0].inputs.styles:
+        return True
+    request = windows[0].request
+    # Merge in window order so repeated values, corrections and conflicting
+    # answers use the same sources as the published strings.
+    merged = merge_answers(
+        _kept_answers([w.request.window for w in windows], files=files),
+        places=request.places,
+        schema=request.schema,
+        styles=True,
+    )
+    return merged.strings == domain.strings
+
+
 def _verifier_issues(record: AnswerRecord) -> list[ReviewIssue]:
     """List the problems the verifier found in an answer, when no correction fixed them.
 
@@ -896,6 +928,7 @@ def _with_saved(
         saved is None
         or saved.fingerprint != planned.fingerprint
         or saved.inputs != planned.inputs
+        or not can_publish(saved.answer)
     ):
         return planned
     failures = mark_kept(planned.request.checks(saved.answer.value), saved=saved.checks)
@@ -958,11 +991,7 @@ def _write_outputs(
     windows = [planned.request.window for planned in plan.windows]
     schema = plan.notes.domain_schema
     merged = merge_answers(
-        [
-            (window, answer_file.kept.value)
-            for window, answer_file in zip(windows, files, strict=True)
-        ],
-        markers=plan.markers,
+        _kept_answers(windows, files=files),
         places=plan.places,
         schema=schema,
         styles=plan.document.assembly.inputs.styles,
@@ -1081,8 +1110,6 @@ class ProjectionPlan:
         else ``None``.
     inputs
         What ``domain.json`` depends on.
-    markers
-        The list markers ``document.json`` records, for the ``verbatim`` check.
     notes
         The notes, as ``schema_notes.json`` holds them.
     placements
@@ -1099,7 +1126,6 @@ class ProjectionPlan:
     document: DocumentFile
     domain: DomainFile | None
     inputs: DomainInputs
-    markers: tuple[str, ...]
     notes: SchemaNotesFile
     placements: list[Placement]
     places: dict[str, Place]
@@ -1186,7 +1212,7 @@ def coverage_is_current(
     Returns
     -------
     bool
-        Whether the saved answers and reviews match the current requests and checks.
+        Whether the saved answers, reviews and styles pass the current checks.
 
     Raises
     ------
@@ -1223,7 +1249,7 @@ def coverage_is_current(
     return all(
         _with_saved(window, folder=folder, saved=answer).saved == answer
         for window, answer in zip(mapped.windows, files, strict=True)
-    )
+    ) and _styles_current(domain, files=files, windows=mapped.windows)
 
 
 async def make_projection(
@@ -1310,11 +1336,9 @@ def plan_projection(
 ) -> ProjectionPlan:
     """Plan projection: reuse its outputs, or find the windows' answers to write them.
 
-    ``domain.json`` and the coverage report are used as they are when
-    ``domain.json``'s fingerprint matches, the report describes it, ``overwrite`` is
-    not set, and while the verifier is on, a verifier reviewed every answer.
-    Otherwise the saved answers are loaded, unless ``overwrite`` is set, and each
-    window uses the one for its inputs when it is there.
+    Unless ``overwrite`` is set, each window can reuse a saved answer for its
+    inputs. Reusing ``domain.json`` also requires a matching fingerprint, coverage
+    report and styles, and a review of every answer while the verifier is on.
 
     Parameters
     ----------
@@ -1361,7 +1385,6 @@ def plan_projection(
             prompt_version=PROMPT_VERSION,
             windows=[planned.fingerprint for planned in mapped.windows],
         ),
-        markers=mapped.markers,
         notes=notes,
         placements=mapped.placements,
         places=mapped.places,

@@ -33,7 +33,7 @@ from pydelity.extracting.schemas import (
     _caption_targets,
     _field_values,
 )
-from pydelity.projecting.decoding import PROJECTION_RULES
+from pydelity.projecting.decoding import projection_rules
 from pydelity.proposing import validators as schema_rules
 from pydelity.utils import files
 from pydelity.utils.fingerprints import fingerprint
@@ -1498,14 +1498,14 @@ def _matches_page(*, entry: _Output, name: str, page: PageFile) -> bool:
 def _matches_projection(*, data: bytes, entry: _Output) -> bool:
     """Require the decoder and checks used for the recorded request and answer."""
 
-    if entry.prompt_sha256 is None or entry.fingerprint != fingerprint(
-        PROJECTION_RULES | {"prompt_sha256": entry.prompt_sha256}
-    ):
+    if entry.prompt_sha256 is None:
         return False
     try:
         value = json.loads(data)
+        rules = projection_rules(value["inputs"]["model"])
+        expected = fingerprint(rules | {"prompt_sha256": entry.prompt_sha256})
         return (
-            value["fingerprint"] == entry.fingerprint
+            value["fingerprint"] == entry.fingerprint == expected
             and _answer_proposal(value) == entry.proposal_sha256
         )
     except (AttributeError, KeyError, RecursionError, TypeError, ValueError):
@@ -2201,14 +2201,17 @@ def _review(
         part.get("verification") for part in parts
     ):
         return None
-    return fingerprint(
-        {
-            "fingerprint": inputs,
-            "prompt_sha256": [prompt, rules],
-            "proposal_sha256": proposal,
-            "pdf_sha256": (verification or {}).get("pdf_sha256"),
-        }
-    )
+    proof = {
+        "fingerprint": inputs,
+        "prompt_sha256": [prompt, rules],
+        "proposal_sha256": proposal,
+        "pdf_sha256": (verification or {}).get("pdf_sha256"),
+    }
+    if name.startswith("projection/") and verification and "verdict" in verification:
+        # Bind the checked boolean to this review. Older verdicts could store
+        # a coerced flag. Rejected corrections already required a JSON boolean.
+        proof["passed"] = verification["verdict"]["passed"]
+    return fingerprint(proof)
 
 
 def _review_matches(*, entry: _Output, name: str, value: dict[str, Any]) -> bool:

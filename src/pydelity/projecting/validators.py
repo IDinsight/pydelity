@@ -46,11 +46,10 @@ Every answer and every verifier correction gets four checks, in this order:
 - ``places``: every place the answer names, in a citation, a copy or a quote's
   ``from``, is in ``document.json`` and in the window or its context.
 - ``citations``: every record other than the root cites at least one place.
-- ``verbatim``: a copy names a place with exactly one printed text. A quote is not
-  empty in the whitespace-free form, and it is part of the printed lines of the
-  places it comes from, joined by line breaks in reading order, in that form or in
-  the comparison form. So a quote may keep a list entry's marker, leave it out or be
-  the marker alone, and may be a leading number such as ``3.1`` of ``3.1 GRADE R``.
+- ``verbatim``: a copy names a place with one printed text. A quote matches a
+  nonempty substring of the cited texts in reading order after NFC normalization
+  and whitespace removal. It may include or omit each cited entry's own marker,
+  quote a marker alone or quote a leading number such as ``3.1`` of ``3.1 GRADE R``.
 
 Each check returns every failure it finds, so one retry message can name them all. A
 failure's message starts with its check's name. Its ``details`` give the ``window``'s
@@ -70,9 +69,6 @@ required properties.
 """
 
 # Standard Library
-import re
-import unicodedata
-
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import chain
@@ -82,9 +78,9 @@ from typing import Literal
 from pydantic import JsonValue
 
 # Package Library
-from pydelity.assembling.schemas import DocumentFile, ProjectionCheckResult, UnitReading
+from pydelity.assembling.schemas import ProjectionCheckResult, UnitReading
 from pydelity.projecting.places import Place, Window, local_places, whitespace_free_form
-from pydelity.projecting.positions import resolve_text, without_marker
+from pydelity.projecting.positions import resolve_text
 from pydelity.projecting.prompts import citation_property, object_node, support_property
 from pydelity.projecting.support import contributions
 from pydelity.proposing.validators import (
@@ -116,13 +112,6 @@ _TYPE_NAMES = {
     "object": "an object",
     "string": "a string",
 }
-
-# Each run of whitespace, which the whitespace-free and comparison forms leave out.
-_WHITESPACE = re.compile(r"\s+")
-
-# The Unicode category groups of the characters coverage compares: letters, marks
-# and numbers.
-_WORD_CATEGORIES = frozenset("LMN")
 
 
 @dataclass(frozen=True)
@@ -1452,19 +1441,15 @@ def _verbatim_node(node: _Node) -> bool:
     return node.get("x-verbatim") is True and "string" in _types(node)
 
 
-def _verbatim_problem(
-    cited: Cited, *, markers: Sequence[str], places: Mapping[str, Place]
-) -> str | None:
+def _verbatim_problem(cited: Cited, *, places: Mapping[str, Place]) -> str | None:
     """Check a copy or a quote against the text of its places.
 
     Parameters
     ----------
     cited
         The copy or quote.
-    markers
-        The list markers ``document.json`` records, longest first.
     places
-        Every place of ``document.json``, by reference.
+        Places visible to this window.
 
     Returns
     -------
@@ -1486,9 +1471,7 @@ def _verbatim_problem(
             "whitespace is left out"
         )
 
-    source = resolve_text(
-        cited.places, markers=markers, places=places, quote=cited.quote
-    )
+    source = resolve_text(cited.places, places=places, quote=cited.quote)
     # The places check reports references outside this window.
     if source is None:
         return (
@@ -1774,77 +1757,6 @@ def checked_reading(cited: Cited, *, places: Mapping[str, Place]) -> UnitReading
     return reading
 
 
-def comparison_form(text: str, *, markers: Sequence[str]) -> str:
-    r"""Give a text in the form a quote and its places' text are compared in.
-
-    Parameters
-    ----------
-    text
-        The text.
-    markers
-        The list markers ``document.json`` records, longest first, from
-        `entry_markers`.
-
-    Returns
-    -------
-    str
-        The text after Unicode NFC normalization, with the leading whitespace of each
-        line dropped, then one list marker followed by whitespace at the start of the
-        line, then every whitespace character. A marker is one of ``markers`` or one
-        character of Unicode category ``Pd``, ``Po``, ``Sm`` or ``So``. Case is kept.
-
-    Examples
-    --------
-    >>> comparison_form("  - First line\n(b) Second  line", markers=["(b)"])
-    'FirstlineSecondline'
-    """
-
-    lines = unicodedata.normalize("NFC", text).splitlines()
-    return "".join(
-        _WHITESPACE.sub("", without_marker(line.lstrip(), markers=markers))
-        for line in lines
-    )
-
-
-def comparison_words(text: str, *, markers: Sequence[str]) -> list[str]:
-    r"""Split a text into the words coverage compares.
-
-    Parameters
-    ----------
-    text
-        The text.
-    markers
-        The list markers ``document.json`` records, longest first, from
-        `entry_markers`.
-
-    Returns
-    -------
-    list[str]
-        The words of each line in order, split at whitespace after the text's Unicode
-        NFC normalization and the drop of the list marker that starts the line. Each
-        word keeps only its letters, marks and numbers, and a word with none of them,
-        such as ``|`` or a run of dots, is left out. A line's marker is never a word.
-
-    Examples
-    --------
-    >>> comparison_words("• Wash hands:\n(b) Dry | them...", markers=["(b)"])
-    ['Wash', 'hands', 'Dry', 'them']
-    """
-
-    words = []
-    for line in unicodedata.normalize("NFC", text).splitlines():
-        for word in without_marker(line.lstrip(), markers=markers).split():
-            # Punctuation and symbols are left out, so "Rhodes," matches "Rhodes".
-            kept = "".join(
-                character
-                for character in word
-                if unicodedata.category(character)[0] in _WORD_CATEGORIES
-            )
-            if kept:
-                words.append(kept)
-    return words
-
-
 def empty_values(value: JsonValue, *, schema: _Node) -> list[EmptyValue]:
     """Find the empty value of each required property no answer gave.
 
@@ -1895,30 +1807,6 @@ def empty_values(value: JsonValue, *, schema: _Node) -> list[EmptyValue]:
     return filled
 
 
-def entry_markers(document: DocumentFile) -> tuple[str, ...]:
-    """List the list markers ``document.json`` records, for the comparison form.
-
-    Parameters
-    ----------
-    document
-        The contents of ``document.json``.
-
-    Returns
-    -------
-    tuple[str, ...]
-        Each list entry's marker once, NFC-normalized and without whitespace at its
-        ends, longest first. Empty markers are left out.
-    """
-
-    markers = {
-        unicodedata.normalize("NFC", entry.marker).strip()
-        for unit in document.units
-        for entry in unit.entries or []
-        if entry.marker
-    }
-    return tuple(sorted(markers - {""}, key=lambda marker: (-len(marker), marker)))
-
-
 def retry_message(failures: Mapping[ProjectionCheckName, list[CheckFailure]]) -> str:
     """Write the message that sends an answer back to the model.
 
@@ -1945,7 +1833,6 @@ def retry_message(failures: Mapping[ProjectionCheckName, list[CheckFailure]]) ->
 def run_projection_checks(
     value: JsonValue,
     *,
-    markers: Sequence[str],
     places: Mapping[str, Place],
     schema: _Node,
     window: Window,
@@ -1957,8 +1844,6 @@ def run_projection_checks(
     value
         The answer's ``value``: the domain's root object, or ``None`` when nothing
         in the window fills the schema, which passes every check.
-    markers
-        The list markers ``document.json`` records, from `entry_markers`.
     places
         Every place of ``document.json``, by reference, from `document_places`.
     schema
@@ -1994,7 +1879,7 @@ def run_projection_checks(
         places=allowed,
     )
     verbatim = [
-        (found, _verbatim_problem(found, markers=markers, places=allowed))
+        (found, _verbatim_problem(found, places=allowed))
         for found in cited
         if found.kind != "object"
     ]

@@ -291,12 +291,11 @@ the whole printed text of a place that prints one text, such as a list entry, a 
 or a unit with one text. Otherwise give {"quote": "<text>", "from": ["<place>", \
 ...]}, with the text exactly as the places print it. A quote may run across places in \
 reading order. Citing a row and one of its cells still gives that cell's text \
-only once. Code compares a quote with its places' text leaving out spaces, line \
-breaks and the list markers that start lines, and nothing else. A quote of a list \
-entry may keep the marker that starts it, leave it out, or be the marker alone. When \
-an array of strings is filled from a place whose lines start with list markers, such \
-as a table cell that holds a bulleted list, give each of those lines as its own \
-quote, without its marker, and never the whole place as one string. Never fix \
+only once. Spaces and line breaks may differ. For a cited list entry, you may \
+quote its marker alone, keep it with the text or leave it out. Only the separate \
+marker of that entry is optional. Never add a sign, check mark or number. When \
+filling an array of strings from a list or bulleted lines in a table cell, give \
+each entry or line as its own quote. Keep symbols printed in the text. Never fix \
 spelling, case or punctuation, and never shorten or summarize. A figure's \
 description says what the figure shows and is not printed text. It may fill a field \
 that describes the figure, but it is never copied or quoted.
