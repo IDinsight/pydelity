@@ -56,8 +56,10 @@ from pydelity.config.schemas import (
     SurveyConfig,
     TranslationConfig,
 )
+from pydelity.projecting.decoding import OPENAI_STREAM_VERSION
 from pydelity.providers.ledger_model import LedgerContext, LedgerModel
 from pydelity.providers.profiles import ModelChoice, OutputMode, _AnswerFormat
+from pydelity.utils.answers import _DecoderProof
 
 # Milliseconds in a second, for google-genai's timeout.
 _MS_PER_SECOND = 1_000
@@ -72,6 +74,8 @@ class _ProjectionStream(OpenAIResponsesStreamedResponse):
     request until we can compare it with what the agent will receive.
     """
 
+    _deltas: dict[tuple[int, int], list[str]] = field(default_factory=dict, init=False)
+    _text_done: list[tuple[int, int, str]] = field(default_factory=list, init=False)
     _parts: list[tuple[int, int, str]] = field(default_factory=list, init=False)
     _messages: list[tuple[int, tuple[str, ...]]] = field(
         default_factory=list, init=False
@@ -82,16 +86,21 @@ class _ProjectionStream(OpenAIResponsesStreamedResponse):
     def _agrees(self, response: ModelResponse) -> bool:
         """Compare the assembled deltas and each finished message and part."""
 
-        if self._completed is None:
+        if not self._completed or self._messages != list(self._completed.items()):
             return False
-        for output, content, text in self._parts:
-            parts = self._completed.get(output, ())
-            if not 0 <= content < len(parts) or parts[content] != text:
-                return False
-        if any(self._completed.get(i) != parts for i, parts in self._messages):
-            return False
-        final = "".join(text for parts in self._completed.values() for text in parts)
-        return final == "".join(
+        expected = [
+            (output, content, text)
+            for output, parts in self._completed.items()
+            for content, text in enumerate(parts)
+        ]
+        # A missing or repeated event can leave the concatenated text unchanged.
+        deltas = [
+            (output, content, "".join(chunks))
+            for (output, content), chunks in self._deltas.items()
+        ]
+        return deltas == self._text_done == self._parts == expected and "".join(
+            text for _, _, text in expected
+        ) == "".join(
             part.content for part in response.parts if isinstance(part, TextPart)
         )
 
@@ -100,8 +109,13 @@ class _ProjectionStream(OpenAIResponsesStreamedResponse):
     ) -> Iterator[ModelResponseStreamEvent]:
         """Keep final copies of the text before the adapter discards them."""
 
-        if isinstance(chunk, responses.ResponseTextDoneEvent):
-            self._parts.append((chunk.output_index, chunk.content_index, chunk.text))
+        if isinstance(chunk, responses.ResponseTextDeltaEvent):
+            position = (chunk.output_index, chunk.content_index)
+            self._deltas.setdefault(position, []).append(chunk.delta)
+        elif isinstance(chunk, responses.ResponseTextDoneEvent):
+            self._text_done.append(
+                (chunk.output_index, chunk.content_index, chunk.text)
+            )
         elif isinstance(chunk, responses.ResponseContentPartDoneEvent):
             if isinstance(chunk.part, responses.ResponseOutputText):
                 self._parts.append(
@@ -116,11 +130,20 @@ class _ProjectionStream(OpenAIResponsesStreamedResponse):
                 # Passing it on twice would charge the same response twice.
                 self._conflict = True
                 return iter(())
-            self._completed = {}
-            for index, item in enumerate(chunk.response.output):
-                if isinstance(item, responses.ResponseOutputMessage):
-                    self._completed[index] = self._texts(item)
+            self._conflict |= chunk.response.status != "completed"
+            self._completed = {
+                index: self._texts(item)
+                for index, item in enumerate(chunk.response.output)
+                if isinstance(item, responses.ResponseOutputMessage)
+            }
         return super()._map_event(chunk)
+
+    def _stream_version(self, response: ModelResponse) -> int | None:
+        """Attest only to completed text that agrees with this attempt's deltas."""
+
+        if self._conflict or not self._agrees(response):
+            return None
+        return OPENAI_STREAM_VERSION
 
     def _texts(self, message: responses.ResponseOutputMessage) -> tuple[str, ...]:
         """Require a complete message of text parts."""
@@ -145,7 +168,7 @@ class _ProjectionStream(OpenAIResponsesStreamedResponse):
         if (
             response.state == "complete"
             and response.finish_reason == "stop"
-            and (self._conflict or not self._agrees(response))
+            and self._stream_version(response) is None
         ):
             response.state = "incomplete"
         return response
@@ -204,6 +227,24 @@ async def _close(client: AsyncAnthropic | AsyncOpenAI | Client) -> None:
         await client.aio.aclose()
         return
     await client.close()
+
+
+def _decoder_proof[OutputT](
+    *, agent: Agent[None, OutputT], result: AgentRunResult[OutputT]
+) -> _DecoderProof | None:
+    """Return evidence only for the final typed output of this agent run."""
+
+    model = agent.model
+    if not isinstance(model, LedgerModel) or model._decoder is None:
+        return None
+    run_id, proof = model._decoder
+    if run_id != result.run_id or not proof._matches(
+        attempts=result.usage.requests,
+        decoder_sha256=proof.decoder_sha256,
+        outcome=result.output,
+    ):
+        return None
+    return proof
 
 
 def _provider_model(

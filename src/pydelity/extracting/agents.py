@@ -18,6 +18,12 @@ or fill field.
 # Third Party Library
 from loguru import logger
 from pydantic_ai import Agent, ModelRetry, RunContext
+from pydantic_ai.capabilities import (
+    AbstractCapability,
+    OutputContext,
+    RawOutput,
+    WrapOutputValidateHandler,
+)
 
 # Package Library
 from pydelity.extracting.schemas import (
@@ -33,6 +39,57 @@ from pydelity.providers.factory import _agent
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.review import ExtractionCheckName
 from pydelity.utils.check_retries import RetryRule, failure_groups
+from pydelity.utils.fingerprints import fingerprint
+
+# The extractor and a reviewer's correction need the original JSON types
+# of listed row and cell positions. Keep Booleans distinct for the content
+# check so they can never identify an integer position.
+EXTRACTION_DECODER_VERSION = 1
+
+
+class _FigureCoordinates(AbstractCapability[None]):
+    """Observe strict figure validation on the live page or correction."""
+
+    def __init__(self, model: LedgerModel) -> None:
+        """Keep each agent's decoding evidence on its own request."""
+
+        self._model = model
+
+    async def wrap_output_validate(
+        self,
+        ctx: RunContext[None],
+        *,
+        handler: WrapOutputValidateHandler,
+        output_context: OutputContext,
+        output: RawOutput,
+    ) -> object:
+        """Require the text supplied to the strict coordinate fields."""
+
+        # AnswerFigureCell requires StrictInt on both axes. The diagnostic
+        # alternative accepts StrictBool too, without converting it to 0 or 1.
+        # A prebuilt object cannot demonstrate that these checks ran on JSON.
+        if ctx.partial_output or not isinstance(output, str):
+            return await handler(output)
+        rules = _coordinate_sha256()
+        value = await handler(output)
+        if _has_coordinates(value):
+            self._model._decoded(ctx=ctx, decoder_sha256=rules, outcome=value)
+        return value
+
+
+def _coordinate_sha256() -> str:
+    """Identify the integer check separately from later link validation."""
+
+    return fingerprint({"extraction_decoder_version": EXTRACTION_DECODER_VERSION})
+
+
+def _has_coordinates(value: object) -> bool:
+    """Require coordinate evidence only for an actual figure placement."""
+
+    page = value.corrected if isinstance(value, VerifierVerdict) else value
+    return isinstance(page, PageAnswer) and any(
+        item.figure is not None and item.figure.cell is not None for item in page.items
+    )
 
 
 def _page_label(context: PageContext) -> str:
@@ -89,6 +146,7 @@ def create_extraction_agent(  # noqa: PLR0913 - the model, its checks and its re
     """
 
     agent: Agent[None, PageAnswer] = _agent(
+        capabilities=[_FigureCoordinates(model)],
         check_retries=check_retries,
         instructions=instructions,
         model=model,
@@ -173,6 +231,7 @@ def create_verifier_agent(  # noqa: PLR0913 - the model, its checks and its retr
     """
 
     agent: Agent[None, VerifierVerdict] = _agent(
+        capabilities=[_FigureCoordinates(model)],
         check_retries=check_retries,
         instructions=instructions,
         model=model,

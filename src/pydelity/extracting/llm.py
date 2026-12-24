@@ -29,7 +29,12 @@ from pydantic_ai.messages import CachePoint, UserContent
 # Package Library
 from pydelity.config.schemas import ExtractionConfig
 from pydelity.errors import ExtractionError
-from pydelity.extracting.agents import create_extraction_agent, create_verifier_agent
+from pydelity.extracting.agents import (
+    _coordinate_sha256,
+    _has_coordinates,
+    create_extraction_agent,
+    create_verifier_agent,
+)
 from pydelity.extracting.overlays import SHEET_LABEL, Overlays
 from pydelity.extracting.prompts import (
     SUPPLEMENT,
@@ -46,10 +51,11 @@ from pydelity.extracting.schemas import (
     VerifierVerdict,
 )
 from pydelity.extracting.text_layer import PageText, guide_lines
-from pydelity.providers.factory import _run_model
+from pydelity.providers.factory import _decoder_proof, _run_model
 from pydelity.providers.ledger_model import LedgerModel, _Picture
 from pydelity.providers.profiles import ModelChoice
 from pydelity.review import CheckFailure, ExtractionCheckName, ExtractionHintName
+from pydelity.utils.answers import _DecoderProof
 from pydelity.utils.check_retries import RetryRule
 
 # The name of each of page extraction's agents, in the ledger and in errors.
@@ -109,6 +115,19 @@ def _content(*, choice: ModelChoice, page: "PageInput", text: str) -> list[UserC
         *after,
         CachePoint(),
     ]
+
+
+def _figure_proof[OutputT](
+    *, agent: Agent[None, OutputT], result: AgentRunResult[OutputT]
+) -> _DecoderProof | None:
+    """Withhold a figure placement if the raw coordinate check is missing."""
+
+    if not _has_coordinates(result.output):
+        return None
+    proof = _decoder_proof(agent=agent, result=result)
+    if proof is None or proof.decoder_sha256 != _coordinate_sha256():
+        raise ExtractionError("Cannot verify the figure coordinates.")._for_display()
+    return proof
 
 
 async def _run[OutputT](
@@ -177,6 +196,8 @@ class ModelPage:
         The kept answer.
     attempts
         How many answers the model gave: 1 plus the retries used.
+    decoder
+        The decoding checks on the accepted answer, when applicable.
     exhausted_strict
         One digest for each strict failure kept on the last allowed attempt.
     failures
@@ -186,6 +207,7 @@ class ModelPage:
 
     answer: PageAnswer
     attempts: int
+    decoder: _DecoderProof | None
     exhausted_strict: list[str]
     failures: dict[ExtractionCheckName, list[CheckFailure]]
 
@@ -201,12 +223,15 @@ class ModelVerdict:
     correction_failures
         Each check's failures on the verdict's correction, each with its
         ``left_because``, or ``None`` when it has no correction.
+    decoder
+        The coordinate check for the correction, when it has a figure link.
     verdict
         The verdict as the verifier gave it.
     """
 
     attempts: int
     correction_failures: dict[ExtractionCheckName, list[CheckFailure]] | None
+    decoder: _DecoderProof | None
     verdict: VerifierVerdict
 
 
@@ -319,6 +344,7 @@ async def ask_extractor(*, model: StepModel, page: PageInput) -> ModelPage:
     return ModelPage(
         answer=result.output,
         attempts=result.usage.requests,
+        decoder=_figure_proof(agent=agent, result=result),
         exhausted_strict=retry_rule._exhausted_strict(
             check_retries=model.settings.check_retries, result=result
         ),
@@ -410,5 +436,6 @@ async def ask_verifier(  # noqa: PLR0913 - page, model and the submitted evidenc
     return ModelVerdict(
         attempts=result.usage.requests,
         correction_failures=None if verdict.corrected is None else retry_rule.kept,
+        decoder=_figure_proof(agent=agent, result=result),
         verdict=verdict,
     )

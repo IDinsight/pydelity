@@ -126,7 +126,7 @@ def create_projector_agent(  # noqa: PLR0913 - the request's parts and checks
     """
 
     created: Agent[None, WindowAnswer] = _agent(
-        capabilities=[ProjectionOutput()],
+        capabilities=[ProjectionOutput(model=model)],
         check_retries=check_retries,
         instructions=instructions,
         model=model,
@@ -213,7 +213,7 @@ def create_verifier_agent(  # noqa: PLR0913 - the request's parts and checks
     created = cast(
         Agent[None, WindowVerifierVerdict | _RejectedVerdict],
         _agent(
-            capabilities=[ProjectionOutput(verifier=True)],
+            capabilities=[ProjectionOutput(model=model, verifier=True)],
             check_retries=check_retries,
             instructions=instructions,
             model=model,

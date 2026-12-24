@@ -1673,7 +1673,9 @@ def _matches_projection(*, data: bytes, entry: _Output) -> bool:
         return False
     try:
         value = json.loads(data)
-        rules = projection_rules(value["inputs"]["model"])
+        rules = projection_rules(
+            value["inputs"]["model"], streamed=True, verifier=False
+        )
         expected = fingerprint(rules | {"prompt_sha256": entry.prompt_sha256})
         return (
             value["fingerprint"] == entry.fingerprint == expected

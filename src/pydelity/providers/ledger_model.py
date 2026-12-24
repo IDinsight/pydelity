@@ -84,6 +84,7 @@ from pydelity.pipeline import current as publication
 from pydelity.providers.profiles import ModelChoice, _AnswerFormat, _RequestModel
 from pydelity.providers.uploads import _UploadedPdf
 from pydelity.schema_versions import LEDGER_SCHEMA_VERSION
+from pydelity.utils.answers import _DecoderProof
 from pydelity.utils.fingerprints import _RequestInputs, fingerprint
 from pydelity.utils.pdf import (
     PdfInfo,
@@ -206,6 +207,7 @@ class _Signature:
     fingerprint: str
     part_count: int
     snapshot_sha256: str
+    streamed: bool
     uploads: tuple[str, ...]
     views: tuple["_PageView", ...]
     token: object = field(compare=False, default_factory=object, repr=False)
@@ -603,6 +605,7 @@ def _signature(  # noqa: PLR0913 - the prepared request and its source
         fingerprint=key,
         part_count=len(parts),
         snapshot_sha256=_snapshot_sha256(inputs.pdf_sha256),
+        streamed=streamed,
         uploads=tuple(
             fingerprint(item.file_id)
             for item in documents
@@ -721,7 +724,9 @@ class LedgerModel(WrapperModel):
         self._config = config
         self._context = context
         self._answer: _AnswerFormat | None = None
+        self._decoder: tuple[str, _DecoderProof] | None = None
         self._invocation: _Signature | None = None
+        self._stream: StreamedResponse | None = None
         self._requests = 0
         self._retry_digest: bytes | None = None
 
@@ -831,6 +836,34 @@ class LedgerModel(WrapperModel):
             self._check_attachment(actual.attachment)
         return settings, parameters
 
+    def _decoded(
+        self,
+        *,
+        ctx: RunContext[None],
+        decoder_sha256: str,
+        outcome: object,
+        rejected: bool = False,
+    ) -> None:
+        """Bind an adapter check to the current request before local edits."""
+
+        request = self._invocation
+        if request is None or ctx.partial_output or ctx.run_id is None:
+            return
+        agent = self._agent()
+        attempts = ctx.usage.requests
+        self._decoder = (
+            ctx.run_id,
+            _DecoderProof(
+                agent=agent,
+                attempts=attempts,
+                decoder_sha256=decoder_sha256,
+                fingerprint=request.fingerprint,
+                outcome=outcome,
+                rejected=rejected,
+                streamed=request.streamed,
+            ),
+        )
+
     @asynccontextmanager
     async def _dispatch(self, send: _Send) -> AsyncGenerator[_Attempt]:
         """Check the initial request on each send and price the complete history."""
@@ -865,6 +898,9 @@ class LedgerModel(WrapperModel):
             request=request,
             upper_bound_usd=upper_bound,
         ) as attempt:
+            # A format or check retry cannot inherit evidence from the prior send.
+            self._decoder = None
+            self._stream = None
             yield attempt
 
     async def _end_windows(self, unit: str) -> None:
@@ -1102,12 +1138,14 @@ class LedgerModel(WrapperModel):
         )
         if self._invocation is not None:
             raise _outside_plan()
+        self._decoder = None
         self._invocation = planned
         try:
             yield
         finally:
             self._retry_digest = None
             self._invocation = None
+            self._stream = None
 
     async def _record(self, response: ModelResponse, *, attempt: _Attempt) -> None:
         """Price a returned response once and settle its original attempt."""
@@ -1482,6 +1520,11 @@ class LedgerModel(WrapperModel):
                 async with super().request_stream(
                     messages, model_settings, model_request_parameters, run_context
                 ) as stream:
+                    if (
+                        self._context.step == "projection"
+                        and self._choice.provider == "openai"
+                    ):
+                        self._stream = stream
                     yield stream
                 completed = True
             except ModelAPIError as error:

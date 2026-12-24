@@ -66,7 +66,7 @@ from pydelity.assembling.schemas import (
 )
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import WindowRequestSize
-from pydelity.errors import OutputError
+from pydelity.errors import OutputError, ProjectionError
 from pydelity.pipeline import current as publication
 from pydelity.projecting.decoding import can_publish, projection_rules
 from pydelity.projecting.llm import (
@@ -121,6 +121,7 @@ from pydelity.schema_versions import (
 )
 from pydelity.surveying.schemas import Facts
 from pydelity.utils.answers import (
+    _DecoderProof,
     answer_file_name,
     clear_answers,
     load_answers,
@@ -206,7 +207,12 @@ class _MappedWindows:
         verifier_message = verifier_instructions(
             instructions, citation=citation, form=form, styles=styles
         )
-        publication.reviewer(folder=PROJECTION_FOLDER_NAME, rules=verifier_message)
+        publication.reviewer(
+            folder=PROJECTION_FOLDER_NAME,
+            rules=prompt_hash(
+                verifier_message, projection_rules(model, streamed=True, verifier=True)
+            ),
+        )
         self.places = document_places(document=document, evidence=self.evidence)
         self.windows: list[PlannedWindow] = []
         for window in windows:
@@ -270,7 +276,7 @@ def _answer_fingerprint(
         (*window.context, *window.units), key=lambda key: request.places[key].position
     )
     return publication.request(
-        inputs=projection_rules(inputs.model),
+        inputs=projection_rules(inputs.model, streamed=True, verifier=False),
         prompt=prompt_hash(
             inputs,
             PROJECTION_ANSWER_SCHEMA_VERSION,
@@ -307,6 +313,12 @@ async def _answer_window(
     answer_file = planned.saved
     if answer_file is None:
         result = await ask_projector(planned.request, model=model)
+        _check_decoding(
+            attempts=result.attempts,
+            model=model,
+            outcome=result.answer,
+            proof=result.decoder,
+        )
         answer_file = WindowAnswerFile(
             answer=result.answer,
             answered_at=datetime.now(UTC),
@@ -325,6 +337,15 @@ async def _answer_window(
         review = await verify_window(
             planned.request, answer=answer_file.answer, model=model
         )
+        verification = review.verification
+        _check_decoding(
+            attempts=verification.attempts,
+            model=model,
+            outcome=verification
+            if isinstance(verification, RejectedCorrection)
+            else verification.verdict,
+            proof=review.decoder,
+        )
         answer_file = answer_file.model_copy(
             update={
                 "sent_back": [*answer_file.sent_back, *review.sent_back],
@@ -333,6 +354,32 @@ async def _answer_window(
         )
         _write_answer(answer_file, folder=folder)
     return answer_file
+
+
+def _check_decoding(
+    *,
+    attempts: int,
+    model: StepModel,
+    outcome: WindowAnswer | WindowVerifierVerdict | RejectedCorrection,
+    proof: _DecoderProof | None,
+) -> None:
+    """Require this window agent's checks before either answer-file write."""
+
+    verifier = not isinstance(outcome, WindowAnswer)
+    agent = "verifier" if verifier else "projector"
+    if (
+        proof is None
+        or proof.agent != agent
+        or proof.rejected != isinstance(outcome, RejectedCorrection)
+        or not proof._matches(
+            attempts=attempts,
+            decoder_sha256=projection_rules(
+                model.choice.setting, streamed=proof.streamed, verifier=verifier
+            )["decoder_sha256"],
+            outcome=outcome,
+        )
+    ):
+        raise ProjectionError(f"Cannot verify the {agent} response.")._for_display()
 
 
 def _correction_matches(

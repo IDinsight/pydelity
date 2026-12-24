@@ -42,7 +42,9 @@ from pydelity.projecting.schemas import (
     WindowVerifierVerdict,
 )
 from pydelity.projecting.validators import check_results, run_projection_checks
+from pydelity.providers.factory import _decoder_proof
 from pydelity.review import CheckFailure, ProjectionCheckName
+from pydelity.utils.answers import _DecoderProof
 from pydelity.utils.check_retries import RetryRule
 from pydelity.utils.prompts import PromptPair
 
@@ -149,6 +151,8 @@ class WindowResult:
         The accepted answer.
     attempts
         How many answers the model gave: 1 plus the retries used.
+    decoder
+        The decoding checks on the accepted answer, when applicable.
     exhausted_strict
         One digest for each strict failure kept on the last allowed attempt.
     failures
@@ -160,6 +164,7 @@ class WindowResult:
 
     answer: WindowAnswer
     attempts: int
+    decoder: _DecoderProof | None
     exhausted_strict: list[str]
     failures: dict[ProjectionCheckName, list[CheckFailure]]
     sent_back: list[SentBackAnswer]
@@ -171,12 +176,15 @@ class WindowReview:
 
     Attributes
     ----------
+    decoder
+        Evidence for this verdict or checked rejection alone.
     sent_back
         Each correction sent back for failing a check, in the order given.
     verification
         The review, with whether its correction is used.
     """
 
+    decoder: _DecoderProof | None
     sent_back: list[SentBackAnswer]
     verification: AnswerVerification[WindowVerifierVerdict] | RejectedCorrection
 
@@ -230,6 +238,7 @@ async def ask_projector(request: WindowRequest, *, model: StepModel) -> WindowRe
     return WindowResult(
         answer=result.output,
         attempts=result.usage.requests,
+        decoder=_decoder_proof(agent=created, result=result),
         exhausted_strict=retry_rule._exhausted_strict(
             check_retries=model.settings.check_retries, result=result
         ),
@@ -296,6 +305,7 @@ async def verify_window(
         isinstance(verdict, _RejectedVerdict) or verdict.corrected is not None
     )
     return WindowReview(
+        decoder=_decoder_proof(agent=created, result=result),
         sent_back=sent_back,
         verification=_verification(
             verdict,

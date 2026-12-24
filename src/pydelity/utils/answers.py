@@ -11,7 +11,7 @@ again.
 
 # Standard Library
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import InitVar, dataclass, field
 from pathlib import Path
 from typing import Literal, Protocol, Self
 
@@ -33,6 +33,7 @@ from pydelity.utils.check_retries import (
 )
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import load_model, remove_stale_temp_files, write_model_atomic
+from pydelity.utils.fingerprints import prompt_hash
 
 # How many hex digits of an answer's fingerprint its file name carries.
 _NAME_DIGITS = 16
@@ -51,6 +52,58 @@ class _Checks[AnswerT](Protocol):
         self, *, answer: AnswerT, attempts: int, correction: bool
     ) -> Sequence[_RecordedCheck]:
         """Check a submission or a correction in its current context."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class _DecoderProof:
+    """Keep the checks observed on one accepted answer or review.
+
+    The request fingerprint already includes the source, target, model and
+    effective output schema. The outcome excludes the decision to apply a
+    correction and any checks that can be run again.
+    """
+
+    agent: str
+    attempts: int
+    compatibility: str = field(init=False)
+    decoder_sha256: str
+    fingerprint: str
+    outcome: InitVar[object]
+    rejected: bool
+    streamed: bool
+
+    def __post_init__(self, outcome: object) -> None:
+        """Keep only the digest once the adapter has checked the typed output."""
+
+        object.__setattr__(self, "compatibility", self._digest(outcome))
+
+    def _digest(self, outcome: object) -> str:
+        """Compare the same safe rejection fields before and after publication."""
+
+        if isinstance(outcome, RejectedCorrection):
+            outcome = {
+                "problem": outcome.rejected_correction,
+                "problems": outcome.problems,
+            }
+        return prompt_hash(
+            self.fingerprint,
+            self.agent,
+            self.attempts,
+            self.streamed,
+            self.decoder_sha256,
+            self.rejected,
+            outcome,
+        )
+
+    def _matches(self, *, attempts: int, decoder_sha256: str, outcome: object) -> bool:
+        """Require the original attempt, decoding rules and immutable output."""
+
+        return (
+            type(attempts) is int
+            and self.attempts == attempts
+            and self.decoder_sha256 == decoder_sha256
+            and self.compatibility == self._digest(outcome)
+        )
 
 
 class _Original[AnswerT](Protocol):

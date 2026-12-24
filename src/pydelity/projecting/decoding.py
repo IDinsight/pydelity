@@ -6,6 +6,7 @@ import sys
 
 from dataclasses import dataclass, replace
 from decimal import Decimal
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 # Third Party Library
 from pydantic import JsonValue, TypeAdapter
@@ -27,39 +28,38 @@ from pydelity.projecting.schemas import WindowAnswer, WindowVerifierVerdict
 from pydelity.providers.profiles import parse_model
 from pydelity.utils.fingerprints import canonical_json, fingerprint
 
-_CHECKS_SHA256 = fingerprint(
-    [
-        WindowAnswer.model_json_schema(),
-        WindowVerifierVerdict.model_json_schema(),
-        "check shape, places, citations and verbatim text on the decoded values",
-        "copy one printed text or quote distinct leaf positions in document order",
-        "allow omission only of a cited entry's own printed marker",
-        "follow only complete readings with their recorded cells and ranges",
-        "share retries with format failures and apply only a passing correction",
-        "recheck the original answer and correction before reuse and inspection",
-    ]
-)
+if TYPE_CHECKING:
+    # Package Library
+    from pydelity.providers.ledger_model import LedgerModel
+
 _JSON = TypeAdapter(JsonValue)
 _MAXIMUM = Decimal.from_float(sys.float_info.max)
-_DECODER_SHA256 = fingerprint(
-    [
-        "completed adapter text in order, with structured output fences removed",
-        "unique decoded names in every object",
-        "integer tokens within the file reader and writer limits",
-        "base ten decimals within the finite range, integral values as integers",
-        "same decimal value in canonical JSON, saved JSON and the reloaded value",
-        str(_MAXIMUM),
-        sys.get_int_max_str_digits(),
-    ]
-)
 _OMITTED = "Invalid structured response."
-_OPENAI_DECODER_SHA256 = fingerprint(
-    [_DECODER_SHA256, "compare streamed text with finished parts and the full response"]
-)
 _RETRY = (
     "Give the complete JSON object again. Use each field name only once and "
     "only finite numbers that can be written and read without rounding."
 )
+
+# Only streamed Responses requests require agreement between the deltas,
+# finished parts and completed response checked in providers/factory.py.
+OPENAI_STREAM_VERSION = 1
+
+# Projectors and reviewers need the complete text with unique decoded names
+# and numbers that survive the actual JSON writers and readers unchanged.
+PROJECTION_DECODER_VERSION = 1
+
+# A window review needs a genuine Boolean and a consistent envelope, including
+# when the correction was rejected before its value could be retained.
+PROJECTION_VERDICT_VERSION = 1
+
+
+@runtime_checkable
+class _CheckedStream(Protocol):
+    """Require the comparison made by the Responses stream itself."""
+
+    def _stream_version(self, response: ModelResponse) -> int | None:
+        """Identify the check only if this response agrees with its completion."""
+        ...
 
 
 class _Members(list[tuple[str, object]]):
@@ -157,6 +157,21 @@ def _decode(
     return value
 
 
+def _decoder_sha256(*, stream_version: int | None, verifier: bool) -> str:
+    """Identify just the checks applicable to a particular projection output."""
+
+    rules = {
+        "finite_limit": str(_MAXIMUM),
+        "integer_digits": sys.get_int_max_str_digits(),
+        "projection_decoder_version": PROJECTION_DECODER_VERSION,
+    }
+    if stream_version is not None:
+        rules["openai_stream_version"] = stream_version
+    if verifier:
+        rules["projection_verdict_version"] = PROJECTION_VERDICT_VERSION
+    return fingerprint(rules)
+
+
 def _fields(pairs: _Members, *, location: str) -> dict[str, object]:
     """Check decoded names before a second occurrence can replace the first."""
 
@@ -232,11 +247,30 @@ def _value(raw: object, *, location: str) -> JsonValue:
 class ProjectionOutput(AbstractCapability[None]):
     """Give one window agent the checked value of its current attempt only."""
 
-    def __init__(self, *, verifier: bool = False) -> None:
+    def __init__(self, *, model: "LedgerModel", verifier: bool = False) -> None:
         """Allow a failed review only for a verifier with a usable original."""
 
-        self._attempt: tuple[str, dict[str, JsonValue] | _RejectedVerdict] | None = None
+        self._attempt: (
+            tuple[str, dict[str, JsonValue] | _RejectedVerdict, str] | None
+        ) = None
+        self._model = model
         self._verifier = verifier
+
+    def _rules(self, response: ModelResponse) -> str | None:
+        """Require the actual comparison for streamed Responses output."""
+
+        request = self._model._invocation
+        if request is None:
+            return None
+        version = None
+        if request.streamed and self._model._choice.provider == "openai":
+            stream = self._model._stream
+            if not isinstance(stream, _CheckedStream):
+                return None
+            version = stream._stream_version(response)
+            if version is None:
+                return None
+        return _decoder_sha256(stream_version=version, verifier=self._verifier)
 
     async def after_model_request(
         self,
@@ -262,6 +296,9 @@ class ProjectionOutput(AbstractCapability[None]):
                 for part in response.parts
             )
         ):
+            rules = self._rules(response)
+            if rules is None:
+                return replace(response, parts=[TextPart(_OMITTED)])
             text = "".join(
                 part.content for part in response.parts if isinstance(part, TextPart)
             )
@@ -271,9 +308,9 @@ class ProjectionOutput(AbstractCapability[None]):
                 pass
             else:
                 if isinstance(checked, _RejectedVerdict):
-                    self._attempt = (_OMITTED, checked)
+                    self._attempt = (_OMITTED, checked, rules)
                 else:
-                    self._attempt = (text, checked)
+                    self._attempt = (text, checked, rules)
                     return response
 
         # The agent includes this response in the next request. Withhold the
@@ -298,9 +335,15 @@ class ProjectionOutput(AbstractCapability[None]):
             or output != attempt[0]
         ):
             raise ModelRetry(_RETRY)
-        if isinstance(attempt[1], _RejectedVerdict):
-            return attempt[1]
-        return await handler(attempt[1])
+        _, checked, rules = attempt
+        if isinstance(checked, _RejectedVerdict):
+            self._model._decoded(
+                ctx=ctx, decoder_sha256=rules, outcome=checked, rejected=True
+            )
+            return checked
+        validated = await handler(checked)
+        self._model._decoded(ctx=ctx, decoder_sha256=rules, outcome=validated)
+        return validated
 
 
 def can_publish(answer: WindowAnswer) -> bool:
@@ -324,24 +367,20 @@ def can_publish(answer: WindowAnswer) -> bool:
     return True
 
 
-def projection_rules(model: str) -> dict[str, str]:
-    """Return the checks and decoder required for a saved window.
+def projection_rules(model: str, *, streamed: bool, verifier: bool) -> dict[str, str]:
+    """Compare the schema and decoding requirements of one planned window agent.
 
-    Parameters
-    ----------
-    model
-        The projection model setting, including the provider.
-
-    Returns
-    -------
-    dict[str, str]
-        The rules included in the request fingerprint. Older OpenAI windows
-        lack the stream events needed to check agreement after the fact.
+    Window jobs currently request streaming. The adapter records whether it
+    observed the corresponding completion check on the actual request.
     """
 
-    decoder = (
-        _OPENAI_DECODER_SHA256
-        if parse_model(model).provider == "openai"
-        else _DECODER_SHA256
+    schema = WindowVerifierVerdict if verifier else WindowAnswer
+    version = (
+        OPENAI_STREAM_VERSION
+        if streamed and parse_model(model).provider == "openai"
+        else None
     )
-    return {"checks_sha256": _CHECKS_SHA256, "decoder_sha256": decoder}
+    return {
+        "decoder_sha256": _decoder_sha256(stream_version=version, verifier=verifier),
+        "schema_sha256": fingerprint(schema.model_json_schema()),
+    }

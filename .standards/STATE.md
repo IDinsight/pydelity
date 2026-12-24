@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-069 to distinguish historical decoder evidence by agent?`
+`Continue with DEV-070 to publish independent request records and recover interrupted writes?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

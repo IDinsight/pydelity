@@ -24,8 +24,8 @@ The user approved the revised plan with SHA-256 prefix
 `d8b72bfc3d9741d4`, including the
 [reuse names](#proposed-reuse-names), [cost and restart cases](#request-counts-and-restart-checks)
 and locked `tony` style. The [two design revisions](#return-from-the-two-reuse-revisions)
-add 20 shared steps before DEV-053. Of 82 approved steps, 55 are complete
-and 27 pending. The 18 batches and 77 primary assignments are unchanged.
+add 20 shared steps before DEV-053. Of 82 approved steps, 56 are complete
+and 26 pending. The 18 batches and 77 primary assignments are unchanged.
 
 [DEV-063](#dev-063--check-the-actual-model-request-before-dispatch)
 checks the prepared request before dispatch.
@@ -38,9 +38,11 @@ uses retry evidence to choose an original, a correction or a fresh request.
 [DEV-067](#dev-067--verify-the-source-and-the-pdf-actually-attached)
 checks the original PDF and the bytes attached to each request.
 [DEV-068](#dev-068--bind-visible-evidence-and-rebuild-proven-local-images)
-checks visible evidence and rebuilds proven local images. Pause before
+checks visible evidence and rebuilds proven local images.
 [DEV-069](#dev-069--distinguish-historical-decoder-evidence-by-agent)
-to distinguish historical decoder evidence by agent.
+distinguishes historical decoder evidence by agent. Pause before
+[DEV-070](#dev-070--publish-independent-request-records-and-recover-interrupted-writes)
+to publish independent request records and recover interrupted writes.
 A newly strict failure on a needed original can require a fresh call under
 normal spending controls. A proven exhausted occurrence alone costs no more.
 Keep `STEPWISE`, `AFTER_IMPLEMENTATION`, no increment and `FULL_DELIVERABLE`.
@@ -16775,7 +16777,7 @@ env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src \
 
 ### DEV-069 — Distinguish historical decoder evidence by agent
 
-`Status`: `PENDING` `Depends On`: `DEV-063, DEV-064, DEV-009, DEV-049, DEV-050`
+`Status`: `DONE` `Depends On`: `DEV-063, DEV-064, DEV-009, DEV-049, DEV-050`
 `Acceptance`:
 `AC-009, AC-017, AC-023, AC-027, AC-028, AC-029, AC-031`
 
@@ -16804,6 +16806,96 @@ Inspect adapter results for fractional coordinates, duplicate escaped keys,
 lossy decimals, divergent stream completion, a non-boolean verdict and a safe
 rejection. Compare a valid whole response with a valid stream. Remove only
 the verdict proof and confirm that the producer proof still compares equal.
+
+**Developer results**
+
+- **Problem and correction.** A typed answer cannot show whether the
+  decoder lost a duplicate key, rounded a number or coerced a coordinate.
+  The previous comparison also coupled the two window schemas and inferred
+  the stream check from the model name. Keep the checks observed on the
+  actual request, agent, attempt and output. Clear them on retry. Compare
+  each effective schema as part of its own request.
+- **Figures.** Record `EXTRACTION_DECODER_VERSION` when the raw page or
+  correction passes strict validation with a figure link. Keep a Boolean
+  available for the diagnostic without allowing it to select a row or
+  cell. Require proof before accepting a placement. Partial results and
+  prebuilt objects supply none.
+- **Windows.** Record `PROJECTION_DECODER_VERSION`, the finite bound and
+  the runtime integer digit limit. Add `PROJECTION_VERDICT_VERSION` only
+  for a review. Keep the safe reason and findings for a checked rejection.
+  On streamed OpenAI Responses, compare deltas, finished text, parts,
+  messages and completion before recording `OPENAI_STREAM_VERSION`. Check
+  each result before writing. Keep the two agents' planned requirements
+  separate. Window jobs request streaming. DEV-070 will put the individual
+  proofs in the index and retire `projection_rules`.
+- **Assessed tree.** Ran in `/Users/tzz/Projects/private/idi/pydelity` on
+  `tz6/evals` at `18a6e23d20499f34ecdab20df8d29f8a8baa2b65`. SHA-256 of
+  `git diff HEAD -- src/pydelity` was
+  `b7ab1936ad5a15361f5f86bfd0d4393acdb9129f73320364de3b746a95fc7976`.
+  Under `src/pydelity/` changed `extracting/agents.py`, `extracting/llm.py`,
+  `pipeline/current.py`, `projecting/agents.py`, `projecting/decoding.py`,
+  `projecting/llm.py`, `projecting/projection.py`, `providers/factory.py`,
+  `providers/ledger_model.py` and `utils/answers.py`. Only this plan and
+  the workflow state changed outside those modules.
+- **Required checks.** The following command exited 1 before and after
+  with 51 passes, three failures and five warnings. At lines 2668, 2709
+  and 2804 of `test_projection.py` the expected placements link a picture
+  to a table. The default fixture gives them disjoint boxes. Position,
+  quote and style comparisons passed.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src \
+  .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=line --disable-warnings --show-capture=no \
+  tests/pydelity/extracting/test_readings.py \
+  tests/pydelity/projecting/test_projection.py
+```
+
+- **Related checks.** With the same environment and flags, substituted
+  `tests/pydelity/providers/test_ledger_model.py`,
+  `tests/pydelity/test_context_window.py`, `tests/pydelity/extracting/test_validators.py`
+  and `tests/pydelity/extracting/test_extraction.py` with
+  `-k 'not authorized_page_sends_its_supplement'`. Exit 1 with 94 passes,
+  four failures, one deselection and ten warnings. Reproduced all four
+  with `pytest.main` on an isolated `git archive HEAD src/pydelity`.
+  `test_validators.py:1057` expects a neighboring page on a single page.
+  `test_ledger_model.py:117` and `test_extraction.py:728` expect private
+  provider errors. `test_extraction.py:932` expects a warning and another
+  extraction for a crop that can be rebuilt locally.
+- **Offline probes.** Ran `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  with synthetic pages, two projection windows, `MockProviders`, dummy
+  credentials and a nonlocal socket guard in disposable directories.
+  - On all three adapters, fractional rows and corrected cells retried.
+    A Boolean stayed distinct from an integer. A review without a
+    correction claimed no coordinate check.
+  - An escaped duplicate key and `19.999999999999999` retried the producer.
+    `passed: 1` retried the reviewer. A repeated unsafe correction kept
+    the original answer. Reloaded the nested rejection and checked its
+    proof against the saved review. No unsafe number survived. An unchanged
+    repeat made zero calls.
+  - Compared whole and streamed responses on all three adapters. Changed
+    each of 12 effective schemas in isolation and checked its request key.
+    Varied the rule versions, finite bound and digit limit. Only applicable
+    checks changed. On Responses, conflicting completion or part, missing
+    or repeated completion, missing finished text and a duplicate message
+    each forced one retry. An unchecked stream supplied no proof.
+  - Changing only the verdict version reran two reviewers and no producers.
+    Removing only the first verdict proof stopped that write. The saved
+    producer still matched. Restart reviewed it, finished the second
+    window and made no calls on the next repeat.
+- **Engineering checks.** `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise` and `git diff --check HEAD`
+  passed. `.venv/bin/interrogate -c /dev/null -f 100` gave 100% on the ten
+  modules. `PYTHONPATH=src .venv/bin/python -B -c` and
+  `.venv/bin/python -I -B -c` verified those imports and each passed the
+  one example with `doctest.testmod` on Python 3.13.9.
+- **Limits and pause.** Proofs remain in memory until the common index
+  change. No test edits, live requests, spending, private documents,
+  concealed-content recovery, changes to saved runs or formal verification.
+  Preserve the recovery frame and Group 7 dispositions. Pause before
+  DEV-070 with 56 of 82 complete. Suggested commit
+  `fix(decoding): bind checks to each agent's accepted output`.
 
 ---
 
