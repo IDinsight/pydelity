@@ -1001,7 +1001,9 @@ def _write_outputs(
     for planned, answer_file in zip(plan.windows, files, strict=True):
         # The checks are run again on the answer kept, which is the one merged.
         failures = mark_kept(
-            planned.request.checks(answer_file.kept.value), saved=answer_file.checks
+            failures=planned.request.checks(answer_file.kept.value),
+            review=answer_file.verification,
+            saved=answer_file.checks,
         )
         name = answer_file_name(fingerprint=answer_file.fingerprint, kind=_WINDOW_KIND)
         record = AnswerRecord(

@@ -641,7 +641,8 @@ def _checked_translation(file: TranslationAnswerFile) -> TranslationAnswerFile:
     if not any(failures.values()):
         return file
     checks = check_results(
-        attempts=review.attempts, failures=mark_kept(failures=failures, saved=[])
+        attempts=review.attempts,
+        failures=mark_kept(failures=failures, saved=review.correction_failures),
     )
     rejected = review.model_copy(
         update={
@@ -1363,6 +1364,7 @@ def _records(
                 attempts=answer.attempts,
                 failures=mark_kept(
                     failures=run_checks(answer=answer.kept, texts=sent),
+                    review=answer.verification,
                     saved=answer.checks,
                 ),
             )
@@ -1371,6 +1373,7 @@ def _records(
                 attempts=answer.attempts,
                 failures=mark_kept(
                     failures=run_plain_checks(answer=answer.kept, texts=sent),
+                    review=answer.verification,
                     saved=answer.checks,
                 ),
             )

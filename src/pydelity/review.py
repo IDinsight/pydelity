@@ -161,9 +161,8 @@ type IssueName = (
     | VerifierIssueName
 )
 
-# Why a kept answer still has a check failure. The model gave the failure again after
-# being told about it, or no retries were left.
-type LeftBecause = Literal["model_kept", "retries_ran_out"]
+# Why a failure remains on a retained answer or its review.
+type LeftBecause = Literal["model_kept", "rechecked", "retries_ran_out"]
 
 # The steps whose problems go on the review list.
 type StepName = Literal[
@@ -259,11 +258,10 @@ class CheckFailure(_Output):
     "window": "section:u-p0002-001"}``."""
 
     left_because: LeftBecause | None
-    """Why the kept answer still has this failure. ``model_kept`` means the model gave
-    this failure again after being told about it, so its answer was kept.
-    ``retries_ran_out`` means the answer was kept because no retries were left.
-    ``None`` for a hint difference, a difference between two verdicts, and a failure
-    on an answer that was sent back."""
+    """Why this failure remains. ``model_kept`` records a repeated non-strict
+    failure. ``retries_ran_out`` records a failure kept at the retry limit.
+    ``rechecked`` identifies a finding from a local check on retained work.
+    Hints, verdict differences and failures sent back to the model use ``None``."""
 
     message: str
     """What is wrong or differs, starting with the name of the check, hint or

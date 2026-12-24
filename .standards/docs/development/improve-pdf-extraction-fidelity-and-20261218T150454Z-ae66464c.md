@@ -24,17 +24,20 @@ The user approved the revised plan with SHA-256 prefix
 `d8b72bfc3d9741d4`, including the
 [reuse names](#proposed-reuse-names), [cost and restart cases](#request-counts-and-restart-checks)
 and locked `tony` style. The [two design revisions](#return-from-the-two-reuse-revisions)
-add 20 shared steps before DEV-053. Of 82 approved steps, 52 are complete
-and 30 pending. The 18 batches and 77 primary assignments are unchanged.
+add 20 shared steps before DEV-053. Of 82 approved steps, 53 are complete
+and 29 pending. The 18 batches and 77 primary assignments are unchanged.
 
 [DEV-063](#dev-063--check-the-actual-model-request-before-dispatch)
 checks the prepared request before dispatch.
 [DEV-064](#dev-064--capture-which-strict-failures-survived-the-last-attempt)
 captures each producer's original retry decision.
 [DEV-065](#dev-065--keep-the-survey-and-page-answers-before-normalization)
-keeps the submitted survey and page answers with their checks. Pause before
+keeps the submitted survey and page answers with their checks.
 [DEV-066](#dev-066--choose-between-an-original-a-correction-and-a-fresh-request)
-to choose between the original, a correction and a fresh request.
+uses retry evidence to choose an original, a correction or a fresh request.
+Pause before
+[DEV-067](#dev-067--verify-the-source-and-the-pdf-actually-attached)
+to verify the source and the PDF actually attached.
 A newly strict failure on a needed original can require a fresh call under
 normal spending controls. A proven exhausted occurrence alone costs no more.
 Keep `STEPWISE`, `AFTER_IMPLEMENTATION`, no increment and `FULL_DELIVERABLE`.
@@ -16370,7 +16373,7 @@ env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src \
 
 ### DEV-066 — Choose between an original, a correction and a fresh request
 
-`Status`: `PENDING` `Depends On`: `DEV-064, DEV-065, DEV-047` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-064, DEV-065, DEV-047` `Acceptance`:
 `AC-021, AC-027, AC-028, AC-029, AC-030, AC-031`
 
 **Goal**
@@ -16399,6 +16402,110 @@ newly strict original, then fail the correction with and without an eligible
 original. Check the returned jobs, kept diagnostics and labels. Include a
 matching rejection, an absent review and a duplicate occurrence. The index change
 below first applies this decision to persisted records.
+
+**Developer results**
+
+- **Problem and correction.** A local check could label an unfamiliar
+  failure as exhausted or reuse one saved mark for several occurrences.
+  `_select_answer` rechecks the submitted answer and compares counts of
+  strict failures with the producer's final attempt. It requires a matching
+  record and a consistent retry allowance. A missing record differs from
+  a proven empty list. Saved labels cannot authorize reuse.
+- **Review.** Recheck a matching correction in full. A pass can supply
+  the answer even when the original has a new strict failure. A matching
+  rejection keeps the eligible original and its review issue. Drop stale
+  reviews and their retry history. A required review on an eligible
+  proposal can need just the reviewer. Enabling review for an unreviewed
+  survey or page needs both jobs. Uncovered strict failures on a needed
+  original share one pending producer. Pending work supplies no answer
+  or marks. Match the review again after replacement.
+- **Labels.** Match each saved mark once, separating producer and reviewer
+  checks. A retained local finding with no matching mark gets `rechecked`.
+  The HTML label reads “found on local recheck”. A split survey exposed
+  lost marks on retained slices. A chain window also lost the producer's
+  marks before the join. Carry the applicable checks through each range
+  and window and use only the contributing checks for the merged result.
+- **Assessed tree.** Ran in `/Users/tzz/Projects/private/idi/pydelity`
+  on `tz6/evals` at `039e91a018b04f95c1a6cb2d146bb3c0928e8de2`. SHA-256 of
+  `git diff HEAD -- src/pydelity` was
+  `0fe9b7a2896aa95294179539393a185cbabd7512145cce12e5d446d3e6fee307`.
+  Changed `utils/answers.py`, `utils/check_retries.py`, `review.py`,
+  `report/html.py`, `assembling/assembly.py`, `assembling/llm.py`,
+  `surveying/survey.py`, `translating/translation.py`,
+  `projecting/projection.py` and `proposing/domain_schema.py` under
+  `src/pydelity/`. Only this plan and the workflow state changed elsewhere.
+- **Required checks.** All 18 passed before and after, with eight warnings.
+  The second command passed all 32 related cases with five warnings.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src \
+  .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=line --disable-warnings --show-capture=no \
+  tests/pydelity/utils/test_check_retries.py \
+  tests/pydelity/report/test_html.py
+
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src \
+  .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=line --disable-warnings --show-capture=no \
+  tests/pydelity/test_context_window.py \
+  tests/pydelity/verifying/test_verification.py::test_a_verdict_giving_a_non_strict_failure_again_is_kept_with_a_retry_left \
+  tests/pydelity/surveying/test_survey.py::test_an_answer_listing_furniture_without_its_label_is_sent_back_then_kept \
+  tests/pydelity/surveying/test_survey.py::test_an_answer_still_listing_furniture_without_its_label_is_kept_and_listed \
+  tests/pydelity/surveying/test_survey.py::test_the_verifier_s_verdict_decides_the_kept_answer_and_its_issues \
+  tests/pydelity/assembling/test_assembly.py::test_a_decision_the_verifier_corrects_links_the_chain_its_correction_gives \
+  tests/pydelity/assembling/test_assembly.py::test_a_verifier_correction_failing_a_check_is_not_used_and_is_listed \
+  tests/pydelity/assembling/test_assembly.py::test_a_verifier_correction_that_passes_every_check_is_used \
+  tests/pydelity/assembling/test_assembly.py::test_a_verifier_problem_without_a_correction_is_listed_and_the_answer_kept \
+  tests/pydelity/assembling/test_reruns.py::test_turning_the_verifier_on_later_reviews_the_kept_answers_only \
+  tests/pydelity/translating/test_translation.py::test_a_translation_answer_missing_a_text_is_sent_back_then_kept_and_listed \
+  tests/pydelity/translating/test_translation.py::test_a_translation_verifier_correction_that_passes_the_check_is_used \
+  tests/pydelity/translating/test_translation.py::test_a_translation_verifier_problem_without_a_correction_is_listed \
+  tests/pydelity/projecting/test_projection.py::test_a_failing_answer_is_sent_back_and_kept_with_its_failures_listed \
+  tests/pydelity/projecting/test_projection.py::test_the_verifier_s_correction_is_kept_only_when_it_passes_every_check \
+  tests/pydelity/projecting/test_projection.py::test_a_record_above_the_window_in_an_array_with_no_x_key_must_cite_a_place \
+  tests/pydelity/proposing/test_domain_schema.py::test_a_kept_correction_left_as_it_is_is_reused_with_no_request \
+  tests/pydelity/proposing/test_domain_schema.py::test_a_mapping_failing_a_check_goes_back_and_is_kept_with_its_issue \
+  tests/pydelity/proposing/test_domain_schema.py::test_turning_the_verifier_on_later_reviews_the_saved_mapping_and_keeps_its_fix
+```
+
+- **Direct decisions.** Ran `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  with in-memory probes, a nonlocal socket guard, `MockProviders` and fresh
+  temporary directories. Used the 85,909-byte `irs_form_1040a_1965_scan.pdf`
+  fixture and synthetic pages. Captured live terminal evidence and loaded
+  the typed originals. The Anthropic, Google and OpenAI doubles each
+  passed 25 page and 25 survey decisions, 150 in all. Covered changed
+  causes, duplicate occurrences, invalid proof, a stricter original,
+  a passing or newly failing correction, missing or stale review and
+  review off. Checked jobs, retained issues, separate attempt counts and
+  labels. Originals and reviews stayed unchanged. Reruns sent nothing.
+- **Additional probes.** Checked a typed chain window with a matching
+  `RejectedCorrection`, premature rejection, a stale review and an
+  applied correction. Checked all three HTML labels, escaped text and
+  an unmarked control. Four split surveys with neither, either or both
+  parts corrected retained the expected marks through reload. On each
+  provider double, a last window kept `retries_ran_out` for a missing
+  piece. The joined checks marked a duplicate at the same location
+  `rechecked` while preserving the missing piece's mark.
+- **Restart controls.** Compared the same offline runs using
+  `git archive 039e91a018b04f95c1a6cb2d146bb3c0928e8de2 src/pydelity`
+  and the working tree. The five Z cancellations, seven AA preparation
+  failures and four AF partial-page cases matched, including request
+  counts and retained breaks. Estimates preserved the index and sent
+  nothing. Unchanged resumes needed no calls. Each partial-page case
+  replaced one page.
+- **Engineering checks.** `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise` and `git diff --check HEAD`
+  passed. `.venv/bin/interrogate -c /dev/null -f 100` gave 100% on the ten
+  modules. `PYTHONPATH=src .venv/bin/python -B -c` and
+  `.venv/bin/python -I -B -c` verified the ten import paths and passed
+  all 42 examples via `doctest.testmod` on Python 3.13.9.
+- **Limits and pause.** DEV-070 first applies this decision to persisted
+  records. No live requests, charges, private inputs, recovery of
+  obscured content, changes to saved runs, test edits or formal
+  verification. Preserve the recovery frame and Group 7 dispositions.
+  Pause for DEV-067 with 53 of 82 complete. Suggested commit
+  `fix(reuse): select answers using per-occurrence retry evidence`.
 
 ---
 

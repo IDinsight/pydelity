@@ -10,14 +10,27 @@ again.
 """
 
 # Standard Library
+from collections.abc import Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal, Protocol, Self
 
 # Third Party Library
 from loguru import logger
 from pydantic import BaseModel
 
 # Package Library
+from pydelity.assembling.schemas import RejectedCorrection
+from pydelity.extracting.schemas import PageOriginal
 from pydelity.pipeline import current as publication
+from pydelity.surveying.schemas import SurveyOriginal
+from pydelity.utils.check_retries import (
+    _check_results,
+    _covered,
+    _RecordedCheck,
+    _valid_exhaustion,
+    mark_kept,
+)
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import load_model, remove_stale_temp_files, write_model_atomic
 
@@ -26,6 +39,263 @@ _NAME_DIGITS = 16
 
 # The fields every answer file has besides its answer, which these helpers read.
 _SHARED_FIELDS = {"fingerprint", "schema_version"}
+
+
+type _Job = Literal["producer", "reviewer"]
+
+
+class _Checks[AnswerT](Protocol):
+    """Run every live check on one complete answer before normalization."""
+
+    def __call__(
+        self, *, answer: AnswerT, attempts: int, correction: bool
+    ) -> Sequence[_RecordedCheck]:
+        """Check a submission or a correction in its current context."""
+
+
+class _Original[AnswerT](Protocol):
+    """The saved producer fields used to select a single answer."""
+
+    @property
+    def answer(self) -> AnswerT:
+        """The submission before review."""
+
+    @property
+    def attempts(self) -> int:
+        """How many attempts the producer used."""
+
+    @property
+    def checks(self) -> Sequence[_RecordedCheck]:
+        """The producer's own checks and retry decisions."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Selection[AnswerT]:
+    """The retained answer and review, or the jobs that block their use.
+
+    Jobs are per producer target. Resolve a producer first, then match any
+    review again against the actual new submission before requesting it.
+    A pending choice carries no diagnostics from the withdrawn answer.
+    """
+
+    answer: AnswerT | None = field(default=None, repr=False)
+    attempts: int | None = None
+    checks: Sequence[_RecordedCheck] = field(default=(), repr=False)
+    jobs: tuple[_Job, ...] = ()
+    verification: "_Verification[AnswerT] | RejectedCorrection | None" = field(
+        default=None, repr=False
+    )
+
+
+class _Verdict[AnswerT](Protocol):
+    """A verifier can propose a complete replacement."""
+
+    @property
+    def corrected(self) -> AnswerT | None:
+        """The proposed answer when present."""
+
+
+class _Verification[AnswerT](Protocol):
+    """The recorded review, including its own retry decisions."""
+
+    @property
+    def attempts(self) -> int:
+        """How many attempts the reviewer used."""
+
+    @property
+    def correction_applied(self) -> bool:
+        """Whether the selected result uses the correction."""
+
+    @property
+    def correction_failures(self) -> Sequence[_RecordedCheck]:
+        """The checks that failed on the correction."""
+
+    @property
+    def verdict(self) -> _Verdict[AnswerT]:
+        """The verdict that belongs to the reviewed proposal."""
+
+    def model_copy(self, *, update: dict[str, object]) -> Self:
+        """Keep the verdict while updating its local disposition."""
+
+
+def _marked_checks(
+    *,
+    check_retries: int,
+    checks: Sequence[_RecordedCheck],
+    original: bool,
+    saved: Sequence[_RecordedCheck],
+) -> list[_RecordedCheck]:
+    """Label only selected work after accounting for every strict occurrence."""
+
+    attempts = checks[0].attempts
+    failures = mark_kept(
+        failures={check.name: check.failures for check in checks},
+        saved=[check for check in saved if check.attempts == attempts],
+    )
+    results = []
+    for check in checks:
+        listed = failures[check.name]
+        for failure in listed:
+            if original and failure.strict:
+                # Every strict occurrence on this producer matched its live record.
+                failure.left_because = "retries_ran_out"
+            elif failure.left_because == "retries_ran_out":
+                if attempts <= check_retries:
+                    failure.left_because = "rechecked"
+            elif failure.left_because == "model_kept" and attempts == 1:
+                failure.left_because = "rechecked"
+        results.append(check.model_copy(update={"failures": listed}))
+    return results
+
+
+def _matching_review[AnswerT](
+    *,
+    check_retries: int,
+    review: _Verification[AnswerT] | RejectedCorrection | None,
+    review_matches: bool,
+) -> _Verification[AnswerT] | RejectedCorrection | None:
+    """Require matching evidence and a final attempt for an unsafe correction."""
+
+    if not review_matches or review is None:
+        return None
+    if (
+        type(review.attempts) is not int
+        or not 1 <= review.attempts <= check_retries + 1
+    ):
+        return None
+    if isinstance(review, RejectedCorrection) and review.attempts != check_retries + 1:
+        return None
+    return review
+
+
+def _reviewed_answer[AnswerT](
+    *,
+    check: _Checks[AnswerT],
+    check_retries: int,
+    eligible: bool,
+    names: tuple[str, ...],
+    review: _Verification[AnswerT],
+) -> tuple[_Verification[AnswerT], _Selection[AnswerT] | None]:
+    """Recheck the complete correction and keep findings only on retained work."""
+
+    correction = review.verdict.corrected
+    if correction is None:
+        return review, None
+
+    checks = check(answer=correction, attempts=review.attempts, correction=True)
+    _check_results(attempts=review.attempts, checks=checks, names=names)
+    failed = [result for result in checks if not result.passed]
+    if not failed:
+        applied = review.model_copy(
+            update={"correction_applied": True, "correction_failures": []}
+        )
+        return applied, _Selection(
+            answer=correction,
+            attempts=review.attempts,
+            checks=checks,
+            verification=applied,
+        )
+    if not eligible:
+        return review, None
+
+    rejected = _marked_checks(
+        check_retries=check_retries,
+        checks=failed,
+        original=False,
+        saved=review.correction_failures,
+    )
+    return review.model_copy(
+        update={"correction_applied": False, "correction_failures": rejected}
+    ), None
+
+
+def _select_answer[AnswerT](  # noqa: PLR0913 - one producer and its review
+    *,
+    check: _Checks[AnswerT],
+    check_retries: int,
+    exhausted_strict: list[str] | None,
+    original: _Original[AnswerT],
+    require_review: bool,
+    review: _Verification[AnswerT] | RejectedCorrection | None,
+    review_matches: bool,
+) -> _Selection[AnswerT]:
+    """Select a checked answer before building any dependent result.
+
+    Parameters
+    ----------
+    check
+        Run the producer or correction checks on the complete typed answer.
+    check_retries
+        The retry allowance for each matching request.
+    exhausted_strict
+        Strict digests bound to the live producer. Supply ``None`` if the
+        producer or its record could not be matched.
+    original
+        The producer's unmodified submission, attempts and checks.
+    require_review
+        Whether the selected work must have a current review.
+    review
+        The recorded review, including a rejected correction, if any.
+    review_matches
+        Whether the review request, proposal, verdict and proof match.
+
+    Returns
+    -------
+    _Selection
+        The checked correction or original with current diagnostics, or the
+        outstanding jobs. No model requests or attempts are made here.
+    """
+
+    replace = _Selection[AnswerT](
+        jobs=("producer", "reviewer") if require_review else ("producer",)
+    )
+    if exhausted_strict is None or not _valid_exhaustion(
+        attempts=original.attempts,
+        check_retries=check_retries,
+        exhausted_strict=exhausted_strict,
+    ):
+        return replace
+
+    checks = check(answer=original.answer, attempts=original.attempts, correction=False)
+    names = tuple(dict.fromkeys(result.name for result in checks))
+    if not names:
+        raise ValueError("A producer needs its complete set of checks.")
+    _check_results(attempts=original.attempts, checks=checks, names=names)
+    eligible = _covered(
+        exhausted_strict=exhausted_strict,
+        failures={result.name: result.failures for result in checks},
+    )
+    current = _matching_review(
+        check_retries=check_retries, review=review, review_matches=review_matches
+    )
+    if current is not None and not isinstance(current, RejectedCorrection):
+        current, selected = _reviewed_answer(
+            check=check,
+            check_retries=check_retries,
+            eligible=eligible,
+            names=names,
+            review=current,
+        )
+        if selected is not None:
+            return selected
+
+    if not eligible:
+        return replace
+    if require_review and current is None:
+        if review is None and isinstance(original, (PageOriginal, SurveyOriginal)):
+            return replace
+        return _Selection(jobs=("reviewer",))
+    return _Selection(
+        answer=original.answer,
+        attempts=original.attempts,
+        checks=_marked_checks(
+            check_retries=check_retries,
+            checks=checks,
+            original=True,
+            saved=original.checks,
+        ),
+        verification=current,
+    )
 
 
 def _shared(answer_file: BaseModel) -> tuple[str, str]:

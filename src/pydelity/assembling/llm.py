@@ -138,7 +138,7 @@ from pydelity.providers.uploads import (
     with_upload_error,
 )
 from pydelity.review import AssemblyCheckName, BreakCheckName, CheckFailure
-from pydelity.utils.check_retries import RetryRule
+from pydelity.utils.check_retries import RetryRule, mark_kept
 from pydelity.utils.fingerprints import prompt_hash
 from pydelity.utils.pdf import PdfInfo
 from pydelity.verifying.agents import create_break_agent
@@ -250,12 +250,12 @@ class _InWindows:
 
     async def _answer(
         self, request: _ChainRequest, *, key: str
-    ) -> tuple[ChainAnswer, int]:
-        """Keep the first answer when the window still shows the same evidence."""
+    ) -> tuple[ChainAnswer, int, list[AssemblyCheckResult]]:
+        """Keep each window answer with its own attempts and check results."""
 
         for saved in self.saved:
             if saved.fingerprint == key:
-                return saved.answer, saved.attempts
+                return saved.answer, saved.attempts, saved.checks
         with _fallback(
             condition=_CHAIN_WINDOWS,
             reason="Joining a chain window",
@@ -263,7 +263,8 @@ class _InWindows:
         ):
             result = await _ask_chain(request, model=self.model)
         self.originals[request.target] = result
-        return result.answer, result.attempts
+        checks = check_results(attempts=result.attempts, failures=result.failures)
+        return result.answer, result.attempts, checks
 
     async def _forecast(
         self, parent: _Job, *, windows: Sequence[tuple[int, int]]
@@ -347,7 +348,7 @@ class _InWindows:
         )
         key = prompt_hash(request.prompts, window.earlier)
         try:
-            answer, attempts = await self._answer(request, key=key)
+            answer, attempts, checks = await self._answer(key=key, request=request)
         except ProviderError as error:
             _cut_in_two(
                 error, about=request.about, model=self.model, pages=len(window.pages)
@@ -367,13 +368,15 @@ class _InWindows:
             corrected = verification.verdict.corrected
             if verification.correction_applied and corrected is not None:
                 kept = corrected
-        failures = request.checks(kept)
+        failures = mark_kept(
+            failures=request.checks(kept), review=verification, saved=checks
+        )
         self.attempts += attempts
         self.windows.append(
             ChainWindow(
                 answer=answer,
                 attempts=attempts,
-                checks=check_results(failures, attempts=attempts),
+                checks=check_results(attempts=attempts, failures=failures),
                 fingerprint=key,
                 first_page_index=window.first_page_index,
                 last_page_index=window.last_page_index,

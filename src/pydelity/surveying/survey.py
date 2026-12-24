@@ -63,6 +63,7 @@ from pydelity.surveying.prompts import (
     verify_survey,
 )
 from pydelity.surveying.schemas import (
+    CheckResult,
     Direction,
     DirectionRange,
     Facts,
@@ -160,6 +161,7 @@ class _InRanges:
         self,
         kept: "_KeptAnswer",
         *,
+        original: SurveyOriginal,
         pages: PdfRange,
         request: SurveyRequest,
         transport: PdfTransport,
@@ -175,6 +177,8 @@ class _InRanges:
         ----------
         kept
             The range's kept answer and the verifier's review of it.
+        original
+            The surveyor answer that supplied these pages before review.
         pages
             The range's pages.
         request
@@ -183,7 +187,11 @@ class _InRanges:
             How the range's last request carried its PDF.
         """
 
-        failures = _marked(request.checks(kept.answer))
+        failures = mark_kept(
+            failures=request.checks(kept.answer),
+            review=kept.verification,
+            saved=original.checks,
+        )
         self.ranges.append(
             SurveyRange(
                 attempts=kept.attempts,
@@ -383,6 +391,7 @@ class _InRanges:
             return error
         self._keep(
             _kept_answer(answer=answer, attempts=reviewed.attempts, verified=verified),
+            original=reviewed,
             pages=pages,
             request=request,
             transport=verified.attachment.transport,
@@ -436,6 +445,7 @@ class _InRanges:
                 _kept_answer(
                     answer=surveyed.answer, attempts=surveyed.attempts, verified=None
                 ),
+                original=original.record,
                 pages=pages,
                 request=request,
                 transport=surveyed.attachment.transport,
@@ -466,6 +476,7 @@ class _InRanges:
             _kept_answer(
                 answer=surveyed.answer, attempts=surveyed.attempts, verified=verified
             ),
+            original=original.record,
             pages=pages,
             request=request,
             transport=verified.attachment.transport,
@@ -909,27 +920,15 @@ async def _page_cutter(
         yield cut
 
 
-def _marked(
-    failures: dict[SurveyCheckName, list[CheckFailure]],
-) -> dict[SurveyCheckName, list[CheckFailure]]:
-    """Mark the failures of a kept answer.
+def _merged_checks(ranges: Sequence[SurveyRange]) -> list[CheckResult]:
+    """Use each range's page checks and the last range's carried fields."""
 
-    Every survey check failure is strict, so the retry rule keeps an answer with a
-    failure only when no retries are left, and marks each failure
-    ``retries_ran_out``.
-
-    Parameters
-    ----------
-    failures
-        Each check's failures on the kept answer.
-
-    Returns
-    -------
-    dict[SurveyCheckName, list[CheckFailure]]
-        The failures, each marked ``retries_ran_out``.
-    """
-
-    return mark_kept(failures, saved=[])
+    return [
+        check
+        for part in ranges
+        for check in part.checks
+        if part is ranges[-1] or check.name in _PAGE_TIED_CHECKS
+    ]
 
 
 def _original(
@@ -1630,7 +1629,12 @@ def build_survey(  # noqa: PLR0913 - the kept answer, its reviews and the settin
         the verifier found, when its correction was not kept.
     """
 
-    checks = check_results(_marked(run_checks(answer, facts.facts)), attempts=attempts)
+    failures = mark_kept(
+        failures=run_checks(answer=answer, facts=facts.facts),
+        review=verification,
+        saved=_merged_checks(ranges) if ranges else originals[0].checks,
+    )
+    checks = check_results(attempts=attempts, failures=failures)
     differences = compare_with_hints(answer, facts.facts)
     hints = hint_results(differences)
     issues = review_issues(checks)

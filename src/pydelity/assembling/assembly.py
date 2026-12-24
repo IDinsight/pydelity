@@ -470,7 +470,10 @@ def _apply_plain(
         file = _answer_file(fingerprint=name, kind=_PLAIN_KIND)
         checks = check_results(
             mark_kept(
-                run_plain_checks(answer_file.kept, answer_file.inputs.texts),
+                failures=run_plain_checks(
+                    answer=answer_file.kept, texts=answer_file.inputs.texts
+                ),
+                review=answer_file.verification,
                 saved=answer_file.checks,
             ),
             attempts=answer_file.attempts,
@@ -965,7 +968,9 @@ def _build(  # noqa: PLR0913 - document inputs and logging
         file = _answer_file(fingerprint=answer_file.fingerprint, kind=_OUTLINE_KIND)
         checks = check_results(
             mark_kept(
-                run_outline_checks(kept, outline.context), saved=answer_file.checks
+                failures=run_outline_checks(answer=kept, context=outline.context),
+                review=answer_file.verification,
+                saved=answer_file.checks,
             ),
             attempts=answer_file.attempts,
         )
@@ -1134,7 +1139,9 @@ def _checked_chain(
         failures = run_checks(answer=file.kept, context=context)
     checks = check_results(
         attempts=file.attempts,
-        failures=mark_kept(failures=failures, saved=file.checks),
+        failures=mark_kept(
+            failures=failures, review=file.verification, saved=file.checks
+        ),
     )
     return file, checks
 
@@ -1372,7 +1379,11 @@ def _decision(
     kept = answer_file.kept
     return BreakDecision(
         checks=break_check_results(
-            mark_kept(run_break_checks(kept, earlier, later), saved=answer_file.checks),
+            mark_kept(
+                failures=run_break_checks(earlier=earlier, later=later, verdict=kept),
+                review=answer_file.verification,
+                saved=answer_file.checks,
+            ),
             attempts=answer_file.attempts,
         ),
         earlier_page_index=earlier.page_index,
@@ -1858,9 +1869,14 @@ async def _join_chain(
             verify=verify,
         )
         answer, attempts, windows = joined.answer, joined.attempts, joined.windows
-        # Every chain check failure is strict, so the windows' answers were kept
-        # with failures only when no retries were left.
-        failures = mark_kept(run_checks(answer, planned.context), saved=[])
+        # Only the final window can have checked the complete join.
+        last = windows[-1]
+        failures = mark_kept(
+            failures=run_checks(answer=answer, context=planned.context),
+            saved=last.checks
+            if last.last_page_index == planned.context.chain.pages[-1]
+            else (),
+        )
     else:
         answer, attempts, failures = result.answer, result.attempts, result.failures
     answer_file = ChainAnswerFile(
@@ -2877,7 +2893,8 @@ def _rejected_review[VerdictT: ChainVerifierVerdict | PlainVerifierVerdict](
     """Keep the review and record the checks that ruled out its correction."""
 
     checks = check_results(
-        attempts=review.attempts, failures=mark_kept(failures=failures, saved=[])
+        attempts=review.attempts,
+        failures=mark_kept(failures=failures, saved=review.correction_failures),
     )
     return review.model_copy(
         update={

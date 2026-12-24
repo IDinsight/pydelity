@@ -549,7 +549,10 @@ def _notes(
         kept = answer_file.kept
         schema = kept.domain_schema
         failures = mark_kept(
-            run_proposal_checks(kept, document=document, printed=plan.pack.printed),
+            failures=run_proposal_checks(
+                answer=kept, document=document, printed=plan.pack.printed
+            ),
+            review=answer_file.verification,
             saved=answer_file.checks,
         )
         before_first_heading, parts, sections = (
@@ -564,7 +567,10 @@ def _notes(
         if answer_file is not None:
             kept = answer_file.kept
             failures = mark_kept(
-                run_mapping_checks(kept, document=document, schema=schema),
+                failures=run_mapping_checks(
+                    answer=kept, document=document, schema=schema
+                ),
+                review=answer_file.verification,
                 saved=answer_file.checks,
             )
             before_first_heading, parts, sections = (

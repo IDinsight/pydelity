@@ -112,6 +112,7 @@ _BREAKS_STEP = "page_breaks"
 # it stayed.
 _MARK_LABELS: dict[LeftBecause, str] = {
     "model_kept": "kept as the model gave it",
+    "rechecked": "found on local recheck",
     "retries_ran_out": "kept with no retries left",
 }
 

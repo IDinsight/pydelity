@@ -22,19 +22,19 @@ The message that sends an answer back lists its strict failures and its failures
 that were not on the answer before. A non-strict failure the model gives again is not
 listed again.
 
-A kept answer's failures are marked. ``model_kept``: the failure is not strict and
-was on the answer before. ``retries_ran_out``: any other failure, which stays on a
-kept answer only when no retries were left.
+The live rule marks a repeated non-strict failure ``model_kept``. Other
+failures can remain only at the retry limit and receive ``retries_ran_out``.
+A local check on retained work records new findings as ``rechecked``.
 """
 
 # Standard Library
 import json
 import re
 
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol, Self
 
 # Third Party Library
 from loguru import logger
@@ -42,7 +42,7 @@ from pydantic import TypeAdapter, ValidationError
 from pydantic_ai import AgentRunResult, RunContext
 
 # Package Library
-from pydelity.review import CheckFailure, IssueName
+from pydelity.review import CheckFailure, IssueName, LeftBecause
 from pydelity.utils.fingerprints import fingerprint
 
 if TYPE_CHECKING:
@@ -108,6 +108,9 @@ _LOCATION = re.compile(
 # details as canonical JSON.
 type _Key = tuple[str, int | None, str]
 
+# A local check can distinguish causes that share the live retry key.
+type _MarkKey = tuple[_Key, bool, str | None]
+
 # What the rule decided about one answer. ``accepted``: it fails no check.
 # ``model_kept``: it gives only non-strict failures the model was told about, so it
 # is kept. ``retries_ran_out``: it fails a check on the last allowed attempt, so it
@@ -136,12 +139,23 @@ class _Checked(Protocol):
         """The check's name."""
 
 
+class _Disposition(Protocol):
+    """The part of a review that identifies which answer supplied a result."""
+
+    @property
+    def correction_applied(self) -> bool:
+        """Whether the review replaced the original."""
+
+
 class _RecordedCheck(_Checked, Protocol):
     """A check saved with an original or a selected answer."""
 
     @property
     def attempts(self) -> int:
         """The number of answers from the model that supplied this one."""
+
+    def model_copy(self, *, update: dict[str, object]) -> Self:
+        """Copy the check with the current findings."""
 
     @property
     def passed(self) -> bool:
@@ -180,6 +194,14 @@ def _check_results(
                     raise ValueError("Only a repeated non-strict failure can be kept.")
             elif failure.left_because != "retries_ran_out" or attempts != retries + 1:
                 raise ValueError("The original failure needs a valid retry decision.")
+
+
+def _covered[NameT: str](
+    *, exhausted_strict: Sequence[str], failures: Mapping[NameT, Sequence[CheckFailure]]
+) -> bool:
+    """Require a separate live occurrence for each current strict failure."""
+
+    return Counter(_strict_digests(failures)) <= Counter(exhausted_strict)
 
 
 def _kept_attempts(
@@ -277,6 +299,27 @@ def _strict_digests[NameT: str](
     )
 
 
+def _valid_exhaustion(
+    *, attempts: int, check_retries: int, exhausted_strict: list[str]
+) -> bool:
+    """Check a matched producer's terminal record before considering its review.
+
+    An explicit empty list records that the producer exhausted no strict failures.
+    """
+
+    if type(attempts) is not int or type(check_retries) is not int:
+        return False
+    limit = check_retries + 1
+    if not 1 <= attempts <= limit or not isinstance(exhausted_strict, list):
+        return False
+    if not exhausted_strict:
+        return True
+    return attempts == limit and all(
+        isinstance(digest, str) and re.fullmatch("sha256:[0-9a-f]{64}", digest)
+        for digest in exhausted_strict
+    )
+
+
 def failure_groups[NameT: str](
     failures: Mapping[NameT, Sequence[CheckFailure]], *, shown: str
 ) -> str:
@@ -339,25 +382,32 @@ def failure_groups[NameT: str](
 
 
 def mark_kept[NameT: str](
-    failures: Mapping[NameT, Sequence[CheckFailure]], *, saved: Sequence[_Checked]
+    failures: Mapping[NameT, Sequence[CheckFailure]],
+    *,
+    review: _Disposition | None = None,
+    saved: Sequence[_Checked],
 ) -> dict[NameT, list[CheckFailure]]:
-    """Mark the failures found again on a kept answer, such as one loaded from a file.
+    """Describe the findings on an answer already selected for use.
 
-    Each failure takes the mark of the same failure in ``saved``. Any other failure
-    is marked ``retries_ran_out``, as the rule marks a failure that was not on the
-    answer before.
+    Each saved occurrence supplies at most one mark. A local check can find
+    another problem without the model having seen it. This function labels
+    retained work only. Producer eligibility requires the live strict record.
 
     Parameters
     ----------
     failures
-        Each check's failures on the kept answer, from running the checks again.
+        The findings from the current checks.
+    review
+        The review of the original, when marking the selected answer. An
+        applied correction cannot inherit the producer's retry decisions.
     saved
-        Each check's result as the answer's file saved it, with its marks.
+        The original checks, or an empty sequence for a local result.
+        When rechecking a correction itself, use only its own saved failures.
 
     Returns
     -------
     dict[NameT, list[CheckFailure]]
-        The failures, each with its mark, in check order.
+        Copies in check order with the reason for each finding.
 
     Examples
     --------
@@ -375,25 +425,38 @@ def mark_kept[NameT: str](
     >>> marked["containers"][0].left_because
     'model_kept'
     >>> mark_kept({"containers": [failure]}, saved=[])["containers"][0].left_because
-    'retries_ran_out'
+    'rechecked'
     """
 
-    marks = {
-        _key(check.name, failure): failure.left_because
-        for check in saved
-        for failure in check.failures
-    }
-    return {
-        name: [
-            failure.model_copy(
-                update={
-                    "left_because": marks.get(_key(name, failure)) or "retries_ran_out"
-                }
+    if review is not None and review.correction_applied:
+        saved = ()
+
+    marks: dict[_MarkKey, deque[LeftBecause]] = {}
+    for check in saved:
+        for failure in check.failures:
+            reason = failure.left_because
+            if reason is None or (reason == "model_kept" and failure.strict):
+                continue
+            key = (
+                _key(failure=failure, name=check.name),
+                failure.strict,
+                failure._condition,
             )
-            for failure in listed
-        ]
-        for name, listed in failures.items()
-    }
+            marks.setdefault(key, deque()).append(reason)
+
+    marked: dict[NameT, list[CheckFailure]] = {}
+    for name, listed in failures.items():
+        marked[name] = []
+        for failure in listed:
+            location = _key(failure=failure, name=name)
+            previous = marks.get((location, failure.strict, failure._condition))
+            if not previous and failure._condition is not None:
+                # Serialized checks omit the private condition. They can supply
+                # a display label but never authorize reuse of a strict failure.
+                previous = marks.get((location, failure.strict, None))
+            reason = previous.popleft() if previous else "rechecked"
+            marked[name].append(failure.model_copy(update={"left_because": reason}))
+    return marked
 
 
 @dataclass(frozen=True)
