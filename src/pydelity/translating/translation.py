@@ -418,6 +418,9 @@ async def _ask_plain(
     async def simplify(planned: PlannedBatch) -> None:
         """Ask for or review a batch's plain versions once fewer than the limit run."""
 
+        publication._target(
+            key=planned.fingerprint, label=f"batch {planned.batch.number}"
+        )
         async with limit:
             answer_file = planned.saved
             if answer_file is None:
@@ -484,6 +487,9 @@ async def _ask_translations(
     async def translate(planned: PlannedTranslation) -> None:
         """Ask for or review a batch's translations once fewer than the limit run."""
 
+        publication._target(
+            key=planned.fingerprint, label=f"batch {planned.batch.number}"
+        )
         async with limit:
             answer_file = planned.saved
             if answer_file is None:
@@ -1695,14 +1701,6 @@ def _translation_inputs(document: DocumentFile, *, config: Config) -> Translatio
         The inputs, as stored in ``document.json``.
     """
 
-    publication.reviewer(
-        folder=TRANSLATION_FOLDER_NAME,
-        rules=verifier_instructions(
-            "",
-            instructions=config.advanced.translation.instructions,
-            subject="translation",
-        ),
-    )
     return TranslationInputs(
         assembly_fingerprint=document.assembly.fingerprint,
         instructions=config.advanced.translation.instructions,

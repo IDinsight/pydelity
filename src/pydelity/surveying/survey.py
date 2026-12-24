@@ -943,7 +943,6 @@ def _original(
         first_page_index=first,
         last_page_index=last,
     ).model_copy(deep=True)
-    publication.remember(key=step.pdf.sha256, original=record)
     return _Original(exhausted_strict=surveyed.exhausted_strict, record=record)
 
 

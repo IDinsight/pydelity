@@ -24,8 +24,8 @@ The user approved the revised plan with SHA-256 prefix
 `d8b72bfc3d9741d4`, including the
 [reuse names](#proposed-reuse-names), [cost and restart cases](#request-counts-and-restart-checks)
 and locked `tony` style. The [two design revisions](#return-from-the-two-reuse-revisions)
-add 20 shared steps before DEV-053. Of 82 approved steps, 56 are complete
-and 26 pending. The 18 batches and 77 primary assignments are unchanged.
+add 20 shared steps before DEV-053. Of 82 approved steps, 57 are complete
+and 25 pending. The 18 batches and 77 primary assignments are unchanged.
 
 [DEV-063](#dev-063--check-the-actual-model-request-before-dispatch)
 checks the prepared request before dispatch.
@@ -40,9 +40,11 @@ checks the original PDF and the bytes attached to each request.
 [DEV-068](#dev-068--bind-visible-evidence-and-rebuild-proven-local-images)
 checks visible evidence and rebuilds proven local images.
 [DEV-069](#dev-069--distinguish-historical-decoder-evidence-by-agent)
-distinguishes historical decoder evidence by agent. Pause before
+distinguishes historical decoder evidence by agent.
 [DEV-070](#dev-070--publish-independent-request-records-and-recover-interrupted-writes)
-to publish independent request records and recover interrupted writes.
+records each request independently and recovers interrupted writes. Pause before
+[DEV-071](#dev-071--recheck-complete-surveys-and-individual-ranges)
+to recheck complete surveys and individual ranges.
 A newly strict failure on a needed original can require a fresh call under
 normal spending controls. A proven exhausted occurrence alone costs no more.
 Keep `STEPWISE`, `AFTER_IMPLEMENTATION`, no increment and `FULL_DELIVERABLE`.
@@ -16901,7 +16903,7 @@ env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src \
 
 ### DEV-070 — Publish independent request records and recover interrupted writes
 
-`Status`: `PENDING` `Depends On`: `DEV-065, DEV-066, DEV-067, DEV-068, DEV-069, DEV-003, DEV-022, DEV-029, DEV-033`
+`Status`: `DONE` `Depends On`: `DEV-065, DEV-066, DEV-067, DEV-068, DEV-069, DEV-003, DEV-022, DEV-029, DEV-033`
 `Acceptance`:
 `AC-003, AC-005, AC-017, AC-025, AC-027, AC-028, AC-029, AC-031, AC-033`
 
@@ -16932,6 +16934,123 @@ Interrupt concurrent saves before and after replacement with equal and
 unequal bytes. Recover intended, previous or neither. Repeat with refusal
 and a receipt alone. Compare visibility, estimate immutability, pending
 jobs, original exhaustion, ledger and ownership against the restart cases.
+
+**Developer results**
+
+- **Problem and correction.** A file could describe several answers. One
+  prompt and a shared review key could neither identify them nor show
+  which strict failures remained on a producer's final attempt. Identical
+  file bytes could also hide a change in that decision. Require ordered
+  `requests` on published outputs, candidates and both sides of a
+  replacement. Keep an empty list for local files. The old index format
+  is incompatible. There is no migration or version change.
+- **Evidence.** Bind each completed invocation to the admitted sends,
+  source, permission, agent, target and bounds. Preserve the actual request
+  fingerprint, prompt, evidence and reviewed proposal as digests. Include
+  the typed outcome, attempts and applicable decoder, transport, visibility
+  and retry evidence in the comparison. Both break judgments are producers.
+  A survey can have several clipped reviews. Remove the combined review
+  keys, broad visibility eviction and `projection_rules`.
+- **Publication.** Check ownership, bytes, typed outcomes and dependencies
+  before reuse. Keep proven originals across a local rewrite or a new review.
+  Recheck window eligibility using the shared decision. Suspend dependent
+  publications and old HTML before replacement. Prefer the completed
+  intended side when both match. Require a consistent domain and coverage
+  pair. A key alone cannot publish a recovered candidate.
+- **Assessed tree.** Ran in `/Users/tzz/Projects/private/idi/pydelity` on
+  `tz6/evals` at `9ef63a32ab64c6c6885b3b4815ac3f574247e874`. SHA-256 of
+  `git diff HEAD -- src/pydelity` after ordering the helpers and keywords was
+  `41ddad075fd77967e367f2a174d69191afa153a0ec825ab91f6cea8a2b59e12c`.
+  Under `src/pydelity/` changed `pipeline/current.py`, `pipeline/runner.py`,
+  `utils/answers.py`, `utils/fingerprints.py`, `costs/budget.py`,
+  `providers/factory.py`, `providers/ledger_model.py`, `verifying/agents.py`
+  and `agents.py` and `llm.py` in each of `assembling/`, `extracting/`,
+  `projecting/`, `proposing/`, `surveying/` and `translating/`. Also changed
+  `assembling/assembly.py`, `extracting/extraction.py`,
+  `projecting/decoding.py`, `projecting/projection.py`,
+  `proposing/domain_schema.py`, `surveying/survey.py` and
+  `translating/translation.py`. Only this plan and the workflow state
+  changed outside those modules.
+- **Required checks.** The three required files returned 39 passes, nine
+  failures and seven warnings before and after the index change. The wider
+  checks exposed two regressions. Adjacent chain windows share one page.
+  Text-only page corrections regain null style fields when saved. Account
+  for the overlap and hash reviews using the persisted type. The three
+  split-chain cases and the three correction cases then passed.
+- **Combined checks.** The following run included the three required files
+  and excluded paid tests and the recovery-enabled case. Exit 1 with
+  281 passes, 23 failures, one deselection and 15 warnings.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src \
+  .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=line --disable-warnings --show-capture=no \
+  tests/pydelity/assembling/test_assembly.py \
+  tests/pydelity/assembling/test_reruns.py \
+  tests/pydelity/surveying/test_survey.py tests/pydelity/test_context_window.py \
+  tests/pydelity/verifying/test_verification.py \
+  tests/pydelity/proposing/test_domain_schema.py \
+  tests/pydelity/translating/test_translation.py \
+  tests/pydelity/projecting/test_projection.py \
+  tests/pydelity/extracting/test_extraction.py \
+  tests/pydelity/pipeline/test_runner.py tests/pydelity/costs/test_budget.py \
+  tests/pydelity/utils/test_files.py -k 'not authorized_page_sends_its_supplement'
+```
+
+- **Baseline.** Used `.venv/bin/python -B -u -` with `pytest.main`, the same
+  flags and an isolated `git archive HEAD src/pydelity` for the 26 distinct
+  failures observed after the overlap fix. Checked the package import.
+  All 23 remaining failures matched by test name and assertion line.
+  The three affected correction cases passed on both revisions.
+  - Eight budget cases expect fixed counts or earlier estimate fields.
+    `test_runner.py:578` expects removal of an unowned temporary file.
+  - Three projection cases expect a table and picture with disjoint boxes
+    to be linked. `test_extraction.py:932` expects another paid extraction
+    for a locally repairable crop. `test_survey.py:742` omits `originals`.
+  - The other nine expect earlier prompt, log, diagnostic or provider
+    error text in extraction, assembly, survey, verification and proposal.
+- **Offline checks.** Ran `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  with `MockProviders`, dummy credentials, a nonlocal socket guard, synthetic
+  cases and the public `irs_form_1040a_1965_scan.pdf` in disposable folders.
+  - On each of the three adapters the reviewed run with translation made
+    20 simulated calls. It loaded and repeated with zero new calls.
+    A rejected correction also survived reload and a free repeat.
+  - Changed order, bounds, agent, producer proof, exhaustion and owner one
+    at a time. With one retry, the damaged window required four planned
+    attempts including review. A missing review alone required two. Changing
+    only the verdict version sent two reviews and preserved both originals.
+    A local file with requests or a missing dependency withheld the pair
+    and required no sends. A neutral copy kept independent owners. Missing
+    survey proof prevented copying. The source remained unchanged.
+  - With zero retries a different strict cause at the same location required
+    one producer. Declining sent nothing and left it pending. Interrupted
+    an equal-byte replacement with different exhaustion records. Recovered
+    the intended decision, the previous one when proven, or neither.
+    Preserved the ledger and avoided another send for the completed result.
+  - Interrupted concurrent window writes before and after rename. Withheld
+    the report, run and dependent pair. Recovered one original and one
+    reviewed answer. Selection by key alone changed nothing. Resume sent
+    only the missing review. Interrupting the pair between writes withheld
+    both sides and rebuilt them without calls.
+  - On each adapter a receipt without a saved window preserved spending
+    and left eight planned attempts. Four sends finished both windows
+    with reviews. The next run sent nothing. All 16 restart controls
+    matched the baseline, including read-only estimates, cancellations,
+    preparation failures and partial page selection.
+- **Engineering checks.** `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise` and `git diff --check HEAD`
+  passed. `.venv/bin/interrogate -c /dev/null -f 100` reported 100% across
+  the 27 modules. On Python 3.13.9 both `PYTHONPATH=src .venv/bin/python -B -c`
+  and `.venv/bin/python -I -B -c` resolved the modules in this tree and
+  passed all 30 examples with `doctest.testmod`.
+- **Limits and pause.** This step establishes the common index. Each
+  planner's reconstruction of current requests and checks follows in
+  the approved order. No test edits, private PDFs, changes to saved runs,
+  concealed-content recovery, live calls, spending or formal verification.
+  Preserve the recovery frame and Group 7 dispositions. Pause before
+  DEV-071 with 57 of 82 complete. Suggested commit
+  `fix(pipeline): verify each request and recover interrupted publications`.
 
 ---
 

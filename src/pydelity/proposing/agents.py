@@ -122,6 +122,7 @@ def create_mapper_agent(  # noqa: PLR0913 - the request's parts and checks
         instructions=instructions,
         model=model,
         output_type=MappingAnswer,
+        retry_rule=retry_rule,
     )
 
     @created.output_validator
@@ -200,6 +201,7 @@ def create_proposer_agent(  # noqa: PLR0913 - the request's parts and checks
         instructions=instructions,
         model=model,
         output_type=ProposalAnswer,
+        retry_rule=retry_rule,
     )
     label = f"{SCHEMA_LABEL}, proposer"
 

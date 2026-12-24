@@ -460,7 +460,7 @@ async def ask_verifier(
         check_retries=step.config.advanced.survey.check_retries,
         checks=request.checks,
         instructions=prompts.system_message,
-        model=request.ledger(step.model, agent=VERIFIER),
+        model=request.ledger(step.model, agent=VERIFIER)._reviewing(answer),
         retry_rule=retry_rule,
     )
     pdf = request.pdf(step)

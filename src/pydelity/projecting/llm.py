@@ -286,7 +286,7 @@ async def verify_window(
         label=label,
         model=model.model.for_target(
             agent=VERIFIER, page_index=None, target=request.window.id
-        ),
+        )._reviewing(answer),
         retry_rule=retry_rule,
         sent_back=sent_back,
     )

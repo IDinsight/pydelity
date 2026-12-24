@@ -32,7 +32,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 # Third Party Library
 from loguru import logger
-from pydantic_ai import RunContext
+from pydantic_ai import AgentRunResult, RunContext
 from pydantic_ai.exceptions import (
     ModelAPIError,
     ModelConnectionError,
@@ -84,8 +84,16 @@ from pydelity.pipeline import current as publication
 from pydelity.providers.profiles import ModelChoice, _AnswerFormat, _RequestModel
 from pydelity.providers.uploads import _UploadedPdf
 from pydelity.schema_versions import LEDGER_SCHEMA_VERSION
-from pydelity.utils.answers import _DecoderProof
-from pydelity.utils.fingerprints import _RequestInputs, fingerprint
+from pydelity.utils.answers import _DecoderProof, _outcome_hash
+from pydelity.utils.check_retries import RetryRule
+from pydelity.utils.fingerprints import (
+    _Completed,
+    _Evidence,
+    _ImagePart,
+    _RequestInputs,
+    _TextPart,
+    fingerprint,
+)
 from pydelity.utils.pdf import (
     PdfInfo,
     PdfRange,
@@ -206,6 +214,7 @@ class _Signature:
     attachment: _PdfEvidence | None
     fingerprint: str
     part_count: int
+    prompt_sha256: str
     snapshot_sha256: str
     streamed: bool
     uploads: tuple[str, ...]
@@ -330,6 +339,42 @@ def _definitive_rejection(error: ModelAPIError) -> bool:
         422,
         429,
     }
+
+
+def _evidence_parts(
+    *, content: Sequence[UserContent], inputs: _RequestInputs
+) -> list[_ImagePart | _TextPart]:
+    """Keep the order of views and separately rendered sections."""
+
+    parts: list[_ImagePart | _TextPart] = []
+    marked = False
+    for item in content:
+        if isinstance(item, CachePoint):
+            marked = True
+        elif isinstance(item, _Picture):
+            parts.append(
+                _ImagePart(
+                    height_px=item.height_px,
+                    kind=item._view.kind,
+                    sha256=f"sha256:{hashlib.sha256(item.data).hexdigest()}",
+                    width_px=item.width_px,
+                )
+            )
+        elif isinstance(item, str) and inputs.step in (
+            "extraction",
+            "page_breaks",
+            "assembly",
+        ):
+            if inputs.step == "extraction" and marked:
+                if any(part.kind == "legend" for part in parts):
+                    continue
+                kind = "legend"
+            elif inputs.step == "assembly" and inputs.page_index is None:
+                continue
+            else:
+                kind = "differences" if inputs.agent == "arbiter" else "guide"
+            parts.append(_TextPart(kind=kind, sha256=fingerprint(item)))
+    return parts
 
 
 @contextmanager
@@ -604,6 +649,7 @@ def _signature(  # noqa: PLR0913 - the prepared request and its source
         attachment=attachment,
         fingerprint=key,
         part_count=len(parts),
+        prompt_sha256=fingerprint([message.instructions, parts]),
         snapshot_sha256=_snapshot_sha256(inputs.pdf_sha256),
         streamed=streamed,
         uploads=tuple(
@@ -724,6 +770,9 @@ class LedgerModel(WrapperModel):
         self._config = config
         self._context = context
         self._answer: _AnswerFormat | None = None
+        self._batch: tuple[int, int] | None = None
+        self._proposal_sha256: str | None = None
+        self._rule: RetryRule[Any] | None = None
         self._decoder: tuple[str, _DecoderProof] | None = None
         self._invocation: _Signature | None = None
         self._stream: StreamedResponse | None = None
@@ -835,6 +884,60 @@ class LedgerModel(WrapperModel):
         if actual.attachment is not None:
             self._check_attachment(actual.attachment)
         return settings, parameters
+
+    def _completed[OutputT](
+        self,
+        *,
+        content: Sequence[UserContent],
+        decoder: _DecoderProof | None,
+        result: AgentRunResult[OutputT],
+    ) -> None:
+        """Record only a typed outcome of this invocation, after all retries."""
+
+        request = self._invocation
+        if request is None:
+            raise _outside_plan()
+        inputs = self._inputs()
+        producer = inputs.agent != "verifier" or inputs.step == "page_breaks"
+        if producer and self._rule is None:
+            raise _outside_plan()
+        terminal = None
+        if producer and self._rule is not None:
+            terminal = self._rule._exhausted_strict(
+                check_retries=inputs.check_retries, result=result
+            )
+        self._context.guard._approved()._finish(
+            attempts=result.usage.requests,
+            fingerprint=request.fingerprint,
+            invocation=request.token,
+            job=self._job(),
+        )
+        pdf = request.attachment
+        number, total = self._batch or (None, None)
+        evidence = _Evidence(
+            number=number,
+            parts=_evidence_parts(content=content, inputs=inputs),
+            pdf_sha256=pdf.pdf_sha256 if pdf else None,
+            streamed=request.streamed,
+            total=total,
+            transport=pdf.transport if pdf else None,
+        )
+        publication._completed(
+            _Completed(
+                attempts=result.usage.requests,
+                decoder_sha256=decoder.decoder_sha256 if decoder else None,
+                evidence=evidence,
+                exhausted_strict=terminal,
+                fingerprint=request.fingerprint,
+                inputs=inputs,
+                outcome=_outcome_hash(result.output),
+                prompt_sha256=request.prompt_sha256,
+                proposal_sha256=self._proposal_sha256,
+                snapshot_sha256=request.snapshot_sha256,
+                transport_sha256=pdf.compatibility if pdf else None,
+                visibility_sha256=publication._visibility(inputs),
+            )
+        )
 
     def _decoded(
         self,
@@ -1204,6 +1307,12 @@ class LedgerModel(WrapperModel):
             output=usage.output_tokens,
         )
 
+    def _reviewing(self, proposal: object) -> "LedgerModel":
+        """Keep the submitted proposal, including any clipping, as a digest."""
+
+        self._proposal_sha256 = _outcome_hash(proposal)
+        return self
+
     async def _split(self, parent: _Job, *, children: dict[_Job, StepEstimate]) -> None:
         """Check newly planned ranges or windows before preparing the requests."""
 
@@ -1352,7 +1461,12 @@ class LedgerModel(WrapperModel):
         )
 
     def for_target(
-        self, *, agent: str, page_index: int | None, target: str
+        self,
+        *,
+        agent: str,
+        batch: tuple[int, int] | None = None,
+        page_index: int | None,
+        target: str,
     ) -> "LedgerModel":
         """Wrap the same provider model for one agent's requests about one target.
 
@@ -1365,6 +1479,8 @@ class LedgerModel(WrapperModel):
         ----------
         agent
             The step's agent that makes the requests, such as ``joiner``.
+        batch
+            Printed batch number and total for a wording request.
         page_index
             The page the requests are about (0-based), such as a chain's first page,
             or ``None`` when no single page applies, such as for a batch of texts.
@@ -1384,7 +1500,7 @@ class LedgerModel(WrapperModel):
                                       target="u-p0003-007")
         """
 
-        return LedgerModel(
+        model = LedgerModel(
             self.wrapped,
             choice=self._choice,
             config=self._config,
@@ -1392,6 +1508,8 @@ class LedgerModel(WrapperModel):
                 self._context, agent=agent, page_index=page_index, target=target
             ),
         )
+        model._batch = batch
+        return model
 
     def prepare_messages(
         self,

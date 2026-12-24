@@ -147,6 +147,7 @@ def create_chain_agent(  # noqa: PLR0913 - the request's parts and checks
         instructions=instructions,
         model=model,
         output_type=ChainAnswer,
+        retry_rule=retry_rule,
     )
 
     @created.output_validator
@@ -218,6 +219,7 @@ def create_outline_agent(
         instructions=instructions,
         model=model,
         output_type=OutlineAnswer,
+        retry_rule=retry_rule,
     )
 
     @created.output_validator
@@ -290,6 +292,7 @@ def create_plain_agent(
         instructions=instructions,
         model=model,
         output_type=PlainAnswer if batch.styles else TextOnlyPlainAnswer,
+        retry_rule=retry_rule,
     )
     label = f"{plain_label(batch)}, simplifier"
 

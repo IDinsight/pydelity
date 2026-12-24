@@ -469,7 +469,6 @@ async def _extract_page(page: "PlannedPage", *, run: _StepRun) -> PageFile:
 
     extracted = await ask_extractor(model=run.model, page=page_input)
     original = _original(extracted)
-    publication.remember(key=fingerprint, original=original)
     verified = None
     if run.model.verify:
         verified = await ask_verifier(

@@ -131,6 +131,7 @@ def create_projector_agent(  # noqa: PLR0913 - the request's parts and checks
         instructions=instructions,
         model=model,
         output_type=WindowAnswer,
+        retry_rule=retry_rule,
         strict=False,
     )
 

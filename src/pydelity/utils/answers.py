@@ -11,19 +11,26 @@ again.
 
 # Standard Library
 from collections.abc import Sequence
-from dataclasses import InitVar, dataclass, field
+from dataclasses import InitVar, dataclass, field, replace
 from pathlib import Path
-from typing import Literal, Protocol, Self
+from typing import Any, Literal, Protocol, Self
 
 # Third Party Library
 from loguru import logger
-from pydantic import BaseModel
+from pydantic import BaseModel, TypeAdapter
 
 # Package Library
-from pydelity.assembling.schemas import RejectedCorrection
-from pydelity.extracting.schemas import PageOriginal
+from pydelity.assembling.schemas import (
+    PlainAnswer,
+    PlainVerifierVerdict,
+    RejectedCorrection,
+)
+from pydelity.extracting.schemas import PageOriginal, VerifierVerdict
 from pydelity.pipeline import current as publication
+from pydelity.projecting import decoding
+from pydelity.projecting.schemas import WindowAnswer, WindowVerifierVerdict
 from pydelity.surveying.schemas import SurveyOriginal
+from pydelity.translating.schemas import TranslationAnswer, TranslationVerifierVerdict
 from pydelity.utils.check_retries import (
     _check_results,
     _covered,
@@ -33,13 +40,35 @@ from pydelity.utils.check_retries import (
 )
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import load_model, remove_stale_temp_files, write_model_atomic
-from pydelity.utils.fingerprints import prompt_hash
+from pydelity.utils.fingerprints import (
+    _Completed,
+    _Evidence,
+    _Producer,
+    _RequestInputs,
+    _Review,
+    _Target,
+    fingerprint,
+    prompt_hash,
+)
+from pydelity.utils.pdf import PdfRange, _pdf_evidence, _snapshot_sha256
 
 # How many hex digits of an answer's fingerprint its file name carries.
 _NAME_DIGITS = 16
 
 # The fields every answer file has besides its answer, which these helpers read.
 _SHARED_FIELDS = {"fingerprint", "schema_version"}
+
+
+_AGENTS = {
+    "chain": "joiner",
+    "decision": "arbiter",
+    "mapping": "mapper",
+    "outline": "outliner",
+    "plain": "simplifier",
+    "proposal": "proposer",
+    "translation": "translator",
+    "window": "projector",
+}
 
 
 type _Job = Literal["producer", "reviewer"]
@@ -106,6 +135,16 @@ class _DecoderProof:
         )
 
 
+@dataclass(frozen=True, kw_only=True)
+class _Origin:
+    """Identify the source and the result that owns these requests."""
+
+    fingerprint: str
+    name: str
+    pdf_sha256: str
+    recover_obscured: bool
+
+
 class _Original[AnswerT](Protocol):
     """The saved producer fields used to select a single answer."""
 
@@ -120,6 +159,120 @@ class _Original[AnswerT](Protocol):
     @property
     def checks(self) -> Sequence[_RecordedCheck]:
         """The producer's own checks and retry decisions."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Outcome:
+    """Describe one original, independent judgment or review in a typed file."""
+
+    agent: str
+    answer: dict[str, Any]
+    attempts: int
+    first: int | None
+    last: int | None
+    proposal: str | None
+    step: str
+
+    def _decoder(self, *, model: str, streamed: bool) -> str | None:
+        """Compare only historical checks that apply to this output."""
+
+        if self.step == "projection":
+            return decoding._window_decoder(
+                model, streamed=streamed, verifier=self._review
+            )
+        if self.step == "extraction":
+            page = self.answer.get("corrected") if self._review else self.answer
+            if page and any(
+                (item.get("figure") or {}).get("cell") is not None
+                for item in page["items"]
+            ):
+                # The agent owns this version and imports the request wrapper.
+                # Package Library
+                from pydelity.extracting.agents import _coordinate_sha256  # noqa: PLC0415 - the agent uses this module
+
+                return _coordinate_sha256()
+        return None
+
+    def _inputs(
+        self, *, label: str | None, origin: _Origin, value: dict[str, Any]
+    ) -> _RequestInputs:
+        """Rebuild the binding used by the spend guard for this job."""
+
+        inputs = value["inputs"]
+        survey = self.step == "survey"
+        bounds = None
+        if (
+            survey
+            and self.first is not None
+            and self.last is not None
+            and (self.first or self.last != inputs["page_count"] - 1)
+        ):
+            bounds = (self.first, self.last)
+            label = PdfRange._label(first=self.first, last=self.last)
+        return _RequestInputs(
+            agent=self.agent,
+            bounds=bounds,
+            check_retries=inputs["settings"]["check_retries"],
+            model=inputs["model"],
+            page_index=None if survey else self.first,
+            pdf_sha256=origin.pdf_sha256,
+            recover_obscured=None if survey else origin.recover_obscured,
+            step=self.step,
+            target=label,
+        )
+
+    @property
+    def _review(self) -> bool:
+        """Treat the second break judgment as an independent producer."""
+
+        return self.agent == "verifier" and self.step != "page_breaks"
+
+    def _valid(self, *, inputs: _RequestInputs, record: _Producer | _Review) -> bool:
+        """Check role, range, final attempt and the required proof shape."""
+
+        if record.agent != self.agent or self._review != (
+            record.proposal_sha256 is not None
+        ):
+            return False
+        if record.target != _Target(
+            first_page_index=self.first, last_page_index=self.last, name=inputs.target
+        ):
+            return False
+        if self._review:
+            return (
+                not isinstance(record, _Producer)
+                and type(self.attempts) is int
+                and 1 <= self.attempts <= inputs.check_retries + 1
+                and (
+                    "problem" not in self.answer
+                    or self.attempts == inputs.check_retries + 1
+                )
+            )
+        return isinstance(record, _Producer) and _valid_exhaustion(
+            attempts=self.attempts,
+            check_retries=inputs.check_retries,
+            exhausted_strict=record.exhausted_strict,
+        )
+
+    def _with_review(self, review: dict[str, Any]) -> "_Outcome":
+        """Bind the verdict to the submitted answer before any correction."""
+
+        independent = self.step == "page_breaks"
+        answer = review.get("verdict")
+        if answer is None:
+            answer = {
+                "problem": review["rejected_correction"],
+                "problems": review["problems"],
+            }
+        return _Outcome(
+            agent="verifier",
+            answer=answer,
+            attempts=review["attempts"],
+            first=self.first,
+            last=self.last,
+            proposal=None if independent else fingerprint(self.answer),
+            step=self.step,
+        )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -171,6 +324,195 @@ class _Verification[AnswerT](Protocol):
         """Keep the verdict while updating its local disposition."""
 
 
+def _chain_outcomes(value: dict[str, Any]) -> list[_Outcome]:
+    """Check the chain windows against the ordered input pages."""
+
+    pages = [page["page_index"] for page in value["inputs"]["pages"]]
+    windows = value["windows"]
+    if not windows:
+        return _unit_outcomes(
+            agent="joiner", bounds=(pages[0], pages[-1]), item=value, step="assembly"
+        )
+    if value["verification"] is not None:
+        raise ValueError("A windowed chain has no aggregate review.")
+    results = []
+    for window in windows:
+        first, last = window["first_page_index"], window["last_page_index"]
+        if not pages or pages[0] != first or last <= first:
+            raise ValueError("Unexpected chain window.")
+        # The next join needs the previous window's last page.
+        pages = pages[pages.index(last) :]
+        results.extend(
+            _unit_outcomes(
+                agent="joiner", bounds=(first, last), item=window, step="assembly"
+            )
+        )
+    if (
+        len(pages) > 1
+        and value["answer"]["joined"]
+        and all(check["passed"] for check in windows[-1]["checks"])
+    ):
+        raise ValueError("Incomplete chain windows.")
+    return results
+
+
+def _compatibility(
+    *,
+    inputs: _RequestInputs,
+    origin: _Origin,
+    outcome: _Outcome,
+    record: _Producer | _Review,
+    value: dict[str, Any],
+) -> str:
+    """Bind the immutable output independently of later review and publication."""
+
+    evidence = record.evidence
+    schema = None
+    if inputs.step == "projection":
+        schema = (
+            WindowVerifierVerdict if outcome._review else WindowAnswer
+        ).model_json_schema()
+    return prompt_hash(
+        origin.name,
+        origin.fingerprint,
+        inputs,
+        value["inputs"],
+        record.model_dump(exclude={"compatibility"}, mode="json"),
+        outcome.answer,
+        outcome.attempts,
+        outcome.proposal,
+        schema,
+        outcome._decoder(model=inputs.model, streamed=evidence.streamed),
+        _snapshot_sha256(inputs.pdf_sha256),
+        _transport(evidence=evidence, inputs=inputs),
+        publication._visibility(inputs),
+    )
+
+
+def _evidence_matches(
+    *, evidence: _Evidence, inputs: _RequestInputs, value: dict[str, Any]
+) -> bool:
+    """Reject evidence for a different transport, batch, or kind of request."""
+
+    if (evidence.transport is None) != (evidence.pdf_sha256 is None):
+        return False
+    if inputs.step == "survey":
+        return (
+            evidence.transport is not None
+            and not evidence.parts
+            and evidence.number is None
+            and evidence.total is None
+        )
+    if evidence.transport is not None and (
+        value.get("kind") not in ("outline", "proposal", "mapping")
+        or evidence.pdf_sha256 != inputs.pdf_sha256
+    ):
+        return False
+    if value.get("kind") in ("plain", "translation"):
+        return (
+            evidence.number is not None
+            and evidence.total is not None
+            and evidence.number <= evidence.total
+            and inputs.target == f"batch {evidence.number}"
+            and not evidence.parts
+        )
+    return (
+        evidence.number is None
+        and evidence.total is None
+        and _parts_match(evidence=evidence, inputs=inputs, value=value)
+    )
+
+
+def _file_outcomes(*, name: str, value: dict[str, Any]) -> list[_Outcome]:
+    """Enumerate the actual invocation order, excluding local summaries."""
+
+    if name == "pdf_survey.json":
+        return _survey_outcomes(value)
+    if name.startswith("pages/"):
+        index = value["page_index"]
+        if (
+            name != f"pages/{index:04d}.json"
+            or index != value["inputs"]["context"]["page_index"]
+        ):
+            raise ValueError("Page target changed.")
+        return _unit_outcomes(
+            agent="extractor",
+            bounds=(index, index),
+            item=value["original"] | {"verification": value["verification"]},
+            step="extraction",
+        )
+    if name.startswith("page_breaks/"):
+        first, last = value["earlier_page_index"], value["later_page_index"]
+        if last != first + 1 or name != f"page_breaks/{first:04d}-{last:04d}.json":
+            raise ValueError("Break target changed.")
+        if value["judgment"] == "no_content":
+            if value["verification"] is not None:
+                raise ValueError("Unexpected second judgment.")
+            return []
+        item = value | {
+            "answer": value["verdict"],
+            "attempts": value["checks"][0]["attempts"],
+        }
+        return _unit_outcomes(
+            agent="judge", bounds=(first, last), item=item, step="page_breaks"
+        )
+    return _model_outcomes(name=name, value=value)
+
+
+def _live_record(
+    *,
+    completed: _Completed,
+    origin: _Origin,
+    outcome: _Outcome,
+    value: dict[str, Any],
+) -> _Review:
+    """Require evidence from the completed adapter before issuing a record."""
+
+    inputs = completed.inputs
+    evidence = completed.evidence
+    observed = (
+        completed.attempts,
+        completed.outcome,
+        completed.decoder_sha256,
+        completed.snapshot_sha256,
+        completed.transport_sha256,
+        completed.visibility_sha256,
+    )
+    expected = (
+        outcome.attempts,
+        prompt_hash(outcome.answer),
+        outcome._decoder(model=inputs.model, streamed=evidence.streamed),
+        _snapshot_sha256(inputs.pdf_sha256),
+        _transport(evidence=evidence, inputs=inputs),
+        publication._visibility(inputs),
+    )
+    if observed != expected:
+        raise ValueError("The completed request and saved outcome differ.")
+    details: dict[str, Any] = {
+        "agent": inputs.agent,
+        "evidence": evidence,
+        "fingerprint": completed.fingerprint,
+        "prompt_sha256": completed.prompt_sha256,
+        "proposal_sha256": completed.proposal_sha256,
+        "target": _Target(
+            first_page_index=outcome.first,
+            last_page_index=outcome.last,
+            name=inputs.target,
+        ),
+    }
+    # The digest omits itself. Validate the complete record before returning it.
+    if completed.exhausted_strict is None:
+        draft = _Review.model_construct(**details)
+    else:
+        draft = _Producer.model_construct(
+            **details, exhausted_strict=completed.exhausted_strict
+        )
+    digest = _compatibility(
+        inputs=inputs, origin=origin, outcome=outcome, record=draft, value=value
+    )
+    return type(draft).model_validate(draft.model_dump() | {"compatibility": digest})
+
+
 def _marked_checks(
     *,
     check_retries: int,
@@ -219,6 +561,97 @@ def _matching_review[AnswerT](
     if isinstance(review, RejectedCorrection) and review.attempts != check_retries + 1:
         return None
     return review
+
+
+def _model_outcomes(*, name: str, value: dict[str, Any]) -> list[_Outcome]:
+    """Use the producer file key even when only a verifier changes."""
+
+    step, _, filename = name.partition("/")
+    kind = value["kind"]
+    if filename != answer_file_name(fingerprint=value["fingerprint"], kind=kind):
+        raise ValueError("Unexpected answer key.")
+    if kind == "chain":
+        return _chain_outcomes(value)
+    bounds = (None, None)
+    if kind == "decision":
+        inputs = value["inputs"]
+        bounds = (inputs["earlier"]["page_index"], inputs["later"]["page_index"])
+    return _unit_outcomes(agent=_AGENTS[kind], bounds=bounds, item=value, step=step)
+
+
+def _outcome_hash(output: object) -> str:
+    """Include null style fields where the saved type restores them."""
+
+    for schema in (
+        PlainAnswer,
+        PlainVerifierVerdict,
+        TranslationAnswer,
+        TranslationVerifierVerdict,
+        VerifierVerdict,
+    ):
+        if isinstance(output, schema):
+            return prompt_hash(TypeAdapter(schema).dump_python(output, mode="json"))
+    return prompt_hash(output)
+
+
+def _parts_match(
+    *, evidence: _Evidence, inputs: _RequestInputs, value: dict[str, Any]
+) -> bool:
+    """Check the kinds of sections that the agent can receive."""
+
+    kinds = [part.kind for part in evidence.parts]
+    if inputs.step == "extraction":
+        count = len(value["inputs"]["neighbors"]) + 1
+        if kinds.count("visible") != count or kinds.count("supplement") > int(
+            bool(inputs.recover_obscured)
+        ):
+            return False
+        if inputs.agent == "verifier":
+            return kinds.count("legend") == 1 and set(kinds) <= {
+                "visible",
+                "supplement",
+                "guide",
+                "legend",
+                "sheet",
+            }
+        return set(kinds) <= {"visible", "supplement", "guide"}
+    if inputs.page_index is not None:
+        return "visible" in kinds and set(kinds) <= {"visible", "guide", "differences"}
+    return not kinds
+
+
+def _records(
+    *,
+    completed: dict[_RequestInputs, _Completed] | None,
+    label: str | None,
+    origin: _Origin,
+    previous: Sequence[_Review],
+    value: dict[str, Any],
+) -> list[_Review | None]:
+    """Check each position independently. Only a completed call can supply new proof."""
+
+    outcomes = _file_outcomes(name=origin.name, value=value)
+    if completed is None and len(previous) > len(outcomes):
+        raise ValueError("Unexpected request count.")
+    saved = []
+    for position, outcome in enumerate(outcomes):
+        prior = previous[position] if position < len(previous) else None
+        target = _target_label(label=label, outcome=outcome, prior=prior, value=value)
+        inputs = outcome._inputs(label=target, origin=origin, value=value)
+        live = completed.get(inputs) if completed is not None else None
+        if live is not None:
+            prior = _live_record(
+                completed=live, origin=origin, outcome=outcome, value=value
+            )
+        if prior is None or not outcome._valid(inputs=inputs, record=prior):
+            saved.append(None)
+            continue
+        matches = _evidence_matches(evidence=prior.evidence, inputs=inputs, value=value)
+        expected = _compatibility(
+            inputs=inputs, origin=origin, outcome=outcome, record=prior, value=value
+        )
+        saved.append(prior if matches and expected == prior.compatibility else None)
+    return saved
 
 
 def _reviewed_answer[AnswerT](
@@ -367,6 +800,107 @@ def _shared(answer_file: BaseModel) -> tuple[str, str]:
 
     fields = answer_file.model_dump(include=_SHARED_FIELDS)
     return fields["fingerprint"], fields["schema_version"]
+
+
+def _survey_outcomes(value: dict[str, Any]) -> list[_Outcome]:
+    """Associate every clipped review with the original that supplied it."""
+
+    results = []
+    ranges = iter(value["ranges"])
+    count = value["inputs"]["page_count"]
+    start = 0
+    for original in value["originals"]:
+        first, last = original["first_page_index"], original["last_page_index"]
+        if first != start or not first <= last < count:
+            raise ValueError("Unexpected survey range.")
+        result = _Outcome(
+            agent="surveyor",
+            answer=original["answer"],
+            attempts=original["attempts"],
+            first=first,
+            last=last,
+            proposal=None,
+            step="survey",
+        )
+        results.append(result)
+        if not value["ranges"]:
+            if value["verification"] is not None:
+                results.append(result._with_review(value["verification"]))
+            start = last + 1
+            continue
+        while start <= last:
+            part = next(ranges, None)
+            if (
+                part is None
+                or part["first_page_index"] != start
+                or not start <= part["last_page_index"] <= last
+            ):
+                raise ValueError("Unexpected survey review range.")
+            start = part["last_page_index"] + 1
+            if part["verification"] is not None:
+                review = result._with_review(part["verification"])
+                results.append(
+                    replace(review, first=part["first_page_index"], last=start - 1)
+                )
+    if start != count or next(ranges, None) is not None:
+        raise ValueError("Incomplete survey.")
+    return results
+
+
+def _target_label(
+    *,
+    label: str | None,
+    outcome: _Outcome,
+    prior: _Review | None,
+    value: dict[str, Any],
+) -> str | None:
+    """Recover a target only under the compatibility digest of its own record."""
+
+    kind = value.get("kind")
+    if kind not in ("window", "chain", "plain", "translation"):
+        return None
+    if label is None or (
+        kind in ("plain", "translation") and prior and not outcome._review
+    ):
+        return None if prior is None else prior.target.name
+    if value.get("windows"):
+        return f"{label}, page indexes {outcome.first} to {outcome.last}"
+    return label
+
+
+def _transport(*, evidence: _Evidence, inputs: _RequestInputs) -> str | None:
+    """Compare the actual attachment, including its cut boundaries."""
+
+    if evidence.transport is None or evidence.pdf_sha256 is None:
+        return None
+    return _pdf_evidence(
+        bounds=inputs.bounds,
+        pdf_sha256=evidence.pdf_sha256,
+        source_sha256=inputs.pdf_sha256,
+        transport=evidence.transport,
+    ).compatibility
+
+
+def _unit_outcomes(
+    *,
+    agent: str,
+    bounds: tuple[int | None, int | None],
+    item: dict[str, Any],
+    step: str,
+) -> list[_Outcome]:
+    """Keep the original ahead of its review."""
+
+    result = _Outcome(
+        agent=agent,
+        answer=item["answer"],
+        attempts=item["attempts"],
+        first=bounds[0],
+        last=bounds[1],
+        proposal=None,
+        step=step,
+    )
+    review = item["verification"]
+    return [result] if review is None else [result, result._with_review(review)]
 
 
 def answer_file_name(*, fingerprint: str, kind: str) -> str:

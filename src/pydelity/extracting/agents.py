@@ -151,6 +151,7 @@ def create_extraction_agent(  # noqa: PLR0913 - the model, its checks and its re
         instructions=instructions,
         model=model,
         output_type=PageAnswer if context.styles else TextOnlyPageAnswer,
+        retry_rule=retry_rule,
     )
 
     @agent.output_validator

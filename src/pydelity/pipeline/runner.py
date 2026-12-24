@@ -4093,7 +4093,9 @@ def _select_document(*, config: Config, document: DocumentFile) -> None:
 
     publication.select_outputs(
         expected={
-            DOCUMENT_FILE_NAME: publication.document_fingerprint(document.model_dump())
+            DOCUMENT_FILE_NAME: publication.document_fingerprint(
+                document.model_dump(mode="json")
+            )
         },
         folder=config.output_folder,
     )

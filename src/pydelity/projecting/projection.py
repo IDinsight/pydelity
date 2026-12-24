@@ -61,6 +61,7 @@ from pydelity.assembling.schemas import (
     AnswerRecord,
     AnswerVerification,
     DocumentFile,
+    ProjectionCheckResult,
     RejectedCorrection,
     VerifierOutcome,
 )
@@ -68,10 +69,9 @@ from pydelity.config.schemas import Config
 from pydelity.costs.budget import WindowRequestSize
 from pydelity.errors import OutputError, ProjectionError
 from pydelity.pipeline import current as publication
-from pydelity.projecting.decoding import can_publish, projection_rules
+from pydelity.projecting.decoding import _window_decoder, can_publish
 from pydelity.projecting.llm import (
     WindowRequest,
-    _verification,
     ask_projector,
     verify_window,
 )
@@ -122,6 +122,7 @@ from pydelity.schema_versions import (
 from pydelity.surveying.schemas import Facts
 from pydelity.utils.answers import (
     _DecoderProof,
+    _select_answer,
     answer_file_name,
     clear_answers,
     load_answers,
@@ -207,12 +208,6 @@ class _MappedWindows:
         verifier_message = verifier_instructions(
             instructions, citation=citation, form=form, styles=styles
         )
-        publication.reviewer(
-            folder=PROJECTION_FOLDER_NAME,
-            rules=prompt_hash(
-                verifier_message, projection_rules(model, streamed=True, verifier=True)
-            ),
-        )
         self.places = document_places(document=document, evidence=self.evidence)
         self.windows: list[PlannedWindow] = []
         for window in windows:
@@ -275,8 +270,8 @@ def _answer_fingerprint(
     members = sorted(
         (*window.context, *window.units), key=lambda key: request.places[key].position
     )
-    return publication.request(
-        inputs=projection_rules(inputs.model, streamed=True, verifier=False),
+    key = publication.request(
+        inputs=WindowAnswer.model_json_schema(),
         prompt=prompt_hash(
             inputs,
             PROJECTION_ANSWER_SCHEMA_VERSION,
@@ -286,6 +281,8 @@ def _answer_fingerprint(
             [(unit, placements.get(unit)) for unit in members],
         ),
     )
+    publication._target(key=key, label=window.id)
+    return key
 
 
 async def _answer_window(
@@ -373,33 +370,13 @@ def _check_decoding(
         or proof.rejected != isinstance(outcome, RejectedCorrection)
         or not proof._matches(
             attempts=attempts,
-            decoder_sha256=projection_rules(
+            decoder_sha256=_window_decoder(
                 model.choice.setting, streamed=proof.streamed, verifier=verifier
-            )["decoder_sha256"],
+            ),
             outcome=outcome,
         )
     ):
         raise ProjectionError(f"Cannot verify the {agent} response.")._for_display()
-
-
-def _correction_matches(
-    review: AnswerVerification[WindowVerifierVerdict], *, request: WindowRequest
-) -> bool:
-    """Check that the same correction still gives the recorded review outcome."""
-
-    correction = review.verdict.corrected
-    if correction is not None and not can_publish(correction):
-        return False
-    failures = (
-        mark_kept(request.checks(correction.value), saved=review.correction_failures)
-        if correction is not None
-        else {}
-    )
-    return review == _verification(
-        review.verdict,
-        attempts=review.attempts,
-        checks=check_results(failures, attempts=review.attempts),
-    )
 
 
 def _current(
@@ -458,7 +435,6 @@ def _domain_fingerprint(
         inputs.model_dump(mode="json")
         | {
             "coverage_schema_version": DOMAIN_COVERAGE_SCHEMA_VERSION,
-            "scalar_support": "whole word occurrences",
             "schema_version": DOMAIN_SCHEMA_VERSION,
             "answers": [
                 fingerprint(
@@ -978,26 +954,43 @@ def _with_saved(
         or not can_publish(saved.answer)
     ):
         return planned
-    failures = mark_kept(planned.request.checks(saved.answer.value), saved=saved.checks)
-    if saved.checks != check_results(failures, attempts=saved.attempts):
-        return planned
-
-    if saved.verification is None:
-        return replace(planned, saved=saved)
     name = answer_file_name(fingerprint=planned.fingerprint, kind=_WINDOW_KIND)
     path = folder / PROJECTION_FOLDER_NAME / name
-    review = publication.reviewed(saved, path=path).verification
-    if isinstance(review, RejectedCorrection):
-        # Its strict failure is final only after the shared retries ran out.
-        if review.attempts == planned.inputs.settings.check_retries + 1:
-            return replace(planned, saved=saved)
-    elif review is not None and _correction_matches(review, request=planned.request):
-        return replace(planned, saved=saved)
+    reviewed = publication.reviewed(saved, path=path)
+    review = reviewed.verification
+    if isinstance(review, AnswerVerification):
+        corrected = review.verdict.corrected
+        if corrected is not None and not can_publish(corrected):
+            review = None
 
-    # A change to the verifier alone leaves the original answer usable.
-    sent_back = [item for item in saved.sent_back if item.agent == "projector"]
-    original = saved.model_copy(update={"sent_back": sent_back, "verification": None})
-    return replace(planned, _discard_review=True, saved=original)
+    def check(
+        *, answer: WindowAnswer, attempts: int, correction: bool
+    ) -> list[ProjectionCheckResult]:
+        """Apply the live window checks to either typed answer."""
+
+        return check_results(planned.request.checks(answer.value), attempts=attempts)
+
+    # The plan adds a required review only after selecting a usable producer.
+    chosen = _select_answer(
+        check=check,
+        check_retries=planned.inputs.settings.check_retries,
+        exhausted_strict=publication._exhausted(path),
+        original=saved,
+        require_review=False,
+        review=review,
+        review_matches=review is not None,
+    )
+    if chosen.jobs:
+        return planned
+    changes: dict[str, object] = {"verification": chosen.verification}
+    if chosen.answer is saved.answer:
+        changes["checks"] = list(chosen.checks)
+    if chosen.verification is None:
+        changes["sent_back"] = [
+            item for item in saved.sent_back if item.agent == "projector"
+        ]
+    current = reviewed.model_copy(update=changes)
+    return replace(planned, _rewrite=current != saved, saved=current)
 
 
 def _write_answer(answer_file: WindowAnswerFile, *, folder: Path) -> None:
@@ -1140,7 +1133,7 @@ class PlannedWindow:
     inputs: WindowInputs
     request: WindowRequest
     saved: WindowAnswerFile | None
-    _discard_review: bool = False
+    _rewrite: bool = False
 
 
 @dataclass(frozen=True)
@@ -1348,7 +1341,9 @@ async def make_projection(
     found: dict[str, WindowAnswerFile] = {}
     for planned in plan.windows:
         if planned.saved is not None:
-            if planned._discard_review and not plan.verify:
+            if planned._rewrite and (
+                not plan.verify or planned.saved.verification is not None
+            ):
                 _write_answer(planned.saved, folder=folder)
             found[planned.request.window.id] = planned.saved
     pending = plan.pending

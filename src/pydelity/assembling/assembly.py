@@ -737,6 +737,9 @@ async def _ask_outline_and_plain(  # noqa: PLR0913 - the outline's and the batch
     async def simplify(planned: PlannedBatch) -> None:
         """Ask for a batch's plain versions once fewer than the limit are running."""
 
+        publication._target(
+            key=planned.fingerprint, label=f"batch {planned.batch.number}"
+        )
         async with limit:
             answer_file = planned.saved
             if answer_file is None:
@@ -2564,6 +2567,7 @@ def _plan_chains(  # noqa: PLR0913 - the verdicts, the pages and the saved answe
         expected = _answer_fingerprint(
             inputs, messages=join_chain(context, instructions=inputs.instructions)
         )
+        publication._target(key=expected, label=chain.unit_id)
         crosses_undecided = any(
             index in undecided for index in range(chain.pages[0], chain.pages[-1])
         )
@@ -4025,12 +4029,6 @@ def plan_assembly(
     """
 
     folder = config.output_folder
-    publication.reviewer(
-        folder=ASSEMBLY_FOLDER_NAME,
-        rules=verifier_instructions(
-            "", instructions=config.advanced.assembly.instructions, subject="assembly"
-        ),
-    )
     breaks = _read_breaks(output_folder=folder, pages=pages)
     inputs = _assembly_inputs(breaks=breaks, config=config, pages=pages, survey=survey)
     break_files = [current.break_file for current in breaks]

@@ -240,6 +240,7 @@ class _Grant:
         self._parts: dict[_Job, Decimal | None] = {}
         self._later: tuple[Decimal | None, ...] = ()
         self._attempts: dict[object, tuple[_Job, str, int]] = {}
+        self._completed: set[tuple[str, _Job, str]] = set()
         self._started: set[tuple[_Job, str]] = set()
         self._chains: dict[str, tuple[int, ...]] = {}
 
@@ -257,6 +258,8 @@ class _Grant:
             or request.retry != bool(count)
             or count >= self._limit()
         ):
+            raise _outside_plan()
+        if (self._step, job, request.fingerprint) in self._completed:
             raise _outside_plan()
         if not request.retry:
             replacement = request.replacement
@@ -399,6 +402,20 @@ class _Grant:
                 *(s.expected_usd for s in self._remaining.values()),
             ]
         )
+
+    def _finish(
+        self, *, attempts: int, fingerprint: str, invocation: object, job: _Job
+    ) -> None:
+        """Match the accepted result to the actual sends admitted for this job."""
+
+        key = self._step, job, fingerprint
+        if key in self._completed or self._attempts.get(invocation) != (
+            job,
+            fingerprint,
+            attempts,
+        ):
+            raise _outside_plan()
+        self._completed.add(key)
 
     def _inputs(self, *, job: _Job, pages: PdfRange | None) -> _RequestInputs:
         """Keep the selected source even for agents that receive only text."""

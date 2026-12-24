@@ -85,6 +85,7 @@ def create_break_agent(  # noqa: PLR0913 - the agent's name, its pages and setti
         instructions=instructions,
         model=model,
         output_type=BreakVerdict,
+        retry_rule=retry_rule,
     )
     label = _break_label(earlier, agent=agent)
 

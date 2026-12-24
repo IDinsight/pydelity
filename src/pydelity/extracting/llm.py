@@ -409,7 +409,9 @@ async def ask_verifier(  # noqa: PLR0913 - page, model and the submitted evidenc
         check_retries=model.settings.check_retries,
         context=context,
         instructions=prompts.system_message,
-        model=model.model.for_page(agent=VERIFIER, page_index=context.page_index),
+        model=model.model.for_page(
+            agent=VERIFIER, page_index=context.page_index
+        )._reviewing(answer),
         page_text=page_text,
         retry_rule=retry_rule,
     )

@@ -24,7 +24,7 @@ from pydantic_ai.models import ModelRequestContext
 
 # Package Library
 from pydelity.assembling.schemas import AnswerProblem, AnswerVerdict, _CorrectionProblem
-from pydelity.projecting.schemas import WindowAnswer, WindowVerifierVerdict
+from pydelity.projecting.schemas import WindowAnswer
 from pydelity.providers.profiles import parse_model
 from pydelity.utils.fingerprints import canonical_json, fingerprint
 
@@ -244,6 +244,17 @@ def _value(raw: object, *, location: str) -> JsonValue:
     raise ValueError("Unexpected JSON token.")
 
 
+def _window_decoder(model: str, *, streamed: bool, verifier: bool) -> str:
+    """Return the checks required for this role and actual response mode."""
+
+    version = (
+        OPENAI_STREAM_VERSION
+        if streamed and parse_model(model).provider == "openai"
+        else None
+    )
+    return _decoder_sha256(stream_version=version, verifier=verifier)
+
+
 class ProjectionOutput(AbstractCapability[None]):
     """Give one window agent the checked value of its current attempt only."""
 
@@ -365,22 +376,3 @@ def can_publish(answer: WindowAnswer) -> bool:
     except (ArithmeticError, RecursionError, ValueError):
         return False
     return True
-
-
-def projection_rules(model: str, *, streamed: bool, verifier: bool) -> dict[str, str]:
-    """Compare the schema and decoding requirements of one planned window agent.
-
-    Window jobs currently request streaming. The adapter records whether it
-    observed the corresponding completion check on the actual request.
-    """
-
-    schema = WindowVerifierVerdict if verifier else WindowAnswer
-    version = (
-        OPENAI_STREAM_VERSION
-        if streamed and parse_model(model).provider == "openai"
-        else None
-    )
-    return {
-        "decoder_sha256": _decoder_sha256(stream_version=version, verifier=verifier),
-        "schema_sha256": fingerprint(schema.model_json_schema()),
-    }

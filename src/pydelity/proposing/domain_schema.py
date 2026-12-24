@@ -99,7 +99,6 @@ from pydelity.proposing.prompts import (
     heading_paths,
     mapper_instructions,
     proposer_instructions,
-    verifier_instructions,
 )
 from pydelity.proposing.schemas import (
     BeforeFirstHeadingAnswer,
@@ -1480,10 +1479,6 @@ def plan_schema(
         config=config, pack=pack, pdf_sha256=document.pdf_sha256, source=source
     )
     forms = [inputs, inputs.model_copy(update={"pdf_sha256": None})]
-    publication.reviewer(
-        folder=SCHEMA_FOLDER_NAME,
-        rules=verifier_instructions("", instructions=inputs.instructions),
-    )
     mapping = source.kind != "proposed"
     saved = _saved_answer(
         config=config,

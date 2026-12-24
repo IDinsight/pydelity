@@ -65,6 +65,7 @@ def create_survey_agent(
         instructions=instructions,
         model=model,
         output_type=SurveyAnswer,
+        retry_rule=retry_rule,
     )
 
     @agent.output_validator

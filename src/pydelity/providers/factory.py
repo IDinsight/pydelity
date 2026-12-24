@@ -15,6 +15,7 @@ import math
 from collections.abc import AsyncGenerator, AsyncIterable, Iterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from typing import Any
 
 # Third Party Library
 from anthropic import AsyncAnthropic
@@ -60,6 +61,7 @@ from pydelity.projecting.decoding import OPENAI_STREAM_VERSION
 from pydelity.providers.ledger_model import LedgerContext, LedgerModel
 from pydelity.providers.profiles import ModelChoice, OutputMode, _AnswerFormat
 from pydelity.utils.answers import _DecoderProof
+from pydelity.utils.check_retries import RetryRule
 
 # Milliseconds in a second, for google-genai's timeout.
 _MS_PER_SECOND = 1_000
@@ -191,10 +193,12 @@ def _agent[OutputT: BaseModel](  # noqa: PLR0913 - the output contract and optio
     instructions: str,
     model: LedgerModel,
     output_type: type[OutputT],
+    retry_rule: RetryRule[Any] | None = None,
     strict: bool | None = None,
 ) -> Agent[None, OutputT]:
     """Give the agent and the request planner the same answer contract."""
 
+    model._rule = retry_rule
     model._answer = _AnswerFormat(
         check_retries=check_retries,
         instructions=instructions,
@@ -300,10 +304,16 @@ async def _run_model[OutputT](
     if not isinstance(model, LedgerModel):
         raise RuntimeError("A model request requires a ledger.")
     async with model._planned(content=content, streamed=streamed):
-        return await agent.run(
+        result = await agent.run(
             event_stream_handler=ignore_events if streamed else None,
             user_prompt=content,
         )
+        model._completed(
+            content=content,
+            decoder=_decoder_proof(agent=agent, result=result),
+            result=result,
+        )
+        return result
 
 
 def _sdk_client(

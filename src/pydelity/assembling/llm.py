@@ -718,7 +718,7 @@ async def _review_chain(
         label=label,
         model=model.model.for_target(
             agent=VERIFIER, page_index=request.page_index, target=request.target
-        ),
+        )._reviewing(answer),
         retry_rule=retry_rule,
         shown="the pages",
         verdict_type=ChainVerifierVerdict,
@@ -1256,7 +1256,10 @@ async def ask_simplifier(batch: PlainBatch, *, model: StepModel) -> PlainResult:
         check_retries=model.settings.check_retries,
         instructions=prompts.system_message,
         model=model.model.for_target(
-            agent=SIMPLIFIER, page_index=None, target=f"batch {batch.number}"
+            agent=SIMPLIFIER,
+            batch=(batch.number, batch.total),
+            page_index=None,
+            target=f"batch {batch.number}",
         ),
         retry_rule=retry_rule,
     )
@@ -1723,7 +1726,9 @@ async def verify_decision(  # noqa: PLR0913 - the break's pages and verdict file
             subject=model.step,
         ),
         label=label,
-        model=model.model.for_page(agent=VERIFIER, page_index=earlier.page_index),
+        model=model.model.for_page(
+            agent=VERIFIER, page_index=earlier.page_index
+        )._reviewing(answer),
         retry_rule=retry_rule,
         shown="the two pages",
         verdict_type=DecisionVerifierVerdict,
@@ -1823,7 +1828,7 @@ async def verify_outline(  # noqa: PLR0913 - the outline's parts and the PDF
                 subject=model.step,
             ),
             label=label,
-            model=model.model.for_agent(agent=VERIFIER),
+            model=model.model.for_agent(agent=VERIFIER)._reviewing(answer),
             retry_rule=retry_rule,
             shown="the document",
             verdict_type=OutlineVerifierVerdict,
@@ -1910,8 +1915,11 @@ async def verify_plain(
         ),
         label=label,
         model=model.model.for_target(
-            agent=VERIFIER, page_index=None, target=f"batch {batch.number}"
-        ),
+            agent=VERIFIER,
+            batch=(batch.number, batch.total),
+            page_index=None,
+            target=f"batch {batch.number}",
+        )._reviewing(answer),
         retry_rule=retry_rule,
         shown="the texts",
         verdict_type=PlainVerifierVerdict

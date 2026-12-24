@@ -6,9 +6,10 @@ import json
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 # Third Party Library
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 from pydantic_core import to_jsonable_python
 
 if TYPE_CHECKING:
@@ -20,6 +21,72 @@ if TYPE_CHECKING:
 _TRANSPORT_SETTINGS = frozenset(
     {"first_event_timeout", "max_retries", "request_timeout", "timeout"}
 )
+
+
+type _Digest = Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")]
+
+
+class _Record(BaseModel):
+    """Reject unknown fields and type conversions in the request index."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+
+class _ImagePart(_Record):
+    """Describe one rendered view without retaining its pixels."""
+
+    height_px: PositiveInt
+    kind: Literal["visible", "supplement", "sheet"]
+    sha256: _Digest
+    width_px: PositiveInt
+
+
+class _TextPart(_Record):
+    """Keep the position and digest of a rendered section."""
+
+    kind: Literal["guide", "differences", "legend"]
+    sha256: _Digest
+
+
+class _Evidence(_Record):
+    """Keep only the parts that a saved typed answer cannot reproduce."""
+
+    number: PositiveInt | None = Field(default=None, exclude_if=lambda n: n is None)
+    parts: list[_ImagePart | _TextPart]
+    pdf_sha256: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    streamed: bool
+    total: PositiveInt | None = Field(default=None, exclude_if=lambda n: n is None)
+    transport: Literal["request", "upload"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+
+class _Target(_Record):
+    """Identify the unit and inclusive page bounds of one outcome."""
+
+    first_page_index: int | None
+    last_page_index: int | None
+    name: str | None
+
+
+class _Review(_Record):
+    """Bind one invocation to its own proposal and result."""
+
+    agent: str
+    compatibility: _Digest
+    evidence: _Evidence
+    fingerprint: _Digest
+    prompt_sha256: _Digest
+    proposal_sha256: _Digest | None
+    target: _Target
+
+
+class _Producer(_Review):
+    """Require an explicit final decision even when no strict failures remain."""
+
+    exhausted_strict: list[_Digest]
 
 
 @dataclass(frozen=True)
@@ -89,6 +156,24 @@ class _RequestInputs:
                 "thinking": parameters.thinking,
             }
         )
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Completed:
+    """Carry the observed request and its terminal decision to the file writer."""
+
+    attempts: int
+    decoder_sha256: str | None
+    evidence: _Evidence
+    exhausted_strict: list[str] | None
+    fingerprint: str
+    inputs: _RequestInputs
+    outcome: str
+    prompt_sha256: str
+    proposal_sha256: str | None
+    snapshot_sha256: str
+    transport_sha256: str | None
+    visibility_sha256: str | None
 
 
 def canonical_json(value: Any) -> str:  # noqa: ANN401 - any JSON value is accepted

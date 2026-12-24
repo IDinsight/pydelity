@@ -59,6 +59,7 @@ def create_translation_agent(  # noqa: PLR0913 - the request's parts and checks
         instructions=instructions,
         model=model,
         output_type=TranslationAnswer if batch.styles else TextOnlyTranslationAnswer,
+        retry_rule=retry_rule,
     )
     label = f"{translation_label(batch, translate_to=translate_to)}, translator"
 
