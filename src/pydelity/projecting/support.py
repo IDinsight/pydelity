@@ -17,6 +17,7 @@ from pydelity.projecting.places import Place
 from pydelity.projecting.positions import character_groups
 from pydelity.projecting.schemas import Component, CoverageComponent, CoverageSupport
 from pydelity.proposing.validators import escape
+from pydelity.review import _Reason
 
 _CELL_DEPTH = 2
 _WORD = re.compile(r"\S+")
@@ -59,7 +60,7 @@ class _Range:
 class Contributions:
     """Keep support by original scalar pointer until the merge knows final order."""
 
-    failures: list[tuple[Literal["shape", "places"], str, str]] = field(
+    failures: list[tuple[Literal["shape", "places"], str, _Reason]] = field(
         default_factory=list
     )
     values: dict[str, list[CoverageSupport]] = field(default_factory=dict)
@@ -84,7 +85,14 @@ def _attribute(  # noqa: PLR0913 - record and source locations for this entry
         entry = _Attribution.model_validate(raw)
     except ValidationError:
         result.failures.append(
-            ("shape", path, "expected pointer and place with valid qualifiers")
+            (
+                "shape",
+                path,
+                _Reason(
+                    condition="attribution_form",
+                    message="expected pointer and place with valid qualifiers",
+                ),
+            )
         )
         return
     if not entry.valid() or entry.pointer not in direct:
@@ -92,7 +100,11 @@ def _attribute(  # noqa: PLR0913 - record and source locations for this entry
             (
                 "shape",
                 path,
-                "use one direct scalar pointer and one valid qualifier or none",
+                _Reason(
+                    condition="attribution_pointer",
+                    message="use one direct scalar pointer and one valid qualifier or "
+                    "none",
+                ),
             )
         )
         return
@@ -102,7 +114,11 @@ def _attribute(  # noqa: PLR0913 - record and source locations for this entry
             (
                 "places",
                 path,
-                "cite a visible leaf with a matching fragment, state or picture link",
+                _Reason(
+                    condition="attribution_source",
+                    message="cite a visible leaf with a matching fragment, state or "
+                    "picture link",
+                ),
             )
         )
         return
@@ -465,7 +481,16 @@ def contributions(
         entries = record.get(name, [])
         path = f"{at}/{escape(name)}"
         if not isinstance(entries, list):
-            result.failures.append(("shape", path, "expected an array of attributions"))
+            result.failures.append(
+                (
+                    "shape",
+                    path,
+                    _Reason(
+                        condition="attribution_array",
+                        message="expected an array of attributions",
+                    ),
+                )
+            )
             continue
         claimed: set[str] = set()
         for index, raw in enumerate(entries):

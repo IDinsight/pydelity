@@ -169,6 +169,8 @@ class MappingResult:
         Whether the request carried the document's text in place of the PDF.
     attempts
         How many answers the model gave: 1 plus the retries used.
+    exhausted_strict
+        One digest for each strict failure kept on the last allowed attempt.
     failures
         Each check's failures on the accepted answer, in the order the checks run,
         each with its ``left_because``.
@@ -177,6 +179,7 @@ class MappingResult:
     answer: MappingAnswer
     as_text: bool
     attempts: int
+    exhausted_strict: list[str]
     failures: dict[SchemaCheckName, list[CheckFailure]]
 
 
@@ -192,6 +195,8 @@ class ProposalResult:
         Whether the request carried the document's text in place of the PDF.
     attempts
         How many answers the model gave: 1 plus the retries used.
+    exhausted_strict
+        One digest for each strict failure kept on the last allowed attempt.
     failures
         Each check's failures on the accepted answer, in the order the checks run,
         each with its ``left_because``.
@@ -200,6 +205,7 @@ class ProposalResult:
     answer: ProposalAnswer
     as_text: bool
     attempts: int
+    exhausted_strict: list[str]
     failures: dict[SchemaCheckName, list[CheckFailure]]
 
 
@@ -290,6 +296,9 @@ async def ask_mapper(  # noqa: PLR0913 - the request's parts and the PDF
         answer=result.output,
         as_text=sent.as_text,
         attempts=result.usage.requests,
+        exhausted_strict=retry_rule._exhausted_strict(
+            check_retries=model.settings.check_retries, result=result
+        ),
         failures=retry_rule.kept,
     )
 
@@ -378,6 +387,9 @@ async def ask_proposer(  # noqa: PLR0913 - the request's parts and the PDF
         answer=result.output,
         as_text=sent.as_text,
         attempts=result.usage.requests,
+        exhausted_strict=retry_rule._exhausted_strict(
+            check_retries=model.settings.check_retries, result=result
+        ),
         failures=retry_rule.kept,
     )
 

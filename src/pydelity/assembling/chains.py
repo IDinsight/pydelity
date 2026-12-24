@@ -1633,7 +1633,7 @@ def _join_problem(
                 continue
             problem = _entry_end_message(entry=entry, field=field, item=item, last=last)
             if problem is not None:
-                return item.id, problem
+                return item.id, problem.message
     return None
 
 

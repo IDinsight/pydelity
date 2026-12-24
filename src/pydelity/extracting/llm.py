@@ -167,6 +167,8 @@ class ModelPage:
         The kept answer.
     attempts
         How many answers the model gave: 1 plus the retries used.
+    exhausted_strict
+        One digest for each strict failure kept on the last allowed attempt.
     failures
         Each check's failures on the kept answer, in the order the checks run, each
         with its ``left_because``.
@@ -174,6 +176,7 @@ class ModelPage:
 
     answer: PageAnswer
     attempts: int
+    exhausted_strict: list[str]
     failures: dict[ExtractionCheckName, list[CheckFailure]]
 
 
@@ -306,6 +309,9 @@ async def ask_extractor(*, model: StepModel, page: PageInput) -> ModelPage:
     return ModelPage(
         answer=result.output,
         attempts=result.usage.requests,
+        exhausted_strict=retry_rule._exhausted_strict(
+            check_retries=model.settings.check_retries, result=result
+        ),
         failures=retry_rule.kept,
     )
 

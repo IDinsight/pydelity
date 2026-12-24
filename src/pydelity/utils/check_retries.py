@@ -39,10 +39,52 @@ from typing import Literal, Protocol
 # Third Party Library
 from loguru import logger
 from pydantic import TypeAdapter, ValidationError
-from pydantic_ai import RunContext
+from pydantic_ai import AgentRunResult, RunContext
 
 # Package Library
 from pydelity.review import CheckFailure, IssueName
+from pydelity.utils.fingerprints import fingerprint
+
+# Only structured evidence identifies a failure. Extra descriptions and
+# diagnostic values may change when a check is run again.
+_FAILURE_DETAILS = frozenset(
+    {
+        "artifacts",
+        "atoms",
+        "before_first_heading",
+        "cell",
+        "container",
+        "earlier",
+        "earlier_page_index",
+        "entry",
+        "field",
+        "id",
+        "item",
+        "item_ref",
+        "items",
+        "kind",
+        "later",
+        "later_item",
+        "other",
+        "page_count",
+        "pages",
+        "parent",
+        "part",
+        "path",
+        "places",
+        "pointer",
+        "position",
+        "proposed",
+        "ref",
+        "reference",
+        "repeated_line_id",
+        "row",
+        "section",
+        "unit",
+        "units",
+        "window",
+    }
+)
 
 # Only the project's check names can appear in diagnostic output.
 _ISSUE_NAME = TypeAdapter(IssueName)
@@ -66,6 +108,15 @@ type _Key = tuple[str, int | None, str]
 # is kept. ``retries_ran_out``: it fails a check on the last allowed attempt, so it
 # is kept. ``sent_back``: it goes back to the model.
 type Outcome = Literal["accepted", "model_kept", "retries_ran_out", "sent_back"]
+
+
+@dataclass(frozen=True)
+class _Attempt:
+    """The validator's actual retry position when it kept an answer."""
+
+    last: bool
+    number: int
+    retries: int
 
 
 class _Checked(Protocol):
@@ -126,6 +177,34 @@ def _log_failures[NameT: str](failures: Mapping[NameT, Sequence[CheckFailure]]) 
                 count=count,
                 page="" if index is None else f" on page {index + 1}",
             )
+
+
+def _strict_digests[NameT: str](
+    failures: Mapping[NameT, Sequence[CheckFailure]],
+) -> list[str]:
+    """Identify strict occurrences independently of prose and reporting order.
+
+    The same cause can occur twice at one location. Sorting retains both
+    occurrences so each can cover only one finding on a later check.
+    """
+
+    return sorted(
+        fingerprint(
+            {
+                "check": name,
+                "condition": failure._condition,
+                "details": {
+                    key: value
+                    for key, value in failure.details.items()
+                    if key in _FAILURE_DETAILS
+                },
+                "page_index": failure.page_index,
+            }
+        )
+        for name, listed in failures.items()
+        for failure in listed
+        if failure.strict
+    )
 
 
 def failure_groups[NameT: str](
@@ -296,9 +375,48 @@ class RetryRule[NameT: str]:
     def __init__(self) -> None:
         """Start a run with no answer before."""
 
+        self._attempt: _Attempt | None = None
         self._before: set[_Key] = set()
         self._kept: dict[NameT, list[CheckFailure]] | None = None
         self._run_id: str | None = None
+
+    def _exhausted_strict[OutputT](
+        self, *, check_retries: int, result: AgentRunResult[OutputT]
+    ) -> list[str]:
+        """Return the strict failures the producer kept at its retry limit.
+
+        Only the successful run that produced the checked original can supply
+        this evidence. Format retries count even though they skip the validator.
+
+        Parameters
+        ----------
+        check_retries
+            The retry allowance of this invocation.
+        result
+            The completed producer run.
+
+        Returns
+        -------
+        list[str]
+            One digest per strict occurrence, empty for a pass or an early stop.
+
+        Raises
+        ------
+        RuntimeError
+            If the run, attempt count or retry limit disagrees with the decision.
+        """
+
+        attempt = self._attempt
+        if (
+            attempt is None
+            or self._run_id != result.run_id
+            or attempt.retries != check_retries
+            or attempt.number != result.usage.requests
+            or not 1 <= attempt.number <= check_retries + 1
+            or attempt.last != (attempt.number == check_retries + 1)
+        ):
+            raise RuntimeError("The producer run does not match its retry decision.")
+        return _strict_digests(self.kept) if attempt.last else []
 
     @property
     def kept(self) -> dict[NameT, list[CheckFailure]]:
@@ -354,6 +472,10 @@ class RetryRule[NameT: str]:
         if run.run_id != self._run_id:
             self._before, self._kept, self._run_id = set(), None, run.run_id
         ruling = self.judge(failures, last_attempt=run.last_attempt)
+        if ruling.outcome != "sent_back":
+            self._attempt = _Attempt(
+                last=run.last_attempt, number=run.retry + 1, retries=run.max_retries
+            )
         count = sum(len(listed) for listed in failures.values())
         _log_failures(failures)
         sent = sum(len(listed) for listed in ruling.send_back.values())
@@ -400,6 +522,7 @@ class RetryRule[NameT: str]:
             kept becomes the one `kept` gives.
         """
 
+        self._attempt = None
         before = self._before
         found = [
             (name, failure) for name, listed in failures.items() for failure in listed

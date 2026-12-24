@@ -135,6 +135,8 @@ class BreakAnswer:
     ----------
     attempts
         How many verdicts the model gave: 1 plus the retries used.
+    exhausted_strict
+        One digest for each strict failure kept on the last allowed attempt.
     failures
         Each check's failures on the accepted verdict, in the order the checks run,
         each with its ``left_because``.
@@ -143,6 +145,7 @@ class BreakAnswer:
     """
 
     attempts: int
+    exhausted_strict: list[str]
     failures: dict[BreakCheckName, list[CheckFailure]]
     verdict: BreakVerdict
 
@@ -248,6 +251,9 @@ async def ask_model(
     )
     return BreakAnswer(
         attempts=result.usage.requests,
+        exhausted_strict=retry_rule._exhausted_strict(
+            check_retries=model.settings.check_retries, result=result
+        ),
         failures=retry_rule.kept,
         verdict=result.output,
     )

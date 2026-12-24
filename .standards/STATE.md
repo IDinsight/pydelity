@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-064 to capture which strict failures survived the last attempt?`
+`Continue with DEV-065 to keep the survey and page answers before normalization?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

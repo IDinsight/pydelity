@@ -221,6 +221,8 @@ class _InWindows:
         How many answers the joiner gave for the windows asked so far.
     joined
         Whether every kept answer so far joins the chain.
+    originals
+        The joiner decisions made in this run, by window target.
     reasons
         The reason of each window's kept answer, in order, or only the reason of the
         answer that cannot join the chain.
@@ -240,6 +242,7 @@ class _InWindows:
     saved: Sequence[ChainWindow]
     attempts: int = 0
     joined: bool = True
+    originals: dict[str, "ChainResult"] = field(default_factory=dict)
     reasons: list[str] = field(default_factory=list)
     stopped: bool = False
     units: list[ChainUnit] = field(default_factory=list)
@@ -259,6 +262,7 @@ class _InWindows:
             typical=TYPICAL_CHAIN_OUTPUT_TOKENS,
         ):
             result = await _ask_chain(request, model=self.model)
+        self.originals[request.target] = result
         return result.answer, result.attempts
 
     async def _forecast(
@@ -485,6 +489,9 @@ async def _ask_chain(request: _ChainRequest, *, model: "StepModel") -> "ChainRes
     return ChainResult(
         answer=result.output,
         attempts=result.usage.requests,
+        exhausted_strict=retry_rule._exhausted_strict(
+            check_retries=model.settings.check_retries, result=result
+        ),
         failures=retry_rule.kept,
     )
 
@@ -861,6 +868,8 @@ class ChainResult:
         The accepted answer.
     attempts
         How many answers the model gave: 1 plus the retries used.
+    exhausted_strict
+        One digest for each strict failure kept on the last allowed attempt.
     failures
         Each check's failures on the accepted answer, in the order the checks run,
         each with its ``left_because``.
@@ -868,6 +877,7 @@ class ChainResult:
 
     answer: ChainAnswer
     attempts: int
+    exhausted_strict: list[str]
     failures: dict[AssemblyCheckName, list[CheckFailure]]
 
 
@@ -883,6 +893,8 @@ class OutlineResult:
         Whether the request carried the document's text in place of the PDF.
     attempts
         How many answers the model gave: 1 plus the retries used.
+    exhausted_strict
+        One digest for each strict failure kept on the last allowed attempt.
     failures
         Each check's failures on the accepted answer, in the order the checks run,
         each with its ``left_because``.
@@ -891,6 +903,7 @@ class OutlineResult:
     answer: OutlineAnswer
     as_text: bool
     attempts: int
+    exhausted_strict: list[str]
     failures: dict[AssemblyCheckName, list[CheckFailure]]
 
 
@@ -922,6 +935,8 @@ class PlainResult:
         The accepted answer.
     attempts
         How many answers the model gave: 1 plus the retries used.
+    exhausted_strict
+        One digest for each strict failure kept on the last allowed attempt.
     failures
         The check's failures on the accepted answer, each with its
         ``left_because``.
@@ -929,6 +944,7 @@ class PlainResult:
 
     answer: PlainAnswer
     attempts: int
+    exhausted_strict: list[str]
     failures: dict[AssemblyCheckName, list[CheckFailure]]
 
 
@@ -992,12 +1008,15 @@ class WindowsResult:
         answer, with no units.
     attempts
         How many answers the joiner gave for every window.
+    originals
+        The joiner decisions made in this run, by window target.
     windows
         Each window's record, in reading order.
     """
 
     answer: ChainAnswer
     attempts: int
+    originals: dict[str, ChainResult]
     windows: list[ChainWindow]
 
 
@@ -1069,6 +1088,9 @@ async def ask_arbiter(
     )
     return BreakAnswer(
         attempts=result.usage.requests,
+        exhausted_strict=retry_rule._exhausted_strict(
+            check_retries=model.settings.check_retries, result=result
+        ),
         failures=retry_rule.kept,
         verdict=result.output,
     )
@@ -1188,6 +1210,9 @@ async def ask_outliner(
         answer=result.output,
         as_text=sent.as_text,
         attempts=result.usage.requests,
+        exhausted_strict=retry_rule._exhausted_strict(
+            check_retries=model.settings.check_retries, result=result
+        ),
         failures=retry_rule.kept,
     )
 
@@ -1241,6 +1266,9 @@ async def ask_simplifier(batch: PlainBatch, *, model: StepModel) -> PlainResult:
     return PlainResult(
         answer=result.output,
         attempts=result.usage.requests,
+        exhausted_strict=retry_rule._exhausted_strict(
+            check_retries=model.settings.check_retries, result=result
+        ),
         failures=retry_rule.kept,
     )
 
@@ -1311,6 +1339,7 @@ async def join_in_windows(  # noqa: PLR0913 - the chain, request and saved windo
             units=windows.units if windows.joined else [],
         ),
         attempts=windows.attempts,
+        originals=windows.originals,
         windows=windows.windows,
     )
 

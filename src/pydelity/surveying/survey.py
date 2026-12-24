@@ -148,6 +148,7 @@ class _InRanges:
         """Start with no range asked."""
 
         self.cut = cut
+        self.originals: list[_Original] = []
         self.ranges: list[SurveyRange] = []
         self.so_far: SurveyAnswer | None = None
         self.step = step
@@ -198,7 +199,7 @@ class _InRanges:
         self.transport = transport
 
     def _review_answer(
-        self, reviewed: "_Reviewed", *, first: int, last: int
+        self, reviewed: "_Original", *, first: int, last: int
     ) -> SurveyAnswer:
         """Cut an accepted answer using the earlier ranges kept so far."""
 
@@ -210,7 +211,7 @@ class _InRanges:
         return _range_answer(reviewed.answer, carried=carried, first=first, last=last)
 
     async def _split(
-        self, *, first: int, last: int, reviewed: "_Reviewed | None"
+        self, *, first: int, last: int, reviewed: "_Original | None"
     ) -> list[tuple[int, int]]:
         """Price both ranges with the context available before the first answer."""
 
@@ -253,7 +254,7 @@ class _InRanges:
         *,
         first: int,
         last: int,
-        reviewed: "_Reviewed | None" = None,
+        reviewed: "_Original | None" = None,
     ) -> None:
         """Ask about pages ``first`` to ``last`` in two ranges, cutting any too long.
 
@@ -324,13 +325,14 @@ class _InRanges:
         return _Outcome(
             answer=self.so_far,
             attempts=attempts,
+            originals=self.originals,
             ranges=self.ranges,
             transport=self.transport,
             verification=None,
         )
 
     async def review(
-        self, pages: PdfRange, *, reviewed: "_Reviewed"
+        self, pages: PdfRange, *, reviewed: "_Original"
     ) -> ProviderError | None:
         """Have the verifier review the range's part of a larger accepted answer.
 
@@ -423,6 +425,8 @@ class _InRanges:
             if not error.context_window_exceeded:
                 raise
             return error
+        original = _original(first=pages.first, last=pages.last, surveyed=surveyed)
+        self.originals.append(original)
         self.surveyor_attempts += surveyed.attempts
         if not step.config.verify_survey:
             self._keep(
@@ -451,13 +455,7 @@ class _InRanges:
                 pages=pages.label,
                 setting=step.config.survey_model.setting,
             )
-            reviewed = _Reviewed(
-                answer=surveyed.answer,
-                attempts=surveyed.attempts,
-                first=pages.first,
-                last=pages.last,
-            )
-            await self.each(first=pages.first, last=pages.last, reviewed=reviewed)
+            await self.each(first=pages.first, last=pages.last, reviewed=original)
             return None
         self._keep(
             _kept_answer(
@@ -490,6 +488,34 @@ class _KeptAnswer:
 
 
 @dataclass(frozen=True)
+class _Original:
+    """One surveyor decision before any review, clipping or joining.
+
+    Attributes
+    ----------
+    answer
+        The surveyor's accepted answer, about the whole PDF or a range of it.
+    attempts
+        How many answers the surveyor gave for it.
+    exhausted_strict
+        Strict failures kept at the retry limit, one digest per occurrence.
+    failures
+        Each check result as marked by the retry rule.
+    first
+        The first page it covers.
+    last
+        The last page it covers, inclusive.
+    """
+
+    answer: SurveyAnswer
+    attempts: int
+    exhausted_strict: list[str]
+    failures: dict[SurveyCheckName, list[CheckFailure]]
+    first: int
+    last: int
+
+
+@dataclass(frozen=True)
 class _Outcome:
     """The answer a survey keeps, and how it was reached.
 
@@ -500,6 +526,8 @@ class _Outcome:
     attempts
         How many answers the model that gave it gave, or for a survey in ranges, how
         many answers the surveyor gave.
+    originals
+        One decision per surveyor request, even when only the review split.
     ranges
         Each range of pages asked about or reviewed on its own; empty when every
         request carried the whole PDF.
@@ -511,31 +539,10 @@ class _Outcome:
 
     answer: SurveyAnswer
     attempts: int
+    originals: list[_Original]
     ranges: list[SurveyRange]
     transport: PdfTransport
     verification: SurveyVerification | None
-
-
-@dataclass(frozen=True)
-class _Reviewed:
-    """An accepted answer that the verifier reviews in page ranges.
-
-    Attributes
-    ----------
-    answer
-        The surveyor's accepted answer, about the whole PDF or a range of it.
-    attempts
-        How many answers the surveyor gave for it.
-    first
-        The first page it covers.
-    last
-        The last page it covers, inclusive.
-    """
-
-    answer: SurveyAnswer
-    attempts: int
-    first: int
-    last: int
 
 
 def _accepted(verification: SurveyVerification | None) -> bool:
@@ -932,6 +939,19 @@ def _marked(
     return mark_kept(failures, saved=[])
 
 
+def _original(*, first: int, last: int, surveyed: ModelSurvey) -> _Original:
+    """Keep one original and its decision without retaining the PDF attachment."""
+
+    return _Original(
+        answer=surveyed.answer,
+        attempts=surveyed.attempts,
+        exhausted_strict=surveyed.exhausted_strict,
+        failures=surveyed.failures,
+        first=first,
+        last=last,
+    )
+
+
 def _prompt_lengths(
     prompts: PromptPair, *, answer: SurveyAnswer | None = None, config: Config
 ) -> tuple[int, int]:
@@ -1243,15 +1263,15 @@ def _regions(
     return regions
 
 
-async def _review_in_ranges(step: SurveyStep, *, surveyed: ModelSurvey) -> _Outcome:
+async def _review_in_ranges(step: SurveyStep, *, original: _Original) -> _Outcome:
     """Have the verifier review the whole PDF's answer in page ranges in order.
 
     Parameters
     ----------
     step
         The survey's settings, facts, model and PDF.
-    surveyed
-        The survey's accepted answer about the whole PDF.
+    original
+        The surveyor's original answer and decision for the whole PDF.
 
     Returns
     -------
@@ -1260,13 +1280,11 @@ async def _review_in_ranges(step: SurveyStep, *, surveyed: ModelSurvey) -> _Outc
     """
 
     last = step.pdf.page_count - 1
-    reviewed = _Reviewed(
-        answer=surveyed.answer, attempts=surveyed.attempts, first=0, last=last
-    )
     async with _page_cutter(step.pdf) as cut:
         in_ranges = _InRanges(step, cut=cut)
-        await in_ranges.each(first=0, last=last, reviewed=reviewed)
-    return in_ranges.outcome(attempts=surveyed.attempts)
+        in_ranges.originals.append(original)
+        await in_ranges.each(first=0, last=last, reviewed=original)
+    return in_ranges.outcome(attempts=original.attempts)
 
 
 def _review_list(
@@ -1450,10 +1468,12 @@ async def _verified(
         the whole PDF is too long, the review is made in page ranges.
     """
 
+    original = _original(first=0, last=step.pdf.page_count - 1, surveyed=surveyed)
     if not step.config.verify_survey:
         return _Outcome(
             answer=surveyed.answer,
             attempts=surveyed.attempts,
+            originals=[original],
             ranges=[],
             transport=surveyed.attachment.transport,
             verification=None,
@@ -1474,13 +1494,14 @@ async def _verified(
             name=step.pdf.name,
             setting=step.config.survey_model.setting,
         )
-        return await _review_in_ranges(step, surveyed=surveyed)
+        return await _review_in_ranges(original=original, step=step)
     kept = _kept_answer(
         answer=surveyed.answer, attempts=surveyed.attempts, verified=verified
     )
     return _Outcome(
         answer=kept.answer,
         attempts=kept.attempts,
+        originals=[original],
         ranges=[],
         transport=verified.attachment.transport,
         verification=kept.verification,

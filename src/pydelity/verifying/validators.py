@@ -56,6 +56,7 @@ from pydelity.review import (
     BreakHintName,
     CheckFailure,
     ReviewIssue,
+    _Reason,
 )
 from pydelity.surveying.schemas import ItemKind, ItemRole
 from pydelity.utils.check_retries import failure_groups
@@ -316,6 +317,7 @@ def _append_rows_problems(piece: _Piece) -> list[CheckFailure]:
         return [
             _failure(
                 check="joins",
+                condition="missing_later_rows",
                 details={"item": start.id},
                 message=f"{piece.name} appends rows, but {start.id} has no table rows",
                 page=piece.later,
@@ -331,6 +333,7 @@ def _append_rows_problems(piece: _Piece) -> list[CheckFailure]:
         return [
             _failure(
                 check="joins",
+                condition="missing_earlier_rows",
                 details={"item": end.id},
                 message=f"{piece.name} appends rows, but {end.id} has no table rows",
                 page=piece.earlier,
@@ -339,10 +342,11 @@ def _append_rows_problems(piece: _Piece) -> list[CheckFailure]:
     if count is not None and not 0 <= count <= len(rows):
         return [
             _failure(
-                "joins",
-                f"{piece.name} has repeated_header_rows {count}, but it must be from 0 "
-                f"to {len(rows)}, the number of rows in {start.id}",
+                check="joins",
+                condition="append_header_count",
                 details={"item": start.id},
+                message=f"{piece.name} has repeated_header_rows {count}, but it must "
+                f"be from 0 to {len(rows)}, the number of rows in {start.id}",
                 page=piece.later,
             )
         ]
@@ -375,10 +379,11 @@ def _box_duplicates(
     named = [getattr(container, side) for container in verdict.containers] + boxes
     return [
         _failure(
-            "duplicates",
-            f"{name} is named more than once on the {side} page across containers "
-            "and mismatched_boxes",
+            check="duplicates",
+            condition="duplicate_box",
             details={_box_key(name, page): name},
+            message=f"{name} is named more than once on the {side} page across "
+            "containers and mismatched_boxes",
             page=page,
         )
         for name, count in Counter(named).items()
@@ -640,18 +645,20 @@ def _caption_link_problems(
     if not link.items:
         failures.append(
             _failure(
-                "caption_links",
-                f"{name} names no item. A link lists the tables and figures the "
-                "caption names on the other page of the break",
+                check="caption_links",
+                condition="empty_targets",
                 details={"item": link.caption},
+                message=f"{name} names no item. A link lists the tables and figures "
+                "the caption names on the other page of the break",
                 page=None,
             )
         )
     failures += [
         _failure(
-            "caption_links",
-            f"{name} names {item_id} {times} times. Name each item once",
+            check="caption_links",
+            condition="duplicate_target",
             details={"item": item_id},
+            message=f"{name} names {item_id} {times} times. Name each item once",
             page=None,
         )
         for item_id, times in Counter(link.items).items()
@@ -661,10 +668,11 @@ def _caption_link_problems(
     if caption is None:
         failures.append(
             _failure(
-                "caption_links",
-                f"{name} names {link.caption} as its caption, which is not an item "
-                "on either page",
+                check="caption_links",
+                condition="unknown_caption",
                 details={"item": link.caption},
+                message=f"{name} names {link.caption} as its caption, which is not an "
+                "item on either page",
                 page=None,
             )
         )
@@ -734,10 +742,12 @@ def _cell_join_problems(
     item = piece.piece.later_item
     return [
         _failure(
-            "joins",
-            f"{piece.name} gives {len(cell_joins)} cell_joins, but the merged row, "
-            f"row {row} of {item}, has {len(cells)} cells. Give one value per cell",
+            check="joins",
+            condition="cell_count",
             details={"item": item, "row": row},
+            message=f"{piece.name} gives {len(cell_joins)} cell_joins, but the merged "
+            "row, "
+            f"row {row} of {item}, has {len(cells)} cells. Give one value per cell",
             page=piece.later,
         )
     ]
@@ -871,22 +881,24 @@ def _continue_entry_problems(piece: _Piece) -> list[CheckFailure]:
     if text_join is not None and text_join not in _PROSE_JOINS:
         failures.append(
             _failure(
-                "joins",
-                f"{piece.name} uses continue_entry with text_join {text_join}, but a "
-                f"list entry joins with {_alternatives(_PROSE_JOINS)}"
-                f"{_repeat_note(text_join)}",
+                check="joins",
+                condition="entry_join",
                 details={"item": piece.piece.earlier_item},
+                message=f"{piece.name} uses continue_entry with text_join {text_join}, "
+                "but a list entry joins with "
+                f"{_alternatives(_PROSE_JOINS)}{_repeat_note(text_join)}",
                 page=None,
             )
         )
     if piece.piece.earlier_entry is None and piece.piece.later_entry is None:
         failures.append(
             _failure(
-                "joins",
-                f"{piece.name} uses continue_entry but names no list entry. "
+                check="joins",
+                condition="missing_entry",
+                details={"item": piece.piece.earlier_item},
+                message=f"{piece.name} uses continue_entry but names no list entry. "
                 "continue_entry joins text where at least one end is a list entry, "
                 "and continue_text joins two text items",
-                details={"item": piece.piece.earlier_item},
                 page=None,
             )
         )
@@ -925,10 +937,12 @@ def _continue_text_problems(piece: _Piece) -> list[CheckFailure]:
     if start is not None and start.kind in kinds and start.kind != end.kind:
         failures.append(
             _failure(
-                "joins",
-                f"{piece.name} joins {end.id}, a {end.kind} item, to {start.id}, a "
-                f"{start.kind} item, but continue_text joins two items of one kind",
+                check="joins",
+                condition="text_kind",
                 details={"item": start.id},
+                message=f"{piece.name} joins {end.id}, a {end.kind} item, to "
+                f"{start.id}, a "
+                f"{start.kind} item, but continue_text joins two items of one kind",
                 page=piece.later,
             )
         )
@@ -937,11 +951,12 @@ def _continue_text_problems(piece: _Piece) -> list[CheckFailure]:
     if text_join is not None and text_join not in fitting:
         failures.append(
             _failure(
-                "joins",
-                f"{piece.name} joins {end.kind} with text_join {text_join}, but "
-                f"{end.kind} joins with {_alternatives(fitting)}"
-                f"{_repeat_note(text_join)}",
+                check="joins",
+                condition="text_join",
                 details={"item": end.id},
+                message=f"{piece.name} joins {end.kind} with text_join {text_join}, "
+                f"but {end.kind} joins with "
+                f"{_alternatives(fitting)}{_repeat_note(text_join)}",
                 page=piece.earlier,
             )
         )
@@ -1120,11 +1135,12 @@ def _continuing_repeat_problems(piece: _Piece) -> list[CheckFailure]:
         item = piece.piece.later_item
         failures.append(
             _failure(
-                "repeats",
-                f"{piece.name} continuing_cells[{position}] gives cell "
+                check="repeats",
+                condition="continuing_repeat",
+                details={"cell": cell.later_cell, "item": item, "row": count},
+                message=f"{piece.name} continuing_cells[{position}] gives cell "
                 f"{cell.later_cell} of row {count} of {item} the text join repeat, but "
                 f"{problem}",
-                details={"cell": cell.later_cell, "item": item, "row": count},
                 page=piece.later,
                 # Text that does not match the earlier cell is not strict. A cell
                 # with no text is.
@@ -1237,7 +1253,11 @@ def _duplicates(
     counts = Counter(name for name in names if name is not None)
     return [
         _failure(
-            "duplicates", message.format(name=name), details={key: name}, page=page
+            check="duplicates",
+            condition="duplicate_id",
+            details={key: name},
+            message=message.format(name=name),
+            page=page,
         )
         for name, count in counts.items()
         if count > 1
@@ -1246,19 +1266,23 @@ def _duplicates(
 
 def _earlier_cell_problem(
     *, cell: ContinuingCell, item: str, rows: Sequence[Sequence[TableCell]]
-) -> str | None:
+) -> _Reason | None:
     """Check the source before judging or applying a continuation at a break."""
 
     row, position = cell.earlier_row, cell.earlier_cell
     found = _cell_at(rows, cell=position, row=row)
     named = f"names cell {position} of row {row} of {item}"
     if found is None:
-        return f"{named}, which {item} does not have"
+        return _Reason(
+            condition="missing_earlier_cell",
+            message=f"{named}, which {item} does not have",
+        )
     if row + found.row_span != len(rows):
-        return (
-            f"{named}, whose rows end at row {row + found.row_span - 1}, but a cell "
-            f"that goes on past the break reaches row {len(rows) - 1}, the last row "
-            f"of {item}"
+        return _Reason(
+            condition="earlier_span",
+            message=f"{named}, whose rows end at row {row + found.row_span - 1}, but a "
+            f"cell that goes on past the break reaches row {len(rows) - 1}, the last "
+            f"row of {item}",
         )
     return None
 
@@ -1298,9 +1322,10 @@ def _earlier_cell_problems(
         return []
     return [
         _failure(
-            "joins",
-            f"{name} {problem}",
+            check="joins",
+            condition=problem.condition,
             details={"cell": position, "item": item, "row": row},
+            message=f"{name} {problem}",
             page=piece.earlier,
         )
     ]
@@ -1343,20 +1368,22 @@ def _end_id_problems(piece: _Piece) -> list[CheckFailure]:
         if item is None:
             failures.append(
                 _failure(
-                    "ids",
-                    f"{piece.name} {verb} in {item_id}, which is not an item on the "
-                    f"{side} page",
+                    check="ids",
+                    condition="unknown_item",
                     details={"item": item_id},
+                    message=f"{piece.name} {verb} in {item_id}, which is not an item "
+                    f"on the {side} page",
                     page=page,
                 )
             )
         elif entry is not None and entry not in _entry_ids(item):
             failures.append(
                 _failure(
-                    "ids",
-                    f"{piece.name} {verb} in the entry {entry}, which is not an entry "
-                    f"of {item_id}",
+                    check="ids",
+                    condition="unknown_entry",
                     details={"entry": entry, "item": item_id},
+                    message=f"{piece.name} {verb} in the entry {entry}, which is not "
+                    f"an entry of {item_id}",
                     page=page,
                 )
             )
@@ -1365,7 +1392,7 @@ def _end_id_problems(piece: _Piece) -> list[CheckFailure]:
 
 def _entry_end_message(
     *, entry: str | None, field: str, item: Item, last: bool
-) -> str | None:
+) -> _Reason | None:
     """Say what is wrong with one end of ``continue_entry``, given its item's kind.
 
     Parameters
@@ -1382,7 +1409,7 @@ def _entry_end_message(
 
     Returns
     -------
-    str | None
+    _Reason | None
         The problem when a text item's end names an entry, when a list item has no
         entries, or when a list item's end is not its last or first entry, and
         otherwise ``None``.
@@ -1391,19 +1418,25 @@ def _entry_end_message(
     if item.kind == ItemKind.TEXT:
         if entry is None:
             return None
-        return f"{item.id} is a text item, so {field} must be null"
+        return _Reason(
+            condition="unexpected_entry",
+            message=f"{item.id} is a text item, so {field} must be null",
+        )
     if item.kind != ItemKind.LIST:
         return None
 
     entries = _entry_ids(item)
     if not entries:
-        return f"{item.id} is a list item with no entries"
+        return _Reason(
+            condition="empty_list", message=f"{item.id} is a list item with no entries"
+        )
     wanted = entries[-1] if last else entries[0]
     if entry == wanted:
         return None
-    return (
-        f"{item.id} is a list item, so {field} must be its "
-        f"{'last' if last else 'first'} entry, {wanted}"
+    return _Reason(
+        condition="entry_position",
+        message=f"{item.id} is a list item, so {field} must be its "
+        f"{'last' if last else 'first'} entry, {wanted}",
     )
 
 
@@ -1445,9 +1478,10 @@ def _entry_end_problem(piece: _Piece, *, last: bool) -> CheckFailure | None:
     if message is None:
         return None
     return _failure(
-        "joins",
-        f"{piece.name} uses continue_entry, but {message}",
+        check="joins",
+        condition=message.condition,
         details={"entry": entry, "item": item.id},
+        message=f"{piece.name} uses continue_entry, but {message}",
         page=page,
     )
 
@@ -1490,10 +1524,11 @@ def _entry_text(item: Item, entry_id: str) -> str | None:
     )
 
 
-def _failure(
+def _failure(  # noqa: PLR0913 - each fact a failure records
     check: BreakCheckName | BreakHintName,
     message: str,
     *,
+    condition: str | None = None,
     details: dict[str, object],
     page: PageFile | None,
     strict: bool = True,
@@ -1506,6 +1541,8 @@ def _failure(
         The check that failed, or the hint the verdict differs from.
     message
         What is wrong, or what differs.
+    condition
+        The cause when the same check can fail in several ways at this location.
     details
         The IDs of the item, entry, container or cell the problem is about.
     page
@@ -1527,7 +1564,7 @@ def _failure(
         message=f"{check}: {message}",
         page_index=None if page is None else page.page_index,
         strict=strict,
-    )
+    )._with_condition(condition)
 
 
 def _first_unmatched_row(*, earlier: Sequence[str], later: Sequence[str]) -> int | None:
@@ -1624,9 +1661,11 @@ def _header_row_problems(piece: _Piece, *, count: int) -> list[CheckFailure]:
     if later_rows is None or len(later_rows) < count:
         return [
             _failure(
-                "header_rows",
-                f"{claim}, but {start.id} has {len(later_rows or [])} table rows",
+                check="header_rows",
+                condition="later_rows",
                 details={"item": start.id},
+                message=f"{claim}, but {start.id} has {len(later_rows or [])} table "
+                "rows",
                 page=piece.later,
             )
         ]
@@ -1635,6 +1674,7 @@ def _header_row_problems(piece: _Piece, *, count: int) -> list[CheckFailure]:
         return [
             _failure(
                 check="header_rows",
+                condition="earlier_rows",
                 details={"item": end.id},
                 message=f"{claim}, but {end.id} has {available}",
                 page=piece.earlier,
@@ -1765,10 +1805,11 @@ def _join_field_problems(piece: _Piece) -> list[CheckFailure]:
         if is_set != (field in used):
             failures.append(
                 _failure(
-                    "joins",
-                    f"{piece.name} uses {join}, so {field} must be "
-                    f"{'set' if field in used else 'null'}",
+                    check="joins",
+                    condition=f"join_field:{join}:{field}",
                     details={"item": piece.piece.earlier_item},
+                    message=f"{piece.name} uses {join}, so {field} must be "
+                    f"{'set' if field in used else 'null'}",
                     page=None,
                 )
             )
@@ -1793,11 +1834,12 @@ def _join_kind_problems(piece: _Piece) -> list[CheckFailure]:
     join = piece.piece.join
     return [
         _failure(
-            "joins",
-            f"{piece.name} uses {join}, which {verb} in "
+            check="joins",
+            condition=f"item_kind:{join}",
+            details={"item": item.id},
+            message=f"{piece.name} uses {join}, which {verb} in "
             f"{_alternatives(sorted(kinds))} items, but it {verb} in {item.id}, a "
             f"{item.kind} item",
-            details={"item": item.id},
             page=page,
         )
         for item, page, verb, kinds in (
@@ -1837,12 +1879,13 @@ def _join_role_problems(piece: _Piece) -> list[CheckFailure]:
         return []
     return [
         _failure(
-            "joins",
-            f"{piece.name} ends in {end.id}, a {end.role} item, and starts in "
+            check="joins",
+            condition="item_role",
+            details={"item": end.id},
+            message=f"{piece.name} ends in {end.id}, a {end.role} item, and starts in "
             f"{start.id}, a {start.role} item, but a piece joins items of one role. "
             "Content that opens the later page under an item of another role does "
             "not carry on from it",
-            details={"item": end.id},
             page=None,
         )
     ]
@@ -1888,24 +1931,26 @@ def _later_cell_problems(
     if later is None and cell.text_join is not None:
         failures.append(
             _failure(
-                "joins",
-                f"{name} has no later cell, so its text_join must be null",
+                check="joins",
+                condition="unexpected_join",
                 details={
                     "cell": cell.earlier_cell,
                     "item": piece.piece.earlier_item,
                     "row": cell.earlier_row,
                 },
+                message=f"{name} has no later cell, so its text_join must be null",
                 page=piece.earlier,
             )
         )
     if later is not None and row is not None and not 0 <= later < len(row):
         failures.append(
             _failure(
-                "joins",
-                f"{name} names cell {later} as its later cell, but row {count} of "
-                f"{item}, its first row after the repeated header rows, has "
-                f"{len(row)} cells",
+                check="joins",
+                condition="missing_later_cell",
                 details=details,
+                message=f"{name} names cell {later} as its later cell, but row {count} "
+                f"of {item}, its first row after the repeated header rows, has "
+                f"{len(row)} cells",
                 page=piece.later,
             )
         )
@@ -1913,10 +1958,12 @@ def _later_cell_problems(
     if piece.piece.join == "merge_split_row" and value is not None:
         failures.append(
             _failure(
-                "joins",
-                f"{name} names cell {later} of row {count} of {item} as its later "
-                f"cell, so that cell's value in cell_joins must be null, not {value}",
+                check="joins",
+                condition="duplicate_join",
                 details=details,
+                message=f"{name} names cell {later} of row {count} of {item} as its "
+                "later "
+                f"cell, so that cell's value in cell_joins must be null, not {value}",
                 page=piece.later,
             )
         )
@@ -1993,11 +2040,12 @@ def _linked_caption_problems(
     if caption.role != ItemRole.CAPTION:
         return [
             _failure(
-                "caption_links",
-                f"{name} names {link.caption} as its caption, but its role is "
+                check="caption_links",
+                condition="caption_role",
+                details={"item": link.caption},
+                message=f"{name} names {link.caption} as its caption, but its role is "
                 f"{caption.role.value}. Only an item with role caption can be a "
                 "link's caption",
-                details={"item": link.caption},
                 page=page,
             )
         ]
@@ -2051,9 +2099,10 @@ def _linked_item_problems(
     if found is None:
         return [
             _failure(
-                "caption_links",
-                f"{name} names {item_id}, which is not an item on either page",
+                check="caption_links",
+                condition="unknown_target",
                 details={"item": item_id},
+                message=f"{name} names {item_id}, which is not an item on either page",
                 page=None,
             )
         ]
@@ -2061,20 +2110,33 @@ def _linked_item_problems(
     problems = []
     if side == caption_side:
         problems.append(
-            f"which is on {_SIDES[side][0]}, the same page as its caption. A link "
-            "names tables and figures on the other page"
+            _Reason(
+                condition="target_page",
+                message=f"which is on {_SIDES[side][0]}, the same page as its caption. "
+                "A link names tables and figures on the other page",
+            )
         )
     if item.kind not in _CAPTIONED_KINDS:
         problems.append(
-            f"which is a {item.kind.value} item. A link names only tables and figures"
+            _Reason(
+                condition="target_kind",
+                message=f"which is a {item.kind.value} item. A link names only tables "
+                "and figures",
+            )
         )
     if item.role == ItemRole.ARTIFACT:
-        problems.append("which is page furniture (role artifact)")
+        problems.append(
+            _Reason(
+                condition="target_role",
+                message="which is page furniture (role artifact)",
+            )
+        )
     return [
         _failure(
-            "caption_links",
-            f"{name} names {item_id}, {problem}",
+            check="caption_links",
+            condition=problem.condition,
             details={"item": item_id},
+            message=f"{name} names {item_id}, {problem}",
             page=page,
         )
         for problem in problems
@@ -2192,10 +2254,11 @@ def _marker_id_problems(piece: _Piece) -> list[CheckFailure]:
         if problem is not None:
             failures.append(
                 _failure(
-                    "ids",
-                    f"{piece.name} has the marker {marker.text!r} on "
-                    f"{_marker_place(marker)}, but {problem}",
+                    check="ids",
+                    condition=problem.condition,
                     details=_marker_details(marker),
+                    message=f"{piece.name} has the marker {marker.text!r} on "
+                    f"{_marker_place(marker)}, but {problem}",
                     page=piece.later,
                 )
             )
@@ -2224,7 +2287,9 @@ def _marker_place(marker: ContinuationMarker) -> str:
     return f"row {marker.row}, cell {marker.cell} of {marker.item}"
 
 
-def _marker_place_problem(marker: ContinuationMarker, item: Item | None) -> str | None:
+def _marker_place_problem(
+    marker: ContinuationMarker, item: Item | None
+) -> _Reason | None:
     """Say what is wrong with where a continuation marker is.
 
     Parameters
@@ -2236,23 +2301,38 @@ def _marker_place_problem(marker: ContinuationMarker, item: Item | None) -> str 
 
     Returns
     -------
-    str | None
+    _Reason | None
         Why the item, row or cell the marker names does not exist, or ``None`` when
         it does.
     """
 
     if item is None:
-        return f"{marker.item} is not an item on the later page"
+        return _Reason(
+            condition="marker_item",
+            message=f"{marker.item} is not an item on the later page",
+        )
     if marker.row is None:
-        return None if marker.cell is None else "the marker gives a cell and no row"
+        return (
+            None
+            if marker.cell is None
+            else _Reason(
+                condition="missing_marker_row",
+                message="the marker gives a cell and no row",
+            )
+        )
 
     rows = _table_rows(item)
     if rows is None:
-        return f"{item.id} has no table rows"
+        return _Reason(condition="marker_table", message=f"{item.id} has no table rows")
     if not 0 <= marker.row < len(rows):
-        return f"{item.id} has no row {marker.row}"
+        return _Reason(
+            condition="marker_row", message=f"{item.id} has no row {marker.row}"
+        )
     if marker.cell is not None and not 0 <= marker.cell < len(rows[marker.row]):
-        return f"row {marker.row} of {item.id} has no cell {marker.cell}"
+        return _Reason(
+            condition="marker_cell",
+            message=f"row {marker.row} of {item.id} has no cell {marker.cell}",
+        )
     return None
 
 
@@ -2277,9 +2357,11 @@ def _merge_split_row_problems(piece: _Piece) -> list[CheckFailure]:
         if item is not None and item.kind == ItemKind.TABLE and not _table_rows(item):
             failures.append(
                 _failure(
-                    "joins",
-                    f"{piece.name} merges a split row, but {item.id} has no table rows",
+                    check="joins",
+                    condition="missing_merge_rows",
                     details={"item": item.id},
+                    message=f"{piece.name} merges a split row, but {item.id} has no "
+                    "table rows",
                     page=page,
                 )
             )
@@ -2292,11 +2374,12 @@ def _merge_split_row_problems(piece: _Piece) -> list[CheckFailure]:
         return [
             *failures,
             _failure(
-                "joins",
-                f"{piece.name} has repeated_header_rows {count}, but it must be from 0 "
-                f"to {len(rows) - 1} so that a row of {piece.piece.later_item} is "
-                "left to merge",
+                check="joins",
+                condition="merge_header_count",
                 details={"item": piece.piece.later_item},
+                message=f"{piece.name} has repeated_header_rows {count}, but it must "
+                f"be from 0 to {len(rows) - 1} so that a row of "
+                f"{piece.piece.later_item} is left to merge",
                 page=piece.later,
             ),
         ]
@@ -2337,10 +2420,11 @@ def _mismatched_box_problems(
             if form is None:
                 failures.append(
                     _failure(
-                        "ids",
-                        f"mismatched_boxes names {box_id}, which is not a table item "
-                        f"or a container on the {side} page",
+                        check="ids",
+                        condition="unknown_box",
                         details={_box_key(box_id, page): box_id},
+                        message=f"mismatched_boxes names {box_id}, which is not a "
+                        f"table item or a container on the {side} page",
                         page=page,
                     )
                 )
@@ -2354,11 +2438,12 @@ def _mismatched_box_problems(
         )
         failures.append(
             _failure(
-                "ids",
-                f"mismatched_boxes pairs {box.earlier} and {box.later}, which are "
-                f"both {same}. An entry pairs a table item on one page with a "
-                "container on the other",
+                check="ids",
+                condition="box_form",
                 details={_box_key(box.earlier, earlier): box.earlier},
+                message=f"mismatched_boxes pairs {box.earlier} and {box.later}, which "
+                f"are both {same}. An entry pairs a table item on one page with a "
+                "container on the other",
                 page=earlier,
             )
         )
@@ -2389,10 +2474,11 @@ def _named_twice_problems(
     earlier, later = piece.piece.earlier_item, piece.piece.later_item
     failures = [
         _failure(
-            "joins",
-            f"{piece.name} names cell {position} of row {row} of {earlier} in "
-            f"{times} continuing cells, and each cell goes on in one at most",
+            check="joins",
+            condition="duplicate_earlier_cell",
             details={"cell": position, "item": earlier, "row": row},
+            message=f"{piece.name} names cell {position} of row {row} of {earlier} in "
+            f"{times} continuing cells, and each cell goes on in one at most",
             page=piece.earlier,
         )
         for (row, position), times in Counter(
@@ -2402,11 +2488,12 @@ def _named_twice_problems(
     ]
     failures += [
         _failure(
-            "joins",
-            f"{piece.name} names cell {position} of row {count} of {later} as the "
-            f"later cell of {times} continuing cells, and a cell is the later cell of "
-            "one at most",
+            check="joins",
+            condition="duplicate_later_cell",
             details={"cell": position, "item": later, "row": count},
+            message=f"{piece.name} names cell {position} of row {count} of {later} as "
+            f"the later cell of {times} continuing cells, and a cell is the later cell "
+            "of one at most",
             page=piece.later,
         )
         for position, times in Counter(
@@ -2447,10 +2534,12 @@ def _new_entry_problems(piece: _Piece) -> list[CheckFailure]:
     if change > 1:
         return [
             _failure(
-                "joins",
-                f"{piece.name} has level_change {change}, but an entry sits at most "
-                "one level below the entry before it, so level_change is at most 1",
+                check="joins",
+                condition="entry_level",
                 details={"item": piece.piece.later_item},
+                message=f"{piece.name} has level_change {change}, but an entry sits at "
+                "most "
+                "one level below the entry before it, so level_change is at most 1",
                 page=piece.later,
             )
         ]
@@ -2911,10 +3000,11 @@ def _repeat_cell_problems(piece: _Piece) -> list[CheckFailure]:
         )
         failures.append(
             _failure(
-                "repeats",
-                f"{piece.name} gives cell {position} of row {count} of {item} the cell "
-                f"join repeat, but {problem}",
+                check="repeats",
+                condition="empty_repeat",
                 details={"cell": position, "item": item, "row": count},
+                message=f"{piece.name} gives cell {position} of row {count} of {item} "
+                f"the cell join repeat, but {problem}",
                 page=piece.later,
                 # Text that matches no cell above is not strict. A cell with no
                 # text is.
@@ -3057,10 +3147,11 @@ def _repeated_id_problems(piece: _Piece) -> list[CheckFailure]:
 
     return [
         _failure(
-            "ids",
-            f"{piece.name} names {item_id} as a repeated item, but it is not an item "
-            "on the later page",
+            check="ids",
+            condition="unknown_repeat",
             details={"item": item_id},
+            message=f"{piece.name} names {item_id} as a repeated item, but it is not "
+            "an item on the later page",
             page=piece.later,
         )
         for item_id in piece.piece.repeated_items
@@ -3092,9 +3183,10 @@ def _repeated_start_problems(
     )
     return [
         _failure(
-            "duplicates",
-            f"{item_id} is both a repeated item and where a piece starts",
+            check="duplicates",
+            condition="repeated_start",
             details={"item": item_id},
+            message=f"{item_id} is both a repeated item and where a piece starts",
             page=later,
         )
         for item_id in repeated
@@ -3313,10 +3405,11 @@ def check_caption_links(
     pages = {item.id: page for page in (earlier, later) for item in page.items}
     failures += [
         _failure(
-            "caption_links",
-            f"{caption} is the caption of {times} caption links. Give each caption one "
-            "link that lists every item it names",
+            check="caption_links",
+            condition="duplicate_caption",
             details={"item": caption},
+            message=f"{caption} is the caption of {times} caption links. Give each "
+            "caption one link that lists every item it names",
             page=pages.get(caption),
         )
         for caption, times in Counter(
@@ -3361,7 +3454,15 @@ def check_continues(
         )
     else:
         return []
-    return [_failure("continues", message, details={}, page=None)]
+    return [
+        _failure(
+            check="continues",
+            condition="missing_pieces" if verdict.continues else "unexpected_pieces",
+            details={},
+            message=message,
+            page=None,
+        )
+    ]
 
 
 def check_duplicates(

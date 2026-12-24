@@ -51,6 +51,8 @@ class BatchResult:
         The accepted answer.
     attempts
         How many answers the model gave: 1 plus the retries used.
+    exhausted_strict
+        One digest for each strict failure kept on the last allowed attempt.
     failures
         The check's failures on the accepted answer, each with its
         ``left_because``.
@@ -58,6 +60,7 @@ class BatchResult:
 
     answer: TranslationAnswer
     attempts: int
+    exhausted_strict: list[str]
     failures: dict[TranslationCheckName, list[CheckFailure]]
 
 
@@ -113,6 +116,9 @@ async def ask_translator(
     return BatchResult(
         answer=result.output,
         attempts=result.usage.requests,
+        exhausted_strict=retry_rule._exhausted_strict(
+            check_retries=model.settings.check_retries, result=result
+        ),
         failures=retry_rule.kept,
     )
 

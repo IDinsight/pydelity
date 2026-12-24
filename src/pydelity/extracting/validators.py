@@ -50,7 +50,7 @@ from typing import NamedTuple
 
 # Package Library
 from pydelity.config.schemas import is_language_tag
-from pydelity.extracting.readings import _grid_problems, resolve_readings
+from pydelity.extracting.readings import _grid_problems, _resolved_readings
 from pydelity.extracting.schemas import (
     _MARKED_FIELD_TYPES,
     AnswerContainer,
@@ -80,6 +80,7 @@ from pydelity.review import (
     ExtractionCheckName,
     ExtractionHintName,
     ReviewIssue,
+    _Reason,
 )
 from pydelity.styles import (
     StylePiece,
@@ -91,6 +92,7 @@ from pydelity.styles import (
 )
 from pydelity.surveying.schemas import Direction, FormField, ItemKind, ItemRole, Label
 from pydelity.utils.check_retries import failure_groups
+from pydelity.utils.fingerprints import fingerprint
 from pydelity.utils.text import starts_with_bullet
 
 # How far outside the 0-1000 grid a box may reach, in grid units, before it counts as
@@ -211,11 +213,14 @@ class _Problem(NamedTuple):
     ----------
     message
         What is wrong.
+    condition
+        Which constraint failed and where within the item.
     strict
         Whether its failure is strict, as `CheckFailure.strict` defines it.
     """
 
     message: str
+    condition: str | None = None
     strict: bool = True
 
 
@@ -497,7 +502,7 @@ def _best_text(
     return best[2], best[3]
 
 
-def _box_problem(box: Sequence[int]) -> str | None:
+def _box_problem(box: Sequence[int]) -> _Reason | None:
     """Tell what is wrong with a box on the 0-1000 grid, if anything.
 
     Parameters
@@ -507,25 +512,32 @@ def _box_problem(box: Sequence[int]) -> str | None:
 
     Returns
     -------
-    str | None
+    _Reason | None
         What is wrong, or ``None`` for four values with ``x0 < x1`` and ``y0 < y1``
         inside the grid, within `_BOX_TOLERANCE`.
     """
 
     if len(box) != 4:  # noqa: PLR2004 - a box has four values
-        return f"has {len(box)} values instead of 4"
+        return _Reason(
+            condition="box_length", message=f"has {len(box)} values instead of 4"
+        )
     x0, y0, x1, y1 = box
     if not (x0 < x1 and y0 < y1):
-        return "needs x0 < x1 and y0 < y1"
+        return _Reason(condition="box_order", message="needs x0 < x1 and y0 < y1")
     low, high = -_BOX_TOLERANCE, 1000 + _BOX_TOLERANCE
     if any(not low <= value <= high for value in box):
-        return "reaches outside the page; values run from 0 to 1000"
+        return _Reason(
+            condition="outside_page",
+            message="reaches outside the page; values run from 0 to 1000",
+        )
     if max(0, x0) >= min(1000, x1) or max(0, y0) >= min(1000, y1):
-        return "collapses at the page edge"
+        return _Reason(condition="collapsed", message="collapses at the page edge")
     return None
 
 
-def _caption_problems(item: AnswerItem, *, roles: Mapping[str, ItemRole]) -> list[str]:
+def _caption_problems(
+    item: AnswerItem, *, roles: Mapping[str, ItemRole]
+) -> list[_Reason]:
     """List what is wrong with the items a caption names.
 
     Parameters
@@ -537,7 +549,7 @@ def _caption_problems(item: AnswerItem, *, roles: Mapping[str, ItemRole]) -> lis
 
     Returns
     -------
-    list[str]
+    list[_Reason]
         What is wrong: no item named on this page or the next or previous one, a
         ref named more than once, or refs that are not items on the page, are
         captions or are the caption itself.
@@ -562,18 +574,24 @@ def _caption_problems(item: AnswerItem, *, roles: Mapping[str, ItemRole]) -> lis
         if item.caption_of_page is not None:
             return []
         return [
-            f"has caption_of {item.caption_of!r} and caption_of_page null, but it "
-            "needs caption_of to list the refs of the items on this page it captions, "
-            "or caption_of_page to say that the table or figure it names is on the "
-            "page before or after"
+            _Reason(
+                condition="no_target",
+                message=f"has caption_of {item.caption_of!r} and caption_of_page null, "
+                "but it needs caption_of to list the refs of the items on this page "
+                "it captions, or caption_of_page to say that the table or figure it "
+                "names is on the page before or after",
+            )
         ]
     problems = []
     counts = Counter(item.caption_of)
     repeated = [ref for ref, count in counts.items() if count > 1]
     if repeated:
         problems.append(
-            f"names {', '.join(map(repr, repeated))} more than once in caption_of. "
-            "Name each item once"
+            _Reason(
+                condition="duplicate_target",
+                message=f"names {', '.join(map(repr, repeated))} more than once in "
+                "caption_of. Name each item once",
+            )
         )
     wrong = [
         ref
@@ -582,9 +600,12 @@ def _caption_problems(item: AnswerItem, *, roles: Mapping[str, ItemRole]) -> lis
     ]
     if wrong:
         problems.append(
-            f"names {', '.join(map(repr, wrong))} in caption_of, but caption_of may "
-            "name only items on this page that are not captions, and not the caption "
-            "itself"
+            _Reason(
+                condition="invalid_target",
+                message=f"names {', '.join(map(repr, wrong))} in caption_of, but "
+                "caption_of may name only items on this page that are not captions, "
+                "and not the caption itself",
+            )
         )
     return problems
 
@@ -896,10 +917,11 @@ def _distance(box: Sequence[int], point: tuple[float, float]) -> float:
     return math.hypot(across, down)
 
 
-def _failure(
+def _failure(  # noqa: PLR0913 - each fact a failure records
     check: ExtractionCheckName | ExtractionHintName,
     message: str,
     *,
+    condition: str | None = None,
     context: PageContext,
     item_ref: str | None = None,
     strict: bool = True,
@@ -912,6 +934,8 @@ def _failure(
         The check that failed, or the hint the answer differs from.
     message
         What is wrong, or what differs.
+    condition
+        The cause when the same check can fail in several ways at this location.
     context
         The page's context, for its index.
     item_ref
@@ -932,7 +956,7 @@ def _failure(
         message=f"{check}: {message}",
         page_index=context.page_index,
         strict=strict,
-    )
+    )._with_condition(condition)
 
 
 def _field_mismatch(
@@ -989,11 +1013,26 @@ def _field_problems(field: AnswerField) -> list[_Problem]:
     kind = field.field_type
     problems = []
     if kind in _MARKED_FIELD_TYPES and field.checked is None:
-        problems.append(_Problem(f"is a {kind} field without checked"))
+        problems.append(
+            _Problem(
+                condition="missing_checked",
+                message=f"is a {kind} field without checked",
+            )
+        )
     if field.checked is not checked:
-        problems.append(_Problem(f"is a {kind} field, so checked must be null"))
+        problems.append(
+            _Problem(
+                condition="unexpected_checked",
+                message=f"is a {kind} field, so checked must be null",
+            )
+        )
     if field.options != options:
-        problems.append(_Problem(f"is a {kind} field, so options must be empty"))
+        problems.append(
+            _Problem(
+                condition="unexpected_options",
+                message=f"is a {kind} field, so options must be empty",
+            )
+        )
     return problems
 
 
@@ -1042,7 +1081,7 @@ def _figure_boxes_disjoint(
 
 def _figure_cell_problem(
     item: AnswerItem | Item, *, items: Mapping[str, AnswerItem | Item]
-) -> str | None:
+) -> _Reason | None:
     """Check a figure's link before resolving it to a listed cell.
 
     Parameters
@@ -1054,7 +1093,7 @@ def _figure_cell_problem(
 
     Returns
     -------
-    str | None
+    _Reason | None
         The problem, as a clause after the item's name, or ``None`` when the item
         names no cell or the link is consistent with the page.
     """
@@ -1063,27 +1102,32 @@ def _figure_cell_problem(
     if cell is None:
         return None
     if type(cell.row) is not int or type(cell.cell) is not int:
-        return (
-            f"names a cell of {cell.table!r} with row {cell.row!r} and cell "
-            f"{cell.cell!r}. Give both positions as integers counting from 0"
+        return _Reason(
+            condition="cell_position",
+            message=f"names a cell of {cell.table!r} with row {cell.row!r} and cell "
+            f"{cell.cell!r}. Give both positions as integers counting from 0",
         )
     table = items.get(cell.table)
     if table is None or table.kind != ItemKind.TABLE or table.table is None:
-        return (
-            f"is shown in a cell of {cell.table!r}, which is not a table item on the "
-            "page"
+        return _Reason(
+            condition="unknown_table",
+            message=f"is shown in a cell of {cell.table!r}, which is not a table item "
+            "on the page",
         )
     rows = table.table.rows
     if not 0 <= cell.row < len(rows) or not 0 <= cell.cell < len(rows[cell.row]):
-        return (
-            f"is shown in row {cell.row}, cell {cell.cell} of table {cell.table!r}, "
+        return _Reason(
+            condition="missing_cell",
+            message=f"is shown in row {cell.row}, cell {cell.cell} of table "
+            f"{cell.table!r}, "
             "which that table does not have; rows and cells count from 0, and a row "
-            "lists only the cells it gives, not those another cell's span covers"
+            "lists only the cells it gives, not those another cell's span covers",
         )
     if _figure_boxes_disjoint(item, table=table):
-        return (
-            f"names a cell of {cell.table!r}, but its box is entirely outside "
-            "that table. Check the table reference and both boxes"
+        return _Reason(
+            condition="disjoint_boxes",
+            message=f"names a cell of {cell.table!r}, but its box is entirely outside "
+            "that table. Check the table reference and both boxes",
         )
     return None
 
@@ -1253,32 +1297,57 @@ def _item_content_problems(item: AnswerItem) -> list[_Problem]:
 
     used = _KIND_FIELDS[item.kind]
     problems = [
-        _Problem(f"sets {name}, which a {item.kind} item does not use")
+        _Problem(
+            condition=f"unexpected:{name}",
+            message=f"sets {name}, which a {item.kind} item does not use",
+        )
         for name in extra_content(item)
     ]
     problems += [
-        _Problem(f"has no {name}, which a {item.kind} item needs")
+        _Problem(
+            condition=f"missing:{name}",
+            message=f"has no {name}, which a {item.kind} item needs",
+        )
         for name in sorted(used)
         if getattr(item, name) is None
     ]
     if "text" in used and item.text is not None and not item.text.strip():
-        problems.append(_Problem("has blank text"))
+        problems.append(_Problem(condition="blank_text", message="has blank text"))
     if item.latex is not None and not item.latex.strip():
-        problems.append(_Problem("has blank latex"))
+        problems.append(_Problem(condition="blank_latex", message="has blank latex"))
     if item.entries is not None:
         if not item.entries:
-            problems.append(_Problem("is a list with no entries"))
-        if any(not entry.text.strip() or entry.level < 0 for entry in item.entries):
             problems.append(
-                _Problem("has a list entry with blank text or a level below 0")
+                _Problem(condition="empty_list", message="is a list with no entries")
+            )
+        invalid = [
+            (index, not entry.text.strip(), entry.level < 0)
+            for index, entry in enumerate(item.entries)
+            if not entry.text.strip() or entry.level < 0
+        ]
+        if invalid:
+            problems.append(
+                _Problem(
+                    condition=fingerprint(["invalid_entries", invalid]),
+                    message="has a list entry with blank text or a level below 0",
+                )
             )
     if item.table is not None:
         problems += [
-            _Problem(f"has a table that {problem.message}", strict=problem.strict)
+            _Problem(
+                condition=problem.condition,
+                message=f"has a table that {problem.message}",
+                strict=problem.strict,
+            )
             for problem in _table_problems(item.table)
         ]
     if item.figure is not None and not item.figure.description.strip():
-        problems.append(_Problem("is a figure with a blank description"))
+        problems.append(
+            _Problem(
+                condition="blank_description",
+                message="is a figure with a blank description",
+            )
+        )
     if item.field is not None:
         problems += _field_problems(item.field)
     return problems + _style_problems(item)
@@ -1356,7 +1425,7 @@ def _label_fits(item: AnswerItem, label: Label, labels: Sequence[Label]) -> bool
     return label.name.casefold() == _OTHER_LABEL and not _matching_labels(item, labels)
 
 
-def _language_problems(item: AnswerItem) -> list[str]:
+def _language_problems(item: AnswerItem) -> list[_Reason]:
     """Find what is wrong with an item's language tags.
 
     Parameters
@@ -1366,7 +1435,7 @@ def _language_problems(item: AnswerItem) -> list[str]:
 
     Returns
     -------
-    list[str]
+    list[_Reason]
         One message for an invalid language tag or for text with no language, and
         one for a figure's description language that is not a valid tag; empty
         when the tags are fine.
@@ -1375,17 +1444,28 @@ def _language_problems(item: AnswerItem) -> list[str]:
     problems = []
     if item.language is not None and not is_language_tag(item.language):
         problems.append(
-            f"item {item.ref!r} has the language {item.language!r}, which is not "
-            'a valid BCP-47 tag, such as "en" or "ar"'
+            _Reason(
+                condition="invalid_language",
+                message=f"item {item.ref!r} has the language {item.language!r}, which "
+                'is not a valid BCP-47 tag, such as "en" or "ar"',
+            )
         )
     elif item.language is None and _has_text(item):
-        problems.append(f"item {item.ref!r} has text but no language")
+        problems.append(
+            _Reason(
+                condition="missing_language",
+                message=f"item {item.ref!r} has text but no language",
+            )
+        )
     figure = item.figure
     if figure is not None and not is_language_tag(figure.description_language):
         problems.append(
-            f"item {item.ref!r} has the description language "
-            f"{figure.description_language!r}, which is not a valid BCP-47 tag, such "
-            'as "en" or "ar"'
+            _Reason(
+                condition="description_language",
+                message=f"item {item.ref!r} has the description language "
+                f"{figure.description_language!r}, which is not a valid BCP-47 tag, "
+                'such as "en" or "ar"',
+            )
         )
     return problems
 
@@ -1538,7 +1618,7 @@ def _overlap(first: Sequence[int], second: Sequence[int]) -> int:
 
 def _piece_problems(
     pieces: Sequence[StylePiece] | None, *, text: str | None, where: str
-) -> list[str]:
+) -> list[_Reason]:
     """List what is wrong with the pieces that give a text's styles.
 
     An empty list of pieces counts as no styles, like null.
@@ -1554,7 +1634,7 @@ def _piece_problems(
 
     Returns
     -------
-    list[str]
+    list[_Reason]
         What is wrong, each as a clause after the item's name: pieces given for a
         null text, pieces that do not join to the text, and each color that is not
         ``#rrggbb``.
@@ -1563,18 +1643,30 @@ def _piece_problems(
     if not pieces:
         return []
     if text is None:
-        return [f"has {where} for a null text; give null styles for a null text"]
+        return [
+            _Reason(
+                condition="styles_without_text",
+                message=f"has {where} for a null text; give null styles for a null "
+                "text",
+            )
+        ]
     problems = []
     joined = "".join(piece.text for piece in pieces)
     if joined != text:
         problems.append(
-            f"has {where} whose pieces join to {_quoted(joined)}, not to the text "
-            f"{_quoted(text)}; split the text itself into pieces, so that joined they "
-            "give the text character for character"
+            _Reason(
+                condition="style_text",
+                message=f"has {where} whose pieces join to {_quoted(joined)}, not to "
+                f"the text {_quoted(text)}; split the text itself into pieces, so that "
+                "joined they give the text character for character",
+            )
         )
     problems += [
-        f"has {where} with the color {piece.color!r}, which is not #rrggbb"
-        for piece in pieces
+        _Reason(
+            condition=f"color:{index}",
+            message=f"has {where} with the color {piece.color!r}, which is not #rrggbb",
+        )
+        for index, piece in enumerate(pieces)
         if piece.color is not None and parse_color(piece.color) is None
     ]
     return problems
@@ -1952,23 +2044,25 @@ def _style_problems(item: AnswerItem) -> list[_Problem]:
     """
 
     problems = [
-        _Problem(problem)
-        for where, text, pieces in _styled_texts(item)
+        _Problem(condition=f"{path}:{problem.condition}", message=problem.message)
+        for path, where, text, pieces in _styled_texts(item)
         for problem in _piece_problems(pieces, text=text, where=where)
     ]
     field = item.field
     if field is not None and len(field.option_styles) != len(field.options):
         problems.append(
             _Problem(
-                f"has option_styles of length {len(field.option_styles)} for "
-                f"{len(field.options)} options; give one entry per option"
+                condition="option_styles_count",
+                message=f"has option_styles of length {len(field.option_styles)} for "
+                f"{len(field.options)} options; give one entry per option",
             )
         )
     rows = [] if item.table is None else item.table.rows
     problems += [
         _Problem(
-            f"has the fill {cell.fill!r} for row {row_number}, cell {cell_number}, "
-            "which is not #rrggbb"
+            condition=f"cell_fill:{row_number}:{cell_number}",
+            message=f"has the fill {cell.fill!r} for row {row_number}, cell "
+            f"{cell_number}, which is not #rrggbb",
         )
         for row_number, row in enumerate(rows, start=1)
         for cell_number, cell in enumerate(row, start=1)
@@ -2021,7 +2115,7 @@ def _styled_form(
 
 def _styled_texts(
     item: AnswerItem,
-) -> list[tuple[str, str | None, list[StylePiece] | None]]:
+) -> list[tuple[str, str, str | None, list[StylePiece] | None]]:
     """List an item's texts that carry styles, each with its pieces.
 
     Parameters
@@ -2031,35 +2125,47 @@ def _styled_texts(
 
     Returns
     -------
-    list[tuple[str, str | None, list[StylePiece] | None]]
-        What holds each text's pieces, for a message, the text and its pieces: the
+    list[tuple[str, str, str | None, list[StylePiece] | None]]
+        Each field's path, display name, text and pieces. The fields include the
         item's text, then each list entry, table cell, the figure's text and the
         field's prompt, value and options. The options are left out when
         ``option_styles`` does not have one entry per option.
     """
 
-    texts = [("styles", item.text, item.styles)]
+    texts = [("styles", "styles", item.text, item.styles)]
     texts += [
-        (f"styles for entry {number}", entry.text, entry.styles)
+        (f"entries/{number}", f"styles for entry {number}", entry.text, entry.styles)
         for number, entry in enumerate(item.entries or [], start=1)
     ]
     rows = [] if item.table is None else item.table.rows
     texts += [
-        (f"styles for row {row_number}, cell {cell_number}", cell.text, cell.styles)
+        (
+            f"table/{row_number}/{cell_number}",
+            f"styles for row {row_number}, cell {cell_number}",
+            cell.text,
+            cell.styles,
+        )
         for row_number, row in enumerate(rows, start=1)
         for cell_number, cell in enumerate(row, start=1)
     ]
     if item.figure is not None:
-        texts.append(("styles for the figure", item.figure.text, item.figure.styles))
+        texts.append(
+            ("figure", "styles for the figure", item.figure.text, item.figure.styles)
+        )
     field = item.field
     if field is not None:
         texts += [
-            ("prompt_styles", field.prompt, field.prompt_styles),
-            ("value_styles", field.value, field.value_styles),
+            ("field/prompt", "prompt_styles", field.prompt, field.prompt_styles),
+            ("field/value", "value_styles", field.value, field.value_styles),
         ]
         if len(field.option_styles) == len(field.options):
             texts += [
-                (f"option_styles for option {number}", option, pieces)
+                (
+                    f"field/options/{number}",
+                    f"option_styles for option {number}",
+                    option,
+                    pieces,
+                )
                 for number, (option, pieces) in enumerate(
                     zip(field.options, field.option_styles, strict=True), start=1
                 )
@@ -2088,8 +2194,14 @@ def _table_problems(table: AnswerTable) -> list[_Problem]:
     columns, cell_problems = _grid_problems(
         header_rows=table.header_rows, rows=table.rows
     )
-    problems = [_Problem(problem) for problem in cell_problems]
-    problems.extend(_Problem(message) for message in resolve_readings(table)[1])
+    problems = [
+        _Problem(condition=problem.condition, message=problem.message)
+        for problem in cell_problems
+    ]
+    problems.extend(
+        _Problem(condition=problem.condition, message=problem.message)
+        for problem in _resolved_readings(table)[1]
+    )
     if not any(table.rows):
         return problems
     if not any(cell.text and cell.text.strip() for row in table.rows for cell in row):
@@ -2159,7 +2271,7 @@ class Proposal(NamedTuple):
     position: int
     ref: str
     box: list[int]
-    problem: str | None
+    problem: _Reason | None
     ref_problem: str | None
 
 
@@ -2252,11 +2364,12 @@ def check_boxes(
             by_box[tuple(entry.box)].append(entry)
         if entry.problem is not None:
             failure = _failure(
-                "boxes",
-                f"{entry.kind} {entry.position} {entry.ref!r} has the box "
-                f"{entry.box}, which {entry.problem}",
+                check="boxes",
+                condition=entry.problem.condition,
                 context=context,
                 item_ref=entry.ref,
+                message=f"{entry.kind} {entry.position} {entry.ref!r} has the box "
+                f"{entry.box}, which {entry.problem}",
             )
             failure.details.update(kind=entry.kind, position=entry.position)
             failures.append(failure)
@@ -2318,11 +2431,12 @@ def check_captions(
         if item.role != ItemRole.CAPTION:
             failures += [
                 _failure(
-                    "captions",
-                    f"item {item.ref!r} sets {field} but its role is {item.role}; "
-                    "only captions set it",
+                    check="captions",
+                    condition=f"unexpected:{field}",
                     context=context,
                     item_ref=item.ref,
+                    message=f"item {item.ref!r} sets {field} but its role is "
+                    f"{item.role}; only captions set it",
                 )
                 for field, value in (
                     ("caption_of", item.caption_of),
@@ -2334,6 +2448,7 @@ def check_captions(
         if item.caption_of_page != _caption_page(context=context, item=item):
             failure = _failure(
                 check="captions",
+                condition="adjacent_page",
                 context=context,
                 item_ref=item.ref,
                 message=(
@@ -2348,10 +2463,11 @@ def check_captions(
         # since what a caption describes may not be an item on either page.
         failures += [
             _failure(
-                "captions",
-                f"caption {item.ref!r} {problem}",
+                check="captions",
+                condition=problem.condition,
                 context=context,
                 item_ref=item.ref,
+                message=f"caption {item.ref!r} {problem}",
                 strict=bool(item.caption_of),
             )
             for problem in _caption_problems(item, roles=roles)
@@ -2414,25 +2530,32 @@ def check_containers(
             continue
         failures.append(
             _failure(
-                "containers", message, context=context, item_ref=ref, strict=strict
+                check="containers",
+                condition="missing_container",
+                context=context,
+                item_ref=ref,
+                message=message,
+                strict=strict,
             )
         )
     failures += [
         _failure(
-            "containers",
-            f"container {ref!r} sits inside itself through its containers",
+            check="containers",
+            condition="container_cycle",
             context=context,
             item_ref=ref,
+            message=f"container {ref!r} sits inside itself through its containers",
         )
         for ref in _container_cycles(containers)
     ]
     failures += [
         _failure(
-            "containers",
-            f"container {container.ref!r} has the fill {container.fill!r}, which is "
-            "not #rrggbb",
+            check="containers",
+            condition="container_fill",
             context=context,
             item_ref=container.ref,
+            message=f"container {container.ref!r} has the fill {container.fill!r}, "
+            "which is not #rrggbb",
         )
         for container in answer.containers
         if container.fill is not None and parse_color(container.fill) is None
@@ -2479,20 +2602,23 @@ def check_content(
     for entry in proposals(answer):
         if entry.ref_problem:
             failure = _failure(
-                "content",
-                f"{entry.kind} {entry.position} ref {entry.ref!r} {entry.ref_problem}. "
-                "Give each item and container its own nonblank ref.",
+                check="content",
+                condition="duplicate_ref" if entry.ref.strip() else "blank_ref",
                 context=context,
                 item_ref=entry.ref,
+                message=f"{entry.kind} {entry.position} ref {entry.ref!r} "
+                f"{entry.ref_problem}. "
+                "Give each item and container its own nonblank ref.",
             )
             failure.details.update(kind=entry.kind, position=entry.position)
             failures.append(failure)
     failures += [
         _failure(
-            "content",
-            f"item {item.ref!r} {problem.message}",
+            check="content",
+            condition=problem.condition,
             context=context,
             item_ref=item.ref,
+            message=f"item {item.ref!r} {problem.message}",
             strict=problem.strict,
         )
         for item in answer.items
@@ -2505,6 +2631,7 @@ def check_content(
         if problem is not None:
             failure = _failure(
                 check="content",
+                condition=problem.condition,
                 context=context,
                 item_ref=item.ref,
                 message=f"item {item.ref!r} {problem}",
@@ -2766,14 +2893,23 @@ def check_labels(
                 f"item {item.ref!r} is a {item.kind} item with role {item.role}, but "
                 f"the label {label.name!r} is for role {label.role} and kinds {kinds}"
             )
-        failures.append(_failure("labels", message, context=context, item_ref=item.ref))
+        failures.append(
+            _failure(
+                check="labels",
+                condition="unknown_item_label" if label is None else "label_mismatch",
+                context=context,
+                item_ref=item.ref,
+                message=message,
+            )
+        )
     failures += [
         _failure(
-            "labels",
-            f"container {container.ref!r} has the label {container.label!r}, which "
-            f"is not in the profile; use one of {names}",
+            check="labels",
+            condition="unknown_container_label",
             context=context,
             item_ref=container.ref,
+            message=f"container {container.ref!r} has the label {container.label!r}, "
+            f"which is not in the profile; use one of {names}",
         )
         for container in answer.containers
         if container.label.casefold() not in labels
@@ -2808,8 +2944,14 @@ def check_languages(
     failures = []
     for item in answer.items:
         failures += [
-            _failure("languages", message, context=context, item_ref=item.ref)
-            for message in _language_problems(item)
+            _failure(
+                check="languages",
+                condition=problem.condition,
+                context=context,
+                item_ref=item.ref,
+                message=problem.message,
+            )
+            for problem in _language_problems(item)
         ]
     return failures
 

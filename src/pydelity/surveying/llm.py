@@ -219,11 +219,17 @@ class ModelSurvey:
         How the last request carried the PDF.
     attempts
         How many answers the model gave: 1 plus the retries used.
+    exhausted_strict
+        One digest for each strict failure kept on the last allowed attempt.
+    failures
+        The original marked failures before review or clipping.
     """
 
     answer: SurveyAnswer
     attachment: PdfAttachment
     attempts: int
+    exhausted_strict: list[str]
+    failures: dict[SurveyCheckName, list[CheckFailure]]
 
 
 @dataclass(frozen=True)
@@ -370,12 +376,13 @@ async def ask_model(step: SurveyStep, *, request: SurveyRequest) -> ModelSurvey:
     """
 
     config = step.config
+    retry_rule: RetryRule[SurveyCheckName] = RetryRule()
     agent = create_survey_agent(
         check_retries=config.advanced.survey.check_retries,
         checks=request.checks,
         instructions=request.prompts.system_message,
         model=request.ledger(step.model, agent=SURVEYOR),
-        retry_rule=RetryRule(),
+        retry_rule=retry_rule,
     )
     pdf = request.pdf(step)
     attachment = await attach(pdf=pdf, step=step)
@@ -391,6 +398,10 @@ async def ask_model(step: SurveyStep, *, request: SurveyRequest) -> ModelSurvey:
         answer=result.output,
         attachment=attachment,
         attempts=result.usage.requests,
+        exhausted_strict=retry_rule._exhausted_strict(
+            check_retries=config.advanced.survey.check_retries, result=result
+        ),
+        failures=retry_rule.kept,
     )
 
 

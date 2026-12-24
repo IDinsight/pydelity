@@ -90,8 +90,9 @@ from pydelity.proposing.validators import (
     ref_pointer,
     ref_target,
 )
-from pydelity.review import CheckFailure, ProjectionCheckName
+from pydelity.review import CheckFailure, ProjectionCheckName, _Reason
 from pydelity.utils.check_retries import failure_groups
+from pydelity.utils.fingerprints import fingerprint
 from pydelity.verifying.prompts import json_line
 
 # A schema node: a JSON object of a domain schema.
@@ -221,13 +222,19 @@ class _Walk:
         default_factory=dict
     )
     own_places: frozenset[str] | None = None
-    problems: dict[tuple[str, str], tuple[str, bool]] = field(default_factory=dict)
+    problems: dict[tuple[str, str], tuple[str, str, bool]] = field(default_factory=dict)
     trials: "dict[tuple[str, str, ArrayItems], tuple[tuple[str, str], ...]]" = field(
         default_factory=dict
     )
 
     def fail(
-        self, pointer: str, text: str, *, schema: str, strict: bool = True
+        self,
+        pointer: str,
+        text: str,
+        *,
+        condition: str,
+        schema: str,
+        strict: bool = True,
     ) -> None:
         """Record a value that does not fit, once for each location and problem.
 
@@ -237,6 +244,8 @@ class _Walk:
             The value's JSON Pointer.
         text
             What is wrong, without the value's location.
+        condition
+            Which constraint failed at this location.
         schema
             The JSON Pointer of the schema node that found it.
         strict
@@ -244,7 +253,7 @@ class _Walk:
             defines it.
         """
 
-        self.problems.setdefault((pointer, text), (schema, strict))
+        self.problems.setdefault((pointer, text), (condition, schema, strict))
 
     def result(self) -> "AnswerWalk":
         """Give what the walk found.
@@ -262,8 +271,18 @@ class _Walk:
             cited=dict(self.cited),
             item_nodes=dict(self.item_nodes),
             problems=[
-                Problem(pointer=pointer, schema_path=schema, strict=strict, text=text)
-                for (pointer, text), (schema, strict) in self.problems.items()
+                Problem(
+                    condition=condition,
+                    pointer=pointer,
+                    schema_path=schema,
+                    strict=strict,
+                    text=text,
+                )
+                for (pointer, text), (
+                    condition,
+                    schema,
+                    strict,
+                ) in self.problems.items()
             ],
             records=self.records,
         )
@@ -392,6 +411,8 @@ class Problem:
 
     Attributes
     ----------
+    condition
+        Which constraint failed at this location.
     pointer
         The value's JSON Pointer.
     schema_path
@@ -403,6 +424,7 @@ class Problem:
         What is wrong, without the value's location.
     """
 
+    condition: str
     pointer: str
     schema_path: str
     strict: bool
@@ -573,13 +595,18 @@ def _check_node(  # noqa: PLR0913 - each fact a value is checked with
     )
     problem = _types_problem(value, names=names) if names else None
     if problem is not None:
-        walk.fail(at, problem, schema=pointer)
+        walk.fail(condition="type", pointer=at, schema=pointer, text=problem)
     enum = node.get("enum")
     if copies or not isinstance(enum, list):
         return
     if not any(_equal(value, other) for other in enum):
         values = ", ".join(json_line(other) for other in enum)
-        walk.fail(at, f"{json_line(value)} is not one of {values}", schema=pointer)
+        walk.fail(
+            condition="enum",
+            pointer=at,
+            schema=pointer,
+            text=f"{json_line(value)} is not one of {values}",
+        )
 
 
 def _choose(  # noqa: PLR0913 - each fact a value is walked with
@@ -649,9 +676,10 @@ def _choose(  # noqa: PLR0913 - each fact a value is walked with
         for order, (_, _, problems) in enumerate(tried)
     ]
     walk.fail(
-        at,
-        " ".join(['the value fits none of the "anyOf" choices.', *notes]),
+        condition="any_of",
+        pointer=at,
         schema=pointer,
+        text=" ".join(['the value fits none of the "anyOf" choices.', *notes]),
     )
     return []
 
@@ -686,9 +714,10 @@ def _closed_problems(
         for name in names:
             if name not in named:
                 walk.fail(
-                    at,
-                    f"{json_line(name)} is not a property of this object",
+                    condition=f"extra:{name}",
+                    pointer=at,
                     schema=pointer,
+                    text=f"{json_line(name)} is not a property of this object",
                 )
 
 
@@ -745,10 +774,11 @@ def _copy_or_quote(
     else:
         walk.bad_forms.add(at)
         walk.fail(
-            at,
-            f"expected {_FORMS} with nothing else and at least one place in "
-            f'"from", got {json_line(value)}',
+            condition="verbatim_form",
+            pointer=at,
             schema=pointer,
+            text=f"expected {_FORMS} with nothing else and at least one place in "
+            f'"from", got {json_line(value)}',
         )
 
 
@@ -869,6 +899,7 @@ def _failure(  # noqa: PLR0913 - each fact a failure records
     check: ProjectionCheckName,
     problem: str,
     *,
+    condition: str | None = None,
     places: Iterable[str] = (),
     pointer: str,
     strict: bool = True,
@@ -882,6 +913,8 @@ def _failure(  # noqa: PLR0913 - each fact a failure records
         The check that failed.
     problem
         What is wrong, without the value's location.
+    condition
+        The cause when the same check can fail in several ways at this location.
     places
         The places the failure is about, if any.
     pointer
@@ -908,7 +941,7 @@ def _failure(  # noqa: PLR0913 - each fact a failure records
         message=f"{check}: at {_where(pointer)}, {problem}",
         page_index=None,
         strict=strict,
-    )
+    )._with_condition(condition)
 
 
 def _fits(value: JsonValue, *, name: str) -> bool:
@@ -1053,10 +1086,13 @@ def _place_failures(
             continue
         failures.append(
             _failure(
-                "places",
-                problem,
+                check="places",
+                condition=(
+                    "unknown_place" if reference not in places else "outside_window"
+                ),
                 places=[reference],
                 pointer=cited.pointer,
+                problem=problem,
                 window=window.id,
             )
         )
@@ -1218,7 +1254,12 @@ def _required_problems(  # noqa: PLR0913 - each fact a record is checked with
     if walk.cite is None:
         for pointer, name in _required_names(nodes):
             if name not in value:
-                walk.fail(at, f"the object has no {json_line(name)}", schema=pointer)
+                walk.fail(
+                    condition=f"required:{name}",
+                    pointer=at,
+                    schema=pointer,
+                    text=f"the object has no {json_line(name)}",
+                )
                 walk.missing.setdefault((at, name), named.get(name, []))
         return
     # A missing key field and a missing property under the window's own rule are not
@@ -1226,7 +1267,11 @@ def _required_problems(  # noqa: PLR0913 - each fact a record is checked with
     for name in item.keys:
         if name not in value:
             walk.fail(
-                at, f"the object has no {json_line(name)}", schema=home, strict=False
+                condition=f"key:{name}",
+                pointer=at,
+                schema=home,
+                strict=False,
+                text=f"the object has no {json_line(name)}",
             )
     if not item.by_places or not _held_in_window(walk, value):
         return
@@ -1241,13 +1286,14 @@ def _required_problems(  # noqa: PLR0913 - each fact a record is checked with
         )
         if empty is None:
             walk.fail(
-                at,
-                f"the object has no {json_line(name)}, which the answer form "
+                condition=f"required:{name}",
+                pointer=at,
+                schema=pointer,
+                strict=False,
+                text=f"the object has no {json_line(name)}, which the answer form "
                 "requires. Every place it cites is in the window's units, so no other "
                 "window's answer completes it. Give its value as the window or its "
                 "context prints it",
-                schema=pointer,
-                strict=False,
             )
 
 
@@ -1441,7 +1487,7 @@ def _verbatim_node(node: _Node) -> bool:
     return node.get("x-verbatim") is True and "string" in _types(node)
 
 
-def _verbatim_problem(cited: Cited, *, places: Mapping[str, Place]) -> str | None:
+def _verbatim_problem(cited: Cited, *, places: Mapping[str, Place]) -> _Reason | None:
     """Check a copy or a quote against the text of its places.
 
     Parameters
@@ -1453,7 +1499,7 @@ def _verbatim_problem(cited: Cited, *, places: Mapping[str, Place]) -> str | Non
 
     Returns
     -------
-    str | None
+    _Reason | None
         What is wrong, or ``None`` when it fits or names a place that is not in the
         document.
     """
@@ -1462,13 +1508,17 @@ def _verbatim_problem(cited: Cited, *, places: Mapping[str, Place]) -> str | Non
         return (
             None
             if checked_reading(cited, places=places) is not None
-            else "the reading must name a visible table and ordinal, quote its "
-            "complete text and cite its cells once each in first-use order"
+            else _Reason(
+                condition="reading",
+                message="the reading must name a visible table and ordinal, quote its "
+                "complete text and cite its cells once each in first-use order",
+            )
         )
     if cited.quote is not None and not whitespace_free_form(cited.quote):
-        return (
-            f"the quote {json_line(cited.quote)} holds no text once "
-            "whitespace is left out"
+        return _Reason(
+            condition="empty_quote",
+            message=f"the quote {json_line(cited.quote)} holds no text once "
+            "whitespace is left out",
         )
 
     source = resolve_text(cited.places, places=places, quote=cited.quote)
@@ -1477,23 +1527,28 @@ def _verbatim_problem(cited: Cited, *, places: Mapping[str, Place]) -> str | Non
         return (
             None
             if any(key not in places for key in cited.places)
-            else "the cited text includes a source outside this window"
+            else _Reason(
+                condition="outside_window",
+                message="the cited text includes a source outside this window",
+            )
         )
     if source.offsets is not None:
         return None
     if cited.kind == "quote":
         lines = [part.line for part in source.parts]
-        return (
-            f"the quote {json_line(cited.quote)} is not word for word in the "
+        return _Reason(
+            condition="quote_mismatch",
+            message=f"the quote {json_line(cited.quote)} is not word for word in the "
             f"printed lines of its places, {json_line(lines)}. Quote the text "
-            "as printed, or cite the places it comes from"
+            "as printed, or cite the places it comes from",
         )
     count = len(source.parts)
     holds = f"{count} texts" if count else "no printed text"
-    return (
-        f"the copy names {json_line(cited.places[0])}, which holds {holds}. "
+    return _Reason(
+        condition="copy_count",
+        message=f"the copy names {json_line(cited.places[0])}, which holds {holds}. "
         "Copy a place with one text, such as one of its entries or cells, "
-        "or quote the text"
+        "or quote the text",
     )
 
 
@@ -1605,15 +1660,19 @@ def _walk_citations(walk: _Walk, value: JsonValue, *, at: str, pointer: str) -> 
 
     if not isinstance(value, list):
         walk.fail(
-            at, f"expected an array of places, got {_kind(value)}", schema=pointer
+            condition="places_array",
+            pointer=at,
+            schema=pointer,
+            text=f"expected an array of places, got {_kind(value)}",
         )
         return
     for index, reference in enumerate(value):
         if not isinstance(reference, str):
             walk.fail(
-                f"{at}/{index}",
-                f"expected a place, got {_kind(reference)}",
+                condition="place_type",
+                pointer=f"{at}/{index}",
                 schema=pointer,
+                text=f"expected a place, got {_kind(reference)}",
             )
 
 
@@ -1886,16 +1945,23 @@ def run_projection_checks(
     return {
         "shape": [
             _failure(
-                "shape",
-                problem.text,
+                check="shape",
+                condition=fingerprint([problem.schema_path, problem.condition]),
                 pointer=problem.pointer,
+                problem=problem.text,
                 strict=problem.strict,
                 window=window.id,
             )
             for problem in walk.problems
         ]
         + [
-            _failure(check, problem, pointer=path, window=window.id)
+            _failure(
+                check=check,
+                condition=problem.condition,
+                pointer=path,
+                problem=problem.message,
+                window=window.id,
+            )
             for check, path, problem in attributes.failures
             if check == "shape"
         ],
@@ -1907,7 +1973,13 @@ def run_projection_checks(
             )
         ]
         + [
-            _failure(check, problem, pointer=path, window=window.id)
+            _failure(
+                check=check,
+                condition=problem.condition,
+                pointer=path,
+                problem=problem.message,
+                window=window.id,
+            )
             for check, path, problem in attributes.failures
             if check == "places"
         ],
@@ -1924,10 +1996,11 @@ def run_projection_checks(
         ],
         "verbatim": [
             _failure(
-                "verbatim",
-                problem,
+                check="verbatim",
+                condition=problem.condition,
                 places=found.places,
                 pointer=found.pointer,
+                problem=problem.message,
                 window=window.id,
             )
             for found, problem in verbatim

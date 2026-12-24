@@ -149,6 +149,8 @@ class WindowResult:
         The accepted answer.
     attempts
         How many answers the model gave: 1 plus the retries used.
+    exhausted_strict
+        One digest for each strict failure kept on the last allowed attempt.
     failures
         Each check's failures on the accepted answer, in the order the checks run,
         each with its ``left_because``.
@@ -158,6 +160,7 @@ class WindowResult:
 
     answer: WindowAnswer
     attempts: int
+    exhausted_strict: list[str]
     failures: dict[ProjectionCheckName, list[CheckFailure]]
     sent_back: list[SentBackAnswer]
 
@@ -227,6 +230,9 @@ async def ask_projector(request: WindowRequest, *, model: StepModel) -> WindowRe
     return WindowResult(
         answer=result.output,
         attempts=result.usage.requests,
+        exhausted_strict=retry_rule._exhausted_strict(
+            check_retries=model.settings.check_retries, result=result
+        ),
         failures=retry_rule.kept,
         sent_back=sent_back,
     )

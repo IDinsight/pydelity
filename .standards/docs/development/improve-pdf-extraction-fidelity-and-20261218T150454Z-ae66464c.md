@@ -24,14 +24,16 @@ The user approved the revised plan with SHA-256 prefix
 `d8b72bfc3d9741d4`, including the
 [reuse names](#proposed-reuse-names), [cost and restart cases](#request-counts-and-restart-checks)
 and locked `tony` style. The [two design revisions](#return-from-the-two-reuse-revisions)
-add 20 shared steps before DEV-053. Of 82 approved steps, 50 are complete
-and 32 pending. The 18 batches and 77 primary assignments are unchanged.
+add 20 shared steps before DEV-053. Of 82 approved steps, 51 are complete
+and 31 pending. The 18 batches and 77 primary assignments are unchanged.
 
 [DEV-063](#dev-063--check-the-actual-model-request-before-dispatch)
-checks the prepared request before dispatch. Pause for
+checks the prepared request before dispatch.
 [DEV-064](#dev-064--capture-which-strict-failures-survived-the-last-attempt)
-to capture terminal failures. Later steps retain originals, separate producer
-and reviewer decisions and reconstruct local outputs.
+captures each producer's original retry decision. Pause before
+[DEV-065](#dev-065--keep-the-survey-and-page-answers-before-normalization)
+to keep survey and page originals. Later steps separate producer and
+reviewer decisions and reconstruct local outputs.
 A newly strict failure on a needed original can require a fresh call under
 normal spending controls. A proven exhausted occurrence alone costs no more.
 Keep `STEPWISE`, `AFTER_IMPLEMENTATION`, no increment and `FULL_DELIVERABLE`.
@@ -16108,7 +16110,7 @@ env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src \
 
 ### DEV-064 — Capture which strict failures survived the last attempt
 
-`Status`: `PENDING` `Depends On`: `DEV-063, DEV-040, DEV-046, DEV-050`
+`Status`: `DONE` `Depends On`: `DEV-063, DEV-040, DEV-046, DEV-050`
 `Acceptance`:
 `AC-027, AC-028, AC-029, AC-031`
 
@@ -16137,6 +16139,106 @@ real rule decisions with zero and two retries, format errors, repeated
 non-strict failures, a late pass and a final mixed failure. Reorder or
 reword findings, double an occurrence, then change only the reason at the
 same text ID. Compare each window and judgment independently.
+
+**Developer results**
+
+- **Problem and correction.** Rechecking a clipped survey, a reviewed window
+  or a marked finding loses the producer's actual retry decision. Each
+  producer now takes `exhausted_strict` from its live `RetryRule` on success.
+  The run ID, retry position, limit, last-attempt flag and completed request
+  count must agree. Early stops and clean final answers give `[]`. Each
+  survey producer keeps its bounds and original marks even if just the review
+  splits. Fresh chain windows retain separate results. The two break judgments
+  use separate rules. Reused windows supply no new decision.
+- **Comparison.** A digest covers the check, page, stable structured details
+  and any distinguishing validator condition. Sorting preserves duplicates.
+  The condition follows a marked copy in memory and stays outside the displayed
+  failure, serialized fields and live `_key`. Ordinary repetition is unchanged.
+  Saved originals start in DEV-065. DEV-070 writes the request index. No
+  change here to saved formats, reuse, spending, tests or dependencies.
+- **Assessed tree.** Ran in `/Users/tzz/Projects/private/idi/pydelity` on
+  `tz6/evals` at `10d2387963352b192e87526858403d72ee362909`. SHA-256 of
+  `git diff HEAD -- src/pydelity` was
+  `e8188ddf841c93b5b2754a7fb1a57bd203c9292c78c0e0bf494c8c56b2d0026f`.
+  Changed `review.py`, `utils/check_retries.py`, `assembling/chains.py`,
+  `extracting/readings.py`, `projecting/support.py`, `surveying/survey.py`
+  and both `llm.py` and `validators.py` in `assembling`, `extracting`,
+  `projecting`, `proposing`, `surveying`, `translating` and `verifying`.
+  Only this plan and the workflow state changed outside those 20 modules.
+- **Required checks.** The following command exited 1 before and after,
+  both times with 21 passes and two failures. `test_survey.py:268` expects
+  the provider's rejection in CLI output. Line 702 expects page and label
+  details in that output. Both diagnostics remain limited.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src \
+  .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=line --disable-warnings --show-capture=no \
+  tests/pydelity/utils/test_check_retries.py tests/pydelity/surveying/test_survey.py
+```
+
+- **Additional selections.** Replaced the two paths with
+  `tests/pydelity/{verifying,extracting,surveying,proposing}/test_validators.py`
+  and `tests/pydelity/extracting/test_readings.py`. Compared against
+  `git archive 10d2387963352b192e87526858403d72ee362909 src/pydelity` in
+  a temporary directory. Used `.venv/bin/python -B -u -` and separate
+  `.venv/bin/python -B -c` processes with `pytest.main`, the same flags
+  and checked import paths. Both runs had 67 passes and the same 55 failures
+  by test ID. There were 54 validation errors in break tests. The item
+  fixture omits `container_status`. One caption assertion omits the checks
+  for nonexistent adjacent pages. No new failures. Another 14 cases passed
+  with the same flags on the current source, selected under `tests/pydelity/`.
+
+```text
+assembling/test_chains.py::test_a_merged_row_that_breaks_the_split_row_is_sent_back_with_what_it_breaks
+assembling/test_chains.py::test_a_spanning_cell_that_breaks_its_rules_is_sent_back_with_what_it_breaks
+assembling/test_chains.py::test_a_label_through_a_split_row_off_the_merged_row_or_in_a_copied_row_is_sent_back
+projecting/test_projection.py::test_a_failing_answer_is_sent_back_and_kept_with_its_failures_listed
+projecting/test_projection.py::test_the_verifier_s_correction_is_kept_only_when_it_passes_every_check
+translating/test_translation.py::test_a_translation_answer_missing_a_text_is_sent_back_then_kept_and_listed
+translating/test_translation.py::test_a_translation_verifier_correction_that_passes_the_check_is_used
+```
+
+- **Offline probes.** Used
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  and `-c` with in-memory probes, temporary directories, local `MockProviders`,
+  dummy keys and a guard against nonlocal connections. Used synthetic inputs
+  and the 85,909-byte public fixture `irs_form_1040a_1965_scan.pdf`. With
+  no retries one strict failure gave one digest. With two retries an early
+  pass, a pass on attempt three and a repeated non-strict failure on attempt
+  two all gave none. A mixed third answer retained the two different marks
+  and one strict digest. Two format errors then two identical strict
+  occurrences gave two digests. Ending with unusable replies gave no decision.
+  Rejected mismatched runs, counts, budgets and marks made without a live
+  decision.
+- **Cause and location.** Reordering, rewording and decorating findings left
+  their digests unchanged. Doubling one preserved both occurrences. Changing
+  the check, page, text ID, pointer or places changed the digest. Blank words
+  and mismatched styles at one ID were distinct for plain and translated
+  text. So were a type and enum error at one pointer, two join fields on one
+  item and two strict causes at one caption target on current-format pages.
+  The accompanying non-strict caption finding contributed nothing.
+- **Boundaries.** All seven stages completed on the three local provider
+  profiles with verification, French translation and an initial malformed
+  survey reply. Each run used 21 simulated responses and produced 11 decisions.
+  Separate probes gave the judge and verifier different strict causes at the
+  same item and did the same for two reviewed chain windows. All three profiles
+  retained separate results. With the same pytest flags via `pytest.main`,
+  `tests/pydelity/test_context_window.py` passed all 11 cases. Observed one
+  survey original with two reviews, two originals with two reviews, and
+  three strict findings on a range before clipping.
+- **Engineering checks.** `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise` and `git diff --check`
+  passed. `.venv/bin/interrogate -c /dev/null -f 100` on the changed modules
+  gave 100%. Both `PYTHONPATH=src .venv/bin/python -B -c` and
+  `.venv/bin/python -I -B -c` verified all 20 module paths and passed all
+  114 examples via `doctest.testmod` on Python 3.13.9.
+- **Limits and pause.** No live model calls, charges, private runs,
+  obscured-content recovery or formal verification. Pause for DEV-065 with
+  51 of 82 steps complete. Keep the recovery frame and Group 7 dispositions
+  unchanged. Suggested commit
+  `fix(retries): capture strict failures kept at the retry limit`.
 
 ---
 

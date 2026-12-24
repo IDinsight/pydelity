@@ -26,13 +26,15 @@ from pydelity.translating.schemas import TranslationAnswer
 from pydelity.utils.check_retries import failure_groups
 
 
-def _failure(message: str, *, text_id: str) -> CheckFailure:
+def _failure(message: str, *, condition: str, text_id: str) -> CheckFailure:
     """Make a ``translations`` failure whose message starts with the check's name.
 
     Parameters
     ----------
     message
         What is wrong.
+    condition
+        The cause when the same check can fail in several ways at this location.
     text_id
         The ID of the text the problem is about.
 
@@ -48,7 +50,7 @@ def _failure(message: str, *, text_id: str) -> CheckFailure:
         message=f"translations: {message}",
         page_index=None,
         strict=True,
-    )
+    )._with_condition(condition)
 
 
 def check_results(
@@ -118,8 +120,9 @@ def check_translations(
     counts = Counter(text.id for text in answer.texts)
     failures = [
         _failure(
-            f"texts[{index}] names {text.id}, which is not a text in this batch. "
-            "Give translations only for the IDs listed",
+            condition="unknown_id",
+            message=f"texts[{index}] names {text.id}, which is not a text in this "
+            "batch. Give translations only for the IDs listed",
             text_id=text.id,
         )
         for index, text in enumerate(answer.texts)
@@ -130,20 +133,24 @@ def check_translations(
         if count > 1:
             failures.append(
                 _failure(
-                    f"{text_id} is given {count} times in texts. Give each ID once",
+                    condition="duplicate_id",
+                    message=f"{text_id} is given {count} times in texts. Give each ID "
+                    "once",
                     text_id=text_id,
                 )
             )
         elif not count:
             failures.append(
                 _failure(
-                    f"{text_id} has no translation. Give every ID listed",
+                    condition="missing_id",
+                    message=f"{text_id} has no translation. Give every ID listed",
                     text_id=text_id,
                 )
             )
     failures += [
         _failure(
-            f"{text.id} has a blank translation. Give the full translation",
+            condition="blank_translation",
+            message=f"{text.id} has a blank translation. Give the full translation",
             text_id=text.id,
         )
         for text in answer.texts
@@ -157,7 +164,8 @@ def check_translations(
     ]
     failures += [
         _failure(
-            f"{text.id} has translation_styles whose pieces do not join to its "
+            condition="translation_styles",
+            message=f"{text.id} has translation_styles whose pieces do not join to its "
             "translation. Split the translation itself into pieces, so that joined "
             "they give it character for character, spaces and line breaks included",
             text_id=text.id,

@@ -40,7 +40,7 @@ from pydantic import JsonValue
 # Package Library
 from pydelity.assembling.schemas import DocumentFile, SchemaCheckResult
 from pydelity.proposing.schemas import MappingAnswer, ProposalAnswer
-from pydelity.review import CheckFailure, SchemaCheckName
+from pydelity.review import CheckFailure, SchemaCheckName, _Reason
 from pydelity.utils.check_retries import failure_groups
 from pydelity.utils.fingerprints import fingerprint
 
@@ -112,7 +112,7 @@ OTHER_TEXT_SCHEMA: dict[str, JsonValue] = {
 POSITION_KEY = "position"
 
 
-def _additional_properties_problems(value: JsonValue) -> list[str]:
+def _additional_properties_problems(value: JsonValue) -> list[_Reason]:
     """Check an ``additionalProperties`` value.
 
     Parameters
@@ -122,14 +122,23 @@ def _additional_properties_problems(value: JsonValue) -> list[str]:
 
     Returns
     -------
-    list[str]
+    list[_Reason]
         A problem unless the value is ``false``.
     """
 
-    return [] if value is False else ['"additionalProperties" must be false']
+    return (
+        []
+        if value is False
+        else [
+            _Reason(
+                condition="additional_properties",
+                message='"additionalProperties" must be false',
+            )
+        ]
+    )
 
 
-def _any_of_problems(value: JsonValue) -> list[str]:
+def _any_of_problems(value: JsonValue) -> list[_Reason]:
     """Check an ``anyOf`` value.
 
     Parameters
@@ -139,13 +148,18 @@ def _any_of_problems(value: JsonValue) -> list[str]:
 
     Returns
     -------
-    list[str]
+    list[_Reason]
         A problem unless the value is a non-empty list of objects.
     """
 
     if isinstance(value, list) and value and all(isinstance(v, dict) for v in value):
         return []
-    return ['"anyOf" must be a non-empty list of schema objects']
+    return [
+        _Reason(
+            condition="any_of",
+            message='"anyOf" must be a non-empty list of schema objects',
+        )
+    ]
 
 
 def _array_item(node: _Node, *, schema: _Node) -> _Node | None:
@@ -221,12 +235,14 @@ def _before_first_heading_failures(
     units = _before_first_heading(document)
     entry = answer.before_first_heading
     if entry is None and units:
+        condition = "missing_entry"
         message = (
             "before_first_heading is null, but the document has text before its "
             f"first heading, such as {units[0]}. Give the JSON Pointer of the schema "
             "node that text fills, or a reason to leave it out"
         )
     elif entry is not None and not units:
+        condition = "unexpected_entry"
         message = (
             "before_first_heading is given, but the document has no text before its "
             "first heading. Set it to null"
@@ -239,8 +255,16 @@ def _before_first_heading_failures(
         )
         if problem is None:
             return []
+        condition = problem.condition
         message = f"before_first_heading {problem}"
-    return [_failure("sections", message, before_first_heading=True)]
+    return [
+        _failure(
+            before_first_heading=True,
+            check="sections",
+            condition=condition,
+            message=message,
+        )
+    ]
 
 
 def _children(pointer: str, *, node: _Node, root: bool) -> list[tuple[str, _Node]]:
@@ -389,7 +413,7 @@ def _convert(value: Any, *, pointer: str, problems: list[str]) -> JsonValue:  # 
     return value
 
 
-def _description_problems(value: JsonValue) -> list[str]:
+def _description_problems(value: JsonValue) -> list[_Reason]:
     """Check a ``description`` value.
 
     Parameters
@@ -399,14 +423,20 @@ def _description_problems(value: JsonValue) -> list[str]:
 
     Returns
     -------
-    list[str]
+    list[_Reason]
         A problem unless the value is a string.
     """
 
-    return [] if isinstance(value, str) else ['"description" must be a string']
+    return (
+        []
+        if isinstance(value, str)
+        else [
+            _Reason(condition="description", message='"description" must be a string')
+        ]
+    )
 
 
-def _entry_problem(*, path: str | None, reason: str | None) -> str | None:
+def _entry_problem(*, path: str | None, reason: str | None) -> _Reason | None:
     """Check that an entry has a schema path or a reason, but not both.
 
     Parameters
@@ -418,22 +448,28 @@ def _entry_problem(*, path: str | None, reason: str | None) -> str | None:
 
     Returns
     -------
-    str | None
+    _Reason | None
         The problem, or ``None`` when there is none.
     """
 
     if path is None and reason is None:
-        return (
-            "has neither a path nor a reason. Give the JSON Pointer of the schema "
-            "node it fills, or a reason to leave it out"
+        return _Reason(
+            condition="empty_entry",
+            message="has neither a path nor a reason. Give the JSON Pointer of the "
+            "schema node it fills, or a reason to leave it out",
         )
     if path is not None and reason is not None:
-        return (
-            "has both a path and a reason. Give the JSON Pointer of the schema node "
-            "it fills, or a reason to leave it out, and set the other to null"
+        return _Reason(
+            condition="path_and_reason",
+            message="has both a path and a reason. Give the JSON Pointer of the schema "
+            "node "
+            "it fills, or a reason to leave it out, and set the other to null",
         )
     if reason is not None and not reason.strip():
-        return "has a blank reason. Say why it is left out"
+        return _Reason(
+            condition="blank_reason",
+            message="has a blank reason. Say why it is left out",
+        )
     return None
 
 
@@ -461,7 +497,7 @@ def _enum_key(value: JsonValue) -> tuple[str, JsonValue]:
     return "null", value
 
 
-def _enum_problems(value: JsonValue) -> list[str]:
+def _enum_problems(value: JsonValue) -> list[_Reason]:
     """Check an ``enum`` value.
 
     Parameters
@@ -471,23 +507,33 @@ def _enum_problems(value: JsonValue) -> list[str]:
 
     Returns
     -------
-    list[str]
+    list[_Reason]
         A problem unless the value is a non-empty list, one for each value that is
         not a string, a finite number, a boolean or null, and one when a value is
         listed twice.
     """
 
     if not isinstance(value, list) or not value:
-        return ['"enum" must be a non-empty list']
+        return [
+            _Reason(condition="empty_enum", message='"enum" must be a non-empty list')
+        ]
     problems = [
-        f'"enum" holds {_JSON_LINE(item)}, which is not a string, number, boolean or '
-        "null"
+        _Reason(
+            condition="enum_type",
+            message=f'"enum" holds {_JSON_LINE(item)}, which is not a string, number, '
+            "boolean or null",
+        )
         for item in value
         if not _enum_value(item)
     ]
     keys = [_enum_key(item) for item in value if _enum_value(item)]
     if len(set(keys)) < len(keys):
-        problems.append('"enum" lists a value more than once')
+        problems.append(
+            _Reason(
+                condition="duplicate_enum",
+                message='"enum" lists a value more than once',
+            )
+        )
     return problems
 
 
@@ -515,6 +561,7 @@ def _failure(  # noqa: PLR0913 - each detail a failure can name
     message: str,
     *,
     before_first_heading: bool = False,
+    condition: str | None = None,
     part: str | None = None,
     path: str | None = None,
     section: str | None = None,
@@ -531,6 +578,8 @@ def _failure(  # noqa: PLR0913 - each detail a failure can name
     before_first_heading
         Whether the problem is about the entry for the text before the first
         heading.
+    condition
+        The cause when the same check can fail in several ways at this location.
     part
         The ID of the unit or box whose entry the problem is about, if any.
     path
@@ -561,7 +610,7 @@ def _failure(  # noqa: PLR0913 - each detail a failure can name
         message=f"{check}: {message}",
         page_index=None,
         strict=strict,
-    )
+    )._with_condition(condition)
 
 
 def _follow_refs(pointer: str, *, node: _Node, schema: _Node) -> tuple[str, _Node]:
@@ -602,7 +651,7 @@ def _follow_refs(pointer: str, *, node: _Node, schema: _Node) -> tuple[str, _Nod
         pointer, node = ref_pointer(ref), target
 
 
-def _items_problems(value: JsonValue) -> list[str]:
+def _items_problems(value: JsonValue) -> list[_Reason]:
     """Check an ``items`` value.
 
     Parameters
@@ -612,11 +661,15 @@ def _items_problems(value: JsonValue) -> list[str]:
 
     Returns
     -------
-    list[str]
+    list[_Reason]
         A problem unless the value is an object.
     """
 
-    return [] if isinstance(value, dict) else ['"items" must be a schema object']
+    return (
+        []
+        if isinstance(value, dict)
+        else [_Reason(condition="items", message='"items" must be a schema object')]
+    )
 
 
 def _json_type(value: JsonValue) -> str:
@@ -644,7 +697,7 @@ def _json_type(value: JsonValue) -> str:
     return "null"
 
 
-def _key_problems(node: _Node, *, item: _Node) -> list[str]:
+def _key_problems(node: _Node, *, item: _Node) -> list[_Reason]:
     """Check the ``x-key`` of an array of objects.
 
     Parameters
@@ -656,7 +709,7 @@ def _key_problems(node: _Node, *, item: _Node) -> list[str]:
 
     Returns
     -------
-    list[str]
+    list[_Reason]
         No problem for ``"position"``. Otherwise a problem when ``x-key`` is missing
         or is not a non-empty list of strings, one when it names a field twice, and
         one for each field it names that is not a property of the item or not in
@@ -664,7 +717,12 @@ def _key_problems(node: _Node, *, item: _Node) -> list[str]:
     """
 
     if "x-key" not in node:
-        return [f'the array of objects has no "x-key". {_KEY_FORMS}']
+        return [
+            _Reason(
+                condition="missing_key",
+                message=f'the array of objects has no "x-key". {_KEY_FORMS}',
+            )
+        ]
     keys = node["x-key"]
     if keys == POSITION_KEY:
         return []
@@ -674,31 +732,47 @@ def _key_problems(node: _Node, *, item: _Node) -> list[str]:
         or not all(isinstance(key, str) for key in keys)
     ):
         return [
-            '"x-key" is neither "position" nor a non-empty list of item field names. '
-            f"{_KEY_FORMS}"
+            _Reason(
+                condition="key_form",
+                message='"x-key" is neither "position" nor a non-empty list of item '
+                f"field names. {_KEY_FORMS}",
+            )
         ]
     names = [key for key in keys if isinstance(key, str)]
 
     problems = []
     if len(set(names)) < len(names):
-        problems.append('"x-key" lists a field more than once')
+        problems.append(
+            _Reason(
+                condition="duplicate_field",
+                message='"x-key" lists a field more than once',
+            )
+        )
     properties = item.get("properties")
     required = item.get("required")
     for name in dict.fromkeys(names):
         if not isinstance(properties, dict) or name not in properties:
             problems.append(
-                f'"x-key" names "{name}", which is not a property of the items'
+                _Reason(
+                    condition=f"unknown_field:{name}",
+                    message=f'"x-key" names "{name}", which is not a property of the '
+                    "items",
+                )
             )
         elif not isinstance(required, list) or name not in required:
             problems.append(
-                f'"x-key" names "{name}", which is not in the items\' "required"'
+                _Reason(
+                    condition=f"optional_field:{name}",
+                    message=f'"x-key" names "{name}", which is not in the items\' '
+                    '"required"',
+                )
             )
     return problems
 
 
 def _keyword_problems(
     key: str, value: JsonValue, *, node: _Node, schema: _Node
-) -> list[str]:
+) -> list[_Reason]:
     """Check one keyword of a schema node.
 
     Parameters
@@ -714,12 +788,16 @@ def _keyword_problems(
 
     Returns
     -------
-    list[str]
+    list[_Reason]
         The keyword's problems, or one when it is not an accepted keyword.
     """
 
     if key == "$defs" and node is not schema:
-        return ['"$defs" is accepted only at the root']
+        return [
+            _Reason(
+                condition="nested_defs", message='"$defs" is accepted only at the root'
+            )
+        ]
     if key in ("$defs", "properties"):
         return _named_nodes_problems(value, keyword=key)
     if key == "$ref":
@@ -730,8 +808,11 @@ def _keyword_problems(
     if rule is None:
         accepted = ", ".join(f'"{keyword}"' for keyword in ACCEPTED_KEYWORDS)
         return [
-            f'"{key}" is not an accepted keyword. Use only {accepted}, and '
-            'annotations whose names start with "x-"'
+            _Reason(
+                condition="unknown_keyword",
+                message=f'"{key}" is not an accepted keyword. Use only {accepted}, and '
+                'annotations whose names start with "x-"',
+            )
         ]
     return rule(value)
 
@@ -821,7 +902,7 @@ def _links(schema: _Node) -> dict[str, list[str]]:
     return links
 
 
-def _named_nodes_problems(value: JsonValue, *, keyword: str) -> list[str]:
+def _named_nodes_problems(value: JsonValue, *, keyword: str) -> list[_Reason]:
     """Check a ``properties`` or ``$defs`` value.
 
     Parameters
@@ -833,15 +914,24 @@ def _named_nodes_problems(value: JsonValue, *, keyword: str) -> list[str]:
 
     Returns
     -------
-    list[str]
+    list[_Reason]
         A problem unless the value is an object, and one for each of its names
         whose value is not an object.
     """
 
     if not isinstance(value, dict):
-        return [f'"{keyword}" must be an object that maps names to schema objects']
+        return [
+            _Reason(
+                condition="node_map",
+                message=f'"{keyword}" must be an object that maps names to schema '
+                "objects",
+            )
+        ]
     return [
-        f'"{keyword}" gives "{name}" a value that is not a schema object'
+        _Reason(
+            condition=f"node_type:{name}",
+            message=f'"{keyword}" gives "{name}" a value that is not a schema object',
+        )
         for name, child in value.items()
         if not isinstance(child, dict)
     ]
@@ -898,7 +988,7 @@ def _parse(data: bytes) -> tuple[JsonValue, list[str]]:
     return value, problems
 
 
-def _printed_key_problems(field: _Node) -> list[str]:
+def _printed_key_problems(field: _Node) -> list[_Reason]:
     """Check that a key field of a proposed schema holds a value the document prints.
 
     Parameters
@@ -908,7 +998,7 @@ def _printed_key_problems(field: _Node) -> list[str]:
 
     Returns
     -------
-    list[str]
+    list[_Reason]
         A problem when the field has no ``type``, or one that includes ``null``,
         one when its ``enum`` holds ``null``, and one when it has neither
         ``x-verbatim: true`` nor an ``enum``.
@@ -918,13 +1008,22 @@ def _printed_key_problems(field: _Node) -> list[str]:
     enum = field.get("enum")
     problems = []
     if not types:
-        problems.append('has no "type"')
+        problems.append(_Reason(condition="missing_type", message='has no "type"'))
     elif "null" in types:
-        problems.append('can be null by its "type"')
+        problems.append(
+            _Reason(condition="nullable_type", message='can be null by its "type"')
+        )
     if isinstance(enum, list) and None in enum:
-        problems.append('can be null by its "enum"')
+        problems.append(
+            _Reason(condition="nullable_enum", message='can be null by its "enum"')
+        )
     if field.get("x-verbatim") is not True and not isinstance(enum, list):
-        problems.append('has neither "x-verbatim": true nor an "enum"')
+        problems.append(
+            _Reason(
+                condition="no_printed_value",
+                message='has neither "x-verbatim": true nor an "enum"',
+            )
+        )
     return problems
 
 
@@ -983,7 +1082,7 @@ def _record_types(schema: _Node) -> set[str]:
     return names
 
 
-def _ref_problems(value: JsonValue, *, schema: _Node) -> list[str]:
+def _ref_problems(value: JsonValue, *, schema: _Node) -> list[_Reason]:
     """Check a ``$ref`` value.
 
     Parameters
@@ -995,7 +1094,7 @@ def _ref_problems(value: JsonValue, *, schema: _Node) -> list[str]:
 
     Returns
     -------
-    list[str]
+    list[_Reason]
         A problem unless the value is ``#`` or ``#/$defs/<name>`` naming an entry
         of the root's ``$defs``.
     """
@@ -1003,12 +1102,16 @@ def _ref_problems(value: JsonValue, *, schema: _Node) -> list[str]:
     if isinstance(value, str) and ref_target(value, schema=schema) is not None:
         return []
     return [
-        f'"$ref" {_JSON_LINE(value)} names no schema. Use "#" for the root, or '
-        '"#/$defs/<name>" for an entry of the root\'s "$defs"'
+        _Reason(
+            condition="ref",
+            message=f'"$ref" {_JSON_LINE(value)} names no schema. Use "#" for the '
+            "root, or "
+            '"#/$defs/<name>" for an entry of the root\'s "$defs"',
+        )
     ]
 
 
-def _required_problems(value: JsonValue, *, node: _Node) -> list[str]:
+def _required_problems(value: JsonValue, *, node: _Node) -> list[_Reason]:
     """Check a ``required`` value.
 
     Parameters
@@ -1020,23 +1123,41 @@ def _required_problems(value: JsonValue, *, node: _Node) -> list[str]:
 
     Returns
     -------
-    list[str]
+    list[_Reason]
         A problem unless the value is a list of strings, one when it names a
         property twice, and one for each name not in the node's ``properties``.
     """
 
     if not isinstance(value, list):
-        return ['"required" must be a list of property names']
+        return [
+            _Reason(
+                condition="required_list",
+                message='"required" must be a list of property names',
+            )
+        ]
     names = [name for name in value if isinstance(name, str)]
     if len(names) < len(value):
-        return ['"required" must be a list of property names']
+        return [
+            _Reason(
+                condition="required_names",
+                message='"required" must be a list of property names',
+            )
+        ]
 
     problems = []
     if len(set(names)) < len(names):
-        problems.append('"required" lists a name more than once')
+        problems.append(
+            _Reason(
+                condition="duplicate_required",
+                message='"required" lists a name more than once',
+            )
+        )
     properties = node.get("properties")
     problems.extend(
-        f'"required" names "{name}", which is not in "properties"'
+        _Reason(
+            condition=f"unknown_required:{name}",
+            message=f'"required" names "{name}", which is not in "properties"',
+        )
         for name in dict.fromkeys(names)
         if not isinstance(properties, dict) or name not in properties
     )
@@ -1178,7 +1299,7 @@ def _string_node(node: _Node) -> bool:
     return value == "string"
 
 
-def _type_problems(value: JsonValue) -> list[str]:
+def _type_problems(value: JsonValue) -> list[_Reason]:
     """Check a ``type`` value.
 
     Parameters
@@ -1188,7 +1309,7 @@ def _type_problems(value: JsonValue) -> list[str]:
 
     Returns
     -------
-    list[str]
+    list[_Reason]
         A problem unless the value is a JSON type's name or a non-empty list of
         distinct ones.
     """
@@ -1199,9 +1320,18 @@ def _type_problems(value: JsonValue) -> list[str]:
     names = [name for name in listed if isinstance(name, str) and name in _TYPES]
     if not names or len(names) < len(listed):
         types = ", ".join(f'"{name}"' for name in _TYPES)
-        return [f'"type" must be one of {types}, or a non-empty list of them']
+        return [
+            _Reason(
+                condition="invalid_type",
+                message=f'"type" must be one of {types}, or a non-empty list of them',
+            )
+        ]
     if len(set(names)) < len(names):
-        return ['"type" lists a type more than once']
+        return [
+            _Reason(
+                condition="duplicate_type", message='"type" lists a type more than once'
+            )
+        ]
     return []
 
 
@@ -1223,7 +1353,7 @@ def _where(pointer: str) -> str:
 
 
 # How to check the keywords whose value is checked on its own.
-_VALUE_RULES: dict[str, Callable[[JsonValue], list[str]]] = {
+_VALUE_RULES: dict[str, Callable[[JsonValue], list[_Reason]]] = {
     "additionalProperties": _additional_properties_problems,
     "anyOf": _any_of_problems,
     "description": _description_problems,
@@ -1333,11 +1463,21 @@ def check_keys(schema: _Node) -> list[CheckFailure]:
         if item is not None:
             problems = _key_problems(node, item=item)
         elif "x-key" in node:
-            problems = ['"x-key" is only for arrays of objects. Remove it']
+            problems = [
+                _Reason(
+                    condition="unexpected_key",
+                    message='"x-key" is only for arrays of objects. Remove it',
+                )
+            ]
         else:
             continue
         failures.extend(
-            _failure("keys", f"at {_where(pointer)}, {problem}", path=pointer)
+            _failure(
+                check="keys",
+                condition=problem.condition,
+                message=f"at {_where(pointer)}, {problem}",
+                path=pointer,
+            )
             for problem in problems
         )
     return failures
@@ -1372,14 +1512,24 @@ def check_keywords(schema: _Node) -> list[CheckFailure]:
     failures = []
     if schema.get("type") != "object":
         failures.append(
-            _failure("keywords", 'at the root, "type" must be "object"', path="")
+            _failure(
+                check="keywords",
+                condition="root_type",
+                message='at the root, "type" must be "object"',
+                path="",
+            )
         )
     for pointer, node in schema_nodes(schema):
         for key, value in node.items():
             if key.startswith("x-"):
                 continue
             failures.extend(
-                _failure("keywords", f"at {_where(pointer)}, {problem}", path=pointer)
+                _failure(
+                    check="keywords",
+                    condition=fingerprint([key, problem.condition]),
+                    message=f"at {_where(pointer)}, {problem}",
+                    path=pointer,
+                )
                 for problem in _keyword_problems(key, value, node=node, schema=schema)
             )
     return failures
@@ -1414,8 +1564,10 @@ def check_other_text(schema: _Node) -> list[CheckFailure]:
     if not isinstance(properties, dict) or "other_text" not in properties:
         failures.append(
             _failure(
-                "other_text",
-                'the root\'s "properties" have no "other_text". Add it with this '
+                check="other_text",
+                condition="missing_other_text",
+                message='the root\'s "properties" have no "other_text". Add it with '
+                "this "
                 f"schema: {_JSON_LINE(OTHER_TEXT_SCHEMA)}",
                 path="",
             )
@@ -1430,9 +1582,10 @@ def check_other_text(schema: _Node) -> list[CheckFailure]:
             path = f"{pointer}/properties/other_text"
             failures.append(
                 _failure(
-                    "other_text",
-                    f'at {path}, the schema is not the one every "other_text" has. '
-                    f"Use this schema: {_JSON_LINE(OTHER_TEXT_SCHEMA)}",
+                    check="other_text",
+                    condition="other_text_schema",
+                    message=f'at {path}, the schema is not the one every "other_text" '
+                    f"has. Use this schema: {_JSON_LINE(OTHER_TEXT_SCHEMA)}",
                     path=path,
                 )
             )
@@ -1480,15 +1633,23 @@ def check_parts(answer: _Answer, *, document: DocumentFile) -> list[CheckFailure
             )
         else:
             continue
-        failures.append(_failure("parts", message, part=part.id))
+        failures.append(
+            _failure(
+                check="parts",
+                condition="heading" if part.id in headings else "unknown_part",
+                message=message,
+                part=part.id,
+            )
+        )
 
     for part_id, count in Counter(part.id for part in answer.parts).items():
         if count > 1:
             failures.append(
                 _failure(
-                    "parts",
-                    f"{part_id} is given {count} times in parts. Give each unit or box "
-                    "once",
+                    check="parts",
+                    condition="duplicate_part",
+                    message=f"{part_id} is given {count} times in parts. Give each "
+                    "unit or box once",
                     part=part_id,
                 )
             )
@@ -1601,9 +1762,13 @@ def check_printed_keys(schema: _Node) -> list[CheckFailure]:
             if problems:
                 failures.append(
                     _failure(
-                        "printed_keys",
-                        f'at {_where(pointer)}, the key field "{name}" '
-                        f"{' and '.join(problems)}. {_PRINTED_KEY}",
+                        check="printed_keys",
+                        condition=fingerprint(
+                            [name, sorted(problem.condition for problem in problems)]
+                        ),
+                        message=f'at {_where(pointer)}, the key field "{name}" '
+                        f"{' and '.join(problem.message for problem in problems)}. "
+                        f"{_PRINTED_KEY}",
                         path=pointer,
                     )
                 )
@@ -1737,9 +1902,10 @@ def check_sections(answer: _Answer, *, document: DocumentFile) -> list[CheckFail
         if section.unit not in known:
             failures.append(
                 _failure(
-                    "sections",
-                    f"sections[{index}] names {section.unit}, which is not a section "
-                    "of the outline. Give only the outline's sections",
+                    check="sections",
+                    condition="unknown_section",
+                    message=f"sections[{index}] names {section.unit}, which is not a "
+                    "section of the outline. Give only the outline's sections",
                     section=section.unit,
                 )
             )
@@ -1747,8 +1913,9 @@ def check_sections(answer: _Answer, *, document: DocumentFile) -> list[CheckFail
         if problem is not None:
             failures.append(
                 _failure(
-                    "sections",
-                    f"sections[{index}] ({section.unit}) {problem}",
+                    check="sections",
+                    condition=problem.condition,
+                    message=f"sections[{index}] ({section.unit}) {problem}",
                     section=section.unit,
                 )
             )
@@ -1766,7 +1933,14 @@ def check_sections(answer: _Answer, *, document: DocumentFile) -> list[CheckFail
             )
         else:
             continue
-        failures.append(_failure("sections", message, section=unit_id))
+        failures.append(
+            _failure(
+                check="sections",
+                condition="duplicate_section" if counts[unit_id] else "missing_section",
+                message=message,
+                section=unit_id,
+            )
+        )
     return failures
 
 
@@ -1835,7 +2009,12 @@ def check_verbatim(schema: _Node) -> list[CheckFailure]:
         else:
             continue
         failures.append(
-            _failure("verbatim", f"at {_where(pointer)}, {problem}", path=pointer)
+            _failure(
+                check="verbatim",
+                condition="flag" if node["x-verbatim"] is not True else "type",
+                message=f"at {_where(pointer)}, {problem}",
+                path=pointer,
+            )
         )
     return failures
 
