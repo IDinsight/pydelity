@@ -289,8 +289,10 @@ agree with the completed OpenAI response. The
 DEV-050. Every window verdict requires a JSON boolean before a
 correction can be considered. The [fourth group 7 check](#fourth-group-7-check)
 found no additional major issue through changes of language and
-interrupted review. Pause for the proposed Architect revision of
-fingerprinting before DEV-053.
+interrupted review. The user requested the
+[Architect revision of fingerprinting](#suspended-assignment-2)
+and a [follow-up on newly discovered strict failures](#suspended-assignment-3)
+before DEV-053. Implementation remains paused.
 Read [Build Steps](#build-steps) in file order, skipping completed
 steps. Each `Depends On` field names implementation prerequisites. The order
 below also settles priority among independent steps.
@@ -20656,6 +20658,80 @@ Reproduction labels refer to the implementation review at the recorded hash.
   independent checks. No implementation until explicit approval. Then pause
   after each approved step per STEPWISE unless an assignment gate requires a
   handoff. Retain full verification and fresh independent implementation review.
+
+### Suspended Assignment 2
+
+`Recovery Frame`: `2` `Recovery Reason`:
+`The user requested an architecture revision for fingerprinting and reuse across the pipeline after Group 7 and before DEV-053.`
+`Purpose`: `CORRECTION` `Target`:
+`Frame 1. Complete the 18 batches of corrections for the 32 open implementation findings and 27 additional cases. Groups 1 through 7 have Developer evidence. DEV-053 is pending.`
+`Assessed Inputs`:
+`Clean tz6/evals at ce690787fc2a96d76f90844b4ecafd02189ccc84. Incoming SHA-256 prefixes for plan 5148ddccd94abff7, scope 3b46a2b06efc5746, design c3082b239987d61b, context 3ca8d32462a98cf7, verification 36867857342dd76a, implementation review 1efaaa02ad1a5b42, decisions 3ad365ffa85105a0, original catalogue 33af226c65e87237 and validation 2a5630af3517b70b.`
+`Next Action`:
+`On return reconcile the revised design and affected evidence against these inputs. Preserve unaffected steps and propose the material plan revision, names, ordering and checks for explicit approval. Schedule the approved simplification before DEV-053. Do not implement on resumption alone.`
+
+The user requested design work under the existing reuse, cost, privacy
+and version constraints, especially AC-027 through AC-031. The
+[design](../specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#reuse-and-publication)
+currently binds saved results to the rules applied to them. In projection
+a changed description of a local check can prevent a valid answer from
+reaching revalidation. By contrast, DEV-052 rebuilt stale styles from
+saved answers and reviews with no requests. The Group 7 checks also
+showed why decoded values alone cannot prove stream agreement or the
+original type of a verifier flag.
+
+Ask Architect to distinguish actual request inputs and file integrity
+from local checks, local outputs and guarantees that saved evidence
+cannot establish again. Remove hand-written descriptions of behavior
+from fingerprints. Recheck originals and corrections independently
+where evidence permits. Preserve usable originals, rebuild derived
+results locally and limit fresh requests to affected work. Evaluate
+explicit versions for acquisition, visibility, transport and decoding,
+and for costly local rebuilds where justified. Retain relevant runtime
+dependencies. Keep existing versions at 1 and the existing version
+comments unchanged. No archive of historical responses.
+
+Retain [Suspended Assignment 1](#suspended-assignment-1), all mappings,
+controls and independent gates. The previous frame 2 closed before
+this new request. Frame 1 remains open. The approved plan stays
+`IN_PROGRESS` with 49 of 62 steps done, locked `tony`, `STEPWISE`,
+`AFTER_IMPLEMENTATION` and no increment. The
+[fourth Group 7 check](#fourth-group-7-check) records the remaining
+limits. The subsequent generator fix at the same HEAD passed the full
+`ty` hook and generated all 21 pages twice identically in isolation.
+No formal verification or review disposition changed.
+
+### Suspended Assignment 3
+
+`Recovery Frame`: `2` `Recovery Reason`:
+`The user wants a saved answer to qualify for a fresh model request when local revalidation first finds a strict failure, subject to normal spending and retry controls.`
+`Purpose`: `CORRECTION` `Target`:
+`Frame 1. Reconcile the reuse design and remaining corrections for all 18 batches before proposing the revised plan. Groups 1 through 7 have Developer evidence. DEV-053 is pending.`
+`Assessed Inputs`:
+`tz6/evals at ce690787fc2a96d76f90844b4ecafd02189ccc84 with prior handoff and design edits unstaged. Incoming SHA-256 prefixes for plan 4831cf89ec8aab5f, design f485bcb341309ce3, scope 3b46a2b06efc5746, context 3ca8d32462a98cf7, verification 36867857342dd76a, implementation review 1efaaa02ad1a5b42, decisions 3ad365ffa85105a0, catalogue 33af226c65e87237 and validation 2a5630af3517b70b.`
+`Next Action`:
+`On return compare both architecture revisions with the approved plan. Reconcile affected evidence, request counts and restart cases. Present the full material revision and names as PROPOSED for explicit approval before implementation or DEV-053.`
+
+The previous frame 2 closed after [Suspended Assignment 2](#suspended-assignment-2).
+Before plan revision, the user agreed to refine the
+[selection rules](../specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#select-a-result)
+under AC-027 through AC-029. A saved original may still be readable
+when a current check first identifies a strict failure. For example,
+if the prompt stays the same, a newly rejected invented sign in a
+quote could leave the merged value empty without a chance to correct
+it. This is a hypothetical case. A local `rechecked` diagnostic alone
+does not give the affected answer that chance.
+
+Architect should define when to plan fresh work, how to distinguish
+a newly strict failure from the same failure already exhausted, and
+how to prevent repeated charges on unchanged restarts. Preserve usable
+originals when a verifier correction fails. Keep unaffected work reusable.
+Estimates and inspection must remain offline. No spending is authorized.
+
+Preserve frame 1, both earlier assignments, the 77 mappings, all controls,
+the independent gates and progress of 49 of 62 approved steps. Retain
+`STEPWISE`, locked `tony`, `AFTER_IMPLEMENTATION`, no increment and
+`FULL_DELIVERABLE`. No implementation or change to formal evidence.
 
 ### Earlier recovery history
 

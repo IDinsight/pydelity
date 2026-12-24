@@ -31,6 +31,20 @@ governs finding status. `artifacts/issues_to_fix.md` and
 `artifacts/issues_validation.md` supply examples. The correction keeps the
 scope, baseline and settled decisions. Start with covered controls.
 
+For reuse after Group 7 at `ce69078`, apply
+[Suspended Assignment 2](../development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#suspended-assignment-2)
+and the strict-failure decision in
+[Suspended Assignment 3](../development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#suspended-assignment-3)
+with the existing
+[primary assignments](../development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#primary-assignments).
+The shared risk crosses all seven steps. In projection, `projection_rules` can
+reject a request match before `_with_saved` checks it. In assembly and
+translation, a document match can skip checks on the answers inside it. In
+extraction, a corrected page and a hash of the proposal cannot recover the
+original refs. These paths explain how work can be lost or reused unsafely. They
+establish no rate of occurrence on users' PDFs. DEV-052 supplies the example of
+remapping styles from intact answers without another model call.
+
 ## Decision
 
 Keep the seven steps. Make each step build one description of the evidence it
@@ -53,6 +67,17 @@ front. Preserve local box relationships in the assembled document. Decode
 projection answers before information can be lost and decide identity from
 original contributors before merging. Add no service, repair pass, new model
 role or Postponed dependency.
+
+Separate four decisions. Verify the saved bytes and their ownership. Match what
+was asked of each model and establish what happened at the boundaries where
+information was lost. Check the original and any correction with today's
+functions. Build what the user sees from the answers that survive. This replaces
+descriptions of implementation behavior in hashes throughout the pipeline. A
+changed local check can affect the kept answer, the next request or neither.
+Before using a saved original, give a newly strict failure one fresh producer
+invocation under normal spending controls. A strict failure already exhausted on
+that answer has had its opportunity. A failed correction alone leaves the usable
+original in place.
 
 ### From source to request
 
@@ -138,11 +163,16 @@ verifier would respond.
 - `AC-025` — Response ledger, independent receipts and unresolved spend.
 - `AC-026` — Independent pricing basis for the saved usage. Tester owns the
   comparison.
-- `AC-027` — Conditional request counts, scope of consent and reservations.
-- `AC-028` — Input identity, publication, candidate and verifier reuse.
-- `AC-029` — Hints, retries, verdicts and safe correction selection.
-- `AC-030`, `AC-031` — Source positions, joins, whole texts and direct
-  replacements.
+- `AC-027` — Price pending producers and reviewers separately after local work.
+  Preserve conditional counts, scope of consent and reservations.
+- `AC-028` — Independent request and evidence matching, current checks,
+  dependency publication and interruption recovery.
+- `AC-029` — Check originals, verdicts and corrections independently. Use actual
+  terminal failures to distinguish a new strict failure from exhaustion before
+  requesting a replacement.
+- `AC-030`, `AC-031` — Rebuild joins, wording, variants, styles and support from
+  source positions and kept answers. Replace changed formats directly within the
+  existing beta version policy.
 - `AC-032` — Request, support and spend records enable offline comparison.
   Tester owns regression evidence.
 - `AC-033` — Existing supported platforms, public APIs and provider seams.
@@ -157,8 +187,18 @@ verifier would respond.
 Paths here are relative to `src/pydelity/`.
 
 - `api.py`, `cli.py`, `config/` and `pipeline/runner.py` resolve permission and
-  the output location before planning. The runner owns publication, pauses,
-  spend confirmation and report inputs.
+  the output location before planning. The runner coordinates publication,
+  pauses, spend confirmation and report inputs.
+- `utils/fingerprints.py` owns canonical hashing. Each step owns the actual
+  request parts, checks and local reconstruction used by its planner. The
+  provider adapter supplies the effective request settings. `utils/pdf.py`,
+  `utils/visibility.py`, the adapters and `projecting/decoding.py` establish
+  evidence only while they can observe it.
+- `pipeline/current.py` owns binding, integrity, dependencies and publication.
+  It supplies private candidates to step planners and admits their checked
+  results. Keep content rules in the owning step. A file read must never
+  recursively invoke the planner that requested it. `utils/answers.py` still
+  checks the answer kind, name and full identity.
 - `surveying/` and `extracting/text_layer.py` limit measured evidence.
   `extracting/rendering.py` owns images on `PdfWorker`. `extracting/` owns the
   page answer, boxes and readings.
@@ -251,6 +291,166 @@ representations remain implementation choices.
   Require matching recorded mode and hash even when passed a child path
   directly. A missing or inconsistent binding never falls through to another
   result. Measurement and survey alone need no recovery switch.
+
+### What a saved answer proves
+
+**Request identity.** Fingerprint one logical invocation at a time, including a
+second judgment, a reviewer, a range or a chain window. Use the same builders
+for planning, dispatch and comparison. Hash finite canonical values and the
+actual ordered message parts, preserving text, whitespace, roles, delimiters,
+labels, cache points and image order. Hash bytes by content with media type,
+size, dimensions and detail where applicable. Hash the complete rendered prompt
+even when an existing text digest covers only its body. Keep English that goes
+to the model, including schema descriptions, examples and review instructions.
+
+Include the agent, effective provider and requested model, step instructions,
+effort, output limit, effective image settings, prompted or native mode,
+strictness, the actual output schema for that agent and any answer form shown.
+Resolve profiles locally without a client or key. Check the effective settings
+and serialized evidence against the plan before sending. Preserve
+`check_retries` as an eligibility setting for the invocation. Bind each retry to
+that job and account for the actual feedback, history and usage on each send.
+Lookup starts with the initial request. Preserve existing safe retry evidence
+without reconstructing conversations. A fallback that changes the evidence has
+its own identity.
+
+Keep PDF, permission, source and target associations even on text paths. Keep
+prices, returned model, timestamps, concurrency, timeouts, SDK retry policy,
+upload expiry, spending decisions and unrelated step settings out of request
+matching. A reviewer has its own instructions, schema and evidence, including
+the exact submitted proposal, rendered failures and any differences actually
+shown. The verdict and corrected answer are results. Neither is an input to that
+review. Changing review instructions cannot invalidate the producer.
+
+**Saved representation.** The following names and changed meanings are proposed
+for approval together. Use the existing result files and `current.json`. No new
+setting, service, output directory or sidecar.
+
+- Keep `sha256` for the actual file and `dependencies` for its required inputs.
+  Keep `fingerprint` for a producer or a local result's inputs. In answer
+  directories the filename still derives from the producer key. A reviewer
+  change leaves that name stable. For split results use the parent key for
+  lookup and check each part separately. If the parent changes, consider
+  matching parts only from proven candidates for that source and target.
+  Continue to use `proposal_sha256` for schema ownership independently of
+  review.
+- Propose `requests` on each `_Output`, including candidates and both sides of a
+  replacement. This is an ordered list for the model outcomes in that file,
+  empty for purely local files. Use `agent`, `target` (including applicable
+  bounds), `fingerprint`, `prompt_sha256`, `proposal_sha256`, `evidence` and
+  `compatibility` per outcome. Put the reviewer request in its own entry.
+  Replace the single output-level prompt and `verification_fingerprint`
+  summaries for model work. For local outputs derive the existing `fingerprint`
+  from actual dependencies and selected results. This includes schema choice and
+  content, ordered source files, kept variants, checks and outcomes where used.
+  Keep mutable summaries out of the producer key. Remove folder-wide verifier
+  registration and the accumulated proposal list as authorities for a match.
+- Store only the evidence needed to compare or reconstruct the request that is
+  unavailable from typed inputs. Propose `parts` in `evidence` with `kind`,
+  `sha256` and applicable `width_px` and `height_px` for ordered guide,
+  difference, legend, image and sheet sections. Include `transport`,
+  `pdf_sha256` for the actual attachment, `streamed` and printed batch `number`
+  and `total` where used. Use a closed shape per agent. Require the exact roles,
+  order, count and bounds implied by the saved results. Do not infer a missing
+  review from a summary.
+- `compatibility` is a digest over the applicable boundary values below, request
+  identity, target, source binding and immutable typed outcome, including
+  `evidence`, proposal association and attempts. Bind to the PDF and permission,
+  or explicitly neutral origin for shareable evidence. Exclude changeable
+  publication links, recalculated checks and the choice to apply a correction.
+  Bind each review separately so its replacement preserves the producer's proof.
+  Check the enclosing file's byte hash first. Only the producing boundary can
+  attest to what it observed. A local rewrite carries that proof unchanged.
+  Never manufacture it from a present-day constant, an old filename, a decoded
+  value or a successful read.
+- Propose `exhausted_strict` on each producer entry in `requests`, including
+  each independent break judgment. Bind this compact list to the same
+  `compatibility` proof, outside the request fingerprint. Record only strict
+  failures on the final usable original that the live `RetryRule` kept on its
+  last allowed attempt. Require the recorded attempts and budget to agree with
+  that decision. Neither an attempt count nor a `left_because` label alone
+  proves exhaustion. An explicit empty list records none. Capture that decision
+  before review, normalization or aggregation, including in `surveying/llm.py`
+  and for individual chain windows. A later call to `_marked` or `mark_kept`
+  cannot supply this evidence. Carry it unchanged through local rewrites and
+  review replacement. Replace it with the next producer outcome, without
+  accumulating history.
+- Identify each such failure by a canonical digest of its check, page and
+  structured cause and location within that answer. Use the stable parts of
+  `CheckFailure.details`, including the applicable pointer, places or text ID.
+  Where one check can fail for different reasons at one location, propose a
+  stable `condition` code from the validator for the comparison, for example to
+  distinguish blank wording from invalid style runs. Keep it separate from the
+  displayed failure and live retry key. Compare the lists by occurrence, so one
+  exhausted failure cannot cover two. Exclude display labels, messages, ordering
+  of findings and diagnostic decoration. Keep the live non-strict repetition
+  rule unchanged.
+- Propose `PageFile.original` and `PdfSurvey.originals`. Keep one typed `answer`
+  before normalization, `attempts` and original `checks` for each effective
+  producer. For survey include `first_page_index` and `last_page_index`, even
+  when one producer supplies several review ranges. Preserve the existing
+  verdicts and kept public views. A proposal hash cannot undo assigned page IDs,
+  a replaced answer, clipping or a joined profile. Other answer files already
+  retain originals. Preserve original failure dispositions separately where a
+  kept summary describes a correction. Keep this evidence local to its result
+  and out of downstream prompts, reports and diagnostics. Add no archive of raw
+  responses, intermediate retries, prompts, filtered source text or rendered
+  views.
+- Persist the effective `instructions`, `model` and `settings` on `DomainInputs`
+  so inspection can plan even when there is no first window. Take styles from
+  the assembly inputs. Preserve the ordered window identities and both the
+  document and notes references.
+
+**Boundaries that cannot be replayed.** Keep simple integer constants at the
+owner of each guarantee. All proposed constants start and stay at `1` during
+beta. Keep every existing probe, prompt and file version and its comments
+unchanged. A version identifies one promise about past processing. Document that
+promise and its consumers beside the constant. When version changes are
+permitted, change only the affected one if old results cannot establish a
+required guarantee. No version per check or release.
+
+- In `utils/pdf.py` use `SNAPSHOT_VERSION` with the actual PDF digest for
+  `_snapshot_sha256`. Apply `PDF_TRANSPORT_VERSION` to `_transport_sha256` only
+  for PDF attachments and uploads. Include `PDF_RANGE_VERSION`, source digest,
+  bounds, cutter settings and renderer versions only for cuts. Bind the actual
+  cut bytes on send, including retries. On reuse compare the verified source and
+  cut inputs against the recorded range and its byte digest. Do not require a
+  fresh PDF serialization to reproduce incidental file identifiers. A text
+  fallback needs no attachment proof.
+- In `utils/visibility.py` replace the prose in `VISIBILITY_SHA256` with
+  `VISIBILITY_VERSION` and the actual control margin, state count, size and mask
+  limits, coverage and contrast thresholds, text flags and sampling DPI. Keep
+  PyMuPDF and MuPDF versions. Retain `visibility_sha256` with measured facts and
+  applicable page evidence. Bind page views to the snapshot, page, turn, render
+  settings, dimensions and actual content. Propose `PAGE_RENDER_VERSION` for
+  production of visible, supplementary and marked views where the pixels will no
+  longer be available. Apply it only to views used. Keep actual DPI, JPEG
+  quality, renderer versions and effective scaling limits. Profile patch limits
+  used only for sizing belong in the estimate. A crop-only setting affects the
+  crop.
+- Preserve `snapshot_sha256` on uploads and report manifests, provider, upload
+  identity, dates and expiry, and each asset's own digest. A stale upload blocks
+  that handle. Reattach only if a request needs the PDF. Rebuild a stale render
+  locally from the verified source. For costly cached report images and crops,
+  use `PAGE_RENDER_VERSION` with the actual recipe (including report width and
+  quality or crop bounds, margin and DPI) and byte hash. This avoids rasterizing
+  every page to check an unchanged asset. Neither operation alone requires a new
+  model answer.
+- Use `EXTRACTION_DECODER_VERSION` for the integer figure coordinates checked
+  before coercion wherever present. At projection retain `decoder_sha256` with
+  `PROJECTION_DECODER_VERSION`, actual finite numeric bound and runtime integer
+  digit limit. Add `OPENAI_STREAM_VERSION` only for OpenAI Responses streams and
+  `PROJECTION_VERDICT_VERSION` only for strict verdict decoding. Preserve
+  separate proof for a checked rejection. A typed map cannot reveal lost
+  duplicate names, a rounded token or inconsistent completion. A typed boolean
+  cannot prove how the verdict was read. A verifier-only gap leaves an intact
+  projector usable.
+- Remove `checks_sha256`, `_CHECKS_SHA256` and the combined `projection_rules`
+  gate. Move both real JSON schemas to their respective request identities.
+  Replace the behavior strings in `_DECODER_SHA256`, `_OPENAI_DECODER_SHA256`,
+  `_review`, `_wording_checks`, `document_fingerprint` and `_domain_fingerprint`
+  with the evidence or local computation specified here. Keep structural field
+  names, actual values, canonical content and publication hashes.
 
 ### What reaches a page request
 
@@ -524,19 +724,25 @@ or array sort keys.
 
 ### Lossless projection input
 
-Keep `JsonValue` for domain data and both existing provider output modes.
-`projecting/agents.py` currently sees typed values after JSON decoding. Require
-the complete structured text of **each** projector and window verifier attempt
-at the provider adapter boundary. In the installed PydanticAI path, prompted
-Anthropic, prompted Gemini and native OpenAI Responses deliver text parts. Join
-the final deltas of that output in order and apply the same permitted fence
-handling before validation. Bind the raw capture to that attempt alone. Validate
-from it before any lossy conversion can determine the answer, correction, retry
-or saved result. A reconstructed dictionary, partial stream or re-encoded typed
-value cannot establish this. If the adapter lacks the required representation,
-fail that output safely. This guarantee begins at the text the adapter actually
-receives.
+Keep `JsonValue` for domain data and both existing provider output modes. Keep
+the Group 7 boundary in `providers/factory.py` and `projecting/decoding.py`
+ahead of typed agent validation. Require the complete structured text of
+**each** projector and window verifier attempt at the provider adapter boundary.
+In the installed PydanticAI path, prompted Anthropic, prompted Gemini and native
+OpenAI Responses deliver text parts. Join the final deltas of that output in
+order and apply the same permitted fence handling before validation. Bind the
+raw capture to that attempt alone. Validate from it before any lossy conversion
+can determine the answer, correction, retry or saved result. A reconstructed
+dictionary, partial stream or re-encoded typed value cannot establish this. If
+the adapter lacks the required representation, fail that output safely. This
+guarantee begins at the text the adapter actually receives.
 
+- Require complete output with a normal stop. Take text parts alone, skipping
+  allowed thinking parts. For OpenAI Responses streams compare ordered deltas
+  with finished parts, messages and the single completed response. Missing,
+  repeated or contradictory completion cannot yield an answer or a verdict. Use
+  the actual completion signals of Anthropic and Gemini. Do not assume a second
+  independent copy of the text on those streams.
 - Reject repeated decoded member names, including escaped equivalents at any
   depth, before building maps. Parse numeric tokens exactly in base ten. Integer
   tokens stay exact integers within the supported reader and writer limits.
@@ -550,7 +756,14 @@ receives.
   `19.999999999999999` rounding to `20`, nonzero underflow, `1e400`, infinities
   and NaN fail. No stringification, truncation or substitution of null. Preserve
   the same values through schema checks, retry comparison, conflict evidence,
-  answer files, domain publication and inspection.
+  answer files, domain publication and inspection. Check reload at the deepest
+  saved position, including a whole alternative inside a conflict in a run
+  review. Check the actual typed envelopes as well as the value.
+- Require a genuine boolean `passed` and validate the whole verdict envelope
+  before treating a bad value as a rejected correction. An integer or string
+  coerced to boolean in a saved object cannot establish the original type.
+  Passing with a correction is malformed. Keep format and check retries on the
+  same attempt path.
 - Charge the actual response. Use the existing format and strict retry budget
   across parsing and checks without resetting it. Exhaustion without a usable
   original raises `ProjectionError`. For an otherwise readable review with an
@@ -920,12 +1133,12 @@ counts, sizes, cache assumptions and prices before the additional invocations.
 - The single ordinary CLI question explicitly covers the listed steps, selected
   pages and PDF, resolved models, enabled reviews and **disclosed conditional
   work**. State before asking that the request count and spend can grow through
-  the named contingencies, including changes to provisional reuse, corrections,
-  disagreements, splits, ranges and transport or context fallbacks. Show
-  affected models even for provisional zero counts. A yes authorizes those
-  branches of this invocation only. `--yes` accepts the same plan and the
-  existing limit override. A Python execution call authorizes the same selected
-  work, without prompting. An estimate authorizes nothing.
+  the named contingencies, including a newly strict failure on provisional
+  reuse, corrections, disagreements, splits, ranges and transport or context
+  fallbacks. Show affected models even for provisional zero counts. A yes
+  authorizes those branches of this invocation only. `--yes` accepts the same
+  plan and the existing limit override. A Python execution call authorizes the
+  same selected work, without prompting. An estimate authorizes nothing.
 - Before dispatching changed work, serialize replanning with admission. Compare
   the new jobs with that grant, show the revised count, expected cost and reason
   in the CLI and emit the same update through Python logging before extra spend,
@@ -947,44 +1160,276 @@ counts, sizes, cache assumptions and prices before the additional invocations.
 
 ### Reuse and publication
 
-- Bind derived caches to the PDF and effective permission in the selected
-  directory. Include page evidence settings, ordered neighbor identities and
-  rotations, relevant filtered hints, render parameters and supplement identity
-  in page validity. Preflight authorized candidates locally. On reuse, recompute
-  the evidence identity before trusting a saved page. Keep only digests and
-  dimensions of additional images. Estimate without generating hidden views by
-  using matching saved evidence inputs and count an uncertain page as pending.
-  Include explicit proof of the visibility filter, snapshot binding and lossless
-  decoder in the respective input fingerprints. Bind each to the actual rules,
-  including the checks applied to the kept result. Recompute locally where safe.
-  Withhold affected entries and their dependents if proof is absent. Revalidate
-  the survey and its review against effective facts. A change to `measured_at`
-  alone cannot invalidate either.
-- Use actual serialized requests for changed evidence, including the pack,
-  projection context, window membership, answer form, instructions, effective
-  model and output settings. Hash stable prompt content where a version alone
-  would miss changes. Keep the existing PDF versus text fallback distinction. A
-  verifier's identity includes the proposal it saw and its own rules. Avoid
-  self-reference to a corrected answer. Fingerprint only locally available
-  markers. Account for actual piece paths, relationship conflicts, wording and
-  review rules where used. Pricing overrides, concurrency and the cost limit
-  alone never invalidate a reading.
-- Keep survey and page re-extraction for previously unreviewed results when
-  verification becomes required. For breaks retain the first judgment and ask
-  independently for the second. For assembly, translation, proposal, mapping and
-  projection review matching saved answers that lack the required review.
-  Turning review off accepts an otherwise current reviewed answer. Never reuse a
-  review for changed evidence.
-- A changed page file invalidates adjacent breaks and affected decisions, chains
-  and document inputs. Keep unaffected answers by their own inputs. Regenerate
-  downstream facts from the kept results. Whole-text variants stay out of pack
-  and projection requests. Variant changes can require a local merge without
-  another projection call. A changed mapping or correction must update dependent
-  windows and merged results even when the original request fingerprint is
-  unchanged. Preserve review identity, issues and source language evidence
-  alongside every retained translation and both plain versions, even after
-  reassembly. Restore current unresolved objections with those variants and
-  remove them on resolution or replacement.
+#### Select a result
+
+1. Resolve the active inputs and permission first. Check the binding, confined
+   path, file bytes, strict shape, identity and required evidence. Separate a
+   private answer candidate from a published result. A changed dependency
+   withdraws the publication and its dependents. Reconsider an intact answer
+   only after rebuilding its actual request from trusted current inputs.
+   Preserve its original provenance and bind any new publication to the current
+   dependency bytes. Never excuse an unexplained byte change. Treat page, break
+   and document file digests as publication dependencies. Do not fold them into
+   a model key when the model sees only selected fields.
+2. Match the producer request and historical guarantees. Missing or changed
+   requests, unsafe outputs, and missing or inconsistent proof follow the
+   ordinary miss rules for the affected job. A missing exhaustion record cannot
+   establish either a clean answer or a newly detected defect. For a proven
+   match run today's producer checks on the typed original in its current
+   context, before indexing, joining, resolving quotes or merging. Compare
+   strict failures with `exhausted_strict` before assigning any local reasons.
+3. Reconstruct the review request from that original and the evidence, failures
+   and differences actually shown. Require the matching proposal, verdict and
+   proof. Recheck the complete correction separately. A current, passing
+   correction can supply the result without buying an unused original again. Its
+   presence never marks the original exhausted. If a correction fails, keep the
+   usable original and diagnostic. A matching failed verdict or
+   `RejectedCorrection` still counts as a review. Neither triggers another job
+   by itself. Discard stale review contributions, including reviewer-only retry
+   evidence. Never salvage fields from damaged bytes. Assess an independently
+   intact original on its own evidence.
+4. For each original still needed, any current strict failure without a matching
+   terminal strict failure makes that producer pending. This includes a former
+   pass, a non-strict failure now strict, or a new cause alongside an exhausted
+   one. Schedule one fresh invocation for the affected work even if the request
+   fingerprint matches. Resolve it before any dependent selection. For covered
+   strict failures use the ordinary final-attempt disposition, including
+   unresolved issues, inert relationships or a split chain. With no strict
+   failures, continue normally.
+5. Apply the review setting to the selected producer. Off retains a valid review
+   or falls back to the eligible original. On requires every applicable review.
+   Turning it on for an unreviewed survey or page still repeats that producer
+   and review. Combine overlapping reasons for the same job. After any
+   replacement, match the review again against the actual new proposal and
+   rendered inputs. Never review the withdrawn original while its replacement is
+   pending. A review-only change on an eligible proposal needs only the required
+   reviewer. Do not downgrade required review on refusal, error or interruption.
+6. Preserve `model_kept` for evidenced repeated non-strict decisions and
+   `retries_ran_out` for actual exhaustion of the same failure. Limit the
+   proposed `rechecked` reason to new local findings on retained work, such as a
+   non-strict finding or a newly rejected correction. It cannot settle a new
+   strict failure on an original. A local recheck consumes no attempts. Hints,
+   coverage gaps, final merge diagnostics and cosmetic changes never trigger a
+   producer refresh. A change actually sent to a model follows ordinary request
+   matching.
+7. Reconstruct in dependency order. Replan after every changed kept result, even
+   with an identical request key. Recompute local results once per distinct
+   validated input set per operation, sharing the result between planning,
+   execution and publication. Invalidate that in-memory result on changed inputs
+   or selection. Compare the complete reconstructed content, including issues,
+   review status and dependencies, ignoring incidental build times and package
+   stamps. Leave equal result files untouched. Preserve original response times,
+   usage and answers on local updates.
+
+#### Plan a fresh invocation before use
+
+Apply this rule only to a check enforced on the corresponding live answer.
+Select the smallest independently reusable unit. This can be a survey or
+producer range, page, either independent break judgment, arbiter, chain or chain
+window, outline, wording batch, proposal, mapping or projection window. Keep the
+other break judgment if current. Ask for a missing second judgment only when
+enabled. For wording, retain unaffected text keys when a failure is isolated to
+a member and batch only affected eligible misses. Treat an inseparable batch
+failure as affecting the contributing batch. Never activate a disabled step or
+expand page selection to refresh held work. Withhold ineligible variants or
+pages and respect the existing prerequisites.
+
+- In estimates and execution, first prefer an already proven usable replacement
+  over a stale candidate for the same work. Count a known miss immediately in
+  `planned_requests`. Include one initial request plus `check_retries` for each
+  pending producer and separately for each required pending review. Price
+  expected first attempts. While earlier decisions could change these jobs,
+  disclose the condition and leave `requests_max` open. Replan on the actual
+  outcome, including changed prefixes, batches and disagreements. Repeated
+  planning, multiple consumers and multiple findings share one pending job for
+  the same target and role.
+- Use the ordinary initial prompt and fresh `RetryRule` for each job.
+  `check_retries=0` allows one initial attempt. The old answer consumes none of
+  the new allowance and supplies no invented retry history. Format and check
+  retries share the job's budget. Repeated strict failures still use it to
+  exhaustion. Never start another invocation to retry that final decision. A new
+  check failure grants no consent. Apply the existing CLI decision, Python
+  authorization, limit, reservations, attempt IDs, receipts and ledger rules to
+  every actual send.
+- Before spending, suspend the affected publication and dependents, retaining
+  intact private candidates. Declining, hitting a limit, cancellation or an
+  unusable response proves no exhaustion. Preserve the normal stopped or error
+  outcome and all actual or uncertain spend. Read-only estimate and `load` never
+  consume the opportunity or change files. Inspection withholds pending work and
+  dependent outputs even if the old file hashes match.
+- At each existing save boundary commit the replacement, actual attempts and
+  terminal evidence together, even if the model returns identical content.
+  Recover the proven intended outcome when its bytes, dependencies and completed
+  attempt evidence match. Falling back to proven previous bytes requires
+  reapplying the strict comparison. A matching key alone cannot settle the
+  choice. After a durable producer save resume with only missing required work.
+  After a durable review save rebuild locally when no other work remains. If no
+  completed replacement survives, the job remains pending and can cost again. A
+  receipt alone cannot restore an answer. Keep the existing aggregate save
+  boundaries for ranges and chains.
+
+Count a new job only at a boundary that needs one. For example, with no retries,
+splits or downstream changes, the direct costs are as follows.
+
+| Change                                           | Local work                                           | Model requests                              |
+| ------------------------------------------------ | ---------------------------------------------------- | ------------------------------------------- |
+| Newly strict original, unchanged request         | Suspend that unit before use                         | 1 producer plus any missing required review |
+| Same exhausted strict failure                    | Retain the safe result and issue                     | 0                                           |
+| Stale styles, issue text or coverage             | Rebuild and compare the affected outputs             | 0                                           |
+| Failed correction with a matching review         | Restore the original and recompute dependents        | 0                                           |
+| Missing proof of a window verdict                | Withhold the verdict and recheck the original        | 1 reviewer if required, otherwise 0         |
+| Verification newly enabled on an unreviewed page | Prepare its evidence again                           | 1 extractor and 1 reviewer                  |
+| Verification newly enabled on a judged break     | Keep the first judgment and compare after the second | 1 independent judgment                      |
+| Changed evidence in one projected window         | Replan that window and merge again                   | 1 producer plus its enabled reviewer        |
+
+Charge actual responses at the applicable rates. If a kept result changes, count
+additional work from the new plan. A local correction can change a later model's
+input without itself being billable.
+
+#### Follow the evidence through the seven steps
+
+**Measure and survey.** Check `facts_fingerprint` and the effective facts
+digest, including pages, summary and repetitions, without `measured_at`.
+Remeasure unsafe facts locally. Validate neutral root and selected snapshots by
+the same rule before copying. A match on new facts cannot restore missing
+historical visibility proof on an answer that used them. A time change alone
+costs nothing. Rebuild `survey_inputs` from the real survey prompt without
+reviewer text. Replay whole or ordered range producers and each verifier split
+with its actual facts, bounds, `lines_through`, earlier kept answer where shown
+and clipped proposal. Run `run_checks` or `run_range_checks`, comparisons,
+`_joined` and `build_survey` again. A changed prefix can change later requests.
+Reuse each still matching part of a completed survey. Keep upload, inline, split
+and text paths distinct where supported.
+
+**Extract.** Replace the empty `verify_page` in `_evidence` with separate real
+request parts. For each page reconstruct its context, labels, languages,
+furniture, filtered guide, ordered neighbors, turns, ordinary target and
+authorized supplement. Keep `hints_sha256` for local comparison. A changed hint
+matters to a model only where shown. In authorized execution recompute
+supplement status, digest and dimensions before reuse. In estimates use bound
+metadata only, count uncertain work as pending and disclose possible changes.
+Preserve the failed isolation resume rule. Check the original and any correction
+before `_page_items`. Recompute differences for the submitted original, legend
+and ordered marked-sheet identity for review, then current hints, checks, IDs,
+refs, boxes, links, styles, crops and issues for the kept page. Never draw
+sheets just to inspect or with verification off. Require valid crops for
+publication. Regenerate a missing proven derivative locally where ownership,
+source and geometry allow. Keep damaged or unowned assets out of results.
+
+**Judge breaks.** A changed page file invalidates adjoining published breaks and
+affected decisions, chains and document inputs. Rebuild `judge_break` from the
+two current pages, continuation context, markers and ordered images. Keep both
+`page_file_sha256` links. A local metadata rewrite that leaves the proven
+request and checks valid permits rebinding without another call. Check both
+independent verdicts, recompute hints and `compare_verdicts`. Neither judgment
+sees the other. Keep the no-content path local. Send only a current disagreement
+to assembly.
+
+**Assemble.** In `plan_assembly` replace the early document return with
+selection of decisions, chains, outline and wording answers. Recreate each
+arbiter request with both judgments. Check original and correction against both
+pages. Apply checked verdicts before linking, shifting levels or deriving
+chains. Rebuild chain context, images, order and carried units. In
+`_checked_windows` and `_InWindows` check every saved window and its review in
+sequence with `run_window_checks`. Reuse an unchanged prefix, stop at a split or
+unresolved failure, and price only newly needed or changed windows. Check the
+whole join before copying. Preserve the existing context fallbacks and
+completion boundaries. An interrupted survey or chain without a completed saved
+aggregate may need its unsaved parts again.
+
+Build the outline from current headings, contents, bookmarks and profile. Match
+PDF and text forms independently for outliner and reviewer. Reconstruct units,
+piece sources, grid and repeat decisions, headings, omissions, linked pictures
+and captions, box ancestry, furniture and diagnostics. Reuse the stored assembly
+inputs for inspection, including bookmarks. Run the same assembly functions for
+estimates once the required decisions are available.
+
+**Wording and translation.** Recheck both sides of each source plain,
+translation and translated plain batch before indexing texts, including
+`check_review=False`, `current_translations` and held paths. Replace `_reusable`
+and document-level shortcuts. Match the actual batch prompt including its saved
+ordinal, total and ordered lines. Keep per-text lookup by full input, step,
+target, source languages, styles, instructions and settings. Validate the whole
+contributing batch under its original request. Use the actual styled or
+text-only schema and proposal representation. Never let a different grouping of
+today's misses renumber a saved request. Batch only missing eligible texts.
+Review each used batch as originally presented, even when only one member is
+needed. Replan translated plain requests after selecting translations.
+
+Rebuild source eligibility, versions, runs, answer references, verification and
+unresolved objections. Preserve matching variants when options are off, using
+their own recorded settings. Check both `previous_document` and `previous_plain`
+through reassembly, interruption and restoration. Require the original source
+and translated target with their own proofs before retaining translated plain
+text. Equal displayed words alone cannot transfer a variant or warning between
+sources. Keep variants out of the printed pack and window requests.
+
+**Propose or map.** Rebuild `evidence_pack` from kept printed content. Check
+proposal and mapping separately in `plan_schema`, including the actual schema
+for mapping, PDF or text form for each agent and each request's instructions.
+Run the proposal or mapping checks on both answers, then rebuild notes,
+destinations, exclusions and issues even when `_current` would have accepted the
+notes. Keep empty mapping local. Apply the edit and ownership rules below before
+using or publishing a changed proposal.
+
+**Project.** Rebuild `_MappedWindows` with current placements, context, units,
+printed order, local markers, answer form and citation property. Match the
+complete `window_request` including ID and cut text. Recompute allowed places,
+schema paths and checks with the current schema. A local-only schema constraint
+can change validation without changing the request. In `_with_saved` and
+`_correction_matches` use current checks on each side. Rebuild `review_text`
+from the original and failures. Require a readable `RejectedCorrection`, the
+recorded exhausted budget and safe evidence for a final unsafe correction. Keep
+real producer retry evidence when only the reviewer changes. Classify a newly
+strict original in `_with_saved` before `ProjectionPlan.pending`,
+`window_request_sizes` or the domain reuse decision. A window pending for this
+reason must reach `_answer_window` as producer work before `_write_outputs` can
+merge. Preserve the separate reviewer-only path.
+
+Replace `_reused`, `_styles_current` and `coverage_is_current` shortcuts with
+one complete local merge and coverage calculation. Include zero windows and
+styles off. Recompute placements, values, order, IDs, conflicts, final
+validation, positions, strings, variants, fills, support, gaps, retry details
+and issues. Compare both files with the result. Bind the pair to the actual
+document bytes, notes, ordered matching files, kept answers and verdicts. A
+style offset, stale conflict or coverage change alone costs zero requests. No
+separate version for these computations, assembly, wording or notes. The saved
+inputs suffice and no measured rebuild cost justifies another invalidation rule.
+
+#### Enforce the decision at every entry point
+
+- Route `read`, `matches`, `reviewed`, `_reviews_current`, `select_outputs`,
+  restoration, replacement recovery and neutral copies through the same
+  integrity and step checks. Replace `_filter_visibility`'s broad eviction and
+  the partial `_matches_data` checks. Admit verified bytes to the private
+  planner before semantic selection. In particular `_matches_projection` cannot
+  discard a candidate before validation. Withhold only unproven results and
+  their dependents. Keep ownership and spend evidence independent. Never expose
+  a candidate, including through a retained document or a run record.
+- Use the same decisions in `run_estimate`, early and step plans, full and
+  standalone execution, `_publish_assembly` and the runner's selection and load
+  paths. Count local selection, rechecking and rebuilding as zero invocations. A
+  missing producer, a newly strict original, a required review, a context
+  fallback or a changed downstream request enters the existing plan and consent
+  checks before dispatch. Unresolved inputs stay conditional. Keep pauses and
+  overwrite boundaries. A newly written local result can affect a pause without
+  adding to the paid count. Require credentials only for pending calls.
+- Sync `load` inspects published outputs against their recorded selection,
+  including runs without `run.json`. It can replay typed checks and local
+  assembly, wording and merge in memory. For unavailable physical evidence use
+  the bound historical digests, runtime inputs and recorded comparisons only for
+  what they establish. Recompose ordered request hashes with the stored section
+  digests where source text or images were deliberately omitted. Require their
+  exact producing context. For example, replay page consistency checks from the
+  original and context. Keep a recorded hint comparison only for the same kept
+  answer and filtered evidence. Never assume access to the PDF, regenerate
+  concealed views, invent omitted inputs or certify a new request. Withhold
+  stale results, their review, run and report references when proof is
+  incomplete or reconstruction differs. Keep existing safe errors and root
+  accounting available. Inspection and estimates never publish repairs.
+
+#### Protect edits and publish atomically
+
 - Preserve proposal selection by canonical content against trusted kept
   proposals. Supplied schemas win. Require reliable PDF and permission binding
   before automatic adoption or replacement. Missing, corrupt or ambiguous
@@ -999,17 +1444,17 @@ counts, sizes, cache assumptions and prices before the additional invocations.
   dependent dispatch, withhold stale results and replan from the current source.
   Check again before presenting a result or report.
 - Publish a small atomic `current.json` per result directory with the PDF
-  digest, permission, effective step input fingerprints and hashes of current
-  outputs. Record dependencies including the actual kept answers or their
-  hashes, schema content and ordered windows. Serialize updates through one
-  writer per run so concurrent page completions cannot lose entries. Withdraw
-  proven old HTML before a source or dependent change, while the prior binding
-  still identifies it. Publish report assets before new HTML. Suspend affected
-  entries before preparation, refusal or replacement, including on survey reuse.
-  Keep private candidates in the same binding until successful replacement or
-  explicit discard. A failed start, declined spend or change back to earlier
-  settings can reuse intact paid inputs after full revalidation. Estimates never
-  change visibility or cleanup state.
+  digest, permission, request evidence and hashes of current outputs. Record
+  dependencies including the actual kept answers or their hashes, schema content
+  and ordered windows. Serialize updates through one writer per run so
+  concurrent page completions cannot lose entries. Withdraw proven old HTML
+  before a source or dependent change, while the prior binding still identifies
+  it. Publish report assets before new HTML. Suspend affected entries before
+  preparation, refusal or replacement, including on survey reuse. Keep private
+  candidates in the same binding until successful replacement or explicit
+  discard. A failed start, declined spend or change back to earlier settings can
+  reuse intact paid inputs after full revalidation. Estimates never change
+  visibility or cleanup state.
 - Persist old and intended new hashes, dependencies and review identities before
   replacing a file. After interruption compare actual bytes against both.
   Recover a fully written candidate only when its entire recorded dependency set
@@ -1027,14 +1472,13 @@ counts, sizes, cache assumptions and prices before the additional invocations.
 
 ### Decisions and corrections
 
-Keep shape validation, strict consistency checks and model review distinct. Use
-`RetryRule` for new and repeated failures within `check_retries`. Strict
-failures keep retrying within that budget. Repeated non-strict decisions can
-stand. Hints, including `images_dropped`, visibility uncertainty and measured
-box differences, have no retry authority. Retain unresolved checks on a usable
-answer. Only a complete correction passing its checks can displace it. Keep
-refusal, exhaustion, unusable output and provider errors distinct. No post-merge
-retry.
+Keep shape validation, strict consistency checks and model review distinct. For
+live requests use `RetryRule` within `check_retries`. Strict failures keep
+retrying within that budget. Repeated non-strict decisions can stand. Hints,
+including `images_dropped`, visibility uncertainty and measured box differences,
+have no retry authority. Retain unresolved checks on a usable answer. Only a
+complete correction passing its checks can displace it. Keep refusal,
+exhaustion, unusable output and provider errors distinct. No post-merge retry.
 
 Apply the same source constraints to initial answers, corrections and retained
 decisions. Keep invalid relationships visible and inert even on exhaustion. Do
@@ -1146,6 +1590,28 @@ language, direction, page pattern or provider determines meaning.
   comments. Duplicate names and lossy numbers cannot become saved values or
   corrupt rejected verdicts. Kept joins, options, captions, style offsets,
   whole-text variants and objections retain their source relationships.
+- `AC-023`, `AC-027`, `AC-028` — For each provider and role the plan agrees with
+  the dispatched prompt, evidence, schema, settings and actual fallback. One
+  changed window with review and zero retries needs one producer and its review.
+  One stale verifier proof on an intact window needs one review when enabled and
+  no calls when disabled. Other matching windows remain reusable. The counts
+  assume the same window plan and no further changed requests.
+- `AC-028`, `AC-029` — Changed local checks with the same safe result and
+  requests cost zero calls. A now-invalid correction restores its usable
+  original and diagnostic. When the producer remains eligible, changed review
+  inputs invalidate just that review and any changed downstream requests. Strict
+  exhaustion, non-strict repetition, local findings and rejected corrections
+  remain distinguishable through inspection.
+- `AC-027`, `AC-028`, `AC-029` — A newly strict failure on a needed original is
+  pending before merge. A previous non-strict disposition or exhausted different
+  failure cannot suppress it. Multiple new failures on one unit require one job.
+  Once its terminal strict failures are saved, unchanged restarts never charge
+  for those failures again.
+- `AC-028`, `AC-030`, `AC-031` — Missing visibility, acquisition, transport,
+  stream or decoding evidence cannot be repaired by relabeling. Local-only
+  changes to links, wording selection, offsets, support and conflicts require no
+  model invocation. The domain pair, inspection and report agree, including with
+  variants disabled, no windows, or interruption between the two writes.
 - `AC-032`, `AC-033` — The four comparisons can distinguish missing inputs from
   different answers and expose verification, token, cache and cost differences
   offline. Preserve the Python 3.13 and 3.14, Windows, CLI, sync and async
@@ -1155,46 +1621,142 @@ language, direction, page pattern or provider determines meaning.
   explicit document and spend approval, Claude Opus 5.5 only, plus separate
   recovery permission when relevant. All other provider evidence stays offline.
 
+### Offline cases for saved answers
+
+Use the same cases with stand-ins for all three providers. Counts below are
+direct requests with no other misses or fallbacks. Use zero retries and
+verification off unless specified. Keep a neighboring unit unchanged.
+
+- `AC-027`, `AC-028`, `AC-029` — Suppose a saved quote `−100` for printed `100`
+  first fails a strict verbatim check. This is hypothetical. With the same
+  prompt and valid proof, estimate one projector call. Withhold the old domain
+  pair on load. A fresh `100` takes one call before merge, then zero on resume.
+  A still-invalid reply also takes one call, leaves the failure visible with no
+  invented sign credited, and costs zero next time.
+- `AC-027`, `AC-028`, `AC-029` — With two retries, plan three producer requests.
+  Three strict failures use three. Success on the second attempt uses two. In
+  either case the unchanged saved result takes zero. An additional strict cause
+  at the same location or a non-strict finding becoming strict qualifies again.
+  Reordered or reworded diagnostics, new non-strict findings and advisory hints
+  alone take zero.
+- `AC-027`, `AC-028`, `AC-029` — With review on, a newly strict original
+  replaced by a different proposal takes one producer and one reviewer. Changed
+  review inputs alone take one reviewer. A matching correction that now fails
+  with the original still valid takes zero and restores the original. A strict
+  failure only on the independent second break judgment takes one second
+  judgment. An unaffected first judgment survives.
+- `AC-027`, `AC-028`, `AC-029` — With review off, two new strict failures on one
+  needed chain window take one new answer if the carried prefix and later
+  prompts still match. One newly strict translation in a two-text batch takes
+  one request for the affected text and zero for the other. With translation
+  disabled, withhold the affected variant with zero sends.
+- `AC-025`, `AC-027`, `AC-028` — With review on, decline or block the two-job
+  window replacement before dispatch. Expect zero sends and both jobs pending.
+  Interrupt after saving the replacement window but before review. Expect one
+  send before interruption and one reviewer on resume. Interrupt after saving
+  that review but before merge. Expect zero further sends. Read-only checks
+  change no files. The final ledger records each actual response once.
+
 ## Build Plan
 
-Developer first reconciles the suspended assignment and presents the full
-revised plan and names as `PROPOSED` for explicit approval. The existing
-dependency floors, lock and marked views stand. Recheck their integration. The
-following is the corrective dependency order. Code paths are relative to
-`src/pydelity/`.
+The approved sequence through Group 7 established visibility and snapshot
+safety, input and asset protection, accounting, conditional spending and
+publication, joins, page relationships, wording, decoding and positions.
+Preserve all three suspended assignments, all 18 batches and 77 primary
+mappings, including the shared caption assignment, exclusions and resolved
+controls. The reuse work is a shared dependency before Group 8. It creates no
+new case.
 
-1. Gate control visibility and invalidate unsafe evidence together in MODIFY
-   `surveying/`, MODIFY `extracting/` and MODIFY `pipeline/`. Keep diagnostic
-   filtering in MODIFY `utils/` early. Preserve the survey interruption controls
-   through each publication change.
-2. Bind PDF consumers in MODIFY `utils/` and MODIFY `providers/`. Protect
-   inputs, proposal selection and ownership before asset cleanup, report
-   withdrawal and schema freshness in MODIFY `pipeline/`, MODIFY `proposing/`,
-   MODIFY `extracting/` and MODIFY `report/`.
-3. Establish root accounting in MODIFY `costs/` and MODIFY `providers/` before
-   integrating conditional planning, holds and confirmation in MODIFY
-   `pipeline/`, MODIFY `api.py` and MODIFY `cli.py`. Keep candidates before
-   invalidation and replacement. Reconcile refusal, visible-only progress and
-   resumed work with these contracts.
-4. Make retained answers safe. Restore source membership, field and join checks,
-   caption and picture links and piece ancestry across MODIFY `extracting/`,
-   MODIFY `verifying/` and MODIFY `assembling/`. Change document readers with
-   the writer. Resolve whole-text eligibility, blank corrections and retained
-   review metadata with MODIFY `translating/`.
-5. Carry the same evidence through MODIFY `proposing/` and MODIFY `projecting/`.
-   Establish raw input safety with MODIFY `providers/` before numeric identity.
-   Establish positions before styles, merge and coverage. Align branch checks,
-   grouping, ordering and IDs before assigning support and conflicts. Publish
-   together with their consumers in MODIFY `pipeline/` and MODIFY `report/`.
-6. Reconcile actual plans with estimates, requests, reuse, spend and inspection
-   across all seven steps. Re-establish affected evidence before independent
-   full verification and implementation review. Earlier evidence alone cannot
-   validate the changed contracts.
+On resumption Developer reconciles both reuse revisions against the 49 completed
+steps of the approved 62 and the remaining work. Preserve unaffected evidence.
+Present the full material revision, ordering, names, costs, risks, self-checks
+and independent scenarios as `PROPOSED` with a persisted request for explicit
+approval. Keep `STEPWISE`, locked Developer `tony`, `AFTER_IMPLEMENTATION`, no
+increment and `FULL_DELIVERABLE`. Neither this design nor resumption authorizes
+implementation or starting DEV-053.
+
+### Dependency order after approval
+
+Paths are relative to `src/pydelity/`. The critical path runs from request
+identity through producer and reviewer selection, local reconstruction and
+public inspection to the remaining schema and coverage work. For each changed
+format replace writer, reader, planner, estimator and publication checks
+together. Retire each earlier shortcut with its replacement. Keep the batch 2
+interruption controls before and after every currentness change.
+
+1. Establish shared request comparison and independent outcome evidence in
+   MODIFY `utils/fingerprints.py`, MODIFY `utils/answers.py`, MODIFY
+   `pipeline/current.py` and MODIFY `providers/`. Integrate recorded
+   dispositions in MODIFY `utils/check_retries.py`, MODIFY `review.py` and
+   MODIFY `report/`. Cover published files, candidates, both replacement sides
+   and root snapshots from the start. Capture real terminal failures before
+   changing selection. Apply the shared comparison in each following planner
+   with its read, estimate, dispatch and restart paths together.
+2. Bind actual acquisition, attachment, rendering and visibility inputs in
+   MODIFY `utils/pdf.py`, MODIFY `utils/visibility.py`, MODIFY
+   `providers/uploads.py` and MODIFY `report/images.py`. Carry these through
+   MODIFY `surveying/` and MODIFY `extracting/` with original proposals, range
+   replay, independent review and local page reconstruction.
+3. Rebuild adjacent break inputs, independent decisions, arbiters, chains,
+   windows, outline and assembly in MODIFY `verifying/` and MODIFY
+   `assembling/`. Integrate both plain paths, translations and retention with
+   MODIFY `translating/` and MODIFY `pipeline/runner.py` before consumers depend
+   on the rebuilt document.
+4. Rebuild proposal selection, mapping and notes in MODIFY `proposing/`.
+   Separate historical decoding from current checks in MODIFY
+   `projecting/decoding.py`, MODIFY `providers/factory.py` and MODIFY
+   `projecting/projection.py`. Align the saved inputs in MODIFY
+   `projecting/schemas.py`. Recompute the domain and coverage together.
+5. Reconcile all seven steps across MODIFY `pipeline/`, MODIFY `costs/`, MODIFY
+   `api.py`, MODIFY `cli.py` and MODIFY `report/`. Confirm the same scope of
+   paid work in early and step estimates, actual requests, holds, ledger, pauses
+   and disconnected inspection before Group 8.
+6. Only then resume DEV-053. Preserve the remaining order from schema branches
+   and fills through grouping, locality, ordering, IDs, support, gaps and
+   conflicts in MODIFY `projecting/` and its consumers. Keep DEV-018 last.
+   Repeat the integrated comparisons on that final behavior before independent
+   full verification and fresh implementation review.
+
+### Evidence to reassess
+
+- Recheck the new strict-failure decision at each live answer boundary,
+  including survey ranges, held and shared batches, both break judgments, split
+  chains and projection. Compare the same exhausted failure against a different
+  failure at the same location. Include unchanged requests over both sides of
+  interrupted replacement.
+- Re-establish Groups 1–3 evidence affected by new bindings, interruption, edit
+  safety, asset ownership, consent, counts and charges. Keep the existing
+  dependency floors, lock, pricing basis and independent root accounting
+  contract. Recheck their integration. The lookup change supplies no reason to
+  change rates, spend history or provider capabilities.
+- Re-establish Groups 4–6 decisions, split windows, joins, geometry, links,
+  language, held variants, original versus corrected wording and objections on
+  both initial publication and read. Re-establish Group 7 decoding, review and
+  position evidence through the new match and merge paths. Retain the
+  [fourth Group 7 limits](../development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#fourth-group-7-check).
+  Earlier checks and formal records cannot establish the revised behavior. No
+  intervening role must rerun before Developer reconciles these inputs. The
+  outer implementation recovery and independent gates remain open.
+- Compare unchanged, locally changed and request-changing cases on prompted
+  Anthropic and Gemini, native OpenAI Responses including Astra and supported
+  prompted fallback. Include whole and streamed output, duplicated escaped keys,
+  disagreement on completion, malformed verdict flags, lossy numbers, unreadable
+  nested reviews and safe rejection. Compare actual paid jobs and evidence with
+  verification off, on and changed, zero and positive retries, mixed models,
+  both style modes and conditional splits.
+- Exercise full and standalone runs, CLI, configuration, sync and async entry
+  points, selection changes, neutral snapshots, simulated permission switches,
+  changed bytes, rotated neighbors, edited schema and retained wording.
+  Interrupt before and after replacement, after saving a review and between
+  domain writes. Compare estimate, decline, failure, return to the prior
+  selection, sync `load`, review, report and a disconnected restart. Check
+  actual ordered content, file hashes, request counts, tokens, cache
+  assumptions, holds and ledger changes separately from variable answers.
 
 Keep outputs isolated. Only approved public PDFs under 500 KB qualify as
-fixtures. Use offline stand-ins. Do not alter the reports, source PDFs or saved
-runs. This design grants no implementation, live call or recovery of concealed
-content.
+fixtures. Use offline stand-ins and synthetic permission evidence. Do not alter
+the reports, source PDFs or saved runs. This design grants no live call or
+recovery of concealed content.
 
 ## Risks and Follow-up
 
@@ -1208,6 +1770,34 @@ content.
   overwrite can refresh compatible roots and destroy schema edits when reaching
   schema. It never resets or reprices spend. Keep old roots intact for
   inspection with the producing release.
+- Replacing unconditional re-extraction for a lost, reproducible crop and
+  rejudgment on any page-file rewrite changes rerun behavior. Still withdraw
+  affected publications immediately. Without an intact original, safe
+  acquisition proof and an exact current request match, no such reuse is
+  possible.
+- Older `current.json` entries with only combined hashes, surveys and pages
+  without originals, domains without planning inputs, and readers limited to the
+  old failure reasons can stop working. No conversion. An incompatible binding
+  can make all work under it unavailable, even genuine prior passes. A fresh
+  root can cost a full run. In a readable binding a missing direct proof costs
+  only the affected producer or required review and actual downstream misses. A
+  lost file containing both may cost both. Rebuilding derived outputs costs CPU,
+  memory and I/O. No live savings rate is known.
+- A newly strict check can now cost another invocation on an unchanged prompt. A
+  replacement may repeat the failure or change later inputs. Overly broad
+  failure identities can hide a new defect. Wording-dependent identities can
+  recharge for an exhausted one. Readers missing the bound terminal evidence
+  cannot establish reuse by counting ledger rows.
+- A version frozen at `1` cannot detect an undocumented change under an
+  identical representation. Require evidence of any new historical property at
+  its producing boundary. During beta replace an insufficient contract outright
+  and assess it with fresh outputs. A digest protects against stale or mixed
+  inputs within the binding. It cannot authenticate coordinated rewrites of both
+  data and proof.
+- Typed proposals retain additional document content in the selected files. Keep
+  them subject to the same confinement and disclosure rules. Replaying assembly
+  and merge can slow estimates and inspection of large documents. Measure those
+  paths before adding persistent local rebuild versions.
 - The receipt index grows linearly with requests and costs a synchronized
   replacement at admission and settlement. The one-run-per-root constraint
   remains. A crash between intent and send can leave conservative uncertainty.
@@ -1232,6 +1822,20 @@ content.
 
 ## Alternatives
 
+- **Reuse.** Descriptive strings, source hashes and a single package version can
+  invalidate valid requests on an edit and miss indirect changes. A single
+  producer and verifier key makes a review-only change cost both calls. Keeping
+  only final values loses failed-correction fallback. Archiving raw responses
+  adds sensitive material and still cannot recover missing evidence.
+- **Strict checks.** A local diagnostic alone can let a newly rejected value
+  disappear during merge without a fresh reading. Asking again for every strict
+  failure can repeat the charge indefinitely. Preserve actual exhaustion per
+  original and compare before selection.
+- **Reconstruction.** A local version on every reducer saves some CPU but
+  requires remembering each indirect dependency. Rebuild the cheap derived data
+  with the same functions used for fresh work. Use content-bound manifests for
+  costly images whose pixels are available and narrow evidence versions where
+  historical processing cannot be repeated.
 - **Overlay recovery.** Disabling annotations misses page-stream overprint. Raw
   embedded images are cheaper to extract but can bypass placement, clipping and
   masking. Replay costs local work and up to one additional image per authorized
