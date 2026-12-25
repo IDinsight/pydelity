@@ -96,6 +96,33 @@ def _edges(box: pymupdf.Rect, *, margin: float) -> list[pymupdf.Rect]:
     ]
 
 
+def _layout(
+    *, answer: PageAnswer, height_px: int, width_px: int
+) -> tuple[str, list[_Sheet], float]:
+    """Recreate the legend and sheet order without drawing any images."""
+
+    page = pymupdf.Rect(0, 0, width_px, height_px)
+    size = min(
+        page.width / 12, page.height / 12, max(12, max(page.width, page.height) / 90)
+    )
+    sheets: list[_Sheet] = []
+    lines = [LEGEND_HEADER]
+    for entry in proposals(answer):
+        label = ("I" if entry.kind == "item" else "C") + str(entry.position)
+        text = f"{label} {entry.kind} {entry.position} ref={json.dumps(entry.ref)}"
+        if entry.ref_problem:
+            text += f" (ref {entry.ref_problem})"
+        if entry.problem:
+            text += f" omitted because {entry.box} {entry.problem}"
+        else:
+            number = _place(
+                entry=entry, label=label, page=page, sheets=sheets, size=size
+            )
+            text += f" on sheet {number}"
+        lines.append(text)
+    return "\n".join(lines), sheets, size
+
+
 def _locations(
     box: pymupdf.Rect, *, label: str, page: pymupdf.Rect, size: float
 ) -> Iterator[tuple[pymupdf.Point, pymupdf.Rect]]:
@@ -169,24 +196,10 @@ class Overlays:
 
 def mark_proposals(*, answer: PageAnswer, image: UprightImage) -> Overlays:
     """Lay out the submitted answer on the PDF worker before review retries."""
-    page = pymupdf.Rect(0, 0, image.width_px, image.height_px)
-    size = min(
-        page.width / 12, page.height / 12, max(12, max(page.width, page.height) / 90)
+    legend, sheets, size = _layout(
+        answer=answer, height_px=image.height_px, width_px=image.width_px
     )
-    sheets: list[_Sheet] = []
-    lines = [LEGEND_HEADER]
-    for entry in proposals(answer):
-        label = ("I" if entry.kind == "item" else "C") + str(entry.position)
-        text = f"{label} {entry.kind} {entry.position} ref={json.dumps(entry.ref)}"
-        if entry.ref_problem:
-            text += f" (ref {entry.ref_problem})"
-        if entry.problem:
-            text += f" omitted because {entry.box} {entry.problem}"
-        else:
-            number = _place(entry, label=label, page=page, sheets=sheets, size=size)
-            text += f" on sheet {number}"
-        lines.append(text)
     return Overlays(
-        legend="\n".join(lines),
+        legend=legend,
         sheets=[_render(sheet, image=image, size=size) for sheet in sheets],
     )

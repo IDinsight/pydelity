@@ -19,15 +19,17 @@ first error ends the step; page files already written stay valid.
 
 # Standard Library
 import asyncio
+import hashlib
 import json
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from functools import partial
 from importlib.metadata import version
 from pathlib import Path
+from typing import Literal
 
 # Third Party Library
 from loguru import logger
@@ -37,8 +39,8 @@ from pydantic import TypeAdapter
 from pydelity.config.schemas import Config, is_language_tag, standard_language_tag
 from pydelity.costs.budget import PageRequestSize, format_usd
 from pydelity.costs.ledger import LEDGER_FILE_NAME, read_ledger
-from pydelity.errors import OutputError, PdfError
-from pydelity.extracting import rendering
+from pydelity.errors import PdfError
+from pydelity.extracting import llm, rendering, validators
 from pydelity.extracting.llm import (
     ModelPage,
     ModelVerdict,
@@ -50,21 +52,23 @@ from pydelity.extracting.llm import (
 )
 from pydelity.extracting.overlays import (
     LEGEND_CHARS,
-    LEGEND_HEADER,
     SHEET_LABEL,
+    Overlays,
     mark_proposals,
 )
 from pydelity.extracting.prompts import (
     PROMPT_VERSION,
     SUPPLEMENT,
     VISIBLE_TARGET,
+    _review_size,
     extract_page,
     neighbor_label,
     verify_page,
 )
-from pydelity.extracting.readings import resolve_readings
+from pydelity.extracting.readings import _grids_checked, resolve_readings
 from pydelity.extracting.rendering import (
     PdfWorker,
+    UprightImage,
     _page_visibility_sha256,
     _render_sha256,
     grid_box_to_points,
@@ -119,18 +123,32 @@ from pydelity.extracting.validators import (
     unmatched_labels,
 )
 from pydelity.pipeline import current as publication
-from pydelity.review import CheckFailure, ExtractionCheckName, ReviewIssue
+from pydelity.review import (
+    CheckFailure,
+    ExtractionCheckName,
+    ExtractionHintName,
+    ReviewIssue,
+)
 from pydelity.schema_versions import PAGE_SCHEMA_VERSION
 from pydelity.styles import parse_fill, runs_from_pieces
 from pydelity.surveying.schemas import Angle, Facts, PdfSurvey, TextFacts
 from pydelity.surveying.validators import covering_range
+from pydelity.utils.answers import _select_answer
+from pydelity.utils.check_retries import mark_kept
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import (
     load_model,
     remove_stale_temp_files,
     write_model_atomic,
 )
-from pydelity.utils.fingerprints import prompt_hash
+from pydelity.utils.fingerprints import (
+    _ImagePart,
+    _Producer,
+    _Review,
+    _TextPart,
+    fingerprint,
+    prompt_hash,
+)
 from pydelity.utils.pdf import PdfInfo
 
 # Instructions and a small profile before the survey is available. Count the
@@ -217,6 +235,36 @@ class _PageRefs:
 
 
 @dataclass(frozen=True)
+class _Source:
+    """Keep an intact original independently of its possibly stale review."""
+
+    page: PageFile
+    producer: _Producer
+    review: _Review | None
+
+    def _guide(self) -> _TextPart | Sequence[str]:
+        """Use the omitted guide only in the producer's proven context."""
+
+        return next(
+            (
+                item
+                for item in self.producer.evidence.parts
+                if isinstance(item, _TextPart) and item.kind == "guide"
+            ),
+            (),
+        )
+
+    def _visible(self) -> list[_ImagePart]:
+        """Get the ordered visible views used by the producer."""
+
+        return [
+            item
+            for item in self.producer.evidence.parts
+            if isinstance(item, _ImagePart) and item.kind == "visible"
+        ]
+
+
+@dataclass(frozen=True)
 class _StepRun:
     """What the page tasks of one call to `extract_pages` share.
 
@@ -237,6 +285,66 @@ class _StepRun:
     model: StepModel
     output_folder: Path
     worker: PdfWorker
+
+
+def _build_page(  # noqa: PLR0913 - the selected reading and its source
+    *,
+    image: PageImageSize,
+    inputs: PageInputs,
+    kept: _KeptAnswer,
+    original: PageOriginal,
+    saved: PageFile | None,
+    text: PageText | None,
+    differences: Mapping[ExtractionHintName, list[CheckFailure]] | None = None,
+) -> PageFile:
+    """Build every derived field from the selected answer, after both checks."""
+
+    context = inputs.context
+    index = context.page_index
+    if text is None:
+        if (
+            saved is None
+            or saved.inputs != inputs
+            or kept.verification != saved.verification
+        ):
+            raise ValueError("Cannot transfer an earlier hint comparison.")
+        hints, comparison = saved.hints, saved.text_comparison
+    else:
+        if differences is None or kept.answer != original.answer:
+            differences = compare_with_hints(
+                answer=kept.answer, context=context, page_text=text
+            )
+        hints = hint_results(differences)
+        comparison = comparison_status(
+            answer=kept.answer, context=context, text_lines=text.lines
+        )
+    built = _page_items(answer=kept.answer, context=context)
+    checks = check_results(attempts=kept.attempts, failures=kept.failures)
+    return PageFile(
+        checks=checks,
+        column_order=kept.answer.column_order,
+        containers=built.containers,
+        extracted_at=saved.extracted_at if saved else datetime.now(UTC),
+        fingerprint=page_fingerprint(inputs),
+        height_pt=context.height_pt,
+        hints=hints,
+        image=image,
+        inputs=inputs,
+        issues=_page_issues(
+            built=built, checks=checks, context=context, hints=hints, kept=kept
+        ),
+        items=built.items,
+        original=original,
+        page_index=index,
+        page_number=index + 1,
+        pydelity_version=saved.pydelity_version if saved else version("pydelity"),
+        rotation=context.rotation,
+        schema_version=PAGE_SCHEMA_VERSION,
+        text_comparison=comparison,
+        verification=kept.verification,
+        width_pt=context.width_pt,
+        writing_direction=context.writing_direction,
+    )
 
 
 def _container_status(
@@ -346,6 +454,47 @@ def _crops(page: PageFile) -> dict[str, _Crop]:
     return crops
 
 
+def _current_page(
+    *, page: PageFile, records: Sequence[_Review], survey: PdfSurvey
+) -> bool:
+    """Check the selected reading without opening the PDF or drawing sheets."""
+
+    if (
+        not records
+        or not isinstance(records[0], _Producer)
+        or _damage(page)
+        or not _grids_checked(page)
+    ):
+        return False
+    inputs = page.inputs
+    if (
+        page.fingerprint != page_fingerprint(inputs)
+        or inputs.pdf_sha256 != survey.inputs.pdf_sha256
+        or inputs.context
+        != page_context(
+            config=inputs.context, page_index=page.page_index, survey=survey
+        )
+        or inputs.neighbors != _neighbors(context=inputs.context, survey=survey)
+        or inputs.recover_obscured != publication.authorized()
+    ):
+        return False
+    source = _Source(
+        page=page, producer=records[0], review=records[1] if len(records) > 1 else None
+    )
+    evidence = publication.page_prompts().get(page.page_index)
+    if evidence is not None and evidence.published == page:
+        return True
+    if inputs.prompt_version != PROMPT_VERSION:
+        return False
+    plan = _replay(
+        evidence=None,
+        inputs=inputs,
+        source=source,
+        verify=page.verification is not None,
+    )
+    return plan.saved == page
+
+
 def _damage(page_file: PageFile) -> str | None:
     """Check the page format independently of its replaceable images."""
 
@@ -358,41 +507,6 @@ def _damage(page_file: PageFile) -> str | None:
             f"reads version {major}.x"
         )
     return None
-
-
-def _evidence(
-    *,
-    context: PageContext,
-    metadata: Supplement,
-    neighbors: Sequence[Neighbor],
-    supplement_checked: bool,
-    text: PageText,
-) -> "PageEvidence":
-    """Fingerprint only the hints that can be used on this page."""
-    guide = guide_lines(text, context=context)
-    authorized = publication.authorized()
-    return PageEvidence(
-        hints_sha256=prompt_hash(text),
-        prompt=prompt_hash(
-            extract_page(context, guide=guide),
-            verify_page(
-                context,
-                answer=PageAnswer(column_order=None, containers=[], items=[]),
-                differences={},
-                failures={},
-                guide=guide,
-            ),
-            LEGEND_HEADER,
-            SHEET_LABEL,
-            [neighbor_label(neighbor, context=context) for neighbor in neighbors],
-            [VISIBLE_TARGET, SUPPLEMENT] if authorized else [],
-        ),
-        guide_chars=sum(
-            len(json.dumps(line, ensure_ascii=False)) + 1 for line in guide
-        ),
-        supplement=metadata,
-        supplement_checked=supplement_checked,
-    )
 
 
 async def _extract_page(page: "PlannedPage", *, run: _StepRun) -> PageFile:
@@ -425,9 +539,8 @@ async def _extract_page(page: "PlannedPage", *, run: _StepRun) -> PageFile:
         )
         for neighbor in page.neighbors
     ]
-    page_text = await run.worker.call(
-        lambda document: read_page_text(document, context=context)
-    )
+    evidence = publication.page_prompts()[page_index]
+    page_text = evidence.text
     inputs = page.inputs
     supplement = None
     if inputs.recover_obscured:
@@ -448,17 +561,6 @@ async def _extract_page(page: "PlannedPage", *, run: _StepRun) -> PageFile:
                 "Supplementary view unavailable for page {page}. Resume to retry.",
                 page=page_index + 1,
             )
-    if prompt_hash(page_text) != inputs.hints_sha256:
-        evidence = _evidence(
-            context=context,
-            metadata=inputs.supplement,
-            neighbors=inputs.neighbors,
-            supplement_checked=inputs.recover_obscured,
-            text=page_text,
-        )
-        publication.page_prompts()[page_index] = evidence
-        inputs = inputs.model_copy(update={"hints_sha256": evidence.hints_sha256})
-    fingerprint = page_fingerprint(inputs)
     page_input = PageInput(
         context=context,
         image=image,
@@ -467,51 +569,55 @@ async def _extract_page(page: "PlannedPage", *, run: _StepRun) -> PageFile:
         supplement=supplement,
     )
 
-    extracted = await ask_extractor(model=run.model, page=page_input)
-    original = _original(extracted)
+    if page.producer is not None and evidence.visible != _shown(page_input):
+        raise PdfError(
+            f"The visible images for page {page_index + 1} changed before review. "
+            "Run again to recheck the page."
+        )._for_display()
+    extracted = page.producer or await ask_extractor(model=run.model, page=page_input)
+    saved = evidence.source.page if evidence.source and page.producer else None
+    original = saved.original if saved else _original(extracted)
+    differences = page.differences
     verified = None
     if run.model.verify:
-        verified = await ask_verifier(
-            answer=extracted.answer,
-            differences=compare_with_hints(extracted.answer, context, page_text),
-            failures=extracted.failures,
-            model=run.model,
-            overlays=await run.worker.call(
+        if differences is None:
+            differences = compare_with_hints(
+                answer=extracted.answer, context=context, page_text=page_text
+            )
+        overlays = evidence.overlays if page.producer is not None else None
+        evidence.overlays = None
+        if overlays is None:
+            overlays = await run.worker.call(
                 lambda _: mark_proposals(answer=extracted.answer, image=image)
-            ),
+            )
+        verified = await _verify(
+            differences=differences,
+            evidence=evidence,
+            extracted=extracted,
+            inputs=inputs,
+            model=run.model,
+            overlays=overlays,
             page=page_input,
         )
     kept = _kept_answer(extracted=extracted, verified=verified)
-
-    built = _page_items(kept.answer, context)
-    checks = check_results(kept.failures, attempts=kept.attempts)
-    hints = hint_results(compare_with_hints(kept.answer, context, page_text))
-    page_file = PageFile(
-        checks=checks,
-        column_order=kept.answer.column_order,
-        containers=built.containers,
-        extracted_at=datetime.now(UTC),
-        fingerprint=fingerprint,
-        height_pt=context.height_pt,
-        hints=hints,
+    page_file = _build_page(
+        differences=differences,
         image=PageImageSize(height_px=image.height_px, width_px=image.width_px),
         inputs=inputs,
-        issues=_page_issues(
-            built=built, checks=checks, context=context, hints=hints, kept=kept
-        ),
-        items=built.items,
+        kept=kept,
         original=original,
-        page_index=page_index,
-        page_number=page_index + 1,
-        pydelity_version=version("pydelity"),
-        rotation=context.rotation,
-        schema_version=PAGE_SCHEMA_VERSION,
-        text_comparison=comparison_status(kept.answer, context, page_text.lines),
-        verification=kept.verification,
-        width_pt=context.width_pt,
-        writing_direction=context.writing_direction,
+        saved=saved,
+        text=page_text,
     )
+    evidence.published = page_file
     await _write_page(page_file, context=context, run=run)
+    evidence.plan = replace(
+        page,
+        fingerprint=page_file.fingerprint,
+        inputs=inputs,
+        producer=None,
+        saved=page_file,
+    )
 
     logger.info(
         "Page {number} (index {index}): {items} items, {issues} review issues, "
@@ -746,6 +852,57 @@ def _kept_answer(*, extracted: ModelPage, verified: ModelVerdict | None) -> _Kep
             verdict=verdict,
         ),
     )
+
+
+def _marked(overlays: Overlays) -> list[_ImagePart | _TextPart]:
+    """Bind the legend and each sheet to its own position."""
+
+    return [
+        _TextPart(kind="legend", sha256=fingerprint(overlays.legend)),
+        *[_view(image=image, kind="sheet") for image in overlays.sheets],
+    ]
+
+
+async def _measure_views(
+    *,
+    evidence: "PageEvidence",
+    inputs: PageInputs,
+    verify: bool,
+    views: dict[tuple[int, Angle], tuple[UprightImage, _ImagePart]],
+    worker: PdfWorker,
+) -> None:
+    """Compare the ordinary images and, for an enabled review, the submitted sheets."""
+
+    source = evidence.source
+    if source is None:
+        return
+    context = inputs.context
+    target = (context.page_index, context.rotation)
+    needed = {target, *((n.page_index, n.rotation) for n in inputs.neighbors)}
+    # Retain at most the current neighborhood and only ordinary visible views.
+    for old in views.keys() - needed:
+        del views[old]
+    for index, rotation in sorted(needed - views.keys()):
+        image = await worker.page_image(page_index=index, rotation=rotation)
+        views[index, rotation] = (image, _view(image))
+    evidence.visible = [views[key][1] for key in sorted(needed)]
+    if (
+        verify
+        and source.review is not None
+        and source._visible() == evidence.visible
+        and inputs.supplement == source.page.inputs.supplement
+    ):
+        sheets = await worker.call(
+            lambda _: mark_proposals(
+                answer=source.page.original.answer, image=views[target][0]
+            )
+        )
+        evidence.marked = _marked(sheets)
+        evidence.plan = _replay(
+            evidence=evidence, inputs=inputs, source=source, verify=verify
+        )
+        if evidence.plan.producer is not None:
+            evidence.overlays = sheets
 
 
 def _neighbor_indexes(
@@ -987,35 +1144,6 @@ def _page_items(answer: PageAnswer, context: PageContext) -> _PageItems:
 def _pending_crops(*, folder: Path, page: PageFile) -> dict[str, _Crop]:
     """Identify missing or stale images without rendering or changing the page."""
 
-    context = page.inputs.context
-    review = page.verification
-    answer = (
-        review.verdict.corrected
-        if review is not None and review.correction_applied
-        else page.original.answer
-    )
-    if answer is None or context.rotation != page.rotation:
-        raise OutputError("Cannot verify the figure source.")._for_display()
-    if not any(item.figure for item in answer.items) and not any(
-        item.figure for item in page.items
-    ):
-        return {}
-
-    def geometry(items: Sequence[Item]) -> list[tuple[str, list[float], str | None]]:
-        """Include names and boxes so a page cannot redirect a crop."""
-
-        return [
-            (item.id, item.bbox, item.figure.crop)
-            for item in items
-            if item.figure is not None
-        ]
-
-    if geometry(_page_items(answer=answer, context=context).items) != geometry(
-        page.items
-    ):
-        raise OutputError(
-            "The figure boxes differ from the kept answer."
-        )._for_display()
     return {
         name: crop
         for name, crop in _crops(page).items()
@@ -1057,6 +1185,145 @@ def _points_box(
     )
 
 
+def _producer_matches(
+    *, evidence: "PageEvidence | None", inputs: PageInputs, source: _Source
+) -> bool:
+    """Compare only the request and evidence used by the extractor."""
+
+    saved = source.page.inputs
+    if (
+        inputs.neighbors != saved.neighbors
+        or inputs.context.rotation != saved.context.rotation
+        or inputs.prompt_version != saved.prompt_version
+        or inputs.supplement != saved.supplement
+        or inputs.recover_obscured != saved.recover_obscured
+        or inputs.recover_obscured == (inputs.supplement.status == "off")
+    ):
+        return False
+    if evidence is not None:
+        if evidence.visible != source._visible():
+            return False
+        if inputs.supplement.status == "failed" and not evidence.supplement_checked:
+            return False
+    prompts = extract_page(
+        context=inputs.context,
+        guide=evidence.guide if evidence is not None else source._guide(),
+    )
+    return llm._page_matches(inputs=inputs, prompts=prompts, record=source.producer)
+
+
+def _replay(
+    *,
+    evidence: "PageEvidence | None",
+    inputs: PageInputs,
+    source: _Source | None,
+    verify: bool,
+) -> "PlannedPage":
+    """Apply the live checks before assigning item IDs or accepting a correction."""
+
+    pending = PlannedPage(
+        fingerprint=page_fingerprint(inputs),
+        inputs=inputs,
+        neighbors=inputs.neighbors,
+        saved=None,
+    )
+    if source is None or not _producer_matches(
+        evidence=evidence, inputs=inputs, source=source
+    ):
+        return pending
+    record = source.producer
+    saved = source.page
+    # Crops have independent recipes. Keep the original rendering metadata.
+    inputs = inputs.model_copy(update={"rendering": saved.inputs.rendering})
+    target = llm._target_image(inputs=inputs, record=record)
+    if target is None:
+        return pending
+    context = inputs.context
+    original = saved.original
+    text = evidence.text if evidence is not None else None
+    failures = validators.run_checks(
+        answer=original.answer, context=context, page_text=text
+    )
+    producer = ModelPage(
+        answer=original.answer,
+        attempts=original.attempts,
+        decoder=None,
+        exhausted_strict=record.exhausted_strict,
+        failures=failures,
+    )
+    differences = (
+        compare_with_hints(answer=original.answer, context=context, page_text=text)
+        if text is not None
+        else None
+    )
+    review_matches = _review_inputs(
+        differences=differences,
+        evidence=evidence,
+        inputs=inputs,
+        original=producer,
+        source=source,
+    )
+
+    def check(
+        *, answer: PageAnswer, attempts: int, correction: bool
+    ) -> list[ExtractionCheckResult]:
+        """Use the current failures for the original or check the full correction."""
+
+        found = (
+            validators.run_checks(answer=answer, context=context, page_text=text)
+            if correction
+            else failures
+        )
+        return check_results(attempts=attempts, failures=found)
+
+    selected = _select_answer(
+        check=check,
+        check_retries=inputs.settings.check_retries,
+        exhausted_strict=record.exhausted_strict,
+        original=original,
+        require_review=verify,
+        review=saved.verification,
+        review_matches=review_matches,
+    )
+    if selected.jobs == ("reviewer",):
+        current = mark_kept(failures=failures, saved=original.checks)
+        return replace(
+            pending,
+            differences=differences,
+            producer=replace(producer, failures=current),
+        )
+    if selected.answer is None or selected.attempts is None:
+        return pending
+    reviewed = (
+        PageVerification.model_validate(selected.verification)
+        if selected.verification is not None
+        else None
+    )
+    if evidence is None and reviewed != saved.verification:
+        return pending
+    kept = _KeptAnswer(
+        answer=selected.answer,
+        attempts=selected.attempts,
+        failures={
+            c.name: c.failures
+            for c in (
+                ExtractionCheckResult.model_validate(item) for item in selected.checks
+            )
+        },
+        verification=reviewed,
+    )
+    rebuilt = _build_page(
+        differences=differences,
+        image=PageImageSize(height_px=target.height_px, width_px=target.width_px),
+        inputs=inputs,
+        kept=kept,
+        original=original,
+        saved=saved,
+        text=text,
+    )
+    return replace(pending, inputs=inputs, rewrite=rebuilt != saved, saved=rebuilt)
+
+
 async def _restore_crops(
     *, folder: Path, pages: Sequence["PlannedPage"], pdf: PdfInfo
 ) -> None:
@@ -1067,6 +1334,11 @@ async def _restore_crops(
         page = planned.saved
         if page is None:
             continue
+        evidence = publication.page_prompts()[page.page_index]
+        evidence.published = page
+        if planned.rewrite:
+            await _rewrite(folder=folder, page=page, pdf=pdf)
+            evidence.plan = replace(planned, rewrite=False)
         for name, crop in _pending_crops(folder=folder, page=page).items():
             owner = _page_file_name(page.page_index)
             publication._crop_owner(folder=folder, name=name, page=owner)
@@ -1089,68 +1361,71 @@ async def _restore_crops(
             )
 
 
-def _reusable_page(
-    saved: PageFile | None,
+def _review_inputs(
     *,
-    config: Config,
-    evidence: "PageEvidence",
-    expected: str,
-    quiet: bool,
-) -> PageFile | None:
-    """Return a page's saved page file when it can be reused.
+    evidence: "PageEvidence | None",
+    inputs: PageInputs,
+    original: ModelPage,
+    source: _Source,
+    differences: dict[ExtractionHintName, list[CheckFailure]] | None,
+) -> bool:
+    """Match the actual proposal, checks, differences and marked sheets."""
 
-    It can be reused when its fingerprint matches, ``overwrite`` is not set, and it
-    holds a verifier's review or page extraction's verifier is off. So a page
-    extracted without the verifier is extracted again once the verifier is turned
-    on, while a page the verifier reviewed is still reused after it is turned off.
-
-    Parameters
-    ----------
-    saved
-        The page's valid page file, or ``None`` when it has none.
-    config
-        The run's settings.
-    evidence
-        This call's evidence. Only an authorized local check can confirm that a
-        failed supplementary view is still unavailable.
-    expected
-        The fingerprint of the page's current inputs.
-    quiet
-        Whether to leave out the log line for a page file passed over only because
-        no verifier reviewed it.
-
-    Returns
-    -------
-    PageFile | None
-        The page file to reuse, or ``None`` when the page is to be extracted.
-    """
-
+    record = source.review
     if (
-        saved is None
-        or saved.fingerprint != expected
-        or saved.inputs.recover_obscured != publication.authorized()
-        or page_fingerprint(saved.inputs) != expected
-        or config.overwrite
-        or saved.inputs.supplement != evidence.supplement
-        or (evidence.supplement.status == "failed" and not evidence.supplement_checked)
+        record is None
+        or source.page.verification is None
+        or source.page.inputs.supplement != inputs.supplement
+        or source.page.inputs.neighbors != inputs.neighbors
+        or source.page.rotation != inputs.context.rotation
     ):
-        return None
-    if saved.verification is None and config.verify_extraction:
-        if not quiet:
-            logger.info(
-                "Page {number} (index {index}): no verifier reviewed its page file, so "
-                "the page is extracted again with the verifier",
-                index=saved.page_index,
-                number=saved.page_index + 1,
-            )
-        return None
-    if not quiet and evidence.supplement.status == "failed":
-        logger.warning(
-            "Supplementary view still unavailable for page {page}. "
-            "Reusing the reading of the visible page.",
-            page=saved.page_index + 1,
-        )
-    return saved
+        return False
+    parts = record.evidence.parts
+    if [
+        p for p in parts if isinstance(p, _ImagePart) and p.kind == "visible"
+    ] != source._visible():
+        return False
+    if (
+        evidence is not None
+        and evidence.marked is not None
+        and evidence.marked != [p for p in parts if p.kind in {"legend", "sheet"}]
+    ):
+        return False
+    shown = next(
+        (p for p in parts if isinstance(p, _TextPart) and p.kind == "differences"), None
+    )
+    if shown is None:
+        return False
+    prompts = verify_page(
+        answer=original.answer,
+        context=inputs.context,
+        differences=differences if differences is not None else shown,
+        failures=original.failures,
+        guide=evidence.guide if evidence is not None else source._guide(),
+    )
+    return llm._review_matches(
+        answer=original.answer, inputs=inputs, prompts=prompts, record=record
+    )
+
+
+async def _rewrite(*, folder: Path, page: PageFile, pdf: PdfInfo) -> None:
+    """Replace local page fields and only the crops whose recipe changed."""
+
+    path = folder / _page_file_name(page.page_index)
+    pending = _pending_crops(folder=folder, page=page)
+    if pending:
+        publication._check_image_writes([path, *(folder / name for name in pending)])
+        (folder / FIGURES_FOLDER_NAME).mkdir(exist_ok=True, parents=True)
+        async with PdfWorker(digest=pdf.sha256, path=pdf.path) as worker:
+            for name, crop in pending.items():
+                data = await worker.crop(
+                    box_pt=crop.box, page_index=page.page_index, rotation=page.rotation
+                )
+                publication._write_image(
+                    data=data, path=folder / name, recipe=crop.recipe
+                )
+    write_model_atomic(model=page, path=path)
+    publication._remove_old_crops(folder=folder, page_index=page.page_index)
 
 
 def _rotation(*, page_index: int, survey: PdfSurvey) -> Angle:
@@ -1177,38 +1452,29 @@ def _rotation(*, page_index: int, survey: PdfSurvey) -> Angle:
     return 0 if rotation is None else rotation.degrees
 
 
-def _saved_page(
-    *, output_folder: Path, page_index: int, quiet: bool
-) -> PageFile | None:
-    """Load a page's page file, warning when it is damaged.
+def _saved_page(*, folder: Path, index: int) -> _Source | None:
+    """Open only bound bytes. A missing review leaves the producer available."""
 
-    Parameters
-    ----------
-    output_folder
-        The output folder.
-    page_index
-        The page (0-based).
-    quiet
-        Whether to leave out the warning.
+    candidate = publication._page_candidate(folder / _page_file_name(index))
+    if candidate is None:
+        return None
+    saved, records = candidate
+    if _damage(saved) or not records or not isinstance(records[0], _Producer):
+        return None
+    return _Source(
+        page=saved, producer=records[0], review=records[1] if len(records) > 1 else None
+    )
 
-    Returns
-    -------
-    PageFile | None
-        The page file, or ``None`` when it is absent or damaged.
-    """
 
-    name = _page_file_name(page_index)
-    loaded = load_model(model_type=PageFile, path=output_folder / name)
-    damage = loaded.damage
-    if loaded.model is not None:
-        damage = _damage(loaded.model)
-    if damage is not None and not quiet:
-        warn(
-            f"{damage}; extracting page {page_index + 1} (index {page_index}) again",
-            code="damaged_output",
-            details={"file": name},
-        )
-    return None if damage is not None else loaded.model
+def _shown(page: PageInput) -> list[_ImagePart]:
+    """Return the actual visible views in page order."""
+
+    views = {
+        neighbor.neighbor.page_index: _view(neighbor.image)
+        for neighbor in page.neighbors
+    }
+    views[page.context.page_index] = _view(page.image)
+    return [views[index] for index in sorted(views)]
 
 
 def _standard_form(tag: str) -> str:
@@ -1325,6 +1591,74 @@ def _verifier_outcome(verification: PageVerification | None) -> str:
     return f"verifier found {count} problem{'' if count == 1 else 's'}"
 
 
+async def _verify(  # noqa: PLR0913 - the actual submitted page and review inputs
+    *,
+    differences: dict[ExtractionHintName, list[CheckFailure]],
+    evidence: "PageEvidence",
+    extracted: ModelPage,
+    inputs: PageInputs,
+    model: StepModel,
+    overlays: Overlays,
+    page: PageInput,
+) -> ModelVerdict:
+    """Match a previous verdict against a replacement before asking again."""
+
+    source = evidence.source
+    evidence.marked = _marked(overlays)
+    if (
+        source is not None
+        and source.page.verification is not None
+        and source._visible() == _shown(page)
+        and _review_inputs(
+            differences=differences,
+            evidence=evidence,
+            inputs=inputs,
+            original=extracted,
+            source=source,
+        )
+    ):
+        review = source.page.verification
+        answer = review.verdict.corrected
+        failures = (
+            validators.run_checks(
+                answer=answer, context=inputs.context, page_text=page.page_text
+            )
+            if answer is not None
+            else None
+        )
+        return ModelVerdict(
+            attempts=review.attempts,
+            correction_failures=mark_kept(
+                failures=failures, saved=review.correction_failures
+            )
+            if failures is not None
+            else None,
+            decoder=None,
+            verdict=review.verdict,
+        )
+    return await ask_verifier(
+        answer=extracted.answer,
+        differences=differences,
+        failures=extracted.failures,
+        model=model,
+        overlays=overlays,
+        page=page,
+    )
+
+
+def _view(
+    image: UprightImage, *, kind: Literal["sheet", "visible"] = "visible"
+) -> _ImagePart:
+    """Measure the same bytes the image adapter receives."""
+
+    return _ImagePart(
+        height_px=image.height_px,
+        kind=kind,
+        sha256="sha256:" + hashlib.sha256(image.data).hexdigest(),
+        width_px=image.width_px,
+    )
+
+
 async def _write_page(
     page_file: PageFile, *, context: PageContext, run: _StepRun
 ) -> None:
@@ -1367,7 +1701,7 @@ async def _write_page(
         logger.debug("Removed {path}, which the page no longer has", path=old)
 
 
-@dataclass(frozen=True)
+@dataclass
 class PageEvidence:
     """Keep evidence identities and sizes for one call.
 
@@ -1375,11 +1709,17 @@ class PageEvidence:
     metadata for pricing, but cannot confirm a previous failure.
     """
 
-    guide_chars: int
+    guide: Sequence[str] = field(repr=False)
     hints_sha256: str
-    prompt: str
+    source: _Source | None = field(repr=False)
     supplement: Supplement
     supplement_checked: bool
+    text: PageText = field(repr=False)
+    marked: list[_TextPart | _ImagePart] | None = None
+    overlays: Overlays | None = field(default=None, repr=False)
+    plan: "PlannedPage | None" = field(default=None, repr=False)
+    published: PageFile | None = field(default=None, repr=False)
+    visible: list[_ImagePart] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -1397,13 +1737,24 @@ class PlannedPage:
         after it, where the PDF has them, in page order, which the page's requests
         show for context. Their order and rotations are part of the fingerprint.
     saved
-        The page file to reuse, or ``None`` when the page is to be extracted.
+        The rebuilt page, or ``None`` when a model request remains.
+    differences
+        The original's current hint comparison for a pending review.
+    producer
+        A checked original that only needs review.
+    rewrite
+        Whether to publish a local change without making a request.
     """
 
     fingerprint: str
     inputs: PageInputs
     neighbors: list[Neighbor]
     saved: PageFile | None
+    differences: dict[ExtractionHintName, list[CheckFailure]] | None = field(
+        default=None, repr=False
+    )
+    producer: ModelPage | None = field(default=None, repr=False)
+    rewrite: bool = False
 
     @property
     def page_index(self) -> int:
@@ -1512,7 +1863,9 @@ async def extract_pages(
     ]
 
 
-def page_context(*, config: Config, page_index: int, survey: PdfSurvey) -> PageContext:
+def page_context(
+    *, config: Config | PageContext, page_index: int, survey: PdfSurvey
+) -> PageContext:
     """Resolve what one page's requests are made from and its answers checked against.
 
     It never fails on a survey the survey step accepted. A page takes its direction
@@ -1525,8 +1878,7 @@ def page_context(*, config: Config, page_index: int, survey: PdfSurvey) -> PageC
     Parameters
     ----------
     config
-        The run's settings, for page extraction's instructions and how many
-        neighboring pages its requests show.
+        The run's extraction settings or the recorded choices during inspection.
     page_index
         The page (0-based), which must be in the PDF.
     survey
@@ -1538,6 +1890,7 @@ def page_context(*, config: Config, page_index: int, survey: PdfSurvey) -> PageC
         The page's context.
     """
 
+    settings = config if isinstance(config, PageContext) else config.advanced.extraction
     facts, profile = survey.facts, survey.profile
     page_count = len(facts.pages)
     page = facts.pages[page_index]
@@ -1573,16 +1926,16 @@ def page_context(*, config: Config, page_index: int, survey: PdfSurvey) -> PageC
             and field.bbox[3] > field.bbox[1]
         ],
         height_pt=page.height_pt,
-        instructions=config.advanced.extraction.instructions,
+        instructions=settings.instructions,
         labels=profile.labels,
         languages=profile.languages,
-        neighbor_pages=config.advanced.extraction.neighbor_pages,
+        neighbor_pages=settings.neighbor_pages,
         page_count=page_count,
         page_index=page_index,
         repeated_lines=repeated_lines,
         rotation=_rotation(page_index=page_index, survey=survey),
         rotation_attribute=page.rotation_attribute,
-        spelling_guide=config.advanced.extraction.spelling_guide,
+        spelling_guide=settings.spelling_guide,
         styles=config.styles,
         text_quality=page.text.quality,
         width_pt=page.width_pt,
@@ -1629,16 +1982,12 @@ def page_fingerprint(inputs: PageInputs) -> str:
         version.
     """
 
-    return publication.request(
-        inputs=inputs.model_dump(
+    return prompt_hash(
+        PAGE_SCHEMA_VERSION,
+        inputs.model_dump(
             exclude={"rendering": {"crop_dpi", "crop_margin_pt"}}, mode="json"
-        )
-        | {
-            "schema_version": PAGE_SCHEMA_VERSION,
-            "recover_obscured": publication.authorized(),
-        },
-        prompt=publication.page_prompts()[inputs.context.page_index].prompt,
-        visibility_sha256=_page_visibility_sha256(),
+        ),
+        _page_visibility_sha256(),
     )
 
 
@@ -1720,26 +2069,50 @@ def plan_pages(
 
     planned = []
     for page_index in page_indexes:
-        inputs = page_inputs(config=config, page_index=page_index, survey=survey)
-        expected = page_fingerprint(inputs)
-        saved = _saved_page(
-            output_folder=output_folder, page_index=page_index, quiet=quiet
-        )
-        reusable = _reusable_page(
-            saved,
-            config=config,
-            evidence=publication.page_prompts()[page_index],
-            expected=expected,
-            quiet=quiet,
-        )
-        planned.append(
-            PlannedPage(
-                fingerprint=expected,
+        evidence = publication.page_prompts()[page_index]
+        if evidence.plan is None:
+            inputs = page_inputs(config=config, page_index=page_index, survey=survey)
+            evidence.plan = _replay(
+                evidence=evidence,
                 inputs=inputs,
-                neighbors=inputs.neighbors,
-                saved=reusable,
+                source=evidence.source,
+                verify=config.verify_extraction,
             )
-        )
+        if (
+            evidence.source is None
+            and not quiet
+            and publication.damaged(output_folder / _page_file_name(page_index))
+        ):
+            loaded = load_model(
+                model_type=PageFile,
+                path=output_folder / _page_file_name(page_index),
+            )
+            detail = loaded.damage or f"The saved page {page_index + 1} is damaged"
+            warn(
+                f"{detail}. Pydelity is extracting page {page_index + 1} "
+                f"(index {page_index}) again",
+                code="damaged_output",
+                details={"file": _page_file_name(page_index)},
+            )
+        if (
+            evidence.source
+            and not quiet
+            and evidence.source.page.verification is None
+            and config.verify_extraction
+        ):
+            logger.info(
+                "Page {number} (index {index}): no verifier reviewed its "
+                "page file, so the page is extracted again with the verifier",
+                index=page_index,
+                number=page_index + 1,
+            )
+        if evidence.supplement.status == "failed" and evidence.plan.saved and not quiet:
+            logger.warning(
+                "Supplementary view still unavailable for page {page}. "
+                "Reusing the reading of the visible page.",
+                page=page_index + 1,
+            )
+        planned.append(evidence.plan)
 
     reused = sum(page.saved is not None for page in planned)
     if quiet:
@@ -1754,43 +2127,53 @@ def plan_pages(
 
 
 async def prepare_prompts(*, config: Config, execute: bool, survey: PdfSurvey) -> None:
-    """Preflight saved candidates only on execution. Estimates use saved identities."""
+    """Check filtered hints and ordinary views before planning.
+
+    An estimate uses only the bound metadata for any supplementary view.
+    """
 
     prompts = publication.page_prompts()
+    views: dict[tuple[int, Angle], tuple[UprightImage, _ImagePart]] = {}
     authorized = publication.authorized()
     async with PdfWorker(config.pdf, digest=survey.inputs.pdf_sha256) as worker:
         for index in range(len(survey.facts.pages)):
             context = page_context(config=config, page_index=index, survey=survey)
             text = await worker.call(partial(read_page_text, context=context))
-            metadata = Supplement(
-                status="off", sha256=None, height_px=None, width_px=None
+            source = (
+                None
+                if config.overwrite
+                else _saved_page(folder=config.output_folder, index=index)
             )
+            extra = Supplement(height_px=None, sha256=None, status="off", width_px=None)
             checked = False
             if authorized:
-                saved = _saved_page(
-                    output_folder=config.output_folder, page_index=index, quiet=True
-                )
-                if saved is not None and not config.overwrite:
-                    if execute:
-                        metadata = (
-                            await worker.supplement(
-                                page_index=index, rotation=context.rotation
-                            )
-                        )[0]
-                        checked = True
-                    else:
-                        metadata = saved.inputs.supplement
-                else:
-                    metadata = Supplement(
-                        status="failed", sha256=None, height_px=None, width_px=None
+                if source is None:
+                    extra = extra.model_copy(update={"status": "failed"})
+                elif execute:
+                    extra, _ = await worker.supplement(
+                        page_index=index, rotation=context.rotation
                     )
-            prompts[index] = _evidence(
-                context=context,
-                metadata=metadata,
-                neighbors=_neighbors(context=context, survey=survey),
+                    checked = True
+                else:
+                    extra = source.page.inputs.supplement
+            evidence = PageEvidence(
+                guide=guide_lines(context=context, page_text=text),
+                hints_sha256=prompt_hash(text),
+                source=source,
+                supplement=extra,
                 supplement_checked=checked,
                 text=text,
             )
+            prompts[index] = evidence
+            if source is not None:
+                inputs = page_inputs(config=config, page_index=index, survey=survey)
+                await _measure_views(
+                    evidence=evidence,
+                    inputs=inputs,
+                    verify=config.verify_extraction,
+                    views=views,
+                    worker=worker,
+                )
 
 
 def request_sizes(
@@ -1828,29 +2211,28 @@ def request_sizes(
             (False, TextOnlyVerifierVerdict),
         )
     }
-    # The verifier's own text, without the extraction it reviews, which the
-    # estimate counts as the extractor's answer.
-    empty = PageAnswer(column_order=None, containers=[], items=[])
-
     sizes = []
     for page in pages:
         context = page.inputs.context
         answer_format = answer_formats[context.styles]
         verdict_format = verdict_formats[context.styles]
         text = survey.facts.pages[context.page_index].text
-        guide_chars = publication.page_prompts()[context.page_index].guide_chars
+        guide = publication.page_prompts()[context.page_index].guide
+        extractor = extract_page(context=context, guide=guide)
+        if page.producer is not None:
+            verifier = verify_page(
+                answer=page.producer.answer,
+                context=context,
+                differences=page.differences or {},
+                failures=page.producer.failures,
+                guide=guide,
+            )
+            verifier_chars = len(verifier.system_message) + len(verifier.user_message)
+        else:
+            verifier_chars = _review_size(context=context, guide=guide)
 
-        # A one-line stand-in guide gives a page the guide applies to the guide's
-        # rules and section heading. The page's measured text stands for its lines.
-        guide = [""] if guide_chars else []
-        extractor = extract_page(context, guide=guide)
-        verifier = verify_page(
-            context, answer=empty, differences={}, failures={}, guide=guide
-        )
-
-        # The neighbors' labels, and the spelling guide counted as the page's
-        # measured text.
-        added = guide_chars + sum(
+        # Both messages already include the filtered guide.
+        added = sum(
             len(neighbor_label(neighbor, context=context))
             for neighbor in page.neighbors
         )
@@ -1866,10 +2248,8 @@ def request_sizes(
                 images=1 + len(page.neighbors) + int(extra),
                 marked_chars=_MARKED_CHARS,
                 text_chars=text.chars,
-                verifier_chars=len(verifier.system_message)
-                + len(verifier.user_message)
-                + added
-                + verdict_format,
+                review_only=page.producer is not None,
+                verifier_chars=verifier_chars + added + verdict_format,
             )
         )
     return sizes

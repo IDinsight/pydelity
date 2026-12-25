@@ -372,15 +372,26 @@ def _compatibility(
         schema = (
             WindowVerifierVerdict if outcome._review else WindowAnswer
         ).model_json_schema()
+    # The saved hint comparison and crop settings belong to the page file.
+    # Each model sees only the sections and views in its own request.
+    context = value["inputs"]
+    key = origin.fingerprint
+    if inputs.step == "survey":
+        key = None
+        context = context["facts_fingerprint"]
+    elif inputs.step == "extraction":
+        key = None
+        page = context["context"]
+        context = [context["prompt_version"], page["rotation"], context["neighbors"]]
     return prompt_hash(
         origin.name,
-        origin.fingerprint,
+        key,
         inputs,
-        value["inputs"],
+        context,
         record.model_dump(exclude={"compatibility"}, mode="json"),
         outcome.answer,
         outcome.attempts,
-        outcome.proposal,
+        None if inputs.step == "survey" else outcome.proposal,
         schema,
         outcome._decoder(model=inputs.model, streamed=evidence.streamed),
         _snapshot_sha256(inputs.pdf_sha256),
@@ -606,8 +617,13 @@ def _parts_match(
             bool(inputs.recover_obscured)
         ):
             return False
+        if kinds.count("guide") > 1:
+            return False
         if inputs.agent == "verifier":
-            return kinds.count("legend") == 1 and set(kinds) <= {
+            return kinds.count("legend") == kinds.count("differences") == 1 and set(
+                kinds
+            ) <= {
+                "differences",
                 "visible",
                 "supplement",
                 "guide",
@@ -633,9 +649,14 @@ def _records(
     outcomes = _file_outcomes(name=origin.name, value=value)
     if completed is None and len(previous) > len(outcomes):
         raise ValueError("Unexpected request count.")
+    aligned: Sequence[_Review | None] = previous
+    if origin.name == "pdf_survey.json":
+        aligned = _survey_records(
+            outcomes=outcomes, previous=previous, writing=completed is not None
+        )
     saved = []
     for position, outcome in enumerate(outcomes):
-        prior = previous[position] if position < len(previous) else None
+        prior = aligned[position] if position < len(aligned) else None
         target = _target_label(label=label, outcome=outcome, prior=prior, value=value)
         inputs = outcome._inputs(label=target, origin=origin, value=value)
         live = completed.get(inputs) if completed is not None else None
@@ -807,6 +828,7 @@ def _survey_outcomes(value: dict[str, Any]) -> list[_Outcome]:
 
     results = []
     ranges = iter(value["ranges"])
+    _survey_shape(value)
     count = value["inputs"]["page_count"]
     start = 0
     for original in value["originals"]:
@@ -845,6 +867,41 @@ def _survey_outcomes(value: dict[str, Any]) -> list[_Outcome]:
     if start != count or next(ranges, None) is not None:
         raise ValueError("Incomplete survey.")
     return results
+
+
+def _survey_records(
+    *, outcomes: Sequence[_Outcome], previous: Sequence[_Review], writing: bool
+) -> Sequence[_Review | None]:
+    """Leave a gap for missing proof without shifting the next range.
+
+    Require the surviving roles and targets in order on read. A rewrite
+    may drop a review or split a range after the source was checked.
+    """
+
+    if not writing and len(previous) == len(outcomes):
+        return previous
+    retained = {
+        (
+            record.agent,
+            record.target.first_page_index,
+            record.target.last_page_index,
+        ): record
+        for record in previous
+    }
+    records = [retained.get((part.agent, part.first, part.last)) for part in outcomes]
+    if not writing and [item for item in records if item is not None] != list(previous):
+        raise ValueError("Unexpected survey request order.")
+    return records
+
+
+def _survey_shape(value: dict[str, Any]) -> None:
+    """Keep the whole-document and ranged review forms mutually exclusive."""
+
+    if value["ranges"]:
+        if value["verification"] is not None or len(value["ranges"]) == 1:
+            raise ValueError("A split survey needs separate ranges.")
+    elif len(value["originals"]) != 1:
+        raise ValueError("Expected one whole survey.")
 
 
 def _target_label(

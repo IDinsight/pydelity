@@ -24,7 +24,7 @@ import json
 
 from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from functools import partial
 from pathlib import Path
@@ -34,13 +34,15 @@ from loguru import logger
 
 # Package Library
 from pydelity.config.schemas import Config, is_language_tag, standard_language_tag
-from pydelity.costs.budget import _Job, estimate_survey, format_usd
+from pydelity.costs.budget import _Job, _survey_estimate, estimate_survey, format_usd
 from pydelity.costs.ledger import LEDGER_FILE_NAME, read_ledger
+from pydelity.costs.schemas import StepEstimate
 from pydelity.errors import ProviderError
 from pydelity.extracting.rendering import PdfWorker
 from pydelity.pipeline import current as publication
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.providers.profiles import PdfTransport
+from pydelity.providers.uploads import PdfAttachment
 from pydelity.review import CheckFailure, ReviewIssue, SurveyCheckName, SurveyHintName
 from pydelity.schema_versions import SURVEY_SCHEMA_VERSION
 from pydelity.surveying.facts import _same_survey_source, range_facts, summarize
@@ -57,7 +59,6 @@ from pydelity.surveying.llm import (
 )
 from pydelity.surveying.prompts import (
     PROMPT_VERSION,
-    review_instructions,
     survey_pdf,
     survey_range,
     verify_survey,
@@ -97,10 +98,11 @@ from pydelity.surveying.validators import (
     run_checks,
     run_range_checks,
 )
+from pydelity.utils.answers import _Checks, _reviewed_answer, _select_answer
 from pydelity.utils.check_retries import mark_kept
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import load_model, write_model_atomic
-from pydelity.utils.fingerprints import prompt_hash
+from pydelity.utils.fingerprints import _Producer, _Review, prompt_hash
 from pydelity.utils.pdf import PdfInfo, PdfRange, cut_pages
 from pydelity.utils.prompts import PromptPair
 from pydelity.utils.visibility import _visibility_sha256
@@ -125,6 +127,22 @@ _PAGE_TIED_CHECKS: tuple[SurveyCheckName, ...] = (
 
 # The survey's file name in the output folder.
 SURVEY_FILE_NAME = "pdf_survey.json"
+
+
+@dataclass(frozen=True)
+class _Context:
+    """The inputs needed for a replay, including when the PDF is unavailable."""
+
+    facts: PdfFacts
+    inputs: SurveyInputs
+
+    @classmethod
+    def _from_step(cls, step: SurveyStep) -> "_Context":
+        """Use the same settings as live requests."""
+
+        return cls(
+            facts=step.facts, inputs=survey_inputs(config=step.config, facts=step.facts)
+        )
 
 
 class _InRanges:
@@ -187,24 +205,18 @@ class _InRanges:
             How the range's last request carried its PDF.
         """
 
-        failures = mark_kept(
-            failures=request.checks(kept.answer),
-            review=kept.verification,
-            saved=original.checks,
-        )
         self.ranges.append(
-            SurveyRange(
-                attempts=kept.attempts,
-                checks=check_results(failures, attempts=kept.attempts),
-                first_page_index=pages.first,
-                last_page_index=pages.last,
-                verification=kept.verification,
+            _range_result(
+                first=pages.first,
+                kept=kept,
+                last=pages.last,
+                original=original,
+                request=request,
             )
         )
-        own = _range_answer(
-            kept.answer, carried=kept.answer, first=pages.first, last=pages.last
+        self.so_far = _join_part(
+            self.so_far, first=pages.first, kept=kept, last=pages.last
         )
-        self.so_far = _joined(self.so_far, own, first=pages.first)
         self.transport = transport
 
     def _review_answer(
@@ -212,12 +224,7 @@ class _InRanges:
     ) -> SurveyAnswer:
         """Cut an accepted answer using the earlier ranges kept so far."""
 
-        carried = (
-            reviewed.answer
-            if self.so_far is None or first == reviewed.first_page_index
-            else self.so_far
-        )
-        return _range_answer(reviewed.answer, carried=carried, first=first, last=last)
+        return _clipped_proposal(reviewed, earlier=self.so_far, first=first, last=last)
 
     async def _split(
         self, *, first: int, last: int, reviewed: SurveyOriginal | None
@@ -233,7 +240,7 @@ class _InRanges:
         children = {}
         for start, end in halves:
             _, prompts = _range_prompts(
-                step,
+                _Context._from_step(step),
                 cut_through=None if reviewed is None else reviewed.last_page_index,
                 earlier=self.so_far,
                 first=start,
@@ -549,6 +556,319 @@ class _Outcome:
     verification: SurveyVerification | None
 
 
+@dataclass
+class _Part:
+    """A whole review or the review of a clipped proposal."""
+
+    first: int
+    last: int
+    proof: _Review | None
+    review: SurveyVerification | None
+    fresh: bool = False
+
+    def _current(
+        self, *, answer: SurveyAnswer, context: _Context, request: SurveyRequest
+    ) -> SurveyVerification | None:
+        """Check what the verifier saw before considering its verdict."""
+
+        if self.review is None:
+            return None
+        if self.fresh or request._matches(
+            answer=answer,
+            bounds=_bounds(first=self.first, inputs=context.inputs, last=self.last),
+            inputs=context.inputs,
+            record=self.proof,
+        ):
+            return self.review
+        return None
+
+
+@dataclass(frozen=True)
+class _Pending:
+    """One outstanding invocation, before cutting or uploading a PDF."""
+
+    earlier: SurveyAnswer | None
+    part: _Part | None
+    proposal: SurveyAnswer | None
+    request: SurveyRequest
+    unit: "_Unit"
+
+    def _pages(self) -> tuple[int, int]:
+        """Use the producer's bounds unless the review has its own."""
+
+        if self.part is not None:
+            return self.part.first, self.part.last
+        original = self.unit.original
+        return original.first_page_index, original.last_page_index
+
+    def job(self, inputs: SurveyInputs) -> _Job:
+        """Use the same target label as live PDF requests."""
+
+        first, last = self._pages()
+        bounds = _bounds(first=first, inputs=inputs, last=last)
+        return _Job(
+            agent=SURVEYOR if self.part is None else VERIFIER,
+            target=PdfRange._label(first=first, last=last) if bounds else None,
+        )
+
+    def size(self, inputs: SurveyInputs) -> tuple[int, int | None, int | None]:
+        """Price the rendered prompt, including a known review proposal."""
+
+        first, last = self._pages()
+        count = last - first + 1
+        if self.proposal is None:
+            return count, _length(self.request.prompts, schema=SurveyAnswer), None
+        review = self.request._review(
+            answer=self.proposal, instructions=inputs.instructions
+        )
+        return count, None, _length(review, schema=SurveyVerdict)
+
+
+@dataclass(frozen=True)
+class _Replayed:
+    """Keep the selected answer and any outstanding work for this prefix."""
+
+    earlier: SurveyAnswer | None
+    kept: _KeptAnswer
+    original: SurveyOriginal
+    pending: list[_Pending]
+    ranges: list[SurveyRange]
+
+
+@dataclass
+class _Unit:
+    """One original and the reviews made from it, in page order."""
+
+    original: SurveyOriginal
+    parts: list[_Part]
+    proof: _Producer | None
+    cached: _Replayed | None = field(default=None, repr=False)
+    fresh: list[str] | None = None
+
+    def _exhausted(
+        self, *, context: _Context, request: SurveyRequest
+    ) -> list[str] | None:
+        """Trust only the terminal ruling on a matching producer request."""
+
+        if self.fresh is not None:
+            return self.fresh
+        original = self.original
+        if self.proof is None or not request._matches(
+            answer=None,
+            bounds=_bounds(
+                first=original.first_page_index,
+                inputs=context.inputs,
+                last=original.last_page_index,
+            ),
+            inputs=context.inputs,
+            record=self.proof,
+        ):
+            return None
+        return self.proof.exhausted_strict
+
+    def _proposals(
+        self, *, context: _Context, earlier: SurveyAnswer | None, request: SurveyRequest
+    ) -> list[tuple[_Pending, _KeptAnswer]]:
+        """Rebuild each proposal in order, carrying only the kept earlier fields."""
+
+        reviewed: list[tuple[_Pending, _KeptAnswer]] = []
+        for part in self.parts:
+            if len(self.parts) > 1:
+                request = _range_text(
+                    context,
+                    cut_through=self.original.last_page_index,
+                    earlier=earlier,
+                    first=part.first,
+                    last=part.last,
+                )
+                answer = _clipped_proposal(
+                    self.original, earlier=earlier, first=part.first, last=part.last
+                )
+            else:
+                answer = self.original.answer
+            job = _Pending(
+                earlier=earlier, part=part, proposal=answer, request=request, unit=self
+            )
+            current = part._current(answer=answer, context=context, request=request)
+            kept = _checked_review(
+                answer=answer,
+                attempts=self.original.attempts,
+                check_retries=context.inputs.settings.check_retries,
+                request=request,
+                review=current,
+            )
+            reviewed.append((job, kept))
+            if len(self.parts) > 1:
+                earlier = _join_part(
+                    earlier, first=part.first, kept=kept, last=part.last
+                )
+        return reviewed
+
+    def _unreviewed(self) -> bool:
+        """Repeat an untouched producer when review is first enabled."""
+
+        return self.fresh is None and all(part.review is None for part in self.parts)
+
+    def replay(
+        self, *, context: _Context, earlier: SurveyAnswer | None, verify: bool
+    ) -> _Replayed:
+        """Recheck the producer before using any of its ranges or corrections."""
+
+        if self.cached is not None and self.cached.earlier == earlier:
+            return self.cached
+        original = self.original
+        first, last = original.first_page_index, original.last_page_index
+        whole = _bounds(first=first, inputs=context.inputs, last=last) is None
+        request = (
+            _whole_request(context)
+            if whole
+            else _range_text(
+                context, cut_through=None, earlier=earlier, first=first, last=last
+            )
+        )
+        exhausted = self._exhausted(context=context, request=request)
+        selected = _select_answer(
+            check=_checker(request),
+            check_retries=context.inputs.settings.check_retries,
+            exhausted_strict=exhausted,
+            original=original,
+            require_review=False,
+            review=None,
+            review_matches=False,
+        )
+        if selected.answer is not None:
+            original = original.model_copy(update={"checks": list(selected.checks)})
+        proposals = self._proposals(context=context, earlier=earlier, request=request)
+        replace_original = exhausted is None or (
+            bool(selected.jobs) and not _corrected(proposals, request=request)
+        )
+        if verify and self._unreviewed():
+            replace_original = True
+        pending = []
+        if replace_original:
+            pending.append(
+                _Pending(
+                    earlier=earlier,
+                    part=None,
+                    proposal=None,
+                    request=request,
+                    unit=self,
+                )
+            )
+        if verify:
+            pending.extend(
+                job
+                for job, kept in proposals
+                if replace_original or kept.verification is None
+            )
+        if (
+            not verify
+            and len(proposals) > 1
+            and all(kept.verification is None for _, kept in proposals)
+        ):
+            # With no retained review, return to the producer's actual bounds.
+            proposals = [
+                (
+                    _Pending(
+                        earlier=earlier,
+                        part=None,
+                        proposal=None,
+                        request=request,
+                        unit=self,
+                    ),
+                    _KeptAnswer(
+                        answer=original.answer,
+                        attempts=original.attempts,
+                        verification=None,
+                    ),
+                )
+            ]
+        kept, ranges = _combine(
+            earlier=earlier,
+            original=original,
+            proposals=proposals,
+            ranged=not whole or len(proposals) > 1,
+        )
+        self.cached = _Replayed(
+            earlier=earlier,
+            kept=kept,
+            original=original,
+            pending=pending,
+            ranges=ranges,
+        )
+        return self.cached
+
+
+@dataclass
+class _SurveyPlan:
+    """Replay an intact survey and keep its unfinished requests in order."""
+
+    context: _Context
+    source: Path | None
+    units: list[_Unit]
+    verify: bool
+    pending: list[_Pending] = field(default_factory=list)
+    result: PdfSurvey | None = None
+    transport: PdfTransport | None = None
+    pages: PdfRange | None = field(default=None, repr=False)
+
+    def estimate(self, config: Config) -> StepEstimate:
+        """Keep the same order when the budget assigns prices to invocations."""
+
+        requests = []
+        skip_review = False
+        for job in self.pending:
+            if skip_review:
+                skip_review = False
+                continue
+            if job.part is None and self.verify and len(job.unit.parts) == 1:
+                first, last = job._pages()
+                producer, review = _prompt_lengths(job.request.prompts, config=config)
+                requests.append((last - first + 1, producer, review))
+                skip_review = True
+            else:
+                requests.append(job.size(self.context.inputs))
+        return _survey_estimate(config=config, requests=requests, split=True)
+
+    def jobs(self) -> list[_Job]:
+        """List each producer and reviewer once, with its own page bounds."""
+
+        return [job.job(self.context.inputs) for job in self.pending]
+
+    def replay(self) -> None:
+        """Only an entirely settled selection can supply the saved profile."""
+
+        earlier = None
+        originals = []
+        ranges = []
+        self.pending = []
+        self.result = None
+        for unit in self.units:
+            item = unit.replay(
+                context=self.context, earlier=earlier, verify=self.verify
+            )
+            originals.append(item.original)
+            self.pending.extend(item.pending)
+            ranges.extend(item.ranges)
+            earlier = item.kept.answer
+        if self.pending or earlier is None:
+            return
+        attempts = (
+            sum(original.attempts for original in originals)
+            if ranges
+            else item.kept.attempts
+        )
+        self.result = _build_survey(
+            answer=earlier,
+            attempts=attempts,
+            facts=self.context.facts,
+            inputs=self.context.inputs,
+            originals=originals,
+            ranges=ranges,
+            verification=None if ranges else item.kept.verification,
+        )
+
+
 def _accepted(verification: SurveyVerification | None) -> bool:
     """Tell whether the verifier passed an answer or its correction was kept.
 
@@ -565,6 +885,65 @@ def _accepted(verification: SurveyVerification | None) -> bool:
 
     return verification is not None and (
         verification.verdict.passed or verification.correction_applied
+    )
+
+
+def _bounds(*, first: int, inputs: SurveyInputs, last: int) -> tuple[int, int] | None:
+    """Use the original PDF for a request about every page."""
+
+    return None if first == 0 and last == inputs.page_count - 1 else (first, last)
+
+
+def _build_survey(  # noqa: PLR0913 - the kept answer, its reviews and the settings
+    *,
+    answer: SurveyAnswer,
+    attempts: int,
+    facts: PdfFacts,
+    inputs: SurveyInputs,
+    originals: list[SurveyOriginal],
+    ranges: list[SurveyRange],
+    verification: SurveyVerification | None,
+) -> PdfSurvey:
+    """Build the profile, proposal, comparisons and issues from the kept answers."""
+
+    failures = mark_kept(
+        failures=run_checks(answer=answer, facts=facts.facts),
+        review=verification,
+        saved=_merged_checks(ranges) if ranges else originals[0].checks,
+    )
+    checks = check_results(attempts=attempts, failures=failures)
+    differences = compare_with_hints(answer, facts.facts)
+    hints = hint_results(differences)
+    issues = review_issues(checks)
+    issues += _range_issues(ranges, listed=issues)
+    issues += _review_list(hints=differences, ranges=ranges, verification=verification)
+    labels = _labels(answer)
+    return PdfSurvey(
+        checks=checks,
+        facts=facts.facts,
+        fingerprint=survey_fingerprint(inputs),
+        hints=hints,
+        inputs=inputs,
+        issues=issues,
+        originals=originals,
+        profile=Profile(
+            continuation_notes=answer.continuation_notes,
+            labels=labels,
+            languages=_languages(answer, inputs.languages),
+            page_numbering=answer.page_numbering,
+            rotation=answer.rotation,
+            start_markers=answer.start_markers,
+            writing_direction=answer.writing_direction,
+        ),
+        proposal=Proposal(
+            artifacts=answer.artifacts,
+            non_artifact_lines=answer.non_artifact_lines,
+            notes=answer.notes,
+            regions=_regions(answer=answer, facts=facts.facts, labels=labels),
+        ),
+        ranges=ranges,
+        schema_version=SURVEY_SCHEMA_VERSION,
+        verification=verification,
     )
 
 
@@ -593,6 +972,47 @@ def _cannot_cut(error: ProviderError) -> ProviderError:
         temporary=error.temporary,
         upload_error=error.upload_error,
     )._for_display()
+
+
+def _checked_review(
+    *,
+    answer: SurveyAnswer,
+    attempts: int,
+    check_retries: int,
+    request: SurveyRequest,
+    review: SurveyVerification | None,
+) -> _KeptAnswer:
+    """Check the whole submitted correction before clipping any of its fields."""
+
+    if review is None:
+        return _KeptAnswer(answer=answer, attempts=attempts, verification=None)
+    current, chosen = _reviewed_answer(
+        check=_checker(request),
+        check_retries=check_retries,
+        eligible=True,
+        names=tuple(request.checks(answer)),
+        review=review,
+    )
+    if not isinstance(current, SurveyVerification):
+        raise ValueError("Invalid survey verification.")
+    if chosen is not None and chosen.answer is not None:
+        return _KeptAnswer(
+            answer=chosen.answer, attempts=current.attempts, verification=current
+        )
+    return _KeptAnswer(answer=answer, attempts=attempts, verification=current)
+
+
+def _checker(request: SurveyRequest) -> _Checks[SurveyAnswer]:
+    """Apply the live checks to the original or a proposed correction."""
+
+    def check(
+        *, answer: SurveyAnswer, attempts: int, correction: bool
+    ) -> list[CheckResult]:
+        """Both answers must pass the same checks."""
+
+        return check_results(request.checks(answer), attempts=attempts)
+
+    return check
 
 
 def _clipped[RangeT: (DirectionRange, PageNumberingRange, RotationRange)](
@@ -626,6 +1046,87 @@ def _clipped[RangeT: (DirectionRange, PageNumberingRange, RotationRange)](
         for page_range in ranges
         if page_range.first_page_index <= last and page_range.last_page_index >= first
     ]
+
+
+def _clipped_proposal(
+    original: SurveyOriginal, *, earlier: SurveyAnswer | None, first: int, last: int
+) -> SurveyAnswer:
+    """Carry the earlier kept fields only after the first cut of an original."""
+
+    carried = (
+        original.answer
+        if earlier is None or first == original.first_page_index
+        else earlier
+    )
+    return _range_answer(original.answer, carried=carried, first=first, last=last)
+
+
+def _combine(
+    *,
+    earlier: SurveyAnswer | None,
+    original: SurveyOriginal,
+    proposals: list[tuple[_Pending, _KeptAnswer]],
+    ranged: bool,
+) -> tuple[_KeptAnswer, list[SurveyRange]]:
+    """Join kept pages in order and list any failures outside each cut."""
+
+    if not ranged:
+        return proposals[0][1], []
+    ranges = []
+    for job, kept in proposals:
+        first, last = job._pages()
+        ranges.append(
+            _range_result(
+                first=first,
+                kept=kept,
+                last=last,
+                original=original,
+                request=job.request,
+            )
+        )
+        earlier = _join_part(earlier, first=first, kept=kept, last=last)
+    if earlier is None:
+        raise ValueError("Missing survey ranges.")
+    return _KeptAnswer(
+        answer=earlier, attempts=original.attempts, verification=None
+    ), ranges
+
+
+def _corrected(
+    proposals: list[tuple[_Pending, _KeptAnswer]], *, request: SurveyRequest
+) -> bool:
+    """Skip a refresh only when corrections replace the entire original."""
+
+    answer = None
+    for job, kept in proposals:
+        if kept.verification is None or not kept.verification.correction_applied:
+            return False
+        first, _ = job._pages()
+        answer = _joined(answer, kept.answer, first=first)
+    return answer is not None and not any(request.checks(answer).values())
+
+
+def _current_survey(
+    *, facts: PdfFacts, records: Sequence[_Review], survey: PdfSurvey
+) -> bool:
+    """Inspect a published selection without a PDF, credentials or a new request."""
+
+    if not _same_survey_source(facts=facts, survey=survey):
+        return False
+    context = _Context(facts=facts, inputs=survey.inputs)
+    if (
+        survey.inputs.prompt_version != PROMPT_VERSION
+        or survey.inputs.prompt_sha256 != prompt_hash(_whole_request(context).prompts)
+    ):
+        return False
+    plan = _SurveyPlan(
+        context=context,
+        source=None,
+        units=_units(records=records, survey=survey),
+        verify=False,
+    )
+    plan.replay()
+    return plan.result == survey
 
 
 def _describe(survey: PdfSurvey) -> str:
@@ -696,6 +1197,80 @@ def _directions(
     ]
 
 
+async def _dispatch(
+    job: _Pending,
+    *,
+    attachment: PdfAttachment | None,
+    plan: _SurveyPlan,
+    step: SurveyStep,
+) -> PdfAttachment | None:
+    """Resolve only the first outstanding job, then reconsider its dependents."""
+
+    first, last = job._pages()
+    request = job.request
+    if _bounds(first=first, inputs=plan.context.inputs, last=last):
+        if plan.pages is None or (first, last) != (plan.pages.first, plan.pages.last):
+            async with _page_cutter(step.pdf) as cut:
+                plan.pages = await cut(first, last)
+            attachment = None
+        request = replace(request, pages=plan.pages)
+    job.unit.cached = None
+    try:
+        if job.part is None:
+            result = await ask_model(step, request=request)
+            original = _original(first=first, last=last, step=step, surveyed=result)
+            job.unit.original = original.record
+            job.unit.fresh = original.exhausted_strict
+            return result.attachment
+        if job.proposal is None:
+            raise RuntimeError("The review has no submitted proposal.")
+        if attachment is None:
+            attachment = await attach(pdf=request.pdf(step), step=step)
+        verified = await ask_verifier(
+            step, answer=job.proposal, attachment=attachment, request=request
+        )
+        kept = _kept_answer(
+            answer=job.proposal, attempts=job.unit.original.attempts, verified=verified
+        )
+        job.part.review = kept.verification
+        job.part.fresh = True
+        return verified.attachment
+    except ProviderError as error:
+        _raise_unless_cut(error, first=first, last=last)
+    await _split_pending(job, plan=plan, step=step)
+    return None
+
+
+async def _finish_survey(
+    plan: _SurveyPlan, *, step: SurveyStep
+) -> tuple[PdfSurvey, PdfTransport]:
+    """Replan later ranges from the selected result before another send."""
+
+    attachment = None
+    transport: PdfTransport | None = None
+    while plan.pending:
+        previous = plan.jobs()
+        job = plan.pending[0]
+        attachment = await _dispatch(job, attachment=attachment, plan=plan, step=step)
+        transport = attachment.transport if attachment is not None else plan.transport
+        plan.replay()
+        if plan.pending:
+            current = plan.jobs()
+            if (
+                current != previous[1:]
+                or job.part is None
+                or plan.pending[0].earlier != job.earlier
+            ):
+                await step.model._plan(
+                    estimate=plan.estimate(step.config),
+                    jobs=current,
+                    reason="Rechecking the remaining survey requests after an answer",
+                )
+    if plan.result is None or transport is None:
+        raise RuntimeError("No completed survey.")
+    return plan.result, transport
+
+
 def _halves(first: int, last: int) -> list[tuple[int, int]]:
     """Cut pages in two, the first half taking the extra page.
 
@@ -721,6 +1296,15 @@ def _halves(first: int, last: int) -> list[tuple[int, int]]:
 
     middle = first + (last - first) // 2
     return [(first, middle), (middle + 1, last)]
+
+
+def _join_part(
+    earlier: SurveyAnswer | None, *, first: int, kept: _KeptAnswer, last: int
+) -> SurveyAnswer:
+    """Keep only this part's page fields when carrying its global choices."""
+
+    own = _range_answer(kept.answer, carried=kept.answer, first=first, last=last)
+    return _joined(earlier, own, first=first)
 
 
 def _joined(
@@ -889,6 +1473,44 @@ def _languages(answer: SurveyAnswer, user_languages: list[str]) -> list[str]:
     return languages
 
 
+def _length(
+    prompts: PromptPair, *, schema: type[SurveyAnswer] | type[SurveyVerdict]
+) -> int:
+    """Count all the prompt text and the agent's answer schema."""
+
+    return (
+        len(prompts.system_message)
+        + len(prompts.user_message)
+        + len(json.dumps(schema.model_json_schema()))
+    )
+
+
+def _merged_checks(ranges: Sequence[SurveyRange]) -> list[CheckResult]:
+    """Use each range's page checks and the last range's carried fields."""
+
+    return [
+        check
+        for part in ranges
+        for check in part.checks
+        if part is ranges[-1] or check.name in _PAGE_TIED_CHECKS
+    ]
+
+
+def _original(
+    *, first: int, last: int, step: SurveyStep, surveyed: ModelSurvey
+) -> _Original:
+    """Keep one surveyor answer before any review can split its pages."""
+
+    record = SurveyOriginal(
+        answer=surveyed.answer,
+        attempts=surveyed.attempts,
+        checks=check_results(attempts=surveyed.attempts, failures=surveyed.failures),
+        first_page_index=first,
+        last_page_index=last,
+    ).model_copy(deep=True)
+    return _Original(exhausted_strict=surveyed.exhausted_strict, record=record)
+
+
 @asynccontextmanager
 async def _page_cutter(
     pdf: PdfInfo,
@@ -920,32 +1542,6 @@ async def _page_cutter(
         yield cut
 
 
-def _merged_checks(ranges: Sequence[SurveyRange]) -> list[CheckResult]:
-    """Use each range's page checks and the last range's carried fields."""
-
-    return [
-        check
-        for part in ranges
-        for check in part.checks
-        if part is ranges[-1] or check.name in _PAGE_TIED_CHECKS
-    ]
-
-
-def _original(
-    *, first: int, last: int, step: SurveyStep, surveyed: ModelSurvey
-) -> _Original:
-    """Keep one surveyor answer before any review can split its pages."""
-
-    record = SurveyOriginal(
-        answer=surveyed.answer,
-        attempts=surveyed.attempts,
-        checks=check_results(attempts=surveyed.attempts, failures=surveyed.failures),
-        first_page_index=first,
-        last_page_index=last,
-    ).model_copy(deep=True)
-    return _Original(exhausted_strict=surveyed.exhausted_strict, record=record)
-
-
 def _prompt_lengths(
     prompts: PromptPair, *, answer: SurveyAnswer | None = None, config: Config
 ) -> tuple[int, int]:
@@ -971,17 +1567,9 @@ def _prompt_lengths(
         instructions=config.advanced.survey.instructions,
         survey_message=prompts.user_message,
     )
-    survey_chars = (
-        len(prompts.system_message)
-        + len(prompts.user_message)
-        + len(json.dumps(SurveyAnswer.model_json_schema()))
+    return _length(prompts, schema=SurveyAnswer), _length(
+        verifier, schema=SurveyVerdict
     )
-    verifier_chars = (
-        len(verifier.system_message)
-        + len(verifier.user_message)
-        + len(json.dumps(SurveyVerdict.model_json_schema()))
-    )
-    return survey_chars, verifier_chars
 
 
 def _raise_unless_cut(error: ProviderError, *, first: int, last: int) -> None:
@@ -1007,35 +1595,6 @@ def _raise_unless_cut(error: ProviderError, *, first: int, last: int) -> None:
         raise error
     if first == last:
         raise _cannot_cut(error) from error
-
-
-def _matching_survey(
-    *, config: Config, expected: str, path: Path, quiet: bool
-) -> PdfSurvey | None:
-    """Check the PDF, request and required review for one neutral candidate."""
-
-    saved = load_model(model_type=PdfSurvey, path=path)
-    if saved.damage is not None and not quiet:
-        warn(
-            f"{saved.damage}, so pydelity is running the survey again",
-            code="damaged_output",
-            details={"file": SURVEY_FILE_NAME},
-        )
-    survey = saved.model
-    if survey is None or survey.fingerprint != expected or config.overwrite:
-        return None
-    reviewed = survey.verification is not None or any(
-        entry.verification is not None for entry in survey.ranges
-    )
-    if not reviewed and config.verify_survey:
-        if not quiet:
-            logger.info(
-                "No verifier reviewed the survey in {path}, so the survey runs again "
-                "with the verifier",
-                path=path,
-            )
-        return None
-    return survey
 
 
 def _range_answer(
@@ -1127,7 +1686,7 @@ def _range_issues(
 
 
 def _range_prompts(
-    step: SurveyStep,
+    context: _Context,
     *,
     cut_through: int | None,
     earlier: SurveyAnswer | None,
@@ -1136,15 +1695,15 @@ def _range_prompts(
 ) -> tuple[Facts, PromptPair]:
     """Build the range's facts and prompt before the PDF attachment is needed."""
 
-    config, facts = step.config, step.facts.facts
+    inputs, facts = context.inputs, context.facts.facts
     page_count = len(facts.pages)
     lines_through = last if cut_through is None else cut_through
     measured = range_facts(facts, first=first, last=last, lines_through=lines_through)
     return measured, survey_range(
         facts_summary=summarize(measured),
         first=first,
-        instructions=config.advanced.survey.instructions,
-        languages=config.languages,
+        instructions=inputs.instructions,
+        languages=inputs.languages,
         last=last,
         lines_through=lines_through,
         page_count=page_count,
@@ -1185,11 +1744,54 @@ def _range_request(
         the range's pages.
     """
 
-    first, last = pages.first, pages.last
-    measured, prompts = _range_prompts(
-        step, cut_through=cut_through, earlier=earlier, first=first, last=last
+    request = _range_text(
+        _Context._from_step(step),
+        cut_through=cut_through,
+        earlier=earlier,
+        first=pages.first,
+        last=pages.last,
     )
-    page_count = len(step.facts.facts.pages)
+    return replace(request, pages=pages)
+
+
+def _range_result(
+    *,
+    first: int,
+    kept: _KeptAnswer,
+    last: int,
+    original: SurveyOriginal,
+    request: SurveyRequest,
+) -> SurveyRange:
+    """Record checks on the full kept answer before joining its own pages."""
+
+    failures = mark_kept(
+        failures=request.checks(kept.answer),
+        review=kept.verification,
+        saved=original.checks,
+    )
+    return SurveyRange(
+        attempts=kept.attempts,
+        checks=check_results(failures, attempts=kept.attempts),
+        first_page_index=first,
+        last_page_index=last,
+        verification=kept.verification,
+    )
+
+
+def _range_text(
+    context: _Context,
+    *,
+    cut_through: int | None,
+    earlier: SurveyAnswer | None,
+    first: int,
+    last: int,
+) -> SurveyRequest:
+    """Build the actual range prompt and checks before any PDF cut."""
+
+    measured, prompts = _range_prompts(
+        context, cut_through=cut_through, earlier=earlier, first=first, last=last
+    )
+    page_count = context.inputs.page_count
     span = PageSpan(first=first, last=last, page_count=page_count)
 
     def checks(answer: SurveyAnswer) -> dict[SurveyCheckName, list[CheckFailure]]:
@@ -1207,7 +1809,7 @@ def _range_request(
 
         return compare_with_hints(answer, measured, page_count=page_count)
 
-    return SurveyRequest(checks=checks, hints=hints, pages=pages, prompts=prompts)
+    return SurveyRequest(checks=checks, hints=hints, pages=None, prompts=prompts)
 
 
 def _regions(
@@ -1352,6 +1954,48 @@ def _spent_since(*, entries_before: int, ledger_path: Path) -> str:
     return f"{format_usd(total)} for {count}"
 
 
+async def _split_pending(job: _Pending, *, plan: _SurveyPlan, step: SurveyStep) -> None:
+    """Retain unaffected neighbors when the provider needs a narrower cut."""
+
+    first, last = job._pages()
+    reviewed = None if job.part is None else job.unit.original
+    async with _page_cutter(step.pdf) as cut:
+        ranges = _InRanges(step, cut=cut)
+        ranges.so_far = job.earlier
+        await ranges.each(first=first, last=last, reviewed=reviewed)
+    plan.transport = ranges.transport
+    parts = [
+        _Part(
+            first=part.first_page_index,
+            fresh=True,
+            last=part.last_page_index,
+            proof=None,
+            review=part.verification,
+        )
+        for part in ranges.ranges
+    ]
+    if job.part is not None:
+        index = job.unit.parts.index(job.part)
+        job.unit.parts[index : index + 1] = parts
+        return
+    index = plan.units.index(job.unit)
+    plan.units[index : index + 1] = [
+        _Unit(
+            fresh=original.exhausted_strict,
+            original=original.record,
+            parts=[
+                part
+                for part in parts
+                if original.record.first_page_index
+                <= part.first
+                <= original.record.last_page_index
+            ],
+            proof=None,
+        )
+        for original in ranges.originals
+    ]
+
+
 async def _survey_in_ranges(step: SurveyStep) -> _Outcome:
     """Survey the PDF in page ranges in order, carrying the survey so far forward.
 
@@ -1439,6 +2083,48 @@ def _uncovered(
             runs.append((start, page - 1))
             start = None
     return runs
+
+
+def _units(*, records: Sequence[_Review | None], survey: PdfSurvey) -> list[_Unit]:
+    """Keep each original with exactly its ordered review ranges."""
+
+    units = []
+    position = 0
+    index = 0
+    for original in survey.originals:
+        producer = records[position]
+        position += 1
+        parts = []
+        while True:
+            if survey.ranges:
+                part = survey.ranges[index]
+                first, last, review = (
+                    part.first_page_index,
+                    part.last_page_index,
+                    part.verification,
+                )
+                index += 1
+            else:
+                first, last, review = (
+                    original.first_page_index,
+                    original.last_page_index,
+                    survey.verification,
+                )
+            proof = None
+            if review is not None:
+                proof = records[position]
+                position += 1
+            parts.append(_Part(first=first, last=last, proof=proof, review=review))
+            if last == original.last_page_index:
+                break
+        units.append(
+            _Unit(
+                original=original,
+                parts=parts,
+                proof=producer if isinstance(producer, _Producer) else None,
+            )
+        )
+    return units
 
 
 async def _verified(
@@ -1554,31 +2240,30 @@ def _verifier_outcome(verification: SurveyVerification | None) -> str:
     return f"verifier found {count} problem{'' if count == 1 else 's'}"
 
 
-def _whole_request(step: SurveyStep) -> SurveyRequest:
-    """Build the survey's request about the whole PDF.
+def _whole_prompt(
+    *, facts: PdfFacts, instructions: str | None, languages: list[str]
+) -> PromptPair:
+    """Render the producer prompt independently of review instructions."""
 
-    Parameters
-    ----------
-    step
-        The survey's settings, facts, model and PDF.
+    return survey_pdf(
+        facts_summary=facts.summary,
+        instructions=instructions,
+        languages=languages,
+        page_count=facts.pdf.page_count,
+        repeated_lines=facts.facts.repeated_lines,
+    )
 
-    Returns
-    -------
-    SurveyRequest
-        The request, with the whole PDF's checks and hints.
-    """
 
-    config, facts = step.config, step.facts
+def _whole_request(context: _Context) -> SurveyRequest:
+    """Use the complete measurements to check the whole answer and its review."""
+
+    facts, inputs = context.facts, context.inputs
     return SurveyRequest(
         checks=lambda answer: run_checks(answer, facts.facts),
         hints=lambda answer: compare_with_hints(answer, facts.facts),
         pages=None,
-        prompts=survey_pdf(
-            facts_summary=facts.summary,
-            instructions=config.advanced.survey.instructions,
-            languages=config.languages,
-            page_count=step.pdf.page_count,
-            repeated_lines=facts.facts.repeated_lines,
+        prompts=_whole_prompt(
+            facts=facts, instructions=inputs.instructions, languages=inputs.languages
         ),
     )
 
@@ -1604,7 +2289,7 @@ def build_survey(  # noqa: PLR0913 - the kept answer, its reviews and the settin
         How many answers the model that gave it gave, or for a survey in ranges, how
         many answers the surveyor gave.
     config
-        The run's settings.
+        The settings for this survey.
     facts
         The measured facts the answer was checked against.
     originals
@@ -1628,55 +2313,111 @@ def build_survey(  # noqa: PLR0913 - the kept answer, its reviews and the settin
         the verifier found, when its correction was not kept.
     """
 
-    failures = mark_kept(
-        failures=run_checks(answer=answer, facts=facts.facts),
-        review=verification,
-        saved=_merged_checks(ranges) if ranges else originals[0].checks,
-    )
-    checks = check_results(attempts=attempts, failures=failures)
-    differences = compare_with_hints(answer, facts.facts)
-    hints = hint_results(differences)
-    issues = review_issues(checks)
-    issues += _range_issues(ranges, listed=issues)
-    issues += _review_list(hints=differences, ranges=ranges, verification=verification)
-    labels = _labels(answer)
-    inputs = survey_inputs(config=config, facts=facts)
-    return PdfSurvey(
-        checks=checks,
-        facts=facts.facts,
-        fingerprint=survey_fingerprint(inputs),
-        hints=hints,
-        inputs=inputs,
-        issues=issues,
+    return _build_survey(
+        answer=answer,
+        attempts=attempts,
+        facts=facts,
+        inputs=survey_inputs(config=config, facts=facts),
         originals=originals,
-        profile=Profile(
-            continuation_notes=answer.continuation_notes,
-            labels=labels,
-            languages=_languages(answer, config.languages),
-            page_numbering=answer.page_numbering,
-            rotation=answer.rotation,
-            start_markers=answer.start_markers,
-            writing_direction=answer.writing_direction,
-        ),
-        proposal=Proposal(
-            artifacts=answer.artifacts,
-            non_artifact_lines=answer.non_artifact_lines,
-            notes=answer.notes,
-            regions=_regions(answer=answer, facts=facts.facts, labels=labels),
-        ),
         ranges=ranges,
-        schema_version=SURVEY_SCHEMA_VERSION,
         verification=verification,
     )
 
 
-async def run_survey(
+def plan_survey(
+    *, config: Config, facts: PdfFacts, quiet: bool = False
+) -> _SurveyPlan | None:
+    """Compare each complete survey from the selected folder and neutral root.
+
+    Prefer the intact selection with the fewest outstanding requests.
+    A rejected publication can still supply a matching producer or review.
+    """
+
+    if config.overwrite:
+        return None
+    context = _Context(facts=facts, inputs=survey_inputs(config=config, facts=facts))
+    selected = None
+    for folder in dict.fromkeys(
+        (config.output_folder, publication.root(config.output_folder))
+    ):
+        path = folder / SURVEY_FILE_NAME
+        candidate = publication._survey_candidate(path)
+        if candidate is None:
+            if not quiet and publication.damaged(path):
+                warn(
+                    "The saved survey is damaged, so pydelity is running "
+                    "the survey again",
+                    code="damaged_output",
+                    details={"file": SURVEY_FILE_NAME},
+                )
+            continue
+        survey, records = candidate
+        if (
+            survey.inputs.page_count != facts.pdf.page_count
+            or survey.inputs.pdf_sha256 != facts.pdf.sha256
+            or survey.inputs.facts_fingerprint != facts.fingerprint
+            or survey.schema_version != SURVEY_SCHEMA_VERSION
+        ):
+            continue
+        plan = _SurveyPlan(
+            context=context,
+            source=path,
+            units=_units(records=records, survey=survey),
+            verify=config.verify_survey,
+        )
+        plan.replay()
+        if plan.result == survey:
+            publication._survey_checked(facts=facts, records=records, survey=survey)
+        if selected is None or len(plan.pending) < len(selected.pending):
+            selected = plan
+        if not plan.pending:
+            break
+    if (
+        not quiet
+        and selected is not None
+        and selected.verify
+        and all(part.review is None for unit in selected.units for part in unit.parts)
+    ):
+        logger.info(
+            "No verifier reviewed the survey in {path}, so the survey "
+            "runs again with the verifier",
+            path=selected.source,
+        )
+    return selected
+
+
+def publish_survey(plan: _SurveyPlan, *, folder: Path) -> PdfSurvey:
+    """Publish a checked selection, leaving an equivalent file untouched."""
+
+    source = plan.source
+    survey = plan.result
+    if source is None or survey is None:
+        raise ValueError("The survey still has pending requests.")
+    path = folder / SURVEY_FILE_NAME
+    if load_model(model_type=PdfSurvey, path=source).model == survey:
+        publication.snapshot(path, source=source)
+        publication.select_outputs(
+            expected={SURVEY_FILE_NAME: survey.fingerprint}, folder=folder
+        )
+    else:
+        publication._survey_source(source)
+        write_model_atomic(model=survey, path=path)
+    logger.info(
+        "Survey reused from {path}: {description}",
+        description=_describe(survey),
+        path=source,
+    )
+    return survey
+
+
+async def run_survey(  # noqa: PLR0913 - selected inputs and live request resources
     *,
     config: Config,
     facts: PdfFacts,
     model: LedgerModel,
     on_attached: Callable[[PdfTransport], None],
     pdf: PdfInfo,
+    plan: _SurveyPlan | None,
 ) -> tuple[PdfSurvey, PdfTransport]:
     """Ask the model to survey the PDF and write ``pdf_survey.json`` atomically.
 
@@ -1699,6 +2440,9 @@ async def run_survey(
         before any request is sent.
     pdf
         The PDF.
+
+    plan
+        The intact earlier answers and remaining jobs, if any.
 
     Returns
     -------
@@ -1724,29 +2468,36 @@ async def run_survey(
     step = SurveyStep(
         config=config, facts=facts, model=model, on_attached=on_attached, pdf=pdf
     )
-    request = _whole_request(step)
-    try:
-        surveyed = await ask_model(step, request=request)
-    except ProviderError as error:
-        _raise_unless_cut(error, first=0, last=pdf.page_count - 1)
-        logger.info(
-            "{name}: the survey's request with the whole PDF is too long for the "
-            "survey model, {setting}, so the PDF is surveyed in page ranges",
-            name=pdf.name,
-            setting=config.survey_model.setting,
-        )
-        kept = await _survey_in_ranges(step)
+    if plan is not None:
+        survey, transport = await _finish_survey(plan, step=step)
+        if plan.source is not None:
+            publication._survey_source(plan.source)
     else:
-        kept = await _verified(step, request=request, surveyed=surveyed)
-    survey = build_survey(
-        answer=kept.answer,
-        attempts=kept.attempts,
-        config=config,
-        facts=facts,
-        originals=[item.record for item in kept.originals],
-        ranges=kept.ranges,
-        verification=kept.verification,
-    )
+        context = _Context._from_step(step)
+        request = _whole_request(context)
+        try:
+            surveyed = await ask_model(step, request=request)
+        except ProviderError as error:
+            _raise_unless_cut(error, first=0, last=pdf.page_count - 1)
+            logger.info(
+                "{name}: the survey's request with the whole PDF is too long for the "
+                "survey model, {setting}, so the PDF is surveyed in page ranges",
+                name=pdf.name,
+                setting=config.survey_model.setting,
+            )
+            kept = await _survey_in_ranges(step)
+        else:
+            kept = await _verified(step, request=request, surveyed=surveyed)
+        survey = build_survey(
+            answer=kept.answer,
+            attempts=kept.attempts,
+            config=config,
+            facts=facts,
+            originals=[item.record for item in kept.originals],
+            ranges=kept.ranges,
+            verification=kept.verification,
+        )
+        transport = kept.transport
     path = config.output_folder / SURVEY_FILE_NAME
     write_model_atomic(model=survey, path=path)
     logger.info(
@@ -1756,54 +2507,7 @@ async def run_survey(
         outcome=_survey_outcome(survey),
         path=path,
     )
-    return survey, kept.transport
-
-
-def saved_survey(
-    *, config: Config, facts: PdfFacts, output_folder: Path, quiet: bool = False
-) -> PdfSurvey | None:
-    """Return the saved survey if it can be reused.
-
-    It can be reused when ``pdf_survey.json`` is valid, its fingerprint matches the
-    survey's inputs, ``overwrite`` is not set, and it holds a verifier's review, of
-    the whole PDF or of its ranges, or the survey's verifier is off. A damaged file
-    gives a warning.
-
-    Parameters
-    ----------
-    config
-        The run's settings.
-    facts
-        The measured facts the survey would use.
-    output_folder
-        The output folder.
-    quiet
-        Whether to decide without the warning and the log lines, as an estimate does.
-
-    Returns
-    -------
-    PdfSurvey | None
-        The saved survey, or ``None`` when the survey must run.
-    """
-
-    expected = survey_fingerprint(survey_inputs(config=config, facts=facts))
-    path = output_folder / SURVEY_FILE_NAME
-    for folder in dict.fromkeys((output_folder, publication.root(output_folder))):
-        source = folder / SURVEY_FILE_NAME
-        survey = _matching_survey(
-            config=config, expected=expected, path=source, quiet=quiet
-        )
-        if survey is None or not _same_survey_source(facts=facts, survey=survey):
-            continue
-        if not quiet:
-            publication.snapshot(path, source=source)
-            logger.info(
-                "Survey reused from {path}: {description}",
-                description=_describe(survey),
-                path=source,
-            )
-        return survey
-    return None
+    return survey, transport
 
 
 def survey_fingerprint(inputs: SurveyInputs) -> str:
@@ -1869,16 +2573,11 @@ def survey_inputs(*, config: Config, facts: PdfFacts) -> SurveyInputs:
         pdf_name=facts.pdf.name,
         pdf_sha256=facts.pdf.sha256,
         prompt_sha256=prompt_hash(
-            survey_pdf(
-                facts_summary=facts.summary,
+            _whole_prompt(
+                facts=facts,
                 instructions=survey_settings.instructions,
                 languages=config.languages,
-                page_count=facts.pdf.page_count,
-                repeated_lines=facts.facts.repeated_lines,
-            ),
-            review_instructions(),
-            # Checks and range reviews use measurements beyond the prompt summary.
-            publication._facts_digest(facts.model_dump(mode="json")),
+            )
         ),
         prompt_version=PROMPT_VERSION,
         settings=SurveySettings(

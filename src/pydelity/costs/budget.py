@@ -69,6 +69,7 @@ _PROJECTION_WINDOWS = (
     "A new or corrected schema or mapping can invalidate saved answers "
     "or split the document into more projection windows."
 )
+_SURVEY_PREFIX = "An earlier answer or correction can change later survey requests."
 _SURVEY_RANGES = "Requests that exceed the context window can split into page ranges."
 _TEXT_FALLBACK = (
     "If the PDF exceeds the context window, the request can run again as text."
@@ -955,6 +956,85 @@ def _sum_or_none(costs: Sequence[Decimal | None]) -> Decimal | None:
     return sum((cost for cost in costs if cost is not None), Decimal(0))
 
 
+def _survey_estimate(
+    *,
+    config: Config,
+    requests: Sequence[tuple[int, int | None, int | None]],
+    split: bool,
+) -> StepEstimate:
+    """Price just the outstanding producers and reviews in dispatch order.
+
+    Each entry gives the page count and the two rendered prompt lengths.
+    A missing length skips that role. A review alone includes the actual
+    proposal in its length.
+    """
+
+    expected: list[Decimal | None] = []
+    conditions = [_PDF_TRANSPORT] if requests else []
+    if any(count > 1 for count, _, _ in requests):
+        conditions.append(_SURVEY_RANGES)
+    if requests and split:
+        conditions.append(_SURVEY_PREFIX)
+    for count, producer, review in requests:
+        expected.extend(
+            _survey_prices(
+                config=config,
+                page_count=count,
+                prompt_chars=producer,
+                verifier_chars=review,
+            )
+        )
+    return _step_estimate(
+        branches=[_SURVEY_PREFIX] * len(expected) if split else (),
+        check_retries=config.advanced.survey.check_retries,
+        conditions=conditions,
+        expected=expected,
+        model=config.survey_model.setting,
+        name="survey",
+        verify=config.verify_survey,
+    )
+
+
+def _survey_prices(
+    *,
+    config: Config,
+    page_count: int,
+    prompt_chars: int | None,
+    verifier_chars: int | None,
+) -> list[Decimal | None]:
+    """Estimate the first attempts for one whole survey or range."""
+
+    model = config.survey_model.setting
+    settings = config.advanced.survey
+    longest = settings.max_output_tokens
+    pdf_tokens = page_count * config.survey_model.profile.pdf_tokens_per_page
+    expected: list[Decimal | None] = []
+    answer_tokens = 0
+    if prompt_chars is not None:
+        survey_input = pdf_tokens + math.ceil(prompt_chars / PROMPT_CHARS_PER_TOKEN)
+        answer_tokens = min(longest, TYPICAL_OUTPUT_TOKENS)
+        expected.append(
+            _price(
+                config=config,
+                input_tokens=survey_input,
+                model=model,
+                output_tokens=answer_tokens,
+            )
+        )
+    if verifier_chars is not None:
+        verifier_input = pdf_tokens + math.ceil(verifier_chars / PROMPT_CHARS_PER_TOKEN)
+        expected.append(
+            _price(
+                config=config,
+                input_tokens=verifier_input + answer_tokens,
+                model=model,
+                output_tokens=min(longest, TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS),
+            )
+        )
+
+    return expected
+
+
 def _unpriced_message(model: str) -> str:
     """Write the warning for a model with no known price.
 
@@ -1052,6 +1132,8 @@ class PageRequestSize:
         answer it reviews.
     marked_chars
         The legend and sheet labels sent after the cache marker.
+    review_only
+        The request already includes a saved original and its differences.
     """
 
     extractor_chars: int
@@ -1059,6 +1141,7 @@ class PageRequestSize:
     text_chars: int
     verifier_chars: int
     marked_chars: int = 0
+    review_only: bool = False
 
 
 class SpendDeclinedError(PydelityError):
@@ -1643,14 +1726,15 @@ def estimate_extraction(
             TYPICAL_PAGE_OUTPUT_TOKENS
             + math.ceil(page.text_chars / TEXT_CHARS_PER_OUTPUT_TOKEN),
         )
-        expected.append(
-            _price(
-                config=config,
-                input_tokens=extractor_input,
-                model=model,
-                output_tokens=answer,
+        if not page.review_only:
+            expected.append(
+                _price(
+                    config=config,
+                    input_tokens=extractor_input,
+                    model=model,
+                    output_tokens=answer,
+                )
             )
-        )
         if not verify:
             continue
 
@@ -1663,7 +1747,9 @@ def estimate_extraction(
         expected.append(
             _price(
                 config=config,
-                input_tokens=verifier_input + answer,
+                input_tokens=verifier_input
+                if page.review_only
+                else verifier_input + answer,
                 model=model,
                 output_tokens=min(longest, TYPICAL_VERDICT_OUTPUT_TOKENS),
                 uncached_tokens=marked,
@@ -2013,55 +2099,14 @@ def estimate_survey(
         The step's expected cost and request count.
     """
 
-    model = config.survey_model.setting
-    settings = config.advanced.survey
-    if reused:
-        return _step_estimate(
-            check_retries=settings.check_retries,
-            conditions=[],
-            expected=[],
-            model=model,
-            name="survey",
-            verify=False,
-        )
-
-    longest = settings.max_output_tokens
-    verify = config.verify_survey
-    pdf_tokens = page_count * config.survey_model.profile.pdf_tokens_per_page
-    expected = []
-    answer_tokens = 0
-    if prompt_chars is not None:
-        survey_input = pdf_tokens + math.ceil(prompt_chars / PROMPT_CHARS_PER_TOKEN)
-        answer_tokens = min(longest, TYPICAL_OUTPUT_TOKENS)
-        expected.append(
-            _price(
-                config=config,
-                input_tokens=survey_input,
-                model=model,
-                output_tokens=answer_tokens,
-            )
-        )
-    if verify:
-        verifier_input = pdf_tokens + math.ceil(verifier_chars / PROMPT_CHARS_PER_TOKEN)
-        expected.append(
-            _price(
-                config=config,
-                input_tokens=verifier_input + answer_tokens,
-                model=model,
-                output_tokens=min(longest, TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS),
-            )
-        )
-
-    conditions = [_PDF_TRANSPORT]
-    if page_count > 1:
-        conditions.append(_SURVEY_RANGES)
-    return _step_estimate(
-        check_retries=settings.check_retries,
-        conditions=conditions,
-        expected=expected,
-        model=model,
-        name="survey",
-        verify=verify,
+    return _survey_estimate(
+        config=config,
+        requests=[]
+        if reused
+        else [
+            (page_count, prompt_chars, verifier_chars if config.verify_survey else None)
+        ],
+        split=False,
     )
 
 

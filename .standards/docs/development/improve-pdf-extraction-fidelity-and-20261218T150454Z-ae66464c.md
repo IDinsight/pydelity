@@ -24,8 +24,8 @@ The user approved the revised plan with SHA-256 prefix
 `d8b72bfc3d9741d4`, including the
 [reuse names](#proposed-reuse-names), [cost and restart cases](#request-counts-and-restart-checks)
 and locked `tony` style. The [two design revisions](#return-from-the-two-reuse-revisions)
-add 20 shared steps before DEV-053. Of 82 approved steps, 57 are complete
-and 25 pending. The 18 batches and 77 primary assignments are unchanged.
+add 20 shared steps before DEV-053. Of 82 approved steps, 59 are complete
+and 23 pending. The 18 batches and 77 primary assignments are unchanged.
 
 [DEV-063](#dev-063--check-the-actual-model-request-before-dispatch)
 checks the prepared request before dispatch.
@@ -42,9 +42,13 @@ checks visible evidence and rebuilds proven local images.
 [DEV-069](#dev-069--distinguish-historical-decoder-evidence-by-agent)
 distinguishes historical decoder evidence by agent.
 [DEV-070](#dev-070--publish-independent-request-records-and-recover-interrupted-writes)
-records each request independently and recovers interrupted writes. Pause before
+records each request independently and recovers interrupted writes.
 [DEV-071](#dev-071--recheck-complete-surveys-and-individual-ranges)
-to recheck complete surveys and individual ranges.
+rechecks complete surveys and individual ranges.
+[DEV-072](#dev-072--reconstruct-each-page-and-its-actual-review)
+reconstructs each page and its actual review. Pause before
+[DEV-073](#dev-073--rebind-adjoining-breaks-one-judgment-at-a-time)
+to rebind adjoining breaks one judgment at a time.
 A newly strict failure on a needed original can require a fresh call under
 normal spending controls. A proven exhausted occurrence alone costs no more.
 Keep `STEPWISE`, `AFTER_IMPLEMENTATION`, no increment and `FULL_DELIVERABLE`.
@@ -17056,7 +17060,7 @@ env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src \
 
 ### DEV-071 — Recheck complete surveys and individual ranges
 
-`Status`: `PENDING` `Depends On`: `DEV-070, DEV-030` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-070, DEV-030` `Acceptance`:
 `AC-003, AC-005, AC-023, AC-027, AC-028, AC-029, AC-031`
 
 **Goal**
@@ -17085,11 +17089,111 @@ and one strict range failure separately. Compare neutral copies, sent ranges
 and clipped proposals. Exercise newly enabled review, a text fallback,
 a pause after reuse and interruption before the aggregate save.
 
+**Developer results**
+
+- **Problem and correction.** One decision for a whole survey could discard
+  valid answers or keep a review after its proposal changed. Check each
+  original and each actual review separately. Replay the checks, corrections,
+  range joins and final profile in order. Use the kept prefix when deciding
+  what the next range needs. Reuse that comparison for the same measured
+  inputs, requests and survey during publication. Still check ownership,
+  bytes and dependencies.
+- **Measurement and requests.** Check the probe key, pages, repetitions and
+  summary. Ignore measurement time. Remeasure unsafe facts locally. Require
+  the original request evidence even when the new measurement agrees.
+  Rebuild each proposal with its actual bounds, repeated lines, checks and
+  differences. Compare the prepared prompt and attachment evidence. A missing
+  review leaves later matching records in place. When review is off, retain
+  each applicable correction and drop stale ones locally.
+- **Planning and spending.** Estimates and execution use the same selection.
+  Recount and reprice the remaining requests after a changed answer. A saved
+  aggregate is still the restart boundary. A receipt alone records spending
+  and cannot establish a completed range.
+- **Assessed tree.** Ran in `/Users/tzz/Projects/private/idi/pydelity` on
+  `tz6/evals` at `8276b506324d16a845ab7cb1b0b93db74426e45c`. SHA-256 of
+  `git diff HEAD -- src/pydelity` was
+  `3825ba058a80da430d326f45274d9f7dcf406d900adf24ac05d7ce2e1023488c`.
+  Under `src/pydelity/` changed `surveying/facts.py`, `surveying/llm.py`,
+  `surveying/schemas.py`, `surveying/survey.py`, `pipeline/current.py`,
+  `pipeline/runner.py`, `costs/budget.py`, `providers/ledger_model.py`
+  and `utils/answers.py`. Reused the existing validators. Only this plan
+  and the workflow state changed outside those modules.
+- **Required checks.** Ran the first two files below with `--tb=line`.
+  The survey and validator checks returned 25 passes, three failures and
+  five warnings. The expanded run included both files and returned exit 1
+  with 123 passes, 14 failures and seven warnings.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src \
+  .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=short --disable-warnings --show-capture=no \
+  tests/pydelity/surveying/test_survey.py \
+  tests/pydelity/surveying/test_validators.py \
+  tests/pydelity/test_context_window.py tests/pydelity/pipeline/test_runner.py \
+  tests/pydelity/costs/test_budget.py tests/pydelity/surveying/test_probe.py \
+  tests/pydelity/config/test_loading.py
+```
+
+- **Baseline.** Checked the import and reran the 14 failures with
+  `.venv/bin/python -B -u -`, `pytest.main` and an isolated
+  `git archive 8276b506324d16a845ab7cb1b0b93db74426e45c src/pydelity`.
+  All matched by test and assertion line.
+  `test_survey.py:268` and `:702` expect earlier messages and `:742`
+  omits the required `originals` argument. Two `test_probe.py:598` cases
+  expect an unconfirmed radio state to be false. `test_runner.py:578`
+  expects removal of an unowned temporary file. Eight budget cases expect
+  earlier counts, maxima or estimate fields.
+- **Offline checks.** Ran `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  with `MockProviders`, dummy credentials, a nonlocal socket guard, synthetic
+  documents and the public `irs_form_1040a_1965_scan.pdf` in disposable folders.
+  - A timestamp change kept the survey. A damaged summary caused local
+    measurement and no calls. Removing producer proof still required a new
+    original. A matching review survived the replacement. A neutral copy
+    had an independent owner. Missing proof prevented copying and the
+    source stayed unchanged.
+  - On all three adapters a changed second review allowed two attempts with
+    one retry and sent only the second review. With review off the valid
+    neighbor survived. An inline repeat was free. Changed attachment
+    evidence withheld the affected review. A gap in the records preserved
+    the next pair. Out-of-order evidence required fresh requests.
+  - Changing `lines_through` sent one clipped review. Checked the submitted
+    proposals and prior correction. Reload worked with the source PDF moved.
+    Unchanged reuse rebuilt the profile once. A first review that changed
+    the kept prefix caused one new original and review for the next range.
+    Rechecking a failed correction restored the original without calls.
+  - Enabling review added two reviews. Declining sent nothing. Resume sent
+    both. A pause after reuse reached extraction. An oversized whole review
+    split into two clipped reviews. Survey overflow uses ranges. The context
+    window suite also exercised the existing text fallback.
+  - With one retry a newly strict second range took two attempts. An
+    interruption before saving the aggregate kept the ledger and the first
+    range. Resume used two attempts on the second range and recorded
+    `retries_ran_out`. The repeat sent nothing.
+- **Restart controls.** Used the same offline command with isolated imports
+  from the archived revision and this tree. Each case started with its own
+  run because copying the directory lost ownership. All five Z cancellations,
+  seven AA preparation failures and four AF partial-page cases matched.
+  Estimates preserved the index. No unchecked pages, breaks, document or
+  domain appeared before resume. Matching resumes made no requests. Each AF
+  case restored one missing page. Only matching settings kept the first break.
+- **Engineering checks.** `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise` and `git diff --check HEAD`
+  passed. `.venv/bin/interrogate -c /dev/null -f 100` reported 100% across
+  the nine modules. On Python 3.13.9 both `PYTHONPATH=src .venv/bin/python -B -c`
+  and `.venv/bin/python -I -B -c` resolved the modules in this tree and
+  passed all ten examples with `doctest.testmod`.
+- **Limits and pause.** No test edits, private PDFs, changes to saved runs,
+  concealed-content recovery, live calls, spending or formal verification.
+  Preserve the recovery frame and Group 7 dispositions. Pause before
+  DEV-072 with 58 of 82 complete. Suggested commit
+  `fix(survey): recheck saved ranges and their reviews independently`.
+
 ---
 
 ### DEV-072 — Reconstruct each page and its actual review
 
-`Status`: `PENDING` `Depends On`: `DEV-071, DEV-008, DEV-009, DEV-010, DEV-037, DEV-039, DEV-043`
+`Status`: `DONE` `Depends On`: `DEV-071, DEV-008, DEV-009, DEV-010, DEV-037, DEV-039, DEV-043`
 `Acceptance`:
 `AC-003, AC-005, AC-006, AC-007, AC-008, AC-009, AC-010, AC-016, AC-023, AC-027, AC-028, AC-029, AC-030`
 
@@ -17119,6 +17223,116 @@ with the recovery exclusions. Simulate absent, failed and changed supplements.
 Change a local hint, a shown guide and a marked sheet independently. Check
 one rotated neighbor, partial selection and lost crops. Count drawing, calls,
 kept IDs and publications on review off, enabled, replaced and rejected.
+
+**Developer results**
+
+- **Problem and correction.** Page reuse hashed a verifier prompt with an
+  empty proposal and accepted the presence of a review. Compare the extractor
+  and verifier independently. Keep the full fingerprint of the dispatched
+  request. Recompose the prepared instructions, output format, filtered
+  guide, labels, target, ordered neighbors, turns, supplement and cache point.
+  Bind the verdict to the submitted answer, checks, differences, legend and
+  ordered marked sheets. Keep only digests for omitted sections and views.
+- **Selection.** Check the original and correction before assigning IDs.
+  Rebuild the selected items, references, styles, cells, links, boxes, checks,
+  hints and issues. Preserve the original, its attempts and extraction time
+  across a new review or local rewrite. Request a fresh original when
+  a new strict failure lacks evidence of retry exhaustion. A rejected correction can restore a
+  usable original without spending. Distinguish a missing reviewer from
+  enabling review on an unreviewed page. Estimate and authorize each pending
+  role separately.
+- **Publication.** Check the recorded context against the selected survey.
+  Recheck the complete page, crop recipes, owned bytes and dependencies
+  before publication. Share visible images within the current neighborhood.
+  Inspection replays consistency checks without opening the PDF or drawing
+  sheets. A saved hint comparison only applies to the same kept answer and
+  filtered evidence. Withhold uncertain results. Keep the independent crop
+  repair path and the existing report asset ownership checks.
+- **Assessed tree.** Ran from `/Users/tzz/Projects/private/idi/pydelity` on
+  `tz6/evals` at `8276b506324d16a845ab7cb1b0b93db74426e45c` with the uncommitted
+  DEV-071 changes in place. The SHA-256 of `git diff HEAD -- src/pydelity`
+  was `3825ba058a80da430d326f45274d9f7dcf406d900adf24ac05d7ce2e1023488c`
+  before DEV-072 and
+  `e42e2eb57e58ca075a0b9692edccd2d9cca0ee4d6f9a6a62c469c4aecc9bdd25`
+  after it. Under `src/pydelity/` this step changed
+  `extracting/extraction.py`, `extracting/llm.py`, `extracting/overlays.py`,
+  `extracting/prompts.py`, `extracting/validators.py`, `pipeline/current.py`,
+  `pipeline/runner.py`, `costs/budget.py`, `providers/ledger_model.py`,
+  `utils/answers.py` and `utils/fingerprints.py`. Only this plan and the
+  workflow state changed outside those modules.
+- **Required checks.** Ran the first two files below with the same flags
+  and exclusion before implementation and after integration. Both returned
+  75 passes, three failures, one deselection and eight warnings. The checks
+  caught a literal line break escape in the verifier message and the loss
+  of field detail in damaged-page warnings. The wider suite also caught a
+  change in the runner warning. Restored the displayed line breaks, field
+  detail and page index. The final expanded run returned exit 1 with
+  151 passes, 12 failures, one deselection and 13 warnings.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src \
+  .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=line --disable-warnings --show-capture=no \
+  tests/pydelity/extracting/test_extraction.py \
+  tests/pydelity/extracting/test_validators.py \
+  tests/pydelity/extracting/test_overlays.py \
+  tests/pydelity/extracting/test_readings.py \
+  tests/pydelity/extracting/test_rendering.py \
+  tests/pydelity/extracting/test_text_layer.py \
+  tests/pydelity/report/test_html.py tests/pydelity/pipeline/test_runner.py \
+  tests/pydelity/costs/test_budget.py -k 'not authorized_page_sends_its_supplement'
+```
+
+- **Baseline.** All failures matched by test and assertion line. The two
+  extraction cases expect earlier provider error text at `:728` and a new
+  paid extraction for a missing crop at `:932`. `test_validators.py:1057`
+  expects earlier caption diagnostics. Eight budget cases expect earlier
+  counts, maxima or fields. `test_runner.py:578` expects removal of an
+  unowned temporary file. Compared the three required cases with the pre-step
+  run and the other nine with the final DEV-071 checks on that same tree.
+- **Offline checks.** Ran `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  with `MockProviders`, dummy credentials, a nonlocal socket guard, temporary
+  outputs, synthetic pages and the public `irs_form_1040a_1965_scan.pdf`.
+  - On all three adapters both prepared requests matched. Unchanged repeats
+    sent nothing and left page files alone. A changed first review sent one
+    verifier. Turning review off kept the matching neighbor and dropped the
+    stale review locally. Enabling it again sent one extractor and one
+    verifier. Inspection and review off drew no sheets.
+  - Changing only a local hint sent nothing. A shown guide or rotated
+    neighbor changed one extraction and review. Changing a marked sheet
+    alone sent one verifier. Changing a submitted difference with one retry
+    allowed two attempts. Declining sent nothing and left the other page
+    available. Resume drew the two pages' marked copies once each and sent
+    one reviewer. Missing review proof planned two attempts. Missing both
+    records planned four.
+  - A newly strict first page used its two attempts, kept the second page
+    and cost zero on repeat. A new non-strict finding was `rechecked`.
+    On all three adapters a newly failing correction restored the original
+    box and ID and retained the rejected verdict. Restoring the check
+    reinstated the correction. Both changes were local. Reload also worked
+    with the PDF moved. A lost crop was withheld and restored byte for byte
+    without a request.
+  - Used a blank PDF and a stub for absent, failed, present and changed
+    supplements. Disabled the actual replay routine. A status change exposed
+    a carried review, so both roles now require matching evidence. Repeated
+    failure rechecked locally and sent nothing. Estimates used metadata,
+    priced uncertain failures and left the index intact.
+  - All five Z cancellations, seven AA preparation failures and four AF
+    partial-page cases matched the pre-step working tree. No unchecked
+    dependents appeared. Each AF case restored the missing page and only
+    matching settings retained the first break.
+- **Engineering checks.** `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise` and `git diff --check HEAD`
+  passed. `.venv/bin/interrogate -c /dev/null -f 100` reported 100% across
+  the 11 modules. On Python 3.13.9 both `PYTHONPATH=src .venv/bin/python -B -c`
+  and `.venv/bin/python -I -B -c` resolved the modules in this tree and
+  passed all 58 examples with `doctest.testmod`.
+- **Limits and pause.** No test edits, private PDFs, changes to saved runs,
+  concealed-content recovery, live calls, spending or formal verification.
+  Preserve the recovery frame and Group 7 dispositions. Pause before
+  DEV-073 with 59 of 82 complete. Suggested commit
+  `fix(extraction): recheck saved pages and their actual reviews`.
 
 ---
 

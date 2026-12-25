@@ -89,6 +89,32 @@ def _count(number: int, noun: str) -> str:
     return f"{number:,} {noun}" + ("" if number == 1 else "s")
 
 
+def _current_facts(measured: PdfFacts, *, digest: str) -> bool:
+    """Check the facts used by both full and clipped survey requests."""
+
+    count = measured.pdf.page_count
+    if not (
+        measured.pdf.sha256 == digest
+        and measured.pdf.bytes > 0
+        and count > 0
+        and measured.fingerprint == facts_fingerprint(digest)
+        and measured.probe_version == PROBE_VERSION
+        and measured.schema_version == FACTS_SCHEMA_VERSION
+        and _same_pages(facts=measured.facts, page_count=count)
+    ):
+        return False
+    for number, line in enumerate(measured.facts.repeated_lines, start=1):
+        if (
+            line.id != f"R{number}"
+            or not line.pages
+            or sorted(set(line.pages)) != line.pages
+            or line.pages[0] < 0
+            or line.pages[-1] >= count
+        ):
+            return False
+    return measured.summary == summarize(measured.facts)
+
+
 def _direction_lines(pages: list[PageFacts]) -> list[str]:
     """Summarize the writing direction.
 
@@ -372,12 +398,9 @@ def _saved_facts(
     current = (
         saved.model is not None
         and saved.model.fingerprint == expected
-        and saved.model.probe_version == PROBE_VERSION
-        and saved.model.schema_version == FACTS_SCHEMA_VERSION
-        and saved.model.pdf.sha256 == pdf.sha256
+        and _current_facts(digest=pdf.sha256, measured=saved.model)
         and saved.model.pdf.bytes == pdf.bytes
         and saved.model.pdf.page_count == pdf.page_count
-        and _same_pages(facts=saved.model.facts, page_count=pdf.page_count)
     )
     if save and (source != path or not current):
         # A refreshed survey can reach disk before its pages are checked.

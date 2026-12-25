@@ -6,7 +6,7 @@ import json
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Self
 
 # Third Party Library
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt
@@ -46,6 +46,28 @@ class _TextPart(_Record):
 
     kind: Literal["guide", "differences", "legend"]
     sha256: _Digest
+
+
+class _PageMessage(str):
+    """Carry the section digests beside the actual user message until dispatch."""
+
+    parts: tuple[_TextPart, ...]
+    sha256: str
+
+    def __new__(cls, text: str, *, parts: tuple[_TextPart, ...], sha256: str) -> Self:
+        """Keep the text sent to the adapter separate from the saved evidence."""
+
+        message = super().__new__(cls, text)
+        message.parts = parts
+        message.sha256 = sha256
+        return message
+
+    def _with_label(self, label: str) -> Self:
+        """Include the visible target label when a supplement follows."""
+
+        return type(self)(
+            self + label, parts=self.parts, sha256=fingerprint([self.sha256, label])
+        )
 
 
 class _Evidence(_Record):

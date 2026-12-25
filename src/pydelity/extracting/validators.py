@@ -2336,7 +2336,7 @@ def check_artifacts(
 
 
 def check_boxes(
-    answer: PageAnswer, context: PageContext, page_text: PageText
+    answer: PageAnswer, context: PageContext, page_text: PageText | None
 ) -> list[CheckFailure]:
     """Check that every box is well formed and on the page, and no two items share one.
 
@@ -2391,7 +2391,7 @@ def check_boxes(
 
 
 def check_captions(
-    answer: PageAnswer, context: PageContext, page_text: PageText
+    answer: PageAnswer, context: PageContext, page_text: PageText | None
 ) -> list[CheckFailure]:
     """Check that each caption names the items it captions, and only captions do.
 
@@ -2476,7 +2476,7 @@ def check_captions(
 
 
 def check_containers(
-    answer: PageAnswer, context: PageContext, page_text: PageText
+    answer: PageAnswer, context: PageContext, page_text: PageText | None
 ) -> list[CheckFailure]:
     """Check that containers exist, do not nest in a loop, and hold what names them.
 
@@ -2564,7 +2564,7 @@ def check_containers(
 
 
 def check_content(
-    answer: PageAnswer, context: PageContext, page_text: PageText
+    answer: PageAnswer, context: PageContext, page_text: PageText | None
 ) -> list[CheckFailure]:
     """Check that refs are unique and each item holds the content its kind needs.
 
@@ -2852,7 +2852,7 @@ def check_images_dropped(
 
 
 def check_labels(
-    answer: PageAnswer, context: PageContext, page_text: PageText
+    answer: PageAnswer, context: PageContext, page_text: PageText | None
 ) -> list[CheckFailure]:
     """Check that each label is in the profile and fits its item's role and kind.
 
@@ -2918,7 +2918,7 @@ def check_labels(
 
 
 def check_languages(
-    answer: PageAnswer, context: PageContext, page_text: PageText
+    answer: PageAnswer, context: PageContext, page_text: PageText | None
 ) -> list[CheckFailure]:
     """Check that each language tag is valid and every item with text has one.
 
@@ -2958,7 +2958,10 @@ def check_languages(
 
 # The checks on an answer, in the order they run. A failure may send the answer back
 # while retries remain.
-CHECKS: dict[ExtractionCheckName, Check] = {
+CHECKS: dict[
+    ExtractionCheckName,
+    Callable[[PageAnswer, PageContext, PageText | None], list[CheckFailure]],
+] = {
     "labels": check_labels,
     "content": check_content,
     "languages": check_languages,
@@ -3559,7 +3562,7 @@ def review_issues(
 
 
 def run_checks(
-    answer: PageAnswer, context: PageContext, page_text: PageText
+    answer: PageAnswer, context: PageContext, page_text: PageText | None
 ) -> dict[ExtractionCheckName, list[CheckFailure]]:
     """Run every check on an answer, in order.
 
@@ -3570,8 +3573,8 @@ def run_checks(
     context
         The page's context.
     page_text
-        The page's text layer, from
-        `pydelity.extracting.text_layer.read_page_text`.
+        The filtered text during extraction. Inspection can repeat every
+        consistency check without access to the text layer.
 
     Returns
     -------

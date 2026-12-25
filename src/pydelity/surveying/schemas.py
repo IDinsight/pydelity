@@ -883,8 +883,8 @@ class PdfSurvey(_Output):
     """A copy of the measured facts the survey used."""
 
     fingerprint: str
-    """``sha256:`` fingerprint of what the survey depends on; a matching file is
-    reused."""
+    """``sha256:`` fingerprint of the producer inputs. Each range and review also
+    needs a matching request record."""
 
     hints: list[HintResult]
     """Each hint's differences on the kept answer, ``rotation_differs`` then
@@ -964,8 +964,9 @@ class PdfSurvey(_Output):
 
         if self.verification is not None or len(self.ranges) == 1:
             raise ValueError("A survey in ranges keeps its reviews on the ranges.")
-        if len({part.verification is None for part in self.ranges}) > 1:
-            raise ValueError("A reviewed survey needs a review for every range.")
+        # With review off, a retained verdict can still be current when its
+        # neighbor is stale. The planner requires all reviews when enabled.
+        reviewed = False
         position = first = 0
         for part in self.ranges:
             if position >= len(self.originals) or part.first_page_index != first:
@@ -973,12 +974,7 @@ class PdfSurvey(_Output):
             original = self.originals[position]
             if not first <= part.last_page_index <= original.last_page_index:
                 raise ValueError("A survey range must fit within one original.")
-            if part.verification is None and (
-                first != original.first_page_index
-                or part.last_page_index != original.last_page_index
-            ):
-                raise ValueError("Only a review can split an original into ranges.")
-
+            reviewed = reviewed or part.verification is not None
             attempts = _kept_attempts(
                 attempts=original.attempts,
                 retries=self.inputs.settings.check_retries,
@@ -993,6 +989,9 @@ class PdfSurvey(_Output):
             )
             first = part.last_page_index + 1
             if part.last_page_index == original.last_page_index:
+                if not reviewed and part.first_page_index != original.first_page_index:
+                    raise ValueError("Only a review can split an original into ranges.")
+                reviewed = False
                 position += 1
         if position != len(self.originals):
             raise ValueError("The survey ranges must cover every original.")

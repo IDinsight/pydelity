@@ -225,8 +225,9 @@ from pydelity.surveying.schemas import ItemRole, PdfFacts, PdfSurvey
 from pydelity.surveying.survey import (
     SURVEY_FILE_NAME,
     _prompt_lengths,
+    plan_survey,
+    publish_survey,
     run_survey,
-    saved_survey,
 )
 from pydelity.translating.translation import (
     TRANSLATION_FOLDER_NAME,
@@ -545,6 +546,18 @@ def _accounting_warnings(history: Accounting) -> list[WarningItem]:
             )
         )
     return items
+
+
+def _admit_pages(*, folder: Path, pages: Collection[PageFile]) -> None:
+    """Recheck the bytes and crops before restoring each selected page."""
+
+    for page_file in pages:
+        publication.page_prompts()[page_file.page_index].published = page_file
+        path = page_file_path(output_folder=folder, page_index=page_file.page_index)
+        if load_model(model_type=PageFile, path=path).model != page_file:
+            raise OutputError(
+                "The saved page changed before publication."
+            )._for_display()
 
 
 def _affected_runs(history: Accounting) -> str:
@@ -1990,9 +2003,11 @@ async def _extraction(
                 page.page_index: page.saved
                 for page in other
                 if page.saved is not None
+                and not page.rewrite
                 and not _pending_crops(folder=config.output_folder, page=page.saved)
             }
         )
+        _admit_pages(folder=config.output_folder, pages=run.pages.values())
         publication.select_outputs(
             expected={
                 f"{PAGES_FOLDER_NAME}/{page.page_index:04d}.json": (
@@ -2028,7 +2043,7 @@ async def _extraction(
                 reason="Extraction with the surveyed pages",
             )
         if not to_extract:
-            step.end("reused")
+            step.end("completed" if any(page.rewrite for page in plan) else "reused")
             return
 
         def written(page_file: PageFile) -> None:
@@ -2078,7 +2093,10 @@ async def _extraction(
                     for page in to_extract
                     for job in _Job(
                         agent="extractor", page_index=page.page_index
-                    )._pending(verify=config.verify_extraction)
+                    )._pending(
+                        answered=page.producer is not None,
+                        verify=config.verify_extraction,
+                    )
                 ],
                 step=_EXTRACTION_STEP,
             )
@@ -4403,14 +4421,9 @@ async def _survey(
             output_folder=config.output_folder, overwrite=config.overwrite, pdf=run.pdf
         )
         step.outputs.append(FACTS_FILE_NAME)
-        run.survey = saved_survey(
-            config=config, facts=run.facts, output_folder=config.output_folder
-        )
-        if run.survey is not None:
-            publication.select_outputs(
-                expected={SURVEY_FILE_NAME: run.survey.fingerprint},
-                folder=config.output_folder,
-            )
+        plan = plan_survey(config=config, facts=run.facts)
+        if plan is not None and plan.result is not None:
+            run.survey = publish_survey(plan, folder=config.output_folder)
             step.outputs.append(SURVEY_FILE_NAME)
             step.end("reused")
             return run.survey
@@ -4422,7 +4435,11 @@ async def _survey(
             step=_SURVEY_STEP,
             step_settings=config.advanced.survey,
         ) as model:
-            steps = [_survey_estimate(config=config, facts=run.facts, reused=False)]
+            steps = [
+                _survey_estimate(config=config, facts=run.facts, reused=False)
+                if plan is None
+                else plan.estimate(config)
+            ]
             if _EXTRACTION_STEP in follows:
                 read_api_key(config.extraction_model.provider)
                 steps.append(
@@ -4455,7 +4472,11 @@ async def _survey(
             estimate = _estimate_cost(config=config, guard=run.guard, steps=steps)
             await _ask_before_spending(confirm=confirm, estimate=estimate, run=run)
             await run.guard._plan(
-                jobs=_Job(agent="surveyor")._pending(verify=config.verify_survey),
+                jobs=(
+                    _Job(agent="surveyor")._pending(verify=config.verify_survey)
+                    if plan is None
+                    else plan.jobs()
+                ),
                 step=_SURVEY_STEP,
             )
             run.survey, step.transport = await run_survey(
@@ -4464,6 +4485,7 @@ async def _survey(
                 model=model,
                 on_attached=step.record_transport,
                 pdf=run.pdf,
+                plan=plan,
             )
     step.outputs.append(SURVEY_FILE_NAME)
     step.end("completed")
@@ -4928,10 +4950,13 @@ async def run_estimate(*, config: Config) -> CostEstimate:
         pdf=pdf,
         save=False,
     )
-    survey = saved_survey(
-        config=config, facts=facts, output_folder=config.output_folder, quiet=True
-    )
-    steps = [_survey_estimate(config=config, facts=facts, reused=survey is not None)]
+    survey_plan = plan_survey(config=config, facts=facts, quiet=True)
+    survey = None if survey_plan is None else survey_plan.result
+    steps = [
+        _survey_estimate(config=config, facts=facts, reused=False)
+        if survey_plan is None
+        else survey_plan.estimate(config)
+    ]
     if survey is not None:
         await prepare_prompts(config=config, execute=False, survey=survey)
         plan = plan_pages(
@@ -4945,7 +4970,10 @@ async def run_estimate(*, config: Config) -> CostEstimate:
         extraction = estimate_extraction(
             config=config, pages=request_sizes(to_extract, survey=survey)
         )
-        if publication.authorized() and len(to_extract) < len(plan):
+        if publication.authorized() and any(
+            publication.page_prompts()[page.page_index].source is not None
+            for page in plan
+        ):
             extraction = extraction._conditional(
                 reasons=[
                     "Rechecking a saved supplementary view can change the page "
@@ -4954,7 +4982,7 @@ async def run_estimate(*, config: Config) -> CostEstimate:
                 verify=config.verify_extraction,
             )
         steps.append(extraction)
-        if not (config.pause and to_extract):
+        if not (config.pause and (to_extract or any(page.rewrite for page in plan))):
             breaks, writes, planned = _breaks_estimate(
                 config=config,
                 facts=facts,

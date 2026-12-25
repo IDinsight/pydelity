@@ -90,9 +90,11 @@ from pydelity.utils.fingerprints import (
     _Completed,
     _Evidence,
     _ImagePart,
+    _PageMessage,
     _RequestInputs,
     _TextPart,
     fingerprint,
+    prompt_hash,
 )
 from pydelity.utils.pdf import (
     PdfInfo,
@@ -219,6 +221,9 @@ class _Signature:
     streamed: bool
     uploads: tuple[str, ...]
     views: tuple["_PageView", ...]
+    # The live comparison still checks the complete content above. Retain
+    # the section hashes for later inspection without the original PDF.
+    page_sha256: str | None = field(compare=False, default=None)
     token: object = field(compare=False, default_factory=object, repr=False)
 
 
@@ -352,21 +357,16 @@ def _evidence_parts(
         if isinstance(item, CachePoint):
             marked = True
         elif isinstance(item, _Picture):
-            parts.append(
-                _ImagePart(
-                    height_px=item.height_px,
-                    kind=item._view.kind,
-                    sha256=f"sha256:{hashlib.sha256(item.data).hexdigest()}",
-                    width_px=item.width_px,
-                )
-            )
+            parts.append(_image_part(item))
+        elif isinstance(item, _PageMessage):
+            parts.extend(item.parts)
         elif isinstance(item, str) and inputs.step in (
             "extraction",
             "page_breaks",
             "assembly",
         ):
-            if inputs.step == "extraction" and marked:
-                if any(part.kind == "legend" for part in parts):
+            if inputs.step == "extraction":
+                if not marked or any(part.kind == "legend" for part in parts):
                     continue
                 kind = "legend"
             elif inputs.step == "assembly" and inputs.page_index is None:
@@ -402,6 +402,17 @@ def _feedback(messages: Sequence[ModelMessage]) -> bytes | None:
         raise _outside_plan()
     notes = [part.content for part in first.parts if isinstance(part, SystemPromptPart)]
     return hashlib.sha256(to_json((notes, messages[1:]), bytes_mode="base64")).digest()
+
+
+def _image_part(item: _Picture) -> _ImagePart:
+    """Identify an ordered view by its actual bytes and dimensions."""
+
+    return _ImagePart(
+        height_px=item.height_px,
+        kind=item._view.kind,
+        sha256=f"sha256:{hashlib.sha256(item.data).hexdigest()}",
+        width_px=item.width_px,
+    )
 
 
 def _input_tokens(
@@ -484,6 +495,52 @@ def _is_temporary(error: ModelAPIError) -> bool:
     return False
 
 
+def _page_prompt(
+    *,
+    answer: _AnswerFormat,
+    choice: ModelChoice,
+    content: Sequence[UserContent | _ImagePart | _TextPart],
+    inputs: _RequestInputs,
+    settings: ModelSettings,
+) -> str:
+    """Recompose a prepared page request from its ordered parts."""
+
+    parts: list[UserContent] = []
+    legend = False
+    for item in content:
+        if isinstance(item, _PageMessage):
+            parts.append(item.sha256)
+        elif isinstance(item, _Picture | _ImagePart):
+            image = item if isinstance(item, _ImagePart) else _image_part(item)
+            parts.append(prompt_hash("image/jpeg", choice.profile.image_detail, image))
+        elif isinstance(item, CachePoint):
+            parts.append(item)
+            legend = True
+        elif isinstance(item, _TextPart) and legend:
+            parts.append(item.sha256)
+            legend = False
+        elif isinstance(item, str):
+            parts.append(fingerprint(item) if legend else item)
+            legend = False
+        else:
+            raise ValueError("Unexpected page content.")
+    effective, message, parameters = _prepared(
+        answer=answer, choice=choice, content=parts, settings=settings
+    )
+    hashes = [fingerprint(message.instructions)]
+    for part in message.parts:
+        if isinstance(part, SystemPromptPart):
+            hashes.append(fingerprint((part.part_kind, part.content)))
+        elif isinstance(part, UserPromptPart) and not isinstance(part.content, str):
+            values = [_content_part(item=item, pdf=None) for item in part.content]
+            hashes.append(fingerprint((part.part_kind, values)))
+        else:
+            raise ValueError("Unexpected page request.")
+    return inputs._fingerprint(
+        parameters=parameters, parts=hashes, settings=effective, streamed=True
+    )
+
+
 def _plan_request(  # noqa: PLR0913 - the offline inputs to one invocation
     *,
     answer: _AnswerFormat,
@@ -505,6 +562,38 @@ def _plan_request(  # noqa: PLR0913 - the offline inputs to one invocation
         )
     ):
         raise _outside_plan()
+    effective, message, parameters = _prepared(
+        answer=answer, choice=choice, content=content, settings=settings
+    )
+    planned = _signature(
+        inputs=inputs,
+        message=message,
+        parameters=parameters,
+        pdf=pdf,
+        settings=effective,
+        streamed=streamed,
+    )
+    if inputs.step == "extraction":
+        digest = _page_prompt(
+            answer=answer,
+            choice=choice,
+            content=content,
+            inputs=inputs,
+            settings=settings,
+        )
+        return replace(planned, page_sha256=digest)
+    return planned
+
+
+def _prepared(
+    *,
+    answer: _AnswerFormat,
+    choice: ModelChoice,
+    content: Sequence[UserContent],
+    settings: ModelSettings,
+) -> tuple[ModelSettings | None, ModelRequest, ModelRequestParameters]:
+    """Apply the same local adapter transforms on dispatch and replay."""
+
     model = _RequestModel(choice)
     effective, parameters = model._prepare(answer=answer, settings=settings)
     request = ModelRequest(
@@ -517,14 +606,7 @@ def _plan_request(  # noqa: PLR0913 - the offline inputs to one invocation
     )
     if len(messages) != 1 or not isinstance(messages[0], ModelRequest):
         raise _outside_plan()
-    return _signature(
-        inputs=inputs,
-        message=messages[0],
-        parameters=parameters,
-        pdf=pdf,
-        settings=effective,
-        streamed=streamed,
-    )
+    return effective, messages[0], parameters
 
 
 def _provider_message(error: ModelAPIError) -> str:
@@ -649,7 +731,17 @@ def _signature(  # noqa: PLR0913 - the prepared request and its source
         attachment=attachment,
         fingerprint=key,
         part_count=len(parts),
-        prompt_sha256=fingerprint([message.instructions, parts]),
+        prompt_sha256=(
+            _survey_prompt(
+                attachment=attachment,
+                inputs=inputs,
+                message=message,
+                parameters=parameters,
+                settings=settings,
+            )
+            if inputs.step == "survey" and attachment is not None
+            else fingerprint([message.instructions, parts])
+        ),
         snapshot_sha256=_snapshot_sha256(inputs.pdf_sha256),
         streamed=streamed,
         uploads=tuple(
@@ -658,6 +750,38 @@ def _signature(  # noqa: PLR0913 - the prepared request and its source
             if isinstance(item, UploadedFile)
         ),
         views=tuple(views),
+    )
+
+
+def _survey_prompt(
+    *,
+    attachment: _PdfEvidence,
+    inputs: _RequestInputs,
+    message: ModelRequest,
+    parameters: ModelRequestParameters,
+    settings: ModelSettings | None,
+) -> str:
+    """Compare the prepared survey without reopening or serializing a PDF cut.
+
+    The dispatch fingerprint also checks the exact size and bytes. The
+    durable attachment proof binds the first part to its source, transport
+    and byte digest. Only the following text and cache point need rendering.
+    """
+
+    parts = [fingerprint(message.instructions)]
+    for part in message.parts:
+        if isinstance(part, SystemPromptPart):
+            parts.append(fingerprint((part.part_kind, part.content)))
+            continue
+        if not isinstance(part, UserPromptPart) or isinstance(part.content, str):
+            raise ValueError("Unexpected survey message.")
+        items = part.content
+        if items and isinstance(items[0], BinaryContent | UploadedFile):
+            items = items[1:]
+        values = [_content_part(item=item, pdf=None) for item in items]
+        parts.append(fingerprint((part.part_kind, attachment.compatibility, values)))
+    return inputs._fingerprint(
+        parameters=parameters, parts=parts, settings=settings, streamed=True
     )
 
 
@@ -931,7 +1055,7 @@ class LedgerModel(WrapperModel):
                 fingerprint=request.fingerprint,
                 inputs=inputs,
                 outcome=_outcome_hash(result.output),
-                prompt_sha256=request.prompt_sha256,
+                prompt_sha256=request.page_sha256 or request.prompt_sha256,
                 proposal_sha256=self._proposal_sha256,
                 snapshot_sha256=request.snapshot_sha256,
                 transport_sha256=pdf.compatibility if pdf else None,

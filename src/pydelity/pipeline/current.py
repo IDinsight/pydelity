@@ -32,17 +32,11 @@ from pydelity.assembling.schemas import (
 )
 from pydelity.errors import ConfigError, OutputError, PdfError
 from pydelity.extracting import rendering
-from pydelity.extracting.readings import _grids_checked
-from pydelity.extracting.schemas import (
-    PageFile,
-    _caption_page,
-    _caption_targets,
-    _field_values,
-)
+from pydelity.extracting.schemas import PageFile
 from pydelity.projecting.schemas import WindowAnswerFile
 from pydelity.proposing import validators as schema_rules
 from pydelity.proposing.schemas import MappingAnswerFile, ProposalAnswerFile
-from pydelity.surveying.schemas import PdfSurvey
+from pydelity.surveying.schemas import PdfFacts, PdfSurvey
 from pydelity.translating.schemas import TranslationAnswerFile
 from pydelity.utils import answers, files
 from pydelity.utils.fingerprints import (
@@ -51,6 +45,7 @@ from pydelity.utils.fingerprints import (
     _RequestInputs,
     _Review,
     fingerprint,
+    prompt_hash,
 )
 from pydelity.utils.pdf import (
     PdfInfo,
@@ -330,6 +325,7 @@ class _Session:
     renamed: set[Path] = field(default_factory=set)
     root: Path = field(init=False)
     selected: Path = field(init=False)
+    survey_source: Path | None = None
     targets: dict[str, str] = field(default_factory=dict)
     source: _Snapshot | None = field(default=None, repr=False)
 
@@ -866,7 +862,7 @@ def _crop_owner(*, folder: Path, name: str, page: str) -> _Output:
         or owner.file != name
         or owner.sha256 != parent.dependencies.get(name)
         or not _owns_output(digest=parent.sha256, folder=folder, name=page)
-        or not _matches_bytes(entry=parent, path=folder / page)
+        or _page_candidate(folder / page) is None
     ):
         raise OutputError("Cannot verify the original figure crop.")._for_display()
     return parent
@@ -1052,10 +1048,17 @@ def _exhausted(path: Path) -> list[str] | None:
 
 
 def _facts_digest(value: dict[str, Any]) -> str:
-    """Identify all measured evidence independently of the measurement time."""
+    """Bind the effective pages, summary and repetitions across measurements."""
 
     return fingerprint(
-        {key: item for key, item in value.items() if key != "measured_at"}
+        (
+            value["fingerprint"],
+            value["facts"],
+            value["summary"],
+            value["pdf"]["sha256"],
+            value["pdf"]["bytes"],
+            value["pdf"]["page_count"],
+        )
     )
 
 
@@ -1234,7 +1237,12 @@ def _image_fingerprint(
 
 
 def _image_matches(
-    *, folder: Path, name: str, parent: str, recipe: str, sha256: str | None = None
+    *,
+    folder: Path,
+    name: str,
+    parent: str | _Output,
+    recipe: str,
+    sha256: str | None = None,
 ) -> bool:
     """Check the parent link, provenance and owned bytes before reusing an image."""
 
@@ -1244,7 +1252,7 @@ def _image_matches(
     index, key = bound
     entry = index.outputs.get(key)
     owner = index.owned_files.get(key)
-    link = index._lookup(parent)
+    link = index._lookup(parent) if isinstance(parent, str) else parent
     stat = _stat(folder / name)
     if entry is None or owner is None or link is None or stat is None:
         return False
@@ -1620,8 +1628,11 @@ def _matches_facts(
 
     try:
         value = json.loads(data)
-        return isinstance(value, dict) and _facts_digest(value) == expected
-    except (RecursionError, ValueError):
+        return (
+            _matches_local(active=active, data=data, entry=entry, name=path.name)
+            and _facts_digest(value) == expected
+        )
+    except (KeyError, RecursionError, TypeError, ValueError):
         return False
 
 
@@ -1658,9 +1669,7 @@ def _matches_local(*, active: _Session, data: bytes, entry: _Output, name: str) 
     if name == "document.json":
         return _matches_document(active=active, data=data, entry=entry)
     if name == "pdf_facts.json":
-        return _measured(
-            entry=entry, pdf_sha256=active.indexes[active.selected].pdf_sha256
-        )
+        return _matches_measurement(active=active, data=data, entry=entry)
     if name == "run.json":
         return _matches_run(
             data=data, entry=entry, index=active.indexes[active.selected]
@@ -1673,6 +1682,27 @@ def _matches_local(*, active: _Session, data: bytes, entry: _Output, name: str) 
         return False
 
 
+def _matches_measurement(*, active: _Session, data: bytes, entry: _Output) -> bool:
+    """Check typed measurements once per owned file in this operation."""
+
+    # Package Library
+    from pydelity.surveying.facts import _current_facts  # noqa: PLC0415 - measurement uses publication
+
+    digest = active.indexes[active.selected].pdf_sha256
+    if entry.dependencies or not _measured(entry=entry, pdf_sha256=digest):
+        return False
+    key = entry._admission("pdf_facts.json")[1]
+    if key not in active.checked_evidence:
+        try:
+            measured = PdfFacts.model_validate_json(data, strict=True)
+            active.checked_evidence[key] = _current_facts(
+                digest=digest, measured=measured
+            )
+        except (IndexError, KeyError, RecursionError, TypeError, ValueError):
+            return False
+    return active.checked_evidence[key]
+
+
 def _matches_outcomes(
     *, data: bytes, entry: _Output, name: str, planning: bool
 ) -> bool:
@@ -1683,37 +1713,48 @@ def _matches_outcomes(
         return False
     value = json.loads(data)
     result = _typed_result(data=data, name=name, value=value)
-    if entry.proposal_sha256 is not None or not _result_matches(
-        entry=entry, name=name, value=value
+    if (
+        entry.proposal_sha256 is not None
+        or not _result_matches(entry=entry, name=name, value=value)
+        or not _proven(entry=entry, name=name, planning=planning, value=value)
     ):
         return False
-    if not _proven(entry=entry, name=name, planning=planning, value=value):
-        return False
+    if isinstance(result, PdfSurvey):
+        return _matches_survey(active=active, entry=entry, survey=result)
     if isinstance(result, PageFile):
-        return _matches_page(result)
+        return _matches_page(active=active, entry=entry, page=result)
     if isinstance(result, BreakFile | DecisionAnswerFile):
         return _repeats_checked(folder=active.selected, result=result)
     return True
 
 
-def _matches_page(page: PageFile) -> bool:
-    """Check the kept items, leaving rejected corrections out of page evidence."""
+def _matches_page(*, active: _Session, entry: _Output, page: PageFile) -> bool:
+    """Require the complete selected reading and its exact crop dependencies."""
 
-    context = page.inputs.context
-    items = {item.id: item for item in page.items}
-    return (
-        _grids_checked(page)
-        and all(
-            _caption_page(context=context, item=item) == item.caption_of_page
-            and _caption_targets(item=item, items=items) == (item.caption_of or [])
-            for item in page.items
-            if item.caption_of_page is not None or item.caption_of
+    # Package Library
+    from pydelity.extracting.extraction import _crops, _current_page  # noqa: PLC0415 - extraction uses publication
+
+    bound = active.indexes[active.selected]._lookup("pdf_survey.json")
+    if bound is None:
+        return False
+    key = prompt_hash(bound.sha256, entry)
+    if key not in active.checked_evidence:
+        survey = PdfSurvey.model_validate_json(
+            read(active.selected / "pdf_survey.json")
         )
-        and all(
-            _field_values(item.field) == (item.field.checked, item.field.options)
-            for item in page.items
-            if item.field is not None
+        active.checked_evidence[key] = _current_page(
+            page=page, records=entry.requests, survey=survey
         )
+    if not active.checked_evidence[key]:
+        return False
+    return all(
+        _image_matches(
+            folder=active.selected,
+            name=name,
+            parent=entry,
+            recipe=crop.recipe,
+        )
+        for name, crop in _crops(page).items()
     )
 
 
@@ -1734,6 +1775,24 @@ def _matches_run(*, data: bytes, entry: _Output, index: _Index) -> bool:
         )
     except (AttributeError, KeyError, TypeError, ValueError):
         return False
+
+
+def _matches_survey(*, active: _Session, entry: _Output, survey: PdfSurvey) -> bool:
+    """Reconstruct the published survey from the checked measurements."""
+
+    # Package Library
+    from pydelity.surveying.survey import _current_survey  # noqa: PLC0415 - survey uses publication
+
+    facts = PdfFacts.model_validate_json(read(active.selected / "pdf_facts.json"))
+    digest = _facts_digest(facts.model_dump(mode="json"))
+    if entry.dependencies != {"pdf_facts.json": digest}:
+        return False
+    key = prompt_hash(digest, entry.requests, survey)
+    if key not in active.checked_evidence:
+        active.checked_evidence[key] = _current_survey(
+            facts=facts, records=entry.requests, survey=survey
+        )
+    return active.checked_evidence[key]
 
 
 def _measured(*, entry: _Output, pdf_sha256: str) -> bool:
@@ -1845,6 +1904,45 @@ def _owns_schema_result(folder: Path) -> bool:
     )
 
 
+def _page_candidate(path: Path) -> tuple[PageFile, list[_Review | None]] | None:
+    """Read intact page answers privately before checking current inputs or crops."""
+
+    bound = _locate(path)
+    if bound is None:
+        return None
+    index, name = bound
+    entry = index._lookup(name)
+    if (
+        entry is None
+        or entry.proposal_sha256 is not None
+        or not _owned_result(entry=entry, index=index, name=name, path=path)
+    ):
+        return None
+    try:
+        data = path.read_bytes()
+        if _digest(data) != entry.sha256:
+            return None
+        page = PageFile.model_validate_json(data, strict=True)
+        value = json.loads(data)
+        if (
+            page.inputs.pdf_sha256 != index.pdf_sha256
+            or page.inputs.recover_obscured != index.recover_obscured
+            or not _result_matches(entry=entry, name=name, value=value)
+        ):
+            return None
+        return page, entry._history(name=name, value=value)
+    except (
+        AttributeError,
+        FileNotFoundError,
+        IndexError,
+        KeyError,
+        RecursionError,
+        TypeError,
+        ValueError,
+    ):
+        return None
+
+
 def _pending_name(*, entry: _File, key: str, shared: bool) -> bool:
     """Validate the destination and suffix before using a path from the index."""
 
@@ -1938,6 +2036,14 @@ def _previous_requests(
 ) -> list[_Producer | _Review]:
     """Recheck the previous bytes before carrying any proof into a rewrite."""
 
+    if name.startswith("pages/"):
+        page = _page_candidate(active.selected / name)
+        return [] if page is None else [item for item in page[1] if item is not None]
+    if name == "pdf_survey.json" and active.survey_source is not None:
+        original = _survey_candidate(active.survey_source)
+        if original is None:
+            return []
+        return [record for record in original[1] if record is not None]
     entry = index._lookup(name)
     owner = index.owned_files.get(name)
     folder = active.selected if index.recover_obscured else active.root
@@ -2977,6 +3083,66 @@ def _supplied_schema_matches(entry: _Output, *, index: _Index) -> bool:
         local=entry.dependencies.get("schema_proposed.json"),
         notes=entry.sha256,
     )
+
+
+def _survey_candidate(path: Path) -> tuple[PdfSurvey, list[_Review | None]] | None:
+    """Open an intact aggregate privately before checking each actual request.
+
+    A new facts dependency can change any subset of the ranges. Never use
+    this path for publication or allow it to admit an unchecked candidate.
+    """
+
+    bound = _locate(path)
+    if bound is None:
+        return None
+    index, name = bound
+    entry = index._lookup(name)
+    if (
+        entry is None
+        or entry.proposal_sha256 is not None
+        or not _owned_result(entry=entry, index=index, name=name, path=path)
+    ):
+        return None
+    try:
+        data = path.read_bytes()
+        if _digest(data) != entry.sha256:
+            return None
+        survey = PdfSurvey.model_validate_json(data, strict=True)
+        value = json.loads(data)
+        if survey.inputs.pdf_sha256 != index.pdf_sha256 or not _result_matches(
+            entry=entry, name=name, value=value
+        ):
+            return None
+        return survey, entry._history(name=name, value=value)
+    except (
+        AttributeError,
+        FileNotFoundError,
+        IndexError,
+        KeyError,
+        RecursionError,
+        TypeError,
+        ValueError,
+    ):
+        return None
+
+
+def _survey_checked(
+    *, facts: PdfFacts, records: list[_Review | None], survey: PdfSurvey
+) -> None:
+    """Remember an exact replay without admitting the file for publication."""
+
+    active = _ACTIVE.get()
+    if active is not None:
+        digest = _facts_digest(facts.model_dump(mode="json"))
+        active.checked_evidence[prompt_hash(digest, records, survey)] = True
+
+
+def _survey_source(path: Path) -> None:
+    """Carry proven parts from this source through a local or partial rewrite."""
+
+    active = _ACTIVE.get()
+    if active is not None:
+        active.survey_source = path
 
 
 def _surviving_outputs(*, folder: Path, index: _Index, name: str) -> list[_Output]:

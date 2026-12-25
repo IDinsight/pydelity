@@ -39,6 +39,12 @@ from pydelity.extracting.rendering import GRID, points_box_to_grid
 from pydelity.extracting.schemas import Neighbor, PageAnswer, PageContext
 from pydelity.review import CheckFailure, ExtractionCheckName, ExtractionHintName
 from pydelity.surveying.schemas import Angle, FormField, ItemKind, ItemRole, Label
+from pydelity.utils.fingerprints import (
+    _PageMessage,
+    _TextPart,
+    fingerprint,
+    prompt_hash,
+)
 from pydelity.utils.prompts import PromptPair
 
 # How the writing direction the survey found is given to the models.
@@ -332,6 +338,9 @@ SUPPLEMENT = (
 VISIBLE_TARGET = "Displayed target page with visible annotations."
 
 
+type _Section = str | tuple[_TextPart, str | None]
+
+
 def _form_field_line(field: FormField, context: PageContext) -> str:
     """Describe one fillable form field for the models.
 
@@ -452,7 +461,23 @@ def _listed(found: Iterable[Sequence[CheckFailure]]) -> str:
     return "\n".join(lines) if lines else "none"
 
 
-def _page_text(context: PageContext, *, guide: Sequence[str]) -> list[str]:
+def _message(sections: list[_Section]) -> _PageMessage:
+    """Hash each reproducible section and retain only omitted section digests."""
+
+    parts = tuple(item[0] for item in sections if isinstance(item, tuple))
+    content = [item if isinstance(item, str) else item[1] for item in sections]
+    return _PageMessage(
+        "\n\n".join(text for text in content if text is not None),
+        parts=parts,
+        sha256=prompt_hash(
+            "\n\n", [item if isinstance(item, str) else item[0] for item in sections]
+        ),
+    )
+
+
+def _page_text(
+    context: PageContext, *, guide: Sequence[str] | _TextPart
+) -> list[_Section]:
     """Write what is sent about a page with its image, in sections.
 
     Parameters
@@ -470,7 +495,7 @@ def _page_text(context: PageContext, *, guide: Sequence[str]) -> list[str]:
     """
 
     index = context.page_index
-    sections = [
+    sections: list[_Section] = [
         f"Page index {index} (page {index + 1} of {context.page_count})\n"
         f"{_DIRECTIONS[context.writing_direction]} {_turn(context.rotation)}"
     ]
@@ -497,12 +522,17 @@ def _page_text(context: PageContext, *, guide: Sequence[str]) -> list[str]:
             "Fillable form fields on this page, with the values the PDF stores:\n"
             + "\n".join(_form_field_line(field, context) for field in fields)
         )
-    if guide:
+    if isinstance(guide, _TextPart):
+        sections.append((guide, None))
+    elif guide:
         lines = [json.dumps(line, ensure_ascii=False) for line in guide]
-        sections.append(
+        rendered = (
             "Spelling guide from the PDF's stored text, which the image overrides. "
             "The page's stored lines, in the order the PDF stores them, one JSON "
             "string per line:\n" + "\n".join(lines)
+        )
+        sections.append(
+            (_TextPart(kind="guide", sha256=fingerprint(rendered)), rendered)
         )
     return sections
 
@@ -551,6 +581,49 @@ its fragments and order against the image, keeping marks and options separate.
 9. Figures without a description or without the text inside them; form fields with \
 the wrong value or mark; containers or captions that point at the wrong \
 items{container_fills}."""
+
+
+def _review_size(*, context: PageContext, guide: Sequence[str]) -> int:
+    """Count the known verifier text while the proposal is still pending."""
+
+    instructions = _with_user_instructions(
+        instructions=context.instructions,
+        system_message=review_instructions(context=context, guided=bool(guide)),
+    )
+    details = _review_text(
+        context=context, differences={}, extraction="", failures={}, guide=guide
+    )
+    return len(instructions) + len(details)
+
+
+def _review_text(
+    *,
+    context: PageContext,
+    differences: Mapping[ExtractionHintName, list[CheckFailure]] | _TextPart,
+    extraction: str,
+    failures: Mapping[ExtractionCheckName, list[CheckFailure]],
+    guide: Sequence[str] | _TextPart,
+) -> _PageMessage:
+    """Render the submission and its two comparisons in the displayed order."""
+
+    sections: list[_Section] = [
+        *_page_text(context=context, guide=guide),
+        "The extraction to review:\n" + extraction,
+        "Checks it still fails, which a correction must pass:\n"
+        + _listed(failures.values()),
+    ]
+    if isinstance(differences, _TextPart):
+        sections.append((differences, None))
+    else:
+        rendered = (
+            "Differences from the hints, which the page image overrides:\n"
+            + _listed(differences.values())
+        )
+        sections.append(
+            (_TextPart(kind="differences", sha256=fingerprint(rendered)), rendered)
+        )
+    sections.append(_images_line(context=context, review=True))
+    return _message(sections)
 
 
 def _rules(context: PageContext, *, guided: bool) -> str:
@@ -652,7 +725,9 @@ def _with_user_instructions(system_message: str, instructions: str | None) -> st
     )
 
 
-def extract_page(context: PageContext, *, guide: Sequence[str]) -> PromptPair:
+def extract_page(
+    context: PageContext, *, guide: Sequence[str] | _TextPart
+) -> PromptPair:
     """Write the extraction model's messages for one page.
 
     Parameters
@@ -682,7 +757,7 @@ def extract_page(context: PageContext, *, guide: Sequence[str]) -> PromptPair:
     )
     return PromptPair(
         system_message=_with_user_instructions(system_message, context.instructions),
-        user_message="\n\n".join(
+        user_message=_message(
             [*_page_text(context, guide=guide), _images_line(context, review=False)]
         ),
     )
@@ -740,9 +815,9 @@ def verify_page(
     context: PageContext,
     *,
     answer: PageAnswer,
-    differences: Mapping[ExtractionHintName, list[CheckFailure]],
+    differences: Mapping[ExtractionHintName, list[CheckFailure]] | _TextPart,
     failures: Mapping[ExtractionCheckName, list[CheckFailure]],
-    guide: Sequence[str],
+    guide: Sequence[str] | _TextPart,
 ) -> PromptPair:
     """Write the verifier's messages for one page's extraction.
 
@@ -773,17 +848,13 @@ def verify_page(
     """
 
     system_message = review_instructions(context, guided=bool(guide))
-    sections = [
-        *_page_text(context, guide=guide),
-        "The extraction to review:\n"
-        + json.dumps(answer.model_dump(mode="json"), ensure_ascii=False),
-        "Checks it still fails, which a correction must pass:\n"
-        + _listed(failures.values()),
-        "Differences from the hints, which the page image overrides:\n"
-        + _listed(differences.values()),
-        _images_line(context, review=True),
-    ]
     return PromptPair(
         system_message=_with_user_instructions(system_message, context.instructions),
-        user_message="\n\n".join(sections),
+        user_message=_review_text(
+            context=context,
+            differences=differences,
+            extraction=json.dumps(answer.model_dump(mode="json"), ensure_ascii=False),
+            failures=failures,
+            guide=guide,
+        ),
     )
