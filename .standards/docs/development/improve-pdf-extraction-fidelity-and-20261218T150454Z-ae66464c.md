@@ -17334,6 +17334,111 @@ env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src \
   DEV-073 with 59 of 82 complete. Suggested commit
   `fix(extraction): recheck saved pages and their actual reviews`.
 
+**Major issue review of DEV-063 through DEV-072**
+
+Reviewed the earlier findings and controls against the shared request,
+retry, original, correction, source, image, decoder and publication rules.
+The new checks interrupted writes between related files and changed one
+input before restart. Two failures warranted reopening DEV-068 and
+DEV-070 through DEV-072. Both fixes are in `src/pydelity/pipeline/current.py`.
+
+- **Interrupted crops.** A crop rename could change the proven owner while
+  a suspended page still referenced the old digest. A zero-request restart
+  then failed or requested the page again. Transfer the private link only
+  from a matching prior owner, including during rename recovery and cleanup.
+  Check the current geometry, rendering recipe and bytes before publication.
+  Interruptions before, during and after a page replacement now select
+  the matching reading with zero calls. A second interruption during cleanup
+  also resumed. Stopping at the second of two figures hid the page and
+  document. Resume repaired only that figure and preserved both JSON files.
+  Damaged, substituted, linked and unowned images and a mismatched parent
+  link all stopped before spending.
+- **Interrupted answers.** Recovery required every result in the file to
+  pass today's publication checks before the planner could inspect any
+  answer. Separate recorded proof from selection. Prefer complete proof
+  on equal bytes, then preserve independently proven parts for planning.
+  Require matching ownership, bytes and dependencies. The planner rechecks
+  each needed answer and publication still requires the complete result.
+  A new advisory finding on a saved page went from one extraction to zero.
+  A changed review went from two calls to one on a page or whole survey
+  and from five to one on a split survey. A changed projection verdict
+  check required just the reviewer on all three adapters and zero calls
+  with review disabled. Repeats were free.
+- **Counterexamples.** With identical bytes and different strict decisions,
+  all three adapters kept the proven intended decision. An invalid intended
+  record left a proven previous decision available. Neither side proven
+  or a new strict cause required one fresh request at zero retries.
+  With one retry a persistent new strict failure used both attempts once.
+  Rejected corrections, missing reviews, swapped roles, damaged producer
+  proof and changed pending bytes also followed their separate rules.
+- **Assessed tree.** Ran in `/Users/tzz/Projects/private/idi/pydelity` on
+  `tz6/evals` at `237137c87b17ee31ad4c20b6a8721a2cdf940276`. SHA-256 of
+  `git diff HEAD -- src/pydelity` after the fixes was
+  `2d077406b47b5d9a591732fb2394699ef20d978d9cef374c3fabaed0214eef00`.
+  Only this plan changed outside the module.
+- **Offline probes.** Used `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  with disposable outputs, local `MockProviders`, a nonlocal socket guard,
+  synthetic PDFs and the public `irs_form_1040a_1965_scan.pdf`. The five
+  Z cancellations, seven AA preparation failures and four AF selections
+  matched the pre-change results. Fourteen survey and page scenarios
+  passed, including neutral copies, fallback, range prefixes, clipped
+  proposals, review refusal, marked sheets, rotated neighbors and stubbed
+  supplements with replay disabled. Estimates and loads left files intact.
+- **Regression checks.** Ran the following before and after. Both exited 1
+  with 439 passes, 29 failures, one deselection and 20 warnings. The same
+  tests failed at the same assertions or ownership guard. The earlier
+  dispositions for estimates, diagnostics, unowned files, local crop repair,
+  radio appearances, disjoint figures and required originals still apply.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src \
+  .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  --tb=line --disable-warnings --show-capture=no \
+  tests/pydelity/assembling/test_assembly.py \
+  tests/pydelity/assembling/test_reruns.py \
+  tests/pydelity/config/test_loading.py \
+  tests/pydelity/costs/test_budget.py \
+  tests/pydelity/extracting/test_extraction.py \
+  tests/pydelity/extracting/test_overlays.py \
+  tests/pydelity/extracting/test_readings.py \
+  tests/pydelity/extracting/test_rendering.py \
+  tests/pydelity/extracting/test_text_layer.py \
+  tests/pydelity/extracting/test_validators.py \
+  tests/pydelity/pipeline/test_runner.py \
+  tests/pydelity/projecting/test_projection.py \
+  tests/pydelity/proposing/test_domain_schema.py \
+  tests/pydelity/providers/test_ledger_model.py \
+  tests/pydelity/providers/test_uploads.py \
+  tests/pydelity/report/test_html.py \
+  tests/pydelity/surveying/test_probe.py \
+  tests/pydelity/surveying/test_survey.py \
+  tests/pydelity/surveying/test_validators.py \
+  tests/pydelity/test_context_window.py \
+  tests/pydelity/translating/test_translation.py \
+  tests/pydelity/utils/test_check_retries.py \
+  tests/pydelity/utils/test_files.py \
+  tests/pydelity/utils/test_pdf.py \
+  tests/pydelity/utils/test_visibility.py \
+  tests/pydelity/verifying/test_verification.py \
+  -k 'not authorized_page_sends_its_supplement'
+```
+
+- **Engineering checks.** `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise` and `git diff --check HEAD`
+  passed. For the 52 Python modules in
+  `git diff --name-only 8b75ae8..HEAD -- src/pydelity`,
+  `.venv/bin/interrogate -c /dev/null -f 100` reported 100%.
+  On Python 3.13.9 both `PYTHONPATH=src .venv/bin/python -B -c` and
+  `.venv/bin/python -I -B -c` verified in-tree imports and passed 164
+  examples each with `doctest.testmod`.
+- **Limits and pause.** These were Developer self-checks with simulated
+  interruptions. No live calls, spending, private documents, changes to
+  existing runs, concealed-content recovery or formal verification.
+  Retain frame 1 and the pause before DEV-073 with 59 of 82 complete.
+  Suggested commit
+  `fix(pipeline): preserve proven answers and crop ownership across interruptions`.
+
 ---
 
 ### DEV-073 — Rebind adjoining breaks one judgment at a time

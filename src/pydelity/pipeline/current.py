@@ -254,6 +254,29 @@ class _Index(BaseModel):
             )._for_display()
         return links
 
+    def _record_owner(self, owner: _File) -> None:
+        """Keep a suspended page's crop link with the proven rename.
+
+        A new reading can reuse a crop name for different geometry. Only
+        transfer an existing link from its recorded owner. Publication still
+        checks the image recipe against the selected page.
+        """
+
+        name = owner.file
+        previous = self.owned_files.get(name)
+        self.owned_files[name] = owner
+        if (
+            not name.startswith("figures/p")
+            or previous is None
+            or previous.file != name
+        ):
+            return
+
+        number = name.removeprefix("figures/p").partition("-")[0]
+        page = self.candidates.get(f"pages/{number}.json")
+        if page is not None and page.dependencies.get(name) == previous.sha256:
+            page.dependencies[name] = owner.sha256
+
     def _recover_document(self, *, renamed: bool) -> None:
         """Keep the document hash and plain answers from the same file."""
 
@@ -847,7 +870,7 @@ def _completed(result: _Completed) -> None:
         active.completed[inputs] = result
 
 
-def _crop_owner(*, folder: Path, name: str, page: str) -> _Output:
+def _crop_owner(*, folder: Path, name: str, page: str) -> None:
     """Require a previously published crop of the same intact page."""
 
     active = _ACTIVE.get()
@@ -865,7 +888,6 @@ def _crop_owner(*, folder: Path, name: str, page: str) -> _Output:
         or _page_candidate(folder / page) is None
     ):
         raise OutputError("Cannot verify the original figure crop.")._for_display()
-    return parent
 
 
 def _dependencies(*, index: _Index, name: str, value: dict[str, Any]) -> dict[str, str]:
@@ -1177,7 +1199,7 @@ def _finish_write(
     # which file reached the destination until the result commits.
     if name not in index.replacements:
         del index.pending_writes[temporary.relative_to(folder).as_posix()]
-    index.owned_files[name] = entry
+    index._record_owner(entry)
     if name == "schema_proposed.json":
         _watch_schema(_proposal_digest(data))
     if name in _SCHEMA_OUTPUTS:
@@ -1711,13 +1733,8 @@ def _matches_outcomes(
     active = _ACTIVE.get()
     if active is None:
         return False
-    value = json.loads(data)
-    result = _typed_result(data=data, name=name, value=value)
-    if (
-        entry.proposal_sha256 is not None
-        or not _result_matches(entry=entry, name=name, value=value)
-        or not _proven(entry=entry, name=name, planning=planning, value=value)
-    ):
+    result, value, history = _recorded_outcomes(data=data, entry=entry, name=name)
+    if not _proven(history=history, name=name, planning=planning, value=value):
         return False
     if isinstance(result, PdfSurvey):
         return _matches_survey(active=active, entry=entry, survey=result)
@@ -1975,6 +1992,13 @@ def _persist_writes(*, folder: Path, index: _Index) -> None:
             replacements={},
         )
     )
+    # A cleanup can be the first write after a crop rename. Save the
+    # suspended page's link with the new owner even if cleanup stops here.
+    if published.pdf_sha256 == index.pdf_sha256:
+        for pending in published.pending_writes.values():
+            owner = index.owned_files.get(pending.file)
+            if owner is not None and owner.sha256 == pending.sha256:
+                published._record_owner(owner)
     published.owned_files = index.owned_files
     # Cleanup and uploads can save ownership before the results are committed.
     # Keep proof of completed renames until the result index changes.
@@ -2114,11 +2138,10 @@ def _proposal_digest(data: bytes) -> str:
 
 
 def _proven(
-    *, entry: _Output, name: str, planning: bool, value: dict[str, Any]
+    *, history: list[_Review | None], name: str, planning: bool, value: dict[str, Any]
 ) -> bool:
     """Retain an intact original for the planner when its review fails."""
 
-    history = entry._history(name=name, value=value)
     if all(history):
         return True
     if not planning or not _is_answer(name):
@@ -2132,7 +2155,6 @@ def _proven(
 
 def _publish(
     *,
-    crop_owner: _Output | None = None,
     data: bytes,
     image_recipe: str | None = None,
     path: Path,
@@ -2174,9 +2196,6 @@ def _publish(
         entry.fingerprint = _schema_fingerprint(entry=entry, index=index)
         index.proposal_sha256 = ()
     index.outputs[name] = entry
-    if crop_owner is not None:
-        # The unchanged page stays suspended until every crop is ready.
-        crop_owner.dependencies[name] = entry.sha256
     try:
         _save(folder=folder, index=index)
     except BaseException:
@@ -2220,6 +2239,20 @@ def _published_image(*, folder: Path, index: _Index, name: str, recipe: str) -> 
     return _image_fingerprint(
         folder=folder, index=index, owner=owner, recipe=recipe, stat=stat
     )
+
+
+def _recorded_outcomes(
+    *, data: bytes, entry: _Output, name: str
+) -> tuple[BaseModel, dict[str, Any], list[_Review | None]]:
+    """Check the stored result and its individual proofs before replay."""
+
+    value = json.loads(data)
+    result = _typed_result(data=data, name=name, value=value)
+    if entry.proposal_sha256 is not None or not _result_matches(
+        entry=entry, name=name, value=value
+    ):
+        raise ValueError("The recorded inputs do not match the saved result.")
+    return result, value, entry._history(name=name, value=value)
 
 
 def _recover_pair(
@@ -2311,12 +2344,14 @@ def _recover_writes(
             expected=entry, folder=folder, key=key, renamed=True
         ):
             renamed.add(entry.file)
-            index.owned_files[entry.file] = _file_record(
-                folder=folder,
-                key=entry.file,
-                name=entry.file,
-                sha256=entry.sha256,
-                stat=stat,
+            index._record_owner(
+                _file_record(
+                    folder=folder,
+                    key=entry.file,
+                    name=entry.file,
+                    sha256=entry.sha256,
+                    stat=stat,
+                )
             )
             if entry.file == "report.html":
                 active.asset_hashes.setdefault(path, entry.sha256)
@@ -3145,6 +3180,38 @@ def _survey_source(path: Path) -> None:
         active.survey_source = path
 
 
+def _surviving_answers(
+    *, data: bytes, name: str, sides: list[_Output]
+) -> list[_Output]:
+    """Keep proven answers private until the planner checks current inputs.
+
+    Equal bytes can have different request records. Prefer complete proof
+    and preserve the intended side first within each group. A changed check
+    or a missing review can leave other parts of the file usable.
+    """
+
+    complete = []
+    partial = []
+    for entry in sides:
+        try:
+            _, _, history = _recorded_outcomes(data=data, entry=entry, name=name)
+        except (
+            AttributeError,
+            FileNotFoundError,
+            IndexError,
+            KeyError,
+            RecursionError,
+            TypeError,
+            ValueError,
+        ):
+            continue
+        if all(history):
+            complete.append(entry)
+        elif any(history):
+            partial.append(entry)
+    return complete + partial
+
+
 def _surviving_outputs(*, folder: Path, index: _Index, name: str) -> list[_Output]:
     """Check both records against the confined owned file, before dependencies."""
 
@@ -3159,12 +3226,15 @@ def _surviving_outputs(*, folder: Path, index: _Index, name: str) -> list[_Outpu
         return []
     data = path.read_bytes()
     change = index.replacements[name]
-    return [
+    sides = [
         entry
         for entry in (change.intended, change.previous)
-        if entry is not None
-        and entry.sha256 == owner.sha256
-        and _matches_data(data=data, entry=entry, name=name)
+        if entry is not None and entry.sha256 == owner.sha256
+    ]
+    if _has_model(name):
+        return _surviving_answers(data=data, name=name, sides=sides)
+    return [
+        entry for entry in sides if _matches_data(data=data, entry=entry, name=name)
     ]
 
 
@@ -3395,10 +3465,9 @@ def _write_image(
         if bound is None or not bound[1].startswith(("figures/", "report/pages/")):
             raise OutputError("Invalid image path.")._for_display()
         index, name = bound
-        parent = None
         if page is not None:
-            parent = _crop_owner(folder=active.selected, name=name, page=page)
-        _publish(crop_owner=parent, data=data, image_recipe=recipe, path=path)
+            _crop_owner(folder=active.selected, name=name, page=page)
+        _publish(data=data, image_recipe=recipe, path=path)
         active.backdated_images.pop(path, None)
         active.asset_hashes[path] = index.outputs[name].sha256
 
