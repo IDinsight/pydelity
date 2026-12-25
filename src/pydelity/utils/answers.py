@@ -590,6 +590,31 @@ def _model_outcomes(*, name: str, value: dict[str, Any]) -> list[_Outcome]:
     return _unit_outcomes(agent=_AGENTS[kind], bounds=bounds, item=value, step=step)
 
 
+def _ordered_records(
+    *, outcomes: Sequence[_Outcome], previous: Sequence[_Review], writing: bool
+) -> Sequence[_Review | None]:
+    """Leave a gap for missing proof without shifting another role or range.
+
+    Require the surviving roles and targets in order on read. A rewrite
+    may drop a review or split a range after the source was checked.
+    """
+
+    if not writing and len(previous) == len(outcomes):
+        return previous
+    retained = {
+        (
+            record.agent,
+            record.target.first_page_index,
+            record.target.last_page_index,
+        ): record
+        for record in previous
+    }
+    records = [retained.get((part.agent, part.first, part.last)) for part in outcomes]
+    if not writing and [item for item in records if item is not None] != list(previous):
+        raise ValueError("Unexpected request order.")
+    return records
+
+
 def _outcome_hash(output: object) -> str:
     """Include null style fields where the saved type restores them."""
 
@@ -650,8 +675,8 @@ def _records(
     if completed is None and len(previous) > len(outcomes):
         raise ValueError("Unexpected request count.")
     aligned: Sequence[_Review | None] = previous
-    if origin.name == "pdf_survey.json":
-        aligned = _survey_records(
+    if origin.name == "pdf_survey.json" or origin.name.startswith("pages/"):
+        aligned = _ordered_records(
             outcomes=outcomes, previous=previous, writing=completed is not None
         )
     saved = []
@@ -867,31 +892,6 @@ def _survey_outcomes(value: dict[str, Any]) -> list[_Outcome]:
     if start != count or next(ranges, None) is not None:
         raise ValueError("Incomplete survey.")
     return results
-
-
-def _survey_records(
-    *, outcomes: Sequence[_Outcome], previous: Sequence[_Review], writing: bool
-) -> Sequence[_Review | None]:
-    """Leave a gap for missing proof without shifting the next range.
-
-    Require the surviving roles and targets in order on read. A rewrite
-    may drop a review or split a range after the source was checked.
-    """
-
-    if not writing and len(previous) == len(outcomes):
-        return previous
-    retained = {
-        (
-            record.agent,
-            record.target.first_page_index,
-            record.target.last_page_index,
-        ): record
-        for record in previous
-    }
-    records = [retained.get((part.agent, part.first, part.last)) for part in outcomes]
-    if not writing and [item for item in records if item is not None] != list(previous):
-        raise ValueError("Unexpected survey request order.")
-    return records
 
 
 def _survey_shape(value: dict[str, Any]) -> None:

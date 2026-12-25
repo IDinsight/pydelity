@@ -236,15 +236,17 @@ class _PageRefs:
 
 @dataclass(frozen=True)
 class _Source:
-    """Keep an intact original independently of its possibly stale review."""
+    """Keep the proof for each role even if the other needs a new request."""
 
     page: PageFile
-    producer: _Producer
+    producer: _Producer | None
     review: _Review | None
 
     def _guide(self) -> _TextPart | Sequence[str]:
         """Use the omitted guide only in the producer's proven context."""
 
+        if self.producer is None:
+            return ()
         return next(
             (
                 item
@@ -257,6 +259,8 @@ class _Source:
     def _visible(self) -> list[_ImagePart]:
         """Get the ordered visible views used by the producer."""
 
+        if self.producer is None:
+            return []
         return [
             item
             for item in self.producer.evidence.parts
@@ -579,25 +583,18 @@ async def _extract_page(page: "PlannedPage", *, run: _StepRun) -> PageFile:
     original = saved.original if saved else _original(extracted)
     differences = page.differences
     verified = None
-    if run.model.verify:
+    if run.model.verify or (evidence.source and evidence.source.review is not None):
         if differences is None:
             differences = compare_with_hints(
                 answer=extracted.answer, context=context, page_text=page_text
-            )
-        overlays = evidence.overlays if page.producer is not None else None
-        evidence.overlays = None
-        if overlays is None:
-            overlays = await run.worker.call(
-                lambda _: mark_proposals(answer=extracted.answer, image=image)
             )
         verified = await _verify(
             differences=differences,
             evidence=evidence,
             extracted=extracted,
             inputs=inputs,
-            model=run.model,
-            overlays=overlays,
             page=page_input,
+            run=run,
         )
     kept = _kept_answer(extracted=extracted, verified=verified)
     page_file = _build_page(
@@ -1205,31 +1202,34 @@ def _preview_pages(*, folder: Path, pages: Sequence["PlannedPage"]) -> None:
         publication._preview_page(page=page, path=folder / owner)
 
 
-def _producer_matches(
+def _producer_record(
     *, evidence: "PageEvidence | None", inputs: PageInputs, source: _Source
-) -> bool:
+) -> _Producer | None:
     """Compare only the request and evidence used by the extractor."""
 
     saved = source.page.inputs
     if (
-        inputs.neighbors != saved.neighbors
+        source.producer is None
+        or inputs.neighbors != saved.neighbors
         or inputs.context.rotation != saved.context.rotation
         or inputs.prompt_version != saved.prompt_version
         or inputs.supplement != saved.supplement
         or inputs.recover_obscured != saved.recover_obscured
         or inputs.recover_obscured == (inputs.supplement.status == "off")
     ):
-        return False
+        return None
     if evidence is not None:
         if evidence.visible != source._visible():
-            return False
+            return None
         if inputs.supplement.status == "failed" and not evidence.supplement_checked:
-            return False
+            return None
     prompts = extract_page(
         context=inputs.context,
         guide=evidence.guide if evidence is not None else source._guide(),
     )
-    return llm._page_matches(inputs=inputs, prompts=prompts, record=source.producer)
+    if llm._page_matches(inputs=inputs, prompts=prompts, record=source.producer):
+        return source.producer
+    return None
 
 
 def _replay(
@@ -1247,17 +1247,15 @@ def _replay(
         neighbors=inputs.neighbors,
         saved=None,
     )
-    if source is None or not _producer_matches(
-        evidence=evidence, inputs=inputs, source=source
-    ):
+    if source is None:
         return pending
-    record = source.producer
+    record = _producer_record(evidence=evidence, inputs=inputs, source=source)
+    target = llm._target_image(inputs=inputs, record=record) if record else None
+    if record is None or target is None:
+        return pending
     saved = source.page
     # Crops have independent recipes. Keep the original rendering metadata.
     inputs = inputs.model_copy(update={"rendering": saved.inputs.rendering})
-    target = llm._target_image(inputs=inputs, record=record)
-    if target is None:
-        return pending
     context = inputs.context
     original = saved.original
     text = evidence.text if evidence is not None else None
@@ -1395,15 +1393,17 @@ def _review_inputs(
     if (
         record is None
         or source.page.verification is None
+        or source.page.inputs.prompt_version != inputs.prompt_version
         or source.page.inputs.supplement != inputs.supplement
         or source.page.inputs.neighbors != inputs.neighbors
         or source.page.rotation != inputs.context.rotation
     ):
         return False
     parts = record.evidence.parts
+    visible = evidence.visible if evidence is not None else source._visible()
     if [
         p for p in parts if isinstance(p, _ImagePart) and p.kind == "visible"
-    ] != source._visible():
+    ] != visible:
         return False
     if (
         evidence is not None
@@ -1473,16 +1473,18 @@ def _rotation(*, page_index: int, survey: PdfSurvey) -> Angle:
 
 
 def _saved_page(*, folder: Path, index: int) -> _Source | None:
-    """Open only bound bytes. A missing review leaves the producer available."""
+    """Keep each matching record from an intact, owned page."""
 
     candidate = publication._page_candidate(folder / _page_file_name(index))
     if candidate is None:
         return None
     saved, records = candidate
-    if _damage(saved) or not records or not isinstance(records[0], _Producer):
+    if _damage(saved) or not any(records):
         return None
     return _Source(
-        page=saved, producer=records[0], review=records[1] if len(records) > 1 else None
+        page=saved,
+        producer=records[0] if isinstance(records[0], _Producer) else None,
+        review=records[1] if len(records) > 1 else None,
     )
 
 
@@ -1617,18 +1619,25 @@ async def _verify(  # noqa: PLR0913 - the actual submitted page and review input
     evidence: "PageEvidence",
     extracted: ModelPage,
     inputs: PageInputs,
-    model: StepModel,
-    overlays: Overlays,
     page: PageInput,
-) -> ModelVerdict:
-    """Match a previous verdict against a replacement before asking again."""
+    run: _StepRun,
+) -> ModelVerdict | None:
+    """Recheck a saved verdict on the actual proposal even with review off."""
 
     source = evidence.source
-    evidence.marked = _marked(overlays)
+    evidence.visible = _shown(page)
+    overlays = evidence.overlays
+    evidence.overlays = None
+    if run.model.verify:
+        if overlays is None:
+            overlays = await run.worker.call(
+                lambda _: mark_proposals(answer=extracted.answer, image=page.image)
+            )
+        evidence.marked = _marked(overlays)
+
     if (
         source is not None
         and source.page.verification is not None
-        and source._visible() == _shown(page)
         and _review_inputs(
             differences=differences,
             evidence=evidence,
@@ -1656,11 +1665,13 @@ async def _verify(  # noqa: PLR0913 - the actual submitted page and review input
             decoder=None,
             verdict=review.verdict,
         )
+    if not run.model.verify or overlays is None:
+        return None
     return await ask_verifier(
         answer=extracted.answer,
         differences=differences,
         failures=extracted.failures,
-        model=model,
+        model=run.model,
         overlays=overlays,
         page=page,
     )

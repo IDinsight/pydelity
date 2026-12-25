@@ -17494,6 +17494,64 @@ Reopened and completed DEV-071 and DEV-072.
   with 59 of 82 complete. Suggested commit
   `fix(pipeline): preserve survey retries and account for local page rewrites`.
 
+**Third major issue review of DEV-063 through DEV-072**
+
+Revisited dispatch, retry decisions, originals, grants, source and image
+evidence, decoder checks, publication, surveys and pages. The earlier reviews
+covered a missing reviewer and simultaneous loss of both records. This pass
+removed only the extractor's proof while leaving a proven verdict. It also
+checked repeated survey splits and interruptions during a fresh extraction.
+Reopened and completed DEV-070 and DEV-072 for one material defect.
+
+- **Cause and impact.** An extractor miss discarded both page records. A
+  remaining verdict could also shift into the extractor's position. With
+  review disabled a fresh extraction skipped the comparison altogether.
+  Changed just the in-memory coordinate check version on two pages with
+  figures in table cells. The verdicts had no coordinates to recheck.
+  Each adapter repeated both extractions and both reviews although both
+  proposals and review inputs matched. With review off a separate one-page
+  case silently lost a valid correction.
+- **Correction.** In `src/pydelity/utils/answers.py`, match page records
+  by role and bounds as for survey ranges. Check surviving order on read.
+  In `src/pydelity/extracting/extraction.py`, keep the independently
+  proven verdict private. Still require a proven extractor result. Compare
+  the actual replacement proposal, evidence and review request, then
+  recheck the correction even with new reviews disabled. On all three
+  adapters the two-page repeat now sends two extractors and no reviewers.
+  The estimate allows for both reviews until the new answers are known.
+  The one-page correction survived with review on and off. Repeats were free.
+- **Counterexamples.** Removed or invalidated the extractor record alone,
+  swapped the two records, then invalidated both. Changed the new answer,
+  guide, shown difference, retry allowance or reviewer's own coordinate
+  proof. A stale verdict required a reviewer only when enabled. No sheets
+  were drawn with review off. A newly failing correction restored the
+  original and kept the finding. On each adapter a refusal sent nothing.
+  After a format retry the saved extractor had two attempts, the retained
+  verdict one and the terminal strict list was empty.
+- **Restart and ranges.** Interrupted a full document run before and after
+  replacing the page, with review both off and on. The document stayed
+  hidden. Resume used one extractor before replacement and no calls after
+  replacement. All four resumes restored the correction. Forced a pending
+  survey, a whole review and one clipped review to split again. The
+  unaffected range survived. All three surveys reloaded and repeated for
+  zero calls. The 16 restart controls matched the earlier baseline. Also
+  repeated the earlier retry, correction, selection and crop checks.
+- **Assessed tree.** Ran from `/Users/tzz/Projects/private/idi/pydelity`
+  on `tz6/evals` at `edb907a4e38fc4ceee96f1bbd724e78c826ffad5`.
+  SHA-256 of `git diff HEAD -- src/pydelity` was
+  `13dbf867224716cd70064f994153c6b832a9718ba60acefbc00299a741cbcf77`.
+  Only this plan changed outside the two modules.
+- **Checks and limits.** Reused the offline probe command and inputs above
+  and the same 26-module command with `-n 4`. It exited 1 with 439 passes,
+  29 failures and 40 warnings. All failing tests and locations matched the
+  preceding review. The earlier dispositions stand. The engineering checks
+  passed, including 164 examples in each import mode and 100% docstring
+  coverage across 52 modules. Developer self-checks only. No live calls,
+  charges, private inputs, changes to saved runs, concealed-content
+  recovery or formal verification. Retain frame 1 and the pause before
+  DEV-073 with 59 of 82 complete. Suggested commit
+  `fix(extraction): retain matching page reviews after a fresh extraction`.
+
 ---
 
 ### DEV-073 — Rebind adjoining breaks one judgment at a time
