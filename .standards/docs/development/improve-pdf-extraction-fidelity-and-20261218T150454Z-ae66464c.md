@@ -17552,6 +17552,49 @@ Reopened and completed DEV-070 and DEV-072 for one material defect.
   DEV-073 with 59 of 82 complete. Suggested commit
   `fix(extraction): retain matching page reviews after a fresh extraction`.
 
+**Fourth major issue review of DEV-063 through DEV-072**
+
+No additional major issue found. Reviewed the prior repairs, then checked
+whether simultaneous work, mixed providers or a lost upload could cross
+request boundaries, repeat completed work or publish a partial result.
+No implementation changes or reopened steps.
+
+- **Mixed providers.** Rotated the three adapters between survey and
+  extraction on synthetic three-page PDFs with selectable text. Checked
+  both style settings. A rename and a change in concurrency sent nothing.
+  Disabling the spelling guide on the selected middle page sent only its
+  extractor and verifier. Reverting repeated only that pair. Switching the
+  survey model sent only the survey and its review. Original and corrected
+  lines remained distinct after reload.
+- **Interruption and isolation.** Left one page missing extractor proof
+  and a second missing reviewer proof. Used both completion orders. Before
+  the second save, resume sent only the missing role. After the rename
+  it sent nothing. Until resume only the completed and unaffected pages
+  were visible. Three simultaneous runs on distinct PDFs kept their own
+  source hashes, models and 12 unique receipts. Reverse-order estimates
+  changed no files and reruns sent nothing.
+- **Retry and upload.** On each adapter dropped the mock upload between
+  the first response and a strict retry on a whole survey or the second
+  range. The missing upload response added no charge. Each successful
+  response was counted once. Only the replacement's two attempts and
+  terminal strict decision applied to the new original. The unaffected
+  range stayed intact. After another upload loss, repeat sent nothing.
+- **Evidence.** Ran from `/Users/tzz/Projects/private/idi/pydelity` at
+  `a8c16aaef0d16d7fbafbddc134792f6d65c07c62` with the offline probe
+  command and the 26-module command above with `-n 4`. The latter exited
+  1 with 439 passes, 29 failures and 40 warnings. Failing tests and
+  locations matched the preceding review. Reran the case at
+  `projecting/test_projection.py:2804` with `-vv --tb=short` on one
+  worker. Its disjoint boxes still put the table and picture in separate
+  windows. The prior dispositions stand. The engineering checks above
+  passed across all 53 changed Python modules, including 100% docstring
+  coverage and 164 examples per import mode.
+- **Limits.** Developer self-checks with disposable outputs and local
+  stand-ins only. No live calls, charges, concealed-content recovery,
+  private documents, edits to existing runs or formal verification.
+  Keep frame 1 and the pause before DEV-073. Suggested commit
+  `docs(development): record concurrent page and survey retry checks`.
+
 ---
 
 ### DEV-073 — Rebind adjoining breaks one judgment at a time
