@@ -138,7 +138,9 @@ from pydelity.errors import (
 from pydelity.extracting.extraction import (
     FIGURES_FOLDER_NAME,
     PAGES_FOLDER_NAME,
+    PlannedPage,
     _pending_crops,
+    _preview_pages,
     _restore_crops,
     extract_pages,
     page_file_path,
@@ -1989,31 +1991,17 @@ async def _extraction(
             page.page_index: page.saved for page in plan if page.saved is not None
         }
         to_extract = [page for page in plan if page.saved is None]
-        other = plan_pages(
-            config=config,
-            output_folder=config.output_folder,
-            page_indexes=sorted(
-                set(range(run.pdf.page_count)).difference(run.selected)
-            ),
-            quiet=True,
-            survey=survey,
-        )
+        other = _unselected_pages(config=config, selected=run.selected, survey=survey)
         run.pages.update(
-            {
-                page.page_index: page.saved
-                for page in other
-                if page.saved is not None
-                and not page.rewrite
-                and not _pending_crops(folder=config.output_folder, page=page.saved)
-            }
+            {page.page_index: page.saved for page in other if page.saved is not None}
         )
         _admit_pages(folder=config.output_folder, pages=run.pages.values())
         publication.select_outputs(
             expected={
-                f"{PAGES_FOLDER_NAME}/{page.page_index:04d}.json": (
-                    page.fingerprint if page.page_index in run.pages else None
+                f"{PAGES_FOLDER_NAME}/{index:04d}.json": (
+                    run.pages[index].fingerprint if index in run.pages else None
                 )
-                for page in [*plan, *other]
+                for index in range(run.pdf.page_count)
             },
             folder=config.output_folder,
         )
@@ -4716,6 +4704,26 @@ def _translation_summary(document: DocumentFile, *, reused: bool, run: _Run) -> 
     return text + ")"
 
 
+def _unselected_pages(
+    *, config: Config, selected: Collection[int], survey: PdfSurvey
+) -> list[PlannedPage]:
+    """Retain only pages that need neither a request nor a local write."""
+
+    others = plan_pages(
+        config=config,
+        output_folder=config.output_folder,
+        page_indexes=sorted(set(range(len(survey.facts.pages))).difference(selected)),
+        quiet=True,
+        survey=survey,
+    )
+    return [
+        page
+        for page in others
+        if (stored := page._stored) is not None
+        and not _pending_crops(folder=config.output_folder, page=stored)
+    ]
+
+
 def _warn_accounting(history: Accounting) -> None:
     """Notify callers even on free reuse or inspection without a run record."""
 
@@ -4983,6 +4991,8 @@ async def run_estimate(*, config: Config) -> CostEstimate:
             )
         steps.append(extraction)
         if not (config.pause and (to_extract or any(page.rewrite for page in plan))):
+            other = _unselected_pages(config=config, selected=selected, survey=survey)
+            _preview_pages(folder=config.output_folder, pages=[*plan, *other])
             breaks, writes, planned = _breaks_estimate(
                 config=config,
                 facts=facts,

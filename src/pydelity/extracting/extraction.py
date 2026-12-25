@@ -1185,6 +1185,26 @@ def _points_box(
     )
 
 
+def _preview_pages(*, folder: Path, pages: Sequence["PlannedPage"]) -> None:
+    """Check local page writes without drawing crops or publishing anything."""
+
+    for planned in pages:
+        page = planned.saved
+        if page is None:
+            continue
+        owner = _page_file_name(page.page_index)
+        pending = _pending_crops(folder=folder, page=page)
+        if planned.rewrite:
+            publication._check_image_writes(
+                [folder / owner, *(folder / name for name in pending)]
+            )
+        elif pending:
+            for name in pending:
+                publication._crop_owner(folder=folder, name=name, page=owner)
+            publication._check_image_writes(folder / name for name in pending)
+        publication._preview_page(page=page, path=folder / owner)
+
+
 def _producer_matches(
     *, evidence: "PageEvidence | None", inputs: PageInputs, source: _Source
 ) -> bool:
@@ -1755,6 +1775,12 @@ class PlannedPage:
     )
     producer: ModelPage | None = field(default=None, repr=False)
     rewrite: bool = False
+
+    @property
+    def _stored(self) -> PageFile | None:
+        """Return the reading already on disk, subject to file and crop checks."""
+
+        return None if self.rewrite else self.saved
 
     @property
     def page_index(self) -> int:

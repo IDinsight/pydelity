@@ -17439,6 +17439,61 @@ env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src \
   Suggested commit
   `fix(pipeline): preserve proven answers and crop ownership across interruptions`.
 
+**Second major issue review of DEV-063 through DEV-072**
+
+Revisited the prior corrections and the boundary between local changes and
+saved work. This time the file writes had finished. The new cases changed
+a local check, selected only some pages or left one owned crop to restore.
+Reopened and completed DEV-071 and DEV-072.
+
+- **DEV-071.** Survey replay replaced the original attempt's checks with
+  today's findings. A new advisory finding then failed validation during
+  estimation because it had no original retry decision. In
+  `surveying/survey.py`, keep the recorded attempts intact and pass the
+  current checks separately through whole and split surveys. Adding and
+  removing the finding used zero calls with review off and only the
+  affected reviewer with review on. A change to a strict failure used both
+  allowed attempts on the affected part only. Removing that failure kept
+  the new history and took zero calls. Reloads agreed and repeats were free.
+- **DEV-072.** A page that could be rebuilt locally was treated as ready
+  on disk. After disabling an unused spelling guide and selecting only
+  page 2, a run estimated zero calls, sent a break request using the
+  withheld first page and then failed to publish. Selecting both pages
+  also undercounted the request. A missing crop with changed break
+  instructions exposed the same error. In `extracting/extraction.py`,
+  `pipeline/current.py`, `pipeline/runner.py` and
+  `verifying/verification.py`, distinguish stored pages from local
+  rewrites. Check crop ownership and destinations. Preview selected local
+  writes by digest during estimation only. Execution reads published bytes.
+- **Counterexamples.** Across all three adapters, partial runs, separate
+  break checks and reverting the setting made zero calls. Selecting both
+  pages predicted and sent one break request at zero retries, then zero.
+  Holding a middle or end page back left only eligible results visible.
+  After a pause, estimates and runs agreed on two and one judgments
+  respectively. Restoring a selected crop took one break request with
+  changed instructions and zero with unchanged instructions. Leaving it
+  unselected did neither repair nor judgment. Estimates and loads left
+  files unchanged. Independent reuse of judgments remains DEV-073.
+- **Assessed tree.** Ran from `/Users/tzz/Projects/private/idi/pydelity` on
+  `tz6/evals` at `3a9bd39e2cba2a71f4dbea0bea3e5d2c7f3d628d`. SHA-256 of
+  `git diff HEAD -- src/pydelity` was
+  `4da80db3e6bf51275c6bc9fae8b46df102a065a2b5327ba191e80213d992b706`.
+  Paths above are relative to that package. Only this plan changed outside it.
+- **Checks.** Used the offline probe command and inputs above. All 16
+  restart controls matched the prior results. Repeated the interrupted
+  two-figure case, invalid ownership, equal bytes with different retry
+  decisions and nine survey and page checks. All passed. Repeated the
+  26-module command above with `-n 4` after `-q`. It exited 1 with 439
+  passes, 29 failures and 40 warnings. The same tests failed at the same
+  assertions or ownership guard as before. The prior dispositions stand.
+  The engineering checks above passed, including all 164 examples in
+  each import mode across 52 modules and 100% docstring coverage.
+- **Limits and pause.** Developer self-checks only. No live calls, charges,
+  private documents, changes to existing runs, concealed-content recovery
+  or formal verification. Retain frame 1 and the pause before DEV-073
+  with 59 of 82 complete. Suggested commit
+  `fix(pipeline): preserve survey retries and account for local page rewrites`.
+
 ---
 
 ### DEV-073 — Rebind adjoining breaks one judgment at a time

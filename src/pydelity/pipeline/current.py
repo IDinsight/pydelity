@@ -345,6 +345,7 @@ class _Session:
     pending_plain: dict[str, str] = field(default_factory=dict)
     planned: set[Path] = field(default_factory=set)
     preview_facts: str | None = None
+    preview_pages: dict[Path, str] = field(default_factory=dict)
     renamed: set[Path] = field(default_factory=set)
     root: Path = field(init=False)
     selected: Path = field(init=False)
@@ -928,7 +929,9 @@ def _dependencies_match(
     pending, seen = [name], set()
     while pending:
         current = pending.pop()
-        if current in seen:
+        # A read-only estimate already checked the planned page and any
+        # necessary crop repairs. Its dependents still need the same page hash.
+        if current in seen or _page_preview(folder / current) is not None:
             continue
         seen.add(current)
         output = lookup(current)
@@ -1751,6 +1754,12 @@ def _matches_page(*, active: _Session, entry: _Output, page: PageFile) -> bool:
     # Package Library
     from pydelity.extracting.extraction import _crops, _current_page  # noqa: PLC0415 - extraction uses publication
 
+    preview = active.preview_pages.get(
+        active.selected / f"pages/{page.page_index:04d}.json"
+    )
+    if preview is not None:
+        return entry.sha256 == preview
+
     bound = active.indexes[active.selected]._lookup("pdf_survey.json")
     if bound is None:
         return False
@@ -1960,6 +1969,13 @@ def _page_candidate(path: Path) -> tuple[PageFile, list[_Review | None]] | None:
         return None
 
 
+def _page_preview(path: Path) -> str | None:
+    """Return the predicted page digest only during a read-only estimate."""
+
+    active = _ACTIVE.get()
+    return active.preview_pages.get(path) if active is not None else None
+
+
 def _pending_name(*, entry: _File, key: str, shared: bool) -> bool:
     """Validate the destination and suffix before using a path from the index."""
 
@@ -2053,6 +2069,14 @@ def _preview_facts(facts: BaseModel) -> None:
     active = _ACTIVE.get()
     if active is not None and not active.inspecting:
         active.preview_facts = _facts_digest(facts.model_dump(mode="json"))
+
+
+def _preview_page(*, page: PageFile, path: Path) -> None:
+    """Remember the exact bytes of a locally checked page for this estimate."""
+
+    active = _ACTIVE.get()
+    if active is not None and not active.inspecting:
+        active.preview_pages[path] = _digest(files._model_bytes(page))
 
 
 def _previous_requests(

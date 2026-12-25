@@ -210,8 +210,8 @@ class _InRanges:
                 first=pages.first,
                 kept=kept,
                 last=pages.last,
-                original=original,
                 request=request,
+                saved=original.checks,
             )
         )
         self.so_far = _join_part(
@@ -628,9 +628,9 @@ class _Pending:
 class _Replayed:
     """Keep the selected answer and any outstanding work for this prefix."""
 
+    checks: list[CheckResult]
     earlier: SurveyAnswer | None
     kept: _KeptAnswer
-    original: SurveyOriginal
     pending: list[_Pending]
     ranges: list[SurveyRange]
 
@@ -736,8 +736,9 @@ class _Unit:
             review=None,
             review_matches=False,
         )
-        if selected.answer is not None:
-            original = original.model_copy(update={"checks": list(selected.checks)})
+        # New findings describe this replay. Keep the surveyor's actual
+        # retry decisions with the submitted original.
+        checks = [CheckResult.model_validate(check) for check in selected.checks]
         proposals = self._proposals(context=context, earlier=earlier, request=request)
         replace_original = exhausted is None or (
             bool(selected.jobs) and not _corrected(proposals, request=request)
@@ -784,15 +785,16 @@ class _Unit:
                 )
             ]
         kept, ranges = _combine(
+            attempts=original.attempts,
+            checks=checks,
             earlier=earlier,
-            original=original,
             proposals=proposals,
             ranged=not whole or len(proposals) > 1,
         )
         self.cached = _Replayed(
+            checks=checks,
             earlier=earlier,
             kept=kept,
-            original=original,
             pending=pending,
             ranges=ranges,
         )
@@ -847,7 +849,7 @@ class _SurveyPlan:
             item = unit.replay(
                 context=self.context, earlier=earlier, verify=self.verify
             )
-            originals.append(item.original)
+            originals.append(unit.original)
             self.pending.extend(item.pending)
             ranges.extend(item.ranges)
             earlier = item.kept.answer
@@ -865,6 +867,7 @@ class _SurveyPlan:
             inputs=self.context.inputs,
             originals=originals,
             ranges=ranges,
+            saved=_merged_checks(ranges) if ranges else item.checks,
             verification=None if ranges else item.kept.verification,
         )
 
@@ -902,6 +905,7 @@ def _build_survey(  # noqa: PLR0913 - the kept answer, its reviews and the setti
     inputs: SurveyInputs,
     originals: list[SurveyOriginal],
     ranges: list[SurveyRange],
+    saved: Sequence[CheckResult],
     verification: SurveyVerification | None,
 ) -> PdfSurvey:
     """Build the profile, proposal, comparisons and issues from the kept answers."""
@@ -909,7 +913,7 @@ def _build_survey(  # noqa: PLR0913 - the kept answer, its reviews and the setti
     failures = mark_kept(
         failures=run_checks(answer=answer, facts=facts.facts),
         review=verification,
-        saved=_merged_checks(ranges) if ranges else originals[0].checks,
+        saved=saved,
     )
     checks = check_results(attempts=attempts, failures=failures)
     differences = compare_with_hints(answer, facts.facts)
@@ -1063,8 +1067,9 @@ def _clipped_proposal(
 
 def _combine(
     *,
+    attempts: int,
+    checks: Sequence[CheckResult],
     earlier: SurveyAnswer | None,
-    original: SurveyOriginal,
     proposals: list[tuple[_Pending, _KeptAnswer]],
     ranged: bool,
 ) -> tuple[_KeptAnswer, list[SurveyRange]]:
@@ -1080,16 +1085,14 @@ def _combine(
                 first=first,
                 kept=kept,
                 last=last,
-                original=original,
                 request=job.request,
+                saved=checks,
             )
         )
         earlier = _join_part(earlier, first=first, kept=kept, last=last)
     if earlier is None:
         raise ValueError("Missing survey ranges.")
-    return _KeptAnswer(
-        answer=earlier, attempts=original.attempts, verification=None
-    ), ranges
+    return _KeptAnswer(answer=earlier, attempts=attempts, verification=None), ranges
 
 
 def _corrected(
@@ -1759,15 +1762,15 @@ def _range_result(
     first: int,
     kept: _KeptAnswer,
     last: int,
-    original: SurveyOriginal,
     request: SurveyRequest,
+    saved: Sequence[CheckResult],
 ) -> SurveyRange:
     """Record checks on the full kept answer before joining its own pages."""
 
     failures = mark_kept(
         failures=request.checks(kept.answer),
         review=kept.verification,
-        saved=original.checks,
+        saved=saved,
     )
     return SurveyRange(
         attempts=kept.attempts,
@@ -2320,6 +2323,7 @@ def build_survey(  # noqa: PLR0913 - the kept answer, its reviews and the settin
         inputs=survey_inputs(config=config, facts=facts),
         originals=originals,
         ranges=ranges,
+        saved=_merged_checks(ranges) if ranges else originals[0].checks,
         verification=verification,
     )
 

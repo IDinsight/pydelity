@@ -994,9 +994,9 @@ def current_pages(
 ) -> dict[int, CurrentPage]:
     """Read the page files page-break verification may judge breaks from.
 
-    A page's page file is current when page extraction wrote it in this run, or
-    when page extraction would reuse it now without a request. Each is read from
-    disk with the hash of its bytes, so a page extracted again has a new hash.
+    Only a selected page can receive a local rewrite. During execution
+    read its bytes after publication. For an estimate use the bytes that
+    extraction would write, leaving the saved file untouched.
 
     Parameters
     ----------
@@ -1021,8 +1021,8 @@ def current_pages(
         for page_index in range(len(survey.facts.pages))
         if page_index not in extracted
     ]
-    reusable = {
-        page.page_index
+    planned = {
+        page.page_index: page
         for page in plan_pages(
             config=config,
             output_folder=output_folder,
@@ -1030,16 +1030,18 @@ def current_pages(
             quiet=True,
             survey=survey,
         )
-        if page.saved is not None
     }
 
     current = {}
     for page_index in range(len(survey.facts.pages)):
-        if page_index not in extracted and page_index not in reusable:
+        page = planned.get(page_index)
+        path = page_file_path(output_folder=output_folder, page_index=page_index)
+        if page is not None and page._stored is None:
+            digest = publication._page_preview(path)
+            if page.saved is not None and digest is not None:
+                current[page_index] = CurrentPage(page_file=page.saved, sha256=digest)
             continue
-        read = _read_current(
-            page_file_path(output_folder=output_folder, page_index=page_index)
-        )
+        read = _read_current(path)
         if read is not None:
             current[page_index] = read
     return current
