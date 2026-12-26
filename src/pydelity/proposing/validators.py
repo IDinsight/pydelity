@@ -39,10 +39,15 @@ from pydantic import JsonValue
 
 # Package Library
 from pydelity.assembling.schemas import DocumentFile, SchemaCheckResult
-from pydelity.proposing.schemas import MappingAnswer, ProposalAnswer
+from pydelity.proposing.schemas import (
+    MappingAnswer,
+    ProposalAnswer,
+    SectionAnswer,
+    SectionNote,
+)
 from pydelity.review import CheckFailure, SchemaCheckName, _Reason
 from pydelity.utils.check_retries import failure_groups
-from pydelity.utils.fingerprints import fingerprint
+from pydelity.utils.fingerprints import comparison_value, fingerprint, json_decimal
 
 # A model answer whose entries say where the document's content goes in a schema.
 type _Answer = MappingAnswer | ProposalAnswer
@@ -491,7 +496,7 @@ def _enum_key(value: JsonValue) -> tuple[str, JsonValue]:
     if isinstance(value, bool):
         return "boolean", value
     if isinstance(value, int | float):
-        return "number", value
+        return "number", comparison_value(value)
     if isinstance(value, str):
         return "string", value
     return "null", value
@@ -554,6 +559,14 @@ def _enum_value(value: JsonValue) -> bool:
     if isinstance(value, float):
         return math.isfinite(value)
     return value is None or isinstance(value, str | int)
+
+
+def _exclusion_reason(*, path: str | None, reason: str | None) -> str | None:
+    """Return the original reason only for a deliberate exclusion."""
+
+    if path is None and _entry_problem(path=path, reason=reason) is None:
+        return reason
+    return None
 
 
 def _failure(  # noqa: PLR0913 - each detail a failure can name
@@ -968,7 +981,10 @@ def _parse(data: bytes) -> tuple[JsonValue, list[str]]:
     try:
         # Objects come back as tuples of pairs so that repeated names can be found.
         parsed = json.loads(
-            text, object_pairs_hook=tuple, parse_constant=constants.append
+            text,
+            object_pairs_hook=tuple,
+            parse_constant=constants.append,
+            parse_float=json_decimal,
         )
         value = _convert(parsed, pointer="", problems=problems)
     except json.JSONDecodeError as error:
@@ -977,8 +993,8 @@ def _parse(data: bytes) -> tuple[JsonValue, list[str]]:
         ]
     except RecursionError:
         return None, ["the JSON nests too deeply to read"]
-    except ValueError:
-        return None, ["a JSON integer is too large to read"]
+    except (ArithmeticError, ValueError):
+        return None, ["a JSON number exceeds the supported range or loses precision"]
     if constants:
         line, column = _line_column(text, _constant_index(text))
         return None, [
@@ -1224,8 +1240,7 @@ def _schema_object(data: bytes) -> tuple[dict[str, JsonValue] | None, list[str]]
     if value is None and problems:
         return None, problems
     if isinstance(value, dict) and not problems:
-        # JSON escapes can denote unpaired surrogates and a number can
-        # overflow a float even without a literal Infinity token.
+        # JSON escapes can denote unpaired surrogates.
         try:
             canonical_sha256(value)
         except (RecursionError, ValueError):
@@ -1241,6 +1256,20 @@ def _schema_problems(schema: _Node) -> list[str]:
 
     failures = [*check_keywords(schema), *check_keys(schema), *check_verbatim(schema)]
     return [failure.message for failure in failures]
+
+
+def _section_exclusions(
+    sections: Sequence[SectionAnswer | SectionNote],
+) -> dict[str, str]:
+    """Keep a section's reason only when one valid entry leaves it out."""
+
+    counts = Counter(section.unit for section in sections)
+    return {
+        section.unit: reason
+        for section in sections
+        if counts[section.unit] == 1
+        and (reason := _exclusion_reason(path=section.path, reason=section.reason))
+    }
 
 
 def _shape(value: JsonValue) -> JsonValue:
@@ -1364,7 +1393,7 @@ _VALUE_RULES: dict[str, Callable[[JsonValue], list[_Reason]]] = {
 
 
 def canonical_sha256(schema: _Node) -> str:
-    """Give the hash that identifies a schema whatever its spacing and key order.
+    """Identify a schema by its JSON values, ignoring spacing and object order.
 
     Parameters
     ----------
@@ -1374,16 +1403,15 @@ def canonical_sha256(schema: _Node) -> str:
     Returns
     -------
     str
-        ``sha256:`` and the hex digest of the schema's JSON with its keys sorted, no
-        spaces, and characters outside ASCII kept.
+        The fingerprint of the schema with equal numbers written alike.
 
     Examples
     --------
-    >>> canonical_sha256({"b": 1, "a": "é"}) == canonical_sha256({"a": "é", "b": 1})
+    >>> canonical_sha256({"b": 1.0, "a": "é"}) == canonical_sha256({"a": "é", "b": 1})
     True
     """
 
-    return fingerprint(schema)
+    return fingerprint(comparison_value(schema))
 
 
 def check_enums(schema: _Node, *, printed: Sequence[str]) -> list[CheckFailure]:

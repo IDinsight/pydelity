@@ -5,25 +5,46 @@ import json
 import re
 import unicodedata
 
+from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 # Third Party Library
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
 # Package Library
-from pydelity.projecting.places import Place
-from pydelity.projecting.positions import character_groups
+from pydelity.projecting.places import Place, whitespace_free_form
+from pydelity.projecting.positions import (
+    _origins,
+    _Partial,
+    _Portions,
+    character_groups,
+    common_positions,
+)
 from pydelity.projecting.schemas import Component, CoverageComponent, CoverageSupport
 from pydelity.proposing.validators import escape
 from pydelity.review import _Reason
 
+if TYPE_CHECKING:
+    # Package Library
+    from pydelity.projecting.validators import AnswerWalk
+
 _CELL_DEPTH = 2
+_LEADING_SEPARATOR = re.compile(r"(?<!\w)([.,\u066b\uff0c\uff0e])(?=\d)")
+_NUMBER_SEPARATOR = re.compile(r"(?<=\d)[^\S\r\n]*([^\s\d]+)[^\S\r\n]*(?=\d)")
+_SCALE = frozenset("%‰‱٪\uff05﹪°℃℉")
+_SEPARATORS = frozenset("\u2044\u2215\u2236\u2019")
+_SIGNS = frozenset("+\u2212±∓﹢\uff0b")
 _WORD = re.compile(r"\S+")
 
 type _Basis = Literal["copy", "quote", "value", "record"]
+type _Layout = dict[tuple[int, bool, str], range]
+type _Marks = dict[int, list[tuple[range, str]]]
+type _Origin = CoverageSupport | _Mark | _Partial | _Words
 type _Scalar = bool | float | int | str
+type _Span = tuple[int, ...]
+type _Spans = dict[str, list[_Span]]
 
 
 class _Attribution(BaseModel):
@@ -47,6 +68,33 @@ class _Attribution(BaseModel):
         return given in (set(), {"cell"}, {"checked"}, {"text", "occurrence"})
 
 
+@dataclass
+class _Evidence:
+    """Confirmed source positions and the scalar positions used by this leaf."""
+
+    marks: set[range] = field(default_factory=set)
+    positions: set[int] = field(default_factory=set)
+    used: set[int] = field(default_factory=set)
+
+
+@dataclass(frozen=True)
+class _Mark:
+    """A mark claimed by one scalar before all its citations are known."""
+
+    basis: _Basis
+    place: str
+    span: range
+
+
+@dataclass(frozen=True)
+class _Payload:
+    """The final scalar spelling and its word and numeric mark positions."""
+
+    marks: _Marks
+    text: str
+    words: _Spans
+
+
 @dataclass(frozen=True)
 class _Range:
     """One run of printed text or one distinct mark."""
@@ -56,6 +104,28 @@ class _Range:
     start: int
 
 
+@dataclass(frozen=True)
+class _Words:
+    """Matching words in one citation, with their original printed positions."""
+
+    basis: _Basis
+    fragment: tuple[int, int] | None
+    place: str
+    spans: _Spans
+
+    def positions(self, common: Mapping[_Span, set[int]]) -> Iterator[int]:
+        """Keep only proven positions inside the cited fragment."""
+
+        for spans in self.spans.values():
+            for span in spans:
+                for index in common.get(span, ()):
+                    if (
+                        self.fragment is None
+                        or self.fragment[0] <= index < self.fragment[1]
+                    ):
+                        yield index
+
+
 @dataclass
 class Contributions:
     """Keep support by original scalar pointer until the merge knows final order."""
@@ -63,7 +133,28 @@ class Contributions:
     failures: list[tuple[Literal["shape", "places"], str, _Reason]] = field(
         default_factory=list
     )
-    values: dict[str, list[CoverageSupport]] = field(default_factory=dict)
+    values: dict[str, list[_Origin]] = field(default_factory=dict)
+
+
+def _adjacent_digit(text: str, *, index: int, step: int) -> int | None:
+    """Look past horizontal space and a paired currency or sign."""
+
+    symbol = text[index]
+    index += step
+    while 0 <= index < len(text):
+        char = text[index]
+        if char.isdecimal():
+            return index
+        if step == 1 and (decimal := _LEADING_SEPARATOR.match(text, index)):
+            return decimal.end()
+        if (_sign(symbol) and unicodedata.category(char) == "Sc") or (
+            unicodedata.category(symbol) == "Sc" and _sign(char)
+        ):
+            symbol = " "
+        elif not char.isspace() or char in "\r\n":
+            break
+        index += step
+    return None
 
 
 def _attribute(  # noqa: PLR0913 - record and source locations for this entry
@@ -102,8 +193,8 @@ def _attribute(  # noqa: PLR0913 - record and source locations for this entry
                 path,
                 _Reason(
                     condition="attribution_pointer",
-                    message="use one direct scalar pointer and one valid qualifier or "
-                    "none",
+                    message="point to a direct nonblank scalar outside a copy or "
+                    "quote and use only the applicable qualifiers",
                 ),
             )
         )
@@ -143,24 +234,40 @@ def _components(place: Place) -> Iterator[_Range]:
 
 
 def _direct(
-    record: Mapping[str, JsonValue], *, cite: str, name: str
+    record: Mapping[str, JsonValue],
+    *,
+    at: str,
+    bad_forms: frozenset[str],
+    cite: str,
+    name: str,
 ) -> dict[str, _Scalar]:
-    """Enumerate legal pointers without descending into another record."""
+    """Find payloads for both explicit attribution and record inference."""
 
-    def scalars(child: JsonValue, *, at: str) -> Iterator[tuple[str, _Scalar]]:
+    def scalars(child: JsonValue, *, pointer: str) -> Iterator[tuple[str, _Scalar]]:
         """Include scalar array elements at their canonical indices."""
 
+        if at + pointer in bad_forms or (isinstance(child, str) and not child.strip()):
+            return
         if isinstance(child, list):
             for index, item in enumerate(child):
-                yield from scalars(item, at=f"{at}/{index}")
-        elif isinstance(child, str | int | float):
-            yield at, child
+                yield from scalars(item, pointer=f"{pointer}/{index}")
+        elif isinstance(child, bool | int | float | str):
+            yield pointer, child
+
+    # A list submitted in place of a copy can contain records of its own.
+    # Their scalars still belong to the malformed value.
+    if bad_forms:
+        parent = at
+        while parent and parent not in bad_forms:
+            parent = parent.rpartition("/")[0]
+        if parent in bad_forms:
+            return {}
 
     return dict(
         pair
         for key, child in record.items()
         if key not in (cite, name)
-        for pair in scalars(child, at=f"/{escape(key)}")
+        for pair in scalars(child, pointer=f"/{escape(key)}")
     )
 
 
@@ -170,18 +277,22 @@ def _explicit(
     cell: str | None,
     places: Mapping[str, Place],
     value: _Scalar,
-) -> list[CoverageSupport]:
+) -> Sequence[_Origin]:
     """Check the source independently of the answer's object citation union."""
 
     place = places.get(entry.place)
     if place is None or place.leaves:
         return []
     if entry.cell is not None:
-        return (
-            _picture(place, basis="value", cell=entry.cell)
-            if entry.cell == place.cell and entry.cell in places
-            else []
+        source = places.get(entry.cell)
+        linked = (
+            place.unit is not None
+            and place.unit.figure is not None
+            and entry.cell == place.cell
+            and source is not None
+            and len(source.within) == _CELL_DEPTH
         )
+        return _picture(place, basis="value", cell=entry.cell) if linked else []
     if entry.checked is not None:
         matches = entry.checked is _checked(place) and (
             not isinstance(value, bool) or entry.checked is value
@@ -196,7 +307,7 @@ def _explicit(
 
 def _fragment(
     entry: _Attribution, *, place: Place, value: _Scalar
-) -> list[CoverageSupport]:
+) -> Sequence[_Origin]:
     """Resolve an overlapping occurrence in the original component."""
 
     text = entry.text or ""
@@ -209,21 +320,163 @@ def _fragment(
         if start < 0:
             return []
     end = start + len(text)
-    # Reject fragments that cut through a symbol's combining characters.
+    for part in _components(place):
+        if part.component == "mark":
+            if (start, end) == (part.start, part.end):
+                return _mark(place, basis="value", part=part, value=value)
+        elif part.start <= start and end <= part.end and not isinstance(value, bool):
+            return _scalar(place, basis="value", span=(start, end), value=value)
+    if not isinstance(value, bool) and _marked_fragment(place, end=end, start=start):
+        return _scalar(place, basis="value", span=(start, end), value=value)
+    return []
+
+
+def _mark(
+    place: Place, *, basis: _Basis, part: _Range, value: _Scalar
+) -> Sequence[_Origin]:
+    """Limit a literal piece of a mark to its own printed positions."""
+
+    start, end = part.start, part.end
+    printed = place.text[start:end]
+    if value != printed:
+        # A separate numeric sign or scale still belongs to its number.
+        # Restrict that word's credit to the explicitly named symbol.
+        for anchor, symbols in _number_marks(place.text).items():
+            if any(start in span for span, _ in symbols):
+                return [
+                    _Words(
+                        basis=basis,
+                        fragment=(start, end),
+                        place=place.id,
+                        spans={word: [span]},
+                    )
+                    for word, spans in _words(place.text).items()
+                    for span in spans
+                    if anchor in span
+                ]
+    if isinstance(value, str) and value in printed and not printed.startswith(value):
+        # Only the overlap is certain if the piece occurs several times.
+        start += printed.rfind(value)
+        end = part.start + printed.find(value) + len(value)
+        if start >= end:
+            return []
+    return [_Mark(basis=basis, place=place.id, span=range(start, end))]
+
+
+def _mark_positions(
+    printed: str, *, given: Counter[str], groups: Mapping[range, str]
+) -> Iterator[int]:
+    """Compare marks with the same base, giving complete matches priority."""
+
+    needed = Counter(groups.values())
+    remaining = given - needed
+    common: Counter[str] = Counter()
+    if remaining and given.total() >= len(groups):
+        # One box with two strokes cannot supply a stroke to another box.
+        # Only pieces common to every remaining choice are certain.
+        choices = iter(remaining)
+        common = Counter(next(choices))
+        for choice in choices:
+            common &= Counter(choice)
+
+    for span, form in groups.items():
+        if given[form] >= needed[form]:
+            yield from span
+        elif common:
+            # An indivisible character needs every piece of its decomposition.
+            missing = Counter(form) - common
+            for index in span:
+                pieces = unicodedata.normalize("NFD", printed[index])
+                if missing.keys().isdisjoint(pieces):
+                    yield index
+
+
+def _mark_support(
+    place: Place,
+    *,
+    characters: frozenset[str],
+    claims: Sequence[_Mark],
+    confirmed: set[range],
+    given: Mapping[str, Counter[str]],
+) -> Iterator[CoverageSupport]:
+    """Count repeated marks once per scalar, including across equal answers."""
+
+    printed = place.text
+    spans = {claim.span for claim in claims}
+    covered: set[int] = set()
+    groups: dict[str, dict[range, str]] = {}
+    for span in spans | confirmed:
+        form = unicodedata.normalize("NFD", printed[span.start : span.stop])
+        # A false state, zero or a description can represent a single mark.
+        # A literal symbol already attached to a number stays with that number.
+        if len(spans) == 1 and characters.isdisjoint(form):
+            covered.update(span)
+        elif form[0] in given:
+            groups.setdefault(form[0], {})[span] = form
+
+    for base, group in groups.items():
+        covered.update(_mark_positions(printed, given=given[base], groups=group))
+
+    for span in confirmed:
+        covered.difference_update(span)
+    direct = {i for claim in claims if claim.basis == "value" for i in claim.span}
+    yield from _printed(place, basis="value", offsets=covered & direct)
+    yield from _printed(place, basis="record", offsets=covered - direct)
+
+
+def _marked_fragment(place: Place, *, end: int, start: int) -> bool:
+    """Allow a number and its symbols together inside one printed field."""
+
     if not any(
-        part.start <= start
-        and end <= part.end
-        and (part.component != "mark" or (start, end) == (part.start, part.end))
-        for part in _components(place)
+        offset <= start and end <= offset + len(part.text.text)
+        for part, offset in place.offsets()
     ):
-        return []
-    if isinstance(value, bool):
-        return [_support(place, basis="value", component="mark", end=end, start=start)]
-    return _scalar(place, basis="value", span=(start, end), value=value)
+        return False
+    text = place.text[start:end]
+    numeric = _numeric_positions(_number_marks(text))
+    if not numeric:
+        return text == place.text and all(
+            part.component == "mark" for part in _components(place)
+        )
+    return all(
+        part.start - start in numeric and part.end == part.start + 1
+        for part in _components(place)
+        if part.component == "mark" and start < part.end and part.start < end
+    )
+
+
+def _matching_words(
+    cited: _Spans, *, given: _Spans, printed: str, value: str
+) -> _Spans:
+    """Use the symbols to distinguish repeated digits such as 1.25 and 12.5."""
+
+    matches: _Spans = {}
+    ambiguous = []
+    for word in cited.keys() & given.keys():
+        if len(cited[word]) <= len(given[word]):
+            matches[word] = cited[word]
+        elif any(char.isdecimal() for char in word):
+            ambiguous.append(word)
+    if not ambiguous:
+        return matches
+
+    source, supplied = _number_marks(printed), _number_marks(value)
+    for word in ambiguous:
+        available = Counter(
+            frozenset(_word_marks(span, marks=supplied)) for span in given[word]
+        )
+        layouts = {
+            span: frozenset(_word_marks(span, marks=source)) for span in cited[word]
+        }
+        needed = Counter(layouts.values())
+        for span, layout in layouts.items():
+            if needed[layout] <= available[layout]:
+                matches.setdefault(word, []).append(span)
+    return matches
 
 
 def _missing(
-    part: _Range, *, covered: set[int], text: str
+    part: _Range, *, covered: set[int], marks: set[int], text: str
 ) -> Iterator[tuple[int, int]]:
     """Combine split quotes and report the precise unsupported stretches."""
 
@@ -232,6 +485,7 @@ def _missing(
     for index in range(part.start, part.end):
         if (
             part.component != "mark"
+            and index not in marks
             and unicodedata.category(text[index])[0] not in "LMN"
         ):
             continue
@@ -244,6 +498,63 @@ def _missing(
             start = None
     if start is not None:
         yield start, end
+
+
+def _number_marks(text: str) -> _Marks:
+    """Anchor each printed numeric symbol to its neighboring digit.
+
+    A sign precedes a digit. A separator or scale symbol follows one.
+    Horizontal space does not change that relationship.
+    """
+
+    marks: _Marks = {}
+    separators = set()
+    for match in _number_separators(text):
+        # Leave a sign on the following amount, including a leading decimal.
+        if _sign(match[1][0]) and (
+            len(match[1]) == 1 or _LEADING_SEPARATOR.match(text, match.start(1) + 1)
+        ):
+            continue
+        span = range(*match.span(1))
+        separators.update(span)
+        marks.setdefault(match.start() - 1, []).append((span, match[1]))
+    leading = {
+        match.start(): match.end()
+        for match in _LEADING_SEPARATOR.finditer(text)
+        if match.start() not in separators
+    }
+    for index, right in leading.items():
+        marks.setdefault(right, []).append((range(index, index + 1), text[index]))
+    for index, char in enumerate(text):
+        currency = unicodedata.category(char) == "Sc"
+        if index in separators or not (currency or _sign(char) or char in _SCALE):
+            continue
+        left = _adjacent_digit(text, index=index, step=-1)
+        right = _adjacent_digit(text, index=index, step=1)
+        anchor = (
+            left if right is None or (char in _SCALE and left is not None) else right
+        )
+        if anchor is not None:
+            marks.setdefault(anchor, []).append((range(index, index + 1), char))
+    return marks
+
+
+def _number_separators(text: str) -> Iterator[re.Match[str]]:
+    """Keep punctuation between digits without interpreting the quantity.
+
+    Word comparison ignores punctuation. Preserve the entire separator
+    here so that 1·25 and 125, or 1..2 and 1.2, stay distinguishable.
+    """
+
+    for match in _NUMBER_SEPARATOR.finditer(text):
+        if _separator(match[1]):
+            yield match
+
+
+def _numeric_positions(marks: _Marks) -> set[int]:
+    """Collect every position of each sign, separator and unit."""
+
+    return {i for group in marks.values() for span, _ in group for i in span}
 
 
 def _parts(text: str, *, component: Component, offset: int) -> Iterator[_Range]:
@@ -311,9 +622,37 @@ def _printed(
     return found
 
 
+def _proven_ranges(
+    origins: Sequence[_Origin], *, portions: _Portions, value: str
+) -> dict[str, _Evidence]:
+    """Reserve the positions each original reading used in the final scalar."""
+
+    proven: dict[str, _Evidence] = {}
+    for part in origins:
+        if (
+            isinstance(part, CoverageSupport)
+            and part.start is not None
+            and part.end is not None
+        ):
+            evidence = proven.setdefault(part.place, _Evidence())
+            span = range(part.start, part.end)
+            evidence.positions.update(span)
+            if part.component == "mark":
+                evidence.marks.add(span)
+
+    if portions:
+        # Equal keys can have different spacing or Unicode compositions.
+        targets = tuple(_origins(value, form=whitespace_free_form(value), start=0))
+        for key, indices in portions:
+            evidence = proven.setdefault(key, _Evidence())
+            for index in indices:
+                evidence.used.update(targets[index])
+    return proven
+
+
 def _record(
     direct: Mapping[str, _Scalar], *, cell: str | None, sources: Sequence[Place]
-) -> Iterator[tuple[str, list[CoverageSupport]]]:
+) -> Iterator[tuple[str, Sequence[_Origin]]]:
     """Pair only unambiguous direct payloads within this original record."""
 
     figures = [
@@ -361,7 +700,7 @@ def _record_cell(
 
 def _scalar(
     place: Place, *, basis: _Basis, value: _Scalar, span: tuple[int, int] | None = None
-) -> list[CoverageSupport]:
+) -> Sequence[_Origin]:
     """Compare a nonverbatim scalar only within the specific source leaf."""
 
     parts = list(_components(place))
@@ -369,31 +708,69 @@ def _scalar(
         if _checked(place) is value:
             return [_support(place, basis=basis, component="checked")]
         if len(parts) == 1 and parts[0].component == "mark" and _checked(place) is None:
-            part = parts[0]
-            return [
-                _support(
-                    place, basis=basis, component="mark", end=part.end, start=part.start
-                )
-            ]
+            return _mark(place, basis=basis, part=parts[0], value=value)
         return []
     text = value if isinstance(value, str) else json.dumps(value)
     printed = place.text
     left, right = span or (0, len(printed))
-    # Count across the whole cited fragment. A mark or field boundary must
-    # not let the same word in the value count again for another component.
-    offsets = {
-        left + index for index in _word_positions(printed[left:right], value=text)
-    }
-    if span or len(parts) == 1:
-        # A mark alongside words needs a specific fragment.
-        for part in parts:
-            if (
-                part.component == "mark"
-                and (part.start, part.end) == (left, right)
-                and (printed[left:right] == text or span)
-            ):
-                offsets.update(range(left, right))
-    return _printed(place, basis=basis, offsets=offsets)
+    # A mark alongside words needs a specific fragment.
+    if printed == text and parts and all(part.component == "mark" for part in parts):
+        return [
+            _Mark(basis=basis, place=place.id, span=range(part.start, part.end))
+            for part in parts
+            if left <= part.start and part.end <= right
+        ]
+    if len(parts) == 1 and parts[0].component == "mark" and text in printed:
+        return _mark(place, basis=basis, part=parts[0], value=value)
+
+    # Check each citation locally. Other windows can still contribute matches
+    # for the same word when their values merge.
+    given = _words(text)
+    cited = _words(printed[left:right], offset=left)
+    if span is not None:
+        _split_words(printed, cited=cited, given=given)
+    matches = _matching_words(cited, given=given, printed=printed, value=text)
+    return (
+        [_Words(basis=basis, fragment=span, place=place.id, spans=matches)]
+        if matches
+        else []
+    )
+
+
+def _separator(symbol: str) -> bool:
+    """Exclude surrounding brackets, quotation marks and scale marks."""
+
+    return all(
+        char in _SEPARATORS
+        or (unicodedata.category(char) in ("Pc", "Pd", "Po") and char not in _SCALE)
+        for char in symbol
+    )
+
+
+def _sign(char: str) -> bool:
+    """Preserve the printed dash beside a digit, including a range dash."""
+
+    return char in _SIGNS or unicodedata.category(char) == "Pd"
+
+
+def _split_words(printed: str, *, cited: _Spans, given: _Spans) -> None:
+    """Locate fragments of words that appear intact in the value.
+
+    Two fragments of 1010 can refer to one complete 1010. Keep that word's
+    identity for both fragments so an unrelated 10 beside it stays separate.
+    """
+
+    pieces = {span[0] for word in cited.keys() - given.keys() for span in cited[word]}
+    if not pieces:
+        return
+    for word, spans in _words(printed).items():
+        if word not in given:
+            continue
+        for span in spans:
+            if not pieces.isdisjoint(span):
+                current = cited.setdefault(word, [])
+                if span not in current:
+                    current.append(span)
 
 
 def _support(  # noqa: PLR0913 - source range or linked cell
@@ -419,24 +796,168 @@ def _support(  # noqa: PLR0913 - source range or linked cell
     )
 
 
-def _word_positions(source: str, *, value: str) -> set[int]:
-    """Credit a repeated word only when the scalar accounts for every occurrence."""
+def _uncertain_positions(
+    claimed: set[int], *, confirmed: set[int], marks: _Marks, printed: str, value: str
+) -> set[int]:
+    """Keep an ambiguous quote and ordinary claims within the same scalar.
 
-    given = _words(value)
-    return {
-        index
-        for word, spans in _words(source).items()
-        if len(spans) <= len(given.get(word, ()))
-        for span in spans
-        for index in span
-        if unicodedata.category(source[index])[0] in "LMN"
+    The common part of two quote matches can cross word boundaries.
+    In 10101010 the middle 1010 already uses two of the three 10s
+    in "10 10 10". Either end can use the last one, never both.
+    """
+
+    if not confirmed or not claimed:
+        return set()
+    needed = Counter(
+        piece
+        for i in confirmed | claimed
+        for piece in unicodedata.normalize("NFD", printed[i])
+        if not piece.isspace()
+    )
+    excess = needed - Counter(unicodedata.normalize("NFD", value))
+    if not excess:
+        return set()
+
+    # Preserve the confirmed positions. Do not choose between competing
+    # occurrences or leave a numeric symbol credited without its digit.
+    uncertain = {
+        i
+        for i in claimed
+        if not excess.keys().isdisjoint(unicodedata.normalize("NFD", printed[i]))
+    }
+    return uncertain | {
+        i for anchor in uncertain for span, _ in marks.get(anchor, ()) for i in span
     }
 
 
-def _words(text: str) -> dict[str, list[range]]:
-    """Group complete words by normalized spelling and keep their original offsets."""
+def _word_claims(
+    claims: Sequence[_Words], *, evidence: _Evidence, printed: str
+) -> dict[str, set[_Span]]:
+    """Share a scalar's occurrences with confirmed positions on this leaf."""
 
-    words: dict[str, list[range]] = {}
+    matches: dict[str, set[_Span]] = {}
+    for claim in claims:
+        for word, spans in claim.spans.items():
+            matches.setdefault(word, set()).update(spans)
+    if not evidence.positions or evidence.used:
+        return matches
+
+    # When no single placement is certain, count the confirmed words
+    # alongside the candidates instead of choosing a placement.
+    confirmed = "".join(
+        c if i in evidence.positions else " " for i, c in enumerate(printed)
+    )
+    for word, spans in _words(confirmed).items():
+        if word in matches:
+            matches[word].update(spans)
+    return matches
+
+
+def _word_marks(span: _Span, *, marks: _Marks) -> _Layout:
+    """Locate signs and separators by digit position within one occurrence."""
+
+    return {
+        (slot, source.start < anchor, symbol): source
+        for slot, anchor in enumerate(span)
+        for source, symbol in marks.get(anchor, ())
+        if source.start < span[-1]
+        or (len(symbol) == 1 and (_sign(symbol) or not _separator(symbol)))
+    }
+
+
+def _word_positions(
+    spans: set[_Span], *, given: Sequence[_Span], printed: _Marks, supplied: _Marks
+) -> dict[_Span, set[int]]:
+    """Credit common letters and digits, then compare numeric marks in place."""
+
+    common = common_positions(spans, count=len(given))
+    result = {span: common.intersection(span) for span in spans}
+    if not common or not (printed or supplied):
+        return result
+
+    layouts = Counter(frozenset(_word_marks(span, marks=supplied)) for span in given)
+    wanted = {span: _word_marks(span, marks=printed) for span in spans}
+    needed = Counter(frozenset(marks) for marks in wanted.values())
+    # Allocate exact spellings first. For the remaining occurrences only
+    # symbols common to every possible assignment are certain.
+    remaining = layouts - needed
+    for span, positions in result.items():
+        marks = wanted[span]
+        layout = frozenset(marks)
+        if layouts[layout] >= needed[layout]:
+            matched = layout
+        else:
+            matched = layout.intersection(*remaining) if remaining else frozenset()
+            # Joining digit groups in the value cannot prove an unbroken
+            # source number. A missing printed separator has its own gap.
+            if remaining and matched == layout:
+                positions.clear()
+        for slot in matched:
+            if span[slot[0]] in positions:
+                positions.update(marks[slot])
+    return result
+
+
+def _word_support(
+    place: Place,
+    *,
+    claims: Sequence[_Words],
+    evidence: _Evidence,
+    payload: _Payload,
+) -> Iterator[CoverageSupport]:
+    """Share each word's occurrences across all claims on this leaf."""
+
+    matches = _word_claims(claims, evidence=evidence, printed=place.text)
+    printed = _number_marks(place.text)
+    common: dict[_Span, set[int]] = {}
+    used = set(evidence.used)
+    credited = set(evidence.positions) if used else set()
+    # A spaced separator permits both a complete amount and separate
+    # words. Choose the complete match first and use its digits only once.
+    for word in sorted(matches, key=len, reverse=True):
+        available = [
+            span for span in payload.words.get(word, ()) if used.isdisjoint(span)
+        ]
+        pending = {span for span in matches[word] if not credited.issuperset(span)}
+        positions = _word_positions(
+            pending, given=available, printed=printed, supplied=payload.marks
+        )
+        common.update(positions)
+        if any(positions.values()):
+            for indices in positions.values():
+                credited.update(indices)
+            for span in available:
+                used.update(span)
+    direct: set[int] = set()
+    inferred: set[int] = set()
+    for claim in claims:
+        offsets = direct if claim.basis == "value" else inferred
+        offsets.update(
+            i for i in claim.positions(common) if i not in evidence.positions
+        )
+
+    uncertain = _uncertain_positions(
+        direct | inferred,
+        confirmed=evidence.positions,
+        marks=printed,
+        printed=place.text,
+        value=payload.text,
+    )
+    direct.difference_update(uncertain)
+    inferred.difference_update(uncertain)
+
+    # Prefer the specific attribution where a record gives the same evidence.
+    if direct:
+        yield from _printed(place, basis="value", offsets=direct)
+    inferred.difference_update(direct)
+    if inferred:
+        yield from _printed(place, basis="record", offsets=inferred)
+
+
+def _word_spans(text: str, *, offset: int) -> _Spans:
+    """Keep the original offsets of letters, marks and numbers in each word."""
+
+    words: _Spans = {}
     for part in _parts(text, component="text", offset=0):
         if part.component == "mark":
             continue
@@ -447,12 +968,35 @@ def _words(text: str) -> dict[str, list[range]]:
                 if unicodedata.category(c)[0] in "LMN"
             )
             if word:
-                words.setdefault(word, []).append(range(*match.span()))
+                indices = tuple(
+                    offset + index
+                    for index in range(*match.span())
+                    if unicodedata.category(text[index])[0] in "LMN"
+                )
+                words.setdefault(word, []).append(indices)
+    return words
+
+
+def _words(text: str, *, offset: int = 0) -> _Spans:
+    """Group complete words by normalized spelling and keep their original offsets."""
+
+    # Keep separated digits in one candidate only across a printed separator.
+    # Compare the actual symbols and their positions after merging.
+    joined = list(text)
+    spaced = False
+    for match in _number_separators(text):
+        joined[match.start() : match.end()] = "." * len(match.group())
+        spaced |= match.span() != match.span(1)
+    words = _word_spans("".join(joined), offset=offset)
+    if spaced:
+        # A direct citation can still represent one item in a list like 1, 2.
+        for word, spans in _word_spans(text, offset=offset).items():
+            words[word] = list(dict.fromkeys([*words.get(word, ()), *spans]))
     return words
 
 
 def contributions(
-    records: Mapping[str, Mapping[str, JsonValue]],
+    walk: "AnswerWalk",
     *,
     cite: str,
     name: str,
@@ -463,8 +1007,8 @@ def contributions(
 
     result = Contributions()
     parents: dict[str, str | None] = {}
-    for at, record in records.items():
-        direct = _direct(record, cite=cite, name=name)
+    for at, record in walk.records.items():
+        direct = _direct(record, at=at, bad_forms=walk.bad_forms, cite=cite, name=name)
         listed = record.get(cite)
         sources = (
             [
@@ -511,6 +1055,56 @@ def contributions(
     return result
 
 
+def final_support(
+    origins: Sequence[_Origin],
+    *,
+    places: Mapping[str, Place],
+    portions: _Portions,
+    value: JsonValue,
+) -> Iterator[CoverageSupport | _Partial]:
+    """Reconcile words and marks once per surviving scalar and source place."""
+
+    claims: dict[str, list[_Words]] = {}
+    marks: dict[str, list[_Mark]] = {}
+    for part in origins:
+        if isinstance(part, _Words):
+            claims.setdefault(part.place, []).append(part)
+        elif isinstance(part, _Mark):
+            marks.setdefault(part.place, []).append(part)
+        else:
+            yield part
+    if not claims and not marks:
+        return
+    text = value if isinstance(value, str) else json.dumps(value)
+    proven = _proven_ranges(origins, portions=portions, value=text)
+    supplied = _number_marks(text)
+    if marks:
+        characters = frozenset(unicodedata.normalize("NFD", text))
+        numeric = _numeric_positions(supplied)
+        symbols: dict[str, Counter[str]] = {}
+        for start, end in character_groups(text):
+            if start not in numeric:
+                form = unicodedata.normalize("NFD", text[start:end])
+                symbols.setdefault(form[0], Counter())[form] += 1
+        for key, group in marks.items():
+            yield from _mark_support(
+                places[key],
+                characters=characters,
+                claims=group,
+                confirmed=proven.get(key, _Evidence()).marks,
+                given=symbols,
+            )
+
+    payload = _Payload(marks=supplied, text=text, words=_words(text) if claims else {})
+    for key, words in claims.items():
+        yield from _word_support(
+            places[key],
+            claims=words,
+            evidence=proven.get(key, _Evidence()),
+            payload=payload,
+        )
+
+
 def reading_support(
     place: Place, *, end: int, page: int, start: int
 ) -> list[CoverageSupport]:
@@ -520,6 +1114,24 @@ def reading_support(
         part.model_copy(update={"pages": [page]})
         for part in _printed(place, basis="quote", offsets=set(range(start, end)))
     ]
+
+
+def split_support(
+    partials: Sequence[tuple[str, _Partial]], *, places: Mapping[str, Place]
+) -> Iterator[CoverageSupport]:
+    """Credit a character split across quotes only if all its pieces survived."""
+
+    found: dict[tuple[str, int], set[int]] = {}
+    for _, part in partials:
+        found.setdefault((part.place, part.index), set()).update(part.pieces)
+
+    positions: dict[tuple[str, str], set[int]] = {}
+    for pointer, part in partials:
+        if len(found[part.place, part.index]) == part.size:
+            positions.setdefault((pointer, part.place), set()).add(part.index)
+    for (pointer, key), offsets in positions.items():
+        for item in _printed(places[key], basis="quote", offsets=offsets):
+            yield item.model_copy(update={"pointer": pointer})
 
 
 def unsupported(
@@ -535,8 +1147,9 @@ def unsupported(
     }
     pages = list(place.pages)
     text = place.text
+    marks = _numeric_positions(_number_marks(text))
     for part in _components(place):
-        for start, end in _missing(part, covered=covered, text=text):
+        for start, end in _missing(part, covered=covered, marks=marks, text=text):
             yield CoverageComponent(
                 component=part.component,
                 end=end,

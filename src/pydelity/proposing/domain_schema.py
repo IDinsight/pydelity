@@ -111,6 +111,7 @@ from pydelity.proposing.schemas import (
 )
 from pydelity.proposing.validators import (
     _schema_problems,
+    _section_exclusions,
     canonical_sha256,
     check_results,
     check_user_schema,
@@ -515,35 +516,35 @@ def _left_out_issues(
     Returns
     -------
     list[ReviewIssue]
-        One ``section_left_out`` issue for each entry with a null ``path``, in the
-        answer's order. It is on the section's first page and names no item. Its
-        message gives the heading path, the pages counted from 1 and the reason.
+        One ``section_left_out`` issue per deliberate exclusion, in answer order.
+        The section checks report missing reasons and duplicate entries.
     """
 
-    left_out = [section for section in sections if section.path is None]
+    left_out = _section_exclusions(sections)
     if not left_out:
         return []
 
     pages = _section_pages(document)
     issues = []
-    for section in left_out:
-        heading_path = paths.get(section.unit, [])
-        found = pages.get(section.unit, [])
-        heading = " > ".join(heading_path) or section.unit
-        reason = "no reason" if section.reason is None else f"reason {section.reason!r}"
+    for unit, reason in left_out.items():
+        if unit not in paths:
+            continue
+        heading_path = paths[unit]
+        found = pages.get(unit, [])
+        heading = " > ".join(heading_path) or unit
         issues.append(
             ReviewIssue(
                 check="section_left_out",
                 details={
                     "heading_path": heading_path,
                     "pages": found,
-                    "reason": section.reason,
-                    "unit": section.unit,
+                    "reason": reason,
+                    "unit": unit,
                 },
                 item_id=None,
                 left_because=None,
                 message=f"section_left_out: the schema leaves out the section "
-                f"{heading!r} {page_span(found)}, with {reason}",
+                f"{heading!r} {page_span(found)}, with reason {reason!r}",
                 page_index=found[0] if found else None,
                 step="schema",
             )

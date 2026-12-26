@@ -1,12 +1,12 @@
-"""Find the original positions behind a window's ordinary copies and quotes."""
+"""Find the printed positions supported by copies, quotes and scalar values."""
 
 # Standard Library
 import unicodedata
 
-from collections import defaultdict, deque
+from bisect import bisect_left
+from collections import Counter, defaultdict, deque
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from itertools import groupby
 
 # Package Library
 from pydelity.assembling.schemas import Text
@@ -15,6 +15,8 @@ from pydelity.styles import StyledText, StyleRun, quote_runs
 
 _HANGUL_JAMO = 0x1100
 
+# Each range belongs to one leaf in the normalized value, before merging.
+type _Portions = tuple[tuple[str, range], ...]
 type _Position = tuple[str, int]
 
 
@@ -48,6 +50,16 @@ class _Match:
 
 
 @dataclass(frozen=True)
+class _Partial:
+    """The normalized pieces quoted from one indivisible printed character."""
+
+    place: str
+    index: int
+    pieces: frozenset[int]
+    size: int
+
+
+@dataclass(frozen=True)
 class _Passage:
     """The cited texts in document order and the positions a value proves.
 
@@ -57,6 +69,8 @@ class _Passage:
 
     parts: tuple[_Printed, ...]
     offsets: dict[str, set[int]] | None
+    partials: tuple[_Partial, ...] = ()
+    portions: _Portions = ()
     whole: Text | None = None
     runs: tuple[StyleRun, ...] = ()
 
@@ -65,22 +79,21 @@ class _Passage:
 class _Source:
     """The normalized text and original positions of the distinct cited parts."""
 
+    bodies: list[tuple[str, range]] = field(default_factory=list)
     chunks: list[str] = field(default_factory=list)
     complete: dict[tuple[int, int], Text] = field(default_factory=dict)
-    groups: list[tuple[_Position, ...]] = field(default_factory=list)
     markers: dict[int, int] = field(default_factory=dict)
     origins: list[tuple[int, ...]] = field(default_factory=list)
+    spans: dict[_Position, list[int]] = field(default_factory=dict)
 
-    def append(self, part: _Printed, *, base: int, offset: int, styles: bool) -> None:
+    def append(self, part: _Printed, *, base: int, offset: int) -> None:
         """Add one printed text, keeping its optional prefix separate."""
 
-        start = len(self.groups)
+        start = len(self.origins)
         prefix = whitespace_free_form(part.prefix)
         self.chunks.append(prefix)
-        self.groups.extend([()] * len(prefix))
-        if styles:
-            self.origins.extend([()] * len(prefix))
-        body = len(self.groups)
+        self.origins.extend([()] * len(prefix))
+        body = len(self.origins)
         # A leading marker can already be left out by starting at the body.
         if start and prefix:
             self.markers[start] = body
@@ -88,22 +101,23 @@ class _Source:
         text = part.text.text
         for a, b in character_groups(text):
             normalized = whitespace_free_form(text[a:b])
-            if normalized:
-                self.chunks.append(normalized)
-                group = tuple((part.leaf, offset + i) for i in range(a, b))
-                self.groups.extend([group] * len(normalized))
-                if styles:
-                    self.origins.extend(
-                        _origins(text[a:b], form=normalized, start=base + a)
-                    )
-        end = len(self.groups)
+            if not normalized:
+                continue
+            self.chunks.append(normalized)
+            for indices in _origins(text[a:b], form=normalized, start=a):
+                position = len(self.origins)
+                self.origins.append(tuple(base + i for i in indices))
+                # One source character can contribute to several NFC positions.
+                # Credit it only when all of those positions matched.
+                for i in dict.fromkeys(indices):
+                    self.spans.setdefault((part.leaf, offset + i), []).append(position)
+        end = len(self.origins)
         if body < end:
+            self.bodies.append((part.leaf, range(body, end)))
             self.complete[body, end] = self.complete[start, end] = part.text
 
 
-def _bounds(
-    needle: str, *, markers: Mapping[int, int], styles: bool, text: str
-) -> _Match | None:
+def _bounds(needle: str, *, markers: Mapping[int, int], text: str) -> _Match | None:
     """Find the latest start, earliest end and whether both are unique."""
 
     if not needle or len(needle) > len(text):
@@ -118,9 +132,7 @@ def _bounds(
         )
 
     omissions: dict[int, tuple[int, int]] = {}
-    ends = _ends(
-        needle, markers=markers, omissions=omissions if styles else None, text=text
-    )
+    ends = _ends(needle, markers=markers, omissions=omissions, text=text)
     end = next(ends, None)
     if end is None:
         return None
@@ -186,6 +198,26 @@ def _origins(text: str, *, form: str, start: int) -> Iterator[tuple[int, ...]]:
         )
 
 
+def _portions(match: _Match, *, length: int, source: _Source) -> _Portions:
+    """Locate each contributing leaf in the quote, excluding list markers."""
+
+    if not match.unique:
+        # Only the shared printed positions are certain for a repeated quote.
+        return ()
+    indices = (
+        tuple(match.indices(length))
+        if match.omissions
+        else range(match.start, match.end)
+    )
+    portions = []
+    for key, body in source.bodies:
+        start = bisect_left(indices, body.start)
+        end = bisect_left(indices, body.stop)
+        if start < end:
+            portions.append((key, range(start, end)))
+    return tuple(portions)
+
+
 def _quote(
     distinct: Mapping[_Position, _Printed], *, quote: str, styles: bool
 ) -> _Passage:
@@ -196,22 +228,29 @@ def _quote(
     source = _Source()
     base = 0
     for (_, offset), part in distinct.items():
-        source.append(part, base=base, offset=offset, styles=styled)
+        source.append(part, base=base, offset=offset)
         base += len(part.text.text)
 
     needle = whitespace_free_form(quote)
-    match = _bounds(
-        needle, markers=source.markers, styles=styled, text="".join(source.chunks)
-    )
+    match = _bounds(needle, markers=source.markers, text="".join(source.chunks))
     if match is None:
         return _Passage(offsets=None, parts=parts)
 
     # Only markers can be skipped. Every match includes the body
     # characters between the latest start and the earliest end.
     offsets: dict[str, set[int]] = {}
-    for group, _ in groupby(source.groups[match.start : match.end]):
-        for key, index in group:
+    partials = []
+    for (key, index), span in source.spans.items():
+        if match.start <= span[0] and span[-1] < match.end:
             offsets.setdefault(key, set()).add(index)
+        elif len(span) > 1:
+            pieces = frozenset(
+                i for i, pos in enumerate(span) if match.start <= pos < match.end
+            )
+            if pieces:
+                partials.append(
+                    _Partial(index=index, pieces=pieces, place=key, size=len(span))
+                )
     whole = source.complete.get((match.start, match.end)) if match.unique else None
     runs = ()
     if styled:
@@ -227,7 +266,14 @@ def _quote(
                 ),
             )
         )
-    return _Passage(offsets=offsets, parts=parts, runs=runs, whole=whole)
+    return _Passage(
+        offsets=offsets,
+        partials=tuple(partials),
+        parts=parts,
+        portions=_portions(match, length=len(needle), source=source),
+        runs=runs,
+        whole=whole,
+    )
 
 
 def _style_positions(
@@ -263,6 +309,37 @@ def character_groups(text: str) -> Iterator[tuple[int, int]]:
         start = index
     if text:
         yield start, len(text)
+
+
+def common_positions(matches: set[tuple[int, ...]], *, count: int) -> set[int]:
+    """Find the positions covered by every way to assign a repeated word.
+
+    Parameters
+    ----------
+    matches
+        Distinct source occurrences of one word in one place.
+    count
+        Number of occurrences in the surviving value.
+
+    Returns
+    -------
+    set[int]
+        The union when all occurrences fit, otherwise the positions that
+        cannot be left out by choosing any ``count`` of the matches.
+
+    Examples
+    --------
+    A single 11 can match either end of 111. Only the middle digit is certain.
+
+    >>> common_positions({(0, 1), (1, 2)}, count=1)
+    {1}
+    """
+
+    if count >= len(matches):
+        return {index for match in matches for index in match}
+    # A position is optional if enough matches omit it.
+    hits = Counter(index for match in matches for index in match)
+    return {index for index, n in hits.items() if len(matches) - n < count}
 
 
 def resolve_text(
@@ -316,5 +393,6 @@ def resolve_text(
     return _Passage(
         offsets={leaf: set(range(start, start + len(whole.text)))},
         parts=parts,
+        portions=((leaf, range(len(whitespace_free_form(whole.text)))),),
         whole=whole,
     )

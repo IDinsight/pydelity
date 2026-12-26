@@ -30,6 +30,9 @@ from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
 
+# Third Party Library
+from pydantic import ValidationError
+
 # Package Library
 from pydelity.assembling.chains import unit_texts
 from pydelity.assembling.schemas import (
@@ -67,6 +70,8 @@ from pydelity.extracting.schemas import (
 from pydelity.pipeline import current as publication
 from pydelity.pipeline.schemas import RunRecord
 from pydelity.projecting.schemas import (
+    Citation,
+    ConflictValue,
     CoverageComponent,
     CoveragePlace,
     CoverageSection,
@@ -78,6 +83,11 @@ from pydelity.projecting.schemas import (
     VerbatimRetry,
 )
 from pydelity.proposing.schemas import SchemaNotesFile
+from pydelity.proposing.validators import (
+    _exclusion_reason,
+    _section_exclusions,
+    schema_nodes,
+)
 from pydelity.report.schemas import PageImage, ReportManifest
 from pydelity.review import LeftBecause, ReviewIssue
 from pydelity.surveying.schemas import (
@@ -753,13 +763,47 @@ def _component(part: CoverageComponent) -> str:
     return part.component
 
 
-def _conflicts_table(conflicts: list[MergeConflict]) -> str:
+def _conflict_links(citations: Sequence[Citation]) -> str:
+    """Show the pages of each source beside its link to the unit."""
+
+    links = []
+    for citation in citations:
+        link = _place_links([citation.place])
+        if citation.pages:
+            noun = "page" if len(citation.pages) == 1 else "pages"
+            link += f" ({noun} {_page_numbers(citation.pages)})"
+        links.append(link)
+    return ", ".join(links) or "-"
+
+
+def _conflict_review(values: object) -> str:
+    """Keep each window beside its own sources in the review row."""
+
+    if not isinstance(values, list):
+        return ""
+    rows = []
+    for value in values:
+        try:
+            given = ConflictValue.model_validate(value, strict=True)
+        except ValidationError:
+            rows.append("Invalid conflict details")
+            continue
+        links = _conflict_links(given.citations)
+        rows.append(f"<code>{_escape(given.window)}</code> {links}")
+    return "<br>".join(rows)
+
+
+def _conflicts_table(
+    conflicts: list[MergeConflict], *, anchors: Mapping[str, str]
+) -> str:
     """List the fields that answers gave different values, each value on its row.
 
     Parameters
     ----------
     conflicts
         The coverage report's conflicts.
+    anchors
+        The report anchor for each published object ID.
 
     Returns
     -------
@@ -769,15 +813,18 @@ def _conflicts_table(conflicts: list[MergeConflict]) -> str:
 
     rows: list[list[str]] = []
     for conflict in conflicts:
+        field = _object_field(
+            conflict.pointer, anchors=anchors, object_id=conflict.object
+        )
         for number, given in enumerate(conflict.values):
             value = json.dumps(given.value, ensure_ascii=False)
             rows.append(
                 [
-                    _Html(_schema_path(conflict.pointer)),
+                    _Html(field),
                     "kept" if number == 0 else "not kept",
                     given.window,
                     _Html(f'<code dir="auto">{_escape(value)}</code>'),
-                    _Html(_place_links([cited.place for cited in given.citations])),
+                    _Html(_conflict_links(given.citations)),
                 ]
             )
     return _table(
@@ -1906,13 +1953,26 @@ def _markers_table(markers: list[MarkerRecord], *, boxed: set[int]) -> str:
     )
 
 
-def _objects_table(objects: list[DomainObject]) -> str:
+def _object_field(
+    pointer: str, *, anchors: Mapping[str, str], object_id: object
+) -> str:
+    """Link a field to the object that holds it when the report includes it."""
+
+    field = _schema_path(pointer)
+    if isinstance(object_id, str) and object_id in anchors:
+        return f'<a class="ref" href="#{anchors[object_id]}">{field}</a>'
+    return field
+
+
+def _objects_table(objects: list[DomainObject], *, anchors: Mapping[str, str]) -> str:
     """List the objects of the filled domain, with the places each cites.
 
     Parameters
     ----------
     objects
         The objects, in pre-order.
+    anchors
+        The report anchor for each published object ID.
 
     Returns
     -------
@@ -1924,6 +1984,9 @@ def _objects_table(objects: list[DomainObject]) -> str:
     rows = [
         [
             _Html(_schema_path(found.pointer)),
+            _Html(
+                f'<code dir="ltr" id="{anchors[found.id]}">{_escape(found.id)}</code>'
+            ),
             "-"
             if found.schema_path is None
             else _Html(_schema_path(found.schema_path)),
@@ -1936,7 +1999,7 @@ def _objects_table(objects: list[DomainObject]) -> str:
     ]
     return _table(
         caption=None,
-        headers=["Object", "Schema node", "Cites", "Pages"],
+        headers=["Object", "Object ID", "Schema node", "Cites", "Pages"],
         rows=rows,
     )
 
@@ -2429,20 +2492,23 @@ def _profile_section(survey: PdfSurvey) -> str:
     return _section("profile", "Profile", labels + details + notes + markers + other)
 
 
-def _projection_place(issue: ReviewIssue) -> str:
+def _projection_place(issue: ReviewIssue, *, anchors: Mapping[str, str]) -> str:
     """Show the window, value and places a projection issue names.
 
     A check's issue names them in ``details`` as ``window``, ``pointer`` and
     ``places``, a ``window_uncited`` issue its ``window`` and the window's units as
     ``places``, a ``section_uncited`` issue the places the coverage report lists as
-    ``places``, and a ``values_differ`` or ``domain_invalid`` issue names a
-    ``pointer`` into ``domain.json``'s value. A verifier issue names its ``window``
-    and, in ``ref``, a JSON Pointer into that window's answer, or a place.
+    ``places``, and a ``values_differ`` issue each window's sources. Both it and
+    ``domain_invalid`` name a ``pointer`` into ``domain.json``'s value.
+    A verifier issue names its ``window`` and, in ``ref``, a JSON Pointer into
+    that window's answer, or a place.
 
     Parameters
     ----------
     issue
         The issue, from projection.
+    anchors
+        The report anchor for each published object ID.
 
     Returns
     -------
@@ -2461,7 +2527,12 @@ def _projection_place(issue: ReviewIssue) -> str:
     if isinstance(window, str):
         parts.append(f"<code>{_escape(window)}</code>")
     if isinstance(pointer, str):
-        parts.append(_schema_path(pointer))
+        parts.append(
+            _object_field(pointer, anchors=anchors, object_id=details.get("object"))
+        )
+    if issue.check == "values_differ":
+        parts.append(_conflict_review(details.get("values")))
+        return "<br>".join(parts)
     ref = details.get("ref")
     if isinstance(ref, str) and (ref == "" or ref.startswith("/")):
         parts.append(f"{_schema_path(ref)} in its answer")
@@ -2474,13 +2545,17 @@ def _projection_place(issue: ReviewIssue) -> str:
     return " ".join(parts) or "-"
 
 
-def _projection_section(domain: DomainFile, *, coverage: DomainCoverageFile) -> str:
+def _projection_section(
+    domain: DomainFile, *, anchors: Mapping[str, str], coverage: DomainCoverageFile
+) -> str:
     """Show the filled domain, its windows and objects, and the coverage report.
 
     Parameters
     ----------
     domain
         The filled domain.
+    anchors
+        The report anchor for each published object ID.
     coverage
         Its coverage report.
 
@@ -2519,7 +2594,9 @@ def _projection_section(domain: DomainFile, *, coverage: DomainCoverageFile) -> 
         if domain.answers
         else "<p>No unit was placed, so no window was filled.</p>",
         "<h3>Objects</h3>",
-        _objects_table(domain.objects) if domain.objects else "<p>None.</p>",
+        _objects_table(domain.objects, anchors=anchors)
+        if domain.objects
+        else "<p>None.</p>",
         "<h3>Source support</h3>",
         "<p>Attribution does not establish accuracy. Ranges use zero-based "
         "character positions and exclude the end position.</p>",
@@ -2550,7 +2627,7 @@ def _projection_section(domain: DomainFile, *, coverage: DomainCoverageFile) -> 
     if coverage.conflicts:
         parts += [
             "<h3>Fields given different values</h3>",
-            _conflicts_table(coverage.conflicts),
+            _conflicts_table(coverage.conflicts, anchors=anchors),
         ]
     return _section("projection", "Projection", "".join(parts))
 
@@ -2623,7 +2700,9 @@ def _retries_table(retries: list[VerbatimRetry]) -> str:
     )
 
 
-def _review_row(issue: ReviewIssue, *, item_units: dict[str, str]) -> list[str]:
+def _review_row(
+    issue: ReviewIssue, *, anchors: Mapping[str, str], item_units: dict[str, str]
+) -> list[str]:
     """Write a review issue's row in the review section, linked to where it is.
 
     A break's issue links to the break's card, and an assembly or translation issue
@@ -2636,6 +2715,8 @@ def _review_row(issue: ReviewIssue, *, item_units: dict[str, str]) -> list[str]:
     ----------
     issue
         The issue.
+    anchors
+        The report anchor for each published object ID.
     item_units
         The ID of the unit that holds each page item, by the item's ID.
 
@@ -2649,7 +2730,11 @@ def _review_row(issue: ReviewIssue, *, item_units: dict[str, str]) -> list[str]:
     if issue.step == _SCHEMA_STEP:
         return [issue.check, _Html(_schema_place(issue)), _issue_text(issue)]
     if issue.step == _PROJECTION_STEP:
-        return [issue.check, _Html(_projection_place(issue)), _issue_text(issue)]
+        return [
+            issue.check,
+            _Html(_projection_place(issue, anchors=anchors)),
+            _issue_text(issue),
+        ]
     index, item_id = issue.page_index, issue.item_id
     if issue.step == _BREAKS_STEP and index is not None:
         place = _Html(
@@ -2670,13 +2755,17 @@ def _review_row(issue: ReviewIssue, *, item_units: dict[str, str]) -> list[str]:
     return [issue.check, page, item, _issue_text(issue)]
 
 
-def _review_section(review: list[ReviewIssue], *, item_units: dict[str, str]) -> str:
+def _review_section(
+    review: list[ReviewIssue], *, anchors: Mapping[str, str], item_units: dict[str, str]
+) -> str:
     """Show the review issues, counted by check, then by step and page.
 
     Parameters
     ----------
     review
         The run's review issues.
+    anchors
+        The report anchor for each published object ID.
     item_units
         The ID of the unit that holds each page item, by the item's ID.
 
@@ -2710,7 +2799,10 @@ def _review_section(review: list[ReviewIssue], *, item_units: dict[str, str]) ->
             + _table(
                 caption=None,
                 headers=headers,
-                rows=[_review_row(issue, item_units=item_units) for issue in issues],
+                rows=[
+                    _review_row(issue, anchors=anchors, item_units=item_units)
+                    for issue in issues
+                ],
             )
         )
     return _section("review", "Review issues", "".join(parts))
@@ -2766,24 +2858,30 @@ def _run_header(
     return f"<header><h1>{_escape(name)}</h1>{_definitions(items)}</header>"
 
 
-def _schema_entry(path: str | None, *, reason: str | None) -> str:
+def _schema_entry(path: str | None, *, nodes: set[str], reason: str | None) -> str:
     """Show where an entry of the domain schema's notes puts its content.
 
     Parameters
     ----------
     path
         The entry's schema path, or ``None`` when it is left out.
+    nodes
+        The schema's actual node paths, including the root.
     reason
         Why the entry is left out, or ``None``.
 
     Returns
     -------
     str
-        The path as code, or ``left out:`` and the reason.
+        The schema path, a deliberate exclusion or a missing decision.
     """
 
     if path is None:
-        return f"left out: {reason or ''}"
+        if not _exclusion_reason(path=path, reason=reason):
+            return "not placed (no single exclusion with a nonblank reason)"
+        return f"left out ({reason})"
+    if path not in nodes:
+        return _Html(f"unknown path {_schema_path(path)}")
     return _Html(_schema_path(path))
 
 
@@ -2870,20 +2968,32 @@ def _schema_section(notes: SchemaNotesFile) -> str:
         the review section.
     """
 
-    mapped = sum(section.path is not None for section in notes.sections)
-    left = len(notes.sections) - mapped
+    nodes = {path for path, _ in schema_nodes(notes.domain_schema)}
+    exclusions = _section_exclusions([s for s in notes.sections if s.heading_path])
+    mapped = sum(section.path in nodes for section in notes.sections)
+    left = len(exclusions)
+    summary = f"{mapped} mapped, {left} left out"
+    unknown = sum(s.path is not None and s.path not in nodes for s in notes.sections)
+    if unknown:
+        summary += f", {unknown} with unknown paths"
+    if unplaced := len(notes.sections) - mapped - left - unknown:
+        summary += f", {unplaced} not placed"
     issues = len(notes.issues)
     before = notes.before_first_heading
     if before is None:
         before_text = "none"
+    elif before.path is not None:
+        before_text = "mapped" if before.path in nodes else "unknown path"
+    elif _exclusion_reason(path=before.path, reason=before.reason):
+        before_text = "left out"
     else:
-        before_text = "mapped" if before.path is not None else "left out"
+        before_text = "not placed"
     placed = len(notes.parts)
     counts = [
         ("Source", _SCHEMA_SOURCES[notes.schema_source]),
         ("Schema file", notes.schema_file),
         ("Model", notes.inputs.model),
-        ("Sections", f"{mapped} mapped, {left} left out"),
+        ("Sections", summary),
         ("Before the first heading", before_text),
         (
             "Units and boxes",
@@ -2904,14 +3014,16 @@ def _schema_section(notes: SchemaNotesFile) -> str:
             [
                 "Before the first heading",
                 "-",
-                _schema_entry(before.path, reason=before.reason),
+                _schema_entry(before.path, nodes=nodes, reason=before.reason),
             ]
         )
     rows += [
         [
             " / ".join(section.heading_path),
             _Html(_unit_link(section.unit)),
-            _schema_entry(section.path, reason=section.reason),
+            _schema_entry(
+                section.path, nodes=nodes, reason=exclusions.get(section.unit)
+            ),
         ]
         for section in notes.sections
     ]
@@ -2926,7 +3038,7 @@ def _schema_section(notes: SchemaNotesFile) -> str:
             [
                 where,
                 _Html(_unit_or_box(part.id)),
-                _schema_entry(part.path, reason=None),
+                _schema_entry(part.path, nodes=nodes, reason=None),
             ]
         )
     parts = [
@@ -3618,6 +3730,13 @@ def write_report(inputs: ReportInputs) -> Path:
     """
 
     record, survey, document = inputs.record, inputs.survey, inputs.document
+    domain, coverage = inputs.domain, inputs.domain_coverage
+    # Object IDs can contain arbitrary text. Keep it out of URL fragments.
+    anchors = {}
+    if domain is not None and coverage is not None:
+        anchors = {
+            obj.id: f"domain-object-{index}" for index, obj in enumerate(domain.objects)
+        }
     item_units = (
         {}
         if document is None
@@ -3633,7 +3752,7 @@ def write_report(inputs: ReportInputs) -> Path:
         f"<p>{_escape(publication.notice())}</p>",
         _cost_section(record),
         _warnings_section(record),
-        _review_section(record.review, item_units=item_units),
+        _review_section(record.review, anchors=anchors, item_units=item_units),
     ]
     if survey is not None:
         parts.append(_profile_section(survey))
@@ -3677,9 +3796,8 @@ def write_report(inputs: ReportInputs) -> Path:
         )
     if inputs.schema_notes is not None:
         parts.append(_schema_section(inputs.schema_notes))
-    domain, coverage = inputs.domain, inputs.domain_coverage
     if domain is not None and coverage is not None:
-        parts.append(_projection_section(domain, coverage=coverage))
+        parts.append(_projection_section(domain, anchors=anchors, coverage=coverage))
     parts.append("</main>")
 
     stylesheet = files("pydelity.report").joinpath("report.css").read_text("utf-8")

@@ -5,7 +5,6 @@ import json
 import sys
 
 from dataclasses import dataclass, replace
-from decimal import Decimal
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 # Third Party Library
@@ -32,14 +31,18 @@ from pydelity.assembling.schemas import (
 )
 from pydelity.projecting.schemas import WindowAnswer, WindowVerifierVerdict
 from pydelity.providers.profiles import parse_model
-from pydelity.utils.fingerprints import canonical_json, fingerprint
+from pydelity.utils.fingerprints import (
+    JSON_DECIMAL_LIMIT,
+    canonical_json,
+    fingerprint,
+    json_decimal,
+)
 
 if TYPE_CHECKING:
     # Package Library
     from pydelity.providers.ledger_model import LedgerModel
 
 _JSON = TypeAdapter(JsonValue)
-_MAXIMUM = Decimal.from_float(sys.float_info.max)
 _OMITTED = "Invalid structured response."
 _RETRY = (
     "Give the complete JSON object again. Use each field name only once and "
@@ -184,7 +187,7 @@ def _decoder_sha256(*, stream_version: int | None, verifier: bool) -> str:
     """Identify just the checks applicable to a particular projection output."""
 
     rules = {
-        "finite_limit": str(_MAXIMUM),
+        "finite_limit": str(JSON_DECIMAL_LIMIT),
         "integer_digits": sys.get_int_max_str_digits(),
         "projection_decoder_version": PROJECTION_DECODER_VERSION,
     }
@@ -221,24 +224,10 @@ def _number(token: str, *, location: str) -> int | float:
                 location=location, reason="an integer exceeds the supported size"
             ) from None
 
-    number = Decimal(token)
-    if number.is_zero():
-        return 0
-    # Bound the size of the integer before expanding a positive exponent.
-    if number.copy_abs() > _MAXIMUM:
-        raise _UnsafeValue(
-            location=location, reason="a number exceeds the finite range"
-        )
-    if number == number.to_integral_value():
-        return int(number)
-
-    value = float(number)
-    if (
-        Decimal(canonical_json(value)) != number
-        or Decimal(_JSON.dump_json(value).decode("ascii")) != number
-    ):
-        raise _UnsafeValue(location=location, reason="a fraction loses precision")
-    return value
+    try:
+        return json_decimal(token)
+    except ValueError as error:
+        raise _UnsafeValue(location=location, reason=str(error)) from None
 
 
 def _value(raw: object, *, location: str) -> JsonValue:

@@ -3,19 +3,23 @@
 # Standard Library
 import hashlib
 import json
+import sys
 
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Self
 
 # Third Party Library
-from pydantic import BaseModel, ConfigDict, Field, PositiveInt
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, PositiveInt, TypeAdapter
 from pydantic_core import to_jsonable_python
 
 if TYPE_CHECKING:
     # Third Party Library
     from pydantic_ai.models import ModelRequestParameters
     from pydantic_ai.settings import ModelSettings
+
+_JSON = TypeAdapter(JsonValue)
 
 # These settings affect how the SDK delivers a request.
 _TRANSPORT_SETTINGS = frozenset(
@@ -24,6 +28,10 @@ _TRANSPORT_SETTINGS = frozenset(
 
 
 type _Digest = Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")]
+
+
+# Check the magnitude before expanding an integral decimal or exponent.
+JSON_DECIMAL_LIMIT = Decimal.from_float(sys.float_info.max)
 
 
 class _Record(BaseModel):
@@ -240,9 +248,9 @@ def _batch_target(*, number: int, texts: object, total: int) -> str:
 def canonical_json(value: Any) -> str:  # noqa: ANN401 - any JSON value is accepted
     """Return the canonical JSON text of a value.
 
-    Keys are sorted and no whitespace is added, so equal values always give the same
-    text. Only JSON types are accepted: dicts with string keys, lists, strings, numbers,
-    booleans and ``None``.
+    Object names are sorted and no whitespace is added. The written form
+    distinguishes integers from floats. Use `comparison_value` first when
+    comparing numbers by value.
 
     Parameters
     ----------
@@ -276,6 +284,50 @@ def canonical_json(value: Any) -> str:  # noqa: ANN401 - any JSON value is accep
     )
 
 
+def comparison_value(
+    value: JsonValue | Mapping[str, JsonValue],
+    *,
+    strings: Callable[[str], str] | None = None,
+) -> JsonValue:
+    """Prepare a JSON value for comparison or use in an identifier.
+
+    Parameters
+    ----------
+    value
+        A JSON value. Object names and the order of array items are preserved.
+    strings
+        Optional normalization for string values in a record key.
+
+    Returns
+    -------
+    JsonValue
+        A value whose integral floats are integers, including zero. Booleans
+        keep their JSON type. The original value keeps its spelling.
+
+    Examples
+    --------
+    >>> comparison_value({"a": [1.0, True, -0.0, 0.25]})
+    {'a': [1, True, 0, 0.25]}
+    >>> comparison_value(1e23) == 10**23
+    True
+    """
+
+    if isinstance(value, Mapping):
+        return {
+            name: comparison_value(strings=strings, value=child)
+            for name, child in value.items()
+        }
+    if isinstance(value, list):
+        return [comparison_value(strings=strings, value=child) for child in value]
+    if isinstance(value, float) and value.is_integer():
+        # Compare the written JSON number. For example, int(1e23) would
+        # keep a binary approximation that differs from the saved 1e+23.
+        return int(Decimal(str(value)))
+    if isinstance(value, str) and strings is not None:
+        return strings(value)
+    return value
+
+
 def fingerprint(value: Any) -> str:  # noqa: ANN401 - any JSON value is accepted
     """Return the ``sha256:`` fingerprint of a value's canonical JSON.
 
@@ -302,7 +354,76 @@ def fingerprint(value: Any) -> str:  # noqa: ANN401 - any JSON value is accepted
     return f"sha256:{digest}"
 
 
+def json_decimal(token: str) -> int | float:
+    """Read a JSON decimal or exponent without rounding its written value.
+
+    Parameters
+    ----------
+    token
+        A decimal or exponent token from the JSON reader.
+
+    Returns
+    -------
+    int | float
+        An exact integer or a fraction that survives both JSON writers.
+
+    Raises
+    ------
+    ArithmeticError
+        If the token exceeds the decimal reader's limits.
+    ValueError
+        If the value exceeds the finite range or loses precision.
+
+    Examples
+    --------
+    >>> json_decimal("9007199254740993.0")
+    9007199254740993
+    """
+
+    number = Decimal(token)
+    if number.is_zero():
+        return 0
+    if number.copy_abs() > JSON_DECIMAL_LIMIT:
+        raise ValueError("a number exceeds the finite range")
+    if number == number.to_integral_value():
+        return int(number)
+
+    value = float(number)
+    if (
+        Decimal(canonical_json(value)) != number
+        or Decimal(_JSON.dump_json(value).decode("ascii")) != number
+    ):
+        raise ValueError("a fraction loses precision")
+    return value
+
+
 def prompt_hash(*parts: object) -> str:
     """Hash the serialized messages, ordered evidence and rules for one request."""
 
     return fingerprint(to_jsonable_python(parts))
+
+
+def same_json(*, other: JsonValue, value: JsonValue) -> bool:
+    """Compare JSON values recursively, keeping strings exact.
+
+    Parameters
+    ----------
+    other, value
+        The two values to compare.
+
+    Returns
+    -------
+    bool
+        Whether the values agree, ignoring object order and number spelling.
+
+    Examples
+    --------
+    >>> same_json(other={"a": [1.0]}, value={"a": [1]})
+    True
+    >>> same_json(other=[True], value=[1])
+    False
+    """
+
+    return canonical_json(comparison_value(value)) == canonical_json(
+        comparison_value(other)
+    )

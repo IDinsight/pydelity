@@ -23,27 +23,31 @@ from a deep copy of the schema, so the schema itself never changes:
 - Each object node gains the citation property, a list of the places its values come
   from, in ``properties`` and in ``required``. An object node is one whose ``type``
   includes ``object``, or one with no ``type`` that has ``properties``, ``required``
-  or ``additionalProperties``, ``anyOf`` choices and ``$defs`` entries included. The
-  property's name is ``$cites``, or when the schema names a property ``$cites``, the
-  first of ``$cites2``, ``$cites3`` and so on that it does not name.
+  or ``additionalProperties``, ``anyOf`` choices and ``$defs`` entries included.
+  When a record and a copied string are both possible, only the record
+  needs its properties and citations. The citation property is ``$cites``,
+  or the first of ``$cites2``, ``$cites3`` and so on the schema does not name.
 - Each string copied word for word (a node with ``"x-verbatim": true``) becomes a
   choice of ``{"copy": "<place>"}``, whose value is that place's printed text, or
   ``{"quote": "<text>", "from": ["<place>", ...]}`` for part of the places' text. The
   node's other types, such as ``null``, stay. An ``enum`` on such a node applies to
   the text the copy or quote gives, so its values are written in the node's
-  ``description``.
+  ``description``. Choices and references constraining that text are described
+  there too. When overlapping declarations constrain the same child, a copy
+  or quote can satisfy its string constraints. Ordinary uses of a shared
+  definition retain their plain form.
 - Each array with ``x-key`` gets a sentence in its ``description`` that names the
   fields its items are told apart by, or says that they are told apart by the places
   they cite.
-- Every annotation whose name starts with ``x-`` is removed. Every other keyword,
-  ``$ref`` and ``$defs`` stays, so recursion and ``anyOf`` reach the model as
-  written.
+- Every annotation whose name starts with ``x-`` is removed. Other references,
+  definitions and choices stay in the form, including recursive references.
 """
 
 # Standard Library
 import copy
 
 from collections.abc import Mapping
+from itertools import product
 
 # Third Party Library
 from pydantic import JsonValue
@@ -51,7 +55,13 @@ from pydantic import JsonValue
 # Package Library
 from pydelity.assembling.evidence import CONTEXT_RULES, Evidence
 from pydelity.projecting.places import Window
-from pydelity.proposing.validators import POSITION_KEY, node_types, schema_nodes
+from pydelity.proposing.validators import (
+    POSITION_KEY,
+    escape,
+    node_types,
+    ref_pointer,
+    schema_nodes,
+)
 from pydelity.utils.prompts import PromptPair
 from pydelity.verifying.prompts import json_line, with_user_instructions
 
@@ -331,6 +341,90 @@ def _cite(node: dict[str, JsonValue], *, name: str, support: str) -> None:
     node["required"] = [name, *(required if isinstance(required, list) else [])]
 
 
+def _copy_form(
+    node: dict[str, JsonValue], *, copies: Mapping[str, bool], name: str, path: str
+) -> None:
+    """Keep the rules for a record separate from the forms for copied text.
+
+    A copy or quote is an object only in the answer. The referenced or
+    alternative form checks its structure. A cited record can itself have
+    fields called ``copy`` or ``quote`` and still needs its own properties.
+    """
+
+    if "type" in node and "string" not in node_types(node):
+        return
+
+    fields = ("properties", "required", "additionalProperties")
+    record = object_node(node)
+    properties = {key: node.pop(key) for key in fields if key in node}
+    if _verbatim_node(node):
+        _verbatim(node)
+        return
+
+    # Keep the declaration offering a copy in force for the wrapper.
+    # Apply the other constraints to the resolved text and retain them
+    # in the form for any ordinary record at the same location.
+    ref = node.get("$ref")
+    other = "anyOf" if isinstance(ref, str) and ref_pointer(ref) in copies else "$ref"
+    keys = ("enum", other) if record else ("type", "enum", other)
+    ordinary = properties if record else {}
+    if copies[path]:
+        ordinary.update({key: node[key] for key in keys if key in node})
+    _text_constraints(keys=keys, node=node)
+
+    if ordinary:
+        node["if"] = {
+            "type": "object",
+            "not": {"required": [name]},
+            "anyOf": [{"required": ["copy"]}, {"required": ["quote", "from"]}],
+        }
+        node["else"] = ordinary
+
+
+def _copy_paths(schema: _Node) -> tuple[dict[str, bool], set[str]]:
+    """Find copy forms and child constraints that can apply alongside one.
+
+    Each copy path maps to whether its declarations include a record.
+    The second result holds paths that can share a child's copy form.
+
+    A reference, the local declaration and a selected choice all apply at
+    once. Two different alternatives of the same choice need not agree.
+    Compare children across declarations that can apply together, following
+    matching properties and array items through any further choices.
+    """
+
+    nodes = dict(schema_nodes(schema))
+    copies = {path for path, node in nodes.items() if _verbatim_node(node)}
+    if not copies:
+        return {}, set()
+    fields = {path: _fields(node=node, path=path) for path, node in nodes.items()}
+    declarations = {path: _linked(nodes=nodes, path=path) for path in nodes}
+    copies = {path for path, group in declarations.items() if group & copies}
+
+    pending: list[tuple[str, str]] = []
+    for path, group in declarations.items():
+        pending.extend((path, other) for other in group if other != path)
+        ref = nodes[path].get("$ref")
+        if isinstance(ref, str) and "anyOf" in nodes[path]:
+            targets = declarations.get(ref_pointer(ref), set())
+            pending.extend(product(targets, group - targets - {path}))
+
+    shared: set[str] = set()
+    seen: set[tuple[str, str]] = set()
+    while pending:
+        first, second = pending.pop()
+        if (first, second) in seen or first == second:
+            continue
+        seen.add((first, second))
+        for name in fields[first].keys() & fields[second].keys():
+            left, right = fields[first][name], fields[second][name]
+            if left in copies or right in copies:
+                shared.update({left, right} - copies)
+            pending.extend(product(declarations[left], declarations[right]))
+    records = {path for path, node in nodes.items() if object_node(node)}
+    return {path: not declarations[path].isdisjoint(records) for path in copies}, shared
+
+
 def _describe(node: dict[str, JsonValue], sentence: str) -> None:
     """Add a sentence to the end of a node's ``description``.
 
@@ -346,6 +440,20 @@ def _describe(node: dict[str, JsonValue], sentence: str) -> None:
     if isinstance(description, str) and description.strip():
         sentence = f"{description.rstrip()} {sentence}"
     node["description"] = sentence
+
+
+def _fields(node: _Node, *, path: str) -> dict[str | None, str]:
+    """Index the direct children of a container, using None for array items."""
+
+    children: dict[str | None, str] = {}
+    props = node.get("properties")
+    if isinstance(props, dict):
+        for name, child in props.items():
+            if isinstance(child, dict):
+                children[name] = f"{path}/properties/{escape(name)}"
+    if isinstance(node.get("items"), dict):
+        children[None] = f"{path}/items"
+    return children
 
 
 def _filling(*, styles: bool) -> str:
@@ -405,6 +513,26 @@ def _key_sentence(key: JsonValue) -> str | None:
     return f"Items are told apart by their {listed} {noun}."
 
 
+def _linked(path: str, *, nodes: Mapping[str, _Node]) -> set[str]:
+    """Follow references and choices without descending into a child value."""
+
+    found: set[str] = set()
+    pending = [path]
+    while pending:
+        current = pending.pop()
+        if current in found or current not in nodes:
+            continue
+        found.add(current)
+        node = nodes[current]
+        ref = node.get("$ref")
+        if isinstance(ref, str):
+            pending.append(ref_pointer(ref))
+        choices = node.get("anyOf")
+        if isinstance(choices, list):
+            pending.extend(f"{current}/anyOf/{i}" for i in range(len(choices)))
+    return found
+
+
 def _property_name(schema: _Node, *, base: str) -> str:
     """Choose a metadata name absent from every object in the schema."""
 
@@ -420,6 +548,39 @@ def _property_name(schema: _Node, *, base: str) -> str:
     return name
 
 
+def _shared_form(node: dict[str, JsonValue]) -> None:
+    """Keep this field's ordinary form when the other declaration is absent."""
+
+    if "type" in node and "string" not in node_types(node):
+        return
+    ordinary = node.copy()
+    node.clear()
+    node["anyOf"] = [
+        ordinary,
+        {
+            "description": "Only when another applicable declaration requires a copy "
+            "or quote, give it here. Its text must satisfy the first choice.",
+            "type": "object",
+            "anyOf": [{"required": ["copy"]}, {"required": ["quote", "from"]}],
+        },
+    ]
+
+
+def _text_constraints(node: dict[str, JsonValue], *, keys: tuple[str, ...]) -> None:
+    """Keep constraints on the resolved value off the copy and quote objects."""
+
+    constraints = {key: copy.deepcopy(node.pop(key)) for key in keys if key in node}
+    if not constraints:
+        return
+    for _, part in schema_nodes(constraints):
+        if isinstance(part, dict):
+            for key in [key for key in part if key.startswith("x-")]:
+                del part[key]
+    _describe(
+        node=node, sentence=f"The resolved value must satisfy {json_line(constraints)}."
+    )
+
+
 def _verbatim(node: dict[str, JsonValue]) -> None:
     """Turn a string copied word for word into a choice of a copy or a quote.
 
@@ -431,6 +592,7 @@ def _verbatim(node: dict[str, JsonValue]) -> None:
         written in its ``description``.
     """
 
+    _text_constraints(keys=("$ref", "anyOf"), node=node)
     others = [name for name in node_types(node) if name != "string"]
     choices: list[JsonValue] = [
         copy.deepcopy(_COPY),
@@ -446,6 +608,12 @@ def _verbatim(node: dict[str, JsonValue]) -> None:
     if isinstance(enum, list):
         values = ", ".join(json_line(value) for value in enum)
         _describe(node, f"The text the copy or quote gives is one of {values}.")
+
+
+def _verbatim_node(node: _Node) -> bool:
+    """Tell whether this node explicitly requires a copy or quote for strings."""
+
+    return node.get("x-verbatim") is True and "string" in node_types(node)
 
 
 def answer_form(schema: _Node) -> dict[str, JsonValue]:
@@ -479,19 +647,21 @@ def answer_form(schema: _Node) -> dict[str, JsonValue]:
     form = copy.deepcopy(dict(schema))
     name = citation_property(schema)
     support = support_property(schema)
-    for _, node in schema_nodes(form):
+    copies, shared = _copy_paths(schema)
+    for pointer, node in schema_nodes(form):
         if not isinstance(node, dict):
             continue
-        types = node_types(node)
-        if node.get("x-verbatim") is True and "string" in types:
-            _verbatim(node)
-        elif object_node(node):
+        if object_node(node):
             _cite(node, name=name, support=support)
+        if pointer in copies:
+            _copy_form(copies=copies, name=name, node=node, path=pointer)
         sentence = _key_sentence(node["x-key"]) if "x-key" in node else None
         if sentence is not None:
             _describe(node, sentence)
         for key in [key for key in node if key.startswith("x-")]:
             del node[key]
+        if pointer in shared:
+            _shared_form(node)
     return form
 
 

@@ -922,6 +922,12 @@ def _section_uncited(sections: Sequence[CoverageSection]) -> list[ReviewIssue]:
             heading = " > ".join(section.heading_path) or section.unit
             name = f"the section {heading!r}"
         names = list(dict.fromkeys(place.place for place in listed))
+        cells = dict.fromkeys(
+            place.cell
+            for place in listed
+            if place.component == "figure_link" and place.cell is not None
+        )
+        links = f". Check picture links for {', '.join(cells)}" if cells else ""
         count = len(names)
         noun = "1 place" if count == 1 else f"{count} places"
         issues.append(
@@ -942,6 +948,7 @@ def _section_uncited(sections: Sequence[CoverageSection]) -> list[ReviewIssue]:
                 message=(
                     f"section_uncited: domain_coverage.json lists {noun} of {name} "
                     f"{page_span(pages)} that domain.json cites in part or not at all"
+                    f"{links}"
                 ),
                 page_index=listed[0].pages[0] if listed[0].pages else None,
                 step="projection",
@@ -1083,7 +1090,7 @@ def _window_uncited(
             if place is not None and not units.isdisjoint((place.id, *place.within)):
                 return []
     attributes = contributions(
-        walk.records,
+        walk,
         cite=citation_property(schema),
         infer=False,
         name=support_property(schema),

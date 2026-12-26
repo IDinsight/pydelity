@@ -6,7 +6,7 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 # Development Plan
 
 `Cycle`: `improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c` `Mode`:
-`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `IN_PROGRESS`
+`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `COMPLETE`
 `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`: `NONE`
 
 ## Implementation Contract
@@ -24,8 +24,8 @@ The user approved the revised plan with SHA-256 prefix
 `d8b72bfc3d9741d4`, including the
 [reuse names](#proposed-reuse-names), [cost and restart cases](#request-counts-and-restart-checks)
 and locked `tony` style. The [two design revisions](#return-from-the-two-reuse-revisions)
-add 20 shared steps before DEV-053. Of 82 approved steps, 69 are complete
-and 13 pending. The 18 batches and 77 primary assignments are unchanged.
+add 20 shared steps before DEV-053. All 82 approved steps are done.
+The 18 batches and 77 primary assignments are unchanged.
 
 [DEV-063](#dev-063--check-the-actual-model-request-before-dispatch)
 checks the prepared request before dispatch.
@@ -66,9 +66,39 @@ schedules newly strict projection windows before merge.
 [DEV-081](#dev-081--reconstruct-domain-and-coverage-as-one-result)
 reconstructs domain and coverage as one result.
 [DEV-082](#dev-082--reconcile-pending-work-across-every-entry-point)
-reconciles pending work across every entry point. Pause before
+reconciles pending work across every entry point.
 [DEV-053](#dev-053--carry-verbatim-forms-through-schema-choices)
-to carry verbatim forms through schema choices.
+opens Group 8 and carries verbatim forms through schema choices.
+[DEV-054](#dev-054--construct-missing-values-from-all-applicable-constraints)
+constructs missing values from all applicable constraints.
+[DEV-055](#dev-055--use-the-same-identifying-evidence-for-locality-and-grouping)
+uses the same identifying places for locality and grouping.
+[DEV-056](#dev-056--choose-one-grouping-rule-from-all-original-contributors)
+chooses one grouping rule from the original contributors.
+[DEV-057](#dev-057--compare-fully-resolved-keys-without-conflating-missing-values)
+keeps unresolved keys separate from explicit values and compares JSON
+numbers by value.
+[DEV-058](#dev-058--order-array-keys-bottom-up-using-owned-evidence)
+orders array keys by owned units before matching their parents.
+[DEV-059](#dev-059--publish-unique-paths-for-every-repeated-record-base)
+closes Group 8 with unique public IDs and links for repeated records.
+[DEV-016](#dev-016--credit-only-surviving-payloads-at-final-pointers)
+opens Group 9 with support from surviving payloads at final pointers.
+[DEV-060](#dev-060--account-for-each-contributing-occurrence-once)
+counts each contributing occurrence once per surviving scalar and source.
+[DEV-017](#dev-017--report-missing-marks-and-numeric-content-by-position)
+reports omitted combining marks and numeric symbols at their source
+positions.
+[DEV-061](#dev-061--require-a-valid-exclusion-before-suppressing-a-link-gap)
+keeps missing picture links actionable unless an endpoint has a valid
+exclusion.
+[DEV-062](#dev-062--locate-each-conflict-alternative-by-its-own-evidence)
+closes Group 9 with each conflict alternative linked to its own sources.
+Developer evidence now covers all 32 findings and 77 primary cases.
+The user authorized the final step.
+[DEV-018](#dev-018--reconcile-the-full-run-with-its-estimate-and-saved-work)
+completed the offline reconciliation. Full independent verification must
+address the recorded suite failures before implementation review resumes.
 A newly strict failure on a needed original can require a fresh call under
 normal spending controls. A proven exhausted occurrence alone costs no more.
 Keep `STEPWISE`, `AFTER_IMPLEMENTATION`, no increment and `FULL_DELIVERABLE`.
@@ -20057,7 +20087,7 @@ PY
 
 ### DEV-053 — Carry verbatim forms through schema choices
 
-`Status`: `PENDING` `Depends On`: `DEV-052, DEV-082` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-052, DEV-082` `Acceptance`:
 `AC-017, AC-027, AC-028, AC-029`
 
 Batch 10 · I-66
@@ -20087,11 +20117,146 @@ evidence, wrong structure and an out-of-enum resolved value at the correct
 boundary. Exercise the same saved original before and after a strict check
 changes. Count only newly required jobs. A final enum diagnostic stays local.
 
+**Developer result for Group 8**
+
+- **Cause and change.** In AI and AN, the flat enum kept the correction
+  after one projector and one reviewer request. Equivalent inline choices
+  used three requests for each and kept the original. The walker tried
+  branches before it knew the inherited form. A cached trial could also
+  be shared between a plain string and a copy. In one referenced case
+  merge treated a copy as a record. In `src/pydelity/projecting/validators.py`
+  the value's location now carries the form into reference chains, trials,
+  type checks and trial reuse. A form selected by a choice also applies to
+  constraints on the same value. The existing order, closest match and
+  cycle guard remain. The same walk already serves originals, corrections,
+  merge in `projecting/merging.py` and final validation.
+- **Answer form.** In `src/pydelity/projecting/prompts.py` both requests
+  retain constraints on resolved text in the description where choices
+  would be lost or a string reference would conflict with the object.
+  Plain uses of a shared definition remain plain. Checked the actual
+  projector and reviewer forms, untouched input, removal of annotations,
+  recursion, null, record citations and mixed types.
+- **Repeated checks.** A surrounding object or array can also choose
+  between a record and text for a child. Testing both branch orders
+  exposed the same error when that child had choices of its own. Trials
+  now inherit the selected child form. All 36 combinations of records,
+  arrays, nested items, branch orders, inline or referenced forms, copies
+  and quotes passed in both import modes. Checked malformed values, bare
+  strings, invalid resolved enums and ordinary siblings as controls.
+- **Boundary.** Compared nine flat, inline, nested and referenced schemas
+  with `run_projection_checks`, `walk_answer`, `merge_answers` and
+  `validate_value`. Unknown places, invented quotes and bad wrappers
+  retained `places`, `verbatim` and `shape` respectively. Supported text
+  outside the enum passed the answer check for both forms. Final validation
+  alone reported `domain_invalid` (I-24). No post-merge request.
+- **Dispatch and retention.** All 42 temporary one-page runs passed.
+  Exercised flat, inline, referenced field and referenced alternatives on
+  Anthropic, OpenAI and Google stand-ins, with further combinations and
+  negative cases on Anthropic. Valid corrections took one projector and
+  one reviewer, retained the replacement and cited its source. Each bad
+  correction exhausted two reviewer retries and preserved the original.
+  Reload agreed. Unchanged estimates and reruns used zero requests.
+- **Same request, changed check.** All 18 two-window cases passed with
+  zero check retries. Seeded each saved original with the HEAD validator
+  in memory for `llm.run_projection_checks`, keeping the request fixed.
+  Removed the override before inspecting estimates, load and execution.
+  With the false shape failure gone, review off took zero requests. A
+  changed review took one verifier alone. A newly strict original needed
+  one projector in its own window, whether fixed or exhausted. A repeat
+  after exhaustion sent nothing. Rejecting a newly invalid correction restored
+  the usable original locally. The remaining final enum issue took zero.
+  Sync and async estimates agreed with dispatch and left hashes and times
+  intact. The other window stayed unchanged. Domain and coverage were
+  withheld together where stale. Checked ledger counts and reload,
+  then repeated with all connections blocked.
+- **Different request.** Separately seeded five forms with the HEAD
+  renderer. The flat form reused both jobs. The four changed forms each
+  planned and sent only a projector and verifier for the one window,
+  then zero. The text-only requests grew by 64 to 269 characters in the
+  serialized mock bodies. Estimates were $0.092825 to $0.093135 per pair.
+  Each simulated response recorded 3,000 input, 600 output and zero
+  cache read or write tokens, $0.024 per response. No cap or extra grant
+  was needed. The unresolved attempt count was zero. Actual spend was $0.
+- **Retained controls.** Repeated batch 2 Z, AA and AF before and after.
+  Seeded separate temporary folders for the 16 controls. Cancellation
+  and preparation failure withheld stale dependents. Estimates preserved
+  the index. Compatible resumes cost zero requests, changed neighbors
+  took two extractors and switching to the supplied schema took one
+  mapper. Checked styles, language, changed survey, instructions, break
+  verification, partial page selection and retained wording on reload.
+
+**Self-check evidence**
+
+Ran from `/Users/tzz/Projects/private/idi/pydelity` on `tz6/evals`, HEAD
+`4bdc08aba6bbadb25902b96cbeaae2f14bca33d6`, initially clean. SHA-256
+prefixes for validators changed from `b06b552023e2e3b8` to
+`e6d14cf297e2f99f` and prompts from `182ad261ee5230f4` to
+`f6635fc498a6bce8`. Other edits are this plan and `.standards/STATE.md`.
+
+Used `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -u -`
+for the inline checks with temporary outputs, dummy credentials,
+`tests/fixtures/mock_providers.py`, synthetic pages and the approved
+batch 2 fixture. Blocked nonlocal connections and stubbed supplemental
+rendering. Used the same environment with `-B -c` for local probes.
+Ran the projection file with
+`pytest.main(["-q", "-p", "no:cacheprovider", "-m", "not costs-money", "--tb=line", "--disable-warnings", "--show-capture=no", "tests/pydelity/projecting/test_projection.py"])`.
+Before and after, 47 passed and the same three table-picture assertions
+failed at lines 2668, 2709 and 2804. No change to those controls. The
+focused command below passed four tests. The same selection passed
+through the installed package with `-I -B` and no `PYTHONPATH`.
+`doctest.testmod` passed 11 prompt and 18 validator examples per import
+mode. Confirmed both imports resolve to the assessed files.
+
+```sh
+.venv/bin/ruff check --no-cache --output-format concise src
+.venv/bin/ruff format --no-cache --check src
+.venv/bin/ty check src --output-format concise
+.venv/bin/interrogate -c /dev/null -f 100 src/pydelity/projecting/validators.py src/pydelity/projecting/prompts.py
+git diff --check HEAD
+node .standards/bin/check.mjs
+```
+
+These checks passed, including 100% docstring coverage for both modules.
+Developer feedback only. Live model choices remain untested. No recovery
+of obscured content, downloads, changes to tests, source PDFs, saved runs
+or reports, staging or commits. Reviewer retains disposition of
+[F-032](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-032).
+Keep frame 1, STEPWISE, locked `tony`, AFTER_IMPLEMENTATION and independent
+verification and review. Pause before DEV-054. Suggested commit
+`fix(projection): preserve verbatim forms through schema choices`.
+
+**Run the form and enum checks offline**
+
+From the repository root, the first command uses the local test fixtures.
+The second checks the answer form and resolved enum in memory. Expect
+`copy accepted`, `quote accepted`, `Rejected []` and `Pending ['enum']`.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' -k 'verifier_s_correction or any_of' tests/pydelity/projecting/test_projection.py
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -c 'from pydelity.projecting.validators import validate_value, walk_answer
+
+choices = [{"type": "string", "enum": [text]} for text in ("Approved", "Rejected")]
+field = {"type": "string", "x-verbatim": True, "anyOf": choices}
+schema = {
+    "type": "object",
+    "properties": {"answer": {"$ref": "#/$defs/decision"}},
+    "$defs": {"decision": field},
+}
+for value in ({"copy": "p"}, {"quote": "Rejected", "from": ["p"]}):
+    result = walk_answer(schema=schema, value={"answer": value})
+    assert not result.problems
+    print(result.cited["/answer"].kind, "accepted")
+assert walk_answer(schema=schema, value={"answer": {"copy": 2}}).problems
+for text in ("Rejected", "Pending"):
+    final = validate_value(schema=schema, value={"answer": text})
+    print(text, [issue.condition for issue in final.problems])'
+```
+
 ---
 
 ### DEV-054 — Construct missing values from all applicable constraints
 
-`Status`: `PENDING` `Depends On`: `DEV-053` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-053` `Acceptance`:
 `AC-017, AC-027, AC-029, AC-030`
 
 Batch 17 · I-53
@@ -20118,11 +20283,141 @@ parent-plus-branch required arrays, explicit empties, impossible defaults and
 cycles. Check first valid fill, no needless retry and agreement after merge and
 reload.
 
+**Developer result for Group 8**
+
+- **Cause.** For I-53 the window and merge tried the inherited object
+  and each choice separately. Neither could supply a required field from
+  the other. A supplied schema requiring `notes` plus either `tags` or
+  `names` took two projector requests, kept the record incomplete and
+  reported `shape` and `domain_invalid`. Inline and referenced choices
+  failed alike. Explicit empty lists took one projector request and passed.
+- **Correction.** In `src/pydelity/projecting/validators.py`, the same
+  candidate walk tries null, an empty array and then objects. It follows
+  references and combines one alternative from each applicable choice in
+  declaration order. Required children use all their constraints. Check
+  the whole candidate, skip an incompatible or cyclic path and keep the
+  first valid fill. A missing property with no fill stays missing. The
+  existing key and locality rules still apply. Final validation checks
+  the emitted value independently.
+- **Further checks.** An alternative on the enclosing record could make
+  the window require mutually exclusive fields together. A recursive
+  reference to the same choice could appear to permit null. An existing
+  record could also select an impossible branch by problem count, or gain
+  an unnecessary field from an earlier branch. Tested those interactions.
+  A trial on a copy keeps supplied fields, tries the inherited requirements
+  first for a partial record and checks nested children before choosing
+  another branch. Cycles on the current path do not prevent a sibling
+  from using the same definition.
+- **Evidence.** Grouping already precedes the fill. In
+  `src/pydelity/projecting/merging.py`, the published key also excludes
+  fields with a generated value at any depth. Explicit nulls and empty
+  lists kept their keys. Generated values had no citations, strings or
+  coverage support. No change to the prompt, schema file, versions,
+  evidence locality or sibling grouping rules.
+- **Results.** The inline and referenced runs each took one projector
+  request and filled `{"notes":[],"tags":[]}`. Reversing the alternatives
+  or excluding the first selected `names`. Explicit `names` gained only
+  `notes`. An impossible or endlessly recursive requirement retained the
+  two attempts, non-strict shape failure and final issue at the record.
+  A valid correction was kept. A malformed one exhausted two reviewer
+  retries and preserved the original. All 33 one-page cases passed across
+  the Anthropic, OpenAI and Google stand-ins. Each inline projection
+  recorded 3,000 input and 600 output tokens, no cache reads or writes,
+  and simulated prices of $0.024, $0.048 and $0.024 respectively. No image
+  inputs to projection, spending approval, live dispatch or actual charge.
+- **Reuse.** Nine further runs seeded the earlier `_empty_value` and its
+  helpers in memory with zero check retries. Restoring current checks
+  withheld stale domain and coverage together. With review off, both
+  rebuilt locally. A changed review required just one verifier. The
+  exhausted impossible case remained current with no request. Estimates
+  from both APIs agreed with new jobs, preserved file hashes and times,
+  and added no jobs on repeat. Compared ledger counts, returned values,
+  reload and unchanged repeats with connections blocked.
+- **Controls.** Source and installed imports each passed 25 combination,
+  six record-choice, seven cycle, eight partial or nested, 12 root and five
+  key comparisons. Included simultaneous choices along references, escaped
+  pointers, conflicting child types, closed records, distinct sibling paths
+  and supplied empties. The nine DEV-053 form controls and 36 nested cases
+  passed. Repeated the 16 batch 2 Z, AA and AF controls before and after.
+  Cancellation and preparation failure withheld stale results. Compatible
+  retries needed no dispatch. Neighbor, language, style, schema, changed
+  survey, instructions, break settings, partial selection and retained
+  wording matched the prior controls.
+
+**Self-check evidence**
+
+Ran from `/Users/tzz/Projects/private/idi/pydelity` on `tz6/evals`, HEAD
+`4bdc08aba6bbadb25902b96cbeaae2f14bca33d6`. Preserved DEV-053 and the
+earlier plan evidence. SHA-256 prefixes for validators changed from
+`e6d14cf297e2f99f` to `c70aa170ac54fa29` and merging from
+`bf7e82ffe0b5ef60` to `bc5070d5033a6825`. Prompts stayed at
+`f6635fc498a6bce8`. Other edits were this plan and `.standards/STATE.md`.
+
+Used `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -u -`
+with inline probes, dummy credentials, temporary directories,
+`tests/fixtures/mock_providers.py`, synthetic pages and the approved
+batch 2 fixture. Blocked nonlocal sockets and stubbed supplemental
+rendering. Ran
+`pytest.main(["-q", "-p", "no:cacheprovider", "-m", "not costs-money", "--tb=line", "--disable-warnings", "--show-capture=no", "tests/pydelity/projecting/test_projection.py"])`.
+Exit 1, 47 passed. The three table-picture assertions at lines 2668,
+2709 and 2804 match the DEV-053 baseline. The focused command below
+passed six tests. Direct probes used `-B -c` and installed `-I -B -c`
+without `PYTHONPATH`. Confirmed both imports use the assessed files.
+`doctest.testmod` passed 18 validator and four merge examples per mode.
+The following checks passed, including 100% docstring coverage.
+
+```sh
+.venv/bin/ruff check --no-cache --output-format concise src
+.venv/bin/ruff format --no-cache --check src
+.venv/bin/ty check src --output-format concise
+.venv/bin/interrogate -c /dev/null -f 100 src/pydelity/projecting/validators.py src/pydelity/projecting/merging.py
+git diff --check HEAD
+node .standards/bin/check.mjs
+```
+
+Developer checks only. Live model behavior and the full repository suite
+remain unassessed here. No obscured-content recovery, downloads, staging,
+commits or changes to tests, reports, source PDFs or saved runs. Keep
+frame 1, STEPWISE, locked `tony`, AFTER_IMPLEMENTATION, FULL_DELIVERABLE,
+independent verification and review. Pause before DEV-055. Suggested commit
+`fix(projection): combine inherited and branch constraints for missing values`.
+
+**Run the missing-value check offline**
+
+From the repository root, expect six focused passes. The second command
+checks a referenced choice entirely in memory. It prints
+`/rows/0 details {'notes': [], 'tags': []}`. Both cost $0.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' -k 'empty_value or any_of or verifier_s_correction' tests/pydelity/projecting/test_projection.py
+env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src .venv/bin/python -B -c 'from pydelity.projecting.places import Place, Window
+from pydelity.projecting.validators import empty_values, run_projection_checks, validate_value
+
+items = {"type": "array", "items": {"type": "string"}}
+def branch(name):
+    return {"type": "object", "properties": {name: items}, "required": [name]}
+
+details = branch("notes") | {"anyOf": [{"$ref": "#/$defs/tag"}, branch("names")]}
+row = {"type": "object", "properties": {"details": details}, "required": ["details"]}
+schema = {
+    "type": "object",
+    "properties": {"rows": {"type": "array", "items": row, "x-key": "position"}},
+    "$defs": {"tag": branch("tags")},
+}
+answer = {"rows": [{"$cites": ["u"]}]}
+place = Place(furniture=False, holders=(), id="u", pages=(0,), parts=(), position=(0,), within=())
+window = Window(chars=0, chunk=1, chunks=1, context=(), id="one", nodes={}, shared_headings=(), units=("u",))
+assert not any(run_projection_checks(places={"u":place}, schema=schema, value=answer, window=window).values())
+[fill] = empty_values(schema=schema, value={"rows": [{}]})
+print(fill.holder, fill.name, fill.value)
+assert not validate_value(schema=schema, value={"rows": [{"details": fill.value}]}).problems'
+```
+
 ---
 
 ### DEV-055 — Use the same identifying evidence for locality and grouping
 
-`Status`: `PENDING` `Depends On`: `DEV-053` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-053` `Acceptance`:
 `AC-017, AC-027, AC-029, AC-030`
 
 Batch 17 · I-78
@@ -20151,11 +20446,154 @@ without a repeated heading citation. Contrast local evidence, sibling reuse, a
 child citation, furniture and attribution only. Check actual correction
 selection, retry counts and merged completion.
 
+**Developer result**
+
+- **Cause.** I-78 reproduced with the two activity windows. The shape
+  check read only the record's `$cites`. Merge also used the heading copied
+  into `name`. Leaving the heading out of the correction's list rejected
+  the full line twice, kept `approved` and left `verifier` and
+  `section_uncited`. Listing it explicitly accepted `Not approved.` on the
+  first attempt. With review off and neither list repeating the heading,
+  both copy and quote cases took four projector requests.
+- **Correction.** In `src/pydelity/projecting/validators.py`, resolve the
+  selected copies, quotes and table readings once per walk. Collect their
+  places through arrays up to the first record. Add each record's own
+  visible citations. In `places.py`, compare exact references within each
+  sibling array, counting each place once per item. Exclude furniture.
+  In `merging.py`, use those same identifiers and checked text. Neither
+  child citation fallback nor `$supports` identifies the parent. Ordering
+  still uses owned units. Updated the DEV-054 example to supply the visible
+  place and window to the actual check.
+- **Counterexamples.** A first pass requested a missing title for a
+  record citing only a context page tab. Preserve final validation there.
+  A direct citation to an owned unit or heading activates the partial
+  record check. A page tab beside it cannot excuse missing fields.
+  A sibling using the same heading prevents it from identifying either item.
+  An absent direct citation still fails `citations`. A second probe found
+  that applying the combined requirements of all structural choices
+  requested three fields when the closest branch needed one. For local
+  partial records, score the shape again with locality fixed through
+  every trial. The merge and shape check use the original resolved
+  evidence. No second text resolution or sibling count.
+- **Results.** All 24 positive cases across Anthropic, OpenAI and Google
+  stand-ins merged one complete activity, with its original source lines
+  and no issue. Copy and quote corrections with and without the repeated
+  heading took one verifier attempt per window, including nested arrays
+  and a longer split with a 4,096-token limit. Without review, each window
+  took one projector request. Fifteen negative cases covered local
+  answers, local corrections, absent citations, unresolved quotes and
+  sibling reuse. Only the affected window retried. Failed corrections
+  preserved the usable original. Fully local partial answers stayed apart
+  with shape and final validation issues.
+- **Reuse.** Twelve runs seeded the previous checks in memory. Current
+  reads withheld stale domain and coverage together. Rechecking the
+  original or the rejected correction rebuilt both locally. Simulating
+  a previously missed strict quote failure planned and sent one projector
+  request for the second window. Actual exhaustion of that failure cost
+  no requests. Both estimates agreed without changing files or times.
+  Compared request counts, ledger changes, returned values, reload and
+  unchanged repeats with connections blocked. Repeated the 16 batch 2
+  Z, AA and AF checks before and after. Cancellation, preparation failure,
+  partial selection, break settings and retained wording matched the
+  earlier controls.
+- **Cost.** Each positive case with review used four projection requests,
+  12,000 input tokens, 2,400 output tokens and no cache reads or writes.
+  Simulated costs were $0.096 for Anthropic, $0.192 for OpenAI and $0.096
+  for Google. With review off, the amounts halved. No live dispatch or
+  actual charge. The 80-token reproduction uses scripted replies and
+  cannot establish whether a real verifier reply would fit.
+
+**Self-check evidence**
+
+Ran in `/Users/tzz/Projects/private/idi/pydelity` on `tz6/evals`, HEAD
+`4bdc08aba6bbadb25902b96cbeaae2f14bca33d6`. Preserved the earlier edits.
+SHA-256 prefixes for validators changed from `c70aa170ac54fa29` to
+`adae787f7aa98218`, places from `99c4440e01280f89` to `c77baee1ddb24ae6`
+and merging from `bc5070d5033a6825` to `1dd90d23f7f260db`. Prompts stayed
+at `f6635fc498a6bce8`. Other changes were this plan and `.standards/STATE.md`.
+
+Used `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -u -`
+with inline probes, temporary outputs, dummy credentials, synthetic
+pages, the approved batch 2 fixture and `tests/fixtures/mock_providers.py`.
+Blocked nonlocal connections and stubbed supplemental rendering.
+`pytest.main(["-q", "-p", "no:cacheprovider", "-m", "not costs-money", "--tb=line", "--disable-warnings", "--show-capture=no", "tests/pydelity/projecting/test_projection.py"])`
+exited 1 with 47 passes. The three table-picture failures at lines 2668,
+2709 and 2804 match the DEV-054 baseline. The six focused tests passed.
+
+Direct probes used `-B -c` and installed `-I -B -c` without `PYTHONPATH`
+for the latter. Both imported the assessed files. Each passed 81 checks
+including exact cells versus rows, escaped names, unavailable places,
+invalid forms, mixed siblings, separate arrays, child records, support,
+context and owned furniture, keys, inherited forms, fills, choices at
+three levels and instrumented resolution counts. The nine DEV-053 form
+cases with four inputs each and seven DEV-054 fill cases also passed.
+`doctest.testmod` passed 18 validator, three place and four merge examples
+per mode. The following checks passed with 100% docstring coverage.
+
+```sh
+.venv/bin/ruff check --no-cache --output-format concise src
+.venv/bin/ruff format --no-cache --check src
+.venv/bin/ty check src --output-format concise
+.venv/bin/interrogate -c /dev/null -f 100 src/pydelity/projecting/validators.py src/pydelity/projecting/merging.py src/pydelity/projecting/places.py
+git diff --check HEAD
+node .standards/bin/check.mjs
+```
+
+Developer checks only. No live behavior or full repository suite assessed.
+No recovery of obscured content, staging, commit or changes to tests,
+reports, PDFs or saved runs. Keep frame 1, STEPWISE, locked `tony`,
+AFTER_IMPLEMENTATION, FULL_DELIVERABLE and independent verification and
+review. Pause before DEV-056. Suggested commit
+`fix(projection): share identifying places across validation and merge`.
+
+**Run the heading check offline**
+
+From the repository root, expect six focused passes. The in-memory probe
+prints `Activity First part. Not approved.` for the merged record and
+`/rows/0 False` for the non-strict failure after replacing the second
+heading with local text. Both commands cost $0.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' -k 'record_cut_into or heading_copied_into or record_above or page_tab or figure_s_line or verifier_s_correction' tests/pydelity/projecting/test_projection.py
+env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src .venv/bin/python -B -c 'from pydelity.assembling.schemas import Text
+from pydelity.projecting.merging import merge_answers
+from pydelity.projecting.places import Place, Window, _Printed
+from pydelity.projecting.validators import run_projection_checks
+
+def line(key, text):
+    printed = Text(language="en", plain=None, plain_styles=[], source_languages=["en"],
+                   styles=[], text=text, translation=None, translation_plain=None,
+                   translation_plain_styles=[], translation_styles=[])
+    return Place(furniture=False, holders=(), id=key, pages=(0,),
+                 parts=(_Printed(leaf=key, text=printed),), position=(int(key),), within=())
+
+places = {k: line(k, v) for k, v in zip(("1", "2", "3"), ("Activity", "First part.", "Not approved."))}
+left = Window(chars=19, chunk=1, chunks=2, context=(), id="left", nodes={},
+              shared_headings=("1",), units=("1", "2"))
+right = Window(chars=13, chunk=2, chunks=2, context=("1",), id="right", nodes={},
+               shared_headings=(), units=("3",))
+fields = {k: {"type":"string", "x-verbatim":True} for k in ("name", "first", "last")}
+item = {"properties":fields, "required":list(fields), "type":"object"}
+schema = {"properties":{"rows":{"items":item, "type":"array", "x-key":"position"}}, "type":"object"}
+a = {"rows":[{"$cites":["2"], "first":{"copy":"2"}, "name":{"copy":"1"}}]}
+b = {"rows":[{"$cites":["3"], "last":{"copy":"3"}, "name":{"from":["1"], "quote":"Activity"}}]}
+answers = [(left, a), (right, b)]
+for window, value in answers:
+    assert not any(run_projection_checks(places=places, schema=schema, value=value, window=window).values())
+result = merge_answers(answers=answers, places=places, schema=schema, styles=False)
+assert not result.issues
+[row] = result.value["rows"]
+print(row["name"], row["first"], row["last"])
+b["rows"][0]["name"] = {"copy":"3"}
+[failure] = run_projection_checks(places=places, schema=schema, value=b, window=right)["shape"]
+print(failure.details["pointer"], failure.strict)'
+```
+
 ---
 
 ### DEV-056 — Choose one grouping rule from all original contributors
 
-`Status`: `PENDING` `Depends On`: `DEV-055, DEV-054, DEV-036, DEV-049`
+`Status`: `DONE` `Depends On`: `DEV-055, DEV-054, DEV-036, DEV-049`
 `Acceptance`: `AC-017, AC-018, AC-020, AC-030`
 
 Batch 10 · I-30, I-75
@@ -20185,11 +20623,157 @@ distinct pages, repeated marks, plain arrays and all orders of three mixed
 branches. Compare unanimous and absent keys, same-answer siblings, retained
 origins and record counts before and after reload.
 
+**Developer result · [F-031](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-031) in part · I-30 and I-75**
+
+- **Cause.** The merge combined each pair of arrays immediately. A third
+  contributor could change the grouping rule after the first two records
+  had lost their individual identities. Checking only the outer items also
+  treated nested records as plain values. Before the change, two of six
+  orders of the plan example kept two steps. The other four kept three.
+  Two equal records from distinct pages survived flat, but nested records
+  and marks collapsed to one with two sources at the same pointer.
+- **Correction.** In `src/pydelity/projecting/merging.py`, keep subsequent
+  arrays with the first array at each location. Group after all parent
+  records there have joined, then visit the resulting children before
+  filling or emitting anything. A record at any depth prevents multiset
+  combination. Only direct records join. A nested array remains an item.
+  In `validators.py`, `ArrayItems.common` applies the same unanimity test
+  to validated keys from applicable nodes and from arrays with direct
+  records. Missing, positional, invalid or different ordered keys require
+  places. Other contributors abstain. The schema key checks are unchanged.
+- **Counterexamples.** Two plain arrays followed by a record had also
+  lost repeated values. Keeping originals until every contribution is
+  known preserves those occurrences in every order. When all contributors
+  are record-free, keep one-to-one matches. Compare the cited places of
+  verbatim strings at each nested position as well as the JSON values.
+  Checked distinct parents whose child arrays have the same property
+  name but different applicable rules. They group independently.
+- **Results.** All 54 fresh runs using Anthropic, OpenAI and Google
+  stand-ins passed. All six orders of the mixed plan kept three place
+  IDs and three distinct sources. The same held with identical names.
+  Unanimous keys joined equal names and retained all contributors. An
+  empty array did not change the rule. Checked nested and flat records,
+  absent keys, equal copied text, repeated marks, table cells, unchecked
+  fields, same-answer siblings, pointers and coverage on return, reload
+  and repeat. No projection retries.
+- **Reuse.** Seeded 21 temporary runs with the previous merge in memory.
+  The affected 15 pairs were withheld together and rebuilt from retained
+  answers with connections blocked. The six flat and unanimous controls
+  remained current. Both estimates agreed, left files unchanged and
+  planned no new requests. Sync and async resumes preserved answers and
+  ledgers. Three additional checks compared every window file and the
+  cost file by bytes and modification time. The 16 batch 2 Z, AA and AF
+  controls matched before and after, including cancellation, preparation
+  failure, partial selection and retained wording.
+- **Cost.** Cold estimates left the maximum open for changes to mapping
+  and window count. Three reviewed windows produced six projection
+  requests, 18,000 input tokens, 3,600 output tokens and no cache reads
+  or writes. Simulated amounts were $0.144 for Anthropic, $0.288 for
+  OpenAI and $0.144 for Google. Two windows took four requests with
+  review and two without. No live dispatch or actual charge.
+
+**Self-check evidence**
+
+Ran from `/Users/tzz/Projects/private/idi/pydelity` on `tz6/evals`, HEAD
+`4bdc08aba6bbadb25902b96cbeaae2f14bca33d6`. SHA-256 prefixes changed
+from `adae787f7aa98218` to `3377e2637dacef89` for validators and from
+`1dd90d23f7f260db` to `1ca9057123647627` for merging. Preserved earlier
+changes, including places at `c77baee1ddb24ae6` and prompts at
+`f6635fc498a6bce8`. Other edits were this plan and `.standards/STATE.md`.
+
+Used `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -u -`
+for inline probes with temporary outputs, dummy credentials, synthetic
+pages, the approved batch 2 fixture and `tests/fixtures/mock_providers.py`.
+Blocked nonlocal sockets and stubbed supplemental rendering.
+`pytest.main(["-q", "-p", "no:cacheprovider", "-m", "not costs-money", "--tb=line", "--disable-warnings", "--show-capture=no", "tests/pydelity/projecting/test_projection.py"])`
+exited 1 with 47 passes. The three table-picture assertions at lines
+2668, 2709 and 2804 match the DEV-055 baseline. The same invocation for
+`tests/pydelity/proposing/test_validators.py` passed all 12 tests.
+The focused command below passed six.
+
+Ran direct checks with `-B -c` and installed `-I -B -c` without
+`PYTHONPATH` for the latter. Verified the imported files before loading
+the schema fixture. Adapted AI and AN to the current signatures, using
+one printed leaf per page. Checked duplicate and absent rules, required
+keys, flat and nested origins, mixed orders, inherited forms and styled
+Unicode quotes. Both modes also passed 77 contributor and shared-place
+checks, 24 applicable-node cases, 18 parent-group cases, 24 abstentions,
+18 multiset cases, 24 nested verbatim comparisons and 18 later-record
+cases. `doctest.testmod` passed 18 validator and four merge examples
+per mode. The following passed with 100% docstring coverage.
+
+```sh
+.venv/bin/ruff check --no-cache --output-format concise src
+.venv/bin/ruff format --no-cache --check src
+.venv/bin/ty check src --output-format concise
+.venv/bin/interrogate -c /dev/null -f 100 src/pydelity/projecting/validators.py src/pydelity/projecting/merging.py
+git diff --check HEAD
+node .standards/bin/check.mjs
+```
+
+Developer checks only. The AI and AN numeric control still separates
+`1` and `1.0`. I-39 remains with DEV-057, so the finding stays open.
+Live behavior and the full repository suite remain unassessed here.
+No obscured-content recovery, changes to tests, reports, source PDFs
+or saved runs, staging or commit. Preserve frame 1, locked `tony`,
+STEPWISE, AFTER_IMPLEMENTATION, FULL_DELIVERABLE and independent
+verification and review. Pause before DEV-057. Suggested commit
+`fix(projection): choose the grouping rule before merging array items`.
+
+**Run the grouping checks offline**
+
+From the repository root, expect six focused passes. The in-memory
+probe prints `[3, 3, 3, 3, 3, 3]` for the six orders and separate sources
+at `/items/0/0/name` and `/items/1/0/name`. Both cost $0.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' -k 'steps_keyed or steps_of_a_record or one_answer_gives or lists_of_values or items_keyed_by_position or items_of_two_record_kinds' tests/pydelity/projecting/test_projection.py
+env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src .venv/bin/python -B -c 'from itertools import permutations
+from pydelity.assembling.schemas import Text
+from pydelity.projecting.merging import merge_answers
+from pydelity.projecting.places import Place, Window, _Printed
+from tests.pydelity.projecting.test_projection import _PLAN_SCHEMA
+
+places, windows, plans, nested = {}, [], [], []
+for i in range(3):
+    key = f"u{i}"
+    text = Text(language="en", plain=None, plain_styles=[], source_languages=["en"],
+                styles=[], text="Grade", translation=None, translation_plain=None,
+                translation_plain_styles=[], translation_styles=[])
+    places[key] = Place(furniture=False, holders=(), id=key, pages=(i,),
+                        parts=(_Printed(leaf=key, text=text),), position=(i,), within=())
+    windows.append(Window(chars=5, chunk=1, chunks=1, context=(), id=f"w{i}",
+                          nodes={}, shared_headings=(), units=(key,)))
+    step = {"$cites":[key], "name":{"copy":key}}
+    plan = {"$cites":[key], "steps":[step], "title":{"copy":key}}
+    if i < 2:
+        plan["level"] = 1
+    plans.append({"plan":plan})
+    nested.append({"items":[[step]]})
+
+def merge(schema, values, order):
+    pairs = [(windows[i], values[i]) for i in order]
+    return merge_answers(answers=pairs, places=places, schema=schema, styles=False)
+
+counts = []
+for order in permutations(range(3)):
+    result = merge(_PLAN_SCHEMA, plans, order)
+    assert not result.issues
+    counts.append(len(result.value["plan"]["steps"]))
+    assert [o.key_path[-1] for o in result.objects[2:]] == [{"$place":k} for k in places]
+print(counts)
+rows = {"items":_PLAN_SCHEMA["$defs"]["step"], "type":"array", "x-key":"position"}
+schema = {"properties":{"items":{"type":"array", "items":rows}}, "type":"object"}
+result = merge(schema, nested, (0,1))
+assert not result.issues
+print([(s.place, s.pointer) for s in result.support])'
+```
+
 ---
 
 ### DEV-057 — Compare fully resolved keys without conflating missing values
 
-`Status`: `PENDING` `Depends On`: `DEV-056` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-056` `Acceptance`:
 `AC-017, AC-018, AC-020, AC-030`
 
 Batch 10 · I-39 · Batch 17 · I-27
@@ -20221,11 +20805,186 @@ adjacent values and equivalent key strings. Inspect record count, retained first
 spelling, conflicts, canonical schema comparison and evidence. Keep same-answer
 siblings distinct.
 
+**Developer result · [F-031](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-031) · I-39 and I-27**
+
+- **Cause.** Reading a failed copy as JSON discarded the distinction
+  between an unresolved string and an explicit null. Only the presence
+  of the outer field was checked. A missing nested property could also
+  be filled after grouping. Two foreign copies and a valid null joined
+  one record in the original merge. Comparing serialized numbers
+  split `1` from `1.0`, duplicated a plain array item and
+  produced a false `values_differ` issue. The supplied schema reader
+  rounded `9007199254740993.0` down by one before comparison.
+- **Correction.** In `projecting/validators.py`, record complete keys
+  during the answer walk. Recheck each candidate against its original
+  item schemas after resolution. This catches invalid forms, missing
+  descendants, closed properties and enum failures without requiring
+  unrelated fields that another window can supply. In
+  `projecting/merging.py`, reject failed or generated descendants and
+  keep the original comparison key for grouping, support and IDs. A
+  place join can complete a record without creating a key. Matching
+  nested records keep both citations. The first spelling survives.
+- **JSON comparison.** `utils/fingerprints.py` prepares comparison
+  values recursively. Preserve array order, literal member names, booleans
+  and exact ordinary strings. Normalize only strings within record keys
+  by NFC and collapsed, trimmed whitespace. Compare integral numbers by
+  their written decimal value, including zero. A first pass using
+  `int(1e23)` disagreed with the saved `1e+23`. Checked eight large floats
+  through serialization, enum validation, grouping, IDs and schema hashes.
+  `proposing/validators.py` and `projecting/decoding.py` share the existing
+  bounded decimal reader. A schema number that would round, underflow or
+  overflow fails before selection. Raw request fingerprints, file
+  integrity checks, decoder identities and versions are unchanged.
+- **Counterexamples.** Seventeen missing, invalid and unresolved cases
+  were exercised alone, at unrelated places and at a shared heading.
+  Valid null and empty values stayed keyed. Two incomplete compound keys
+  could join by place in each of 18 permutations including escaped names
+  and never acquired a key from the join. Unequal array lengths and
+  disjoint object fields on invalid keys followed ordinary merging.
+  Checked both orders of normalized copies and quotes with styles, both
+  sources at the same pointer, nested object order, array order, exact
+  ordinary strings, boolean versus numeric values, adjacent integers,
+  signed zero, same-answer siblings, conflict links and independent
+  invalid fields. All six product orders kept two products for keys
+  `1`, `1.0`, `2`. The two equal keys kept the first spelling and both
+  contributors.
+- **Schema and decoder.** Compared 484 schema digest pairs. Compared
+  36 numeric tokens in both answers and corrections against the prior
+  decoder in memory. All 72 outcomes and four decoder fingerprints
+  matched. Duplicate names, malformed UTF-8 and duplicate enum checks
+  still held. With temporary supplied and proposed schemas, reordered
+  files and equivalent decimal and exponent rewrites kept the selection,
+  both estimates planned zero requests and unchanged repeats sent zero.
+  Changing the number to a boolean or changing an adjacent integer
+  planned three schema and eight projection attempts with retries.
+  Duplicate enums failed selection. Restoring the equivalent files
+  restored reuse.
+- **Offline results.** The two reviewed windows gave one Belt product
+  with color Red and ID `["items",{"sku":1}]`. Both printed integer
+  headings and both text fields had support. When the second heading
+  instead printed `1.0`, the projection decoder already returned `1`.
+  Both record citations survived and the unmatched printed decimal
+  retained a coverage warning. Numeric equality alone grants no
+  extra printed evidence. A separate direct scalar control matched
+  `1.0` against printed `10` during inference. Numeric punctuation and
+  scale coverage remain with DEV-017. With two foreign keys, Grade 3's
+  note stayed separate from Grade 4's subject and both place failures
+  remained visible. No unresolved value earned support.
+- **Reuse and cost.** Seeded seven temporary results with the previous
+  merge in memory. Load withheld both outputs for two failed keys, a
+  nested failure and a single failed key. All three pairs rebuilt
+  locally, including the case where only the ID changed. Four controls
+  remained current. Sync and async estimates and repeats with sockets
+  blocked required zero sends. All answer files and cost files retained
+  their hashes and modification times. The 16 batch 2 Z, AA and AF
+  controls matched before and after. With two windows and zero retries,
+  stand-ins saw two requests without review and four with review.
+  One retry per failed key added one send each. Each simulated response
+  recorded 3,000 input and 600 output tokens with zero cache reads or
+  writes. Six sends totaled $0.144 for Anthropic or $0.288 for OpenAI
+  Astra. Five for Google totaled $0.120. Actual spend was $0.
+
+**Self-check evidence**
+
+From `/Users/tzz/Projects/private/idi/pydelity` on `tz6/evals`, HEAD
+`4bdc08aba6bbadb25902b96cbeaae2f14bca33d6`. Compared the working tree
+before and after this step by SHA-256 prefix.
+
+| Under `src/pydelity/` | Before | After |
+| --- | --- | --- |
+| `projecting/validators.py` | `3377e2637dacef89` | `f1cce0d4ef241f2f` |
+| `projecting/merging.py` | `1ca9057123647627` | `1ada382876db8187` |
+| `projecting/decoding.py` | `b610fbbb62179e58` | `e29d0d3972753597` |
+| `proposing/validators.py` | `23389d75eb285cf7` | `a13c7733347fbcfc` |
+| `utils/fingerprints.py` | `de4ac50fecb7d7bc` | `9fcc4464ed1c7a55` |
+
+Used `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -u -`
+for inline runs with nonlocal sockets blocked, supplemental rendering
+stubbed, dummy credentials, repository provider doubles, temporary
+directories, synthetic pages and approved fixtures. Called
+`pytest.main(["-q", "-p", "no:cacheprovider", "-m", "not costs-money", "--tb=line", "--disable-warnings", "--show-capture=no", file])`
+separately for each file under `tests/pydelity/`.
+
+- `projecting/test_projection.py` exited 1 with 47 passes. The same
+  table-picture failures at 2668, 2709 and 2804 were present on entry
+  at DEV-056.
+- `proposing/test_domain_schema.py` exited 1 with 37 passes both before
+  and after. Lines 556 and 1734 still expect different provider error
+  text and furniture instructions.
+- `proposing/test_validators.py` passed all 12. The focused command
+  below passed nine. Direct probes with `-B -c` and installed imports
+  with `-I -B -c` without `PYTHONPATH` passed the comparisons and all
+  42 `doctest.testmod` examples across the five files. Repeated the
+  DEV-056 AI and AN checks with the corrected numeric expectation and
+  the 203 contributor, nesting and multiset cases.
+
+The following passed, including 100% docstring coverage.
+
+```sh
+.venv/bin/ruff check --no-cache --output-format concise src
+.venv/bin/ruff format --no-cache --check src
+.venv/bin/ty check src --output-format concise
+.venv/bin/interrogate -c /dev/null -f 100 src/pydelity/projecting/validators.py src/pydelity/projecting/merging.py src/pydelity/proposing/validators.py src/pydelity/utils/fingerprints.py src/pydelity/projecting/decoding.py
+git diff --check HEAD
+node .standards/bin/check.mjs
+```
+
+Developer evidence only. Independent verification and review remain
+required after implementation. No live behavior or full repository
+suite assessed. No obscured-content recovery, changes to source PDFs,
+saved runs, tests or reports, staging or commit. Preserved the earlier
+work, frame 1, locked `tony`, STEPWISE, AFTER_IMPLEMENTATION and
+FULL_DELIVERABLE. Pause before DEV-058. Suggested commit
+`fix(projection): match fully resolved keys by JSON value`.
+
+**Run the key checks offline**
+
+From the repository root, expect nine focused passes. The probe prints
+one normalized numeric ID with both places at `/items/0/sku`, then
+place `u0`, one null key, place `u2` and place `u3`. No live requests
+or spending.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' -k 'steps_keyed or steps_of_a_record or one_answer_gives or lists_of_values or items_keyed_by_position or equal_value_from or same_schema or edited_proposal_is_mapped' tests/pydelity/projecting/test_projection.py tests/pydelity/proposing/test_domain_schema.py
+env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src .venv/bin/python -B -c 'from pydelity.assembling.schemas import Text
+from pydelity.projecting.merging import merge_answers
+from pydelity.projecting.places import Place, Window, _Printed
+from pydelity.proposing.validators import canonical_sha256
+
+def merge(field, values):
+    item = {"type":"object", "required":["sku"], "properties":{"sku":field}}
+    rows = {"type":"array", "items":item, "x-key":["sku"]}
+    schema = {"type":"object", "properties":{"items":rows}}
+    answers, places = [], {}
+    for i, value in enumerate(values):
+        unit = f"u{i}"
+        text = Text(language="en", plain=None, plain_styles=[], source_languages=["en"],
+                    styles=[], text=str(value), translation=None, translation_plain=None,
+                    translation_plain_styles=[], translation_styles=[])
+        places[unit] = Place(furniture=False, holders=(), id=unit, pages=(i,),
+                             parts=(_Printed(leaf=unit, text=text),), position=(i,), within=())
+        w = Window(chars=80, chunk=1, chunks=1, context=(), id=f"w{i}",
+                   nodes={}, shared_headings=(), units=(unit,))
+        fields = {"sku":value} if value is not ... else {}
+        answers.append((w, {"items":[{"$cites":[unit], **fields}]}))
+    return merge_answers(answers=answers, places=places, schema=schema, styles=False)
+
+a = merge({"type":"integer", "enum":[1,2]}, [1.0,1])
+assert not a.issues and a.value == {"items":[{"sku":1}]}
+assert type(a.value["items"][0]["sku"]) is float
+print(a.objects[1].id, sorted({(s.place, s.pointer) for s in a.support}))
+b = merge({"type":["string","null"], "x-verbatim":True},
+          [{"copy":"u1"}, None, {"copy":"u0"}, ..., None])
+print([o.key_path[-1] for o in b.objects[1:]])
+assert canonical_sha256({"enum":[1]}) == canonical_sha256({"enum":[1.0]})
+assert canonical_sha256({"enum":[1]}) != canonical_sha256({"enum":[True]})'
+```
+
 ---
 
 ### DEV-058 — Order array keys bottom up using owned evidence
 
-`Status`: `PENDING` `Depends On`: `DEV-057` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-057` `Acceptance`:
 `AC-017, AC-018, AC-020, AC-030`
 
 Batch 17 · I-58, I-85
@@ -20254,11 +21013,165 @@ unequal final values. Change only a context heading. Compare local anchors,
 preceding and following neighbors, stable ties, no anchors and nested keys.
 Confirm no parent regrouping from later support.
 
+**Developer result · I-58 and I-85**
+
+- **Cause.** The merge compared key arrays in answer order and sorted
+  them only while emitting the domain. Reversed copies split equal
+  printed codes into two products or joined different products. The
+  emitted code could disagree with its ID. Separately, the ordering
+  lookup fell back to public citations. A context heading or a child's
+  citation could therefore move a record without an owned place. The
+  two original examples passed all four projection checks.
+- **Correction.** In `projecting/places.py`, `ordering_position` selects
+  the earliest owning unit among the item's own places in that answer.
+  Placed furniture counts. Entries, rows and cells share their unit's
+  position. In `projecting/merging.py`, keep this position independently
+  of identification, support and public citations. Pool owned positions
+  across contributors. Direct copies and quotes count through nested
+  arrays up to the next record. With no anchor use the preceding one,
+  otherwise the first following one. Ties and arrays with no anchors
+  retain merge order.
+- **Keys and pointers.** Check eligibility on the original record,
+  then wait for agreement on the array rule. Order eligible key fields
+  from the inside out before matching their parent. Keep the ordered
+  comparison value for IDs. Align later support position by position
+  without sorting those fields again. Combine all remaining fields in
+  original merge order, sort the resulting arrays, then fill and emit
+  pointers. A rejected candidate retains its original order for ordinary
+  merging. Same-answer siblings still match later records in their
+  original sequence even if their final positions change.
+- **Counterexamples.** Reversed copies of printed A,B now produce one
+  Belt with color Red, one A,B ID and both sources at each matching
+  letter. Printed B,A keeps two products and two corresponding IDs.
+  Checked 16 product orders and 96 styled combinations of arrays,
+  lists of lists, objects, nested keyed records and compound values.
+  In 36 further orders each matching contributor had an anchor the
+  other lacked. Pooling their anchors and sorting the key again would
+  have reversed it. Both sources retained the correct pointers. An
+  unrelated B,A product remained distinct. Also checked fallback to
+  places after a later rule change, required fills, escaped and
+  referenced fields, conflicts, duplicate siblings and singletons.
+- **Context.** The 80-token instruction setup gave two windows.
+  Both choices of citation kept Close before Start, including when
+  a child copied the line. Only the local line supplied support for
+  its step. Checked leading, intervening and trailing unanchored
+  items, stable ties, no anchors, placed and context furniture,
+  same-unit entries, earlier explicit support, child fallback and
+  ownership supplied by a later matching window.
+- **Reuse.** All 24 fresh runs with Anthropic, Google and OpenAI
+  Astra stand-ins passed. Seeded 14 temporary runs using the previous
+  merge in memory. Load withheld the seven changed domain and coverage
+  pairs together. The other seven were current. Both estimates planned
+  zero requests without changing files. Sync and async repeats with
+  connections blocked repaired the affected results locally and kept
+  every window answer and cost file unchanged by hash and modification
+  time. The 16 batch 2 Z, AA and AF controls produced identical output
+  before and after.
+- **Cost.** Two windows sent two projection requests without review
+  and four with review, with no retries. Each simulated response had
+  3,000 input and 600 output tokens and zero cache reads or writes.
+  Reviewed projection totaled $0.096 for Anthropic or Google and
+  $0.192 for OpenAI Astra. Unreviewed totals were half those amounts.
+  Actual spend was $0.
+
+**Self-check evidence**
+
+From `/Users/tzz/Projects/private/idi/pydelity` on `tz6/evals`, HEAD
+`4bdc08aba6bbadb25902b96cbeaae2f14bca33d6`. SHA-256 prefixes changed
+from `1ada382876db8187` to `0032d4f9f08b58ff` for merging and
+`c77baee1ddb24ae6` to `12885105f97ce608` for places. Preserved earlier
+changes. Other edits were this plan and `.standards/STATE.md`.
+
+Used `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -u -`
+with dummy credentials, synthetic pages and approved fixtures, temporary
+outputs, the repository provider doubles, nonlocal sockets blocked
+and supplemental rendering stubbed.
+`pytest.main(["-q", "-p", "no:cacheprovider", "-m", "not costs-money", "--tb=line", "--disable-warnings", "--show-capture=no", "tests/pydelity/projecting/test_projection.py"])`
+exited 1 with 46 passes and four failures. The table-picture assertions
+at 2668, 2709 and 2804 also failed at DEV-057. The focused command below
+passed nine. Adding `or lists_of_values` reproduced the new mismatch
+at 969.
+
+**Tester follow-up.** The assertion at 969 expects a context-only
+copy of Part 1 before Line 2. The approved neighbor rule puts it
+immediately after Line 2, where the first contributing answer gave
+it. Replayed the four windows under both merges. The heading moved
+from `/lines/0` to `/lines/1` and its citation and support moved with
+it. Lines 3 and 4, the first window's uncited warning and absence of
+conflicts held. When the owning window also copied Part 1, both
+merges put it first. Neither replay required new requests. Left the
+prior assertion and reference text for their respective owners.
+
+Direct probes used `-B -c` and installed `-I -B -c` without
+`PYTHONPATH` for the latter. Verified the installed files, ran the
+ordering cases, the prior locality, grouping, numeric and missing-key
+controls and `doctest.testmod` with four merge and three places
+examples passing. The following passed with 100% docstring coverage.
+
+```sh
+.venv/bin/ruff check --no-cache --output-format concise src
+.venv/bin/ruff format --no-cache --check src
+.venv/bin/ty check src --output-format concise
+.venv/bin/interrogate -c /dev/null -f 100 src/pydelity/projecting/merging.py src/pydelity/projecting/places.py
+git diff --check HEAD
+node .standards/bin/check.mjs
+```
+
+Developer checks only. Live behavior and the full repository suite
+remain unassessed. No obscured-content recovery, changes to tests,
+reports, source PDFs or saved runs, staging or commit. Preserve frame 1,
+locked `tony`, STEPWISE, AFTER_IMPLEMENTATION, FULL_DELIVERABLE and
+independent verification and review. Pause before DEV-059. Suggested
+commit `fix(projection): order array keys by owned units before grouping`.
+
+**Run the ordering checks offline**
+
+From the repository root, expect nine focused passes. The probe prints
+one ID for equal codes, two for distinct codes, then Close before Start.
+Each support pointer follows its final item and letter. No live requests
+or spending.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' -k 'items_follow or cite_nothing or merged_in_reading_order or rows_of_one_table or one_answer_gives or items_keyed_by_position or copied_from_a_page_tab or steps_keyed or steps_of_a_record' tests/pydelity/projecting/test_projection.py
+env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src .venv/bin/python -B -c 'from pydelity.assembling.schemas import Text
+from pydelity.projecting.merging import merge_answers
+from pydelity.projecting.places import Place, Window, _Printed
+from pydelity.proposing.validators import check_keys, check_keywords, check_verbatim
+
+def merge(words, parts):
+    places, answers = {}, []
+    for i, (unit, word) in enumerate(words.items()):
+        t = Text(language="en", plain=None, plain_styles=[], source_languages=["en"],
+                 styles=[], text=word, translation=None, translation_plain=None,
+                 translation_plain_styles=[], translation_styles=[])
+        places[unit] = Place(furniture=False, holders=(), id=unit, pages=(0,),
+                             parts=(_Printed(leaf=unit, text=t),), position=(i,), within=())
+    item = {"type":"object", "required":["code"], "properties":{"code":{
+        "type":"array", "items":{"type":"string", "x-verbatim":True}}}}
+    rows = {"type":"array", "items":item, "x-key":["code"]}
+    schema = {"type":"object", "properties":{"items":rows}, "required":["items"]}
+    assert not any(check(schema) for check in (check_keys, check_keywords, check_verbatim))
+    for i, (owned, context, order) in enumerate(parts):
+        window = Window(chars=80, chunk=1, chunks=1, context=tuple(context), id=f"w{i}",
+                        nodes={}, shared_headings=(), units=tuple(owned))
+        row = {"$cites":[order[0]], "code":[{"copy":r} for r in order]}
+        answers.append((window, {"items":[row]}))
+    result = merge_answers(answers=answers, places=places, schema=schema, styles=False)
+    assert not result.issues
+    assert [obj.key_path[-1] for obj in result.objects[1:]] == result.value["items"]
+    print([obj.id for obj in result.objects[1:]])
+    print([(s.place, s.pointer) for s in result.support])
+
+for codes in ("ABAB", "ABBA"):
+    merge(dict(zip("abcd", codes)), [("ab", "", "ab"), ("cd", "", "dc")])
+merge({"h":"Start", "a":"Close", "b":"Line"}, [("a", "", "a"), ("b", "h", "h")])'
+```
+
 ---
 
 ### DEV-059 — Publish unique paths for every repeated record base
 
-`Status`: `PENDING` `Depends On`: `DEV-058` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-058` `Acceptance`:
 `AC-017, AC-018, AC-020, AC-030`
 
 Batch 17 · I-29
@@ -20289,11 +21202,912 @@ Run `projecting/test_projection.py`, `report/test_html.py`. Use user `$n` values
 descendants and Unicode. Compare unique compact IDs to paths, pointers, conflict
 links and load. Confirm unchanged IDs for unaffected records.
 
+**Developer result for Group 8**
+
+Completed I-29. The previous merge added `$n` to each repeated base
+without checking the user's fields or the other bases. For user values
+1, 1, 2, records two and three shared an ID. Their descendants and
+conflicts were ambiguous too. A separate counterexample kept the user
+field intact but collided with a numbered place fallback.
+
+Index the sorted records before filling missing properties. Use the
+actual comparison key, earliest identifying place, earliest own place
+or final index. Group all sibling bases by compact sorted Unicode JSON.
+Number every repeat from one in final order. If the base contains `$n` or
+any proposed number would match a sibling base, use one
+`[base, ordinal]` segment for each member of that group. Two numbered objects from different
+bases must still differ on a field other than `$n`. A pair cannot
+equal a property name or an ordinary object segment.
+
+`DomainObject.key_path` accepts the pair as one list item in Python
+and JSON. The schema checks the two positions. The reader requires an
+integer before coercion and a positive count. Objects, nested conflicts
+and `values_differ` details use the same final path. The HTML report
+shows escaped object IDs and links the review and conflict pointers
+to their object using local numbered anchors. No key text enters an
+anchor. A missing target leaves the pointer readable. The existing
+paired readers compare the reconstructed projection. The runner and
+walkthrough consume counts, pointers and citations without parsing ID
+segments. Checked the reference generator in memory only.
+
+**Developer checks**
+
+From the repository root on `tz6/evals` at
+`4bdc08aba6bbadb25902b96cbeaae2f14bca33d6`. SHA-256 prefixes for
+`src/pydelity/projecting/merging.py` changed from `0032d4f9f08b58ff`
+to `d0a90401f573b23a`, `projecting/schemas.py` from `e80a1890da1f96ae`
+to `8cb017d12bb563a9` and `report/html.py` from `162dcc810d9de54f`
+to `2bccae55d51ed3d8`. Other edits were this plan and the state
+continuation. Preserved the earlier work.
+
+- Used `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -u -`
+  with the repository provider doubles, dummy keys, temporary folders,
+  blocked external connections and a stubbed rendering supplement.
+  Before and after,
+  `pytest.main(["-q", "-p", "no:cacheprovider", "-m", "not costs-money", "--tb=line", "--disable-warnings", "--show-capture=no", "tests/pydelity/projecting/test_projection.py", "tests/pydelity/report/test_html.py"])`
+  exited 1 with 61 passes and the same four projection failures. All 15
+  HTML tests passed. The heading order at 969 remains the DEV-058
+  Tester follow-up. The table-picture expectations at 2668, 2709 and
+  2804 also predate this step. No changed failure.
+- Ran direct probes with `-B -c` and the installed package with
+  `.venv/bin/python -I -B -c`. Checked working-tree imports. Compared
+  19,608 sequences of zero to five bases and 240 longer arrays with
+  an independent collision check. A conflict at ordinal 10,000
+  changed all 10,000 segments to pairs. Checked user `$place`, `$index`,
+  `$n`, booleans, large integers, numeric spellings, normalized Unicode,
+  markup, escaped and empty names, nested arrays four levels deep,
+  generated objects and six permutations of interleaved siblings with
+  later conflicts. All matched final values and pointers. Eighteen
+  valid segments round-tripped. Fourteen malformed pairs failed in
+  default, strict and explicitly lax Python and JSON validation.
+  An initial probe found explicit lax mode could coerce a boolean.
+  Checked the incoming count before conversion and repeated these cases.
+- Repeated DEV-057 and DEV-058 numeric, validity, ordering, support and
+  matching probes. All passed, including 5 merge, 3 places, 15 HTML,
+  12 proposal validator, 18 projection validator and 8 fingerprint
+  doctests. Batch 2 Z, AA and AF gave the same output before and after
+  across 16 interruption, preparation failure and retained-work cases.
+- Ran 18 fresh two-page synthetic cases and 12 with the previous merge
+  loaded in memory. Used the Anthropic, OpenAI Astra and Google stand-ins,
+  with and without projection review. Checked user keys 1, 1, 2, unique
+  and ordinary keys, place and index collisions, mixed keys, nested
+  repeats, compound keys and Unicode. The nested case had 25 objects,
+  12 conflicts and 36 HTML links to the intended objects. Compared
+  `objects[].id` with sorted compact path JSON, looked up every final
+  pointer, checked kept fields, support, coverage, issue details and
+  both report tables. Compared numeric spelling with the retained
+  answers. The doubles yielded integer spellings for integral floats.
+  Direct merge probes kept the supplied spelling.
+- Each fresh projection used two producer requests plus two review
+  requests when enabled. Missing-key controls used one additional
+  attempt per window. Each simulated response reported 3,000 input and
+  600 output tokens, zero cache reads and writes. Simulated projection
+  totals ranged from USD 0.048 to 0.288. Actual charges were USD 0.
+  With all connections blocked, `load` withheld eight stale pairs and kept
+  four unaffected pairs. Sync and async estimates planned no calls and
+  changed no files. Local runs republished the eight repairs with no
+  calls, no answer or cost file changes and identical retained values.
+  Verified `project`, `aproject`, `run`, `arun`, reload and repeat.
+  Standalone projection supplies no run record or HTML. Checked those
+  after full execution.
+
+These checks passed with 100% docstring coverage in the changed modules.
+
+```sh
+.venv/bin/ruff check --no-cache --output-format concise src
+.venv/bin/ruff format --no-cache --check src
+.venv/bin/ty check src --output-format concise
+.venv/bin/interrogate -c /dev/null -f 100 src/pydelity/projecting/merging.py src/pydelity/projecting/schemas.py src/pydelity/report/html.py
+git diff --check HEAD
+node .standards/bin/check.mjs
+```
+
+Developer checks only. The full repository suite and live behavior
+remain unassessed. No live requests, recovery of obscured content,
+changes to source PDFs, saved runs, supplementary reports or tests,
+staging or commit. Group 8 ends here. Preserve frame 1, locked `tony`,
+STEPWISE, AFTER_IMPLEMENTATION, FULL_DELIVERABLE and both independent
+assessment gates. Pause before DEV-016. Suggested commit
+`fix(projection): keep repeated record IDs unique without overwriting user keys`.
+
+**Run the ID checks offline**
+
+From the repository root expect four focused passes. The synthetic
+merge then prints three distinct IDs in pointer order. The first two
+end with `[{"$n":1},1]` and `[{"$n":1},2]` as single segments. The
+last retains `{"$n":2}`. No live requests or spending.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src \
+  .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  -k 'one_answer_gives or rows_of_one_table or project_fills_the_schema or report_shows_projection' \
+  tests/pydelity/projecting/test_projection.py tests/pydelity/report/test_html.py
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -c 'from pydelity.projecting.merging import merge_answers
+from pydelity.projecting.places import Place, Window
+from pydelity.projecting.schemas import DomainObject
+
+place = Place(furniture=False, holders=(), id="u", pages=(0,), parts=(),
+              position=(0,), within=())
+window = Window(chars=0, chunk=1, chunks=1, context=(), id="w", nodes={},
+                shared_headings=(), units=("u",))
+item = {"type": "object", "properties": {"$n": {"type": "integer"}},
+        "required": ["$n"]}
+rows = {"type": "array", "items": item, "x-key": ["$n"]}
+schema = {"type": "object", "properties": {"rows": rows}}
+answer = {"rows": [{"$n": n, "$cites": ["u"]} for n in (1, 1, 2)]}
+result = merge_answers([(window, answer)], places={"u": place},
+                       schema=schema, styles=False)
+assert result.value == {"rows": [{"$n": n} for n in (1, 1, 2)]}
+assert not result.issues
+assert len({o.id for o in result.objects}) == 4
+for obj in result.objects[1:]:
+    assert DomainObject.model_validate_json(obj.model_dump_json(), strict=True) == obj
+    print(obj.pointer, obj.id)'
+```
+
+**Major issue review of DEV-053 through DEV-059**
+
+Reopened and corrected DEV-053 and DEV-054 under the approved outcomes.
+The previous checks covered one inherited form, nested choices, local
+partial records, sibling references and actual cycles. The new question
+was whether two independently applicable declarations could change the
+same child, or the same definition could apply at different depths.
+Tested those cases together with the rules for grouping and public IDs.
+
+- **DEV-053.** An inline choice required a copy of a title. A referenced
+  choice allowed a string enum or an object for that title. Its trial
+  treated the copy as the object. Even with the object alternative
+  removed, the form still required a literal string alongside the copy.
+  With one retry the stand-in used two projector and two verifier calls,
+  lost a valid quote correction and reported `shape` and `verifier`.
+  In `projecting/validators.py`, share child forms from matching choices
+  when scoring constraints together. Keep rejected alternatives of the
+  same choice independent. In `projecting/prompts.py`, follow matching
+  properties and items through references and choices. Allow the copy
+  or quote where required by another declaration. Keep ordinary uses
+  and enforce the enum on the resolved text.
+- **DEV-054.** An object requiring a notes array also required an appendix
+  using the same definition. Supplying both empty lists passed. Omitting
+  the outer object cost a second request and left `shape` and
+  `domain_invalid`. The guard treated every repeated reference target as
+  a cycle. In `projecting/validators.py`, compare the active sets of
+  object constraints before choosing branches. Check cycles within a
+  reference chain separately. The same missing object now fills both
+  arrays in one request, without generating citations, support or keys.
+- **Counterexamples.** Both source and installed imports passed 58
+  schema variants with eight answer controls each. Included independent
+  alternatives, escaped names, nested arrays and records, branch order,
+  bare strings, malformed wrappers, unknown places, invented quotes
+  and deferred enums. Checked the generated form with
+  `Draft202012Validator`. Both imports also passed 40 new fill cases,
+  including aliases, closed objects, reuse through ten levels, explicit
+  values and true cycles, plus the previous 63 DEV-054 cases.
+  All 12 copy and quote runs and 15 fill runs passed across Anthropic,
+  OpenAI Astra and Google stand-ins. Valid corrections took one projector
+  and one verifier. A partial quote still left the uncovered text visible.
+  Invalid corrections retained the original. Impossible defaults and
+  cycles kept the missing-field diagnostics.
+- **DEV-055 through DEV-059.** No additional major issue found. Ran 32
+  combinations joining the two fixes with context headings, child
+  boundaries, locality, sibling reuse, grouping and final IDs. Ran all
+  six contributor orders for each of three mixed, ambiguous and unanimous
+  array cases. Repeated numeric, unresolved key, multiset, source,
+  ordering and conflict checks. Included 96 styled key orders, 36
+  frozen orders, 19,608 sibling sequences, 240 longer arrays, one
+  collision at ordinal 10,000, nested paths and report link checks.
+- **Reuse and cost.** Eight temporary runs compared the previous
+  checks and forms loaded in memory with current behavior. A changed
+  check alone rebuilt locally or sent just one changed review. A changed
+  request form required a projector and its enabled reviewer. Unchanged
+  impossible cases sent nothing. Twelve further two-window runs across
+  the three providers kept the neighbor. With unchanged request inputs
+  each corrected check changed only the first review. Simulated a
+  previously missed strict quote failure separately. One projector
+  replaced or exhausted the original. Both estimates matched actual
+  dispatch and kept hashes and times. Load withheld stale domain and
+  coverage together. Reload agreed and blocked-network repeats cost
+  zero requests. Each new response in those twelve runs had one ledger
+  entry, 3,000 input and 600 output tokens and zero cache reads and
+  writes. Estimates ranged from USD 0.040036 to 0.09563. Simulated
+  prices were USD 0.024 on Anthropic and Google, USD 0.048 on Astra.
+  Actual spend was USD 0.
+  The 16 batch 2 Z, AA and AF cancellation, preparation and restart
+  controls gave identical output before, between and after the changes.
+
+**Self-check evidence**
+
+Ran from `/Users/tzz/Projects/private/idi/pydelity` on `tz6/evals`,
+HEAD `4bdc08aba6bbadb25902b96cbeaae2f14bca33d6`. Compared with the
+dirty tree recorded through DEV-059. SHA-256 prefixes in
+`src/pydelity/projecting/` changed from `f6635fc498a6bce8` to
+`d62f8cd1723fe1b2` for prompts and `f1cce0d4ef241f2f` to
+`68884194e813c747` for validators. The other edit was this plan.
+State stayed at `1565216995e542f2`. Used the DEV-059 guarded offline
+Python commands with temporary outputs, dummy credentials and approved
+fixtures. Ran `pytest.main(["-q", "-p", "no:cacheprovider", "-m", "not costs-money", "--tb=line", "--disable-warnings", "--show-capture=no", "tests/pydelity/projecting/test_projection.py", "tests/pydelity/report/test_html.py", "tests/pydelity/proposing/test_domain_schema.py", "tests/pydelity/proposing/test_validators.py"])`.
+Exit 1, 110 passed, six known failures and five warnings. Compared
+with the DEV-059 projection and report baseline and the DEV-057
+schema baseline. At `test_projection.py:969` the context heading
+follows its preceding owned line under the approved rule. The test
+still expects it first. The three table-picture assertions at 2668,
+2709 and 2804 and the two wording assertions at
+`test_domain_schema.py:556,1734` also remain for Tester.
+No new failures. These commands passed with 100% docstring coverage
+in the checked modules.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -m doctest src/pydelity/projecting/{prompts,validators}.py
+.venv/bin/ruff check --no-cache --output-format concise src
+.venv/bin/ruff format --no-cache --check src
+.venv/bin/ty check src --output-format concise
+.venv/bin/interrogate -c /dev/null -f 100 src/pydelity/projecting/validators.py src/pydelity/projecting/prompts.py src/pydelity/projecting/merging.py src/pydelity/projecting/schemas.py src/pydelity/report/html.py
+git --no-optional-locks diff --check HEAD
+node .standards/bin/check.mjs
+```
+
+Developer checks only. Full suite and live behavior remain unassessed.
+No live requests, spending, obscured-content recovery, source PDF or
+saved run changes, edits to tests or other roles' records, staging or
+commits. Keep frame 1, STEPWISE, locked `tony`, AFTER_IMPLEMENTATION,
+FULL_DELIVERABLE and independent verification and review. Pause before
+DEV-016. Suggested commit
+`fix(projection): honor overlapping copy forms and finite schema reuse`.
+
+**Run both reproductions offline**
+
+From the repository root, expect copy and quote acceptance, an enum
+issue only for `Other`, two empty notes arrays and a cycle left missing.
+No provider requests or cost.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B - <<'PY'
+from jsonschema import Draft202012Validator
+from pydelity.projecting.prompts import answer_form
+from pydelity.projecting.validators import empty_values, validate_value, walk_answer
+
+def required(name, field):
+    return {"type": "object", "properties": {name: field}, "required": [name]}
+
+copied = required("title", {"type": "string", "x-verbatim": True})
+text = required("title", {"type": "string", "enum": ["Budget"]})
+record = required("title", {"type": "object"})
+choices = {"anyOf": [text, record]}
+row = {"$ref": "#/$defs/row", "anyOf": [copied]}
+schema = required("row", row) | {"$defs": {"row": choices}}
+for value in ({"copy": "p"}, {"quote": "Budget", "from": ["p"]}):
+    answer = {"$cites": [], "row": {"$cites": ["p"], "title": value}}
+    Draft202012Validator(answer_form(schema)).validate(answer)
+    walked = walk_answer(answer, schema=schema)
+    assert not walked.problems
+    print(walked.cited["/row/title"].kind, "accepted")
+for title in ("Budget", "Other"):
+    checked = validate_value({"row": {"title": title}}, schema=schema)
+    assert bool(checked.problems) == (title == "Other")
+    print(title, [p.condition for p in checked.problems])
+
+ref = {"$ref": "#/$defs/common"}
+common = required("notes", {"type": "array", "items": {"type": "string"}})
+schema = required("details", ref | required("appendix", ref)) | {"$defs": {"common": common}}
+filled = empty_values({}, schema=schema)
+assert filled[0].value == {"notes": [], "appendix": {"notes": []}}
+print(filled[0].value)
+schema["$defs"]["common"] = required("next", ref)
+assert empty_values({}, schema=schema) == []
+print("cycle left missing")
+PY
+```
+
+**Second major issue review of DEV-053 through DEV-059**
+
+The first review checked a form supplied by one choice to another and
+a definition reused at multiple depths. This time, checked choices
+that depend on each other and the IDs of records inside a matched key.
+Both failures reproduced with accepted schemas. Reopened and corrected
+DEV-053 and DEV-059 under their approved outcomes.
+
+- **DEV-053.** One choice supplied the form for the title and required
+  plain text for the label. A referenced choice did the reverse. Each
+  trial needed the other form before either choice could match. With
+  an object alternative, the form accepted a copy and quote but the
+  walk classified both as records. Two producer and two reviewer calls
+  left the wrappers in the domain and lost the correction. An integer
+  alternative also produced final validation failures.
+  In `projecting/validators.py` the first trials now use the same shared
+  child paths as the prompt. Recheck with the forms supplied by the
+  selected choices. Keep provisional and actual trials separate.
+  A cited record with a property called `copy` or `quote` stays a record.
+  Request text, final enum checks and the schema itself are unchanged.
+- **DEV-059.** Matching parent keys keep their ordered contents and
+  align later contributions by position. The code added citations and
+  support at those positions but retained the first nested record’s
+  rule and identifying places. In two valid windows, reversing which
+  window keyed the nested records by name changed both child IDs.
+  A later copy of an earlier heading also failed to supply the earliest
+  place. In `projecting/merging.py` the same function now combines the
+  sources of ordinary and aligned records. Publish a nested key only
+  on agreement about its ordered fields. Keep original own places for
+  fallback when sibling reuse or furniture excludes them from matching.
+  Preserve the parent spelling, order, children, support and pointers.
+- **Counterexamples.** Both import modes passed 164 new form cases
+  covering two and three interdependent choices, nested items, references,
+  nullable fields, malformed forms, invalid sources, genuine records,
+  discriminators and final enums. Both also passed 180 nested ID cases
+  covering three contributors in every order, differing field order,
+  late disagreement, repeated siblings, `$n`, original heading sources,
+  descendant paths, conflict links and strict reload. Sixteen combined
+  cases exercised the two fixes in the same parent key. Repeated the
+  previous form, fill, cycle, locality, grouping, numeric, ordering
+  and collision checks, including 19,608 sibling sequences and 240 longer
+  arrays. No further major issue found.
+- **Dispatch and reuse.** Fifteen fresh projector and correction runs
+  passed across Anthropic, OpenAI Astra and Google stand-ins. Valid
+  corrections required one producer and one reviewer. Invalid quotes
+  retained the original. A final enum issue triggered no new request.
+  Twelve two-window runs seeded the previous checks and merge in memory.
+  A usable answer rebuilt locally or needed one changed review. A newly
+  strict quote failure needed one projector, whether fixed or exhausted.
+  The neighbor stayed in place. Both estimates matched dispatch and
+  preserved files. Each new response had one ledger entry, 3,000 input
+  and 600 output tokens, no cache reads or writes. Estimates for those
+  single jobs ranged from USD 0.04424 to 0.10627. Simulated prices were
+  USD 0.024 on Anthropic and Google, USD 0.048 on Astra.
+- **Publication.** Ran nine fresh and nine seeded two-page cases across
+  the three stand-ins. Load withheld all three stale domain and coverage
+  pairs and retained the six unaffected pairs. With connections blocked,
+  async execution rebuilt the three pairs locally. Checked sync repeat,
+  reload, HTML targets, final values, pointers, source support and unchanged
+  answer and cost bytes. No additional requests. The 16 batch 2 Z, AA and
+  AF restart controls gave identical output before, between and after
+  corrections.
+
+**Self-check evidence**
+
+Ran from `/Users/tzz/Projects/private/idi/pydelity` on `tz6/evals`,
+HEAD `4bdc08aba6bbadb25902b96cbeaae2f14bca33d6` with the first review’s
+working tree. SHA-256 prefixes in `src/pydelity/projecting/` changed
+from `68884194e813c747` to `358956dfbc9c90d7` for validators and
+`d0a90401f573b23a` to `7b3eaa67f192dcf5` for merging. Only other edit
+was this plan. State stayed at `1565216995e542f2`. Used the first review’s
+guarded Python and installed-package commands with temporary outputs,
+dummy credentials, synthetic pages and the approved fixtures. The same
+four-file `pytest.main` command exited 1 with 110 passes, six failures
+and five warnings. After the ID correction repeated projection and HTML
+using the DEV-059 command. Exit 1, 61 passed, four failures, four
+warnings. All failing tests and assertion locations matched the prior
+review. The context heading follows its owned neighbor under the
+approved order at `test_projection.py:969`. Table pictures at 2668,
+2709 and 2804 and provider and furniture wording at
+`test_domain_schema.py:556,1734` remain Tester follow-ups.
+The first review’s Ruff, formatting, ty, Interrogate (100%),
+whitespace and workflow checks passed.
+
+Developer checks only. Full suite and live provider behavior remain
+unassessed. No live requests, spending, obscured-content recovery,
+changes to source PDFs, saved runs, tests or other roles’ records,
+staging or commits. Keep frame 1, locked `tony`, STEPWISE,
+AFTER_IMPLEMENTATION, FULL_DELIVERABLE and both independent gates.
+Pause before DEV-016. Suggested commit
+`fix(projection): resolve interdependent copy forms and reconcile nested record IDs`.
+
+**Run the second review checks offline**
+
+From the repository root, expect `copy quote` followed by
+`/rows/0/meta/parts/0` with `{'$place': 'x'}` in both orders.
+These in-memory checks send no model requests and cost nothing.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B - <<'PY'
+from dataclasses import replace
+from pydelity.projecting.merging import merge_answers
+from pydelity.projecting.places import Place, Window
+from pydelity.projecting.validators import walk_answer
+
+def record(**fields):
+    return {"type": "object", "properties": fields, "required": list(fields)}
+
+def rows(item, key):
+    return {"type": "array", "items": item, "x-key": key}
+
+text = {"type": "string"}
+copy = {**text, "x-verbatim": True}
+other = record(a=record(), b=record())
+first = {"$ref": "#/$defs/second", "anyOf": [other, record(a=copy, b=text)]}
+second = {"type": "object", "anyOf": [other, record(a=text, b=copy)]}
+schema = record(row=first) | {"$defs": {"second": second}}
+answer = {"row": {"$cites": ["x"], "a": {"copy": "x"}, "b": {"quote": "B", "from": ["x"]}}}
+walk = walk_answer(answer, schema=schema)
+assert not walk.problems
+kinds = [walk.cited["/row/" + name].kind for name in ("a", "b")]
+assert kinds == ["copy", "quote"]
+print(*kinds)
+
+def choice(label, key):
+    return record(label={**text, "enum": [label]}, parts=rows(record(name=text), key))
+
+meta = {"type": "object", "anyOf": [choice("A", ["name"]), choice(" A", "position")]}
+schema = record(rows=rows(record(meta=meta), ["meta"]))
+place = Place(furniture=False, holders=(), id="x", pages=(0,), parts=(),
+              position=(0,), within=())
+places = {"x": place, "y": replace(place, id="y", position=(1,))}
+window = Window(chars=0, chunk=1, chunks=1, context=(), id="x", nodes={},
+                shared_headings=(), units=("x",))
+inputs = []
+for ref, label in (("x", "A"), ("y", " A")):
+    item = {"$cites": [ref], "name": "Budget"}
+    row = {"$cites": [ref], "meta": {"$cites": [ref], "label": label, "parts": [item]}}
+    inputs.append((replace(window, id=ref, units=(ref,)), {"rows": [row]}))
+for sequence in (inputs, inputs[::-1]):
+    result = merge_answers(sequence, places=places, schema=schema, styles=False)
+    assert not result.issues and len(result.value["rows"]) == 1
+    child = result.objects[-1]
+    assert child.key_path[-1] == {"$place": "x"}
+    print(child.pointer, child.key_path[-1])
+PY
+```
+
+**Third major issue review of DEV-053 through DEV-059**
+
+The earlier reviews covered overlapping copy forms, terminating references
+and nested IDs. This pass tested two different risks in DEV-054. A finite
+fill could still repeat exponentially, and moving a choice to the enclosing
+array could change whether the same row could be filled. Reopened only
+DEV-054. Corrected both in `src/pydelity/projecting/validators.py`.
+
+- **Repeated work.** Each inherited or alternative trial started the same
+  children again. Nine supplied records with a recursive definition and
+  two choices required 9,841 completion trials. Six records with no valid
+  fill took 1,365. Missing subtrees also repeated when the first child
+  succeeded but another required property ruled out the branch.
+  During one fill, reuse branch selections for the same unfilled location
+  and ordered schema pointers. For absent children reuse successful and
+  impossible results only among branches of one object with the same
+  ancestors. Keep completed copies separate from answer and validation
+  trials. The two supplied cases took nine and six trials. The nine-level
+  missing subtree went from 2,045 visits to 28. Checked successful and
+  impossible paths up to 24 levels, cycles, repeated definitions and
+  different constraints on the same property. Distinct combinations
+  still require individual checks.
+- **Enclosing choices.** The window could demand incompatible requirements
+  from multiple matching array or parent alternatives. The final fill
+  tested completed copies only for records. An array could select the
+  closest impossible branch, leave a fillable field out and produce
+  `domain_invalid`. Try inherited requirements and ordered alternatives
+  on the whole record or array. In a local window check, excuse missing
+  fields only when one matching combination works across all affected
+  items. Share those trials by location and ordered constraints. Preserve
+  other checks, the original evidence and grouping decisions.
+- **Counterexamples.** Enumerated omitted, null, list and object values
+  for two fields around supplied strings and empties. The window, merge
+  and independent `jsonschema.Draft202012Validator` agreed in 6,600
+  cases at the row, array and root levels. At each level 664 admitted a
+  completion and 1,536 did not. Another 360 cases used two rows, up to
+  two extra array levels, inline and escaped references, reversed choices,
+  explicit values, place and field keys. All 120 impossible cases retained
+  diagnostics. Checked first valid values, pointers, ID uniqueness and
+  unchanged inputs. Both import modes passed these 360 cases and the
+  prior form, fill, cycle, locality, mixed array and nested ID controls.
+  Repeated numeric, key validity, ordering, support and conflict controls
+  with the installed package. No other major issue found.
+- **Dispatch and reuse.** Ran 18 fresh one-page cases across the Anthropic,
+  OpenAI Astra and Google stand-ins. Each valid case took one projector and
+  one verifier, including corrections. Each impossible case with review off
+  took two projector attempts and retained `shape` and `domain_invalid`.
+  Generated fields added no support or citations. In 15 two-page runs,
+  seeded the previous validator in memory. Load withheld 12 stale domain
+  and coverage pairs together. Six rebuilt locally and six needed just the
+  changed review. The three impossible cases remained current. Both
+  estimates preserved files and matched dispatch. The unchanged neighbor,
+  reload, ledger and repeats with connections blocked agreed. Single review
+  estimates ranged from USD 0.045884 to 0.10663. Stand-ins reported 3,000
+  input and 600 output tokens per response, zero cache reads and writes,
+  USD 0.024 on Anthropic and Google and USD 0.048 on Astra. The 16 batch 2
+  Z, AA and AF restart controls had identical output before, between and
+  after corrections.
+
+**Self-check evidence**
+
+Ran from `/Users/tzz/Projects/private/idi/pydelity` on `tz6/evals`,
+HEAD `4bdc08aba6bbadb25902b96cbeaae2f14bca33d6` with the second review’s
+working tree. SHA-256 prefixes for projecting validators changed from
+`358956dfbc9c90d7` through `c03c9fe3a770fc2d` to `b461df8f018371d6`.
+The only other edit was this plan, previously `a7f459fe4b9dcbdb`.
+State stayed at `1565216995e542f2`. Used the DEV-054 guarded Python
+commands, temporary outputs, dummy credentials, synthetic pages and
+approved fixtures. Ran `pytest.main` with the first review’s four-file
+arguments and with the focused arguments below. The focused run passed
+six tests. The four-file run exited 1 with 110 passes, six failures
+and five warnings. The same tests failed at the same assertions as
+before. The approved neighbor order differs from the expectation in
+`test_projection.py:969`. Table pictures at 2668, 2709 and 2804 and
+provider and furniture wording in `test_domain_schema.py:556,1734`
+remain Tester follow-ups. Ruff, formatting, ty, 100% Interrogate,
+whitespace and workflow checks passed using the first review’s commands.
+
+Developer checks only. The full suite and live behavior remain unassessed.
+No live requests, spending, obscured-content recovery, changes to source
+PDFs, saved runs, tests or other roles’ records, staging or commits.
+Preserve frame 1, STEPWISE, locked `tony`, AFTER_IMPLEMENTATION,
+FULL_DELIVERABLE and both independent gates. Pause before DEV-016.
+Suggested commit
+`fix(projection): honor enclosing choices and reuse nested fill decisions`.
+
+**Run the third review checks offline**
+
+From the repository root, expect six focused passes. The in-memory
+reproduction prints `{'rows': [{'tags': []}]}` and
+`9 fills in 9 trials`. Neither command sends model requests. Cost $0.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' -k 'empty_value or any_of or verifier_s_correction' tests/pydelity/projecting/test_projection.py
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B - <<'PY'
+from unittest.mock import patch
+from pydelity.projecting import validators
+from pydelity.projecting.merging import merge_answers
+from pydelity.projecting.places import Place, Window
+
+def required(name, child):
+    return {"type": "object", "properties": {name: child}, "required": [name]}
+
+def rows(item):
+    return {"type": "array", "items": item, "x-key": "position"}
+
+tags = {"type": "array", "items": {"type": "string"}}
+item = required("tags", tags)
+choice = {"anyOf": [rows(required("tags", {"type": "null"})), rows(item)]}
+schema = required("rows", rows(item) | choice)
+place = Place(furniture=False, holders=(), id="x", pages=(0,), parts=(),
+              position=(0,), within=())
+window = Window(chars=0, chunk=1, chunks=1, context=(), id="w", nodes={},
+                shared_headings=(), units=("x",))
+answer = {"rows": [{"$cites": ["x"]}]}
+args = {"schema": schema, "places": {"x": place}}
+checks = validators.run_projection_checks(answer, window=window, **args)
+assert not any(checks.values())
+result = merge_answers([(window, answer)], styles=False, **args)
+assert not result.issues and result.value == {"rows": [{"tags": []}]}
+print(result.value)
+
+ref = {"$ref": "#/$defs/node"}
+node = {"type": "object", "properties": {"next": ref},
+        "anyOf": [item, required("notes", tags)]}
+schema = required("tree", ref) | {"$defs": {"node": node}}
+tree = {}
+for _ in range(8):
+    tree = {"next": tree}
+with patch.object(validators, "_fill_trial", wraps=validators._fill_trial) as trial:
+    filled = validators.empty_values({"tree": tree}, schema=schema)
+    assert len(filled) == trial.call_count == 9
+    assert all(x.name == "tags" and x.value == [] for x in filled)
+    print(len(filled), "fills in", trial.call_count, "trials")
+PY
+```
+
+**Fourth major issue review of DEV-053 through DEV-059**
+
+The third review checked how a choice above an array affects missing
+properties. This pass checked a different decision made before filling.
+A copy or quote can fit several alternatives until its text is known.
+Do the same alternatives govern whether records join, which conflict
+is reported and which ID is published? Reopened only DEV-057.
+
+- **Cause and impact.** The resolved key check started at one item,
+  combining the item schemas of competing array or parent alternatives
+  as if all had to hold. Two windows supplied the same valid code
+  `Budget`, by copy and quote. Moving the enum choices up to their array
+  split the record into two place IDs. Both records passed final
+  validation, hiding a count conflict. Complementary partial rows instead
+  gave two incomplete records with `domain_invalid`. In the other
+  direction, rescoring a row in isolation counted missing non-key fields
+  and could select a branch already ruled out by an explicit field.
+  Two invalid keys then joined.
+- **Correction.** In `projecting/validators.py` retain the selected schema
+  paths of each answer choice. In `projecting/merging.py` collect the
+  candidates and check the whole resolved answer once before grouping.
+  Only choices selected for the submitted answer can validate the keys.
+  Require the same ordered fields and every required key descendant.
+  Non-key fields can still come from another window. Keep failed forms
+  and generated empties out of keys. Removed the separate item walk.
+  No change to window checks, prompts, final validation, grouping rules,
+  saved formats or versions.
+- **Counterexamples.** Source and installed imports each passed 576 new
+  cases. The 400 compound key cases included copies, quotes, inline and
+  referenced choices, escaped names, nested arrays and objects, duplicate
+  siblings, user `$n`, supplied and generated empties, invalid enums and
+  disagreeing rules. Another 144 checked partial records and explicit
+  fields excluding an alternative in both branch and contributor orders.
+  The remaining 32 checked choices spanning two rows, including overlapping
+  and incompatible enum sets. Compared output with
+  `jsonschema.Draft202012Validator`, canonical IDs and support pointers.
+  Repeated the earlier form, fill, recursion, locality, numeric, key,
+  ordering, conflict and nested ID controls, including the third review’s
+  360 multi-row cases. No other major issue found.
+- **Publication and reuse.** Ran 12 fresh and 12 seeded two-page cases
+  with Anthropic, OpenAI Astra and Google stand-ins. The previous validator
+  and merge ran in memory for the seeds. Load withheld nine stale domain
+  and coverage pairs and kept three unaffected pairs. With connections
+  blocked, both estimates preserved files and planned zero requests.
+  Async execution rebuilt the stale pairs locally. Checked sync repeat,
+  reload, exact IDs, both sources, conflict and HTML links, unchanged
+  answer and cost bytes and zero new spend. The rejected keys stayed
+  separate with final diagnostics. Each initial run took two projectors,
+  plus two verifiers with review on. Each simulated response recorded
+  3,000 input and 600 output tokens, zero cache reads and writes, and
+  USD 0.024 on Anthropic and Google or USD 0.048 on Astra. All 16 batch 2
+  Z, AA and AF controls gave identical output before and after.
+
+**Self-check evidence**
+
+From `/Users/tzz/Projects/private/idi/pydelity` on `tz6/evals`, HEAD
+`4bdc08aba6bbadb25902b96cbeaae2f14bca33d6` with the third review’s
+working tree. SHA-256 prefixes under `src/pydelity/projecting/` changed
+from `b461df8f018371d6` to `a4fac4e78a6de2ac` for validators and
+`7b3eaa67f192dcf5` to `c4b268ad41e07e60` for merging. Only other edit
+was this plan, previously `3578c606957e9628`. State stayed at
+`1565216995e542f2`. Used the DEV-057 guarded Python and installed-package
+commands with temporary files, dummy credentials, synthetic pages and
+approved fixtures. Used `pytest.main` with the focused arguments below
+and the first review’s four-file arguments. Focused run passed 10 tests.
+The wider run exited 1 with 110 passes, six failures and five warnings.
+All failing tests and assertion locations matched the third review.
+The approved neighbor order differs from `test_projection.py:969`.
+Table pictures at 2668, 2709 and 2804 and provider and furniture wording
+at `test_domain_schema.py:556,1734` remain Tester follow-ups.
+The first review’s Ruff, formatting, ty, 100% Interrogate, whitespace
+and workflow checks passed.
+
+Developer checks only. Full suite and live behavior remain unassessed.
+No live requests, spending, obscured-content recovery, changes to source
+PDFs, saved runs, tests or other roles’ records, staging or commits.
+Keep frame 1, STEPWISE, locked `tony`, AFTER_IMPLEMENTATION,
+FULL_DELIVERABLE and both independent gates. Pause before DEV-016.
+Suggested commit
+`fix(projection): preserve enclosing schema choices when validating record keys`.
+
+**Run the fourth review checks offline**
+
+From the repository root, expect 10 focused passes. The reproduction
+checks that two windows produce one record with both sources and prints
+`["items",{"code":"Budget"}] /items/0/count` for the conflict.
+Neither command sends model requests. Cost $0.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' -k 'keyed or one_answer_gives or steps_of_a_record or any_of or one_grade_merge or cut_into_two_windows' tests/pydelity/projecting/test_projection.py
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B - <<'PY'
+from pydelity.assembling.schemas import Text
+from pydelity.projecting.merging import merge_answers
+from pydelity.projecting.places import Place, Window, _Printed
+
+def rows(word):
+    key = {"type": "string", "x-verbatim": True, "enum": [word]}
+    row = {"type": "object", "required": ["code"], "properties": {"code": key}}
+    return {"type": "array", "x-key": ["code"], "items": row}
+
+choices = {"anyOf": [rows("Report"), rows("Budget")]}
+schema = {"type": "object", "properties": {"items": choices}}
+places, answers = {}, []
+for i, ref in enumerate(("a", "b")):
+    text = Text(language="en", source_languages=["en"], text="Budget",
+                styles=[], plain=None, plain_styles=[], translation=None,
+                translation_styles=[], translation_plain=None,
+                translation_plain_styles=[])
+    places[ref] = Place(furniture=False, holders=(), id=ref, pages=(i,),
+                        parts=(_Printed(leaf=ref, text=text),), position=(i,), within=())
+    window = Window(chars=6, chunk=1, chunks=1, context=(), id=ref, nodes={},
+                    shared_headings=(), units=(ref,))
+    code = {"quote": "Budget", "from": [ref]} if i else {"copy": ref}
+    row = {"$cites": [ref], "code": code, "count": i}
+    answers.append((window, {"items": [row]}))
+
+result = merge_answers(answers, places=places, schema=schema, styles=False)
+assert result.value == {"items": [{"code": "Budget", "count": 0}]}
+conflict, = result.conflicts
+assert conflict.object == result.objects[1].id == '["items",{"code":"Budget"}]'
+assert {s.place for s in result.support if s.pointer == "/items/0/code"} == {"a", "b"}
+print(conflict.object, conflict.pointer)
+PY
+```
+
+**Fifth major issue review of DEV-053 through DEV-059**
+
+Earlier reviews covered choices that share child forms, missing fields,
+resolved keys and nested IDs. This pass tested what the projector and
+reviewer are told when a single field can hold either a record or copied
+text. Reopened only DEV-053.
+
+- **Cause.** A copy or quote represents a string as an object. The form
+  applied the domain record’s required fields and citation property to
+  that object, while the copy and quote forms forbade extra fields.
+  Even a string with `additionalProperties: false` could have no legal
+  copy. Conversely a string constraint on a reference or choice could
+  disappear from the form and admit a genuine record. The answer check
+  still distinguished these inputs.
+- **Correction.** In `src/pydelity/projecting/prompts.py`, track whether a
+  copy path also has a record declaration. Keep the reference or choice
+  supplying the copy form. Describe constraints on resolved text and use
+  JSON Schema conditions for the ordinary value’s constraints. A cited
+  record with its own `copy` or `quote` field still has to satisfy the
+  record schema. Preserved the input schema, checks, final enum boundary,
+  version numbers and fingerprint algorithm. Changing the form changes
+  the actual request fingerprint.
+- **Counterexamples.** Both import modes passed 3,120 form checks using
+  `jsonschema.Draft202012Validator` on 312 accepted schemas. Included
+  closed and untyped declarations, inline and escaped references, choices
+  in both orders, nested arrays, citation and attribution name collisions,
+  genuine records, reading forms and malformed answers. Compared the prior
+  form in memory. It rejected valid copies and quotes for 216 schemas and
+  admitted excluded records for 24. All 72 controls had unchanged canonical
+  forms. Checked actual answers, merge and public IDs for 288 copies,
+  288 quotes and 168 records. Missing sources and invalid quotes kept
+  their diagnostics. Another 96 two-window cases per import mode checked
+  both source orders, grouping, support pointers and IDs. Repeated earlier
+  form, fill, recursion, locality, ordering and ID controls, including
+  the fourth review’s 576 key cases. No further major issue found.
+- **Requests and reuse.** Ran 21 fresh cases and 15 seeded runs across
+  Anthropic, OpenAI Astra and Google stand-ins. Inspected both request
+  forms. Valid corrections took one producer and one verifier. An enum
+  failure stayed local. An invalid quote took a second verifier and kept
+  the original with its coverage gap. The ordinary record without the
+  heading text retained its coverage gap too. In nine changed-form runs
+  load withheld domain and coverage together. Both estimates planned
+  one producer and its enabled reviewer, matching dispatch with zero
+  check retries. Estimates ranged from USD 0.03702 to 0.18517. Each
+  simulated response recorded 3,000 input and 600 output tokens, zero
+  cache reads and writes, USD 0.024 on Anthropic and Google or USD 0.048
+  on Astra. The six unchanged forms and all unchanged repeats used
+  zero requests. Checked file snapshots, cost entries, sync and async
+  execution and reload. All 16 batch 2 Z, AA and AF controls returned
+  identical output before and after.
+
+**Self-check evidence**
+
+From `/Users/tzz/Projects/private/idi/pydelity` on `tz6/evals`, HEAD
+`4bdc08aba6bbadb25902b96cbeaae2f14bca33d6` with the fourth review’s
+working tree. SHA-256 prefixes for projecting prompts changed from
+`d62f8cd1723fe1b2` to `9da29ab06effbf11`. The only other edit was this
+plan, previously `5b252a5b9ea66b07`. State stayed at `1565216995e542f2`.
+Used the DEV-053 guarded Python and installed-package commands with
+temporary outputs, dummy credentials, synthetic pages and approved
+fixtures. Ran `pytest.main` with the focused arguments below and the
+first review’s four-file arguments. Focused run passed six tests.
+The wider run exited 1 with 110 passes, six failures and five warnings.
+The failing tests and assertion locations matched the fourth review.
+The approved neighbor order differs from `test_projection.py:969`.
+Table pictures at 2668, 2709 and 2804 and provider and furniture wording
+at `test_domain_schema.py:556,1734` remain Tester follow-ups.
+Eleven prompt doctests per import mode and the first review’s Ruff,
+formatting, ty, 100% Interrogate, whitespace and workflow checks passed.
+
+Developer checks only. The full suite and live behavior remain unassessed.
+No live requests, spending, obscured-content recovery, changes to source
+PDFs, saved runs, tests or other roles’ records, staging or commits.
+Keep frame 1, STEPWISE, locked `tony`, AFTER_IMPLEMENTATION,
+FULL_DELIVERABLE and both independent gates. Pause before DEV-016.
+Suggested commit
+`fix(projection): separate record requirements from verbatim answer forms`.
+
+**Run the fifth review checks offline**
+
+From the repository root, expect six focused passes. The reproduction
+prints `True True True False False` for a copy, a quote, a complete
+record, a record without citations and one missing a required field.
+Neither command sends model requests. Cost $0.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' -k 'any_of or verifier_s_correction or records_without_an_object_type or items_of_two_record_kinds' tests/pydelity/projecting/test_projection.py
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B - <<'PY'
+from jsonschema import Draft202012Validator
+from pydelity.projecting.prompts import answer_form
+
+text = {"type": "string", "x-verbatim": True}
+note = {"type": "object", "required": ["copy", "approved"],
+        "properties": {"copy": {"type": "string"}, "approved": {"type": "boolean"}},
+        "additionalProperties": False}
+field = {"type": ["string", "object"], "anyOf": [{"$ref": "#/$defs/text"}, note]}
+schema = {"type": "object", "properties": {"value": field}, "$defs": {"text": text}}
+form = Draft202012Validator(answer_form(schema))
+def accepts(value):
+    return form.is_valid({"$cites": ["a"], "value": value})
+
+checks = [
+    accepts({"copy": "a"}),
+    accepts({"quote": "Budget", "from": ["a"]}),
+    accepts({"$cites": ["a"], "copy": "file", "approved": False}),
+    accepts({"copy": "file", "approved": False}),
+    accepts({"$cites": ["a"], "copy": "file"}),
+]
+assert checks == [True, True, True, False, False]
+print(*checks)
+PY
+```
+
+**Sixth major issue review of DEV-053 through DEV-059**
+
+No new major defect, redundancy or contradiction found. The earlier
+corrections depended on keeping each answer’s schema and evidence
+until the relevant decision. Checked two ways that context could be
+lost despite correct results for single records or pairs.
+
+- A record can overlap several groups. It must join the first eligible
+  group without combining those groups or admitting two siblings from
+  one answer. Independently calculated membership from the original
+  sibling counts, windows, keys and places. Used five windows with
+  heading sets `(a,b) (ab,c) (ac,b) (b,c,c) (bc,a)`, shared furniture and
+  distinct owned places. Checked all 120 window orders, direct citations
+  and nested arrays of copies or quotes, place rules, equivalent Unicode
+  `$n` keys, omitted keys and both reading orders. In 2,160 cases there
+  were 6,828 decisions with competing eligible groups and 6,078 with
+  a same-answer exclusion. All 9,486 resulting records and 5,100 conflicts
+  matched the expected order, first values, sources, IDs and pointers.
+  Omitted keys were merge controls with incomplete inputs.
+- A recursive definition can denote a copied string or a cited record
+  whose own `copy` property requires verbatim text. Checked both branch
+  orders and both forms at depths zero through five with inline, escaped
+  and overlapping references. All 432 Draft 2020-12 form decisions agreed,
+  including rejected malformed copies and missing record citations.
+  All 96 valid answers passed projection checks, merge, final validation
+  and key ID checks. Neither experiment mutated its inputs.
+
+**Self-check evidence**
+
+From `/Users/tzz/Projects/private/idi/pydelity` on `tz6/evals`, HEAD
+`4bdc08aba6bbadb25902b96cbeaae2f14bca33d6`. Verified the fifth review’s
+unchanged working tree, including projecting prompts `9da29ab06effbf11`,
+validators `a4fac4e78a6de2ac`, merging `c4b268ad41e07e60` and state
+`1565216995e542f2`. Only this plan changed from `8b83ace270523118`.
+Counts above are per import mode. Used DEV-053’s guarded source and
+installed Python commands with synthetic inputs. Ran the focused
+arguments below via guarded `pytest.main` with offline stand-ins.
+13 passed, 37 deselected, one pytest import warning. The first review’s
+Ruff, formatting, ty, 100% Interrogate, whitespace and workflow checks
+passed. Inspected the six previous wider-run failures at the locations
+recorded above. The previous heading order, table picture and wording
+expectations remain for Tester. Did not repeat the wider run or assess
+the full suite or live behavior.
+
+No changes to product code, tests, other roles’ records, source PDFs or
+saved runs. No live calls, spending, obscured-content recovery, staging
+or commits. Keep frame 1, STEPWISE, locked `tony`, AFTER_IMPLEMENTATION,
+FULL_DELIVERABLE and independent verification and review. Pause before
+DEV-016. Suggested commit
+`docs(development): record the sixth Group 8 correctness review`.
+
+**Run the sixth review checks offline**
+
+From the repository root, expect 13 focused passes. The example prints
+`[4, 0, 1]`, one conflict at `/rows/1/v` with values `[0, 2, 3]` and two
+numbered `a` segments followed by one `b`. No model requests. Cost $0.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' -k 'keyed or one_answer_gives or steps_of_a_record or any_of or one_grade_merge or cut_into_two_windows or verifier_s_correction or records_without_an_object_type or items_of_two_record_kinds' tests/pydelity/projecting/test_projection.py
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B - <<'PY'
+import json
+from pydelity.projecting.merging import merge_answers
+from pydelity.projecting.places import Place, Window
+
+places = {p: Place(id=p, furniture=False, holders=(), within=(), pages=(0,),
+                   position=(i,), parts=()) for i, p in enumerate("ab43210")}
+item = {"type": "object", "properties": {"v": {"type": "integer"}}}
+schema = {"type": "object", "properties": {
+    "rows": {"type": "array", "items": item, "x-key": "position"}}}
+answers = []
+for i, rows in enumerate((("0a", "1b"), ("2ab",), ("3b", "4a"))):
+    window = Window(id=str(i), units=tuple(row[0] for row in rows),
+                    context=("a", "b"), shared_headings=(), nodes={},
+                    chars=50, chunk=1, chunks=1)
+    answers.append((window, {"rows": [
+        {"$cites": list(row), "v": int(row[0])} for row in rows]}))
+out = merge_answers(answers, places=places, schema=schema, styles=False)
+print([row["v"] for row in out.value["rows"]])
+print([(c.pointer, [v.value for v in c.values]) for c in out.conflicts])
+print([json.loads(o.id)[-1] for o in out.objects[1:]])
+PY
+```
+
 ---
 
 ### DEV-016 — Credit only surviving payloads at final pointers
 
-`Status`: `PENDING` `Depends On`: `DEV-059, DEV-035, DEV-051, DEV-014`
+`Status`: `DONE` `Depends On`: `DEV-059, DEV-035, DEV-051, DEV-014`
 `Acceptance`:
 `AC-017, AC-018, AC-019, AC-020, AC-021, AC-023, AC-027, AC-028, AC-029, AC-030`
 
@@ -20325,11 +22139,183 @@ real mark beside copied words, blank payloads, malformed bare string, valid
 copy, quote, zero and false. Inspect exact components, pointers, bases, state
 and link gaps. Remove one contribution and compare all outputs.
 
+**Developer result for DEV-016**
+
+- **Cause.** Reproduced [F-028](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-028)
+  with AE on the current place representation. A boolean pointing at
+  ordinary text got mark credit for `[0, 24)` and `[0, 6)`. Blank strings
+  could carry marks, checked states, pictures and links. The attribution
+  code enumerated scalars without the answer walk. A bare verbatim
+  string with extra words failed shape but still covered `[0, 16)`,
+  even with a separate value claim.
+- **Change.** In `projecting/validators.py` keep the pointers of failed
+  copy forms from the selected constraints. In `projecting/support.py`
+  use that walk for both explicit claims and direct record inference.
+  Keep zero and false. Skip blank strings and malformed verbatim values.
+  Require a complete mark for a boolean fragment, a matching checked
+  state for a state claim and the visible assembled picture and cell
+  for a link. Invalid pointers and qualifiers use the existing strict
+  shape or places checks. Missing content alone gives no retry.
+- **Trace.** In `projecting/merging.py` keep bare values as submitted.
+  Only malformed wrappers resolve to null for a form failure.
+  `_read` attaches each answer's eligible origins to that contributor.
+  The existing grouping and `_with_support` keep matched contributions
+  together. Discarded conflicts and fills give none. `_emit` assigns
+  final pointers after ordering. In `projecting/projection.py` the
+  separate window citation check uses the same eligibility for value
+  claims. Public object citations, IDs, answer form, schema, prompts
+  and versions are unchanged.
+- **Repeated checks.** A rejected number under a nullable verbatim
+  `anyOf` still counted if no branch admitted its type. A misplaced
+  array could also contain records that restarted inference. Preserved
+  the failed form in both cases. All 168 malformed cases and 42 valid
+  alternatives passed, including references, nested choices, scalar
+  arrays, records and explicitly permitted numbers and booleans.
+  Checked 560 combinations of copy, quote, malformed input, collisions,
+  escaped names, array depth, references, styles and explicit claims.
+  Six mixed-type controls, 40 payload checks, 32 malformed or unseen
+  claims, 32 cell and ambiguity checks and a generated default control
+  passed in each import mode.
+- **Selection.** Twelve three-window comparisons covered every window
+  order with styles off and on. Checked reordering, equal values from
+  distinct places, null, false versus zero, the earliest conflicting
+  copy, nested arrays and escaped final pointers. Removed each of 17
+  synthetic states across three rows and 60 independently cited picture
+  descriptions in turn. Only the removed source lost support.
+- **Publication.** In 24 fresh runs on the Anthropic Opus 5.5, OpenAI
+  Astra and Google Gemini 4 Carbon stand-ins, a valid answer gave nine
+  support entries. The direct 100 left `[0, 2)` missing in `10 100`.
+  The retained invalid answer gave four shape and two places failures,
+  two supported components and seven gaps. Blank properties without
+  claims gave gaps alone. Invalid corrections exhausted two retries and
+  preserved the original. A valid correction replaced the invalid
+  answer. Eight further one-at-a-time changes isolated each loss,
+  including the link alone. Compared values, strings, objects, support,
+  gaps, domain issues, run review, coverage HTML, load and restart.
+- **Saved work.** Used the entry `support.py` from HEAD in memory with
+  the original record input to seed temporary results. In 21 comparisons
+  across the three providers, sync and async estimates agreed and left
+  files unchanged. Stale pairs were withheld together. With zero check
+  retries, a new strict cause planned and used one projector even if
+  the old answer already had another failure. The estimate was USD
+  0.041308 to 0.09121. Local credit changes, rejecting a formerly
+  accepted correction and unchanged restarts after exhaustion sent
+  nothing. Simulated replies used 3,000 input and 600 output tokens,
+  zero cache reads and writes, USD 0.024 or 0.048 each. Three more
+  nullable-choice runs confirmed local rebuild, fresh projector and
+  rejected correction respectively. Real cost was USD 0.
+- **Interruption controls.** All 16 batch 2 comparisons matched with
+  the entry and current attribution rules. Z cancellation and AA forced
+  failure withheld stale outputs. Estimates preserved the index.
+  Unchanged resumes sent nothing. Changed neighbors took two extractors
+  and a supplied schema one mapper. AF retained the compatible first
+  break, including with a partial selection. Seeded each folder separately
+  after copied ownership was refused and used the string page selector
+  after the harness supplied a list.
+
+**Self-check evidence**
+
+From `/Users/tzz/Projects/private/idi/pydelity` on `tz6/evals` at
+`4bdc08aba6bbadb25902b96cbeaae2f14bca33d6`, preserved the Group 8 working
+tree. Entry plan and state SHA-256 prefixes were `0452b59403603f10` and
+`1565216995e542f2`. Under `src/pydelity/projecting/`, `support.py`
+changed from `d38b56925cde76ff` to `c5f04394b3c7b6c0`, `validators.py`
+from `a4fac4e78a6de2ac` to `09fae088a12927d0`, `merging.py` from
+`c4b268ad41e07e60` to `5fb81271a05ac65f` and `projection.py` from
+`e73ff178d68edd6f` to `3e2f3d66250f393a`. The other edits for DEV-016 are
+this plan and `.standards/STATE.md`.
+
+Used `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -u -c`
+for inline checks on Python 3.13.9 with external sockets blocked,
+dummy keys, loopback stand-ins, temporary outputs, synthetic inputs
+and the approved batch 2 scan. Supplemental rendering was disabled
+and stubbed in the final runs. Repeated the in-memory checks and 23
+`doctest.testmod` examples with `-I -B -u -c` and no `PYTHONPATH`.
+Both imports resolved to the assessed files.
+
+Before and after, guarded
+`pytest.main(["-q", "-p", "no:cacheprovider", "-m", "not costs-money", "--tb=line", "--disable-warnings", "--show-capture=no", "tests/pydelity/projecting/test_projection.py"])`
+exited 1 with 46 passes and the same four failures. Line 969 expects
+a context-only heading to sort first. Lines 2668, 2709 and 2804 use
+picture boxes outside the referenced tables. The three picture
+assertions passed with the pictures inside the tables in memory.
+Keep the existing test follow-ups for Tester. The focused selection
+below passed eight, with 42 deselected. Ruff checks, formatting, ty,
+Interrogate at 100%, whitespace and workflow checks passed.
+
+```sh
+.venv/bin/ruff check --no-cache --output-format concise src
+.venv/bin/ruff format --check --no-cache src
+.venv/bin/ty check src --output-format concise
+.venv/bin/interrogate -c /dev/null -f 100 src/pydelity/projecting/{support,projection,merging,validators}.py
+git diff --check HEAD
+node .standards/bin/check.mjs
+```
+
+Developer feedback only. No full suite, Windows, Python 3.14 or live
+assessment. No changes to tests, reports, PDFs, existing runs or other
+roles' records. No obscured-content recovery, spending, staging or
+commit. Reviewer retains disposition of the finding. Keep frame 1, STEPWISE,
+locked `tony`, AFTER_IMPLEMENTATION, FULL_DELIVERABLE and independent
+verification and review. Pause before DEV-060. Suggested commit
+`fix(projection): credit only surviving values with valid attribution`.
+
+**Run the attribution checks offline**
+
+From the repository root, expect eight focused passes. The in-memory
+example gives a places failure and two shape failures without credit.
+The last three cases give copy, value and record credit at `/answer`.
+The mark leaves the adjacent word missing. No live calls. Cost USD 0.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' -k 'a_number_cited or an_equal_value or a_crossing_answer or a_checkbox_and_a_radio or verifier_s_correction or coverage_lists or a_null_from_one_window or every_record_gets' tests/pydelity/projecting/test_projection.py
+sed -n '/^# Begin offline attribution check$/,/^# End offline attribution check$/p' .standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md | env PYTHONPATH=src .venv/bin/python -B -
+```
+
+```python
+# Begin offline attribution check
+from pydelity.assembling.schemas import Text
+from pydelity.projecting.merging import merge_answers
+from pydelity.projecting.places import Place, Window, _Printed
+from pydelity.projecting.support import unsupported
+from pydelity.projecting.validators import run_projection_checks
+
+w = Window(chars=60, chunk=1, chunks=1, context=(), id="w", nodes={},
+           shared_headings=(), units=("u",))
+cell = "u/r0/c0"
+copy = {"type": "string", "x-verbatim": True}
+for printed, field, value, fragment in [
+    ("10 100", {"type": "boolean"}, True, "10 100"),
+    ("☑", {"type": "string"}, " ", "☑"),
+    ("Start", copy, "Never Start", None),
+    ("Start", copy, {"copy": cell}, None),
+    ("☐ Agree", {"type": "boolean"}, False, "☐"),
+    ("0", {"type": "integer"}, 0, None),
+]:
+    text = Text(language="en", plain=None, plain_styles=[], source_languages=["en"],
+                styles=[], text=printed, translation=None, translation_plain=None,
+                translation_plain_styles=[], translation_styles=[])
+    place = Place(furniture=False, holders=(), id=cell, pages=(0,),
+                  parts=(_Printed(leaf=cell, text=text),), position=(0, 1, 0),
+                  within=("u", "u/r0"))
+    schema = {"type": "object", "properties": {"answer": field}}
+    answer = {"$cites": [cell], "answer": value}
+    if fragment:
+        answer["$supports"] = [dict(occurrence=0, place=cell,
+                                    pointer="/answer", text=fragment)]
+    checks = run_projection_checks(answer, places={cell: place}, schema=schema, window=w)
+    result = merge_answers([(w, answer)], places={cell: place}, schema=schema, styles=False)
+    print([k for k, v in checks.items() if v], repr(result.value["answer"]),
+          [(s.pointer, s.basis, s.component) for s in result.support],
+          [(g.component, g.start, g.end) for g in unsupported(place, support=result.support)])
+# End offline attribution check
+```
+
 ---
 
 ### DEV-060 — Account for each contributing occurrence once
 
-`Status`: `PENDING` `Depends On`: `DEV-016` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-016` `Acceptance`:
 `AC-017, AC-018, AC-020, AC-021, AC-029`
 
 Batch 18 · I-67
@@ -20357,11 +22343,159 @@ overlapping fragment claims, a complete value and distinct payloads. Keep
 missing digits visible. Repeat the direct 10 beside 100 control and inspect
 emitted offsets and reload.
 
+**Developer result for DEV-060**
+
+- **Cause.** Reproduced I-67 from `artifacts/issues_to_fix.md` lines
+  1876–1898 and `artifacts/issues_validation.md` lines 1785–1800. Each
+  fragment compared against the whole value. Unioning the answers then
+  hid the missing digits of `1010` and `111`. Separate windows could do
+  the same thing after their equal values merged.
+- **Change.** Keep the normalized words and actual source positions with
+  each contributor. After grouping, conflicts and ordering, reconcile
+  each surviving scalar separately for each leaf. Deduplicate positions
+  for each word. If the value contains the word k times, a position is
+  certain when fewer than k distinct matches omit it. This intersects
+  ambiguous alternatives without enumerating combinations. Keep split
+  pieces of a complete matching word within the cited offsets. Preserve
+  independent sources, separate payloads and the existing copy and
+  quote paths. No inference from the public object citations.
+- **Repeated checks.** Found a case where explicit claims for the two
+  halves of `1010` took credit from a direct record match for a different
+  word in `10 1010`. Intersect each word's matches before assigning its
+  basis. A complete `1010` cited in two halves also needed the surrounding
+  word to establish the match. The separate `10` in `10 100` cannot match
+  the `100` in the value. Checked individual and combined fragments,
+  overlapping ranges, punctuation, unrelated words and mixed bases.
+- **Positions and origins.** Compared 20,480 cases with exhaustive
+  choices, 2,628 repeated claims with reversals and duplicates, and
+  32,768 whole-word controls from the earlier
+  [F-003](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-003)
+  check. All passed. Another 106 merge cases covered NFC, Hangul,
+  Devanagari, escaped nested array pointers, distinct equal payloads,
+  conflicting contributors, independent leaves and source order.
+  Repeated the DEV-016 in-memory checks, including the 17 states and
+  60 pictures removed one at a time. All 24 doctest examples passed.
+- **Publication and cost.** On the Opus 5.5, Astra and Gemini 4 Carbon
+  stand-ins, 51 fresh cases checked projector answers, verifier
+  corrections, paired output, review, coverage HTML, reload and repeat.
+  A shortened `10` with both claims remains the accepted answer with a
+  visible gap. No coverage retry. Absent `17`, a missing occurrence,
+  punctuation alone inside a number and an unrelated fragment preserved
+  the original after two verifier retries. Across 21 saved cases seeded
+  with the entry `support.py` in memory, nine stale pairs were withheld
+  together and rebuilt locally. The other twelve stayed available.
+  The window files stayed unchanged. All 21 used zero requests.
+- **Changed checks.** In 12 more saved cases the complete split value
+  became eligible. Nine reused the original or rechecked a retained
+  correction locally. Three changed the failures shown to an enabled
+  verifier. Only that review was planned and sent, one simulated request
+  per case. Estimates were USD 0.04028 to 0.08913. Simulated replies cost
+  USD 0.024 or 0.048 each. Sync and async estimates agreed without file
+  changes. The 21 DEV-016 comparisons with the HEAD attribution rules
+  still separated newly strict producer failures from local changes and
+  rejected corrections. Unchanged repeats sent nothing. All 16 batch 2
+  Z, AA and AF interruption and restart controls matched the entry rules.
+
+**Self-check evidence**
+
+From `/Users/tzz/Projects/private/idi/pydelity` on `tz6/evals` over
+`4bdc08aba6bbadb25902b96cbeaae2f14bca33d6`, preserved the dirty tree
+including DEV-016. Entry plan and state SHA-256 prefixes were
+`97858b29a1daa0dc` and `664910f80afa6240`. In `src/pydelity/projecting/`,
+`support.py` changed from `c5f04394b3c7b6c0` to `674fdddb49aa5ed6`,
+`positions.py` from `9f972fbbe528b3ee` to `2f863003878b0cac` and
+`merging.py` from `5fb81271a05ac65f` to `502c08969e95bd8a`.
+SHA-256 of `git diff HEAD -- src/pydelity` was
+`96322c14d49c0f6e77437cc4cc4ac8b981ed5bfba1df4147bd100e834bc61fd9`.
+
+Used the [DEV-016](#dev-016--credit-only-surviving-payloads-at-final-pointers)
+Python 3.13.9 commands, socket guard, disabled supplemental rendering
+and stub, isolated temporary fixtures and both source and installed
+imports. The full projection file before and after gave 46 passes and
+the same four failures, heading order on line 969 and disjoint picture
+fixtures on lines 2668, 2709 and 2804. The same focused selection gave
+eight passes. The static checks below passed.
+
+```sh
+.venv/bin/ruff check --no-cache --output-format concise src
+.venv/bin/ruff format --check --no-cache src
+.venv/bin/ty check src --output-format concise
+.venv/bin/interrogate -c /dev/null -f 100 src/pydelity/projecting/{support,positions,merging}.py
+git diff --check HEAD
+node .standards/bin/check.mjs
+```
+
+Developer checks only. No full suite, Windows, Python 3.14 or live
+assessment. Tests, source PDFs, saved runs and reports are untouched.
+No obscured-content recovery, spending, staging or commit. Keep frame 1
+and independent verification and review. Pause before DEV-017.
+Suggested commit
+`fix(projection): count each surviving word occurrence once per source`.
+
+**Run the occurrence checks offline**
+
+Run from the repository root. No model requests. Cost USD 0. A single
+or duplicated first claim leaves `[2, 4)` missing. Competing halves leave
+`[0, 4)` missing even across windows. Only `[1, 2)` is certain for the
+overlap in `111`. The complete split value leaves no gap. The direct
+record control leaves `[0, 2)` missing.
+
+```sh
+sed -n '/^# Begin offline occurrence check$/,/^# End offline occurrence check$/p' .standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md | env PYTHONPATH=src .venv/bin/python -B -
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' tests/pydelity/projecting/test_projection.py
+```
+
+```python
+# Begin offline occurrence check
+from dataclasses import replace
+
+from pydelity.assembling.schemas import Text
+from pydelity.projecting.merging import merge_answers
+from pydelity.projecting.places import Place, Window, _Printed
+from pydelity.projecting.support import unsupported
+from pydelity.projecting.validators import run_projection_checks
+
+cell = "u/r0/c0"
+schema = {"properties": {"total": {"type": "integer"}}, "type": "object"}
+window = Window(chars=60, chunk=1, chunks=1, context=(), id="w", nodes={},
+                shared_headings=(), units=("u",))
+for printed, value, fragment, windows in [
+    ("1010", 10, "10", [(0,)]),
+    ("1010", 10, "10", [(0, 0)]),
+    ("1010", 10, "10", [(0, 1)]),
+    ("1010", 10, "10", [(0,), (1,)]),
+    ("111", 11, "11", [(0, 1)]),
+    ("1010", 1010, "10", [(0, 1)]),
+    ("10 100", 100, "", [()]),
+]:
+    text = Text(language="en", plain=None, plain_styles=[], source_languages=["en"],
+                styles=[], text=printed, translation=None, translation_plain=None,
+                translation_plain_styles=[], translation_styles=[])
+    place = Place(furniture=False, holders=(), id=cell, pages=(0,),
+                  parts=(_Printed(leaf=cell, text=text),), position=(0, 1, 0),
+                  within=("u", "u/r0"))
+    answers = []
+    for n, occurrences in enumerate(windows):
+        w = replace(window, id=f"w{n}")
+        answer = {"$cites": [cell], "total": value, "$supports": [
+            {"occurrence": i, "place": cell, "pointer": "/total", "text": fragment}
+            for i in occurrences
+        ]}
+        checks = run_projection_checks(answer, places={cell: place}, schema=schema, window=w)
+        assert not any(checks.values())
+        answers.append((w, answer))
+    result = merge_answers(answers, places={cell: place}, schema=schema, styles=False)
+    print(printed, value, windows,
+          [(s.pointer, s.basis, s.start, s.end) for s in result.support],
+          "missing", [(g.start, g.end) for g in unsupported(place, support=result.support)])
+# End offline occurrence check
+```
+
 ---
 
 ### DEV-017 — Report missing marks and numeric content by position
 
-`Status`: `PENDING` `Depends On`: `DEV-060, DEV-052` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-060, DEV-052` `Acceptance`:
 `AC-012, AC-013, AC-018, AC-019, AC-020, AC-021, AC-029, AC-032, AC-034`
 
 Batch 9 · I-31, I-43
@@ -20392,11 +22526,163 @@ comma, slash, colon, percent and per mille. Compare quote, direct record and
 explicit attribution. Check the saved pair and HTML for the same gaps and zero
 coverage requests.
 
+**Developer result for DEV-017**
+
+- **Cause.** Reproduced [F-027](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-027)
+  with AE, I-31 and I-43. Each normalized character had the range of
+  its entire combining group. Word comparison discarded punctuation
+  between digits and the gap calculation skipped it again. A complete
+  Unicode minus could also be left unsupported.
+- **Change.** Use the same decomposition map for styles and quote
+  credit in `projecting/positions.py`, where DEV-052 moved it. A printed
+  character that expands to several normalized characters needs every
+  piece. Combine those pieces only at surviving pointers in
+  `merging.py`. In `support.py` compare signs, separators and units at
+  their original positions relative to the digits. Give exact spellings
+  priority when amounts repeat. Keep only common evidence for ambiguous
+  occurrences and limit qualified support to its fragment. Keep ordinary
+  word comparison. No locale or quantity conversion.
+- **Checks.** A partial `नहीं` left [2, 4) missing and the unstroked
+  box left [1, 2). Real split quotes restored both. Duplicate pieces
+  and discarded conflicts could not complete `क़`. Ten styled cases
+  included canonical reordering, expansion, composition and Hangul.
+  Seven altered quotes failed and their full copies passed. Checked
+  6,060 numeric comparisons, ordinary punctuation, 50 full matches and
+  four separate digit and mark claims. This included spaced separators,
+  moved decimals, three digit scripts, overlapping amounts and a missing
+  percent in only one of two signed and unsigned amounts.
+- **Downstream.** Eight parent and placement controls covered a cited
+  row or table, partial and absent cell evidence, blank content,
+  furniture, failed placement, unknown path and intentional exclusion.
+  Preserved each child's page and offsets. The existing section,
+  review, load and HTML paths consume these gaps without further edits.
+  Repeated the DEV-016 and DEV-060 controls including the 17 states,
+  60 pictures, 106 merge cases, 20,480 intersections, 32,768 word
+  comparisons, 2,628 repeated claims and 24 doctest examples.
+- **Publication.** Opus 5.5, Astra and Gemini 4 Carbon stand-ins
+  completed 60 fresh runs covering 243 cells, including six verified
+  corrections. Compared accepted values and pointers, paired JSON,
+  domain issues, review, escaped HTML, reload and repeat. No coverage
+  retries. With entry position and support rules in memory, 15 of
+  24 saved pairs became stale and were withheld together. Nine stayed
+  available. The decoder already turns numeric `1.0` into `1`, so the
+  saved `10` control was unchanged. An in-memory float `1.0` also left
+  `10` uncited. All 24 estimates and local reruns used zero requests.
+  The saved answers stayed unchanged.
+- **Review input.** In six separate runs previously invalid attributions
+  became valid for `100 %` and `1.25 12.5`. The three with verification
+  off rebuilt locally. The changed checks for the other three required
+  one simulated verifier call each. Sync and async estimates agreed at
+  USD 0.03930 to 0.08661. Simulated costs were USD 0.024 or 0.048.
+  No projector call. No estimate changed files or sent requests. All
+  16 batch 2 Z, AA and AF controls matched the entry behavior.
+
+**Self-check evidence**
+
+In `/Users/tzz/Projects/private/idi/pydelity` on `tz6/evals` at
+`4bdc08aba6bbadb25902b96cbeaae2f14bca33d6`, preserved the existing
+changes through DEV-060. Entry plan and state SHA-256 prefixes were
+`98d0653380fc9076` and `2f5f9e326212008d`. In `src/pydelity/projecting/`,
+`support.py` changed from `674fdddb49aa5ed6` to `ba4d74ea9f3ce64d`,
+`positions.py` from `2f863003878b0cac` to `a20a09e68eed5a6f` and
+`merging.py` from `502c08969e95bd8a` to `63956c14e08c61f5`.
+SHA-256 of `git diff HEAD -- src/pydelity` was
+`319f0ab635dea80de2a997c8dc3d9832d13d300d90ada1aee2dcb6ca683bc5ba`.
+
+Used the [DEV-016](#dev-016--credit-only-surviving-payloads-at-final-pointers)
+Python 3.13.9 commands and guards with temporary offline fixtures,
+supplemental rendering disabled and stubbed, source and installed imports.
+Before and after, ran the two test files below without the `-k` filter
+with `--tb=line --disable-warnings --show-capture=no`. Both runs exited
+1 with 61 passes and the same four failures in `test_projection.py`.
+Line 969 expects the heading first. Lines 2668, 2709 and 2804 use
+picture boxes outside the referenced tables. All 15 HTML tests passed.
+The focused run passed 10 with 55 deselected. The
+[DEV-060](#dev-060--account-for-each-contributing-occurrence-once)
+static checks passed.
+
+Developer checks only. No full suite, Windows, Python 3.14 or live
+assessment. No edits to tests, source PDFs, saved runs or reports.
+No recovery of obscured content, real spending, staging or commit.
+Keep frame 1, independent verification and review. Pause before DEV-061.
+Suggested commit
+`fix(projection): report missing marks and numeric symbols at their source positions`.
+
+**Run the position checks offline**
+
+From the repository root, expect 10 focused passes. The in-memory
+example prints 16 results. Complete and genuinely split evidence gives
+`missing []`. Both `125` and `12.5` leave `[(1, 2)]` for `1.25`.
+Unrelated `126` leaves `[(0, 4)]`. No live requests. Cost USD 0.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' -k 'a_number_cited or an_equal_value or a_crossing_answer or a_checkbox_and_a_radio or verifier_s_correction or coverage_lists or a_null_from_one_window or every_record_gets or report_shows_projection or report_escapes' tests/pydelity/projecting/test_projection.py tests/pydelity/report/test_html.py
+sed -n '/^# Begin offline position check$/,/^# End offline position check$/p' .standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md | env PYTHONPATH=src .venv/bin/python -B -
+```
+
+```python
+# Begin offline position check
+from dataclasses import replace
+
+from pydelity.assembling.schemas import Text
+from pydelity.projecting.merging import merge_answers
+from pydelity.projecting.places import Place, Window, _Printed
+from pydelity.projecting.support import unsupported
+from pydelity.projecting.validators import run_projection_checks
+
+cell = "u/r0/c0"
+window = Window(chars=60, chunk=1, chunks=1, context=(), id="w", nodes={},
+                shared_headings=(), units=("u",))
+verbatim = {"type": "string", "x-verbatim": True}
+for printed, value, mode, expected in [
+    ("नहीं", ["नह"], "quote", [(2, 4)]),
+    ("नहीं", ["नह", "ीं"], "quote", []),
+    ("☐\u0338", ["☐"], "quote", [(1, 2)]),
+    ("☐\u0338", ["☐", "\u0338"], "quote", []),
+    ("e\u0301", ["é"], "quote", []),
+    ("-100", ["100"], "quote", [(0, 1)]),
+    ("− 100", 100, "record", [(0, 1)]),
+    ("100%", 100, "value", [(3, 4)]),
+    ("100 ‰", 100, "record", [(4, 5)]),
+    ("1.25", 125, "record", [(1, 2)]),
+    ("1.25", 12.5, "value", [(1, 2)]),
+    ("1,25", 125, "value", [(1, 2)]),
+    ("1/2", 12, "record", [(1, 2)]),
+    ("1:20", 120, "value", [(1, 2)]),
+    ("1.25", 1.25, "value", []),
+    ("1.25", 126, "record", [(0, 4)]),
+]:
+    text = Text(language="en", plain=None, plain_styles=[], source_languages=["en"],
+                styles=[], text=printed, translation=None, translation_plain=None,
+                translation_plain_styles=[], translation_styles=[])
+    place = Place(furniture=False, holders=(), id=cell, pages=(0,),
+                  parts=(_Printed(leaf=cell, text=text),), position=(0, 1, 0),
+                  within=("u", "u/r0"))
+    places = {cell: place, "u": replace(place, id="u", position=(0,), within=())}
+    answer = {"$cites": [cell], "item": value}
+    field = {"type": "number"}
+    if mode == "quote":
+        field = {"items": verbatim, "type": "array"}
+        answer["item"] = [{"from": [cell], "quote": piece} for piece in value]
+    if mode == "value":
+        answer["$supports"] = [{"place": cell, "pointer": "/item"}]
+    schema = {"properties": {"item": field}, "type": "object"}
+    checks = run_projection_checks(answer, places=places, schema=schema,
+                                   window=window)
+    assert not any(checks.values())
+    result = merge_answers([(window, answer)], places=places,
+                           schema=schema, styles=False)
+    missing = [(g.start, g.end) for g in unsupported(place, support=result.support)]
+    print(mode, printed, value, "missing", missing)
+    assert missing == expected
+# End offline position check
+```
+
 ---
 
 ### DEV-061 — Require a valid exclusion before suppressing a link gap
 
-`Status`: `PENDING` `Depends On`: `DEV-017, DEV-012, DEV-014` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-017, DEV-012, DEV-014` `Acceptance`:
 `AC-013, AC-019, AC-020, AC-021`
 
 Batch 18 · I-34
@@ -20426,11 +22712,167 @@ whitespace and valid reasons, nonexistent paths, no placement and opposing piece
 destinations. Inspect both endpoints, separate picture and link credit,
 exclusions, coverage, review, HTML and local rebuild.
 
+**Developer result for DEV-061**
+
+- **Cause.** DEV-012 already made null and blank reasons `not_placed`.
+  After three failed attempts, schema review and HTML still called them
+  exclusions. In a retained duplicate mapping the first entry could
+  exempt the endpoint despite a second, conflicting entry. Reproduced
+  the lost link and the surviving schema warning. A missing picture
+  could also take its table's window and path.
+- **Change.** Share the schema reason check across proposal, mapping,
+  placement and HTML. Require a single section or preamble decision
+  with a null path and a nonblank reason that applies throughout. Keep
+  explicit part precedence and the first path for repeated mappings.
+  A real path with an invalid extra reason still gets its schema warning.
+  Preserve failed page destinations for both endpoints. Use one link
+  check for assembled cells and original page cells lost in assembly.
+  A missing or wrong-kind target has no picture path or window. Keep
+  the original cell even when both units disappear. Require support
+  for that picture and cell together to close a placed link. Name the
+  cell in `section_uncited`. The existing review code carries its details.
+- **Checks.** Compared 294 combinations of table and picture placement,
+  cell origin and credit. Checked 48 exclusion inputs, 14 summaries
+  against their reported pieces, four broken targets, seven preamble
+  cases and 24 continued units. Covered opposing destinations, broken
+  ancestry, unit overrides and agreement. Kept the cell's page index 2
+  and picture indices 4 and 5 without adding another table page.
+  Repeated the DEV-016, DEV-060 and DEV-017 controls, including 60
+  pictures, 24 doctest examples and 6,060 numeric comparisons.
+- **Publication.** The Opus 5.5, Astra and Gemini 4 Carbon stand-ins
+  passed 48 fresh runs and repeats. Checked both directions in the
+  actual projector input, generated and supplied schemas, independent
+  citations, explicit associations and verification on and off.
+  Compared saved schema notes, paired domain and coverage JSON, issues,
+  run review, escaped HTML and reload. No coverage retries.
+- **Reuse.** Replayed 24 temporary runs prepared with the entry code.
+  Six pairs remained current and 15 stale pairs rebuilt locally without
+  changing saved answers. In the other three, a conflicting mapping
+  changed the projector input from `left_out` to `not_placed`. Each
+  required one simulated projector request with verification off.
+  Sync and async estimates agreed, allowing three attempts at USD
+  0.039688 to 0.08756. Simulated costs were USD 0.024 or 0.048.
+  Estimates changed no files and sent no requests. Repeats were free.
+  All 16 batch 2 Z, AA and AF controls matched the entry behavior.
+
+**Self-check evidence**
+
+From `/Users/tzz/Projects/private/idi/pydelity` on `tz6/evals` at
+`4bdc08aba6bbadb25902b96cbeaae2f14bca33d6`, retained the dirty tree
+through DEV-017. Entry plan and state SHA-256 prefixes were
+`dfd2fe866381ca99` and `6d9d3e799c46e8bd`. SHA-256 prefixes under
+`src/pydelity/` were as follows.
+
+| File | Entry | Checked |
+| --- | --- | --- |
+| `projecting/places.py` | `12885105f97ce608` | `204f3d146c32d50e` |
+| `projecting/merging.py` | `63956c14e08c61f5` | `8be2697216359750` |
+| `projecting/projection.py` | `3e2f3d66250f393a` | `2163605bb9b3d452` |
+| `proposing/domain_schema.py` | `f7606b5f75e501f6` | `abdbb63f519be1cc` |
+| `proposing/validators.py` | `a13c7733347fbcfc` | `7a1b74efef71323c` |
+| `report/html.py` | `2bccae55d51ed3d8` | `96c82db7db036743` |
+
+SHA-256 of `git diff HEAD -- src/pydelity` was
+`b6311fb48c24cb6a9a8209e741b3d423c2cd33b0cd44f68df9f564f9746b000b`.
+Used the [DEV-016](#dev-016--credit-only-surviving-payloads-at-final-pointers)
+Python 3.13.9 commands and guards, temporary offline fixtures and
+`pytest.main` with the arguments below. Before and after, without
+`-k`, both runs exited 1 with 98 passes and the same six failures.
+All 15 HTML tests passed. The four projection failures remain as
+[recorded for DEV-017](#dev-017--report-missing-marks-and-numeric-content-by-position).
+In `test_domain_schema.py`, line 556 expects provider wording for
+HTTP 400 and line 1734 expects earlier furniture instructions. Keep
+these for independent assessment. Seven focused tests passed with
+97 deselected. The DEV-016 static commands passed, with Interrogate
+at 100% on the six files above.
+
+Developer checks only. No full suite, Windows, Python 3.14 or live
+assessment. No changes to tests, source PDFs, saved runs or reports.
+No obscured-content recovery, real spending, staging or commit.
+Keep frame 1 and independent verification and review. Pause before
+DEV-062. Suggested commit
+`fix(projection): require a valid exclusion before suppressing picture links`.
+
+**Run the link checks offline**
+
+From the repository root, expect seven focused passes. The example
+prints six results per endpoint. Missing and blank reasons give
+`not_placed`, an unknown node gives `unknown_path` and separate
+citations give `partly_cited`. A valid exclusion or explicit link
+gives `[]`. No live requests. Cost USD 0.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no -k 'each_unit_goes or coverage_lists or every_record_gets or a_mapping_failing or a_user_schema_set_or_removed or report_shows_projection or report_escapes' tests/pydelity/projecting/test_projection.py tests/pydelity/report/test_html.py tests/pydelity/proposing/test_domain_schema.py
+sed -n '/^# Begin offline link check$/,/^# End offline link check$/p' .standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md | env PYTHONPATH=src .venv/bin/python -B -
+```
+
+```python
+# Begin offline link check
+from types import SimpleNamespace as Record
+
+from pydelity.projecting.merging import coverage_sections
+from pydelity.projecting.places import Place, _Printed, place_units
+from pydelity.projecting.projection import _section_uncited
+from pydelity.projecting.schemas import CoverageSupport
+from pydelity.proposing.schemas import BeforeFirstHeadingAnswer
+
+cell = "table/r0/c0"
+units = []
+places = {}
+for key, page in [("table", 2), ("picture", 4)]:
+    piece = Record(container=None, page_index=page, status="root")
+    grid = Record(rows=[[Record(figures=["picture"])]])
+    unit = Record(field=None, figure=True if key == "picture" else None,
+                  id=key, pieces=[piece], section_path=[],
+                  table=grid if key == "table" else None)
+    units.append(unit)
+    places[key] = Place(furniture=False, holders=(), id=key, pages=(page,),
+                        parts=(), position=(page,), unit=unit, within=())
+caption = _Printed(leaf=cell, text=Record(text="Cat"))
+places[cell] = Place(furniture=False, holders=(), id=cell, pages=(2,),
+                     parts=(caption,), position=(2, 0, 0), within=("table", "table/r0"))
+doc = Record(containers=[], furniture=[], outline=Record(nodes=[]), units=units,
+             unresolved_figures=[])
+picture = CoverageSupport(basis="record", component="figure", pages=[4],
+                          place="picture", pointer="/art")
+label = CoverageSupport(basis="record", component="text", end=3, pages=[2],
+                        place=cell, pointer="/label", start=0)
+edge = picture.model_copy(update={"cell": cell, "component": "figure_link"})
+for endpoint in ("table", "picture"):
+    for path, reason, linked, expected in [
+        (None, None, False, ["not_placed"]),
+        (None, "   ", False, ["not_placed"]),
+        (None, "Decoration only.", False, []),
+        ("/unknown", None, False, ["unknown_path"]),
+        ("", None, False, ["partly_cited"]),
+        ("", None, True, []),
+    ]:
+        entry = BeforeFirstHeadingAnswer(path=path, reason=reason)
+        parts = [Record(id=u.id, path="") for u in units if u.id != endpoint]
+        notes = Record(before_first_heading=entry, domain_schema={"type": "object"},
+                       parts=parts, sections=[])
+        routes = place_units(doc, notes=notes)
+        sent = [r.unit for r in routes if r.outcome == "placed"]
+        support = [picture] if "picture" in sent else []
+        if "table" in sent:
+            support.append(label)
+        if linked:
+            support.append(edge)
+        sections = coverage_sections(doc, placements=routes, places=places,
+                                     support=support, windows=[Record(id="w", units=sent)])
+        gaps = [g for s in sections for g in s.places if g.component == "figure_link"]
+        assert [g.reason for g in gaps] == expected
+        assert all(g.cell == cell and g.pages == [2, 4] for g in gaps)
+        assert bool(_section_uncited(sections)) == bool(expected)
+        print(endpoint, repr(path), repr(reason), "linked" if linked else "", expected)
+# End offline link check
+```
+
 ---
 
 ### DEV-062 — Locate each conflict alternative by its own evidence
 
-`Status`: `PENDING` `Depends On`: `DEV-059, DEV-017` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-059, DEV-017` `Acceptance`:
 `AC-018, AC-021, AC-030`
 
 Batch 18 · I-80
@@ -20459,11 +22901,1259 @@ pages 1 and 3 and amounts on 2 and 4. Compare heading-only, direct and empty
 record citations. Inspect each alternative’s page and cell, conflict links,
 winning support, saved pair, review, load and HTML.
 
+**Developer result for DEV-062**
+
+- **Cause.** Reproduced I-80 with Estimate and Final on pages 1 and 3,
+  amounts 10 and 90 on pages 2 and 4, and the headings and currencies
+  copied separately. The merge already credited 10 at `/total` and
+  left 90 uncovered. Conflict reporting used the enclosing record's
+  citations, so it linked the headings or showed no sources. Naming
+  just the amount cells on their records happened to work.
+- **Change.** In `projecting/merging.py`, keep each answer's checked
+  sources separate from support added by equal values. Locate each
+  alternative, including discarded values, by its own contributing
+  places in reading order. Keep exact pages for crossing readings and
+  both endpoints of an attributed picture link. Use the original
+  record's citations only without more precise evidence. Combine
+  matching support at the final pointer. Preserve null handling,
+  selection, object citations and the existing final IDs and pointers.
+  In `report/html.py`, show the source links and page numbers for each
+  window in both tables. A malformed review entry is marked invalid
+  without losing the other alternatives. The existing schemas, review
+  details, runner and paired reader carry the corrected result.
+- **Checks.** With heading-only, direct or empty record citations and
+  specific attribution, both tables and both JSON files locate the
+  amounts on pages 2 and 4. Only page 2 supports the kept 10. Without
+  value sources the original heading citations remain and neither
+  amount gets credit. Out-of-window sources failed the place check.
+  Tested 192 window orders with equal values, null, false, zero and
+  fallback, 12 reordered sibling cases with repeated `$n` keys and
+  escaped pointers, 20 copy, quote and crossing cases, 28 source,
+  state and picture cases and 48 root and composite cases. Verified
+  review escaping, a damaged entry and nesting through 193 arrays.
+  Repeated prior support and position checks including 17 states, 60
+  pictures, 20,480 intersections, 6,060 numeric comparisons and 39
+  doctest examples across projection and HTML.
+- **Publication.** Across the Opus 5.5, Astra and Gemini 4 Carbon
+  stand-ins, checked 30 fresh runs and repeats with review on and off,
+  including three accepted corrections. Compared final values, support,
+  gaps, `values_differ`, run review, anchors, linked cells, paired files
+  and reload. Of 24 saved runs prepared with the entry merge and HTML
+  in memory, 12 pairs stayed current. The other 12 were withheld
+  together and rebuilt locally. Sync and async estimates changed no
+  files. All 24 reused saved answers with no requests. Rechecked 21
+  fresh and 12 saved cases after refining page handling and HTML.
+  All 16 batch 2 Z, AA and AF controls matched the entry behavior.
+- **Standalone.** On each stand-in, estimated four projection requests
+  after schema only. `project` used two producers and two verifiers,
+  rejecting an out-of-window correction and preserving the original.
+  The simulated responses each reported 3,000 input and 600 output
+  tokens with zero cache reads and writes. Estimates in provider
+  order were USD 0.1471926, 0.2943852 and 0.1366336. Simulated charges
+  were USD 0.096, 0.192 and 0.096. Checked standalone issues on the
+  returned domain. Standalone projection writes no run record. An
+  unchanged `aproject` sent nothing. Changed just one source in each
+  side of a disposable pair in turn. Load withheld both sides and
+  all six repairs kept the answer files and ledger unchanged. The
+  subsequent full runs restored review and HTML with no requests.
+
+**Self-check evidence**
+
+From `/Users/tzz/Projects/private/idi/pydelity` on `tz6/evals` at
+`4bdc08aba6bbadb25902b96cbeaae2f14bca33d6`, retained all prior edits
+through DEV-061. Entry plan and state SHA-256 prefixes were
+`b30e3cae5583d8ef` and `86a013265c189eea`. Under `src/pydelity/`,
+`projecting/merging.py` changed from `8be2697216359750` to
+`b1a09c41bdba70a3` and `report/html.py` from `96c82db7db036743` to
+`4214dd7009b0d67b`. SHA-256 of `git diff HEAD -- src/pydelity` was
+`cc36808122784491351b8428bfdba980d3ac97f52b24e184282a143108be7963`.
+
+Used the [DEV-016](#dev-016--credit-only-surviving-payloads-at-final-pointers)
+Python 3.13.9 commands and guards with temporary offline fixtures.
+Confirmed the installed imports resolve to the working tree. Repeated
+the 300 direct cases with `-I -B -u -c`. Guarded `pytest.main` used
+the arguments below. Before and after, without `-k`, both runs exited
+1 with 61 passes and the same four failures in `test_projection.py`.
+Line 969 expects a context heading first. The pictures at 2668, 2709
+and 2804 lie outside the referenced tables. Keep the existing Tester
+follow-ups. All 15 HTML tests passed. The focused run passed 10 with
+55 deselected. The DEV-016 static commands passed with Interrogate
+at 100% on the two changed modules.
+
+Developer checks only. No full suite, Windows, Python 3.14 or live
+assessment. No changes to tests, source PDFs, existing runs or reports.
+No obscured-content recovery, actual spending, staging or commit.
+Group 9 is complete. Keep recovery frame 1, independent verification
+and review. Pause before DEV-018. Suggested commit
+`fix(projection): cite each conflicting value at its own source`.
+
+**Run the conflict checks offline**
+
+From the repository root, expect 10 focused passes. The example prints
+four lines. The first three show conflict pages `[2, 4]` and credited
+pages `[2]`. The last shows the fallback to pages `[1, 3]` with no
+amount credited. No live requests. Cost USD 0.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no -k 'rows_of_one_table or an_equal_value or a_null_from_one_window or a_value_at_another_node or a_crossing_answer or a_number_cited or one_answer_gives or verifier_s_correction or report_shows_projection or report_escapes' tests/pydelity/projecting/test_projection.py tests/pydelity/report/test_html.py
+sed -n '/^# Begin offline conflict check$/,/^# End offline conflict check$/p' .standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md | env PYTHONPATH=src .venv/bin/python -B -
+```
+
+```python
+# Begin offline conflict check
+from pydelity.assembling.schemas import Text
+from pydelity.projecting.merging import merge_answers
+from pydelity.projecting.places import Place, Window, _Printed
+from pydelity.report.html import _conflicts_table, _projection_place
+
+schema = {"type": "object", "properties": {"total": {"type": "number"}}}
+for mode in ("heading", "direct", "empty", "fallback"):
+    places = {}
+    answers = []
+    for i, (title, total) in enumerate([("Estimate", 10), ("Final", 90)]):
+        heading = f"u-p{2*i:04d}-001"
+        table = f"u-p{2*i+1:04d}-001"
+        cell = table + "/r0/c0"
+        for name, page, label, within in [
+            (heading, 2*i, title, ()), (cell, 2*i+1, str(total), (table, table+"/r0"))
+        ]:
+            text = Text(language="en", plain=None, plain_styles=[],
+                        source_languages=["en"], styles=[], text=label,
+                        translation=None, translation_plain=None,
+                        translation_plain_styles=[], translation_styles=[])
+            places[name] = Place(furniture=False, holders=(), id=name, pages=(page,),
+                                 parts=(_Printed(leaf=name, text=text),),
+                                 position=(page,), within=within)
+        window = Window(chars=80, chunk=1, chunks=1, context=(), id=title,
+                        nodes={}, shared_headings=(), units=(heading, table))
+        refs = {"direct": [cell], "empty": []}.get(mode, [heading])
+        answer = {"$cites": refs, "total": total}
+        if mode != "fallback":
+            answer["$supports"] = [{"place": cell, "pointer": "/total"}]
+        answers.append((window, answer))
+
+    merged = merge_answers(answers, places=places, schema=schema, styles=False)
+    conflict, = merged.conflicts
+    issue, = merged.issues
+    assert issue.details == conflict.model_dump(mode="json")
+    assert merged.value == {"total": 10}
+    rows = _conflicts_table([conflict], anchors={"[]": "root"})
+    review = _projection_place(issue, anchors={"[]": "root"})
+    pages = []
+    for value in conflict.values:
+        source, = value.citations
+        page = source.pages[0] + 1
+        pages.append(page)
+        link = f">{source.place}</a> (page {page})"
+        assert link in rows and link in review
+    credited = [s.pages[0]+1 for s in merged.support if s.pointer == "/total"]
+    assert pages == ([1, 3] if mode == "fallback" else [2, 4])
+    assert credited == ([] if mode == "fallback" else [2])
+    print(mode, "conflict pages", pages, "credited pages", credited)
+# End offline conflict check
+```
+
+**First major issue review of Group 9**
+
+Reopened DEV-060 and DEV-017 for one major coverage defect. Reviewed
+DEV-016, DEV-061 and DEV-062 with them. Found no other major issue,
+redundancy or contradiction in the assessed paths.
+
+- **Cause.** I-67 had been corrected for matching words and digits.
+  Standalone marks still got final credit while each claim was read.
+  No later comparison limited the claims to the surviving value. This
+  also bypassed the position checks for I-31 and I-43. In one row,
+  a single tick covered both ticks, an unstroked box with adjacent words
+  covered its missing stroke, and the minus in `cost -100` also covered
+  the leading dash of `- cost -100`. The entry code published no gaps.
+- **Correction.** In `projecting/support.py` keep the proposed mark
+  ranges until emission. Compare all claims on each leaf at that final
+  scalar, including those from equal contributors. Count identical
+  ranges once and prefer the specific basis. Leave uncertain positions
+  uncovered. A single nonliteral representation can still account for
+  one mark, including false or zero. Reserve numeric symbols for the
+  number. A literal part of a mark cannot cover its remainder.
+- **Repeated checks.** Counting strokes by base alone let two strokes
+  on one box stand for one on each of two boxes. Match complete groups
+  first. For the rest keep only the pieces common to every possible
+  placement with that base. Checked 6,072 mark cases including the
+  625 two-box comparisons against independent assignments. Included
+  narrowed, duplicate and reversed claims, distinct scalars and leaves,
+  embedded and composed marks, numeric symbols, conflicting alternatives,
+  escaped pointers and equal contributors. A separate comparison of
+  1,369 pairs of amounts kept every full match. All 9,546 individual
+  deletions of digits, letters or numeric symbols exposed an omission.
+- **Related paths.** Repeated the DEV-016, DEV-060 and DEV-017
+  in-memory checks and 24 doctest examples. These include the 17
+  states, 60 pictures, rejected forms, repeated digits, genuine split
+  contributions, 6,060 numeric comparisons and parent citations.
+  Repeated the 300 DEV-062 conflict checks and the DEV-061 matrix
+  including 294 endpoint combinations, invalid exclusions and broken
+  targets. Checked final pointers, citations, page and cell detail,
+  link gaps and HTML.
+- **Publication.** Ran six fresh cases on each of the Opus 5.5,
+  Astra and Gemini 4 Carbon stand-ins. The corrected row above had
+  two unresolved tick ranges and two partial cells. Narrowing to one
+  tick credited only that occurrence. Complete answers kept all nine
+  support entries. Valid verifier corrections survived. An absent
+  occurrence still gave a places failure separately. Compared both
+  saved files, loaded values, issues, run review and HTML. No coverage
+  retry. In 15 temporary runs seeded with the entry module in memory,
+  load withheld 12 stale pairs and kept three current pairs. Sync and
+  async estimates changed no files and planned zero requests. Rebuilds
+  and unchanged repeats preserved the window answers and cost USD 0.
+  All 16 batch 2 Z, AA and AF interruption controls matched the entry
+  behavior.
+
+**Self-check evidence**
+
+From `/Users/tzz/Projects/private/idi/pydelity` on `tz6/evals` at
+`4bdc08aba6bbadb25902b96cbeaae2f14bca33d6`, preserved the earlier
+edits. Entry plan SHA-256 prefix `ecba4e4d8669b4e4`. State stayed at
+`507fca2ce2e6f6b8`. Only this plan and
+`src/pydelity/projecting/support.py` changed in this review. The latter
+went from `ba4d74ea9f3ce64d` to `43ed431535a37411`. SHA-256 of
+`git diff HEAD -- src/pydelity` went from
+`cc36808122784491351b8428bfdba980d3ac97f52b24e184282a143108be7963`
+to `130672a77ceee294a7acbb439b06b9803fa4a2c2fb8aff59a0471d8640ea4c68`.
+
+Used the [DEV-016](#dev-016--credit-only-surviving-payloads-at-final-pointers)
+Python 3.13.9 commands, guards and temporary fixtures. Repeated the
+direct mark, numeric, contribution and conflict checks with `-I -B -u -c`
+and no `PYTHONPATH`. Counts are per import mode. Ran the guarded
+[DEV-062](#dev-062--locate-each-conflict-alternative-by-its-own-evidence)
+pytest commands. The focused selection passed 10 with 55 deselected.
+Without `-k`, both before and after, 61 passed and the same four failed.
+All 15 HTML tests passed. In `test_projection.py`, line 969 still
+expects a context-only heading first. Lines 2668, 2709 and 2804 use
+picture boxes outside the tables. Keep the existing Tester follow-ups.
+The DEV-016 static commands passed, including 100% Interrogate for
+`support.py`, whitespace and workflow checks.
+
+Developer checks only. No full suite, Windows, Python 3.14 or live
+assessment. No changes to tests, source PDFs, existing runs, reports
+or other roles' records. No obscured-content recovery, actual spending,
+staging or commit. Restored both steps to DONE. Preserve frame 1,
+STEPWISE, locked `tony`, AFTER_IMPLEMENTATION, FULL_DELIVERABLE and
+independent verification and review. Pause before DEV-018. Suggested
+commit `fix(projection): limit mark coverage to surviving occurrences`.
+
+**Run the Group 9 review checks offline**
+
+From the repository root, run the focused command under DEV-062 and
+the example below. Expect ten focused passes. The example prints six
+lines with two, one, zero, one, two and one missing ranges respectively.
+No live requests. Cost USD 0.
+
+```sh
+sed -n '/^# Begin offline Group 9 review$/,/^# End offline Group 9 review$/p' .standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md | env PYTHONPATH=src .venv/bin/python -B -
+```
+
+```python
+# Begin offline Group 9 review
+from pydelity.assembling.schemas import Text
+from pydelity.projecting.merging import merge_answers
+from pydelity.projecting.places import Place, Window, _Printed
+from pydelity.projecting.support import unsupported
+from pydelity.projecting.validators import run_projection_checks
+
+window = Window(chars=80, chunk=1, chunks=1, context=(), id="w",
+                nodes={}, shared_headings=(), units=("p",))
+schema = {"type": "object", "properties": {"v": {"type": "string"}}}
+ticks = [("✓", 0), ("✓", 1)]
+for source, value, refs, missing in [
+    ("✓ ✓", "✓", ticks, [(0, 1), (2, 3)]),
+    ("✓ ✓", "✓", ticks[:1], [(2, 3)]),
+    ("✓ ✓", "✓ ✓", ticks, []),
+    ("☐̸ paid", "☐ paid", [("☐̸", 0), ("paid", 0)], [(1, 2)]),
+    ("☐̸ ☐̸", "☐̸̸ ☐", [("☐̸", 0), ("☐̸", 1)], [(1, 2), (4, 5)]),
+    ("- cost -100", "cost -100", [("-", 0), ("cost -100", 0)], [(0, 1)]),
+]:
+    text = Text(language="en", plain=None, plain_styles=[],
+                source_languages=["en"], styles=[], text=source,
+                translation=None, translation_plain=None,
+                translation_plain_styles=[], translation_styles=[])
+    p = Place(furniture=False, holders=(), id="p", pages=(0,),
+              parts=(_Printed(leaf="p", text=text),), position=(0,), within=())
+    answer = {"$cites": [], "v": value, "$supports": [
+        {"place": "p", "pointer": "/v", "text": s, "occurrence": n}
+        for s, n in refs
+    ]}
+    checks = run_projection_checks(answer, places={"p": p}, schema=schema, window=window)
+    assert not any(checks.values())
+    out = merge_answers([(window, answer)], places={"p": p}, schema=schema, styles=False)
+    assert out.value == {"v": value}
+    gaps = [(g.start, g.end) for g in unsupported(p, support=out.support)]
+    assert gaps == missing
+    print(source, "->", value, "missing", gaps)
+# End offline Group 9 review
+```
+
+**Second major issue review of Group 9**
+
+Reopened and corrected DEV-016 under the approved outcome for I-35.
+The first review checked repeated marks after merging. This time
+checked whether equivalent schema choices gave the merge the same
+evidence after a failed answer. Found one major defect with two effects.
+
+- **Cause.** With a verbatim string or null, an invalid zero or false
+  gave no support. Wrapping the string choice in another typed string
+  and `anyOf` left the answer form equivalent. When no branch admitted
+  the submitted type, the validator checked only immediate choices and
+  their reference chains. It missed the deeper copy requirement.
+  The retained answer still reported a shape failure but covered the
+  printed amount, mark, state or picture and cell link. A malformed
+  copy object could also become a record. In a two-window comparison
+  that object displaced the later valid copy of 90 and caused a false
+  `values_differ`.
+- **Correction.** In `projecting/validators.py`, use the same copy
+  paths already computed for the answer form in all branch trials.
+  They follow references and choices at the same value, stopping at
+  child properties and items. When no choice admits the type, keep
+  the failed form at its original pointer. Keep rejected wrappers
+  out of record handling so the existing merge treats them as
+  unresolved. Preserve submitted bare scalars, valid alternatives,
+  actual records and the original schema. No prompt or version changes.
+- **Counterexamples.** In each import mode, 2,160 invalid cases kept
+  gaps and 2,160 admitted scalars kept support. Checked 648 copies,
+  quotes and nulls, 720 wrapper and conflict cases, 144 records
+  with fields named `copy` or `quote`, 72 sibling and conflict fallback
+  cases and 36 child boundaries. Included escaped references and
+  pointers, metadata collisions, array nesting, styles, both window
+  orders, direct inference and explicit claims. Repeated the first
+  review's 6,072 mark cases, the DEV-016, DEV-060 and DEV-017 checks
+  including 24 doctest examples, the 300 conflict cases and the DEV-061
+  placement and link matrix. No further major defect, redundancy or
+  contradiction found in those paths.
+- **Publication.** Across the Opus 5.5, Astra and Gemini 4 Carbon
+  stand-ins, 30 fresh cases compared the kept values, precise credit
+  and gaps, paired files, issues, run review, HTML and restart. Rejected
+  explicit claims added their own shape failures. An invalid correction
+  kept the valid original. Checked the same picture and cell with
+  rejected and permitted zero. Only the permitted value gave picture
+  and link credit. The two-window case published the valid amount and
+  its source in either order. The failed copy remained visible for
+  review. No false conflict.
+- **Saved work.** Seeded 21 temporary comparisons with the two entry
+  validator functions in memory. Six pairs stayed current. Load withheld
+  both sides of 15 stale pairs. Twelve rebuilt locally. The three cases
+  with newly strict explicit claims each planned and used one simulated
+  projector request. In provider order estimates were USD 0.043705,
+  0.08741 and 0.039584. Simulated charges were USD 0.024, 0.048 and
+  0.024. Sync and async estimates agreed and preserved files.
+  Unchanged repeats sent nothing. All 16 batch 2 interruption and
+  restart comparisons matched the entry behavior.
+
+**Self-check evidence**
+
+From `/Users/tzz/Projects/private/idi/pydelity` on `tz6/evals` at
+`4bdc08aba6bbadb25902b96cbeaae2f14bca33d6`, kept the earlier edits.
+Only this plan and `src/pydelity/projecting/validators.py` changed
+during this review. Entry plan SHA-256 prefix `193d23e52b0ab90f`.
+State stayed at `507fca2ce2e6f6b8`. The validator changed from
+`09fae088a12927d0` to `6ed8c5bc27c9126b`. SHA-256 of
+`git diff HEAD -- src/pydelity` went from
+`130672a77ceee294a7acbb439b06b9803fa4a2c2fb8aff59a0471d8640ea4c68`
+to `fe1a5fef9d031f8972e7ee32f26dba54fe026bf389d19f510b86d4e3f382bc72`.
+
+Used the [DEV-016](#dev-016--credit-only-surviving-payloads-at-final-pointers)
+Python 3.13.9 commands and guards. Repeated direct checks with installed
+imports using `-I -B -u -c` without `PYTHONPATH`. The focused arguments
+below passed 17 with 48 deselected via guarded `pytest.main`. Without
+`-k`, both before and after, 61 passed and the same four failed.
+All 15 HTML tests passed. Keep the existing Tester follow-ups in
+`test_projection.py` for context heading order at 969 and picture
+boxes outside tables at 2668, 2709 and 2804. The DEV-016 static
+commands passed with 100% Interrogate for the validator. Whitespace
+and workflow checks passed.
+
+Developer checks only. No full suite, Windows, Python 3.14 or live
+assessment. Preserved tests, source PDFs, saved runs, reports and
+other roles' records. No obscured-content recovery, actual spending,
+staging or commit. Restored DEV-016 to DONE. Keep frame 1, STEPWISE,
+locked `tony`, AFTER_IMPLEMENTATION, FULL_DELIVERABLE and independent
+verification and review. Pause before DEV-018. Suggested commit
+`fix(projection): exclude failed nested copies from coverage and conflicts`.
+
+**Run the second Group 9 review checks offline**
+
+From the repository root, expect 17 focused passes. The example keeps
+90 with no conflict. It prints zero credits for the rejected zero
+and one credit when numbers are allowed. No live calls. Cost USD 0.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no -k 'any_of or every_property_of_an_open_record or a_number_cited or a_checkbox_and_a_radio or coverage_lists or every_record_gets or rows_of_one_table or an_equal_value or a_null_from_one_window or a_value_at_another_node or a_crossing_answer or one_answer_gives or verifier_s_correction or report_shows_projection or report_escapes' tests/pydelity/projecting/test_projection.py tests/pydelity/report/test_html.py
+sed -n '/^# Begin offline Group 9 choice check$/,/^# End offline Group 9 choice check$/p' .standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md | env PYTHONPATH=src .venv/bin/python -B -
+```
+
+```python
+# Begin offline Group 9 choice check
+from pydelity.assembling.schemas import Text
+from pydelity.projecting.merging import merge_answers
+from pydelity.projecting.places import Place, Window, _Printed
+from pydelity.projecting.validators import run_projection_checks
+
+places = {}
+windows = []
+for i, (key, amount) in enumerate([("first", "0"), ("second", "90")]):
+    text = Text(language="en", plain=None, plain_styles=[],
+                source_languages=["en"], styles=[], text=amount,
+                translation=None, translation_plain=None,
+                translation_plain_styles=[], translation_styles=[])
+    places[key] = Place(furniture=False, holders=(), id=key, pages=(i,),
+                        parts=(_Printed(leaf=key, text=text),),
+                        position=(i,), within=())
+    windows.append(Window(chars=80, chunk=1, chunks=1, context=(), id=key,
+                          nodes={}, shared_headings=(), units=(key,)))
+
+copy = {"type": "string", "x-verbatim": True}
+choices = [{"type": "string", "anyOf": [copy]}, {"type": "null"}]
+schema = {"type": "object", "properties": {"total": {"anyOf": choices}}}
+bad = {"$cites": [], "total": {"copy": "first", "extra": True}}
+good = {"$cites": [], "total": {"copy": "second"}}
+merged = merge_answers(list(zip(windows, [bad, good], strict=True)),
+                       places=places, schema=schema, styles=False)
+assert merged.value == {"total": "90"} and not merged.conflicts
+assert [s.place for s in merged.support] == ["second"]
+print(merged.value, "conflicts", len(merged.conflicts))
+
+answer = {"$cites": [], "total": 0,
+          "$supports": [{"place": "first", "pointer": "/total"}]}
+for allowed in (False, True):
+    if allowed:
+        choices.append({"type": "number"})
+    checks = run_projection_checks(answer, places=places, schema=schema, window=windows[0])
+    merged = merge_answers([(windows[0], answer)], places=places, schema=schema, styles=False)
+    assert merged.value == {"total": 0}
+    assert len(checks["shape"]) == (0 if allowed else 2)
+    assert len(merged.support) == int(allowed)
+    print("zero allowed", allowed, "credited", len(merged.support))
+# End offline Group 9 choice check
+```
+
+**Third major issue review of Group 9**
+
+Reopened and corrected DEV-062 for I-80. The earlier reviews checked
+repeated marks and rejected nested copies. This pass compared the
+published value with the sources of each alternative after combining
+windows. Found one major reporting defect.
+
+- **Cause.** The conflict used the first window of a kept array or
+  record to filter every item's or field's sources. With [10] on
+  page 2, [20] on page 4 and a competing 90 on page 6, the kept
+  [10, 20] linked only to page 2. An empty first array or a null
+  field sent review to the first heading even with a precise amount
+  on page 4. A nested quote of `go` in `go go` also lost the cell
+  link when no character position was certain.
+- **Correction.** In `projecting/merging.py`, follow each surviving
+  field or item to its own sources. A checked quote can still name
+  the cell when neither occurrence gets coverage. Keep later equal
+  answers' support separate and use record citations only without
+  more precise evidence. Retain earliest-window selection and clarify
+  its meaning in the issue and in `projecting/schemas.py`. No field,
+  validation, request or coverage change.
+- **Counterexamples.** In both import modes, checked 576 window,
+  array, record and null combinations, 36 copies, repeated quotes
+  and crossing readings, 96 cases with zero, false, generated
+  defaults, escaped pointers and keyed records, 144 combining
+  repeated amounts, marks and picture links, and 24 with simultaneous
+  outer and inner conflicts. Compared both alternatives, final IDs,
+  pointers, support, gaps and HTML links. Repeated the seven earlier
+  Group 9 examples and 42 doctest examples. No further material
+  issue, redundancy or contradiction found.
+- **Publication.** Across the Opus 5.5, Astra and Gemini 4 Carbon
+  stand-ins, checked 36 fresh runs including 15 accepted corrections.
+  Compared both JSON files, review, HTML, load and unchanged resumes.
+  Seeded 27 temporary runs with the entry conflict functions in
+  memory. Load withheld 18 stale pairs together and retained nine
+  current pairs. All 18 rebuilt locally. Sync and async estimates
+  left files unchanged. Rebuilds and repeats used zero requests
+  and USD 0. Answer files and ledger stayed unchanged. All 16
+  batch 2 Z, AA and AF controls matched the entry behavior.
+
+**Self-check evidence**
+
+From `/Users/tzz/Projects/private/idi/pydelity` on `tz6/evals` at
+`4bdc08aba6bbadb25902b96cbeaae2f14bca33d6`, preserved earlier edits.
+Entry plan SHA-256 prefix `147a20094ad9afda`. State stayed at
+`507fca2ce2e6f6b8`. Under `src/pydelity/projecting/`, `merging.py`
+changed from `b1a09c41bdba70a3` to `a6bfd75d852df2a4` and
+`schemas.py` from `8cb017d12bb563a9` to `3ac93e89a803e92b`.
+SHA-256 of `git diff HEAD -- src/pydelity` changed from
+`fe1a5fef9d031f8972e7ee32f26dba54fe026bf389d19f510b86d4e3f382bc72`
+to `9f0f000d515c99768703fe58f771388e152608451601a31f217aef6eb661289a`.
+
+Used the [DEV-016](#dev-016--credit-only-surviving-payloads-at-final-pointers)
+Python 3.13.9 commands and guards and repeated direct checks with
+`-I -B -u -c`. Guarded `pytest.main` with the second review's focused
+arguments passed 17 with 48 deselected. Without `-k`, before and
+after, 61 passed and the same four failed. All 15 HTML tests passed.
+Keep the existing Tester follow-ups in `test_projection.py` at 969
+for context heading order and at 2668, 2709 and 2804 for pictures
+outside the referenced tables. Ruff, formatting, ty and 100%
+Interrogate on the two changed modules passed.
+
+Developer checks only. No full suite, Windows, Python 3.14 or live
+assessment. Preserved tests, PDFs, saved runs, reports and other
+roles' records. No obscured-content recovery, spending, staging or
+commit. Restored DEV-062 to DONE. Keep frame 1, STEPWISE, locked
+`tony`, AFTER_IMPLEMENTATION, FULL_DELIVERABLE and independent
+verification and review. Pause before DEV-018. Suggested commit
+`fix(projection): cite all contributing sources in merged conflicts`.
+
+**Run the third Group 9 review checks offline**
+
+From the repository root, use the second review's focused command
+above and this example. Expect 17 focused passes and conflict pages
+`[[2, 4], [6]]`, then `[[4], [6]]`. No model requests. Cost USD 0.
+
+```sh
+sed -n '/^# Begin offline Group 9 merged conflict check$/,/^# End offline Group 9 merged conflict check$/p' .standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md | env PYTHONPATH=src .venv/bin/python -B -
+```
+
+```python
+# Begin offline Group 9 merged conflict check
+from pydelity.assembling.schemas import Text
+from pydelity.projecting.merging import merge_answers
+from pydelity.projecting.places import Place, Window, _Printed
+from pydelity.projecting.validators import run_projection_checks
+
+number = {"type": "number"}
+choices = [{"type": "array", "items": number}, number]
+schema = {"type": "object", "properties": {"total": {"anyOf": choices}}}
+for first in ([10], []):
+    places = {}
+    answers = []
+    for i, value in enumerate([first, [20], 90]):
+        page = 2 * i + 1
+        key = f"u-p{page:04d}-001"
+        label = ("10", "20", "90")[i] if value != [] else ""
+        text = Text(language="en", plain=None, plain_styles=[],
+                    source_languages=["en"], styles=[], text=label,
+                    translation=None, translation_plain=None,
+                    translation_plain_styles=[], translation_styles=[])
+        places[key] = Place(furniture=False, holders=(), id=key, pages=(page,),
+                            parts=(_Printed(leaf=key, text=text),),
+                            position=(page,), within=())
+        window = Window(chars=80, chunk=1, chunks=1, context=(), id=f"w{i}",
+                        nodes={}, shared_headings=(), units=(key,))
+        answer = {"$cites": [], "total": value}
+        if value != []:
+            pointer = "/total/0" if isinstance(value, list) else "/total"
+            answer["$supports"] = [{"place": key, "pointer": pointer}]
+        checks = run_projection_checks(answer, places=places, schema=schema, window=window)
+        assert not any(checks.values())
+        answers.append((window, answer))
+
+    merged = merge_answers(answers, places=places, schema=schema, styles=False)
+    conflict, = merged.conflicts
+    kept, other = conflict.values
+    pages = [[c.pages[0] + 1 for c in v.citations] for v in conflict.values]
+    expected = [2, 4] if first else [4]
+    assert kept.window == "w0" and kept.value == merged.value["total"] == first + [20]
+    assert other.value == 90 and pages == [expected, [6]]
+    assert sorted((s.pointer, s.pages[0] + 1) for s in merged.support) == [
+        (f"/total/{i}", page) for i, page in enumerate(expected)
+    ]
+    print(kept.value, "conflict pages", pages)
+# End offline Group 9 merged conflict check
+```
+
+**Fourth major issue review of Group 9**
+
+Reopened and corrected DEV-017 for
+[F-027](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-027)
+and I-43. The prior reviews
+addressed repeated marks, malformed copies and merged conflict sources.
+This pass checked whether a different printed separator, a neighboring
+amount or a field boundary could hide the omission of a sign or digit.
+
+- **Cause.** Word comparison discards punctuation. Numeric matching and
+  gap reporting only restored characters from a short list. Both treated
+  23 as full coverage of 2–3 and 125 as full coverage of 1·25. Even
+  quoting 10 and 20 separately from 10–20 hid the dash. In a six-cell
+  offline correction, only the ASCII hyphen control showed a gap. The
+  result persisted on reload.
+- **Correction.** In `projecting/support.py`, recognize Unicode dashes
+  beside digits and preserve runs of punctuation between digits at
+  their printed positions. Use the same ranges for value matching,
+  fragment checks and gaps. Keep a sign with its amount across spaces,
+  currency and leading decimals. Preserve ordinary word comparison,
+  separate amounts, letter boundaries and independent field lines.
+  No locale conversion, prompt, format or version change.
+- **Counterexamples.** In each import mode all 4,624 complete pairs
+  retained coverage. All 33,864 single-character deletions exposed
+  a gap. This checks for an omission, not unique identification of
+  the deleted character among repeated digits. Compared 6,012
+  retained, moved and omitted punctuation cases in three digit scripts,
+  936 sign cases, 96 boundary checks and 2,880 direct, explicit, copy
+  and quote cases including genuine split evidence. Repeated all eight
+  earlier Group 9 examples, the third review's 876 cases and 42 doctest
+  examples. No further major issue, redundancy or contradiction found.
+- **Publication.** On the Opus 5.5, Astra and Gemini 4 Carbon stand-ins
+  checked 54 fresh runs including 27 accepted corrections. Compared
+  final pointers, support, gaps, both JSON files, review, HTML and
+  reload. The six-cell case now identifies all six omissions. No
+  coverage retry. Of 27 temporary runs seeded with the entry rules
+  in memory, six pairs remained current and 21 were withheld together
+  and rebuilt locally. Only the checks changed in six saved answer
+  files. No request or ledger change in these 27 runs.
+- **Validation and reuse.** In six separate cases newly valid
+  attributions changed the checks shown to the verifier. With two
+  retries allowed, three requests were planned and one verifier
+  request used per run. Estimates were USD 0.039528 to 0.08765,
+  simulated charges USD 0.024 or 0.048. A specific claim of 100 for
+  `-100 –100` could previously match the second amount. Neither
+  spelling now matches. The analogous 125 claim for `1.25 1·25`
+  also failed. Each stand-in planned and used three simulated projector
+  requests. In provider order estimates were USD 0.03964, 0.07928 and
+  0.036384. Simulated charges were USD 0.072, 0.144 and 0.072. Both
+  invalid claims and both missing amounts stayed visible. In three
+  fresh and three saved correction cases the valid original survived.
+  Restoring it from saved work cost zero requests. Sync and async
+  estimates agreed without writes. Unchanged repeats sent nothing.
+  All 16 batch 2 Z, AA and AF controls matched the entry behavior.
+
+**Self-check evidence**
+
+From `/Users/tzz/Projects/private/idi/pydelity` on `tz6/evals` at
+`4bdc08aba6bbadb25902b96cbeaae2f14bca33d6`, retained the prior edits.
+Only this plan and `src/pydelity/projecting/support.py` changed during
+this review. Entry plan SHA-256 prefix `61e6ad55ebb3c54c`. State stayed at
+`507fca2ce2e6f6b8`. Support changed from `43ed431535a37411` to
+`30bdf0391cab78dc`. SHA-256 of `git diff HEAD -- src/pydelity`
+changed from `9f0f000d515c99768703fe58f771388e152608451601a31f217aef6eb661289a`
+to `9c7262c8c5e8bd2ecc9ca5ffbf0d9cc6fa385f658ae0c1ccd43c7aa5cfd29bcd`.
+
+Used the [DEV-016](#dev-016--credit-only-surviving-payloads-at-final-pointers)
+Python 3.13.9 commands and guards and repeated direct checks with
+`-I -B -u -c`. Guarded `pytest.main` with the second review's focused
+arguments passed 17 with 48 deselected. Without `-k`, before and after,
+61 passed and the same four failed. All 15 HTML tests passed. Keep the
+existing Tester follow-ups in `test_projection.py` at 969 for context
+heading order and 2668, 2709 and 2804 for pictures outside the tables.
+Ruff, formatting, ty and 100% Interrogate on the changed module passed.
+
+Developer checks only. No full suite, Windows, Python 3.14 or live
+assessment. Preserved tests, PDFs, saved runs, reports and other roles'
+records. No obscured-content recovery, spending, staging or commit.
+Restored DEV-017 to DONE. Keep frame 1, STEPWISE, locked `tony`,
+AFTER_IMPLEMENTATION, FULL_DELIVERABLE and independent verification and
+review. Pause before DEV-018. Suggested commit
+`fix(projection): report omitted dashes and separators in numeric coverage`.
+
+**Run the fourth Group 9 review checks offline**
+
+From the repository root, use the second review's focused command above
+and this example. Expect 17 focused passes. The first four examples
+identify the missing punctuation. The final three print `missing []`.
+No model requests. Cost USD 0.
+
+```sh
+sed -n '/^# Begin offline Group 9 numeric check$/,/^# End offline Group 9 numeric check$/p' .standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md | env PYTHONPATH=src .venv/bin/python -B -
+```
+
+```python
+# Begin offline Group 9 numeric check
+from pydelity.assembling.schemas import Text
+from pydelity.projecting.merging import merge_answers
+from pydelity.projecting.places import Place, Window, _Printed
+from pydelity.projecting.support import unsupported
+from pydelity.projecting.validators import run_projection_checks
+
+window = Window(chars=80, chunk=1, chunks=1, context=(), id="w",
+                nodes={}, shared_headings=(), units=("p",))
+for printed, value, mode, expected in [
+    ("2–3", 23, "record", [(1, 2)]),
+    ("–100", 100, "value", [(0, 1)]),
+    ("1·25", 125, "value", [(1, 2)]),
+    ("10–20", ["10", "20"], "quote", [(2, 3)]),
+    ("10–20", ["10", "–", "20"], "quote", []),
+    ("2–3", "2 – 3", "record", []),
+    ("well-known", "wellknown", "value", []),
+]:
+    text = Text(language="en", plain=None, plain_styles=[], source_languages=["en"],
+                styles=[], text=printed, translation=None, translation_plain=None,
+                translation_plain_styles=[], translation_styles=[])
+    place = Place(furniture=False, holders=(), id="p", pages=(0,),
+                  parts=(_Printed(leaf="p", text=text),), position=(0,), within=())
+    answer = {"$cites": ["p"] if mode == "record" else [], "item": value}
+    field = {"type": "number" if isinstance(value, int) else "string"}
+    if mode == "quote":
+        field = {"items": {"type": "string", "x-verbatim": True}, "type": "array"}
+        answer["item"] = [{"from": ["p"], "quote": word} for word in value]
+    if mode == "value":
+        answer["$supports"] = [{"place": "p", "pointer": "/item"}]
+    schema = {"properties": {"item": field}, "type": "object"}
+    checks = run_projection_checks(answer, places={"p": place}, schema=schema,
+                                   window=window)
+    assert not any(checks.values())
+    result = merge_answers([(window, answer)], places={"p": place}, schema=schema,
+                           styles=False)
+    gaps = [(g.start, g.end) for g in unsupported(place, support=result.support)]
+    assert gaps == expected
+    print(printed, "->", value, "missing", gaps)
+# End offline Group 9 numeric check
+```
+
+**Fifth major issue review of Group 9**
+
+Reviewed DEV-016, DEV-060, DEV-017, DEV-061 and DEV-062 again under
+locked `tony`. Reopened only DEV-060 for I-67 within the approved scope.
+
+- **Different risks.** The first four reviews covered repeated marks,
+  invalid nested choices, the sources of conflicts and numeric symbols.
+  This time checked multiple pictures in adjacent cells and equal values
+  supplied in different forms. In 36 temporary runs with 12 pictures in
+  five cells, removing one association kept the picture and the other
+  associations. Checked wrong links, missing payloads and corrections.
+  Another 336 cases combined nested records, reordered keys, competing
+  values, final pointers and independent picture and cell pages.
+- **Major issue and cause.** In two windows sharing `10 X 10`, one
+  quoted `X 10`. The other gave the same value with an attribution to
+  the first `10`. Both answers were valid. The merge retained both
+  contributions at one pointer. Exact positions bypassed the count used
+  for ordinary claims, so the single amount credited both occurrences.
+  Reproduced in both orders with amounts, decimal amounts and ticks,
+  including six accepted corrections that hid the gap after reload.
+- **Correction.** In `projecting/support.py`, keep the exact positions
+  from copies, quotes and table readings. Align complete readings in
+  order using the quote normalization and original character offsets.
+  Account for the part of the scalar already used on each leaf before
+  assigning its remaining occurrences. For ambiguous matches, compare
+  known words with the candidates. Include proven marks in the matching
+  group. Emit the same evidence once. Distinct fields, independent
+  sources and explicit descriptions of separate marks retain credit.
+  No prompt, validation, file format or retry changes.
+- **Counterexamples.** A search for `X10` alone could also match the
+  beginning of `X100` in another leaf. Checked split quotes with changed
+  spacing, a real second amount, canonical Unicode forms, partial
+  strokes, overlapping digits and the separate tick in `✓ Paid $5`.
+  In each import mode 234 mixed cases and 12 three-window cases passed.
+  Repeated the 336 picture cases, all nine earlier examples, 42 doctests,
+  the third review's 876 cases and the fourth review's numeric checks,
+  including all 4,624 pairs and 33,864 deletions.
+- **Publication and reuse.** With Opus 5.5, Astra and Gemini 4 Carbon
+  stand-ins checked 30 fresh runs and 30 temporary runs seeded with
+  the entry rules in memory, including accepted corrections. Compared
+  both JSON files, pointers, review details, HTML and reload. Of the
+  seeded pairs, 21 were withheld together and rebuilt from saved
+  answers. Nine stayed current. Sync and async estimates agreed without
+  writes. No new requests, charges, answer rewrites or ledger changes on
+  resume. All 16 batch 2 Z, AA and AF controls matched the entry behavior.
+
+**Self-check evidence**
+
+From `/Users/tzz/Projects/private/idi/pydelity` on `tz6/evals` at
+`4bdc08aba6bbadb25902b96cbeaae2f14bca33d6`, retained the prior edits.
+Only this plan and `src/pydelity/projecting/support.py` changed during
+this review. Entry plan SHA-256 prefix `1bdee7d58aabe336`. State stayed at
+`507fca2ce2e6f6b8`. Support changed from `30bdf0391cab78dc` to
+`708fe4d92674aa0e`. SHA-256 of `git diff HEAD -- src/pydelity`
+changed from `9c7262c8c5e8bd2ecc9ca5ffbf0d9cc6fa385f658ae0c1ccd43c7aa5cfd29bcd`
+to `970fb897930ee190af8d6959441a24279a4e20bef61b6035b165c21daf311cd0`.
+
+Used the [DEV-016](#dev-016--credit-only-surviving-payloads-at-final-pointers)
+Python 3.13.9 commands and guards. Repeated direct checks with
+`-I -B -u -c`. Guarded `pytest.main` with the second review's focused
+arguments passed 17 with 48 deselected. Without `-k`, before and after,
+61 passed and the same four failed. All 15 HTML tests passed. Keep the
+existing Tester follow-ups in `test_projection.py` at 969 for context
+heading order and 2668, 2709 and 2804 for pictures outside the tables.
+Ruff, formatting, ty and 100% Interrogate on the changed module passed.
+
+No other major defect, redundancy or contradiction identified.
+Developer checks only. No full suite, Windows, Python 3.14 or live
+assessment. Preserved tests, PDFs, saved runs, reports and other roles'
+records. No obscured-content recovery, spending, staging or commit.
+Restored DEV-060 to DONE. Keep frame 1, STEPWISE, locked `tony`,
+AFTER_IMPLEMENTATION, FULL_DELIVERABLE and independent verification and
+review. Pause before DEV-018. Suggested commit
+`fix(projection): count shared quote and value evidence once`.
+
+**Run the fifth Group 9 review checks offline**
+
+From the repository root, use the second review's focused command above
+and this example. Expect 17 focused passes. The first four examples
+show the omitted occurrence. The final two print `missing []`.
+No model requests. Cost USD 0.
+
+```sh
+sed -n '/^# Begin offline Group 9 mixed check$/,/^# End offline Group 9 mixed check$/p' .standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md | env PYTHONPATH=src .venv/bin/python -B -
+```
+
+```python
+# Begin offline Group 9 mixed check
+from pydelity.assembling.schemas import Text
+from pydelity.projecting.merging import merge_answers
+from pydelity.projecting.places import Place, Window, _Printed
+from pydelity.projecting.support import unsupported
+from pydelity.projecting.validators import run_projection_checks
+
+field = {"anyOf": [{"type": "string", "x-verbatim": True}, {"type": "string"}]}
+schema = {"properties": {"item": field}, "type": "object"}
+windows = [
+    Window(chars=80, chunk=1, chunks=2, context=(), id="first", nodes={},
+           shared_headings=(), units=("h",)),
+    Window(chars=80, chunk=2, chunks=2, context=("h",), id="next", nodes={},
+           shared_headings=(), units=("b",)),
+]
+for heading, body, value, fragment, expected in [
+    ("10 X 10", "", "X 10", "10", [(0, 2)]),
+    ("✓ X ✓", "", "X ✓", "✓", [(0, 1)]),
+    ("1.25 X 1.25", "", "X 1.25", "1.25", [(0, 4)]),
+    ("10 X10", "X100", "X 10 X100", "10", [(0, 2)]),
+    ("10 X10", "10", "X 10 10", "10", []),
+    ("✓ Paid $5", "", "Paid $5", "✓", []),
+]:
+    places = {}
+    for i, (key, printed) in enumerate([("h", heading), ("b", body or "Other")]):
+        text = Text(language="en", plain=None, plain_styles=[], source_languages=["en"],
+                    styles=[], text=printed, translation=None, translation_plain=None,
+                    translation_plain_styles=[], translation_styles=[])
+        places[key] = Place(furniture=False, holders=(), id=key, pages=(0,),
+                            parts=(_Printed(leaf=key, text=text),),
+                            position=(i,), within=())
+    claim = {"occurrence": 0, "place": "h", "pointer": "/item", "text": fragment}
+    direct = {"$cites": [], "$supports": [claim], "item": value}
+    quote = {"$cites": [], "item": {"from": ["h", "b"] if body else ["h"],
+                                    "quote": value}}
+    orders = [(direct, quote)] if body else [(direct, quote), (quote, direct)]
+    for pair in orders:
+        answers = list(zip(windows, pair, strict=True))
+        for window, answer in answers:
+            checks = run_projection_checks(answer, places=places, schema=schema,
+                                           window=window)
+            assert not any(checks.values())
+        merged = merge_answers(answers, places=places, schema=schema, styles=False)
+        assert merged.value == {"item": value} and not merged.issues
+        assert all(s.pointer == "/item" for s in merged.support)
+        hits = [s for s in merged.support if s.place == "h"]
+        gaps = [(g.start, g.end) for g in unsupported(places["h"], support=hits)]
+        assert gaps == expected
+    print(heading, "->", value, "missing", gaps)
+# End offline Group 9 mixed check
+```
+
+**Sixth major issue review of Group 9**
+
+Reviewed DEV-016, DEV-060, DEV-017, DEV-061 and DEV-062 under locked
+`tony`. Reopened and corrected only DEV-060 for I-67.
+
+- **Different risk.** The fifth review covered mixed evidence and
+  multiple complete readings. This time checked whether adding another
+  valid quote can hide an omission when only part of that quote is
+  shared. The earlier mark, invalid form, conflict and numeric checks
+  remained controls.
+- **Major issue.** From `10 Due10`, a quote ending on a separate line
+  gave `Due 10 USD`. With one such quote, the first amount stayed
+  uncovered. Adding a quote with the same heading and a different USD
+  line gave the first amount credit as well. Reproduced with explicit
+  fragments, whole-place and record citations, decimal amounts, accepted
+  corrections and reload. Including a list marker could cause the same
+  loss with just one quote.
+- **Cause and correction.** The fifth correction reconstructed the
+  reading from ranges after merging. The shared heading appeared once
+  with two endings. List markers were absent from the body ranges.
+  Neither sequence could reproduce the quote. The remaining word check
+  treated `Due10` and `Due 10` differently and reused the amount.
+  In `projecting/positions.py`, retain each leaf's part of the normalized
+  value at resolution, including the effect of optional markers on the
+  offsets. In `merging.py`, carry those positions separately from the
+  deduplicated source ranges through matches, including keys and table
+  readings. In `support.py`, reserve those positions at the final pointer.
+  Keep only common printed evidence for ambiguous matches. No prompt,
+  public format, validation, selection or retry change.
+- **Counterexamples.** In each import mode checked 864 shared-heading
+  cases, 144 included and omitted marker cases, 512 independently
+  predicted quote mappings with styles on and off, 24 table readings
+  returning to a cell and 72 normalized nested keys with escaped
+  pointers. Checked real second occurrences, independent sources, reordered
+  answers, repeats, NFC, decimal amounts and other digit scripts.
+  Repeated the ten earlier examples, 42 doctests, the third review's 876
+  conflict and support cases, the fourth review's numeric checks and the
+  fifth review's 336 picture and 246 mixed evidence cases.
+- **Publication and reuse.** On Opus 5.5, Astra and Gemini 4 Carbon
+  stand-ins, ran 45 fresh cases and 45 temporary cases seeded with the
+  entry coverage calculation in memory. They included list entries,
+  accepted corrections, keyed rows with conflicting totals and copies
+  before or after the quotes. Compared final pointers, both JSON files,
+  conflict links, run review, HTML and reload. Of the seeded pairs,
+  30 were withheld together and rebuilt locally. The other 15 remained
+  current. Sync and async estimates agreed without writes. No new
+  requests, charges, answer rewrites or ledger changes on resume.
+  All 16 batch 2 Z, AA and AF controls matched the prior results.
+
+**Self-check evidence**
+
+From `/Users/tzz/Projects/private/idi/pydelity` on `tz6/evals` at
+`4bdc08aba6bbadb25902b96cbeaae2f14bca33d6`, retained the prior edits.
+Only this plan and the three modules above changed during this review.
+Entry plan SHA-256 prefix `2eec5cac5a2cbcb4`. State stayed at
+`507fca2ce2e6f6b8`. SHA-256 of `git diff HEAD -- src/pydelity`
+changed from `970fb897930ee190af8d6959441a24279a4e20bef61b6035b165c21daf311cd0`
+to `3b8cff08eb2faa197edf145eeb0bc1a782f14bed84aae728fd04960d04d1fa86`.
+
+Used the [DEV-016](#dev-016--credit-only-surviving-payloads-at-final-pointers)
+Python 3.13.9 commands and guards. Repeated direct checks with
+`-I -B -u -c`. Guarded `pytest.main` with the second review's focused
+arguments passed 17 with 48 deselected. Without `-k`, before and after,
+61 passed and the same four failed. All 15 HTML tests passed. Keep the
+existing Tester follow-ups in `test_projection.py` at 969 for context
+heading order and 2668, 2709 and 2804 for pictures outside the tables.
+Ruff, formatting, ty and 100% Interrogate on the three modules passed.
+
+No other major defect, redundancy or contradiction identified.
+Developer checks only. No full suite, Windows, Python 3.14 or live
+assessment. Preserved tests, PDFs, saved runs, reports and other roles'
+records. No obscured-content recovery, spending, staging or commit.
+Restored DEV-060 to DONE. Keep frame 1, STEPWISE, locked `tony`,
+AFTER_IMPLEMENTATION, FULL_DELIVERABLE and independent verification and
+review. Pause before DEV-018. Suggested commit
+`fix(projection): preserve quote positions across shared sources`.
+
+**Run the sixth Group 9 review checks offline**
+
+From the repository root, use the second review's focused command above
+and this example. Expect 17 focused passes. The first three examples
+print `missing [(0, 2)]`. Only the last contains a second amount of 10
+and prints `missing []`. No model requests. Cost USD 0.
+
+```sh
+sed -n '/^# Begin offline Group 9 overlap check$/,/^# End offline Group 9 overlap check$/p' .standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md | env PYTHONPATH=src .venv/bin/python -B -
+```
+
+```python
+# Begin offline Group 9 overlap check
+from pydelity.assembling.schemas import Text
+from pydelity.projecting.merging import merge_answers
+from pydelity.projecting.places import Place, Window, _Printed
+from pydelity.projecting.support import unsupported
+from pydelity.projecting.validators import run_projection_checks
+
+field = {"anyOf": [{"type": "string", "x-verbatim": True}, {"type": "string"}]}
+schema = {"properties": {"total": field}, "type": "object"}
+for lines, ending, expected in [
+    (1, "USD", [(0, 2)]),
+    (2, "USD", [(0, 2)]),
+    (2, "100 USD", [(0, 2)]),
+    (2, "10 USD", []),
+]:
+    value = "Due 10 " + ending
+    places = {}
+    answers = []
+    for i in range(lines + 1):
+        key = "h" if not i else f"line{i}"
+        text = Text(language="en", plain=None, plain_styles=[], source_languages=["en"],
+                    styles=[], text=ending if i else "10 Due10", translation=None,
+                    translation_plain=None, translation_plain_styles=[],
+                    translation_styles=[])
+        places[key] = Place(furniture=False, holders=(), id=key, pages=(0,),
+                            parts=(_Printed(leaf=key, text=text),),
+                            position=(i,), within=())
+        window = Window(chars=len(text.text), chunk=i + 1, chunks=lines + 1,
+                        context=("h",) if i else (), id=key, nodes={},
+                        shared_headings=() if i else ("h",), units=(key,))
+        if i:
+            answer = {"$cites": [], "total": {"from": ["h", key], "quote": value}}
+        else:
+            claim = {"occurrence": 0, "place": "h", "pointer": "/total", "text": "10"}
+            answer = {"$cites": [], "$supports": [claim], "total": value}
+        checks = run_projection_checks(answer, places=places, schema=schema, window=window)
+        assert not any(checks.values())
+        answers.append((window, answer))
+    result = merge_answers(answers, places=places, schema=schema, styles=False)
+    assert result.value == {"total": value} and not result.issues
+    assert all(s.pointer == "/total" for s in result.support)
+    assert [s.place for s in result.support if s.basis == "quote"] == list(places)
+    hits = [s for s in result.support if s.place == "h"]
+    gaps = [(g.start, g.end) for g in unsupported(places["h"], support=hits)]
+    assert gaps == expected
+    print("quotes", lines, value, "missing", gaps)
+# End offline Group 9 overlap check
+```
+
+**Seventh major issue review of Group 9**
+
+Reviewed DEV-016, DEV-060, DEV-017, DEV-061 and DEV-062 under locked
+`tony`. Reopened and corrected only DEV-060 for I-67.
+
+- **Different risk.** The fifth and sixth reviews checked mixed
+  contributions and the positions used by complete readings. This time
+  checked what happens when a repeated quote has several possible
+  locations. It can prove a common source interval even though there is
+  no unique alignment with the surviving scalar.
+- **Major issue.** In `10101010`, quoting `10 10 10` proves the middle
+  two occurrences. An equal answer naming the first and last occurrences
+  made all four count. Both orders, accepted corrections and reload hid
+  the omission. The same error occurred with direct record and whole
+  place citations to `10 1010 10`, and with decimal amounts.
+- **Cause and correction.** For ambiguous readings the confirmed
+  interval was compared as words. Its `1010` did not compete with either
+  `10` at the ends. In `projecting/support.py`, check the union of
+  confirmed and newly claimed positions on the same leaf against the
+  final scalar's character counts after canonical decomposition.
+  Keep the word, numeric layout and exact position checks. Preserve
+  confirmed positions. Where the remaining claims exceed the available
+  occurrences, leave competing characters and their dependent numeric
+  symbols uncredited. With just one end claimed it gets credit. With
+  four amounts all four count. No validation, prompt, format, selection
+  or retry change.
+- **Counterexamples.** In each import mode, 2,344 comparisons matched
+  an independent count. For n repeated copies and a quote of m copies
+  longer than half the source, every match includes copies from n − m
+  through m − 1, numbered from zero. Count distinct claims outside that
+  interval only when they fit. Varied spacing, both orders, joined
+  digits, words, Unicode text and claims inside the common region.
+  Another 108 cases covered signs, scale, decimal separators, composed
+  text and separate marks. Checked 120 combinations with reordered
+  contributors, duplicates, independent fields and leaves, keyed
+  records and a competing value. Compared final pointers, sources and
+  gaps. Repeated all eleven earlier examples, the 42 doctests and the
+  third through sixth reviews' direct comparisons.
+- **Publication and reuse.** On Opus 5.5, Astra and Gemini 4 Carbon
+  stand-ins, checked 36 fresh cases and 36 temporary cases seeded with
+  the entry coverage rules in memory. Included accepted corrections.
+  Compared both JSON files, issues, run review, HTML, load and resume.
+  All 21 pairs hiding an omission were withheld together and rebuilt
+  locally. The other 15 stayed current. Sync and async estimates agreed
+  without writes. No new requests, charges, answer rewrites or ledger
+  changes on resume. All 16 batch 2 Z, AA and AF controls matched the
+  previous results.
+
+**Self-check evidence**
+
+From `/Users/tzz/Projects/private/idi/pydelity` on `tz6/evals` at
+`4bdc08aba6bbadb25902b96cbeaae2f14bca33d6`, retained the prior edits.
+Only this plan and `src/pydelity/projecting/support.py` changed during
+this review. Entry plan SHA-256 prefix `b925b9296b365709`. State stayed at
+`507fca2ce2e6f6b8`. Support changed from `fd2ffd5917ecdccf` to
+`b0c74f261906fbe6`. SHA-256 of `git diff HEAD -- src/pydelity`
+changed from `3b8cff08eb2faa197edf145eeb0bc1a782f14bed84aae728fd04960d04d1fa86`
+to `4df26bedad040705c3491be8f6833c1c84875224097a80ffe292a7eaa5d25979`.
+
+Used the [DEV-016](#dev-016--credit-only-surviving-payloads-at-final-pointers)
+Python 3.13.9 commands and guards. Repeated direct checks with
+`-I -B -u -c`. Guarded `pytest.main` with the second review's focused
+arguments passed 17 with 48 deselected. Without `-k`, before and after,
+61 passed and the same four failed. All 15 HTML tests passed. Keep the
+existing Tester follow-ups in `test_projection.py` at 969 for context
+heading order and 2668, 2709 and 2804 for pictures outside the tables.
+Ruff, formatting, ty and 100% Interrogate on the changed module passed.
+
+No other major defect, redundancy or contradiction identified.
+Developer checks only. No full suite, Windows, Python 3.14 or live
+assessment. Preserved tests, PDFs, saved runs, reports and other roles'
+records. No obscured-content recovery, spending, staging or commit.
+Restored DEV-060 to DONE. Keep frame 1, STEPWISE, locked `tony`,
+AFTER_IMPLEMENTATION, FULL_DELIVERABLE and independent verification and
+review. Pause before DEV-018. Suggested commit
+`fix(projection): prevent ambiguous quotes from double-counting repeated text`.
+
+**Run the seventh Group 9 review checks offline**
+
+From the repository root, use the second review's focused command above
+and this example. Expect 17 focused passes. The first example leaves
+both uncertain ends visible. The next two leave only the opposite end
+uncovered. The final example prints `missing []`. No model requests.
+Cost USD 0.
+
+```sh
+sed -n '/^# Begin offline Group 9 ambiguous check$/,/^# End offline Group 9 ambiguous check$/p' .standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md | env PYTHONPATH=src .venv/bin/python -B -
+```
+
+```python
+# Begin offline Group 9 ambiguous check
+from pydelity.assembling.schemas import Text
+from pydelity.projecting.merging import merge_answers
+from pydelity.projecting.places import Place, Window, _Printed
+from pydelity.projecting.support import unsupported
+from pydelity.projecting.validators import run_projection_checks
+
+field = {"anyOf": [{"type": "string", "x-verbatim": True}, {"type": "string"}]}
+schema = {"properties": {"total": field}, "type": "object"}
+windows = [
+    Window(chars=8, chunk=1, chunks=2, context=(), id="first", nodes={},
+           shared_headings=("h",), units=("h",)),
+    Window(chars=5, chunk=2, chunks=2, context=("h",), id="second", nodes={},
+           shared_headings=(), units=("b",)),
+]
+places = {}
+for i, (key, source) in enumerate([("h", "10101010"), ("b", "Other")]):
+    text = Text(language="en", plain=None, plain_styles=[], source_languages=["en"],
+                styles=[], text=source, translation=None, translation_plain=None,
+                translation_plain_styles=[], translation_styles=[])
+    places[key] = Place(furniture=False, holders=(), id=key, pages=(0,),
+                        parts=(_Printed(leaf=key, text=text),), position=(i,), within=())
+
+for count, ends, expected in [
+    (3, [0, 3], [(0, 2), (6, 8)]),
+    (3, [0], [(6, 8)]),
+    (3, [3], [(0, 2)]),
+    (4, [0, 3], []),
+]:
+    value = " ".join(["10"] * count)
+    quote = {"$cites": [], "total": {"from": ["h"], "quote": value}}
+    claims = [{"occurrence": k, "place": "h", "pointer": "/total", "text": "10"}
+              for k in ends]
+    direct = {"$cites": [], "$supports": claims, "total": value}
+    for pair in [(quote, direct), (direct, quote)]:
+        answers = list(zip(windows, pair, strict=True))
+        for window, answer in answers:
+            checks = run_projection_checks(answer, places=places, schema=schema,
+                                           window=window)
+            assert not any(checks.values())
+        result = merge_answers(answers, places=places, schema=schema, styles=False)
+        assert result.value == {"total": value} and not result.issues
+        assert all(s.pointer == "/total" and s.place == "h" for s in result.support)
+        gaps = [(g.start, g.end) for g in unsupported(places["h"], support=result.support)]
+        assert gaps == expected
+    print(value, "claims", ends, "missing", gaps)
+# End offline Group 9 ambiguous check
+```
+
+**Eighth major issue review of Group 9**
+
+Reviewed DEV-016, DEV-060, DEV-017, DEV-061 and DEV-062 under locked
+`tony`. No additional major defect, redundancy or contradiction found.
+All five steps stay DONE.
+
+- **Shared risk.** The previous seven reviews corrected which claims
+  survive and where they point. The same answers and fingerprint can
+  produce different support, conflict sources or issues after a local
+  correction. Checked whether a failed write can expose results from
+  different runs or cause another request.
+- **Publication.** Traced reconstruction, comparison of both files,
+  withdrawal, replacement and recovery in `projecting/projection.py`
+  and `pipeline/current.py` through load, review and HTML. A matching
+  fingerprint alone cannot publish the pair. Both members must match
+  the reconstruction and their dependencies.
+- **Failure checks.** Used Opus 5.5, Astra and Gemini 4 Carbon stand-ins
+  with verification on and off. In 18 temporary runs changed both
+  outputs for an ambiguous amount, a keyed conflict or a missing cell
+  link. Interrupted before the first write, between writes or after
+  both writes before publication. In 24 more runs only one file needed
+  correction, either a support basis in coverage or a missing review
+  issue in the domain. Interrupted before and after that write.
+- **Results.** All 42 failed runs withheld both outputs and stale
+  projection issues. Sync and async estimates made no changes and
+  forecast zero requests. Resume and a second run sent nothing and
+  preserved answer and accounting files. Compared both JSON files,
+  loaded records and review. Parsed the HTML rows and checked link
+  targets independently, including the kept and discarded sources.
+  Only the build timestamp changed in the domain when recovery rebuilt
+  it after a failed coverage-only write. Corrected a variable collision
+  in the temporary check that had supplied a boolean as a schema.
+
+**Self-check evidence**
+
+From the repository root on `tz6/evals` at
+`4bdc08aba6bbadb25902b96cbeaae2f14bca33d6`, only this plan changed
+during this review. Entry plan SHA-256 prefix `c96058276df9246f`.
+State stayed at `507fca2ce2e6f6b8`. SHA-256 of
+`git diff HEAD -- src/pydelity` stayed at
+`4df26bedad040705c3491be8f6833c1c84875224097a80ffe292a7eaa5d25979`.
+
+Repeated the twelve previous examples, 42 doctests and direct
+comparisons including 2,344 ambiguous occurrence cases with the
+DEV-016 Python 3.13.9 guards. The second review's focused pytest
+selection passed 17 with 48 deselected. Without `-k`, 61 passed and
+the same four failed, all in `projecting/test_projection.py`.
+At 969 the context heading follows its preceding anchored item, with
+the expected sources. At 2668, 2709 and 2804 the fixture puts the
+picture outside the table. The three checks passed with contained boxes
+in memory. Leave these four follow-ups with Tester.
+
+Developer checks only. Simulated write errors, no process or power
+loss. No full suite, Python 3.14, Windows or live assessment. Preserved
+the working tree's prior edits, tests, PDFs, saved runs and reports.
+No obscured-content recovery, spending, staging or commit. Keep frame 1,
+STEPWISE, AFTER_IMPLEMENTATION, FULL_DELIVERABLE and independent
+verification and review. Pause before DEV-018. Suggested commit
+`docs(development): record Group 9 publication recovery checks`.
+
+**Run the eighth Group 9 review check offline**
+
+From the repository root, this additional check interrupts the first
+publication of the grades fixture in a temporary directory. Expect
+`Pair withheld, then restored /grades/1/subject new requests 0`.
+Loopback stand-ins only. Cost USD 0.
+
+```sh
+sed -n '/^# Begin offline Group 9 publication check$/,/^# End offline Group 9 publication check$/p' .standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md | env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -
+```
+
+```python
+# Begin offline Group 9 publication check
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+import pydelity
+import pytest
+from pydelity.pipeline import current
+from tests import conftest as base
+from tests.pydelity import conftest as data
+from tests.pydelity.projecting import conftest as fixtures, test_projection as grades
+
+write = current.files.replace_bytes
+
+def interrupt(*, data, path):
+    if path.name == "domain_coverage.json":
+        raise OSError("interrupted coverage")
+    write(data=data, path=path)
+
+with (
+    TemporaryDirectory() as folder,
+    pytest.MonkeyPatch.context() as env,
+    contextmanager(base._no_provider_access.__wrapped__)(env, Path(folder)),
+    contextmanager(base.mock_providers.__wrapped__)(env) as start,
+):
+    servers = []
+
+    def capture(**options):
+        servers.append(start(**options))
+        return servers[-1]
+
+    assemble = data.assemble_pdf.__wrapped__(
+        base.blank_pdf.__wrapped__(), capture, base.survey_answer.__wrapped__()
+    )
+    run = fixtures.grades_pdf.__wrapped__(
+        assemble, data.page_answer.__wrapped__(), data.page_item.__wrapped__(),
+        data.table.__wrapped__(),
+    )
+    answers = {grades._FIRST: grades._FIRST_ANSWER, grades._SECOND: grades._SECOND_ANSWER}
+    with patch.object(current.files, "replace_bytes", interrupt):
+        with pytest.raises(OSError, match="interrupted coverage"):
+            run(projection_answers=answers)
+
+    mock, = servers
+    sent = len(mock.requests)
+    assert Path("out/domain.json").exists() and not Path("out/domain_coverage.json").exists()
+    partial = pydelity.load("out")
+    assert partial.domain is partial.domain_coverage is None
+    assert partial.record.status == "failed" and not partial.record.review
+    assert "values_differ" not in Path("out/report.html").read_text()
+    assert pydelity.estimate("blank.pdf", config=grades._SETTINGS).expected_usd == 0
+    result = pydelity.run("blank.pdf", config=grades._SETTINGS)
+    assert len(mock.requests) == sent and result.record.cost.run_usd == 0
+    assert pydelity.load("out") == result and result.record.review == result.domain.issues
+    conflict, = result.domain_coverage.conflicts
+    assert conflict.pointer == "/grades/1/subject"
+    assert [(v.value, grades._citations(v)) for v in conflict.values] == [
+        ("Reading", [("u-p0000-002/r1/c1", [0])]), ("reads", [("u-p0001-003", [1])])
+    ]
+    assert "values_differ" in Path("out/report.html").read_text()
+    print("Pair withheld, then restored", conflict.pointer, "new requests", len(mock.requests) - sent)
+# End offline Group 9 publication check
+```
+
 ---
 
 ### DEV-018 — Reconcile the full run with its estimate and saved work
 
-`Status`: `PENDING` `Depends On`:
+`Status`: `DONE` `Depends On`:
 `DEV-001, DEV-010, DEV-033, DEV-047, DEV-048, DEV-050, DEV-061, DEV-062, DEV-082`
 `Acceptance`:
 `AC-003, AC-004, AC-005, AC-006, AC-007, AC-008, AC-009, AC-010, AC-011, AC-012, AC-013, AC-014, AC-015, AC-016, AC-017, AC-018, AC-019, AC-020, AC-021, AC-022, AC-023, AC-024, AC-025, AC-026, AC-027, AC-028, AC-029, AC-030, AC-031, AC-032, AC-033, AC-034`
@@ -20500,6 +24190,450 @@ resume and the independent-comparison inputs. Repeat the
 8 and 9. Compare per-job counts, sizes,
 serialized evidence, request captures, proof, cost and output identities. Record
 commands and limits. Satisfy the full Developer gate before routing.
+
+**Developer result for DEV-018 · Group 10**
+
+The user authorized the last step and answered the continuation question.
+All 82 approved steps are done. The integrated checks found no further
+material implementation defect. Only this plan and `.standards/STATE.md`
+changed during Group 10. Kept the implementation, style, names and prior
+work intact. The independent test suite still has failures, detailed below.
+
+**Assessed inputs and question**
+
+Ran from `/Users/tzz/Projects/private/idi/pydelity` on `tz6/evals` at
+`4bdc08aba6bbadb25902b96cbeaae2f14bca33d6`. Entry SHA-256 prefixes were
+`54a35a1c7cbbd7a3` for this plan and `507fca2ce2e6f6b8` for state.
+Before and after, `git diff HEAD -- src/pydelity | shasum -a 256` gave
+`4df26bedad040705c3491be8f6833c1c84875224097a80ffe292a7eaa5d25979`.
+It includes the existing edits under `projecting/`, `proposing/`,
+`report/html.py` and `utils/fingerprints.py`. Tests matched HEAD tree
+`d491308ce053cc437ee51470c42d296182dedc99`. Compared all 108 source
+files and 76 test files by relative name and SHA-256 in the two temporary
+copies, excluding bytecode and Finder metadata. No differences.
+
+Rechecked `shasum -a 256` on the linked scope, architecture, verification
+and implementation review. Prefixes were `3b46a2b06efc5746`,
+`52554f42cf86f05b`, `36867857342dd76a` and `1efaaa02ad1a5b42`.
+Context, the decisions file and both issue reports matched the earlier
+full reads. Recounted the approved map across 18 batches. The 32 open
+findings cover 50 distinct cases, with 27 additional user cases.
+I-12 remains a control. The caption work in batches 7 and 15 counts once.
+
+The earlier spending fixes separated a pending invocation from a retry,
+a response receipt from a usable answer and a proposal from its review.
+Groups 8 and 9 changed which readings and contributions survive. Checked
+whether those changes could hide a newly required call, repeat an exhausted
+one, pass a stale review or publish only half a result. Compared each
+decision before spending, at dispatch, on disk, through load and on restart.
+Kept coverage, evidence of a strict failure and provider errors separate.
+No changes to criteria, allocation, provider versions or recovery permission.
+
+**Full run, individual steps and review**
+
+- On the approved 1965 scan rotated the starting provider through Opus 5.5,
+  GPT-6.3 Astra and Gemini 4 Carbon, advancing one per step. Crossed styles
+  and verification off and on for 12 runs. Used French translation, medium
+  effort, distinct step instructions, two check retries and a simulated
+  USD 500 cap. Sync and async estimates agreed without writes or requests.
+  Confirmation matched the cold estimate. Counts of 33 or 66 include
+  retries on 11 or 22 provisional invocations. The assembly estimate
+  included an extra possible chain. Actual work took 10 or 20 first
+  attempts. Survey, assembly, translation, schema and projection had
+  conditional ceilings. Cold forecasts spanned USD 2.0066755–2.40478725
+  and 4.185763–5.2138045 respectively.
+- With retries zero, each pause estimated, approved and sent
+  `2, 4, 2, 4, 4, 2, 2` in pipeline order, then zero. The first six
+  paused. Checked the displayed verification choices at each boundary.
+  Alternating sync and async standalone calls gave the same counts and
+  domain, with no run record or report until the full call. The opposite
+  APIs and the completing full call reused all answers. Checked run,
+  review, PDF identity, page selection, HTML and reload. Unchanged repeats
+  needed no credentials, confirmation, upload, model send or new charge.
+- Enabled review successively for breaks, assembly, translation, schema,
+  projection, survey and extraction. The respective sends were
+  `1, 2, 2, 1, 1, 2, 4`. Survey and pages required new producers too.
+  Provisional downstream work narrowed after their inputs became known.
+  Turning review off reused current work. Changed projector instructions
+  cost two sends. Changing concurrency and restoring retained compatible
+  settings cost zero. The combined DEV-082 example on all three rotations
+  needed exactly nine reviews across four stages, then zero.
+- Repeated the eight earlier DEV-082 recovery examples and all 13 Group 8
+  and 13 Group 9 examples. Checked refusal, cost changes during admission,
+  independent joins, preserved wording reviews, repeated records, schema
+  choices, ordering, numeric signs, ambiguous support, picture links and
+  conflict pages. Interrupting joint publication hid both results. Rebuilding
+  the pair restored the conflict in review and HTML for zero sends.
+
+**Restart and cost comparisons**
+
+- Batch 2 comprised six public cancellations from running, eight forced
+  preparation failures and three partial page controls. The interrupted
+  and failed runs exposed no stale pages, breaks, document, schema notes,
+  domain or coverage. Same settings, a subset and a newly saved survey
+  needed zero on resume. The survey had sent once before failure.
+  Neighbors or extraction instructions needed two extractors, changed
+  language two wording calls, styles seven sends and a supplied schema
+  one mapper. Restoring page three took one send. Only matching settings
+  exposed the unaffected first break at the pause. Checked returned
+  versus loaded results, immutable estimates and zero on the next repeat.
+- On all three doubles, a newly strict `−100` for printed `100` withheld
+  domain and coverage together. The independent `200` window kept its
+  bytes and time. At zero retries, success or exhaustion used one send.
+  With two retries, success on the second used two of three, persistent
+  failure used three, and a format error then a strict error shared the
+  same three. No credit for an invented sign. No further sends after a
+  durable decision. A new cause, extra occurrence or promotion to strict
+  cost one. Changed display text and an advisory addition cost zero.
+- A valid matching correction or an eligible original after a correction
+  failed cost zero. Missing review proof needed one reviewer if required
+  and zero otherwise. A newly strict second judgment left the first and
+  neighbor intact. Two failures in one later chain window needed one
+  joiner. One affected translation in a pair cost one, or zero with the
+  variant disabled and just that value withheld.
+- A declined or capped two-job window sent nothing and kept both jobs.
+  Interrupting after the producer left one review. After the review it
+  left zero. Simulated losing an answer after its receipt required one
+  more send and retained both charges. Interrupting before settlement
+  retained one unresolved attempt across completion and restart. A cap
+  still blocked the fresh send. Every confirmed response counted once.
+- Froze the answer timestamp and changed only the strict cause. Two real
+  stand-in responses gave byte-identical files with distinct exhaustion.
+  With each side in turn as intended, the proven intended record governed
+  (zero or one). With invalid intended proof the previous record was
+  rechecked (zero or one). Neither proven meant withheld and one pending.
+
+**Request evidence and pricing**
+
+- DEV-001 floors and lock held. Installed `pydantic-ai-slim` 2.82.0,
+  `genai-prices` 0.4.0, OpenAI 3.73.0 and PyMuPDF 2.1. Each provider
+  separately handled all seven steps and reviews. Matched step timeouts
+  301–307 seconds at client creation, effort, streamed requests except
+  breaks, one shared upload, prompted Anthropic and Gemini, native
+  Responses with original image detail and non-strict free-form proposal,
+  projection and both verdicts. Repeated with native support disabled in
+  memory and separately with rejected Astra uploads and inline PDFs.
+  Each used 20 responses. Forcing outline and proposal PDF limits on each
+  rotation took 24 attempts including four definitive rejections and
+  20 receipts, then zero. The context selection also covered split ranges,
+  mapping, too-long singletons, holds and text fallback.
+- Matched held jobs and fingerprints to saved requests, each receipt to
+  its attempt, row digest and price, and step, run and folder sums. The
+  upper hold used the largest of ordinary, all-read and all-write input
+  prices with maximum output. Overlapping holds released to zero.
+  Aggregate estimated input at dispatch spanned 95,723–129,751 tokens
+  without review and 212,024–346,719 with review. Actual bills and cache
+  hits cannot be predicted from these estimates.
+- Injected normalized usage at recording to isolate cache accounting.
+  Each row had 3,000 input including 600 reads and 300 writes (zero
+  writes for Google), and 600 output. Per-row USD in provider order was
+  0.022020, 0.044040, 0.021720. Rotating starts gave totals of 0.307680,
+  0.307080 and 0.263040 with review off, twice each with review on.
+  Zero overrides remained priced at zero even under a small cap. An
+  unknown model stopped before sending under a cap. Without it ten
+  unpriced rows kept null cost and source with one warning.
+- Seven synthetic windows, two concurrent requests, distinct equal-length
+  prefixes and one saved answer gave 13 first attempts and 39 allowed
+  attempts. Compared review and producer prefixes separately. Only later
+  requests read the shared 5,300 tokens in total. Forecast writes totaled
+  19,400 under five-minute Anthropic and 30-minute Astra retention and
+  zero for Google. Expected USD was 0.449060, 0.898120 and 0.429660.
+
+**Independent comparison inputs**
+
+Read the four existing ordinary runs in place. Matched PDF digests to
+facts, document and run. All had verification off. File digests and
+modification times held across the comparison. For `handwritten_indic_astra`
+all 14 original ledger costs and sources remained null. Compared each line
+in file order against requested-model `price_usage` and returned-model
+`price_response` with a normalized response. For the 30-minute assumption
+subtract reads and writes once from total input. Use rates 8, 0.4, 10, 40
+USD per million ordinary input, read, write and output tokens through
+272,000 input tokens. Above that use 16, 0.8, 20, 60 on the whole request.
+Quantize once per row to six decimals and then sum.
+
+| Step | Ledger lines | Comparison USD by line | Step USD |
+| --- | --- | --- | ---: |
+| Survey | 1 | 0.183210 | 0.183210 |
+| Extraction | 2–5 | 0.147259, 0.202199, 0.208689, 0.200354 | 0.758501 |
+| Page breaks | 6–8 | 0.151188, 0.132732, 0.138182 | 0.422102 |
+| Assembly | 9–11 | 0.231404, 0.112376, 0.060078 | 0.403858 |
+| Schema | 12 | 0.232280 | 0.232280 |
+| Projection | 13–14 | 0.046504, 0.142746 | 0.189250 |
+
+Input totaled 183,945 including 9,758 reads and 137,061 writes. Output
+totaled 12,942. All rows agreed, totaling USD 2.189201. Synthetic 272,000
+and 272,001 inputs with 100 reads, 200 writes and 500 output cost
+2.195640 and 4.381296. This is a comparison under stated assumptions.
+Tester should recompute independently from the original rows. No saved
+price changed and no invoice was inferred.
+
+**Visibility, geometry and attribution**
+
+- Replayed the covered checkbox reproducer on each provider with the
+  ordinary composite only. Painted visible states gave false and true.
+  An unpainted blank stayed unknown. With an opaque cover, both states
+  had equal pixels at four resolutions, unknown state and identical field
+  hints in extractor and verifier messages. Checked default off, YAML,
+  JSON, mapping, Config, Python veto in both APIs, CLI veto, opposing
+  flags, invalid digest, neutral and digest-specific folder selection.
+  Tested positive CLI parsing with execution replaced, and folder binding
+  on a blank file without extraction. CLI refusal stopped before sending.
+  Approval with recovery vetoed gave the full off notice in log and HTML,
+  20 sends, ordinary paths and zero on repeat.
+- Used synthetic digests and dimensions alone for off, absent, failed and
+  present supplementary evidence. Only the matching extra target part,
+  between clean target and later neighbor, preceded the cache point,
+  legend and sheet. Rejected duplicate, misplaced, missing and mismatched
+  parts. No supplementary pixels or real recovery path exercised.
+- DEV-010 compared the digests, dimensions and order of every clean view
+  and marked sheet in the scan requests with saved evidence. Four images
+  without review, 14 with review including six sheets. Unverified pages
+  did no drawing. Checked invalid, collapsed, repeated, ambiguous and
+  tolerated edge boxes and label bounds. A synthetic page turned 90°
+  gave a 2184 × 1688 target and five sheets on each of three reviews.
+  A collapsed correction failed all three times and retained the original.
+  Checked rising holds with history. Astra counted 80,063, 84,861 and
+  89,517 input tokens. Planning included one sheet and 550 legend tokens
+  for review. A verified restart rebuilt the local sheet proof. An
+  unverified one drew nothing. Both sent zero. Restored a missing synthetic
+  crop byte for byte without extraction or removal of an unknown file.
+- On `handwritten`, traced the three row 12 source cells back to
+  `p0001-002` row 7. Reconstructed the grid from stored point dimensions
+  at indexes 2 and 7. Checked 9 and 29 boxes on three and four sheets.
+  Checked citations for the 5/6/6 marked cells. On `imnci` confirmed 90
+  nested boxes of 182, omission with reason for `u-p0056-001`, and the
+  distinct physical parents of `u-p0056-002` and its heading `u-p0055-017`.
+  Index 59 had 2/3/3/2/2 independent pictures in the five cells. All 12 and
+  the 60 description-only pictures had citations. On `get_photo` confirmed
+  the two signature fields at index 6. These observations establish inputs
+  for comparison. A citation alone cannot establish the reading or link.
+- In current-format synthetic equivalents removed each of 17 states and
+  60 pictures in turn in both style modes. Each of 154 removals left
+  exactly its own component and page missing and triggered a section
+  issue. Earlier joined readings, styles, captions, physical groups and
+  the separate picture edge and window checks remain part of the batch
+  evidence. No private document was submitted for new model work.
+
+**Commands and results**
+
+Ran the four required files from the repository root with the installed
+3.13.9 environment. The second pytest command selects the wider offline
+suite. Also ran that selection on 3.14.10 in the isolated copy.
+Excluded the dedicated replay file, four recovery cases and paid markers
+on both interpreters. Left the same exclusions in force throughout.
+
+```sh
+export PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1
+flags=(-B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no --randomly-seed=180)
+PYTHONPATH=src .venv/bin/python "${flags[@]}" \
+  tests/pydelity/pipeline/test_runner.py tests/pydelity/providers/test_ledger_model.py \
+  tests/pydelity/test_context_window.py tests/pydelity/report/test_html.py
+unset PYTHONPATH
+.venv/bin/python "${flags[@]}" \
+  --ignore=tests/pydelity/extracting/test_replay.py \
+  --deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models \
+  --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant \
+  --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results \
+  --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest tests
+```
+
+- Required selection exited 1 with 51 passed, four failed and 31 warnings.
+  Both style changes at `test_runner.py:797` expect a new break request.
+  In both directions the pages changed, the exact break request and
+  judgment time held, and seven other sends completed. At `:578` the
+  test expects removal by temporary filename. Damaged facts and survey
+  were rebuilt while the unknown file kept its bytes and time. At
+  `test_ledger_model.py:117` the test expects a raw SDK cause. On all
+  three stand-ins a 400 sent once, kept the message on the immediate
+  exception, omitted it from printed traces and saved files, and recorded
+  no charge. These four repeat the DEV-082 expectations. The approved
+  request, ownership and disclosure rules still hold.
+- The wider selection exited 1 on each version with 584 passed, 111
+  failed and 43 warnings. The counts by file and captured failure names
+  agreed. Some parameter names were truncated at whitespace in the
+  filtered summaries. The four required failures above are included.
+  Route all 111 to independent verification. In particular, AC-033
+  requires a passing suite before full verification can succeed.
+- 57 failures stopped in `verifying/conftest.py:257` on missing
+  `container_status`. A separate in-memory diagnostic supplied current
+  item and container status, page bounds, synthetic original and check
+  fields. Using `pytest.main` on `verifying/test_prompts.py` and
+  `verifying/test_validators.py` gave 65 passes and one failure. At
+  `:1406` the expected repeat diagnostic omits `later_item`. This
+  construction only isolates fixture and diagnostic differences.
+- The other 54 span the 28 CLI, API, budget, runner and ledger cases
+  detailed at DEV-082, the four Group 9 follow-ups at
+  `projecting/test_projection.py:969,2668,2709,2804`, five assembly
+  and five break cases, three extraction, five surveying, two proposal
+  and two upload cases. Reconcile conditional ceilings and accounting
+  fields, ownership and crop repair, sanitized diagnostics and output
+  lists, visible paint, page and survey contracts, break publication
+  and rebinding, caption, ancestry and cell geometry, order and
+  furniture wording. Keep the earlier contained-picture controls and
+  check the anchored line before the context heading. Do not assume
+  every failing assertion is obsolete. Tester owns that determination
+  and any formal test changes.
+- Used `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -u -`
+  for the inline Developer checks, and `-B -c` for read-only comparisons.
+  Used temporary working directories, fixture credentials, the local
+  `MockProviders`, a nonlocal socket guard and synthetic data or the
+  approved scan. Ran the selected embedded Python examples in their own
+  namespaces. The example below reproduces the full confirmation, ledger
+  and restart comparison with the doubles' ordinary uncached usage.
+  Scratch checks were corrected for per-step pending counts, provider
+  encodings, synthetic fixture fields and verified local redrawing.
+- `uv lock --check --offline`, `uv pip check --offline`,
+  `.venv/bin/ruff check --no-cache examples scripts src tests`,
+  `.venv/bin/ruff format --check --no-cache examples scripts src tests`,
+  `.venv/bin/ty check src --output-format concise` and
+  `.venv/bin/interrogate -g "$work" --no-color --omit-covered-files src`
+  passed. Used a temporary badge destination. Ruff covered 172 files on
+  3.13 and 106 under `src` on 3.14. Interrogate gave 100%. In each copy
+  `python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --doctest-modules src --tb=line --disable-warnings --show-capture=no --randomly-seed=180`
+  gave 124 passed, one skipped and five warnings.
+- In disposable copies used `uv build --offline --quiet --python "$version"`
+  and `twine check --strict dist/pydelity-*` for sdist and wheel on
+  both versions. `uv sync --offline --locked --python 3.14` and a clean
+  `uv venv --offline --python 3.14 smoke` followed by
+  `uv pip install --offline --python smoke/bin/python dist/*.whl` and
+  `uv pip check --offline --python smoke/bin/python` passed. Fresh
+  offline 3.13 sync lacked a cached `websockets` wheel and installation
+  with dependencies lacked other cached wheels. Used the existing checked
+  dependencies and a new 3.13 environment with the wheel installed using
+  `--no-deps`. No downloads. On both versions called
+  `scripts.smoke_installed_wheel.main([])` with only `_install` replaced
+  by the offline environment selector. 19/19 passed on each, including
+  version, installed location, CLI and Python through all steps, load,
+  one upload and ten responses per run per provider.
+- Windows x64 static check only. Evaluated runtime and extra markers in
+  `uv.lock` and compared parsed wheel tags with `packaging.tags` for
+  CPython 3.13 and 3.14 on `win_amd64`. All 63 dependencies had matching
+  wheels for each. Checked distribution paths and console entry point.
+  No Windows host or CI execution. A clean 3.13 dependency installation
+  and current Windows runtime evidence remain for independent assessment.
+
+**Full Developer gate and recovery**
+
+The approved implementation checks above and the linked step evidence
+support all 82 Developer outcomes. No further code change, material
+deviation, outstanding Developer obligation or unanswered question.
+The user approved the revised plan and names, including locked `tony`.
+Preserve `STEPWISE`, `AFTER_IMPLEMENTATION`, increment `NONE`,
+`STANDARD` and `FULL_DELIVERABLE`. Changed inputs invalidate the prior
+full assessment. The failing suite and platform limits are explicit
+verification work. This Developer result grants no acceptance or finding
+closure. No staging, commit, live calls, spending or recovery of obscured
+content. Offline provider cost was USD 0. Model performance on the source
+documents, real retention, billing and physical crash behavior remain
+unassessed here.
+
+With the plan marked `COMPLETE` and the increment `NONE` in `DEVELOPING`,
+`node .standards/bin/check.mjs` and `git diff --check HEAD` passed.
+Checked all 82 unique current step IDs and their `DONE` statuses. The
+reproduction extracted from this plan matched the program run above.
+
+Keep recovery frame 1 for the independent full Tester rerun through
+`TESTING` on this checkout, with no concurrent Developer work. Reconcile
+all 35 dispositions and retain the existing scenario allocations.
+Recheck charges independently and establish current AC-033 evidence.
+If a defect requires implementation work, route it under recovery.
+Only after the full verification gate can the frame return to a fresh
+independent implementation Reviewer for the major-only review, including
+the open findings and resolved controls. Keep the subsequent Documenter
+work for AC-035, final review, synchronization and explicit signoff.
+Any future live acceptance and any PDF-specific recovery require separate
+explicit approval. Suggested commit for this step
+`docs(development): record full offline pipeline reconciliation`.
+
+**Run Group 10 offline**
+
+From the repository root with the existing environment, expect 22 planned
+and 20 sent per rotation, simulated USD 0.672, 0.672 and 0.576, then
+zero requests on each repeat. Temporary folders only.
+
+```sh
+sed -n '/^# Begin offline Group 10 check$/,/^# End offline Group 10 check$/p' .standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md | env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -
+```
+
+```python
+# Begin offline Group 10 check
+import asyncio
+import hashlib
+import json
+import sys
+from collections import Counter
+from contextlib import contextmanager
+from decimal import Decimal
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import pytest
+import pydelity
+from pydelity.api import arun_with_questions
+from tests import conftest as fixtures
+
+
+def local_only(event, args):
+    if event == "socket.connect" and isinstance(args[1], tuple):
+        if args[1][0] not in {"127.0.0.1", "::1"}:
+            raise RuntimeError("Only loopback is allowed")
+
+
+def count(estimate):
+    return sum(step.planned_requests for step in estimate.steps)
+
+
+sys.addaudithook(local_only)
+scan = "irs_form_1040a_1965_scan.pdf"
+pdf = fixtures.pdf_path.__wrapped__()(scan)
+models = ("anthropic:claude-opus-5-5", "openai:gpt-6.3-astra", "google:gemini-4-carbon")
+steps = ("survey", "extraction", "page_breaks", "assembly", "translation", "schema", "projection")
+for offset, first in enumerate(models):
+    with TemporaryDirectory() as tmp, pytest.MonkeyPatch.context() as env, (
+        contextmanager(fixtures._no_provider_access.__wrapped__)(env, Path(tmp))
+    ), contextmanager(fixtures.mock_providers.__wrapped__)(env) as start:
+        assert Path.cwd() == Path(tmp).resolve()
+        answers = fixtures.canned_answers.__wrapped__()(scan)
+        answers.update(input_tokens=3000, output_tokens=600,
+                       survey_verdicts=[fixtures.survey_verdict.__wrapped__()()])
+        mock = start(**answers)
+        settings = {step: dict(check_retries=0, effort="medium") for step in steps}
+        for i, step in enumerate(steps[1:], 1):
+            settings[step]["model"] = models[(offset + i) % 3]
+        config = dict(advanced=settings, model=first, output_dir="out", pause=False,
+                      translate_to="fr", verify=True)
+        initial = pydelity.estimate(pdf, config=config)
+        assert not mock.requests and not Path("out").exists()
+        approved = []
+        result = asyncio.run(arun_with_questions(
+            pdf, config=config, confirm=lambda e: approved.append(e) or True,
+            decide_over_max_cost=lambda warning: False,
+        ))
+        assert approved == [initial] and result == pydelity.load("out")
+        assert result.domain and result.domain_coverage and result.record.status == "completed"
+        rows = Path("out/cost.jsonl").read_bytes().splitlines()
+        costs = json.loads(Path("out/cost_state.json").read_bytes())
+        sent = [r for r in mock.requests if r.route == "model"]
+        assert len(sent) == len(rows) == len(result.ledger) == 20
+        assert not costs["open_attempts"] and not costs["history_gaps"]
+        assert Counter(x.step for x in result.ledger) == dict(zip(steps, [2, 4, 2, 4, 4, 2, 2]))
+        assert len({x.attempt_id for x in result.ledger}) == 20
+        for raw, item, receipt in zip(rows, result.ledger, costs["receipts"], strict=True):
+            assert receipt["row_sha256"] == "sha256:" + hashlib.sha256(raw).hexdigest()
+            assert receipt["attempt_id"] == item.attempt_id
+            assert Decimal(str(receipt["cost_usd"])) == item.cost_usd
+        total = sum(x.cost_usd for x in result.ledger)
+        assert total == result.accounting.cost_usd == result.record.cost.run_usd
+        before = len(mock.requests)
+        assert count(asyncio.run(pydelity.aestimate(pdf, config=config))) == 0
+        again = pydelity.run(pdf, config=config)
+        assert again == pydelity.load("out") and again.record.cost.run_usd == 0
+        assert len(mock.requests) == before
+        print(first, "planned", count(initial), "sent", len(sent), "simulated USD", total,
+              "repeat", len(mock.requests) - before)
+# End offline Group 10 check
+```
 
 ## Plan Notes
 

@@ -44,7 +44,8 @@ import bisect
 import re
 import unicodedata
 
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections import Counter
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 
 # Package Library
@@ -61,7 +62,11 @@ from pydelity.assembling.schemas import (
 )
 from pydelity.projecting.schemas import Component, PlacementOutcome, _Destination
 from pydelity.proposing.schemas import SchemaNotesFile
-from pydelity.proposing.validators import schema_nodes
+from pydelity.proposing.validators import (
+    _exclusion_reason,
+    _section_exclusions,
+    schema_nodes,
+)
 
 # The ID of the entry, and of the window, for the text before the first heading.
 _BEFORE_FIRST_HEADING = "before_first_heading"
@@ -160,7 +165,7 @@ class _Routing:
                 else "No applicable mapping."
             )
         elif status == "not_placed":
-            reason = "The exclusion has no nonblank reason."
+            reason = "A single exclusion with a nonblank reason is required."
         else:
             reason = entry.reason
         return _Destination(
@@ -181,7 +186,10 @@ class _Routing:
         if furniture or path.status == "broken":
             return None
         if unit.section_path:
-            return self._entries.get(f"section:{unit.section_path[-1]}")
+            section = unit.section_path[-1]
+            if section not in self._headings:
+                return None
+            return self._entries.get(f"section:{section}")
         return self._entries.get(_BEFORE_FIRST_HEADING)
 
     def placement(self, unit: Unit, *, furniture: bool) -> "Placement":
@@ -296,6 +304,12 @@ class Place:
 
         return tuple(part.text for part in self.parts)
 
+    @property
+    def unit_id(self) -> str:
+        """Give the owning unit of this place, including a row, cell or entry."""
+
+        return self.within[0] if self.within else self.id
+
 
 @dataclass(frozen=True)
 class Placement:
@@ -326,6 +340,19 @@ class Placement:
     section: str | None
     unit: str
     destinations: tuple[_Destination, ...] = ()
+
+    def for_coverage(self) -> "Placement":
+        """Require the same deliberate exclusion across every reported piece."""
+
+        if self.outcome != "left_out":
+            return self
+        reason = _exclusion_reason(path=self.path, reason=self.reason)
+        if reason and all(
+            piece.status == "left_out" and piece.path is None and piece.reason == reason
+            for piece in self.destinations
+        ):
+            return self
+        return replace(self, outcome="not_placed", path=None, reason=None)
 
 
 @dataclass(frozen=True)
@@ -502,10 +529,14 @@ def _entries(notes: SchemaNotesFile) -> dict[str, _Entry]:
     """
 
     entries: dict[str, _Entry] = {}
+    exclusions = _section_exclusions(notes.sections)
     for section in notes.sections:
+        reason = (
+            section.reason if section.path is not None else exclusions.get(section.unit)
+        )
         entries.setdefault(
             f"section:{section.unit}",
-            _Entry(path=section.path, reason=section.reason),
+            _Entry(path=section.path, reason=reason),
         )
     for part in notes.parts:
         entries.setdefault(f"part:{part.id}", _Entry(path=part.path, reason=None))
@@ -546,7 +577,8 @@ def _outcome(entry: _Entry | None, *, nodes: set[str]) -> PlacementOutcome:
     if entry is None:
         return "not_placed"
     if entry.path is None:
-        return "left_out" if entry.reason and entry.reason.strip() else "not_placed"
+        reason = _exclusion_reason(path=entry.path, reason=entry.reason)
+        return "left_out" if reason else "not_placed"
     if entry.path in nodes:
         return "placed"
     return "unknown_path"
@@ -900,15 +932,48 @@ def document_places(
     return indexed
 
 
+def identifying_places(
+    direct: Mapping[str, Collection[str]], *, places: Mapping[str, Place]
+) -> dict[str, tuple[str, ...]]:
+    """Find each item's places that no sibling in this answer uses.
+
+    Parameters
+    ----------
+    direct
+        Each array item's distinct direct references by JSON Pointer.
+    places
+        The window's visible places. Only headings and page furniture
+        appear in its context.
+
+    Returns
+    -------
+    dict[str, tuple[str, ...]]
+        The exact references unique to each item, excluding page furniture.
+        Two cells of one row can identify different items.
+    """
+
+    counts = Counter(
+        (pointer.rpartition("/")[0], key)
+        for pointer, keys in direct.items()
+        for key in keys
+    )
+    return {
+        pointer: tuple(
+            key
+            for key in keys
+            if key in places
+            and not places[key].furniture
+            and counts[pointer.rpartition("/")[0], key] == 1
+        )
+        for pointer, keys in direct.items()
+    }
+
+
 def local_places(window: Window, *, places: Mapping[str, Place]) -> dict[str, Place]:
     """Allow citations only on complete lines and their actual parts."""
 
     visible = {*window.units, *window.context}
-    return {
-        key: place
-        for key, place in places.items()
-        if (place.within[0] if place.within else place.id) in visible
-    }
+    return {key: place for key, place in places.items() if place.unit_id in visible}
 
 
 def make_windows(
@@ -1021,6 +1086,37 @@ def make_windows(
     return sorted(windows, key=lambda window: order[window.id])
 
 
+def ordering_position(
+    references: Iterable[str], *, places: Mapping[str, Place], units: Collection[str]
+) -> tuple[int, ...] | None:
+    """Find the first unit that both contributes to an item and belongs to its window.
+
+    Parameters
+    ----------
+    references
+        The item's own places in this answer.
+    places
+        The places visible to the window, including context.
+    units
+        Units assigned to the window, including placed furniture.
+
+    Returns
+    -------
+    tuple[int, ...] | None
+        The earliest owned unit's position, or ``None`` for an unanchored item.
+        Rows, cells and entries in one unit share its position.
+    """
+
+    return min(
+        (
+            places[unit].position
+            for reference in references
+            if (unit := places[reference].unit_id) in units
+        ),
+        default=None,
+    )
+
+
 def place_furniture(
     document: DocumentFile, *, notes: SchemaNotesFile
 ) -> list[Placement]:
@@ -1069,8 +1165,9 @@ def place_units(document: DocumentFile, *, notes: SchemaNotesFile) -> list[Place
 
     Each piece follows its own physical links unless the section heading
     or an explicit unit entry supplies the destination. A broken link blocks
-    fallback to the section or preamble. The first entry for each ID counts.
-    Disagreement leaves the whole unit unplaced.
+    fallback to the section or preamble. The first path for each ID counts.
+    An exclusion needs a single entry with a reason. Disagreement leaves
+    the whole unit unplaced.
 
     Parameters
     ----------

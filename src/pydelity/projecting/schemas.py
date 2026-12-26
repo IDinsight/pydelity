@@ -24,10 +24,18 @@ with the same major ``schema_version`` still loads.
 
 # Standard Library
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 # Third Party Library
-from pydantic import BaseModel, ConfigDict, JsonValue, field_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    JsonValue,
+    PositiveInt,
+    ValidateAs,
+    field_validator,
+)
 
 # Package Library
 from pydelity.assembling.schemas import (
@@ -41,6 +49,18 @@ from pydelity.assembling.schemas import (
 from pydelity.providers.profiles import Effort
 from pydelity.review import CheckFailure, ProjectionCheckName, ReviewIssue
 from pydelity.styles import StyleRun
+
+# Validate position and type with a tuple schema. Keep pairs as JSON
+# lists in Python so the decoded ID matches the key path.
+type _ItemSegment = (
+    dict[str, JsonValue]
+    | Annotated[
+        list[dict[str, JsonValue] | int],
+        ValidateAs(tuple[dict[str, JsonValue], PositiveInt], instantiation_hook=list),
+        BeforeValidator(_occurrence),
+    ]
+)
+
 
 type Component = Literal[
     "text", "prompt", "value", "options", "mark", "checked", "figure", "figure_link"
@@ -77,6 +97,15 @@ class _Destination(_Output):
     status: PlacementOutcome
 
 
+def _occurrence(value: object) -> tuple[object, int]:
+    """Read a pair before a boolean or numeric string can become a count."""
+
+    match value:
+        case [base, int() as ordinal] if not isinstance(ordinal, bool):
+            return base, ordinal
+    raise ValueError("Expected a base object and its integer occurrence number.")
+
+
 class Citation(_Output):
     """A place in ``document.json`` that a value came from, with its pages."""
 
@@ -99,7 +128,8 @@ class ConflictValue(_Output):
     """The value, with each verbatim string as its text."""
 
     window: str
-    """The window whose answer gave the value."""
+    """The first window to give this alternative. A kept array or record can
+    include items or fields from later windows."""
 
 
 class CoverageComponent(Citation):
@@ -266,13 +296,18 @@ class DomainObject(_Output):
     its verbatim strings, or, when it has none, those of the objects inside it."""
 
     id: str
-    """The object's ID: its key path as JSON with sorted keys and no spaces, such as
-    ``["grades",{"grade":"Grade 3"}]``; ``[]`` for the root."""
+    """The key path as compact Unicode JSON with sorted keys. The root has ID
+    ``[]``. A grade might have ID ``["grades",{"grade":"Grade 3"}]``."""
 
-    key_path: list[str | dict[str, JsonValue]]
-    """The path from the root to the object: each property name, and for an array
-    item, its key fields and values, ``{"$place": <place>}`` for an item told apart by
-    the places it cites, or ``{"$index": <n>}`` for an item that cites none."""
+    key_path: list[str | _ItemSegment]
+    """Literal property names and one segment per array item from the root.
+
+    An item's base holds its normalized key fields, its earliest identifying
+    or own place as ``{"$place": place}``, or its zero-based final index as
+    ``{"$index": index}``. Repeated bases include a one-based ``$n`` in
+    final order. If that would overwrite a field or match another base, each
+    occurrence uses ``[base, ordinal]`` as one segment instead.
+    """
 
     pointer: str
     """The JSON Pointer of the object in ``value``, ``""`` for the root."""
