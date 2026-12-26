@@ -59,10 +59,13 @@ from pydelity.review import (
     _Reason,
 )
 from pydelity.surveying.schemas import ItemKind, ItemRole
-from pydelity.utils.check_retries import failure_groups
+from pydelity.utils.answers import _marked_checks
+from pydelity.utils.check_retries import _covered, failure_groups
+from pydelity.utils.fingerprints import _Producer
 from pydelity.verifying.schemas import (
     BreakCheckResult,
     BreakContext,
+    BreakFile,
     BreakHintResult,
     BreakVerdict,
     BreakVerification,
@@ -2944,6 +2947,33 @@ def _printed_text(item: Item) -> str:
     """
 
     return " ".join(_printed_parts(item))
+
+
+def _rechecked(
+    *,
+    earlier: PageFile,
+    later: PageFile,
+    record: _Producer,
+    result: BreakFile | BreakVerification,
+    retries: int,
+) -> list[BreakCheckResult] | None:
+    """Reapply the live checks and require proof for every strict failure."""
+
+    attempts = (
+        result.attempts
+        if isinstance(result, BreakVerification)
+        else result.checks[0].attempts
+    )
+    failures = run_checks(earlier=earlier, later=later, verdict=result.verdict)
+    if not _covered(exhausted_strict=record.exhausted_strict, failures=failures):
+        return None
+    checks = _marked_checks(
+        check_retries=retries,
+        checks=check_results(attempts=attempts, failures=failures),
+        original=True,
+        saved=result.checks,
+    )
+    return [BreakCheckResult.model_validate(check) for check in checks]
 
 
 def _repeat_cell_problems(piece: _Piece) -> list[CheckFailure]:

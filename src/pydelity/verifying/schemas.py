@@ -282,7 +282,7 @@ class BreakSettings(_Output):
 
 
 class BreakInputs(_Output):
-    """What a break's verdict depends on, which its fingerprint covers."""
+    """The request settings, context and both page files used for publication."""
 
     context: BreakContext
     """What the break's requests are made from besides its two pages."""
@@ -510,7 +510,7 @@ class BreakFile(_Output):
     """The page before the break (0-based)."""
 
     fingerprint: str
-    """``sha256:`` fingerprint of ``inputs``; a matching file is reused."""
+    """Fingerprint of the first prepared request or the local no-content inputs."""
 
     hints: list[BreakHintResult]
     """Each hint's differences on the kept verdict, in the order the hints run,

@@ -27,15 +27,20 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydelity.assembling.schemas import (
     ChainAnswerFile,
     DecisionAnswerFile,
+    DocumentFile,
     OutlineAnswerFile,
     PlainAnswerFile,
 )
-from pydelity.errors import ConfigError, OutputError, PdfError
+from pydelity.errors import AssemblyError, ConfigError, OutputError, PdfError
 from pydelity.extracting import rendering
 from pydelity.extracting.schemas import PageFile
-from pydelity.projecting.schemas import WindowAnswerFile
+from pydelity.projecting.schemas import WindowAnswerFile, WindowInputs
 from pydelity.proposing import validators as schema_rules
-from pydelity.proposing.schemas import MappingAnswerFile, ProposalAnswerFile
+from pydelity.proposing.schemas import (
+    MappingAnswerFile,
+    ProposalAnswerFile,
+    SchemaNotesFile,
+)
 from pydelity.surveying.schemas import PdfFacts, PdfSurvey
 from pydelity.translating.schemas import TranslationAnswerFile
 from pydelity.utils import answers, files
@@ -56,19 +61,29 @@ from pydelity.utils.pdf import (
     _transport_sha256,
 )
 from pydelity.utils.visibility import _visibility_sha256
-from pydelity.verifying.schemas import (
-    BreakCheckResult,
-    BreakFile,
-    BreakVerdict,
-    _repeat_content_problem,
-    _repeats_after_start,
-)
+from pydelity.verifying.schemas import BreakFile
 
 if TYPE_CHECKING:
     # Package Library
-    from pydelity.assembling.schemas import AnswerRecord
+    from pydelity.assembling.assembly import (
+        PlannedDecision,
+        PlannedOutline,
+        _Joined,
+        _Layout,
+    )
+    from pydelity.assembling.replay import PlannedChain
+    from pydelity.assembling.wording import CheckedBatch
     from pydelity.costs.schemas import LedgerEntry
     from pydelity.extracting.extraction import PageEvidence
+    from pydelity.projecting.projection import (
+        PlannedWindow,
+        _MappedWindows,
+        _Projection,
+    )
+    from pydelity.proposing.domain_schema import SchemaPlan
+    from pydelity.proposing.prompts import EvidencePack
+    from pydelity.translating.translation import _Wording
+    from pydelity.verifying.verification import PlannedBreak
 
 _ANSWER_FILE = re.compile(flags=re.IGNORECASE, pattern=r"[a-z]+-[0-9a-f]{16}\.json")
 _ANSWER_TYPES: dict[str, type[BaseModel]] = {
@@ -329,29 +344,53 @@ class _Session:
     # Keep the last committed bytes separate from in-progress changes such
     # as the first half of a domain and coverage pair.
     bindings: dict[Path, tuple[_File, bytes]] = field(default_factory=dict, repr=False)
+    batches: dict[str, "CheckedBatch[PlainAnswerFile | TranslationAnswerFile]"] = field(
+        default_factory=dict, repr=False
+    )
+    break_plans: dict[str, "PlannedBreak"] = field(default_factory=dict, repr=False)
+    chain_origins: dict[str, dict[str, str]] = field(default_factory=dict)
+    chain_plans: dict[str, "PlannedChain"] = field(default_factory=dict, repr=False)
     checked_evidence: dict[str, bool] = field(default_factory=dict)
     completed: dict[_RequestInputs, _Completed] = field(
         default_factory=dict, repr=False
     )
+    decision_plans: dict[str, "PlannedDecision"] = field(
+        default_factory=dict, repr=False
+    )
+    documents: dict[str, DocumentFile] = field(default_factory=dict, repr=False)
     editable: _EditableSchema | None = None
     indexes: dict[Path, _Index] = field(default_factory=dict)
     inputs: list[_Input] = field(default_factory=list, repr=False)
     lock: RLock = field(default_factory=RLock)
     inspecting: bool = False
+    joins: dict[str, "_Joined"] = field(default_factory=dict, repr=False)
+    layouts: dict[str, "_Layout"] = field(default_factory=dict, repr=False)
     ledger_entries: list["LedgerEntry"] | None = field(default=None, repr=False)
     ledger_versions: dict[Path, tuple[int, ...]] = field(default_factory=dict)
+    mapped: dict[str, "_MappedWindows"] = field(default_factory=dict, repr=False)
+    outline_origins: dict[str, str] = field(default_factory=dict)
+    outline_plans: dict[str, "PlannedOutline"] = field(default_factory=dict, repr=False)
     overwrite: bool = False
     page_prompts: dict[int, "PageEvidence"] = field(default_factory=dict)
     pending_plain: dict[str, str] = field(default_factory=dict)
     planned: set[Path] = field(default_factory=set)
     preview_facts: str | None = None
     preview_pages: dict[Path, str] = field(default_factory=dict)
+    projections: dict[str, "_Projection"] = field(default_factory=dict, repr=False)
     renamed: set[Path] = field(default_factory=set)
     root: Path = field(init=False)
+    schema_notes: dict[str, SchemaNotesFile] = field(default_factory=dict, repr=False)
+    schema_origins: dict[str, str] = field(default_factory=dict)
+    schema_packs: dict[str, "EvidencePack"] = field(default_factory=dict, repr=False)
+    schema_plans: dict[str, "SchemaPlan"] = field(default_factory=dict, repr=False)
     selected: Path = field(init=False)
+    supplied: tuple[Path, str] | None = None
     survey_source: Path | None = None
     targets: dict[str, str] = field(default_factory=dict)
     source: _Snapshot | None = field(default=None, repr=False)
+    window_origins: dict[str, str] = field(default_factory=dict)
+    window_plans: dict[str, "PlannedWindow"] = field(default_factory=dict, repr=False)
+    wording: dict[str, "_Wording"] = field(default_factory=dict, repr=False)
 
 
 _ACTIVE = ContextVar[_Session | None]("pydelity_results", default=None)
@@ -507,6 +546,35 @@ def _bind_index(*, active: _Session, digest: str, folder: Path) -> None:
         _suspend_asset(index=index, name=name)
 
 
+def _break_links(value: dict[str, Any]) -> dict[str, str]:
+    """Bind each side of a judgment to the page it names."""
+
+    links = {}
+    for side in ("earlier", "later"):
+        index = value[f"{side}_page_index"]
+        page = value["inputs"][side]
+        if page["page_index"] != index:
+            raise ValueError("Unexpected break page.")
+        links[f"pages/{index:04d}.json"] = page["page_file_sha256"]
+    return links
+
+
+def _batch_plans() -> dict[
+    str, "CheckedBatch[PlainAnswerFile | TranslationAnswerFile]"
+]:
+    """Share checked wording until the batch or its evidence changes."""
+
+    active = _ACTIVE.get()
+    return active.batches if active is not None else {}
+
+
+def _break_plans() -> dict[str, "PlannedBreak"]:
+    """Share the rechecked judgments for one set of inputs within a call."""
+
+    active = _ACTIVE.get()
+    return active.break_plans if active is not None else {}
+
+
 def _can_recover(name: str) -> bool:
     """Include only files that have a planner to validate the saved inputs."""
 
@@ -536,9 +604,60 @@ def _can_suspend(name: str) -> bool:
     """Limit private reuse to results whose planners check the original inputs."""
 
     return name in ("pdf_survey.json", "document.json", *_SCHEMA_OUTPUTS) or (
-        name.startswith(("pages/", "page_breaks/"))
+        name.startswith(
+            ("pages/", "page_breaks/", "assembly/decision-", "assembly/chain-")
+        )
         and _GENERATED.fullmatch(name) is not None
     )
+
+
+def _chain_links(value: dict[str, Any]) -> dict[str, str]:
+    """Require the recorded page files in strictly increasing order."""
+
+    pages = value["inputs"]["pages"]
+    indices = [page["page_index"] for page in pages]
+    if not indices[1:] or indices != sorted(set(indices)):
+        raise ValueError("Unexpected chain pages.")
+    return {
+        f"pages/{page['page_index']:04d}.json": page["page_file_sha256"]
+        for page in pages
+    }
+
+
+def _chain_origin(*, key: str, previous: dict[str, str]) -> None:
+    """Remember each selected request's proof and the chain that supplied it."""
+
+    active = _ACTIVE.get()
+    if active is not None:
+        active.chain_origins[key] = previous
+
+
+def _chain_plans() -> dict[str, "PlannedChain"]:
+    """Keep one checked prefix per set of chain inputs and proofs."""
+
+    active = _ACTIVE.get()
+    return active.chain_plans if active is not None else {}
+
+
+def _chain_records(*, active: _Session, key: str) -> list[_Review]:
+    """Reopen each contributing chain and carry only the selected records."""
+
+    origins = active.chain_origins.get(key)
+    parents = [key] if origins is None else list(dict.fromkeys(origins.values()))
+    records = []
+    for parent in parents:
+        filename = answers.answer_file_name(fingerprint=parent, kind="chain")
+        saved = _page_result(
+            model_type=ChainAnswerFile, path=active.selected / "assembly" / filename
+        )
+        if saved is None or saved[0].fingerprint != parent:
+            continue
+        for record in saved[1]:
+            if record is not None and (
+                origins is None or origins.get(record.compatibility) == parent
+            ):
+                records.append(record)
+    return records
 
 
 def _check_asset(*, active: _Session, folder: Path, name: str) -> _File:
@@ -777,16 +896,41 @@ def _check_report_inputs(folder: Path) -> None:
         read(folder / name)
 
 
+def _check_results(*, data: dict[str, bytes], entries: dict[str, _Output]) -> None:
+    """Validate a whole intended pair before either member replaces its predecessor."""
+
+    if not entries.keys().isdisjoint(_PAIR):
+        active = _ACTIVE.get()
+        if active is None or not _matches_pair(
+            active=active, data=data, entries=entries
+        ):
+            raise OutputError("Cannot validate the domain and coverage.")._for_display()
+        return
+    for name, entry in entries.items():
+        if not _matches_data(data=data[name], entry=entry, name=name):
+            raise OutputError(f"Cannot validate the result for {name}.")._for_display()
+
+
 def _check_schema() -> None:
-    """Reject a changed proposal before using the selected schema again."""
+    """Check the selected editable or supplied schema before using it again."""
 
     active = _ACTIVE.get()
-    if active is None or active.editable is None:
+    if active is None or (active.editable is None and active.supplied is None):
         return
 
     # Estimates do not write the index, but still rely on its proposal proof.
     with active.lock:
         _check_index(active=active, folder=active.selected)
+    if active.supplied is not None:
+        path, digest = active.supplied
+        if not _supplied_unchanged(digest=digest, path=path):
+            raise _SchemaChanged(
+                "The supplied schema changed during the run. "
+                "Run again to use the current schema."
+            )._for_display()
+        return
+    if active.editable is None:
+        return
     path = active.selected / "schema_proposed.json"
     expected = active.editable.sha256
     if expected is None:
@@ -889,6 +1033,28 @@ def _crop_owner(*, folder: Path, name: str, page: str) -> None:
         or _page_candidate(folder / page) is None
     ):
         raise OutputError("Cannot verify the original figure crop.")._for_display()
+
+
+def _decision_links(value: dict[str, Any]) -> dict[str, str]:
+    """Bind the decision file to both page files and their current disagreement."""
+
+    inputs = value["inputs"]
+    first = inputs["earlier"]["page_index"]
+    last = inputs["later"]["page_index"]
+    if last != first + 1:
+        raise ValueError("Expected consecutive pages.")
+    return {
+        f"pages/{first:04d}.json": inputs["earlier"]["page_file_sha256"],
+        f"pages/{last:04d}.json": inputs["later"]["page_file_sha256"],
+        f"page_breaks/{first:04d}-{last:04d}.json": inputs["break_file_sha256"],
+    }
+
+
+def _decision_plans() -> dict[str, "PlannedDecision"]:
+    """Share the decision for each checked pair within one operation."""
+
+    active = _ACTIVE.get()
+    return active.decision_plans if active is not None else {}
 
 
 def _dependencies(*, index: _Index, name: str, value: dict[str, Any]) -> dict[str, str]:
@@ -1005,6 +1171,39 @@ def _digest(data: bytes) -> str:
     return f"sha256:{hashlib.sha256(data).hexdigest()}"
 
 
+def _document_records(
+    *,
+    active: _Session,
+    key: str,
+    model_type: type[
+        MappingAnswerFile | OutlineAnswerFile | ProposalAnswerFile | WindowAnswerFile
+    ],
+    name: str,
+    previous: str,
+) -> list[_Review]:
+    """Reopen the separate files that supplied a document answer and its review."""
+
+    path = active.selected / name
+    saved = _page_result(model_type=model_type, path=path)
+    records: list[_Review] = []
+    if saved is not None and saved[0].fingerprint == key:
+        records.extend(record for record in saved[1][:1] if record is not None)
+    if previous != key:
+        kind = path.name.partition("-")[0]
+        filename = answers.answer_file_name(fingerprint=previous, kind=kind)
+        saved = _page_result(model_type=model_type, path=path.with_name(filename))
+    if saved is not None and saved[0].fingerprint == previous:
+        records.extend(record for record in saved[1][1:] if record is not None)
+    return records
+
+
+def _documents() -> dict[str, DocumentFile]:
+    """Share reconstructed assemblies within this operation."""
+
+    active = _ACTIVE.get()
+    return active.documents if active is not None else {}
+
+
 def _entry(*, data: bytes, index: _Index, name: str) -> _Output:
     """Bind a request and its original proposal separately from its kept bytes."""
 
@@ -1050,26 +1249,6 @@ def _entry_inputs(*, digest: str, name: str, value: dict[str, Any]) -> str:
     if name == "document.json":
         return document_fingerprint(value)
     return value.get("fingerprint") or fingerprint(value.get("settings", digest))
-
-
-def _exhausted(path: Path) -> list[str] | None:
-    """Supply only a proven original's strict failures to its current checks."""
-
-    active = _ACTIVE.get()
-    bound = _locate(path)
-    if active is None or bound is None:
-        return None
-    index, name = bound
-    entry = index._lookup(name)
-    if (
-        entry is None
-        or not entry.requests
-        or not isinstance(entry.requests[0], _Producer)
-    ):
-        return None
-    if entry._admission(name) not in active.admitted:
-        return None
-    return entry.requests[0].exhausted_strict
 
 
 def _facts_digest(value: dict[str, Any]) -> str:
@@ -1232,6 +1411,43 @@ def _has_model(name: str) -> bool:
         or name.startswith(("pages/", "page_breaks/"))
         or _is_answer(name)
     )
+
+
+def _hold_judgment(
+    *,
+    path: Path,
+    result: BreakFile
+    | ChainAnswerFile
+    | DecisionAnswerFile
+    | MappingAnswerFile
+    | OutlineAnswerFile
+    | PlainAnswerFile
+    | ProposalAnswerFile
+    | TranslationAnswerFile
+    | WindowAnswerFile,
+) -> None:
+    """Save an answer privately until its required review completes."""
+
+    active = _ACTIVE.get()
+    if active is None:
+        raise RuntimeError("Missing publication session.")
+    with active.lock:
+        _check_destination(path.parent)
+        path.parent.mkdir(exist_ok=True, parents=True)
+        _check_replacement(path=path, planning=True)
+        folder = active.selected
+        index = active.indexes[folder]
+        name = path.relative_to(folder).as_posix()
+        data = files._model_bytes(result)
+        entry = _entry(data=data, index=index, name=name)
+        _replace_results(
+            data={name: data},
+            entries={name: entry},
+            folder=folder,
+            index=index,
+            pending_review=True,
+        )
+        _release_requests(entry=entry, folder=folder)
 
 
 def _image_fingerprint(
@@ -1406,21 +1622,18 @@ def _is_asset(name: str) -> bool:
     )
 
 
-def _judgment_bytes(
-    *, entry: _Output, folder: Path, index: _Index, name: str
-) -> bytes | None:
-    """Allow the first judgment alone only on its own proof and intact bytes."""
+def _joins() -> dict[str, "_Joined"]:
+    """Share joined units for the same pages, links and selected answers."""
 
-    path = folder / name
-    if not _owned_result(
-        entry=entry, index=index, name=name, path=path
-    ) or not _dependencies_match(folder=folder, index=index, name=name):
-        return None
-    data = path.read_bytes()
-    if _digest(data) != entry.sha256:
-        return None
-    history = entry._history(name=name, value=json.loads(data))
-    return data if history and isinstance(history[0], _Producer) else None
+    active = _ACTIVE.get()
+    return active.joins if active is not None else {}
+
+
+def _layouts() -> dict[str, "_Layout"]:
+    """Share the applied page relationships for the bound pages and verdicts."""
+
+    active = _ACTIVE.get()
+    return active.layouts if active is not None else {}
 
 
 def _ledger_entries() -> list["LedgerEntry"] | None:
@@ -1507,6 +1720,13 @@ def _locate(path: Path) -> tuple[_Index, str] | None:
     return active.indexes[folder], name
 
 
+def _mapped_windows() -> dict[str, "_MappedWindows"]:
+    """Share the placed windows for each document and projection configuration."""
+
+    active = _ACTIVE.get()
+    return active.mapped if active is not None else {}
+
+
 def _matches_asset(path: Path) -> bool:
     """Require an exact file match in the selected output before replacement."""
 
@@ -1559,6 +1779,7 @@ def _matches_data(
         return _matches_local(active=active, data=data, entry=entry, name=name)
     try:
         return _matches_outcomes(
+            active=active,
             data=data,
             entry=entry,
             name=name,
@@ -1577,7 +1798,7 @@ def _matches_data(
 
 
 def _matches_document(*, active: _Session, data: bytes, entry: _Output) -> bool:
-    """Require the join checks even when reading only a document's dependents."""
+    """Check the document's own bytes before reading it or its held variants."""
 
     key = entry._admission("document.json")[1]
     if key not in active.checked_evidence:
@@ -1686,25 +1907,68 @@ def _matches_file(
     return _single_file(after) and os.path.samestat(s1=stat, s2=after)
 
 
+def _matches_links(*, active: _Session, data: bytes, entry: _Output) -> bool:
+    """Require a matching reconstruction of the assembly and its translations."""
+
+    # Package Library
+    from pydelity.assembling.assembly import _current_links  # noqa: PLC0415 - assembly uses publication
+    from pydelity.translating.translation import _current_translation  # noqa: PLC0415 - translation uses publication
+
+    index = active.indexes[active.selected]
+    # Before the rename the saved hashes describe the outgoing document.
+    # The proposed bytes must already match the incoming hashes.
+    retained = (
+        index._plain_hashes()
+        if entry is index._lookup("document.json")
+        else active.pending_plain
+    )
+    key = prompt_hash(
+        "links", entry, retained, [index._lookup(name) for name in entry.dependencies]
+    )
+    if key not in active.checked_evidence:
+        try:
+            document = DocumentFile.model_validate_json(data)
+            if not _current_links(document=document, folder=active.selected):
+                return False
+            if not _current_translation(
+                document=document, folder=active.selected, retained=retained
+            ):
+                return False
+        except (
+            AssemblyError,
+            AttributeError,
+            FileNotFoundError,
+            IndexError,
+            KeyError,
+            RecursionError,
+            TypeError,
+            ValueError,
+        ):
+            return False
+        active.checked_evidence[key] = True
+    return True
+
+
 def _matches_local(*, active: _Session, data: bytes, entry: _Output, name: str) -> bool:
     """Require empty request lists and the local input binding."""
 
     if entry.requests:
         return False
     if name == "document.json":
-        return _matches_document(active=active, data=data, entry=entry)
+        return _matches_document(
+            active=active, data=data, entry=entry
+        ) and _matches_links(active=active, data=data, entry=entry)
     if name == "pdf_facts.json":
         return _matches_measurement(active=active, data=data, entry=entry)
     if name == "run.json":
         return _matches_run(
             data=data, entry=entry, index=active.indexes[active.selected]
         )
-    try:
-        return name not in _SCHEMA_OUTPUTS or _result_matches(
-            entry=entry, name=name, value=json.loads(data)
-        )
-    except (AttributeError, KeyError, TypeError, ValueError):
-        return False
+    if name == "schema_notes.json":
+        return _matches_notes(active=active, data=data, entry=entry)
+    return name not in _PAIR or _matches_pair_member(
+        active=active, data=data, entry=entry, name=name
+    )
 
 
 def _matches_measurement(*, active: _Session, data: bytes, entry: _Output) -> bool:
@@ -1728,14 +1992,49 @@ def _matches_measurement(*, active: _Session, data: bytes, entry: _Output) -> bo
     return active.checked_evidence[key]
 
 
+def _matches_notes(*, active: _Session, data: bytes, entry: _Output) -> bool:
+    """Rebuild destinations and issues using only the bound document and inputs."""
+
+    # Package Library
+    from pydelity.proposing.domain_schema import _current_notes  # noqa: PLC0415 - proposing uses publication
+
+    index = active.indexes[active.selected]
+    key = prompt_hash(
+        "notes", entry, [index._lookup(name) for name in entry.dependencies]
+    )
+    if key in active.checked_evidence:
+        return True
+    try:
+        if not _result_matches(
+            entry=entry, name="schema_notes.json", value=json.loads(data)
+        ):
+            return False
+        notes = SchemaNotesFile.model_validate_json(data, strict=True)
+        document = DocumentFile.model_validate_json(
+            read(active.selected / "document.json")
+        )
+        if not _current_notes(document=document, folder=active.selected, notes=notes):
+            return False
+        active.checked_evidence[key] = True
+        return True
+    except (
+        AttributeError,
+        ConfigError,
+        FileNotFoundError,
+        IndexError,
+        KeyError,
+        RecursionError,
+        TypeError,
+        ValueError,
+    ):
+        return False
+
+
 def _matches_outcomes(
-    *, data: bytes, entry: _Output, name: str, planning: bool
+    *, active: _Session, data: bytes, entry: _Output, name: str, planning: bool
 ) -> bool:
     """Verify every recorded outcome before admitting dependent publications."""
 
-    active = _ACTIVE.get()
-    if active is None:
-        return False
     result, value, history = _recorded_outcomes(data=data, entry=entry, name=name)
     if not _proven(history=history, name=name, planning=planning, value=value):
         return False
@@ -1743,8 +2042,20 @@ def _matches_outcomes(
         return _matches_survey(active=active, entry=entry, survey=result)
     if isinstance(result, PageFile):
         return _matches_page(active=active, entry=entry, page=result)
-    if isinstance(result, BreakFile | DecisionAnswerFile):
-        return _repeats_checked(folder=active.selected, result=result)
+    if isinstance(result, BreakFile):
+        # Package Library
+        from pydelity.verifying.verification import _current_break  # noqa: PLC0415 - verification uses publication
+
+        return _current_break(
+            folder=active.selected, records=entry.requests, result=result
+        )
+    if isinstance(result, DecisionAnswerFile):
+        # Package Library
+        from pydelity.assembling.assembly import _current_decision  # noqa: PLC0415 - assembly uses publication
+
+        return all(history) and _current_decision(
+            folder=active.selected, records=entry.requests, result=result
+        )
     return True
 
 
@@ -1781,6 +2092,85 @@ def _matches_page(*, active: _Session, entry: _Output, page: PageFile) -> bool:
             recipe=crop.recipe,
         )
         for name, crop in _crops(page).items()
+    )
+
+
+def _matches_pair(
+    *, active: _Session, data: dict[str, bytes], entries: dict[str, _Output]
+) -> bool:
+    """Check both links and reconstruct both results from the same selection."""
+
+    # Package Library
+    from pydelity.projecting.projection import _current_projection  # noqa: PLC0415 - projection uses publication
+
+    domain, report = _PAIR
+    index = active.indexes[active.selected]
+    try:
+        sources = _pair_sources(data=data, entries=entries, index=index)
+        if sources is None:
+            return False
+        key = prompt_hash("projection", entries, sources)
+        if key in active.checked_evidence:
+            return True
+        if not _result_matches(
+            entry=entries[domain], name=domain, value=json.loads(data[domain])
+        ):
+            return False
+
+        folder = active.selected
+        if not _current_projection(
+            coverage=data[report],
+            document=read(folder / "document.json"),
+            domain=data[domain],
+            folder=folder,
+            notes=SchemaNotesFile.model_validate_json(
+                read(folder / "schema_notes.json"), strict=True
+            ),
+        ):
+            return False
+    except (
+        AttributeError,
+        ConfigError,
+        FileNotFoundError,
+        IndexError,
+        KeyError,
+        RecursionError,
+        TypeError,
+        ValueError,
+    ):
+        return False
+    active.checked_evidence[key] = True
+    return True
+
+
+def _matches_pair_member(
+    *, active: _Session, data: bytes, entry: _Output, name: str
+) -> bool:
+    """Read the other member from the same side of an interrupted write."""
+
+    index = active.indexes[active.selected]
+    other = _PAIR[1] if name == _PAIR[0] else _PAIR[0]
+    change = index.replacements.get(name)
+    if change is None:
+        peer = index._lookup(other)
+    else:
+        partner = index.replacements[other]
+        peer = partner.intended if entry == change.intended else partner.previous
+
+    path = active.selected / other
+    _locate(path)
+    if peer is None or not _owned_result(
+        entry=peer, index=index, name=other, path=path
+    ):
+        return False
+    try:
+        content = path.read_bytes()
+    except FileNotFoundError:
+        return False
+    return _matches_pair(
+        active=active,
+        data={name: data, other: content},
+        entries={name: entry, other: peer},
     )
 
 
@@ -1839,6 +2229,21 @@ def _origin(*, index: _Index, key: str, name: str) -> answers._Origin:
         pdf_sha256=index.pdf_sha256,
         recover_obscured=index.recover_obscured,
     )
+
+
+def _outline_origin(*, key: str, previous: str) -> None:
+    """Identify the proven review retained when the outliner request changed."""
+
+    active = _ACTIVE.get()
+    if active is not None:
+        active.outline_origins[key] = previous
+
+
+def _outline_plans() -> dict[str, "PlannedOutline"]:
+    """Share the checked selections within this operation."""
+
+    active = _ACTIVE.get()
+    return active.outline_plans if active is not None else {}
 
 
 def _owned(
@@ -1933,6 +2338,42 @@ def _owns_schema_result(folder: Path) -> bool:
 def _page_candidate(path: Path) -> tuple[PageFile, list[_Review | None]] | None:
     """Read intact page answers privately before checking current inputs or crops."""
 
+    return _page_result(model_type=PageFile, path=path)
+
+
+def _page_record(page: PageFile) -> _Producer:
+    """Find the extractor's visible target for a validated page or its preview."""
+
+    active = _ACTIVE.get()
+    if active is None:
+        raise RuntimeError("Missing page preparation session.")
+    index = active.indexes[active.selected]
+    entry = index._lookup(f"pages/{page.page_index:04d}.json")
+    if (
+        entry is None
+        or not entry.requests
+        or not isinstance(entry.requests[0], _Producer)
+    ):
+        raise OutputError("Missing page image evidence.")._for_display()
+    return entry.requests[0]
+
+
+def _page_result[
+    ResultT: PageFile
+    | BreakFile
+    | ChainAnswerFile
+    | DecisionAnswerFile
+    | MappingAnswerFile
+    | OutlineAnswerFile
+    | PlainAnswerFile
+    | ProposalAnswerFile
+    | TranslationAnswerFile
+    | WindowAnswerFile
+](
+    *, model_type: type[ResultT], path: Path
+) -> tuple[ResultT, list[_Review | None]] | None:
+    """Read independent outcomes before checking the current publication links."""
+
     bound = _locate(path)
     if bound is None:
         return None
@@ -1948,11 +2389,24 @@ def _page_candidate(path: Path) -> tuple[PageFile, list[_Review | None]] | None:
         data = path.read_bytes()
         if _digest(data) != entry.sha256:
             return None
-        page = PageFile.model_validate_json(data, strict=True)
+        page = model_type.model_validate_json(data, strict=True)
+        inputs = page.inputs
         value = json.loads(data)
         if (
-            page.inputs.pdf_sha256 != index.pdf_sha256
-            or page.inputs.recover_obscured != index.recover_obscured
+            (
+                not isinstance(inputs, WindowInputs)
+                and inputs.pdf_sha256 != index.pdf_sha256
+                and not (
+                    isinstance(
+                        page, MappingAnswerFile | OutlineAnswerFile | ProposalAnswerFile
+                    )
+                    and page.inputs.pdf_sha256 is None
+                )
+            )
+            or (
+                isinstance(page, PageFile)
+                and page.inputs.recover_obscured != index.recover_obscured
+            )
             or not _result_matches(entry=entry, name=name, value=value)
         ):
             return None
@@ -1974,6 +2428,39 @@ def _page_preview(path: Path) -> str | None:
 
     active = _ACTIVE.get()
     return active.preview_pages.get(path) if active is not None else None
+
+
+def _pair_sources(
+    *, data: dict[str, bytes], entries: dict[str, _Output], index: _Index
+) -> dict[str, _Output] | None:
+    """Require mutual hashes and identical document, notes and answer bindings."""
+
+    for name in _PAIR:
+        entry = entries[name]
+        if (
+            entry.requests
+            or entry.proposal_sha256 is not None
+            or entry.sha256 != _digest(data[name])
+        ):
+            return None
+
+    domain, report = _PAIR
+    selected = entries[domain]
+    dependencies = selected.dependencies.copy()
+    if (
+        dependencies.pop(report, None) != entries[report].sha256
+        or entries[report].dependencies != dependencies | {domain: selected.sha256}
+        or entries[report].fingerprint != selected.fingerprint
+    ):
+        return None
+
+    sources = {}
+    for name, digest in dependencies.items():
+        source = index._lookup(name)
+        if source is None or source.sha256 != digest:
+            return None
+        sources[name] = source
+    return sources
 
 
 def _pending_name(*, entry: _File, key: str, shared: bool) -> bool:
@@ -2028,6 +2515,25 @@ def _persist_writes(*, folder: Path, index: _Index) -> None:
     )
 
 
+def _plan_text_answer(*, inputs: _RequestInputs, prompt_sha256: str) -> None:
+    """Check the alternate answer path only when a PDF request falls back to text.
+
+    A review still belongs to its producer's file, even if the review alone
+    needs the shorter request.
+    """
+
+    active = _ACTIVE.get()
+    if active is None or inputs.agent == "verifier":
+        return
+    if inputs.step != "schema" and not inputs._outline:
+        return
+    kind = next(
+        kind for kind, agent in answers._AGENTS.items() if agent == inputs.agent
+    )
+    name = answers.answer_file_name(fingerprint=prompt_sha256, kind=kind)
+    _plan_write(active.selected / inputs.step / name)
+
+
 def _plan_write(path: Path) -> None:
     """Check a known destination before spending and again after confirmation."""
 
@@ -2079,19 +2585,71 @@ def _preview_page(*, page: PageFile, path: Path) -> None:
         active.preview_pages[path] = _digest(files._model_bytes(page))
 
 
+def _previous_projection(path: Path) -> bytes | None:
+    """Read an intact prior member privately to preserve its build stamps."""
+
+    bound = _locate(path)
+    if bound is None:
+        return None
+    index, name = bound
+    entry = index._lookup(name)
+    if (
+        name not in _PAIR
+        or entry is None
+        or not _owned_result(entry=entry, index=index, name=name, path=path)
+    ):
+        return None
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
+        return None
+    return data if _digest(data) == entry.sha256 else None
+
+
 def _previous_requests(
     *, active: _Session, index: _Index, key: str, name: str
 ) -> list[_Producer | _Review]:
     """Recheck the previous bytes before carrying any proof into a rewrite."""
 
-    if name.startswith("pages/"):
-        page = _page_candidate(active.selected / name)
-        return [] if page is None else [item for item in page[1] if item is not None]
+    if name.startswith(("assembly/outline-", "projection/", "schema/")):
+        kind = Path(name).name.partition("-")[0]
+        types = {
+            "mapping": MappingAnswerFile,
+            "outline": OutlineAnswerFile,
+            "proposal": ProposalAnswerFile,
+            "window": WindowAnswerFile,
+        }
+        origins = {
+            "assembly": active.outline_origins,
+            "projection": active.window_origins,
+            "schema": active.schema_origins,
+        }[name.partition("/")[0]]
+        return _document_records(
+            active=active,
+            key=key,
+            model_type=types[kind],
+            name=name,
+            previous=origins.get(key, key),
+        )
+    if name.startswith("assembly/chain-"):
+        return _chain_records(active=active, key=key)
+    if name.startswith(("pages/", "page_breaks/")):
+        path = active.selected / name
+        source = (
+            _page_candidate(path)
+            if name.startswith("pages/")
+            else _page_result(model_type=BreakFile, path=path)
+        )
+        return (
+            [] if source is None else [item for item in source[1] if item is not None]
+        )
     if name == "pdf_survey.json" and active.survey_source is not None:
         original = _survey_candidate(active.survey_source)
-        if original is None:
-            return []
-        return [record for record in original[1] if record is not None]
+        return (
+            []
+            if original is None
+            else [item for item in original[1] if item is not None]
+        )
     entry = index._lookup(name)
     owner = index.owned_files.get(name)
     folder = active.selected if index.recover_obscured else active.root
@@ -2139,6 +2697,13 @@ def _previous_run() -> tuple[bytes, str] | None:
     if _digest(data) != run_sha256:
         return None
     return data, pdf_sha256
+
+
+def _projections() -> dict[str, "_Projection"]:
+    """Share the complete projection for each checked selection in this operation."""
+
+    active = _ACTIVE.get()
+    return active.projections if active is not None else {}
 
 
 def _proposal_current(*, path: Path, sha256: str) -> bool:
@@ -2265,6 +2830,22 @@ def _published_image(*, folder: Path, index: _Index, name: str, recipe: str) -> 
     )
 
 
+def _rebind_notes(*, entry: _Output, index: _Index) -> _Output:
+    """Try a suspended mapping against the current document.
+
+    A new translation can change the document without changing the printed
+    evidence. Only the document link may move. Both planning and restoration
+    still require the original answer, the selected schema and equal notes
+    rebuilt from the current document.
+    """
+
+    document = index._lookup("document.json")
+    if document is None or "document.json" not in entry.dependencies:
+        return entry
+    dependencies = entry.dependencies | {"document.json": document.sha256}
+    return entry.model_copy(update={"dependencies": dependencies})
+
+
 def _recorded_outcomes(
     *, data: bytes, entry: _Output, name: str
 ) -> tuple[BaseModel, dict[str, Any], list[_Review | None]]:
@@ -2319,12 +2900,21 @@ def _recover_replacements(
     preview = index.model_copy()
     preview.candidates = index.candidates | recovered
     for name, sides in options.items():
-        if name in _PAIR:
+        if name in _PAIR or name == "document.json":
             continue
         preview.candidates.pop(name, None)
         for side in sides:
             preview.candidates[name] = side
             if _dependencies_match(folder=folder, index=preview, name=name):
+                break
+            # An interruption can leave the previous intact answer on disk
+            # with obsolete links. Recheck it privately before rebinding.
+            if (
+                name.startswith(
+                    ("page_breaks/", "assembly/decision-", "assembly/chain-")
+                )
+                and side is index.replacements[name].previous
+            ):
                 break
             del preview.candidates[name]
     if set(_PAIR).issubset(options):
@@ -2495,79 +3085,17 @@ def _remove_old_crops(*, folder: Path, page_index: int) -> list[Path]:
         return removed
 
 
-def _repeats_checked(*, folder: Path, result: BreakFile | DecisionAnswerFile) -> bool:
-    """Require evidence for repeat positions and content on each verdict."""
-
-    judgments: list[tuple[BreakVerdict, list[BreakCheckResult]]]
-    if isinstance(result, BreakFile):
-        judgments = [(result.verdict, result.checks)]
-        if result.verification is not None:
-            judgments.append((result.verification.verdict, result.verification.checks))
-    else:
-        judgments = [(result.answer, result.checks)]
-        # An applied correction must pass its own checks. A rejected correction
-        # cannot omit an item.
-        if result.verification is not None and result.verification.correction_applied:
-            judgments.append((result.kept, []))
-    if not any(
-        piece.repeated_items for verdict, _ in judgments for piece in verdict.pieces
-    ):
-        return True
-
-    pages = []
-    for source in (result.inputs.earlier, result.inputs.later):
-        data = read(folder / "pages" / f"{source.page_index:04d}.json")
-        if _digest(data) != source.page_file_sha256:
-            return False
-        pages.append(PageFile.model_validate_json(data))
-    earlier, later = pages
-    return all(
-        _repeats_reported(checks=checks, earlier=earlier, later=later, verdict=verdict)
-        for verdict, checks in judgments
-    )
-
-
-def _repeats_reported(
-    *,
-    checks: Iterable[BreakCheckResult],
-    earlier: PageFile,
-    later: PageFile,
-    verdict: BreakVerdict,
-) -> bool:
-    """Check each omission against the failures recorded for this verdict alone."""
-
-    late = _repeats_after_start(later=later, verdict=verdict)
-    claimed = {item for piece in verdict.pieces for item in piece.repeated_items}
-    pending = {
-        (item.id, problem[0])
-        for item in later.items
-        if item.id in claimed
-        and (problem := _repeat_content_problem(earlier=earlier, item=item)) is not None
-    }
-    for check in checks:
-        if check.name != "repeats" or check.passed:
-            continue
-        for failure in check.failures:
-            item = failure.details.get("item")
-            if not isinstance(item, str):
-                continue
-            start = failure.details.get("later_item")
-            if failure.strict and isinstance(start, str):
-                late.discard((start, item))
-            field = failure.details.get("field")
-            if isinstance(field, str):
-                pending.discard((item, field))
-    return not late and not pending
-
-
 def _replace_results(
-    *, data: dict[str, bytes], entries: dict[str, _Output], folder: Path, index: _Index
+    *,
+    data: dict[str, bytes],
+    entries: dict[str, _Output],
+    folder: Path,
+    index: _Index,
+    pending_review: bool = False,
 ) -> None:
     """Journal the whole selection before replacing the first file."""
 
-    for name, entry in entries.items():
-        if not _matches_data(data=data[name], entry=entry, name=name):
-            raise OutputError(f"Cannot validate the result for {name}.")._for_display()
+    _check_results(data=data, entries=entries)
     for name, entry in entries.items():
         index.replacements[name] = _Replacement(
             intended=entry, previous=index._lookup(name)
@@ -2591,7 +3119,13 @@ def _replace_results(
         files.replace_bytes(data=content, path=folder / name)
     if any(name in entries for name in _SCHEMA_OUTPUTS):
         _check_schema()
-    _restore(folder=folder, index=index, pending=pending, ready=entries)
+    _restore(
+        folder=folder,
+        index=index,
+        pending=pending,
+        pending_review=pending_review,
+        ready=entries,
+    )
 
 
 def _report_protected(folder: Path) -> bool:
@@ -2633,6 +3167,7 @@ def _restore(
     folder: Path,
     index: _Index,
     pending: dict[str, _File],
+    pending_review: bool = False,
     ready: dict[str, _Output],
 ) -> None:
     """Recheck bytes and published dependencies before committing a selection."""
@@ -2653,6 +3188,10 @@ def _restore(
         raise OutputError(
             "A saved candidate needs validation before publication."
         )._for_display()
+    if "schema_notes.json" in ready and "schema_notes.json" in index.candidates:
+        ready["schema_notes.json"] = _rebind_notes(
+            entry=ready["schema_notes.json"], index=index
+        )
     selected = index.model_copy()
     selected.outputs = index.outputs | ready
     selected.pending_writes = pending
@@ -2670,6 +3209,11 @@ def _restore(
             folder=folder, index=selected, name=name
         ):
             raise OutputError(f"Saved inputs changed for {path}")._for_display()
+    if any(name in ready for name in _SCHEMA_OUTPUTS):
+        _check_schema()
+    if pending_review:
+        for name in ready:
+            selected.candidates[name] = selected.outputs.pop(name)
     _save(folder=folder, index=selected)
     index.outputs = selected.outputs
     index.candidates = selected.candidates
@@ -2684,7 +3228,7 @@ def _restore(
 def _result_files(*, name: str, value: dict[str, Any]) -> set[str]:
     """List the files a result needs before linking its schema or paired file."""
 
-    names: set[str] = set()
+    names = {"document.json"} if name == "schema_notes.json" else set()
     if name == "pdf_survey.json":
         names.add("pdf_facts.json")
     elif name.startswith("pages/"):
@@ -2698,6 +3242,10 @@ def _result_files(*, name: str, value: dict[str, Any]) -> set[str]:
             f"pages/{value[side]:04d}.json"
             for side in ("earlier_page_index", "later_page_index")
         )
+    elif name.startswith("assembly/chain-"):
+        names.update(_chain_links(value))
+    elif name.startswith("assembly/decision-"):
+        names.update(_decision_links(value))
     elif name == "document.json":
         assembly = value["assembly"]
         names.update(assembly["inputs"]["files"])
@@ -2716,6 +3264,17 @@ def _result_matches(*, entry: _Output, name: str, value: dict[str, Any]) -> bool
 
     if entry.fingerprint != _entry_inputs(digest=entry.sha256, name=name, value=value):
         return False
+    if name.startswith("assembly/chain-"):
+        return value["kind"] == "chain" and entry.dependencies == _chain_links(value)
+    if name.startswith("assembly/decision-"):
+        return (
+            value["kind"] == "decision"
+            and Path(name).name
+            == answers.answer_file_name(fingerprint=entry.fingerprint, kind="decision")
+            and entry.dependencies == _decision_links(value)
+        )
+    if name.startswith("page_breaks/"):
+        return entry.dependencies == _break_links(value)
     names = _result_files(name=name, value=value)
     if name in _PAIR:
         names.update(set(_PAIR) - {name})
@@ -2748,44 +3307,6 @@ def _retained_run(index: _Index) -> _Retained:
         return {"run.json": (index.pdf_sha256, entry.sha256)}
     hashes = index.dependencies.get("run.json")
     return {"run.json": hashes} if hashes is not None else {}
-
-
-def _reviews_current(
-    answers: list["AnswerRecord"], *, plain_text: bool, require_review: bool
-) -> bool:
-    """Check the reviews a saved assembly or translation would reuse wholesale."""
-
-    # A held plain version depends on its original file, whose exact bytes
-    # are already checked. Disabling simplification schedules no review.
-    current = [record for record in answers if plain_text or record.kind != "plain"]
-    active = _ACTIVE.get()
-    if active is None:
-        return True
-    index = active.indexes[active.selected]
-    for record in current:
-        name = record.file
-        entry = index._lookup(name)
-        if entry is None:
-            return False
-        try:
-            value = json.loads(read(active.selected / name))
-            if require_review and any(
-                part["verification"] is None for part in value.get("windows") or [value]
-            ):
-                return False
-            if not _result_matches(entry=entry, name=name, value=value):
-                return False
-        except (
-            AttributeError,
-            FileNotFoundError,
-            KeyError,
-            RecursionError,
-            TypeError,
-            ValueError,
-        ):
-            return False
-        active.admitted.add(entry._admission(name))
-    return True
 
 
 def _root(path: Path) -> Path:
@@ -2963,6 +3484,13 @@ def _schema_link(entry: _Output, *, value: dict[str, Any]) -> bool:
     return expected == schema_rules.canonical_sha256(value["domain_schema"])
 
 
+def _schema_notes() -> dict[str, SchemaNotesFile]:
+    """Share reconstructed notes within a single operation."""
+
+    active = _ACTIVE.get()
+    return active.schema_notes if active is not None else {}
+
+
 def _schema_origin(authorized: bool) -> str:
     """Identify the directory independently of its name and the editable file.
 
@@ -3001,6 +3529,20 @@ def _schema_owner(*, candidate: str, index: _Index) -> str:
     )
 
 
+def _schema_packs() -> dict[str, "EvidencePack"]:
+    """Share printed evidence within a single operation."""
+
+    active = _ACTIVE.get()
+    return active.schema_packs if active is not None else {}
+
+
+def _schema_plans() -> dict[str, "SchemaPlan"]:
+    """Share checked submissions for one document and schema selection."""
+
+    active = _ACTIVE.get()
+    return active.schema_plans if active is not None else {}
+
+
 def _schema_replacement(
     *, folder: Path, index: _Index, replacement: _Output | None
 ) -> tuple[str, ...]:
@@ -3025,6 +3567,14 @@ def _schema_replacement(
     if _owns_schema(index):
         return pending, _schema_owner(candidate=pending, index=index)
     return (pending,)
+
+
+def _schema_review(*, key: str, previous: str) -> None:
+    """Remember which saved submission supplied this review."""
+
+    active = _ACTIVE.get()
+    if active is not None:
+        active.schema_origins[key] = previous
 
 
 def _single_file(stat: os.stat_result) -> bool:
@@ -3144,6 +3694,22 @@ def _supplied_schema_matches(entry: _Output, *, index: _Index) -> bool:
     )
 
 
+def _supplied_unchanged(*, digest: str, path: Path) -> bool:
+    """Allow a reformatted file only at the selected independent destination."""
+
+    try:
+        source = _schema_input(path)
+        schema, problems = schema_rules.check_user_schema(source.resolved)
+        _schema_input(path)
+        return (
+            schema is not None
+            and not problems
+            and schema_rules.canonical_sha256(schema) == digest
+        )
+    except (ConfigError, OSError, RuntimeError, ValueError):
+        return False
+
+
 def _survey_candidate(path: Path) -> tuple[PdfSurvey, list[_Review | None]] | None:
     """Open an intact aggregate privately before checking each actual request.
 
@@ -3255,6 +3821,16 @@ def _surviving_outputs(*, folder: Path, index: _Index, name: str) -> list[_Outpu
         for entry in (change.intended, change.previous)
         if entry is not None and entry.sha256 == owner.sha256
     ]
+    if name == "document.json":
+        # Select the matching side of the interrupted pair first. Its intact
+        # source can supply individual variants even when a dependency changed.
+        active = _ACTIVE.get()
+        return [
+            side
+            for side in sides
+            if active is not None
+            and _matches_document(active=active, data=data, entry=side)
+        ]
     if _has_model(name):
         return _surviving_answers(data=data, name=name, sides=sides)
     return [
@@ -3286,8 +3862,14 @@ def _typed_result(*, data: bytes, name: str, value: dict[str, Any]) -> BaseModel
     if name.startswith("pages/"):
         return PageFile.model_validate_json(data)
     if name.startswith("page_breaks/"):
-        return BreakFile.model_validate_json(data)
-    return _ANSWER_TYPES[value["kind"]].model_validate_json(data)
+        return BreakFile.model_validate_json(data, strict=True)
+    if name.startswith("assembly/chain-"):
+        return ChainAnswerFile.model_validate_json(data, strict=True)
+    if name.startswith("assembly/decision-"):
+        return DecisionAnswerFile.model_validate_json(data, strict=True)
+    window = name.startswith("projection/")
+    model = WindowAnswerFile if window else _ANSWER_TYPES[value["kind"]]
+    return model.model_validate_json(data, strict=True if window else None)
 
 
 def _unused_crops(*, index: _Index, page_index: int) -> set[str]:
@@ -3305,53 +3887,6 @@ def _unused_crops(*, index: _Index, page_index: int) -> set[str]:
         if not candidates:
             break
     return candidates
-
-
-def _unverified_judgment[ResultT: (BreakFile, DecisionAnswerFile)](
-    *, expected: str, model_type: type[ResultT], path: Path, schema_version: str
-) -> ResultT | None:
-    """Keep a matching first answer for a fresh review of disputed repeats.
-
-    Only the planner requesting a new review can use this copy. The combined
-    file and its dependents remain unavailable until that review succeeds.
-    """
-
-    active = _ACTIVE.get()
-    bound = _locate(path)
-    if active is None or active.inspecting or active.overwrite or bound is None:
-        return None
-    index, name = bound
-    entry = index._lookup(name)
-    if entry is None or entry.fingerprint != expected:
-        return None
-    try:
-        data = _judgment_bytes(
-            entry=entry, folder=active.selected, index=index, name=name
-        )
-        if data is None:
-            return None
-        result = model_type.model_validate_json(data)
-        major = schema_version.partition(".")[0]
-        if (
-            result.verification is not None
-            and result.schema_version.partition(".")[0] == major
-            and _result_matches(
-                entry=entry, name=name, value=result.model_dump(mode="json")
-            )
-        ):
-            first = result.model_copy(update={"verification": None})
-            if _repeats_checked(folder=active.selected, result=first):
-                return first
-    except (
-        AttributeError,
-        FileNotFoundError,
-        IndexError,
-        KeyError,
-        TypeError,
-        ValueError,
-    ):
-        return None
-    return None
 
 
 def _visibility(inputs: _RequestInputs) -> str | None:
@@ -3386,6 +3921,29 @@ def _watch_schema(sha256: str | None) -> None:
     active = _ACTIVE.get()
     if active is not None:
         active.editable = _EditableSchema(sha256=sha256)
+
+
+def _watch_supplied(*, digest: str, path: Path) -> None:
+    """Keep the explicit selection local to this operation."""
+
+    active = _ACTIVE.get()
+    if active is not None:
+        active.supplied = (path, digest)
+
+
+def _window_plans() -> dict[str, "PlannedWindow"]:
+    """Share the checked selection for each window within one operation."""
+
+    active = _ACTIVE.get()
+    return active.window_plans if active is not None else {}
+
+
+def _window_review(*, key: str, previous: str) -> None:
+    """Identify the submission carrying the matching verifier record."""
+
+    active = _ACTIVE.get()
+    if active is not None:
+        active.window_origins[key] = previous
 
 
 def _withdraw(
@@ -3464,6 +4022,13 @@ def _withdraw_report(folder: Path) -> None:
             path.unlink(missing_ok=True)
         del active.asset_hashes[path]
         active.indexes[folder].owned_files.pop("report.html", None)
+
+
+def _wording() -> dict[str, "_Wording"]:
+    """Share the selected translations, runs and objections for this operation."""
+
+    active = _ACTIVE.get()
+    return active.wording if active is not None else {}
 
 
 def _write_folder(*, active: _Session, path: Path) -> Path:
@@ -3651,7 +4216,10 @@ def matches(*, data: bytes, model: BaseModel, path: Path) -> bool:
         value = model.model_dump(mode="json")
         if name in {"document.json", "schema_notes.json", "domain.json"}:
             _check_links(value)
-        if not _result_matches(entry=entry, name=name, value=value):
+        # Pair validation above checked both members against the ordered windows.
+        if name not in _PAIR and not _result_matches(
+            entry=entry, name=name, value=value
+        ):
             return False
     if getattr(model, "fingerprint", entry.fingerprint) != entry.fingerprint:
         return False
@@ -3692,10 +4260,8 @@ def pair(*, coverage: BaseModel, domain: BaseModel, folder: Path) -> None:
     result, report = _PAIR
     data = {result: files._model_bytes(domain), report: files._model_bytes(coverage)}
     active = _ACTIVE.get()
-    if active is None:
-        for name, content in data.items():
-            files.replace_bytes(data=content, path=folder / name)
-        return
+    if active is None or active.inspecting or folder != active.selected:
+        raise OutputError("Projection needs a writable output session.")._for_display()
     with active.lock:
         index = active.indexes[folder]
         for name in _PAIR:
@@ -3704,6 +4270,7 @@ def pair(*, coverage: BaseModel, domain: BaseModel, folder: Path) -> None:
             name: _entry(data=content, index=index, name=name)
             for name, content in data.items()
         }
+        entries[report].dependencies.update(entries[result].dependencies)
         entries[result].dependencies[report] = entries[report].sha256
         entries[report].dependencies[result] = entries[result].sha256
         _replace_results(data=data, entries=entries, folder=folder, index=index)
@@ -3762,16 +4329,21 @@ def previous_document(folder: Path) -> bytes | None:
         data = path.read_bytes()
     except FileNotFoundError:
         return None
-    return data if _matches_data(data=data, entry=entry, name="document.json") else None
+    if entry.requests or _digest(data) != entry.sha256:
+        return None
+    return data if _matches_document(active=active, data=data, entry=entry) else None
 
 
 def previous_plain() -> dict[str, str]:
     """Identify retained or withheld plain answers by their original sources."""
 
     active = _ACTIVE.get()
-    if active is None or active.inspecting:
+    if active is None:
         return {}
     pending = active.indexes[active.selected]._plain_hashes()
+    if active.inspecting:
+        # The inspected document has already passed its ownership and byte checks.
+        return pending
     if pending and previous_document(active.selected) is not None:
         return pending
     return {}
@@ -3807,6 +4379,11 @@ def read(path: Path, *, validate: bool = False) -> bytes:
         entry=entry, index=index, name=name, path=path
     ):
         raise FileNotFoundError(path)
+    if validate and name == "schema_notes.json" and entry is index.candidates.get(name):
+        preview = _rebind_notes(entry=entry, index=index)
+        index = index.model_copy(
+            update={"candidates": index.candidates | {name: preview}}
+        )
     checks_assets = validate and (
         name.startswith("pages/") or name == "report/manifest.json"
     )
@@ -3852,34 +4429,6 @@ def retain_plain(hashes: dict[str, str]) -> None:
     active = _ACTIVE.get()
     if active is not None:
         active.pending_plain = hashes
-
-
-def reviewed[ModelT: BaseModel](model: ModelT, *, path: Path) -> ModelT:
-    """Drop an unproven review without assigning its retries to the producer."""
-
-    bound = _locate(path)
-    if bound is None:
-        return model
-    index, name = bound
-    entry = index._lookup(name)
-    if entry is None:
-        raise FileNotFoundError(path)
-    value = model.model_dump(mode="json")
-    history = entry._history(name=name, value=value)
-    if all(history):
-        return model
-    position = 0
-    for part in value.get("windows") or [value]:
-        position += 1
-        if part["verification"] is not None:
-            if history[position] is None:
-                part["verification"] = None
-            position += 1
-    if "sent_back" in value:
-        value["sent_back"] = [
-            r for r in value["sent_back"] if r["agent"] == "projector"
-        ]
-    return model.model_validate(value)
 
 
 def root(folder: Path) -> Path:

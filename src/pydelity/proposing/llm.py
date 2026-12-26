@@ -24,6 +24,7 @@ from dataclasses import dataclass
 # Third Party Library
 from pydantic import JsonValue
 from pydantic_ai import Agent
+from pydantic_ai.messages import CachePoint
 
 # Package Library
 from pydelity.assembling.agents import create_verifier_agent
@@ -39,6 +40,7 @@ from pydelity.costs.budget import (
     TYPICAL_MAPPING_OUTPUT_TOKENS,
     TYPICAL_PROPOSAL_OUTPUT_TOKENS,
 )
+from pydelity.pipeline import current as publication
 from pydelity.proposing.agents import (
     SCHEMA_LABEL,
     create_mapper_agent,
@@ -46,16 +48,15 @@ from pydelity.proposing.agents import (
 )
 from pydelity.proposing.prompts import (
     EvidencePack,
-    mapper_instructions,
     mapping_request,
     proposal_request,
-    proposer_instructions,
     verifier_instructions,
 )
 from pydelity.proposing.schemas import (
     MappingAnswer,
     MappingVerifierVerdict,
     ProposalAnswer,
+    ProposalInputs,
     ProposalVerifierVerdict,
 )
 from pydelity.proposing.validators import (
@@ -63,10 +64,11 @@ from pydelity.proposing.validators import (
     run_mapping_checks,
     run_proposal_checks,
 )
-from pydelity.providers.profiles import PdfTransport
+from pydelity.providers.ledger_model import _document_prompt, _prepared
+from pydelity.providers.profiles import PdfTransport, _AnswerFormat, parse_model
 from pydelity.review import CheckFailure, SchemaCheckName
 from pydelity.utils.check_retries import RetryRule
-from pydelity.utils.fingerprints import canonical_json
+from pydelity.utils.fingerprints import _RequestInputs, canonical_json
 from pydelity.utils.pdf import PdfInfo
 
 # The names of the domain schema's agents that map the document to a given schema,
@@ -74,6 +76,80 @@ from pydelity.utils.pdf import PdfInfo
 MAPPER = "mapper"
 PROPOSER = "proposer"
 VERIFIER = "verifier"
+
+
+@dataclass(frozen=True)
+class _SchemaRequest:
+    """Recreate a producer or reviewer request from the printed document."""
+
+    inputs: ProposalInputs
+    pack: EvidencePack
+    schema: Mapping[str, JsonValue] | None
+
+    def _prompt(self, *, as_text: bool, review: str | None) -> str:
+        """Apply the model's local message and answer format rules."""
+
+        inputs = self.inputs
+        if inputs.pdf_sha256 is None:
+            raise ValueError("Missing document digest.")
+        instructions = inputs.instructions if review is None else None
+        if self.schema is None:
+            pair = proposal_request(
+                self.pack, as_text=as_text, instructions=instructions
+            )
+            agent = PROPOSER
+            output = ProposalAnswer if review is None else ProposalVerifierVerdict
+        else:
+            pair = mapping_request(
+                self.pack,
+                as_text=as_text,
+                instructions=instructions,
+                schema=self.schema,
+            )
+            agent = MAPPER
+            output = MappingAnswer if review is None else MappingVerifierVerdict
+
+        system = pair.system_message
+        texts = [pair.user_message]
+        if review is not None:
+            agent = VERIFIER
+            system = verifier_instructions(system, instructions=inputs.instructions)
+            texts.append(review)
+        settings = inputs.settings
+        choice = parse_model(inputs.model)
+        identity = _RequestInputs(
+            agent=agent,
+            bounds=None,
+            check_retries=settings.check_retries,
+            model=inputs.model,
+            page_index=None,
+            pdf_sha256=inputs.pdf_sha256,
+            recover_obscured=publication.authorized(),
+            step="schema",
+            target=None,
+        )
+        effective, message, parameters = _prepared(
+            answer=_AnswerFormat(
+                check_retries=settings.check_retries,
+                instructions=system,
+                output_type=output,
+                strict=None,
+            ),
+            choice=choice,
+            content=[*texts, CachePoint()],
+            settings=choice._settings(
+                effort=settings.effort,
+                max_output_tokens=settings.max_output_tokens,
+                step=identity.step,
+            ),
+        )
+        return _document_prompt(
+            attachment=None if as_text else inputs.pdf_sha256,
+            inputs=identity,
+            message=message,
+            parameters=parameters,
+            settings=effective,
+        )
 
 
 def _correction_failures(
@@ -467,11 +543,14 @@ async def verify_mapping(  # noqa: PLR0913 - the mapping's parts and the PDF
     ) -> tuple[Agent[None, MappingVerifierVerdict], list[str]]:
         """Make the verifier's agent and text parts for one form of the review."""
 
+        prompts = mapping_request(
+            pack, as_text=as_text, instructions=None, schema=schema
+        )
         created = create_verifier_agent(
             check_retries=model.settings.check_retries,
             correction_failures=check_correction,
             instructions=verifier_instructions(
-                mapper_instructions(None, as_text=as_text, styles=pack.styles),
+                prompts.system_message,
                 instructions=model.settings.instructions,
             ),
             label=label,
@@ -479,9 +558,6 @@ async def verify_mapping(  # noqa: PLR0913 - the mapping's parts and the PDF
             retry_rule=retry_rule,
             shown="the document",
             verdict_type=MappingVerifierVerdict,
-        )
-        prompts = mapping_request(
-            pack, as_text=as_text, instructions=None, schema=schema
         )
         return created, [
             prompts.user_message,
@@ -582,11 +658,12 @@ async def verify_proposal(  # noqa: PLR0913 - the proposal's parts and the PDF
     ) -> tuple[Agent[None, ProposalVerifierVerdict], list[str]]:
         """Make the verifier's agent and text parts for one form of the review."""
 
+        prompts = proposal_request(pack, as_text=as_text, instructions=None)
         created = create_verifier_agent(
             check_retries=model.settings.check_retries,
             correction_failures=check_correction,
             instructions=verifier_instructions(
-                proposer_instructions(None, as_text=as_text, styles=pack.styles),
+                prompts.system_message,
                 instructions=model.settings.instructions,
             ),
             label=label,
@@ -595,7 +672,6 @@ async def verify_proposal(  # noqa: PLR0913 - the proposal's parts and the PDF
             shown="the document",
             verdict_type=ProposalVerifierVerdict,
         )
-        prompts = proposal_request(pack, as_text=as_text, instructions=None)
         return created, [
             prompts.user_message,
             review_text(

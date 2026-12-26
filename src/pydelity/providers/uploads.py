@@ -591,7 +591,7 @@ async def _upload_or_fall_back(  # noqa: PLR0913 - the step's model, the PDF and
         await asyncio.to_thread(
             publication._plan_write, publication.root(output_folder) / UPLOADS_FILE_NAME
         )
-    await asyncio.to_thread(model._check_dispatch)
+    await model._check_upload()
     try:
         file_id, expires_at = await _upload(
             choice=choice,

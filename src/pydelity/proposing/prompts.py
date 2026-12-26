@@ -59,6 +59,7 @@ from pydelity.assembling.chains import unit_texts
 from pydelity.assembling.evidence import CONTEXT_RULES, Evidence
 from pydelity.assembling.schemas import DocumentFile, Outline, Unit
 from pydelity.proposing.validators import ACCEPTED_KEYWORDS, OTHER_TEXT_SCHEMA
+from pydelity.utils.fingerprints import canonical_json
 from pydelity.utils.prompts import PromptPair
 from pydelity.utils.visibility import VISIBLE_PAGE
 from pydelity.verifying.prompts import json_line, with_user_instructions
@@ -463,7 +464,7 @@ def mapping_request(
         ),
         user_message=(
             f"Domain schema mapping.\n\n{pack.text}\nThe domain schema, as one line "
-            f"of JSON:\n{json_line(schema)}"
+            f"of JSON:\n{canonical_json(schema)}"
         ),
     )
 

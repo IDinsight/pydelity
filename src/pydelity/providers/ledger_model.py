@@ -346,6 +346,38 @@ def _definitive_rejection(error: ModelAPIError) -> bool:
     }
 
 
+def _document_prompt(
+    *,
+    attachment: str | None,
+    inputs: _RequestInputs,
+    message: ModelRequest,
+    parameters: ModelRequestParameters,
+    settings: ModelSettings | None,
+) -> str:
+    """Compare a streamed PDF or text request without opening the source.
+
+    The dispatch fingerprint also checks the exact size and bytes. The
+    attachment proof binds the transport. Use the recorded range proof
+    for surveys and the full PDF digest or no attachment for other documents.
+    """
+
+    parts = [fingerprint(message.instructions)]
+    for part in message.parts:
+        if isinstance(part, SystemPromptPart):
+            parts.append(fingerprint((part.part_kind, part.content)))
+            continue
+        if not isinstance(part, UserPromptPart) or isinstance(part.content, str):
+            raise ValueError("Unexpected document message.")
+        items = part.content
+        if items and isinstance(items[0], BinaryContent | UploadedFile):
+            items = items[1:]
+        values = [_content_part(item=item, pdf=None) for item in items]
+        parts.append(fingerprint((part.part_kind, attachment, values)))
+    return inputs._fingerprint(
+        parameters=parameters, parts=parts, settings=settings, streamed=True
+    )
+
+
 def _evidence_parts(
     *, content: Sequence[UserContent], inputs: _RequestInputs
 ) -> list[_ImagePart | _TextPart]:
@@ -362,17 +394,16 @@ def _evidence_parts(
             parts.extend(item.parts)
         elif isinstance(item, str) and inputs.step in (
             "extraction",
-            "page_breaks",
             "assembly",
         ):
             if inputs.step == "extraction":
                 if not marked or any(part.kind == "legend" for part in parts):
                     continue
                 kind = "legend"
-            elif inputs.step == "assembly" and inputs.page_index is None:
+            elif inputs.page_index is None or inputs._chain or inputs._decision:
                 continue
             else:
-                kind = "differences" if inputs.agent == "arbiter" else "guide"
+                kind = "guide"
             parts.append(_TextPart(kind=kind, sha256=fingerprint(item)))
     return parts
 
@@ -495,15 +526,16 @@ def _is_temporary(error: ModelAPIError) -> bool:
     return False
 
 
-def _page_prompt(
+def _page_prompt(  # noqa: PLR0913 - one prepared image request and its delivery mode
     *,
     answer: _AnswerFormat,
     choice: ModelChoice,
     content: Sequence[UserContent | _ImagePart | _TextPart],
     inputs: _RequestInputs,
     settings: ModelSettings,
+    streamed: bool,
 ) -> str:
-    """Recompose a prepared page request from its ordered parts."""
+    """Recompose a prepared page or break request from its ordered parts."""
 
     parts: list[UserContent] = []
     legend = False
@@ -537,7 +569,7 @@ def _page_prompt(
         else:
             raise ValueError("Unexpected page request.")
     return inputs._fingerprint(
-        parameters=parameters, parts=hashes, settings=effective, streamed=True
+        parameters=parameters, parts=hashes, settings=effective, streamed=streamed
     )
 
 
@@ -573,13 +605,18 @@ def _plan_request(  # noqa: PLR0913 - the offline inputs to one invocation
         settings=effective,
         streamed=streamed,
     )
-    if inputs.step == "extraction":
+    if (
+        inputs.step in ("extraction", "page_breaks")
+        or inputs._chain
+        or inputs._decision
+    ):
         digest = _page_prompt(
             answer=answer,
             choice=choice,
             content=content,
             inputs=inputs,
             settings=settings,
+            streamed=streamed,
         )
         return replace(planned, page_sha256=digest)
     return planned
@@ -727,21 +764,28 @@ def _signature(  # noqa: PLR0913 - the prepared request and its source
         )
     except (TypeError, ValueError):
         raise _outside_plan() from None
+    if inputs.step in ("schema", "survey") or inputs._outline:
+        source = None
+        if attachment is not None:
+            source = (
+                attachment.compatibility
+                if inputs.step == "survey"
+                else attachment.pdf_sha256
+            )
+        prompt = _document_prompt(
+            attachment=source,
+            inputs=inputs,
+            message=message,
+            parameters=parameters,
+            settings=settings,
+        )
+    else:
+        prompt = fingerprint([message.instructions, parts])
     return _Signature(
         attachment=attachment,
         fingerprint=key,
         part_count=len(parts),
-        prompt_sha256=(
-            _survey_prompt(
-                attachment=attachment,
-                inputs=inputs,
-                message=message,
-                parameters=parameters,
-                settings=settings,
-            )
-            if inputs.step == "survey" and attachment is not None
-            else fingerprint([message.instructions, parts])
-        ),
+        prompt_sha256=prompt,
         snapshot_sha256=_snapshot_sha256(inputs.pdf_sha256),
         streamed=streamed,
         uploads=tuple(
@@ -750,38 +794,6 @@ def _signature(  # noqa: PLR0913 - the prepared request and its source
             if isinstance(item, UploadedFile)
         ),
         views=tuple(views),
-    )
-
-
-def _survey_prompt(
-    *,
-    attachment: _PdfEvidence,
-    inputs: _RequestInputs,
-    message: ModelRequest,
-    parameters: ModelRequestParameters,
-    settings: ModelSettings | None,
-) -> str:
-    """Compare the prepared survey without reopening or serializing a PDF cut.
-
-    The dispatch fingerprint also checks the exact size and bytes. The
-    durable attachment proof binds the first part to its source, transport
-    and byte digest. Only the following text and cache point need rendering.
-    """
-
-    parts = [fingerprint(message.instructions)]
-    for part in message.parts:
-        if isinstance(part, SystemPromptPart):
-            parts.append(fingerprint((part.part_kind, part.content)))
-            continue
-        if not isinstance(part, UserPromptPart) or isinstance(part.content, str):
-            raise ValueError("Unexpected survey message.")
-        items = part.content
-        if items and isinstance(items[0], BinaryContent | UploadedFile):
-            items = items[1:]
-        values = [_content_part(item=item, pdf=None) for item in items]
-        parts.append(fingerprint((part.part_kind, attachment.compatibility, values)))
-    return inputs._fingerprint(
-        parameters=parameters, parts=parts, settings=settings, streamed=True
     )
 
 
@@ -894,7 +906,7 @@ class LedgerModel(WrapperModel):
         self._config = config
         self._context = context
         self._answer: _AnswerFormat | None = None
-        self._batch: tuple[int, int] | None = None
+        self._batch: tuple[int, int, str] | None = None
         self._proposal_sha256: str | None = None
         self._rule: RetryRule[Any] | None = None
         self._decoder: tuple[str, _DecoderProof] | None = None
@@ -975,6 +987,10 @@ class LedgerModel(WrapperModel):
             ):
                 raise _outside_plan()
             self._check_send(send)
+            if self._invocation.attachment is None:
+                publication._plan_text_answer(
+                    inputs=self._inputs(), prompt_sha256=self._invocation.prompt_sha256
+                )
         if self._context.step in ("schema", "projection"):
             publication._check_schema()
         path = self._context.ledger_path
@@ -1009,6 +1025,12 @@ class LedgerModel(WrapperModel):
             self._check_attachment(actual.attachment)
         return settings, parameters
 
+    async def _check_upload(self) -> None:
+        """Wait for any pending spending decision before approving a PDF upload."""
+
+        async with self._context.guard._lock:
+            await asyncio.to_thread(self._check_dispatch)
+
     def _completed[OutputT](
         self,
         *,
@@ -1037,7 +1059,7 @@ class LedgerModel(WrapperModel):
             job=self._job(),
         )
         pdf = request.attachment
-        number, total = self._batch or (None, None)
+        number, total = self._batch[:2] if self._batch else (None, None)
         evidence = _Evidence(
             number=number,
             parts=_evidence_parts(content=content, inputs=inputs),
@@ -1195,7 +1217,7 @@ class LedgerModel(WrapperModel):
         return _Job(
             agent=self._agent(),
             page_index=self._context.page_index,
-            target=self._context.target,
+            target=self._context.target if self._batch is None else self._batch[2],
         )
 
     def _label(self) -> str:
@@ -1431,11 +1453,23 @@ class LedgerModel(WrapperModel):
             output=usage.output_tokens,
         )
 
+    async def _reuse_review(
+        self, *, page_index: int | None = None, target: str | None = None
+    ) -> None:
+        """Retire the planned review without recording another request."""
+
+        await self._context.guard._reuse_review(page_index=page_index, target=target)
+
     def _reviewing(self, proposal: object) -> "LedgerModel":
         """Keep the submitted proposal, including any clipping, as a digest."""
 
         self._proposal_sha256 = _outcome_hash(proposal)
         return self
+
+    def _reviews(self) -> int:
+        """Count the reviews completed during this step."""
+
+        return self._context.guard._approved()._reviews(self._context.step)
 
     async def _split(self, parent: _Job, *, children: dict[_Job, StepEstimate]) -> None:
         """Check newly planned ranges or windows before preparing the requests."""
@@ -1588,7 +1622,7 @@ class LedgerModel(WrapperModel):
         self,
         *,
         agent: str,
-        batch: tuple[int, int] | None = None,
+        batch: tuple[int, int, str] | None = None,
         page_index: int | None,
         target: str,
     ) -> "LedgerModel":
@@ -1604,7 +1638,7 @@ class LedgerModel(WrapperModel):
         agent
             The step's agent that makes the requests, such as ``joiner``.
         batch
-            Printed batch number and total for a wording request.
+            Printed number, total and unique dispatch target for a wording request.
         page_index
             The page the requests are about (0-based), such as a chain's first page,
             or ``None`` when no single page applies, such as for a batch of texts.

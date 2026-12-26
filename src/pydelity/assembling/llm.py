@@ -29,10 +29,10 @@ themselves. Every request streams, since an answer may hold up to the step's
 """
 
 # Standard Library
-import json
 
+# Standard Library
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from functools import partial
 from typing import Literal
 
@@ -61,9 +61,9 @@ from pydelity.assembling.chains import (
     ChainContext,
     OutlineContext,
     WindowContext,
-    window_context,
 )
 from pydelity.assembling.prompts import (
+    PROMPT_VERSION,
     ChainPrompts,
     DecisionPrompts,
     PlainBatch,
@@ -72,27 +72,25 @@ from pydelity.assembling.prompts import (
     join_chain,
     join_window,
     joiner_instructions,
-    outline_request,
     outliner_instructions,
-    plain_request,
     review_text,
-    simplifier_instructions,
     verifier_instructions,
 )
 from pydelity.assembling.schemas import (
     AnswerVerification,
     AssemblyCheckResult,
+    AssemblyInputs,
     ChainAnswer,
-    ChainUnit,
+    ChainInputs,
     ChainVerifierVerdict,
-    ChainWindow,
+    DecisionInputs,
     DecisionVerifierVerdict,
     OutlineAnswer,
+    OutlineInputs,
     OutlineVerifierVerdict,
     PdfAnswerVerification,
     PlainAnswer,
     PlainVerifierVerdict,
-    TextOnlyPlainAnswer,
     TextOnlyPlainVerifierVerdict,
 )
 from pydelity.assembling.validators import (
@@ -102,6 +100,7 @@ from pydelity.assembling.validators import (
     run_plain_checks,
     run_window_checks,
 )
+from pydelity.assembling.wording import batch_messages
 from pydelity.config.schemas import (
     AssemblyConfig,
     Config,
@@ -110,14 +109,10 @@ from pydelity.config.schemas import (
     TranslationConfig,
 )
 from pydelity.costs.budget import (
-    _CHAIN_WINDOWS,
     _PDF_TRANSPORT,
     _TEXT_FALLBACK,
-    TYPICAL_CHAIN_OUTPUT_TOKENS,
     TYPICAL_OUTLINE_OUTPUT_TOKENS,
     AssemblyRequestSize,
-    _Job,
-    estimate_assembly,
 )
 from pydelity.errors import (
     AssemblyError,
@@ -128,9 +123,22 @@ from pydelity.errors import (
 )
 from pydelity.extracting.rendering import UprightImage
 from pydelity.extracting.schemas import PageFile
+from pydelity.pipeline import current as publication
 from pydelity.providers.factory import _run_model
-from pydelity.providers.ledger_model import LedgerModel, _fallback, _Picture
-from pydelity.providers.profiles import ModelChoice, PdfTransport
+from pydelity.providers.ledger_model import (
+    LedgerModel,
+    _document_prompt,
+    _fallback,
+    _page_prompt,
+    _Picture,
+    _prepared,
+)
+from pydelity.providers.profiles import (
+    ModelChoice,
+    PdfTransport,
+    _AnswerFormat,
+    parse_model,
+)
 from pydelity.providers.uploads import (
     attach_pdf,
     is_missing_file,
@@ -138,9 +146,10 @@ from pydelity.providers.uploads import (
     with_upload_error,
 )
 from pydelity.review import AssemblyCheckName, BreakCheckName, CheckFailure
-from pydelity.utils.check_retries import RetryRule, mark_kept
-from pydelity.utils.fingerprints import prompt_hash
+from pydelity.utils.check_retries import RetryRule
+from pydelity.utils.fingerprints import _ImagePart, _RequestInputs
 from pydelity.utils.pdf import PdfInfo
+from pydelity.utils.prompts import PromptPair
 from pydelity.verifying.agents import create_break_agent
 from pydelity.verifying.llm import BreakAnswer
 from pydelity.verifying.schemas import BreakCheckResult, BreakFile, BreakVerdict
@@ -182,8 +191,6 @@ class _ChainRequest:
     checks
         Each check's failures on an answer, from `run_checks` for a whole chain or
         `run_window_checks` for a window.
-    images
-        The upright image of each of the request's pages, in page order.
     page_index
         The request's first page (0-based), for the ledger.
     prompts
@@ -195,259 +202,96 @@ class _ChainRequest:
 
     about: str
     checks: Callable[[ChainAnswer], dict[AssemblyCheckName, list[CheckFailure]]]
-    images: list[UprightImage]
     page_index: int
     prompts: ChainPrompts
     target: str
 
 
-@dataclass
-class _InWindows:
-    """A chain's pages joined in windows, one request each, in reading order.
+@dataclass(frozen=True)
+class _OutlineRequest:
+    """Keep the rendered forms shared by planning, dispatch and inspection."""
 
-    Attributes
-    ----------
-    context
-        The chain's context.
-    images
-        The upright image of each of the chain's pages, in page order.
-    model
-        The step's model and settings.
-    saved
-        Earlier window answers to reuse when their inputs still match.
-    verify
-        Whether assembly's verifier reviews each window's answer.
-    attempts
-        How many answers the joiner gave for the windows asked so far.
-    joined
-        Whether every kept answer so far joins the chain.
-    originals
-        The joiner decisions made in this run, by window target.
-    reasons
-        The reason of each window's kept answer, in order, or only the reason of the
-        answer that cannot join the chain.
-    stopped
-        Whether no more windows are asked: a window's kept answer cannot join the
-        chain or still fails a check, so the chain stays split.
-    units
-        The chain so far: the units of the windows' kept answers.
-    windows
-        Each window's record, in order.
-    """
+    assembly: AssemblyInputs
+    context: OutlineContext
+    pdf: PromptPair
+    text: PromptPair
 
-    context: ChainContext
-    images: list[UprightImage]
-    model: "StepModel"
-    verify: bool
-    saved: Sequence[ChainWindow]
-    attempts: int = 0
-    joined: bool = True
-    originals: dict[str, "ChainResult"] = field(default_factory=dict)
-    reasons: list[str] = field(default_factory=list)
-    stopped: bool = False
-    units: list[ChainUnit] = field(default_factory=list)
-    windows: list[ChainWindow] = field(default_factory=list)
+    def _inputs(self, *, as_text: bool) -> OutlineInputs:
+        """Describe the form actually sent to the outliner."""
 
-    async def _answer(
-        self, request: _ChainRequest, *, key: str
-    ) -> tuple[ChainAnswer, int, list[AssemblyCheckResult]]:
-        """Keep each window answer with its own attempts and check results."""
-
-        for saved in self.saved:
-            if saved.fingerprint == key:
-                return saved.answer, saved.attempts, saved.checks
-        with _fallback(
-            condition=_CHAIN_WINDOWS,
-            reason="Joining a chain window",
-            typical=TYPICAL_CHAIN_OUTPUT_TOKENS,
-        ):
-            result = await _ask_chain(request, model=self.model)
-        self.originals[request.target] = result
-        checks = check_results(attempts=result.attempts, failures=result.failures)
-        return result.answer, result.attempts, checks
-
-    async def _forecast(
-        self, parent: _Job, *, windows: Sequence[tuple[int, int]]
-    ) -> None:
-        """Price the windows added by a split or a corrected stopping point."""
-
-        children = {}
-        answer_format = len(json.dumps(ChainAnswer.model_json_schema()))
-        for start, end in windows:
-            window = self._window(end=end, start=start)
-            prompts = join_window(window, instructions=self.model.settings.instructions)
-            size = _chain_size(prompts, answer_format=answer_format, review=None)
-            job = self._job(agent=JOINER, first=start, last=end)
-            children[job] = estimate_assembly(
-                chains=[size], config=self.model.model._config
-            )
-        await self.model.model._split(parent, children=children)
-
-    @staticmethod
-    def _halves(*, first: int, last: int) -> list[tuple[int, int]]:
-        """Keep the middle page in both windows to cover every break."""
-
-        middle = (first + last + 1) // 2
-        return [(first, middle), (middle, last)]
-
-    def _job(self, *, agent: str, first: int, last: int) -> _Job:
-        """Identify the whole chain or a window by the pages it covers."""
-
-        chain = self.context.chain
-        pages = chain.pages
-        target = chain.unit_id
-        if first or last != len(pages) - 1:
-            target = _window_target(target, first=pages[first], last=pages[last])
-        return _Job(agent=agent, page_index=pages[first], target=target)
-
-    def _window(self, *, end: int, start: int) -> WindowContext:
-        """Gather the current context for a window in the chain."""
-
-        pages = self.context.chain.pages
-        return window_context(
-            self.context,
-            first_page_index=pages[start],
-            last_page_index=pages[end],
-            so_far=self.units,
+        return OutlineInputs(
+            instructions=self.assembly.instructions,
+            model=self.assembly.model,
+            pdf_sha256=None if as_text else self.assembly.pdf_sha256,
+            prompt_version=PROMPT_VERSION,
+            settings=self.assembly.settings,
+            text=(self.text if as_text else self.pdf).user_message,
         )
 
-    async def ask(self, start: int, end: int) -> bool:
-        """Ask about the window of the chain's pages at positions ``start`` to ``end``.
+    def _messages(self, *, as_text: bool, review: str | None) -> tuple[str, list[str]]:
+        """Pair each agent's instructions with the evidence it sees."""
 
-        When the verifier is on, it reviews the window's answer right away, and its
-        correction is kept when the chain so far passes every check with it.
-
-        Parameters
-        ----------
-        start
-            The position of the window's first page among the chain's pages.
-        end
-            The position of its last page, inclusive.
-
-        Returns
-        -------
-        bool
-            ``True`` when the window's answer was kept, ``False`` when the window's
-            request was too long and its pages are to be cut in two.
-
-        Raises
-        ------
-        AssemblyError
-            If the joiner or the verifier refuses, runs out of output tokens, or never
-            gives an answer that matches its format.
-        ProviderError
-            If a request fails for another reason than its length, the window of two
-            pages is too long, or the verifier's request is too long.
-        """
-
-        window = self._window(end=end, start=start)
-        request = _window_request(
-            window,
-            images=self.images[start : end + 1],
-            instructions=self.model.settings.instructions,
+        pair = self.text if as_text else self.pdf
+        if review is None:
+            return pair.system_message, [pair.user_message]
+        instructions = _outline_review_instructions(
+            as_text=as_text, instructions=self.assembly.instructions
         )
-        key = prompt_hash(request.prompts, window.earlier)
-        try:
-            answer, attempts, checks = await self._answer(key=key, request=request)
-        except ProviderError as error:
-            _cut_in_two(
-                error, about=request.about, model=self.model, pages=len(window.pages)
-            )
-            return False
-        kept = answer
-        verification = None
-        if self.verify:
-            with _fallback(
-                condition=_CHAIN_WINDOWS,
-                reason="Reviewing a chain window",
-                typical=TYPICAL_CHAIN_OUTPUT_TOKENS,
-            ):
-                verification = await _review_chain(
-                    request, answer=kept, model=self.model
-                )
-            corrected = verification.verdict.corrected
-            if verification.correction_applied and corrected is not None:
-                kept = corrected
-        failures = mark_kept(
-            failures=request.checks(kept), review=verification, saved=checks
+        return instructions, [pair.user_message, review]
+
+    def _prompt(self, *, as_text: bool, review: str | None) -> str:
+        """Prepare one agent's actual form without attaching the source again."""
+
+        inputs = self._inputs(as_text=as_text)
+        choice = parse_model(inputs.model)
+        settings = inputs.settings
+        identity = _RequestInputs(
+            agent=OUTLINER if review is None else VERIFIER,
+            bounds=None,
+            check_retries=settings.check_retries,
+            model=inputs.model,
+            page_index=None,
+            pdf_sha256=self.assembly.pdf_sha256,
+            recover_obscured=publication.authorized(),
+            step="assembly",
+            target=None,
         )
-        self.attempts += attempts
-        self.windows.append(
-            ChainWindow(
-                answer=answer,
-                attempts=attempts,
-                checks=check_results(attempts=attempts, failures=failures),
-                fingerprint=key,
-                first_page_index=window.first_page_index,
-                last_page_index=window.last_page_index,
-                verification=verification,
-            )
+        instructions, texts = self._messages(as_text=as_text, review=review)
+        effective, message, parameters = _prepared(
+            answer=_AnswerFormat(
+                check_retries=settings.check_retries,
+                instructions=instructions,
+                output_type=OutlineAnswer if review is None else OutlineVerifierVerdict,
+                strict=None,
+            ),
+            choice=choice,
+            content=[*texts, CachePoint()],
+            settings=choice._settings(
+                effort=settings.effort,
+                max_output_tokens=settings.max_output_tokens,
+                step=identity.step,
+            ),
         )
-        if kept.joined:
-            self.units = [*window.earlier, *kept.units]
-            self.reasons.append(kept.reason)
-        else:
-            self.joined = False
-            self.reasons = [kept.reason]
-        self.stopped = not kept.joined or any(failures.values())
-        return True
-
-    async def each(self) -> None:
-        """Join the chain in page order, keeping saved cuts until a new split.
-
-        When a review corrects the last saved window to keep joining, the
-        remaining windows need both answers and reviews.
-
-        Raises
-        ------
-        AssemblyError
-            If the joiner or the verifier gives no usable answer.
-        ProviderError
-            If a request fails for another reason than its length, a window of two
-            pages is too long, or a verifier's request is too long.
-        """
-
-        pages = self.context.chain.pages
-        last = len(pages) - 1
-        pending = self._halves(first=0, last=last)
-        if not self.saved:
-            await self._forecast(
-                self._job(agent=JOINER, first=0, last=last), windows=pending
-            )
-
-        while pending and not self.stopped:
-            start, end = pending.pop(0)
-            was_split = any(
-                item.first_page_index == pages[start]
-                and item.last_page_index < pages[end]
-                for item in self.saved
-            )
-            if was_split:
-                pending[:0] = self._halves(first=start, last=end)
-            elif not await self.ask(end=end, start=start):
-                halves = self._halves(first=start, last=end)
-                await self._forecast(
-                    self._job(agent=JOINER, first=start, last=end), windows=halves
-                )
-                pending[:0] = halves
-            elif (
-                pending
-                and not self.stopped
-                and self.saved
-                and pages[end] == self.saved[-1].last_page_index
-            ):
-                await self._forecast(
-                    self._job(agent=VERIFIER, first=start, last=end), windows=pending
-                )
+        return _document_prompt(
+            attachment=inputs.pdf_sha256,
+            inputs=identity,
+            message=message,
+            parameters=parameters,
+            settings=effective,
+        )
 
 
-async def _ask_chain(request: _ChainRequest, *, model: "StepModel") -> "ChainResult":
+async def _ask_chain(
+    request: _ChainRequest, *, images: Sequence[UprightImage], model: "StepModel"
+) -> "ChainResult":
     """Ask the joiner about a chain or a window of its pages, with the checks enforced.
 
     Parameters
     ----------
     request
         The request.
+    images
+        The ordered views of the requested pages.
     model
         The step's model and settings. Requests are recorded for the request's first
         page, the joiner and the request's target.
@@ -482,9 +326,10 @@ async def _ask_chain(request: _ChainRequest, *, model: "StepModel") -> "ChainRes
         created,
         content=[
             *_chain_content(
-                choice=model.choice, images=request.images, prompts=request.prompts
-            ),
-            CachePoint(),
+                images=[_Picture(choice=model.choice, image=image) for image in images],
+                prompts=request.prompts,
+                review=None,
+            )
         ],
         model=model,
         where=label,
@@ -546,37 +391,72 @@ def _cannot_cut(error: ProviderError, *, step: str) -> ProviderError:
     )._for_display()
 
 
-def _chain_content(
-    *, choice: ModelChoice, images: list[UprightImage], prompts: ChainPrompts
-) -> list[UserContent]:
-    """Put together a chain request's parts: each page's text and image, the links.
+def _chain_content[ImageT](
+    *, images: Sequence[ImageT], prompts: ChainPrompts, review: str | None
+) -> list[str | ImageT | CachePoint]:
+    """Interleave the ordered views with their text for both dispatch and replay."""
 
-    A window's request after the first also carries the units it continues before
-    the links.
-
-    Parameters
-    ----------
-    choice
-        The step's model, whose provider decides the images' detail value.
-    images
-        The upright image of each of the chain's pages, in page order.
-    prompts
-        The request's prompts, for its text parts.
-
-    Returns
-    -------
-    list[UserContent]
-        Each page's text and image, then the earlier windows' units a window
-        continues, when it has them, then the text about the verdicts. Each image
-        carries the provider's detail value, if it takes one.
-    """
-
-    content: list[UserContent] = []
+    content: list[str | ImageT | CachePoint] = []
     for text, image in zip(prompts.page_texts, images, strict=True):
-        content += [text, _Picture(choice=choice, image=image)]
+        content.extend((text, image))
     if prompts.continued_text is not None:
         content.append(prompts.continued_text)
-    return [*content, prompts.links_text]
+    content.append(prompts.links_text)
+    if review is not None:
+        content.append(review)
+    content.append(CachePoint())
+    return content
+
+
+def _chain_prompt(
+    request: _ChainRequest,
+    *,
+    images: Sequence[_ImagePart],
+    inputs: ChainInputs,
+    review: str | None,
+) -> str:
+    """Prepare the joiner or review request with the actual provider settings."""
+
+    choice = parse_model(inputs.model)
+    settings = inputs.settings
+    identity = _RequestInputs(
+        agent=JOINER if review is None else VERIFIER,
+        bounds=None,
+        check_retries=settings.check_retries,
+        model=inputs.model,
+        page_index=request.page_index,
+        pdf_sha256=inputs.pdf_sha256,
+        recover_obscured=publication.authorized(),
+        step="assembly",
+        target=request.target,
+    )
+    return _page_prompt(
+        answer=_AnswerFormat(
+            check_retries=settings.check_retries,
+            instructions=request.prompts.system_message
+            if review is None
+            else _chain_review_instructions(inputs.instructions),
+            output_type=ChainAnswer if review is None else ChainVerifierVerdict,
+            strict=None,
+        ),
+        choice=choice,
+        content=_chain_content(images=images, prompts=request.prompts, review=review),
+        inputs=identity,
+        settings=choice._settings(
+            effort=settings.effort,
+            max_output_tokens=settings.max_output_tokens,
+            step=identity.step,
+        ),
+        streamed=True,
+    )
+
+
+def _chain_review_instructions(instructions: str | None) -> str:
+    """Use the same review instructions for saved and new joins."""
+
+    return verifier_instructions(
+        joiner_instructions(None), instructions=instructions, subject="assembly"
+    )
 
 
 def _chain_size(
@@ -634,39 +514,107 @@ def _cut_in_two(
     )
 
 
-def _decision_content(
-    *, choice: ModelChoice, images: list[UprightImage], prompts: DecisionPrompts
-) -> list[UserContent]:
-    """Put together a decision request's parts: both pages, then the judgments.
+def _decision_content[ImageT](
+    *, images: tuple[ImageT, ImageT], prompts: DecisionPrompts, review: str | None
+) -> list[str | ImageT | CachePoint]:
+    """Keep both judgments and ordered views identical on dispatch and replay."""
 
-    Parameters
-    ----------
-    choice
-        The step's model, whose provider decides the images' detail value.
-    images
-        The upright images of the page before the break and the page after it.
-    prompts
-        The request's prompts, for its text parts.
-
-    Returns
-    -------
-    list[UserContent]
-        The text and image of the page before the break, the same for the page after
-        it, then the text with both judgments and the survey's hints.
-    """
-
-    earlier_image, later_image = images
     return [
         prompts.earlier_text,
-        _Picture(choice=choice, image=earlier_image),
+        images[0],
         prompts.later_text,
-        _Picture(choice=choice, image=later_image),
+        images[1],
         prompts.judgments_text,
+        *([review] if review is not None else []),
+        CachePoint(),
     ]
 
 
+def _decision_images(
+    *, choice: ModelChoice, images: list[UprightImage], pages: tuple[PageFile, PageFile]
+) -> tuple[_Picture, _Picture]:
+    """Require the correct upright page in each position."""
+
+    earlier, later = images
+    return (
+        _Picture(
+            choice=choice,
+            image=earlier,
+            target=(pages[0].page_index, pages[0].rotation),
+        ),
+        _Picture(
+            choice=choice, image=later, target=(pages[1].page_index, pages[1].rotation)
+        ),
+    )
+
+
+def _decision_prompt(
+    *,
+    images: tuple[_ImagePart, _ImagePart],
+    inputs: DecisionInputs,
+    prompts: DecisionPrompts,
+    review: str | None,
+) -> str:
+    """Rebuild the prepared request for the arbiter or its reviewer."""
+
+    choice = parse_model(inputs.model)
+    settings = inputs.settings
+    request = _RequestInputs(
+        agent=ARBITER if review is None else VERIFIER,
+        bounds=None,
+        check_retries=settings.check_retries,
+        model=inputs.model,
+        page_index=inputs.earlier.page_index,
+        pdf_sha256=inputs.pdf_sha256,
+        recover_obscured=publication.authorized(),
+        step="assembly",
+        target=None,
+    )
+    return _page_prompt(
+        answer=_AnswerFormat(
+            check_retries=settings.check_retries,
+            instructions=prompts.system_message
+            if review is None
+            else _decision_review_instructions(inputs.instructions),
+            output_type=BreakVerdict if review is None else DecisionVerifierVerdict,
+            strict=None,
+        ),
+        choice=choice,
+        content=_decision_content(images=images, prompts=prompts, review=review),
+        inputs=request,
+        settings=choice._settings(
+            effort=settings.effort,
+            max_output_tokens=settings.max_output_tokens,
+            step=request.step,
+        ),
+        streamed=True,
+    )
+
+
+def _decision_review_instructions(instructions: str | None) -> str:
+    """Give the reviewer the arbitration rules and user instructions once."""
+
+    return verifier_instructions(
+        arbiter_instructions(None), instructions=instructions, subject="assembly"
+    )
+
+
+def _outline_review_instructions(*, as_text: bool, instructions: str | None) -> str:
+    """Use the rules of the form the reviewer actually sees."""
+
+    return verifier_instructions(
+        outliner_instructions(None, as_text=as_text),
+        instructions=instructions,
+        subject="assembly",
+    )
+
+
 async def _review_chain(
-    request: _ChainRequest, *, answer: ChainAnswer, model: "StepModel"
+    request: _ChainRequest,
+    *,
+    answer: ChainAnswer,
+    images: Sequence[UprightImage],
+    model: "StepModel",
 ) -> AnswerVerification[ChainVerifierVerdict]:
     """Ask the verifier to review an answer about a chain or a window of its pages.
 
@@ -679,6 +627,8 @@ async def _review_chain(
         The request the answer was given for.
     answer
         The joiner's accepted answer.
+    images
+        The ordered views of the requested pages.
     model
         The step's model and settings. Requests are recorded for the request's first
         page, the verifier and the request's target.
@@ -710,11 +660,7 @@ async def _review_chain(
     created = create_verifier_agent(
         check_retries=model.settings.check_retries,
         correction_failures=check_correction,
-        instructions=verifier_instructions(
-            joiner_instructions(None),
-            instructions=model.settings.instructions,
-            subject=model.step,
-        ),
+        instructions=_chain_review_instructions(model.settings.instructions),
         label=label,
         model=model.model.for_target(
             agent=VERIFIER, page_index=request.page_index, target=request.target
@@ -727,10 +673,10 @@ async def _review_chain(
         created,
         content=[
             *_chain_content(
-                choice=model.choice, images=request.images, prompts=request.prompts
-            ),
-            review_text(answer, failures=request.checks(answer)),
-            CachePoint(),
+                images=[_Picture(choice=model.choice, image=image) for image in images],
+                prompts=request.prompts,
+                review=review_text(answer, failures=request.checks(answer)),
+            )
         ],
         model=model,
         where=label,
@@ -788,17 +734,13 @@ def _verification[
     )
 
 
-def _whole_request(
-    context: ChainContext, *, images: list[UprightImage], instructions: str | None
-) -> _ChainRequest:
+def _whole_request(context: ChainContext, *, instructions: str | None) -> _ChainRequest:
     """Make the request about a chain with every page.
 
     Parameters
     ----------
     context
         The chain's context.
-    images
-        The upright image of each of the chain's pages, in page order.
     instructions
         The user's assembly instructions, or ``None``.
 
@@ -813,7 +755,6 @@ def _whole_request(
     return _ChainRequest(
         about=chain_label(context),
         checks=partial(run_checks, context=context),
-        images=images,
         page_index=chain.pages[0],
         prompts=join_chain(context, instructions=instructions),
         target=chain.unit_id,
@@ -821,7 +762,7 @@ def _whole_request(
 
 
 def _window_request(
-    window: WindowContext, *, images: list[UprightImage], instructions: str | None
+    window: WindowContext, *, instructions: str | None
 ) -> _ChainRequest:
     """Make the request about one window of a chain's pages.
 
@@ -829,8 +770,6 @@ def _window_request(
     ----------
     window
         The window.
-    images
-        The upright image of each of the window's pages, in page order.
     instructions
         The user's assembly instructions, or ``None``.
 
@@ -844,7 +783,6 @@ def _window_request(
     return _ChainRequest(
         about=window_label(window),
         checks=partial(run_window_checks, window=window),
-        images=images,
         page_index=window.first_page_index,
         prompts=join_window(window, instructions=instructions),
         target=_window_target(
@@ -999,30 +937,6 @@ class StepModel:
         return "assembly"
 
 
-@dataclass(frozen=True)
-class WindowsResult:
-    """A chain's answer joined in windows of pages.
-
-    Attributes
-    ----------
-    answer
-        The combined answer: the units of the windows' kept answers, the first
-        window's first. When a window's kept answer cannot join the chain, that
-        answer, with no units.
-    attempts
-        How many answers the joiner gave for every window.
-    originals
-        The joiner decisions made in this run, by window target.
-    windows
-        Each window's record, in reading order.
-    """
-
-    answer: ChainAnswer
-    attempts: int
-    originals: dict[str, ChainResult]
-    windows: list[ChainWindow]
-
-
 async def ask_arbiter(
     break_file: BreakFile,
     *,
@@ -1083,8 +997,13 @@ async def ask_arbiter(
     result = await run_agent(
         created,
         content=[
-            *_decision_content(choice=model.choice, images=images, prompts=prompts),
-            CachePoint(),
+            *_decision_content(
+                images=_decision_images(
+                    choice=model.choice, images=images, pages=(earlier, later)
+                ),
+                prompts=prompts,
+                review=None,
+            ),
         ],
         model=model,
         where=f"{_break_label(earlier)}, {ARBITER}",
@@ -1099,43 +1018,8 @@ async def ask_arbiter(
     )
 
 
-async def ask_joiner(
-    context: ChainContext, *, images: list[UprightImage], model: StepModel
-) -> ChainResult:
-    """Ask the model how a chain's items join, with the checks enforced.
-
-    Parameters
-    ----------
-    context
-        The chain's context.
-    images
-        The upright image of each of the chain's pages, in page order.
-    model
-        The step's model and settings. Requests are recorded for the chain's first
-        page, the joiner and the chain's unit ID.
-
-    Returns
-    -------
-    ChainResult
-        The accepted answer, the number of answers and the checks it still fails.
-
-    Raises
-    ------
-    AssemblyError
-        If the model refuses, runs out of output tokens, or never gives an answer
-        that matches the answer format.
-    ProviderError
-        If a request fails after the provider retries.
-    """
-
-    request = _whole_request(
-        context, images=images, instructions=model.settings.instructions
-    )
-    return await _ask_chain(request, model=model)
-
-
 async def ask_outliner(
-    context: OutlineContext,
+    planned: _OutlineRequest,
     *,
     config: Config,
     model: StepModel,
@@ -1152,8 +1036,8 @@ async def ask_outliner(
 
     Parameters
     ----------
-    context
-        The outline's context, with at least one heading unit.
+    planned
+        The rendered requests and at least one heading unit.
     config
         The run's settings, for the upload and the output folder.
     model
@@ -1187,17 +1071,15 @@ async def ask_outliner(
     def request(as_text: bool) -> tuple[Agent[None, OutlineAnswer], list[str]]:
         """Make the outliner's agent and text parts for one form of the request."""
 
-        prompts = outline_request(
-            context, as_text=as_text, instructions=model.settings.instructions
-        )
+        instructions, texts = planned._messages(as_text=as_text, review=None)
         created = create_outline_agent(
             check_retries=model.settings.check_retries,
-            context=context,
-            instructions=prompts.system_message,
+            context=planned.context,
+            instructions=instructions,
             model=model.model.for_agent(agent=OUTLINER),
             retry_rule=retry_rule,
         )
-        return created, [prompts.user_message]
+        return created, texts
 
     sent = await run_with_pdf_or_text(
         request,
@@ -1247,17 +1129,21 @@ async def ask_simplifier(batch: PlainBatch, *, model: StepModel) -> PlainResult:
         Instead of `AssemblyError`, for translation's model.
     """
 
-    prompts = plain_request(
-        batch, instructions=model.settings.instructions, subject=model.step
+    instructions, content = batch_messages(
+        batch=batch,
+        instructions=model.settings.instructions,
+        review=None,
+        step=model.step,
+        translate_to=None,
     )
     retry_rule: RetryRule[AssemblyCheckName] = RetryRule()
     created = create_plain_agent(
         batch=batch,
         check_retries=model.settings.check_retries,
-        instructions=prompts.system_message,
+        instructions=instructions,
         model=model.model.for_target(
             agent=SIMPLIFIER,
-            batch=(batch.number, batch.total),
+            batch=(batch.number, batch.total, batch._target),
             page_index=None,
             target=f"batch {batch.number}",
         ),
@@ -1265,7 +1151,7 @@ async def ask_simplifier(batch: PlainBatch, *, model: StepModel) -> PlainResult:
     )
     result = await run_agent(
         created,
-        content=[prompts.user_message, CachePoint()],
+        content=content,
         model=model,
         where=f"{plain_label(batch)}, {SIMPLIFIER}",
     )
@@ -1276,77 +1162,6 @@ async def ask_simplifier(batch: PlainBatch, *, model: StepModel) -> PlainResult:
             check_retries=model.settings.check_retries, result=result
         ),
         failures=retry_rule.kept,
-    )
-
-
-async def join_in_windows(  # noqa: PLR0913 - the chain, request and saved windows
-    context: ChainContext,
-    *,
-    error: ProviderError | None,
-    images: list[UprightImage],
-    model: StepModel,
-    saved: Sequence[ChainWindow],
-    verify: bool,
-) -> WindowsResult:
-    """Join a chain in windows of pages when its request with every page is too long.
-
-    The chain's pages are cut into two windows that share the middle page, and a
-    window whose request is too long is cut in two the same way. Windows are asked
-    in reading order, and each answer is checked with the earlier windows' units
-    against the chain's content up to the window's last page. With ``verify``, each
-    window's answer is reviewed right after it is accepted. Once a window's kept
-    answer cannot join the chain or still fails a check, no more windows are asked.
-
-    Parameters
-    ----------
-    context
-        The chain's context.
-    error
-        The provider's error for the chain's request with every page.
-    images
-        The upright image of each of the chain's pages, in page order.
-    model
-        The step's model and settings. Requests are recorded for each window's first
-        page and a target that names the chain and the window's pages.
-    saved
-        Earlier window answers to reuse when their inputs still match.
-    verify
-        Whether assembly's verifier is on.
-
-    Returns
-    -------
-    WindowsResult
-        The combined answer, the joiner's answers and each window's record.
-
-    Raises
-    ------
-    AssemblyError
-        If the joiner or the verifier refuses, runs out of output tokens, or never
-        gives an answer that matches its format.
-    ProviderError
-        ``error``, unless the chain's request was longer than the model's context
-        window. Also if a window of two pages is too long, a verifier's request is
-        too long, or another request fails after the provider retries.
-    """
-
-    pages = len(context.chain.pages)
-    if error is not None:
-        _cut_in_two(error, about=chain_label(context), model=model, pages=pages)
-    windows = _InWindows(
-        context=context, images=images, model=model, saved=saved, verify=verify
-    )
-    await windows.each()
-    if windows.stopped:
-        await model.model._end_windows(context.chain.unit_id)
-    return WindowsResult(
-        answer=ChainAnswer(
-            joined=windows.joined,
-            reason=" ".join(windows.reasons),
-            units=windows.units if windows.joined else [],
-        ),
-        attempts=windows.attempts,
-        originals=windows.originals,
-        windows=windows.windows,
     )
 
 
@@ -1620,48 +1435,6 @@ async def run_with_pdf_or_text[OutputT](  # noqa: PLR0913 - the request's forms 
     return PdfOrText(as_text=True, result=result)
 
 
-async def verify_chain(
-    context: ChainContext,
-    *,
-    answer: ChainAnswer,
-    images: list[UprightImage],
-    model: StepModel,
-) -> AnswerVerification[ChainVerifierVerdict]:
-    """Ask the verifier to review a chain's answer, with the checks enforced.
-
-    The verifier's correction is checked, and the request's retry rule decides
-    whether it goes back.
-
-    Parameters
-    ----------
-    context
-        The chain's context.
-    answer
-        The joiner's accepted answer.
-    images
-        The upright image of each of the chain's pages, in page order.
-    model
-        The step's model and settings. Requests are recorded for the chain's first
-        page, the verifier and the chain's unit ID.
-
-    Returns
-    -------
-    AnswerVerification[ChainVerifierVerdict]
-        The review, with whether its correction is used.
-
-    Raises
-    ------
-    AssemblyError
-        If the verifier refuses, runs out of output tokens, or never gives a verdict
-        that matches the verdict format.
-    ProviderError
-        If a request fails after the provider retries.
-    """
-
-    request = _whole_request(context, images=images, instructions=None)
-    return await _review_chain(request, answer=answer, model=model)
-
-
 async def verify_decision(  # noqa: PLR0913 - the break's pages and verdict file
     break_file: BreakFile,
     *,
@@ -1720,11 +1493,7 @@ async def verify_decision(  # noqa: PLR0913 - the break's pages and verdict file
     created = create_verifier_agent(
         check_retries=model.settings.check_retries,
         correction_failures=check_correction,
-        instructions=verifier_instructions(
-            arbiter_instructions(None),
-            instructions=model.settings.instructions,
-            subject=model.step,
-        ),
+        instructions=_decision_review_instructions(model.settings.instructions),
         label=label,
         model=model.model.for_page(
             agent=VERIFIER, page_index=earlier.page_index
@@ -1736,9 +1505,15 @@ async def verify_decision(  # noqa: PLR0913 - the break's pages and verdict file
     result = await run_agent(
         created,
         content=[
-            *_decision_content(choice=model.choice, images=images, prompts=prompts),
-            review_text(answer, failures=run_break_checks(answer, earlier, later)),
-            CachePoint(),
+            *_decision_content(
+                images=_decision_images(
+                    choice=model.choice, images=images, pages=(earlier, later)
+                ),
+                prompts=prompts,
+                review=review_text(
+                    answer, failures=run_break_checks(answer, earlier, later)
+                ),
+            ),
         ],
         model=model,
         where=label,
@@ -1755,7 +1530,7 @@ async def verify_decision(  # noqa: PLR0913 - the break's pages and verdict file
 
 
 async def verify_outline(  # noqa: PLR0913 - the outline's parts and the PDF
-    context: OutlineContext,
+    planned: _OutlineRequest,
     *,
     answer: OutlineAnswer,
     config: Config,
@@ -1771,8 +1546,8 @@ async def verify_outline(  # noqa: PLR0913 - the outline's parts and the PDF
 
     Parameters
     ----------
-    context
-        The outline's context.
+    planned
+        The rendered requests and the headings to check.
     answer
         The outliner's accepted answer.
     config
@@ -1809,7 +1584,9 @@ async def verify_outline(  # noqa: PLR0913 - the outline's parts and the PDF
         """Run the checks on the verdict's correction, if it has one."""
 
         corrected = verdict.corrected
-        return {} if corrected is None else run_outline_checks(corrected, context)
+        return (
+            {} if corrected is None else run_outline_checks(corrected, planned.context)
+        )
 
     label = f"{OUTLINE_LABEL}, {VERIFIER}"
     retry_rule: RetryRule[AssemblyCheckName] = RetryRule()
@@ -1819,24 +1596,23 @@ async def verify_outline(  # noqa: PLR0913 - the outline's parts and the PDF
     ) -> tuple[Agent[None, OutlineVerifierVerdict], list[str]]:
         """Make the verifier's agent and text parts for one form of the review."""
 
+        instructions, texts = planned._messages(
+            as_text=as_text,
+            review=review_text(
+                answer, failures=run_outline_checks(answer, planned.context)
+            ),
+        )
         created = create_verifier_agent(
             check_retries=model.settings.check_retries,
             correction_failures=check_correction,
-            instructions=verifier_instructions(
-                outliner_instructions(None, as_text=as_text),
-                instructions=model.settings.instructions,
-                subject=model.step,
-            ),
+            instructions=instructions,
             label=label,
             model=model.model.for_agent(agent=VERIFIER)._reviewing(answer),
             retry_rule=retry_rule,
             shown="the document",
             verdict_type=OutlineVerifierVerdict,
         )
-        return created, [
-            outline_request(context, as_text=as_text, instructions=None).user_message,
-            review_text(answer, failures=run_outline_checks(answer, context)),
-        ]
+        return created, texts
 
     sent = await run_with_pdf_or_text(
         request,
@@ -1862,7 +1638,7 @@ async def verify_outline(  # noqa: PLR0913 - the outline's parts and the PDF
 
 
 async def verify_plain(
-    batch: PlainBatch, *, answer: PlainAnswer, model: StepModel
+    batch: PlainBatch, *, answer: PlainAnswer, model: StepModel, shown: str
 ) -> AnswerVerification[PlainVerifierVerdict]:
     """Ask the verifier to review a batch's plain versions, with the check enforced.
 
@@ -1876,6 +1652,8 @@ async def verify_plain(
     model
         The step's model and settings. Requests are recorded for the verifier with
         no page and the target ``batch <n>``.
+    shown
+        The submitted answer with its current failures.
 
     Returns
     -------
@@ -1905,18 +1683,21 @@ async def verify_plain(
 
     label = f"{plain_label(batch)}, {VERIFIER}"
     retry_rule: RetryRule[AssemblyCheckName] = RetryRule()
+    instructions, content = batch_messages(
+        batch=batch,
+        instructions=model.settings.instructions,
+        review=shown,
+        step=model.step,
+        translate_to=None,
+    )
     created = create_verifier_agent(
         check_retries=model.settings.check_retries,
         correction_failures=check_correction,
-        instructions=verifier_instructions(
-            simplifier_instructions(None, styles=batch.styles, subject=model.step),
-            instructions=model.settings.instructions,
-            subject=model.step,
-        ),
+        instructions=instructions,
         label=label,
         model=model.model.for_target(
             agent=VERIFIER,
-            batch=(batch.number, batch.total),
+            batch=(batch.number, batch.total, batch._target),
             page_index=None,
             target=f"batch {batch.number}",
         )._reviewing(answer),
@@ -1926,20 +1707,9 @@ async def verify_plain(
         if batch.styles
         else TextOnlyPlainVerifierVerdict,
     )
-    # A saved answer reads back with its style fields as null, so it is shown as the
-    # answer format of the request.
-    shown = (
-        answer
-        if batch.styles
-        else TextOnlyPlainAnswer.model_validate(answer.model_dump())
-    )
     result = await run_agent(
         created,
-        content=[
-            plain_request(batch, instructions=None, subject=model.step).user_message,
-            review_text(shown, failures=run_plain_checks(answer, batch.texts)),
-            CachePoint(),
-        ],
+        content=content,
         model=model,
         where=label,
     )

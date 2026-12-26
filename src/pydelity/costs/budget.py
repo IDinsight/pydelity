@@ -384,6 +384,13 @@ class _Grant:
         ):
             raise _outside_plan()
 
+    def _drop_review(self, *, page_index: int | None, target: str | None) -> None:
+        """Remove only this review from the original or split forecast."""
+
+        review = _Job(agent="verifier", page_index=page_index, target=target)
+        self._pending.pop(review, None)
+        self._parts.pop(review, None)
+
     def _end_windows(self, unit: str) -> None:
         """Drop unsent windows when a chain stops at an earlier answer."""
 
@@ -474,6 +481,13 @@ class _Grant:
         self._parts.clear()
         self._later = prices[len(jobs) :]
 
+    def _reviews(self, step: str) -> int:
+        """Count each completed review once across retries and fallbacks."""
+
+        return sum(
+            name == step and job.agent == "verifier" for name, job, _ in self._completed
+        )
+
     def _revise(self, estimate: StepEstimate) -> bool:
         """Replace an unspent forecast only within the original disclosure."""
 
@@ -514,17 +528,17 @@ class _Grant:
         ):
             raise _outside_plan()
 
-        review = _Job(
-            agent="verifier", page_index=parent.page_index, target=parent.target
-        )
-        self._pending.pop(review, None)
-        self._parts.pop(review, None)
+        self._drop_review(page_index=parent.page_index, target=parent.target)
         prices: dict[_Job, Decimal | None] = {}
         for child, estimate in children.items():
             jobs = child._pending(
                 answered=child.agent == "verifier", verify=estimate.verifier
             )
             prices.update(zip(jobs, (cost for _, cost in estimate._work), strict=True))
+        if condition == _CHAIN_WINDOWS and parent.target is not None:
+            # A chain supplies its entire remaining forecast after each
+            # change. Replace it under the same lock as the new prices.
+            self._end_windows(parent.target.partition(", page indexes ")[0])
         self._parts.update(prices)
         return _step_estimate(
             check_retries=self._limit() - 1,
@@ -1103,12 +1117,14 @@ class BreakRequestSize:
         characters, without the images. The judge and the verifier send the same
         request.
     judge
-        Whether the break needs the judge's request. ``False`` when its verdict file
-        keeps the judge's verdict and only the verifier's request is needed.
+        Whether the first judgment needs a request.
+    verifier
+        Whether the independent second judgment needs a request.
     """
 
     chars: int
     judge: bool
+    verifier: bool
 
 
 @dataclass(frozen=True)
@@ -1354,16 +1370,19 @@ class SpendGuard:
             code="max_cost_exceeded",
             details=warning.model_dump(mode="json"),
         )
-        # A canceled prompt must not allow another waiting request to ask again.
-        self._declined = True
-        allowed = await run_in_daemon_thread(lambda: self._decide(warning))
-        issued.details["allowed"] = allowed
-        self.warnings.append(warning.model_copy(update={"allowed": allowed}))
-        if not allowed:
-            raise _stopped_error(max_cost)
-        await asyncio.to_thread(publication._preflight)
-        self._declined = False
-        self.allowed = True
+        # The lock blocks new sends. Other workers can still prepare requests
+        # and finish earlier responses while the question is open.
+        try:
+            allowed = await run_in_daemon_thread(lambda: self._decide(warning))
+            issued.details["allowed"] = allowed
+            self.warnings.append(warning.model_copy(update={"allowed": allowed}))
+            if not allowed:
+                raise _stopped_error(max_cost)
+            await asyncio.to_thread(publication._preflight)
+            self.allowed = True
+        finally:
+            # Cancellation or a failed destination check also closes admission.
+            self._declined = not self.allowed
 
     async def _plan(
         self,
@@ -1383,6 +1402,14 @@ class SpendGuard:
             if changed and estimate is not None:
                 await self._check_change(estimate, reason=reason)
 
+    async def _reuse_review(
+        self, *, page_index: int | None, target: str | None
+    ) -> None:
+        """Stop pricing a saved verdict once the fresh answer matches it."""
+
+        async with self._lock:
+            self._approved()._drop_review(page_index=page_index, target=target)
+
     async def _revise(self, estimate: StepEstimate, *, reason: str) -> None:
         """Check the remaining plan after a dependency changes."""
 
@@ -1400,7 +1427,7 @@ class SpendGuard:
             elif parent.agent == "verifier":
                 reason = "Continuing the chain after a window correction"
             else:
-                reason = "Splitting the chain into two windows"
+                reason = "Updating the remaining chain windows"
             await self._check_change(estimate, reason=reason)
 
     async def check(
@@ -1774,9 +1801,7 @@ def estimate_page_breaks(
 
     Each break's input tokens are its request size divided by
     `PROMPT_CHARS_PER_TOKEN`, plus the provider's tokens per image for each of its
-    two page images. The expected cost is one judge request for each break that
-    needs the judge and, when page-break verification's verifier is on, one
-    verifier request, the same request sent again, each with
+    two page images. Count each missing judgment separately, each with
     `TYPICAL_BREAK_OUTPUT_TOKENS` of output. New input assumes a cold write
     when the provider supports explicit caching. The request count is the first
     request and every check retry of each agent that runs.
@@ -1802,14 +1827,12 @@ def estimate_page_breaks(
     settings = config.advanced.page_breaks
     longest = settings.max_output_tokens
     image_tokens = 2 * choice.profile.image_tokens
-    verify = config.verify_page_breaks
+    verify = any(size.verifier for size in breaks)
 
     expected: list[Decimal | None] = []
     for size in breaks:
         input_tokens = math.ceil(size.chars / PROMPT_CHARS_PER_TOKEN) + image_tokens
-        # Each agent that runs sends the same request, with its own retries. A break
-        # whose verdict file keeps the judge's verdict runs the verifier alone.
-        agents = int(size.judge) + int(verify)
+        agents = int(size.judge) + int(size.verifier)
         expected += agents * [
             _price(
                 config=config,

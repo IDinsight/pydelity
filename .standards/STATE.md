@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-073 to rebind adjoining breaks one judgment at a time?`
+`Continue with DEV-053 to carry verbatim forms through schema choices?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

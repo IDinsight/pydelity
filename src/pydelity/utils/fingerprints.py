@@ -125,6 +125,39 @@ class _RequestInputs:
     step: str
     target: str | None
 
+    @property
+    def _chain(self) -> bool:
+        """Identify a joiner or its reviewer, including individual windows."""
+
+        return (
+            self.step == "assembly"
+            and self.page_index is not None
+            and self.target is not None
+            and self.agent in ("joiner", "verifier")
+        )
+
+    @property
+    def _decision(self) -> bool:
+        """Identify an arbiter or its reviewer by the break's earlier page."""
+
+        return (
+            self.step == "assembly"
+            and self.page_index is not None
+            and self.target is None
+            and self.agent in ("arbiter", "verifier")
+        )
+
+    @property
+    def _outline(self) -> bool:
+        """Identify the outliner or its review, including either text fallback."""
+
+        return (
+            self.step == "assembly"
+            and self.page_index is None
+            and self.target is None
+            and self.agent in ("outliner", "verifier")
+        )
+
     def _fingerprint(
         self,
         *,
@@ -196,6 +229,12 @@ class _Completed:
     snapshot_sha256: str
     transport_sha256: str | None
     visibility_sha256: str | None
+
+
+def _batch_target(*, number: int, texts: object, total: int) -> str:
+    """Separate concurrent requests with the same printed batch number."""
+
+    return f"batch {number} of {total} {prompt_hash(texts)}"
 
 
 def canonical_json(value: Any) -> str:  # noqa: ANN401 - any JSON value is accepted

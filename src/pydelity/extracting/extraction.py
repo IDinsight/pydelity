@@ -135,7 +135,7 @@ from pydelity.surveying.schemas import Angle, Facts, PdfSurvey, TextFacts
 from pydelity.surveying.validators import covering_range
 from pydelity.utils.answers import _select_answer
 from pydelity.utils.check_retries import mark_kept
-from pydelity.utils.coroutines import warn
+from pydelity.utils.coroutines import _run_all, warn
 from pydelity.utils.files import (
     load_model,
     remove_stale_temp_files,
@@ -1646,6 +1646,8 @@ async def _verify(  # noqa: PLR0913 - the actual submitted page and review input
             source=source,
         )
     ):
+        if run.model.verify:
+            await run.model.model._reuse_review(page_index=inputs.context.page_index)
         review = source.page.verification
         answer = review.verdict.corrected
         failures = (
@@ -1884,15 +1886,7 @@ async def extract_pages(
                 if on_written is not None:
                     on_written(page_file)
 
-            try:
-                async with asyncio.TaskGroup() as group:
-                    for page in to_extract:
-                        group.create_task(limited(page))
-            except ExceptionGroup as errors:
-                # The task group cancels the other pages after the first error, which
-                # is the one the step reports.
-                first = errors.exceptions[0]
-                raise first from first.__cause__
+            await _run_all([limited(page) for page in to_extract])
 
     return [
         page.saved if page.saved is not None else extracted[page.page_index]

@@ -211,7 +211,7 @@ class MappingAnswerFile(_Output):
     that still fails one is used and its failures are listed."""
 
     fingerprint: str
-    """``sha256:`` fingerprint of ``inputs``; a matching file is reused."""
+    """Fingerprint of the prepared PDF or text request."""
 
     inputs: MappingInputs
     """What the answer depends on."""
@@ -256,7 +256,7 @@ class ProposalAnswerFile(_Output):
     that still fails one is used and its failures are listed."""
 
     fingerprint: str
-    """``sha256:`` fingerprint of ``inputs``; a matching file is reused."""
+    """Fingerprint of the prepared PDF or text request."""
 
     inputs: ProposalInputs
     """What the answer depends on."""

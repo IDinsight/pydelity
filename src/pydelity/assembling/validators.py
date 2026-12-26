@@ -3777,5 +3777,5 @@ def run_window_checks(
 
     if not answer.joined:
         return run_checks(answer, window.through)
-    so_far = answer.model_copy(update={"units": [*answer.units, *window.earlier]})
+    so_far = answer.model_copy(update={"units": [*window.earlier, *answer.units]})
     return run_checks(so_far, window.through)

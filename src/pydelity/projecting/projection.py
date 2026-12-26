@@ -8,14 +8,12 @@ the domain schema from its root with each window, each unit's content at the sch
 node its entry names. Requests run at once, up to
 ``advanced.projection.concurrent_requests``.
 
-A window's answer fingerprint covers its name, context, ordered units, schema nodes
-and printed text. It includes the answer form, instructions, model, settings,
-prompt version, decoder and checks. New translations or plain versions reuse
-every answer, while a changed unit, schema or
-setting asks again only for the windows it touches. Each answer is saved in
-``projection/`` as soon as it is accepted, with each answer sent back for failing a
-check. An interrupted run keeps the answers it got, and the next run asks only for
-the rest.
+A window's fingerprint covers the prepared request, including its ID, cut text,
+answer form, instructions, model and settings. Local placement and schema checks
+run against the selected document and notes. A newly strict failure needs another
+answer unless a matching correction passes or the producer exhausted that same
+failure. Each accepted answer is saved in ``projection/`` with its retry history.
+An interrupted run keeps those answers and asks only for the rest on restart.
 
 While the verifier is on, it reviews each window's answer that no verifier has
 reviewed, the saved ones included, and the answer file is written again with the
@@ -26,14 +24,10 @@ issues.
 The kept answers are then merged in window order and written to ``domain.json``,
 then ``domain_coverage.json`` lists what ``domain.json`` cites in part or not at all.
 Each section it lists a place for, other than a place the notes leave out, is a
-``section_uncited`` review issue in ``domain.json``. Reuse requires a matching
-fingerprint and coverage report and, while the verifier is on, a review for
-every answer. With styles enabled, projection also compares the saved strings
-with a fresh merge of the kept answers. A change to style mapping alone rewrites
-the outputs without a model request. ``domain.json``'s fingerprint covers
-``document.json``'s bytes, so a new translation or plain version writes both again
-from the saved answers, with no request. With ``overwrite`` set, the step removes
-its saved answers before making requests.
+``section_uncited`` review issue in ``domain.json``. The same merge and coverage
+checks run for inspection and reuse, even when there are no windows or styles
+are off. A local change can update both files without a model request. With
+``overwrite`` set, the step removes its saved answers before making requests.
 """
 
 # Standard Library
@@ -42,7 +36,7 @@ import hashlib
 import json
 import math
 
-from collections.abc import Coroutine, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from importlib.metadata import version
@@ -67,9 +61,13 @@ from pydelity.assembling.schemas import (
 )
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import WindowRequestSize
-from pydelity.errors import OutputError, ProjectionError
+from pydelity.errors import ProjectionError
 from pydelity.pipeline import current as publication
-from pydelity.projecting.decoding import _window_decoder, can_publish
+from pydelity.projecting.decoding import (
+    _correction_matches,
+    _window_decoder,
+    can_publish,
+)
 from pydelity.projecting.llm import (
     WindowRequest,
     ask_projector,
@@ -113,6 +111,7 @@ from pydelity.projecting.schemas import (
 from pydelity.projecting.support import contributions
 from pydelity.projecting.validators import check_results, walk_answer
 from pydelity.proposing.schemas import SchemaNotesFile
+from pydelity.providers.ledger_model import _Signature
 from pydelity.review import CheckFailure, ProjectionCheckName, ReviewIssue
 from pydelity.schema_versions import (
     DOMAIN_COVERAGE_SCHEMA_VERSION,
@@ -125,13 +124,12 @@ from pydelity.utils.answers import (
     _select_answer,
     answer_file_name,
     clear_answers,
-    load_answers,
     save_answer,
 )
 from pydelity.utils.check_retries import mark_kept
-from pydelity.utils.coroutines import warn
+from pydelity.utils.coroutines import _run_all, warn
 from pydelity.utils.files import load_model
-from pydelity.utils.fingerprints import fingerprint, prompt_hash
+from pydelity.utils.fingerprints import _Producer, _Review, fingerprint, prompt_hash
 from pydelity.utils.prompts import PromptPair
 from pydelity.utils.text import page_span
 
@@ -171,6 +169,8 @@ PROJECTION_FOLDER_NAME = "projection"
 class _MappedWindows:
     """Place the document and build the windows for execution or inspection."""
 
+    _cache_key: str
+
     def __init__(
         self,
         *,
@@ -182,16 +182,22 @@ class _MappedWindows:
     ) -> None:
         """Build the same requests when planning a run and inspecting its output."""
 
+        self.document = document
+        self.instructions = instructions
+        self.model = model
+        self.notes = notes
+        self.settings = settings
         self.placements = place_units(document=document, notes=notes)
         furniture = place_furniture(document=document, notes=notes)
-        self.by_unit = {p.unit: p for p in [*self.placements, *furniture]}
-        self.evidence = Evidence(
+        evidence = Evidence(
             document=document,
-            placements={key: (p.outcome, p.reason) for key, p in self.by_unit.items()},
+            placements={
+                p.unit: (p.outcome, p.reason) for p in [*self.placements, *furniture]
+            },
         )
         windows = make_windows(
             document=document,
-            evidence=self.evidence,
+            evidence=evidence,
             furniture=furniture,
             limit=_window_limit(settings.max_output_tokens),
             placements=self.placements,
@@ -208,11 +214,11 @@ class _MappedWindows:
         verifier_message = verifier_instructions(
             instructions, citation=citation, form=form, styles=styles
         )
-        self.places = document_places(document=document, evidence=self.evidence)
+        self.places = document_places(document=document, evidence=evidence)
         self.windows: list[PlannedWindow] = []
         for window in windows:
             prompts = window_request(
-                evidence=self.evidence,
+                evidence=evidence,
                 system_message=system_message,
                 window=window,
             )
@@ -226,97 +232,107 @@ class _MappedWindows:
                 text_sha256=_text_sha256(prompts),
             )
             request = WindowRequest(
+                pdf_sha256=document.pdf_sha256,
                 places=self.places,
                 prompts=prompts,
                 schema=schema,
                 verifier_instructions=verifier_message,
                 window=window,
             )
+            signature = request._signature(inputs=window_inputs, review=None)
+            key = prompt_hash(
+                PROJECTION_ANSWER_SCHEMA_VERSION,
+                PROMPT_VERSION,
+                signature.fingerprint,
+                signature.prompt_sha256,
+            )
+            publication._target(key=key, label=window.id)
             self.windows.append(
                 PlannedWindow(
-                    fingerprint=_answer_fingerprint(
-                        inputs=window_inputs, placements=self.by_unit, request=request
-                    ),
+                    _producer=signature,
+                    fingerprint=key,
                     inputs=window_inputs,
                     request=request,
                     saved=None,
                 )
             )
 
+    def _plan(
+        self,
+        *,
+        document_sha256: str,
+        folder: Path,
+        overwrite: bool,
+        quiet: bool,
+        verify: bool,
+    ) -> "ProjectionPlan":
+        """Select the windows and retain their settings even for an empty mapping."""
 
-def _answer_fingerprint(
-    inputs: WindowInputs, *, placements: Mapping[str, Placement], request: WindowRequest
-) -> str:
-    """Return the fingerprint of what a window's answer file depends on.
+        inputs = DomainInputs(
+            document_sha256=document_sha256,
+            instructions=self.instructions,
+            model=self.model,
+            notes_fingerprint=self.notes.fingerprint,
+            prompt_version=PROMPT_VERSION,
+            settings=self.settings,
+            windows=[planned.fingerprint for planned in self.windows],
+        )
+        return ProjectionPlan(
+            coverage=None,
+            document=self.document,
+            domain=None,
+            inputs=inputs,
+            notes=self.notes,
+            placements=self.placements,
+            places=self.places,
+            verify=verify,
+            windows=self.windows
+            if overwrite
+            else _with_saved(self, folder=folder, quiet=quiet),
+        )
 
-    Parameters
-    ----------
-    inputs
-        The answer's inputs.
-    placements
-        The mapping of units to schema locations.
-    request
-        The window and its prepared prompts, including each visible entry's marker.
 
-    Returns
-    -------
-    str
-        The fingerprint of the request, decoder and validation rules.
-    """
+@dataclass(frozen=True)
+class _Projection:
+    """One merge and its coverage, computed from the same ordered answers."""
 
-    window = request.window
-    # Context lines precede the window in the prompt. An ordinary quote can
-    # span both and follows their relative order in the document.
-    members = sorted(
-        (*window.context, *window.units), key=lambda key: request.places[key].position
-    )
-    key = publication.request(
-        inputs=WindowAnswer.model_json_schema(),
-        prompt=prompt_hash(
-            inputs,
-            PROJECTION_ANSWER_SCHEMA_VERSION,
-            request.prompts,
-            request.schema,
-            window,
-            [(unit, placements.get(unit)) for unit in members],
-        ),
-    )
-    publication._target(key=key, label=window.id)
-    return key
+    domain: DomainFile
+    coverage: DomainCoverageFile
+
+    def _matches(
+        self, *, coverage: bytes | DomainCoverageFile, domain: bytes | DomainFile
+    ) -> bool:
+        """Compare every saved field except the build time and package stamps."""
+
+        return _same_output(domain, expected=self.domain) and _same_output(
+            coverage, expected=self.coverage
+        )
+
+
+@dataclass(frozen=True)
+class _Submission:
+    """An owned window and the surviving evidence for each invocation."""
+
+    file: WindowAnswerFile
+    records: list[_Review | None]
 
 
 async def _answer_window(
     planned: "PlannedWindow", *, folder: Path, model: StepModel, verify: bool
-) -> WindowAnswerFile:
-    """Ask for a window's answer when none is saved, and its review when one is due.
+) -> tuple[WindowAnswerFile, bool]:
+    """Save the selected producer before any outstanding review, then its verdict."""
 
-    Parameters
-    ----------
-    planned
-        The window.
-    folder
-        Projection's folder in the output folder.
-    model
-        Projection's model and settings.
-    verify
-        Whether projection's verifier is on.
-
-    Returns
-    -------
-    WindowAnswerFile
-        The answer file, saved in ``projection/`` after each request.
-    """
-
-    answer_file = planned.saved
-    if answer_file is None:
+    file = planned.saved
+    if file is None:
         result = await ask_projector(planned.request, model=model)
         _check_decoding(
             attempts=result.attempts,
+            expected=planned._producer,
             model=model,
             outcome=result.answer,
             proof=result.decoder,
         )
-        answer_file = WindowAnswerFile(
+        original = WindowAnswerFile(
             answer=result.answer,
             answered_at=datetime.now(UTC),
             attempts=result.attempts,
@@ -329,33 +345,123 @@ async def _answer_window(
             sent_back=result.sent_back,
             verification=None,
         )
-        _write_answer(answer_file, folder=folder)
-    if verify and answer_file.verification is None:
-        review = await verify_window(
-            planned.request, answer=answer_file.answer, model=model
-        )
-        verification = review.verification
-        _check_decoding(
-            attempts=verification.attempts,
-            model=model,
-            outcome=verification
-            if isinstance(verification, RejectedCorrection)
-            else verification.verdict,
-            proof=review.decoder,
-        )
-        answer_file = answer_file.model_copy(
-            update={
-                "sent_back": [*answer_file.sent_back, *review.sent_back],
-                "verification": review.verification,
-            }
-        )
-        _write_answer(answer_file, folder=folder)
-    return answer_file
+        # Only the actual replacement and its own failures can match an old review.
+        selected = planned._select(exhausted=result.exhausted_strict, original=original)
+        if selected is None or selected.saved is None:
+            raise ProjectionError("Cannot verify the projector checks.")._for_display()
+        planned, file = selected, selected.saved
+
+    if not verify or file.verification is not None:
+        planned._bind()
+        _write_answer(file, folder=folder)
+        if verify:
+            await model.model._reuse_review(target=planned.request.window.id)
+        return file, False
+
+    publication._hold_judgment(path=folder / planned._name, result=file)
+    shown = _shown(file)
+    expected = planned.request._signature(inputs=planned.inputs, review=shown)
+    review = await verify_window(
+        planned.request, answer=file.answer, model=model, shown=shown
+    )
+    verification = review.verification
+    _check_decoding(
+        attempts=verification.attempts,
+        expected=expected,
+        model=model,
+        outcome=verification
+        if isinstance(verification, RejectedCorrection)
+        else verification.verdict,
+        proof=review.decoder,
+    )
+    file = file.model_copy(
+        update={
+            "sent_back": [*file.sent_back, *review.sent_back],
+            "verification": verification,
+        }
+    )
+    _write_answer(file, folder=folder)
+    return file, True
+
+
+def _build_projection(
+    plan: "ProjectionPlan", *, digest: str, files: Sequence[WindowAnswerFile]
+) -> _Projection:
+    """Derive values, positions, support, gaps and issues from the kept answers."""
+
+    windows = [planned.request.window for planned in plan.windows]
+    schema = plan.notes.domain_schema
+    merged = merge_answers(
+        _kept_answers(windows, files=files),
+        places=plan.places,
+        schema=schema,
+        styles=plan.document.assembly.inputs.styles,
+    )
+    records: list[AnswerRecord] = []
+    issues: list[ReviewIssue] = []
+    for planned, answer_file in zip(plan.windows, files, strict=True):
+        checks = _kept_checks(answer_file)
+        failures = {c.name: c.failures for c in checks}
+        record = planned._record(checks=checks, file=answer_file)
+        records.append(record)
+        issues += [
+            *_issues(failures),
+            *_verifier_issues(record),
+            *_window_uncited(
+                planned.request.window,
+                places=plan.places,
+                schema=schema,
+                value=answer_file.kept.value,
+            ),
+        ]
+
+    # Coverage is found first, so each section it lists is a review issue.
+    sections = coverage_sections(
+        plan.document,
+        placements=plan.placements,
+        places=plan.places,
+        support=merged.support,
+        windows=windows,
+    )
+    translation = plan.document.translation
+    domain = DomainFile(
+        answers=records,
+        domain_schema=schema,
+        fingerprint=digest,
+        inputs=plan.inputs,
+        issues=[*issues, *merged.issues, *_section_uncited(sections)],
+        objects=merged.objects,
+        projected_at=datetime.now(UTC),
+        pydelity_version=version("pydelity"),
+        schema_source=plan.notes.schema_source,
+        schema_version=DOMAIN_SCHEMA_VERSION,
+        strings=merged.strings,
+        translation_language=None if translation is None else translation.language,
+        value=merged.value,
+        verified=bool(records)
+        and all(record.verification is not None for record in records),
+    )
+    coverage = DomainCoverageFile(
+        conflicts=merged.conflicts,
+        domain_fingerprint=domain.fingerprint,
+        pydelity_version=version("pydelity"),
+        schema_version=DOMAIN_COVERAGE_SCHEMA_VERSION,
+        sections=sections,
+        support=merged.support,
+        verbatim_retries=verbatim_retries(
+            [
+                (window.id, answer_file)
+                for window, answer_file in zip(windows, files, strict=True)
+            ]
+        ),
+    )
+    return _Projection(coverage=coverage, domain=domain)
 
 
 def _check_decoding(
     *,
     attempts: int,
+    expected: _Signature,
     model: StepModel,
     outcome: WindowAnswer | WindowVerifierVerdict | RejectedCorrection,
     proof: _DecoderProof | None,
@@ -367,6 +473,12 @@ def _check_decoding(
     if (
         proof is None
         or proof.agent != agent
+        or proof.fingerprint != expected.fingerprint
+        or proof.streamed != expected.streamed
+        or (
+            isinstance(outcome, RejectedCorrection)
+            and attempts != model.settings.check_retries + 1
+        )
         or proof.rejected != isinstance(outcome, RejectedCorrection)
         or not proof._matches(
             attempts=attempts,
@@ -379,37 +491,46 @@ def _check_decoding(
         raise ProjectionError(f"Cannot verify the {agent} response.")._for_display()
 
 
-def _current(
-    domain: DomainFile, *, coverage: DomainCoverageFile, fingerprint: str, verify: bool
+def _current_projection(
+    *,
+    coverage: bytes,
+    document: bytes,
+    domain: bytes,
+    folder: Path,
+    notes: SchemaNotesFile,
 ) -> bool:
-    """Tell whether ``domain.json`` and the coverage report can be used as they are.
+    """Replay the recorded selection without publishing or asking a model."""
 
-    Parameters
-    ----------
-    domain
-        The filled domain, as ``domain.json`` holds it.
-    coverage
-        The coverage report, as ``domain_coverage.json`` holds it.
-    fingerprint
-        ``domain.json``'s fingerprint for this run's inputs.
-    verify
-        Whether projection's verifier is on.
-
-    Returns
-    -------
-    bool
-        Whether ``domain.json`` was written for these inputs, the coverage report
-        describes it, and while the verifier is on, a verifier reviewed every
-        answer.
-    """
-
-    if domain.fingerprint != fingerprint:
-        return False
-    if coverage.domain_fingerprint != domain.fingerprint:
-        return False
-    return not verify or all(
-        record.verification is not None for record in domain.answers
+    saved = DomainFile.model_validate_json(domain, strict=True)
+    DomainCoverageFile.model_validate_json(coverage, strict=True)
+    inputs = saved.inputs
+    mapped = _mapped(
+        document=DocumentFile.model_validate_json(document),
+        instructions=inputs.instructions,
+        model=inputs.model,
+        notes=notes,
+        settings=inputs.settings,
     )
+    plan = mapped._plan(
+        document_sha256=f"sha256:{hashlib.sha256(document).hexdigest()}",
+        folder=folder,
+        overwrite=False,
+        quiet=True,
+        verify=saved.verified,
+    )
+    if plan.inputs != inputs or plan.pending:
+        return False
+    answers = []
+    for window in plan.windows:
+        file = window.saved
+        if (
+            file is None
+            or window._rewrite
+            or not window._intact(file=file, folder=folder)
+        ):
+            return False
+        answers.append(file)
+    return _reconstruct(plan, files=answers)._matches(coverage=coverage, domain=domain)
 
 
 def _domain_fingerprint(
@@ -491,6 +612,18 @@ def _kept_answers(
     ]
 
 
+def _kept_checks(file: WindowAnswerFile) -> list[ProjectionCheckResult]:
+    """Use the selected answer's checks and its own attempt count."""
+
+    review = file.verification
+    if isinstance(review, AnswerVerification) and review.correction_applied:
+        # Selection requires a correction to pass every check.
+        return check_results(
+            {c.name: [] for c in file.checks}, attempts=review.attempts
+        )
+    return file.checks
+
+
 def _log_plan(plan: "ProjectionPlan") -> None:
     """Log how many windows the plan sends and how many it reuses.
 
@@ -516,6 +649,37 @@ def _log_plan(plan: "ProjectionPlan") -> None:
             "Projection: {reviewed} answers for the verifier to review",
             reviewed=len(plan.pending),
         )
+
+
+def _mapped(
+    *,
+    document: DocumentFile,
+    instructions: str | None,
+    model: str,
+    notes: SchemaNotesFile,
+    settings: ProjectionSettings,
+) -> _MappedWindows:
+    """Share one mapping for identical ordered inputs within a single operation."""
+
+    key = prompt_hash(
+        document.model_dump_json(),
+        notes.model_dump_json(),
+        instructions,
+        model,
+        settings,
+        publication.authorized(),
+    )
+    mapped = publication._mapped_windows()
+    if key not in mapped:
+        mapped[key] = _MappedWindows(
+            document=document,
+            instructions=instructions,
+            model=model,
+            notes=notes,
+            settings=settings,
+        )
+        mapped[key]._cache_key = key
+    return mapped[key]
 
 
 def _outcome(
@@ -547,105 +711,114 @@ def _outcome(
     )
 
 
-def _reused(
-    plan: "ProjectionPlan", *, output_folder: Path, quiet: bool
-) -> "ProjectionPlan | None":
-    """Find ``domain.json`` and the coverage report when they can be used as they are.
+def _preserve_stamps[OutputT: DomainFile | DomainCoverageFile](
+    expected: OutputT, *, path: Path
+) -> OutputT:
+    """Keep an equal member untouched when only its partner needs repair."""
 
-    Parameters
-    ----------
-    plan
-        The step's plan, with no outputs and no saved answers.
-    output_folder
-        The output folder.
-    quiet
-        Whether to leave out the warnings, for the cost estimate.
+    data = publication._previous_projection(path)
+    if data is not None:
+        try:
+            previous = type(expected).model_validate_json(data, strict=True)
+            if _same_output(data, expected=expected):
+                return previous
+        except (AttributeError, KeyError, RecursionError, TypeError, ValueError):
+            pass
+    return expected
 
-    Returns
-    -------
-    ProjectionPlan | None
-        The plan with both outputs, or ``None`` when either is absent, damaged or
-        not current.
-    """
 
-    domain = _saved_output(
-        output_folder / DOMAIN_FILE_NAME,
-        model_type=DomainFile,
-        quiet=quiet,
-        schema_version=DOMAIN_SCHEMA_VERSION,
+def _reconstruct(
+    plan: "ProjectionPlan", *, files: Sequence[WindowAnswerFile]
+) -> _Projection:
+    """Merge once per distinct document, mapping and ordered selection per call."""
+
+    digest = _domain_fingerprint(plan.inputs, files=files)
+    # A local change to the destinations can leave every request unchanged.
+    # Keep the order of properties that the merge walks when emitting strings.
+    key = prompt_hash(
+        digest, plan.notes.model_dump_json(), [file.model_dump_json() for file in files]
     )
-    if domain is None:
-        return None
-    coverage = _saved_output(
-        output_folder / DOMAIN_COVERAGE_FILE_NAME,
-        model_type=DomainCoverageFile,
-        quiet=quiet,
-        schema_version=DOMAIN_COVERAGE_SCHEMA_VERSION,
+    results = publication._projections()
+    if key not in results:
+        results[key] = _build_projection(plan, digest=digest, files=files)
+    return results[key]
+
+
+def _retain(plan: "ProjectionPlan", *, folder: Path) -> dict[str, WindowAnswerFile]:
+    """Admit intact answers and save updated local decisions before the merge."""
+
+    expected: dict[str, str | None] = {}
+    found = {}
+    for planned in plan.windows:
+        file = planned.saved
+        if file is None or (plan.verify and file.verification is None):
+            continue
+        if planned._rewrite:
+            planned._bind()
+            _write_answer(file, folder=folder)
+        else:
+            if not planned._intact(file=file, folder=folder.parent):
+                raise ProjectionError(
+                    "A saved projection answer changed."
+                )._for_display()
+            expected[f"{PROJECTION_FOLDER_NAME}/{planned._name}"] = planned.fingerprint
+        found[planned.request.window.id] = file
+    publication.select_outputs(expected=expected, folder=folder.parent)
+    return found
+
+
+def _same_output(
+    data: bytes | DomainFile | DomainCoverageFile,
+    *,
+    expected: DomainFile | DomainCoverageFile,
+) -> bool:
+    """Compare JSON types, field contents and list order, including empty lists."""
+
+    excluded = {"pydelity_version"}
+    if isinstance(expected, DomainFile):
+        excluded.add("projected_at")
+    if isinstance(data, bytes):
+        saved = json.loads(data)
+        for field in excluded:
+            del saved[field]
+    else:
+        saved = data.model_dump(exclude=excluded, mode="json")
+    return fingerprint(saved) == fingerprint(
+        expected.model_dump(exclude=excluded, mode="json")
     )
-    files = [planned.saved for planned in plan.windows if planned.saved is not None]
-    if coverage is None or not _current(
-        domain,
-        coverage=coverage,
-        fingerprint=_domain_fingerprint(plan.inputs, files=files),
-        verify=plan.verify,
+
+
+def _saved_answers(folder: Path, *, quiet: bool) -> dict[str, list[_Submission]]:
+    """Group owned proposals and independent reviews by their proven window ID."""
+
+    sources: dict[str, list[_Submission]] = {}
+    for path in sorted(
+        (folder / PROJECTION_FOLDER_NAME).glob(f"{_WINDOW_KIND}-*.json")
     ):
-        return None
-    if not _styles_current(domain, files=files, windows=plan.windows):
-        return None
-    return replace(plan, coverage=coverage, domain=domain)
-
-
-async def _run_all(jobs: Sequence[Coroutine[object, object, None]]) -> None:
-    """Run jobs together, stopping the others at the first error and raising it.
-
-    Parameters
-    ----------
-    jobs
-        The jobs, each a coroutine that limits itself to the step's requests at once.
-
-    Raises
-    ------
-    Exception
-        The first error a job raises, with its own cause.
-    """
-
-    try:
-        async with asyncio.TaskGroup() as group:
-            for job in jobs:
-                group.create_task(job)
-    except ExceptionGroup as errors:
-        # The task group cancels the other jobs after the first error, which is the
-        # one the step reports.
-        first = errors.exceptions[0]
-        raise first from first.__cause__
-
-
-def _saved_answers(*, config: Config, quiet: bool) -> dict[str, WindowAnswerFile]:
-    """Load the saved window answers, by fingerprint.
-
-    Parameters
-    ----------
-    config
-        The run's settings.
-    quiet
-        Whether to give no warning and remove no file, for the cost estimate.
-
-    Returns
-    -------
-    dict[str, WindowAnswerFile]
-        Each saved answer by its fingerprint, or nothing when ``overwrite`` is set.
-    """
-
-    if config.overwrite:
-        return {}
-    return load_answers(
-        config.output_folder / PROJECTION_FOLDER_NAME,
-        check_review=False,
-        kind=_WINDOW_KIND,
-        model_type=WindowAnswerFile,
-        quiet=quiet,
-        schema_version=PROJECTION_ANSWER_SCHEMA_VERSION,
-    )
+        saved = publication._page_result(model_type=WindowAnswerFile, path=path)
+        if saved is None:
+            if not quiet and publication.damaged(path):
+                warn(
+                    f"Cannot validate {path.name}. Asking for its answer again.",
+                    code="damaged_output",
+                    details={"file": f"{PROJECTION_FOLDER_NAME}/{path.name}"},
+                )
+            continue
+        file, records = saved
+        if (
+            file.inputs.prompt_version != PROMPT_VERSION
+            or file.schema_version != PROJECTION_ANSWER_SCHEMA_VERSION
+        ):
+            continue
+        for target in {
+            r.target.name
+            for r in records
+            if r is not None and r.target.name is not None
+        }:
+            sources.setdefault(target, []).append(
+                _Submission(file=file, records=records)
+            )
+    return sources
 
 
 def _saved_output[OutputT: DomainCoverageFile | DomainFile](
@@ -687,6 +860,34 @@ def _saved_output[OutputT: DomainCoverageFile | DomainFile](
             f"{damage}; writing it again", code="damaged_output", details={"file": name}
         )
     return None
+
+
+def _saved_pair(
+    plan: "ProjectionPlan", *, folder: Path, quiet: bool
+) -> _Projection | None:
+    """Require a complete published or recoverable pair for this exact selection."""
+
+    if plan.pending or any(window._rewrite for window in plan.windows):
+        return None
+    answers = [window.saved for window in plan.windows if window.saved is not None]
+    expected = _reconstruct(plan, files=answers)
+    domain = _saved_output(
+        folder / DOMAIN_FILE_NAME,
+        model_type=DomainFile,
+        quiet=quiet,
+        schema_version=DOMAIN_SCHEMA_VERSION,
+    )
+    if domain is None or domain.inputs != plan.inputs:
+        return None
+    coverage = _saved_output(
+        folder / DOMAIN_COVERAGE_FILE_NAME,
+        model_type=DomainCoverageFile,
+        quiet=quiet,
+        schema_version=DOMAIN_COVERAGE_SCHEMA_VERSION,
+    )
+    if coverage is None or not expected._matches(coverage=coverage, domain=domain):
+        return None
+    return _Projection(coverage=coverage, domain=domain)
 
 
 def _section_uncited(sections: Sequence[CoverageSection]) -> list[ReviewIssue]:
@@ -771,27 +972,10 @@ def _settings(config: Config) -> ProjectionSettings:
     )
 
 
-def _styles_current(
-    domain: DomainFile,
-    *,
-    files: Sequence[WindowAnswerFile],
-    windows: Sequence["PlannedWindow"],
-) -> bool:
-    """Recheck stored styles locally without invalidating answers or reviews."""
+def _shown(file: WindowAnswerFile) -> str:
+    """Render the original answer and the failures the verifier sees."""
 
-    # All windows share the document's places, schema and style setting.
-    if not windows or not windows[0].inputs.styles:
-        return True
-    request = windows[0].request
-    # Merge in window order so repeated values, corrections and conflicting
-    # answers use the same sources as the published strings.
-    merged = merge_answers(
-        _kept_answers([w.request.window for w in windows], files=files),
-        places=request.places,
-        schema=request.schema,
-        styles=True,
-    )
-    return merged.strings == domain.strings
+    return review_text(file.answer, failures={c.name: c.failures for c in file.checks})
 
 
 def _verifier_issues(record: AnswerRecord) -> list[ReviewIssue]:
@@ -841,22 +1025,9 @@ def _verifier_issues(record: AnswerRecord) -> list[ReviewIssue]:
 
 
 def _text_sha256(prompts: PromptPair) -> str:
-    """Hash a window's text as sent, without the line that names the window.
+    """Hash the complete user message, including the window's name."""
 
-    Parameters
-    ----------
-    prompts
-        The window's request, from `window_request`.
-
-    Returns
-    -------
-    str
-        ``sha256:`` and the hex digest of the window's text after its first line,
-        encoded as UTF-8.
-    """
-
-    _, _, body = prompts.user_message.partition("\n")
-    return f"sha256:{hashlib.sha256(body.encode('utf-8')).hexdigest()}"
+    return f"sha256:{hashlib.sha256(prompts.user_message.encode('utf-8')).hexdigest()}"
 
 
 def _window_limit(max_output_tokens: int) -> int:
@@ -943,54 +1114,24 @@ def _window_uncited(
 
 
 def _with_saved(
-    planned: "PlannedWindow", *, folder: Path, saved: WindowAnswerFile | None
-) -> "PlannedWindow":
-    """Check the original answer and its review against this window's evidence."""
+    mapped: _MappedWindows, *, folder: Path, quiet: bool
+) -> list["PlannedWindow"]:
+    """Share a decision only for the same mapping, file contents and live records."""
 
-    if (
-        saved is None
-        or saved.fingerprint != planned.fingerprint
-        or saved.inputs != planned.inputs
-        or not can_publish(saved.answer)
-    ):
-        return planned
-    name = answer_file_name(fingerprint=planned.fingerprint, kind=_WINDOW_KIND)
-    path = folder / PROJECTION_FOLDER_NAME / name
-    reviewed = publication.reviewed(saved, path=path)
-    review = reviewed.verification
-    if isinstance(review, AnswerVerification):
-        corrected = review.verdict.corrected
-        if corrected is not None and not can_publish(corrected):
-            review = None
-
-    def check(
-        *, answer: WindowAnswer, attempts: int, correction: bool
-    ) -> list[ProjectionCheckResult]:
-        """Apply the live window checks to either typed answer."""
-
-        return check_results(planned.request.checks(answer.value), attempts=attempts)
-
-    # The plan adds a required review only after selecting a usable producer.
-    chosen = _select_answer(
-        check=check,
-        check_retries=planned.inputs.settings.check_retries,
-        exhausted_strict=publication._exhausted(path),
-        original=saved,
-        require_review=False,
-        review=review,
-        review_matches=review is not None,
-    )
-    if chosen.jobs:
-        return planned
-    changes: dict[str, object] = {"verification": chosen.verification}
-    if chosen.answer is saved.answer:
-        changes["checks"] = list(chosen.checks)
-    if chosen.verification is None:
-        changes["sent_back"] = [
-            item for item in saved.sent_back if item.agent == "projector"
-        ]
-    current = reviewed.model_copy(update=changes)
-    return replace(planned, _rewrite=current != saved, saved=current)
+    sources = _saved_answers(folder, quiet=quiet)
+    decisions = publication._window_plans()
+    selected = []
+    for planned in mapped.windows:
+        matches = sources.get(planned.request.window.id, [])
+        if not matches:
+            selected.append(planned)
+            continue
+        matches.sort(key=lambda source: source.file.fingerprint != planned.fingerprint)
+        key = prompt_hash(mapped._cache_key, planned.fingerprint, matches)
+        if key not in decisions:
+            decisions[key] = replace(planned, _sources=tuple(matches))._stored()
+        selected.append(decisions[key])
+    return selected
 
 
 def _write_answer(answer_file: WindowAnswerFile, *, folder: Path) -> None:
@@ -1011,104 +1152,19 @@ def _write_answer(answer_file: WindowAnswerFile, *, folder: Path) -> None:
 def _write_outputs(
     plan: "ProjectionPlan", *, files: Sequence[WindowAnswerFile], output_folder: Path
 ) -> tuple[DomainFile, DomainCoverageFile]:
-    """Merge the kept answers, and write ``domain.json`` and the coverage report.
+    """Publish the complete reconstruction after the selected answers are durable."""
 
-    Parameters
-    ----------
-    plan
-        The step's plan.
-    files
-        Each window's answer file, in window order.
-    output_folder
-        The output folder.
-
-    Returns
-    -------
-    tuple[DomainFile, DomainCoverageFile]
-        The filled domain and the coverage report, as written.
-    """
-
-    windows = [planned.request.window for planned in plan.windows]
-    schema = plan.notes.domain_schema
-    merged = merge_answers(
-        _kept_answers(windows, files=files),
-        places=plan.places,
-        schema=schema,
-        styles=plan.document.assembly.inputs.styles,
-    )
-    records: list[AnswerRecord] = []
-    issues: list[ReviewIssue] = []
-    for planned, answer_file in zip(plan.windows, files, strict=True):
-        # The checks are run again on the answer kept, which is the one merged.
-        failures = mark_kept(
-            failures=planned.request.checks(answer_file.kept.value),
-            review=answer_file.verification,
-            saved=answer_file.checks,
-        )
-        name = answer_file_name(fingerprint=answer_file.fingerprint, kind=_WINDOW_KIND)
-        record = AnswerRecord(
-            checks=[*check_results(failures, attempts=answer_file.attempts)],
-            file=f"{PROJECTION_FOLDER_NAME}/{name}",
-            kind=_WINDOW_KIND,
-            page_index=None,
-            target=planned.request.window.id,
-            verification=_outcome(answer_file.verification),
-        )
-        records.append(record)
-        issues += [
-            *_issues(failures),
-            *_verifier_issues(record),
-            *_window_uncited(
-                planned.request.window,
-                places=plan.places,
-                schema=schema,
-                value=answer_file.kept.value,
-            ),
-        ]
-
-    # Coverage is found first, so each section it lists is a review issue.
-    sections = coverage_sections(
-        plan.document,
-        placements=plan.placements,
-        places=plan.places,
-        support=merged.support,
-        windows=windows,
-    )
-    translation = plan.document.translation
-    domain = DomainFile(
-        answers=records,
-        domain_schema=schema,
-        fingerprint=_domain_fingerprint(plan.inputs, files=files),
-        inputs=plan.inputs,
-        issues=[*issues, *merged.issues, *_section_uncited(sections)],
-        objects=merged.objects,
-        projected_at=datetime.now(UTC),
-        pydelity_version=version("pydelity"),
-        schema_source=plan.notes.schema_source,
-        schema_version=DOMAIN_SCHEMA_VERSION,
-        strings=merged.strings,
-        translation_language=None if translation is None else translation.language,
-        value=merged.value,
-        verified=bool(records)
-        and all(record.verification is not None for record in records),
-    )
-    coverage = DomainCoverageFile(
-        conflicts=merged.conflicts,
-        domain_fingerprint=domain.fingerprint,
-        pydelity_version=version("pydelity"),
-        schema_version=DOMAIN_COVERAGE_SCHEMA_VERSION,
-        sections=sections,
-        support=merged.support,
-        verbatim_retries=verbatim_retries(
-            [
-                (window.id, answer_file)
-                for window, answer_file in zip(windows, files, strict=True)
-            ]
-        ),
+    built = _reconstruct(plan, files=files)
+    domain = _preserve_stamps(built.domain, path=output_folder / DOMAIN_FILE_NAME)
+    coverage = _preserve_stamps(
+        built.coverage, path=output_folder / DOMAIN_COVERAGE_FILE_NAME
     )
     publication.pair(coverage=coverage, domain=domain, folder=output_folder)
-    logger.info("Projection: wrote {name}", name=DOMAIN_FILE_NAME)
-    logger.info("Projection: wrote {name}", name=DOMAIN_COVERAGE_FILE_NAME)
+    logger.info(
+        "Projection: published {domain} and {coverage}",
+        coverage=DOMAIN_COVERAGE_FILE_NAME,
+        domain=DOMAIN_FILE_NAME,
+    )
     return domain, coverage
 
 
@@ -1125,15 +1181,161 @@ class PlannedWindow:
     request
         The window's request, and what its answers are checked against.
     saved
-        The saved answer for ``inputs``, or ``None`` when the model is to be asked or
-        ``domain.json`` is used as it is.
+        The eligible answer or ``None`` when the producer is needed.
     """
 
     fingerprint: str
     inputs: WindowInputs
     request: WindowRequest
     saved: WindowAnswerFile | None
+    _producer: _Signature
+    _review_key: str | None = None
     _rewrite: bool = False
+    _sources: tuple[_Submission, ...] = ()
+
+    def _bind(self) -> None:
+        """Carry the matching verdict's independent evidence into the new file."""
+
+        if self._review_key is not None:
+            publication._window_review(key=self.fingerprint, previous=self._review_key)
+
+    def _intact(self, *, file: WindowAnswerFile, folder: Path) -> bool:
+        """Admit only the exact window file selected by the current checks."""
+
+        loaded = load_model(
+            model_type=WindowAnswerFile,
+            path=folder / PROJECTION_FOLDER_NAME / self._name,
+        )
+        return loaded.model is not None and prompt_hash(loaded.model) == prompt_hash(
+            file
+        )
+
+    def _matching_review(self, original: WindowAnswerFile) -> _Submission | None:
+        """Match the actual proposal, shown failures, verifier prompt and transport."""
+
+        proposal = prompt_hash(original.answer)
+        expected = None
+        for source in self._sources:
+            review = source.file.verification
+            if review is None:
+                continue
+            record = source.records[1]
+            if record is None or record.proposal_sha256 != proposal:
+                continue
+            if expected is None:
+                expected = self.request._signature(
+                    inputs=self.inputs, review=_shown(original)
+                )
+            if (
+                record.fingerprint == expected.fingerprint
+                and record.prompt_sha256 == expected.prompt_sha256
+                and _correction_matches(
+                    review, check_retries=self.inputs.settings.check_retries
+                )
+            ):
+                return source
+        return None
+
+    @property
+    def _name(self) -> str:
+        """The owned file name for this producer request."""
+
+        return answer_file_name(fingerprint=self.fingerprint, kind=_WINDOW_KIND)
+
+    def _record(
+        self, *, checks: list[ProjectionCheckResult], file: WindowAnswerFile
+    ) -> AnswerRecord:
+        """Describe this window's selected answer in the domain."""
+
+        return AnswerRecord(
+            checks=[*checks],
+            file=f"{PROJECTION_FOLDER_NAME}/{self._name}",
+            kind=_WINDOW_KIND,
+            page_index=None,
+            target=self.request.window.id,
+            verification=_outcome(file.verification),
+        )
+
+    def _select(
+        self, *, exhausted: list[str], original: WindowAnswerFile
+    ) -> "PlannedWindow | None":
+        """Select a passing correction or a producer eligible on its own evidence."""
+
+        def check(
+            *, answer: WindowAnswer, attempts: int, correction: bool
+        ) -> list[ProjectionCheckResult]:
+            """Check a correction separately from the already checked proposal."""
+
+            if not correction:
+                return original.checks
+            return check_results(self.request.checks(answer.value), attempts=attempts)
+
+        source = self._matching_review(original)
+        review = None if source is None else source.file.verification
+        chosen = _select_answer(
+            check=check,
+            check_retries=self.inputs.settings.check_retries,
+            exhausted_strict=exhausted,
+            original=original,
+            require_review=False,
+            review=review,
+            review_matches=review is not None,
+        )
+        if chosen.answer is None:
+            return None
+        checks = original.checks
+        if chosen.answer is original.answer:
+            checks = [ProjectionCheckResult.model_validate(c) for c in chosen.checks]
+        sent = [item for item in original.sent_back if item.agent == "projector"]
+        key = None
+        if chosen.verification is not None and source is not None:
+            key = source.file.fingerprint
+            sent.extend(
+                item for item in source.file.sent_back if item.agent == "verifier"
+            )
+        file = original.model_copy(
+            update={
+                "checks": checks,
+                "sent_back": sent,
+                "verification": chosen.verification,
+            }
+        )
+        return replace(self, _review_key=key, saved=file)
+
+    def _stored(self) -> "PlannedWindow":
+        """Apply current placement and schema checks before counting pending work."""
+
+        for source in self._sources:
+            file = source.file
+            producer = source.records[0]
+            if (
+                file.fingerprint != self.fingerprint
+                or file.inputs != self.inputs
+                or not isinstance(producer, _Producer)
+                or producer.fingerprint != self._producer.fingerprint
+                or producer.prompt_sha256 != self._producer.prompt_sha256
+                or not can_publish(file.answer)
+            ):
+                continue
+            checks = check_results(
+                attempts=file.attempts,
+                failures=mark_kept(
+                    failures=self.request.checks(file.answer.value), saved=file.checks
+                ),
+            )
+            plan = self._select(
+                exhausted=producer.exhausted_strict,
+                original=file.model_copy(update={"checks": checks}),
+            )
+            if plan is None:
+                return self
+            rewrite = (
+                not all(source.records)
+                or plan._review_key not in (None, self.fingerprint)
+                or prompt_hash(plan.saved) != prompt_hash(file)
+            )
+            return replace(plan, _rewrite=rewrite)
+        return self
 
 
 @dataclass(frozen=True)
@@ -1199,8 +1401,6 @@ class ProjectionPlan:
         ``domain.json`` is used as it is.
         """
 
-        if self.domain is not None:
-            return []
         return [
             planned
             for planned in self.windows
@@ -1228,70 +1428,14 @@ class ProjectionResult:
         The coverage report.
     domain
         The filled domain.
+    reviewed
+        How many windows received a new verdict.
     """
 
     asked: bool
     coverage: DomainCoverageFile
     domain: DomainFile
-
-
-def coverage_is_current(
-    domain: DomainFile, *, document: DocumentFile, folder: Path, notes: SchemaNotesFile
-) -> bool:
-    """Check the saved merge and its mapped evidence during inspection.
-
-    Parameters
-    ----------
-    domain
-        The published domain with its answer files in merge order.
-    document
-        The document used for projection.
-    folder
-        The selected result directory.
-    notes
-        The mapping that places the document's units.
-
-    Returns
-    -------
-    bool
-        Whether the saved answers, reviews and styles pass the current checks.
-
-    Raises
-    ------
-    OutputError
-        If the saved answers and coverage rules no longer give the recorded merge.
-    """
-
-    files: list[WindowAnswerFile] = []
-    for record in domain.answers:
-        saved = load_model(model_type=WindowAnswerFile, path=folder / record.file)
-        if saved.model is None:
-            raise OutputError("Run projection again to refresh the saved coverage.")
-        files.append(saved.model)
-    if domain.fingerprint != _domain_fingerprint(files=files, inputs=domain.inputs):
-        raise OutputError("Run projection again to refresh the saved coverage.")
-
-    if not files:
-        return not domain.inputs.windows and not place_furniture(
-            document=document, notes=notes
-        )
-
-    inputs = files[0].inputs
-    mapped = _MappedWindows(
-        document=document,
-        instructions=inputs.instructions,
-        model=inputs.model,
-        notes=notes,
-        settings=inputs.settings,
-    )
-    if domain.inputs.windows != [window.fingerprint for window in mapped.windows]:
-        return False
-    if len(files) != len(mapped.windows):
-        return False
-    return all(
-        _with_saved(window, folder=folder, saved=answer).saved == answer
-        for window, answer in zip(mapped.windows, files, strict=True)
-    ) and _styles_current(domain, files=files, windows=mapped.windows)
+    reviewed: int
 
 
 async def make_projection(
@@ -1332,20 +1476,16 @@ async def make_projection(
 
     publication._check_schema()
     if plan.domain is not None and plan.coverage is not None:
-        return ProjectionResult(asked=False, coverage=plan.coverage, domain=plan.domain)
+        return ProjectionResult(
+            asked=False, coverage=plan.coverage, domain=plan.domain, reviewed=0
+        )
 
     folder = config.output_folder / PROJECTION_FOLDER_NAME
     if config.overwrite:
         for removed in clear_answers(folder):
             logger.debug("Removed {path}, for overwrite", path=removed)
-    found: dict[str, WindowAnswerFile] = {}
-    for planned in plan.windows:
-        if planned.saved is not None:
-            if planned._rewrite and (
-                not plan.verify or planned.saved.verification is not None
-            ):
-                _write_answer(planned.saved, folder=folder)
-            found[planned.request.window.id] = planned.saved
+    found = _retain(plan, folder=folder)
+    reviewed: set[str] = set()
     pending = plan.pending
     if pending:
         if model is None:
@@ -1357,18 +1497,24 @@ async def make_projection(
 
             async with limit:
                 await asyncio.to_thread(publication._check_schema)
-                found[planned.request.window.id] = await _answer_window(
+                file, asked = await _answer_window(
                     planned, folder=folder, model=model, verify=plan.verify
                 )
+                found[planned.request.window.id] = file
+                if asked:
+                    reviewed.add(planned.request.window.id)
 
         await _run_all([answer(planned) for planned in pending])
 
+    publication._check_schema()
     domain, coverage = _write_outputs(
         plan,
         files=[found[planned.request.window.id] for planned in plan.windows],
         output_folder=config.output_folder,
     )
-    return ProjectionResult(asked=bool(pending), coverage=coverage, domain=domain)
+    return ProjectionResult(
+        asked=bool(pending), coverage=coverage, domain=domain, reviewed=len(reviewed)
+    )
 
 
 def plan_projection(
@@ -1381,8 +1527,8 @@ def plan_projection(
     """Plan projection: reuse its outputs, or find the windows' answers to write them.
 
     Unless ``overwrite`` is set, each window can reuse a saved answer for its
-    inputs. Reusing ``domain.json`` also requires a matching fingerprint, coverage
-    report and styles, and a review of every answer while the verifier is on.
+    inputs. Reuse requires the complete domain and coverage report to match
+    the local reconstruction, including every required review.
 
     Parameters
     ----------
@@ -1403,7 +1549,7 @@ def plan_projection(
     """
 
     output_folder = config.output_folder
-    mapped = _MappedWindows(
+    mapped = _mapped(
         document=document,
         instructions=config.advanced.projection.instructions,
         model=config.projection_model.setting,
@@ -1418,41 +1564,19 @@ def plan_projection(
         if quiet
         else publication.read(output_folder / DOCUMENT_FILE_NAME)
     )
-    digest = hashlib.sha256(data)
-    plan = ProjectionPlan(
-        coverage=None,
-        document=document,
-        domain=None,
-        inputs=DomainInputs(
-            document_sha256=f"sha256:{digest.hexdigest()}",
-            notes_fingerprint=notes.fingerprint,
-            prompt_version=PROMPT_VERSION,
-            windows=[planned.fingerprint for planned in mapped.windows],
-        ),
-        notes=notes,
-        placements=mapped.placements,
-        places=mapped.places,
+    plan = mapped._plan(
+        document_sha256=f"sha256:{hashlib.sha256(data).hexdigest()}",
+        folder=output_folder,
+        overwrite=config.overwrite,
+        quiet=quiet,
         verify=config.verify_projection,
-        windows=mapped.windows,
     )
-    saved = _saved_answers(config=config, quiet=quiet)
-    plan = replace(
-        plan,
-        windows=[
-            _with_saved(
-                planned, folder=output_folder, saved=saved.get(planned.fingerprint)
-            )
-            for planned in mapped.windows
-        ],
-    )
-    if not config.overwrite and all(
-        planned.saved is not None for planned in plan.windows
-    ):
-        reused = _reused(plan, output_folder=output_folder, quiet=quiet)
-        if reused is not None:
+    if not config.overwrite:
+        pair = _saved_pair(plan, folder=output_folder, quiet=quiet)
+        if pair is not None:
             if not quiet:
                 logger.info("Projection: {name} reused", name=DOMAIN_FILE_NAME)
-            return reused
+            return replace(plan, coverage=pair.coverage, domain=pair.domain)
 
     if not quiet:
         _log_plan(plan)
@@ -1484,10 +1608,7 @@ def window_request_sizes(plan: ProjectionPlan) -> list[WindowRequestSize]:
         verifier = request.verifier_instructions
         review_chars = None
         if planned.saved is not None:
-            answer = planned.saved.answer
-            review_chars = len(
-                review_text(answer, failures=request.checks(answer.value))
-            )
+            review_chars = len(_shown(planned.saved))
         sizes.append(
             WindowRequestSize(
                 answered=planned.saved is not None,

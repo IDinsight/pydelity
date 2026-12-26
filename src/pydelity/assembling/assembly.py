@@ -2,15 +2,13 @@
 
 ``document.json``'s fingerprint covers the bytes of every page file and verdict file,
 the survey's profile, the PDF's bookmarks, assembly's settings and the version of its
-prompts. A valid file whose fingerprint matches is reused unless ``overwrite`` is set,
-as long as assembly's verifier is off or reviewed it. A damaged one gives a warning
-and is built again.
+prompts. Plan decisions, chains, the outline and wording before accepting
+the saved document. A damaged document gives a warning and is built again.
 
-Each break has one effective verdict. It is the break's kept verdict, except at a
-break whose verifier ran and whose two judgments differ. There, one request asks the
-model to decide the break, the decision is checked with page-break verification's
-checks, and it becomes the break's effective verdict, also when it still fails a
-check. Decisions are made before any chain is formed, since they decide the links.
+When two page-break judgments disagree, assembly asks an arbiter. Both the
+arbiter's original answer and any correction are checked against the current
+pages. Each request has its own evidence. A changed page file can leave the
+request unchanged. An agreement needs no decision.
 
 Assembly keeps the values of the effective verdicts it can apply, merges the page
 containers they link into document containers and groups the items they link into
@@ -18,8 +16,8 @@ chains. One request per chain asks the model how the chain's items join. When th
 request is too long for the model's context window, the chain is joined in windows of
 pages that share a page, one request each, and its answer combines theirs. Each
 decision and chain answer is saved in ``assembly/`` as soon as it is accepted. A
-saved answer whose fingerprint matches is reused, so a page file or verdict made
-again only asks again about the decisions and chains that depend on it. With
+saved decision can be rebound to current files once its evidence and checks
+match. Chain planning uses the resulting verdicts and list levels. With
 ``overwrite`` set, saved answers are removed before the first request.
 
 A chain whose answer passes every check joins into the units the answer gives, and
@@ -51,9 +49,9 @@ nothing is asked, and each text keeps the plain version the previous
 set.
 
 Each text can keep its previous translation and the translation's plain version
-unless ``overwrite`` is set or ``translate_to`` names a different language. When a
-target is set, the runner checks the held values against translation's current
-answers before writing the document.
+unless ``overwrite`` is set or ``translate_to`` names a different language. The
+runner checks held values against their original requests and selected answers
+before writing the document.
 
 While assembly's verifier is on, it reviews each decision, chain answer, outline and
 batch of plain versions right after the answer is accepted, and the answer file is
@@ -76,7 +74,7 @@ import json
 import math
 import textwrap
 
-from collections.abc import Callable, Collection, Coroutine, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib.metadata import version
@@ -110,24 +108,19 @@ from pydelity.assembling.chains import (
     section_paths,
     unit_texts,
     unresolved_figures,
-    window_context,
 )
 from pydelity.assembling.evidence import _ancestry_issues
 from pydelity.assembling.llm import (
     ARBITER,
-    JOINER,
     OUTLINER,
     SIMPLIFIER,
     VERIFIER,
     StepModel,
-    _chain_size,
-    _window_target,
+    _decision_prompt,
+    _OutlineRequest,
     ask_arbiter,
-    ask_joiner,
     ask_outliner,
     ask_simplifier,
-    join_in_windows,
-    verify_chain,
     verify_decision,
     verify_outline,
     verify_plain,
@@ -135,11 +128,10 @@ from pydelity.assembling.llm import (
 from pydelity.assembling.prompts import (
     PLAIN_BATCH_CHARS,
     PROMPT_VERSION,
+    DecisionPrompts,
     PlainBatch,
     arbiter_instructions,
     decide_break,
-    join_chain,
-    join_window,
     joiner_instructions,
     outline_request,
     outliner_instructions,
@@ -149,6 +141,14 @@ from pydelity.assembling.prompts import (
     review_text,
     simplifier_instructions,
     verifier_instructions,
+)
+from pydelity.assembling.replay import (
+    ChainSource,
+    FinishedChain,
+    PlannedChain,
+    _kept_checks,
+    chain_sources,
+    plan_chain,
 )
 from pydelity.assembling.schemas import (
     AnswerRecord,
@@ -162,9 +162,7 @@ from pydelity.assembling.schemas import (
     ChainAnswerFile,
     ChainInputs,
     ChainPage,
-    ChainUnit,
     ChainVerifierVerdict,
-    ChainWindow,
     DecisionAnswerFile,
     DecisionInputs,
     DecisionVerifierVerdict,
@@ -174,8 +172,8 @@ from pydelity.assembling.schemas import (
     Outline,
     OutlineAnswer,
     OutlineAnswerFile,
-    OutlineInputs,
     OutlineVerifierVerdict,
+    PdfAnswerVerification,
     PlainAnswer,
     PlainAnswerFile,
     PlainInputs,
@@ -183,7 +181,6 @@ from pydelity.assembling.schemas import (
     PlainVerifierVerdict,
     Text,
     TextOnlyPlainAnswer,
-    TranslationRecord,
     Unit,
     UnresolvedFigure,
     VerifierOutcome,
@@ -191,22 +188,28 @@ from pydelity.assembling.schemas import (
 from pydelity.assembling.validators import (
     _blank_replacement,
     check_results,
-    run_checks,
     run_outline_checks,
-    run_plain_checks,
-    run_window_checks,
+)
+from pydelity.assembling.wording import (
+    CheckedBatch,
+    batch_issue,
+    batches_current,
+    checked_batches,
+    completed_batch,
+    preferred_batches,
+    prepare_review,
+    publish_batches,
+    shown_answer,
 )
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import AssemblyRequestSize, _Job, estimate_assembly
-from pydelity.errors import AssemblyError, ProviderError
+from pydelity.errors import AssemblyError
 from pydelity.extracting.extraction import page_file_path
-from pydelity.extracting.rendering import RENDERING_SETTINGS, PdfWorker, UprightImage
+from pydelity.extracting.rendering import RENDERING_SETTINGS, PdfWorker
 from pydelity.extracting.schemas import PageFile
 from pydelity.pipeline import current as publication
 from pydelity.providers.profiles import PdfTransport
 from pydelity.review import (
-    AssemblyCheckName,
-    CheckFailure,
     ReviewIssue,
     pages_as_text_issue,
 )
@@ -217,21 +220,32 @@ from pydelity.schema_versions import (
 from pydelity.styles import StyleRun, runs_from_pieces
 from pydelity.surveying.schemas import Facts, ItemRole, PdfSurvey
 from pydelity.utils.answers import (
+    _select_answer,
     answer_file_name,
     clear_answers,
-    load_answers,
     save_answer,
 )
 from pydelity.utils.check_retries import mark_kept
-from pydelity.utils.coroutines import warn
-from pydelity.utils.files import load_model
-from pydelity.utils.fingerprints import fingerprint, prompt_hash
+from pydelity.utils.coroutines import _run_all, warn
+from pydelity.utils.files import _model_bytes, load_model
+from pydelity.utils.fingerprints import (
+    _ImagePart,
+    _Producer,
+    _Review,
+    fingerprint,
+    prompt_hash,
+)
 from pydelity.utils.pdf import PdfInfo
-from pydelity.verifying.schemas import BreakFile, BreakPage, BreakVerdict
+from pydelity.verifying.schemas import BreakCheckResult, BreakFile, BreakVerdict
 from pydelity.verifying.validators import check_issues
 from pydelity.verifying.validators import check_results as break_check_results
 from pydelity.verifying.validators import run_checks as run_break_checks
-from pydelity.verifying.verification import CurrentPage, break_file_path
+from pydelity.verifying.verification import (
+    CurrentPage,
+    _read_current,
+    _visible,
+    break_file_path,
+)
 
 # Any of assembly's answer files.
 type _AnswerFile = (
@@ -299,6 +313,132 @@ class _CurrentBreak:
 
 
 @dataclass(frozen=True)
+class _DecisionSource:
+    """Keep the intact answer and the proof available for each role."""
+
+    file: DecisionAnswerFile
+    records: Sequence[_Review | None]
+
+
+@dataclass(frozen=True)
+class _DecisionRequest:
+    """The current pages and the complete input shown to both agents."""
+
+    earlier: PageFile
+    images: tuple[_ImagePart, _ImagePart]
+    inputs: DecisionInputs
+    later: PageFile
+    prompts: DecisionPrompts
+
+    def _fingerprint(self, review: str | None) -> str:
+        """Use the same ordered message parts as the live request."""
+
+        return _decision_prompt(
+            images=self.images, inputs=self.inputs, prompts=self.prompts, review=review
+        )
+
+    def _review(
+        self, *, original: DecisionAnswerFile, source: _DecisionSource
+    ) -> AnswerVerification[DecisionVerifierVerdict] | None:
+        """Match the actual proposal and the failures printed for the reviewer."""
+
+        review = source.file.verification
+        if review is None:
+            return None
+        record = source.records[1]
+        if (
+            record is None
+            or record.proposal_sha256 != prompt_hash(original.answer)
+            or record.evidence.parts != list(self.images)
+        ):
+            return None
+        shown = review_text(
+            original.answer, failures={c.name: c.failures for c in original.checks}
+        )
+        return review if record.prompt_sha256 == self._fingerprint(shown) else None
+
+    def _select(
+        self,
+        *,
+        exhausted_strict: list[str],
+        original: DecisionAnswerFile,
+        source: _DecisionSource,
+    ) -> DecisionAnswerFile | None:
+        """Check the full correction and require proof for any needed original."""
+
+        def check(
+            *, answer: BreakVerdict, attempts: int, correction: bool
+        ) -> list[BreakCheckResult]:
+            """Reuse the current original checks or check the correction."""
+
+            if not correction:
+                return original.checks
+            return break_check_results(
+                attempts=attempts,
+                failures=run_break_checks(
+                    earlier=self.earlier, later=self.later, verdict=answer
+                ),
+            )
+
+        review = self._review(original=original, source=source)
+        selected = _select_answer(
+            check=check,
+            check_retries=self.inputs.settings.check_retries,
+            exhausted_strict=exhausted_strict,
+            original=original,
+            # Select the usable answer first. The assembly plan schedules
+            # any missing review before applying it.
+            require_review=False,
+            review=review,
+            review_matches=review is not None,
+        )
+        if selected.answer is None:
+            return None
+        kept = (
+            AnswerVerification[DecisionVerifierVerdict].model_validate(
+                selected.verification
+            )
+            if selected.verification is not None
+            else None
+        )
+        checks = original.checks
+        if kept is None or not kept.correction_applied:
+            checks = [BreakCheckResult.model_validate(c) for c in selected.checks]
+        return original.model_copy(
+            update={"checks": checks, "inputs": self.inputs, "verification": kept}
+        )
+
+    def _stored(
+        self, *, expected: str, source: _DecisionSource | None
+    ) -> DecisionAnswerFile | None:
+        """Recheck a matching producer before considering its review."""
+
+        if source is None:
+            return None
+        file = source.file
+        producer = source.records[0]
+        if (
+            not isinstance(producer, _Producer)
+            or producer.prompt_sha256 != expected
+            or producer.evidence.parts != list(self.images)
+            or file.fingerprint != expected
+        ):
+            return None
+        failures = run_break_checks(
+            earlier=self.earlier, later=self.later, verdict=file.answer
+        )
+        checks = break_check_results(
+            attempts=file.attempts,
+            failures=mark_kept(failures=failures, saved=file.checks),
+        )
+        return self._select(
+            exhausted_strict=producer.exhausted_strict,
+            original=file.model_copy(update={"checks": checks}),
+            source=source,
+        )
+
+
+@dataclass(frozen=True)
 class _FoundPlain:
     """A text's plain version from a saved answer, found by the text's key.
 
@@ -335,6 +475,8 @@ class _Joined:
         The content the joined chains' verdicts leave out as repeats, unordered.
     records
         The record of each chain answer used, in chain order.
+    reviewed
+        Whether each chain or each of its individual windows has a review.
     units
         Every unit, page furniture included, in reading order, with captions linked
         and no section paths yet.
@@ -343,7 +485,33 @@ class _Joined:
     issues: list[ReviewIssue]
     left_out: list[LeftOut]
     records: list[AnswerRecord]
+    reviewed: bool
     units: list[Unit]
+
+
+@dataclass(frozen=True)
+class _Layout:
+    """Page relationships and chain contexts for one selection of verdicts."""
+
+    containers: list[DocumentContainer]
+    contexts: list[ChainContext]
+    links: list[BreakLinks]
+
+
+@dataclass(frozen=True)
+class _OutlineSource:
+    """An owned outline with independent evidence for the outliner and reviewer."""
+
+    file: OutlineAnswerFile
+    records: list[_Review | None]
+
+
+@dataclass(frozen=True)
+class _PlainSelection:
+    """Bind each source to its selected plain answer under the producing settings."""
+
+    found: dict[str, _FoundPlain]
+    keys: dict[str, str]
 
 
 def _answer_file(*, fingerprint: str, kind: str) -> str:
@@ -367,117 +535,46 @@ def _answer_file(*, fingerprint: str, kind: str) -> str:
     return f"{ASSEMBLY_FOLDER_NAME}/{name}"
 
 
-def _answer_fingerprint(
-    inputs: ChainInputs | DecisionInputs | OutlineInputs | PlainInputs,
-    *,
-    messages: object = None,
-) -> str:
-    """Return the fingerprint of what an answer file depends on.
-
-    Parameters
-    ----------
-    inputs
-        The answer's inputs.
-    messages
-        Prepared prompt content when the answer depends on a conversation.
-
-    Returns
-    -------
-    str
-        The ``sha256:`` fingerprint of the inputs and the answer file's schema
-        version.
-    """
+def _answer_fingerprint(inputs: PlainInputs) -> str:
+    """Identify the plain versions requested for a batch."""
 
     return publication.request(
         inputs=inputs.model_dump(mode="json")
         | {"schema_version": ASSEMBLY_ANSWER_SCHEMA_VERSION},
-        prompt=_answer_prompt(inputs, messages=messages),
+        prompt=prompt_hash(_batch_rules(inputs), inputs.texts),
     )
 
 
-def _answer_prompt(
-    inputs: ChainInputs | DecisionInputs | OutlineInputs | PlainInputs,
-    *,
-    messages: object,
-) -> str:
-    """Include the actual joined pages, verdicts, outline or batch text."""
-
-    if isinstance(inputs, PlainInputs):
-        return prompt_hash(_batch_rules(inputs), inputs.texts)
-    if isinstance(inputs, OutlineInputs):
-        return prompt_hash(
-            outliner_instructions(
-                inputs.instructions, as_text=inputs.pdf_sha256 is None
-            ),
-            inputs.text,
-        )
-    return prompt_hash(messages)
-
-
 def _apply_plain(
-    units: Sequence[Unit], *, config: Config, plan: "AssemblyPlan"
+    units: Sequence[Unit],
+    *,
+    answers: Mapping[str, CheckedBatch[PlainAnswerFile]],
+    plain: _PlainSelection,
+    styles: bool,
 ) -> tuple[list[Unit], list[AnswerRecord], list[ReviewIssue]]:
-    """Give every text its plain version.
+    """Apply checked plain versions and report only the members in use."""
 
-    While ``plain_text`` is on, each text gets the plain version its key finds in
-    the plan's answer files, and the check runs again on each answer used, the
-    verifier's correction when it is used. While it is off, each text keeps the
-    plain version and its runs that the previous ``document.json`` held for the same
-    text, runs and language, without the runs while ``styles`` is off.
-
-    Parameters
-    ----------
-    units
-        Every unit, in reading order.
-    config
-        The run's settings.
-    plan
-        The plan, with every plain-version answer file the document uses and the
-        previous ``document.json``.
-
-    Returns
-    -------
-    tuple[list[Unit], list[AnswerRecord], list[ReviewIssue]]
-        The units with their plain versions, the record of each answer used in the
-        order of its first text, and each answer's check failures about the
-        document's texts and its verifier issues.
-    """
-
-    found = _plain_index(plan.plain_answers)
+    found = plain.found
     holders: dict[str, Unit] = {}
-    if config.plain_text:
-        base = _plain_base(config, pdf_sha256=plan.inputs.pdf_sha256)
-        changed = [
-            _plain_unit(unit, base=base, found=found, holders=holders) for unit in units
-        ]
-    else:
-        held = _held_plain(plan, found=found)
-        changed = [
-            _keep_plain(unit, held=held, holders=holders, styles=config.styles)
-            for unit in units
-        ]
+    changed = [
+        _plain_unit(unit, holders=holders, plain=plain, styles=styles) for unit in units
+    ]
     records: list[AnswerRecord] = []
     issues: list[ReviewIssue] = []
     for name in dict.fromkeys(
         found[key].fingerprint for key in holders if key in found
     ):
-        answer_file = plan.plain_answers[name]
+        selected = answers[name]
+        answer_file = selected.file
         used = {
             sent.key: holders[sent.key]
             for sent in answer_file.inputs.texts
             if sent.key in holders and found[sent.key].fingerprint == name
         }
         file = _answer_file(fingerprint=name, kind=_PLAIN_KIND)
-        checks = check_results(
-            mark_kept(
-                failures=run_plain_checks(
-                    answer=answer_file.kept, texts=answer_file.inputs.texts
-                ),
-                review=answer_file.verification,
-                saved=answer_file.checks,
-            ),
-            attempts=answer_file.attempts,
-        )
+        checks = [
+            AssemblyCheckResult.model_validate(check) for check in selected.checks
+        ]
         record = AnswerRecord(
             checks=checks,
             file=file,
@@ -507,7 +604,7 @@ async def _ask_breaks_and_chains(
     config: Config,
     model: StepModel | None,
     pdf_path: Path,
-) -> tuple["AssemblyPlan", dict[str, DecisionAnswerFile], dict[str, ChainAnswerFile]]:
+) -> tuple["AssemblyPlan", dict[str, DecisionAnswerFile], dict[str, FinishedChain]]:
     """Make the decisions, find the chains again from them, and join the chains.
 
     Only the decisions and chains with no saved answer are asked about, and those
@@ -528,7 +625,7 @@ async def _ask_breaks_and_chains(
 
     Returns
     -------
-    tuple[AssemblyPlan, dict[str, DecisionAnswerFile], dict[str, ChainAnswerFile]]
+    tuple[AssemblyPlan, dict[str, DecisionAnswerFile], dict[str, FinishedChain]]
         The plan with the chains the decisions give, whose chains to send are the
         ones asked about or reviewed, then each decision's and each chain's answer
         file by fingerprint.
@@ -541,7 +638,7 @@ async def _ask_breaks_and_chains(
         for planned in plan.decisions
         if planned.saved is not None
     }
-    new: dict[str, ChainAnswerFile] = {}
+    new: dict[str, FinishedChain] = {}
     if plan.decisions_to_send or plan.chains_to_send:
         if model is None:
             raise RuntimeError(
@@ -560,14 +657,14 @@ async def _ask_breaks_and_chains(
                     verify=plan.verify,
                     worker=worker,
                 )
-                plan = _with_decisions(
-                    plan, config=config, decision_answers=decision_answers
-                )
+                plan = _with_decisions(plan, decision_answers=decision_answers)
+                _select_chains(plan, folder=config.output_folder)
                 if plan.chains_to_send:
                     # Keep the outline and plain text in the forecast while
                     # only the joins are ready to send.
-                    plan = plan._with_text_requests(config=config)
+                    plan = plan._with_text_requests()
                     remaining = dataclasses.replace(plan, decisions=[])
+                    remaining._plan_writes(config.output_folder)
                     await model.model._plan(
                         chains=_chain_pages(remaining),
                         estimate=estimate_assembly(
@@ -592,9 +689,8 @@ async def _ask_breaks_and_chains(
     else:
         for planned in plan.chains:
             _log_chain(planned.context.chain, reused=True)
-    # A reviewed answer in new takes the place of the saved one without its review.
     chain_answers = {
-        planned.fingerprint: planned.saved
+        planned.fingerprint: FinishedChain(file=planned.saved)
         for planned in plan.chains
         if planned.saved is not None
     } | new
@@ -639,30 +735,41 @@ async def _ask_outline(
     answer_file = planned.saved
     if answer_file is None:
         result = await ask_outliner(
-            planned.context,
+            planned._request,
             config=config,
             model=model,
             on_attached=on_attached,
             pdf=pdf,
         )
         attempts = result.attempts
-        inputs = planned.text_inputs if result.as_text else planned.inputs
+        inputs = planned._request._inputs(as_text=result.as_text)
         answer_file = OutlineAnswerFile(
             answer=result.answer,
             answered_at=datetime.now(UTC),
             attempts=attempts,
             checks=check_results(result.failures, attempts=attempts),
-            fingerprint=_answer_fingerprint(inputs),
+            fingerprint=planned._keys[int(result.as_text)],
             inputs=inputs,
             kind=_OUTLINE_KIND,
             pydelity_version=version("pydelity"),
             schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
             verification=None,
         )
-        _write_answer(answer_file, folder=folder)
+        selected = planned._select(
+            exhausted=result.exhausted_strict, original=answer_file
+        )
+        if selected is None or selected.saved is None:
+            raise AssemblyError("Cannot validate the new outline.")._for_display()
+        planned = selected
+        answer_file = selected.saved
+        if config.verify_assembly and answer_file.verification is None:
+            name = answer_file_name(
+                fingerprint=answer_file.fingerprint, kind=_OUTLINE_KIND
+            )
+            publication._hold_judgment(path=folder / name, result=answer_file)
     if config.verify_assembly and answer_file.verification is None:
         verification = await verify_outline(
-            planned.context,
+            planned._request,
             answer=answer_file.answer,
             config=config,
             model=model,
@@ -670,7 +777,10 @@ async def _ask_outline(
             pdf=pdf,
         )
         answer_file = answer_file.model_copy(update={"verification": verification})
-        _write_answer(answer_file, folder=folder)
+    elif config.verify_assembly:
+        await model.model._reuse_review()
+    planned._bind()
+    _write_answer(answer_file, folder=folder)
     return dataclasses.replace(planned, saved=answer_file)
 
 
@@ -682,7 +792,7 @@ async def _ask_outline_and_plain(  # noqa: PLR0913 - the outline's and the batch
     on_attached: Callable[[PdfTransport], None],
     outline: "PlannedOutline | None",
     pdf: PdfInfo,
-) -> tuple["PlannedOutline | None", dict[str, PlainAnswerFile]]:
+) -> tuple["PlannedOutline | None", dict[str, CheckedBatch[PlainAnswerFile]]]:
     """Ask for the outline and plain versions, at most ``concurrent_requests`` at once.
 
     Each answer file is written as soon as its answer is accepted, so a run that
@@ -710,13 +820,13 @@ async def _ask_outline_and_plain(  # noqa: PLR0913 - the outline's and the batch
 
     Returns
     -------
-    tuple[PlannedOutline | None, dict[str, PlainAnswerFile]]
+    tuple[PlannedOutline | None, dict[str, CheckedBatch[PlainAnswerFile]]]
         The outline, with its answer as ``saved``, then each batch's new or
         reviewed answer file by the batch's fingerprint.
     """
 
     folder = config.output_folder / ASSEMBLY_FOLDER_NAME
-    found: dict[str, PlainAnswerFile] = {}
+    found: dict[str, CheckedBatch[PlainAnswerFile]] = {}
     limit = asyncio.Semaphore(model.concurrent_requests)
     made: list[PlannedOutline] = []
 
@@ -737,36 +847,14 @@ async def _ask_outline_and_plain(  # noqa: PLR0913 - the outline's and the batch
     async def simplify(planned: PlannedBatch) -> None:
         """Ask for a batch's plain versions once fewer than the limit are running."""
 
-        publication._target(
-            key=planned.fingerprint, label=f"batch {planned.batch.number}"
-        )
         async with limit:
-            answer_file = planned.saved
-            if answer_file is None:
-                result = await ask_simplifier(planned.batch, model=model)
-                attempts = result.attempts
-                answer_file = PlainAnswerFile(
-                    answer=result.answer,
-                    answered_at=datetime.now(UTC),
-                    attempts=attempts,
-                    checks=check_results(result.failures, attempts=attempts),
-                    fingerprint=planned.fingerprint,
-                    inputs=planned.inputs,
-                    kind=_PLAIN_KIND,
-                    pydelity_version=version("pydelity"),
-                    schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
-                    verification=None,
-                )
-                _write_answer(answer_file, folder=folder)
-            if config.verify_assembly and answer_file.verification is None:
-                verification = await verify_plain(
-                    planned.batch, answer=answer_file.answer, model=model
-                )
-                answer_file = answer_file.model_copy(
-                    update={"verification": verification}
-                )
-                _write_answer(answer_file, folder=folder)
-        found[planned.fingerprint] = answer_file
+            found[planned.fingerprint] = await _simplify(
+                folder=folder,
+                model=model,
+                planned=planned,
+                schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
+                verify=config.verify_assembly,
+            )
 
     jobs = [simplify(planned) for planned in batches]
     if outline is not None and _to_send(outline.saved, verify=config.verify_assembly):
@@ -838,29 +926,12 @@ def _assembly_jobs(plan: "AssemblyPlan") -> list[_Job]:
             )
         ]
     if plan.chains_to_send:
-        jobs = []
-        for item in plan.chains_to_send:
-            chain = item.context.chain
-            if item.saved and item.saved.windows:
-                jobs.extend(
-                    _Job(
-                        agent=VERIFIER,
-                        page_index=cut.first_page_index,
-                        target=_window_target(
-                            chain.unit_id,
-                            first=cut.first_page_index,
-                            last=cut.last_page_index,
-                        ),
-                    )
-                    for cut in item.saved.windows
-                )
-            else:
-                jobs.extend(
-                    _Job(
-                        agent=JOINER, page_index=chain.pages[0], target=chain.unit_id
-                    )._pending(answered=item.saved is not None, verify=plan.verify)
-                )
-        return jobs
+        return [
+            job
+            for item in plan.chains_to_send
+            for target, size in item._work
+            for job in target._pending(answered=size.answered, verify=plan.verify)
+        ]
     jobs = []
     if outline := plan.outline_to_send:
         jobs.extend(
@@ -879,135 +950,39 @@ def _batch_rules(inputs: PlainInputs) -> str:
     )
 
 
-def _build(  # noqa: PLR0913 - document inputs and logging
+def _build(
     plan: "AssemblyPlan",
     *,
-    config: Config,
     decision_answers: Mapping[str, DecisionAnswerFile],
     joined: _Joined,
     outline: "PlannedOutline | None",
-    quiet: bool = False,
+    plain: _PlainSelection,
 ) -> DocumentFile:
-    """Build the document from the units, the decisions, the outline and plain versions.
+    """Reconstruct every assembly field from the selected answers and pages.
 
-    The checks run again on each decision, on the outline and on each batch of plain
-    versions, the verifier's correction when it is used, and their failures are
-    listed, with the headings the outline leaves out and the contents entries and
-    bookmarks it matches to no heading. The problems the verifier found are listed
-    when its correction is not used. Every unit gets its section path, and every
-    text gets its plain version and any translation it can keep.
-
-    Parameters
-    ----------
-    plan
-        The plan, from `plan_assembly`, with no saved document to reuse, its chains
-        found from the decisions, and every plain-version answer file the document
-        uses.
-    config
-        The run's settings.
-    decision_answers
-        Each decision's answer file, by the decision's fingerprint.
-    joined
-        Every unit, built from the chains' answers.
-    outline
-        The outline, with its answer as ``saved``, or ``None`` when the document has
-        no heading units.
-    quiet
-        Skip the summary for an in-memory estimate.
-
-    Returns
-    -------
-    DocumentFile
-        The document, checked to hold every piece of page content once.
-
-    Raises
-    ------
-    AssemblyError
-        If the document does not hold every piece of page content once.
+    Apply translations separately so a held translation cannot affect a
+    printed unit, its physical evidence or the ordering of assembly issues.
     """
 
     pages = plan.pages
-    decisions: list[BreakDecision] = []
-    decision_issues: dict[int, list[ReviewIssue]] = {}
-    records: list[AnswerRecord] = []
-    for planned in plan.decisions:
-        index = planned.earlier_page_index
-        earlier, later = pages[index], pages[index + 1]
-        answer_file = decision_answers[planned.fingerprint]
-        decision = _decision(
-            answer_file,
-            earlier=earlier,
-            file=_answer_file(fingerprint=planned.fingerprint, kind=_DECISION_KIND),
-            later=later,
-        )
-        decisions.append(decision)
-        record = AnswerRecord(
-            checks=decision.checks,
-            file=decision.file,
-            kind=_DECISION_KIND,
-            page_index=index,
-            target=None,
-            verification=_outcome(answer_file.verification),
-        )
-        records.append(record)
-        decision_issues[index] = _decision_issues(
-            decision, earlier=earlier, later=later
-        ) + _verifier_issues(record, places=_item_places([earlier, later]))
-
-    # Each break's issues in break order: its decision's check failures and verifier
-    # issues, then the values of its effective verdict that assembly skips. The
-    # chains', the outline's and the plain versions' issues follow.
-    issues = [
-        issue
-        for link in plan.links
-        for issue in decision_issues.get(link.earlier_page_index, []) + link.issues
-    ]
+    decisions, records, issues = _decision_records(
+        answers=decision_answers, links=plan.links, pages=pages, planned=plan.decisions
+    )
     issues += joined.issues
     records += joined.records
-    found = Outline(left_out=[], nodes=[], unmatched=[])
-    if outline is not None and outline.saved is not None:
-        answer_file = outline.saved
-        kept = answer_file.kept
-        file = _answer_file(fingerprint=answer_file.fingerprint, kind=_OUTLINE_KIND)
-        checks = check_results(
-            mark_kept(
-                failures=run_outline_checks(answer=kept, context=outline.context),
-                review=answer_file.verification,
-                saved=answer_file.checks,
-            ),
-            attempts=answer_file.attempts,
-        )
-        record = AnswerRecord(
-            checks=checks,
-            file=file,
-            kind=_OUTLINE_KIND,
-            page_index=None,
-            target=None,
-            verification=_outcome(answer_file.verification),
-        )
-        records.append(record)
-        issues += _outline_issues(
-            kept, checks=checks, context=outline.context, file=file
-        )
-        issues += _verifier_issues(
-            record,
-            places={
-                unit.id: (unit.pieces[0].item, unit.pages[0])
-                for unit in outline.context.headings
-            },
-        )
-        issues += _pages_as_text_issues(answer_file, page_count=len(pages))
-        found = Outline.model_validate(kept.model_dump())
+    found, outline_records, outline_issues = _outline_result(outline)
+    records += outline_records
+    issues += outline_issues
 
     units, plain_records, plain_issues = _apply_plain(
-        section_paths(joined.units, outline=found), config=config, plan=plan
-    )
-    units, translation = _hold_translations(
-        units, config=config, previous=plan.previous
+        answers=plan.plain_answers,
+        plain=plain,
+        styles=plan.inputs.styles,
+        units=section_paths(outline=found, units=joined.units),
     )
     issues += plain_issues
     records += plain_records
-    keep_furniture = config.advanced.assembly.keep_page_furniture
+    keep_furniture = plan.inputs.keep_page_furniture
     flow = [unit for unit in units if keep_furniture or unit.role != ItemRole.ARTIFACT]
     furniture = (
         []
@@ -1019,34 +994,11 @@ def _build(  # noqa: PLR0913 - document inputs and logging
     unresolved = unresolved_figures(left_out=left_out, pages=pages, units=units)
     issues.extend(_figure_issue(link) for link in unresolved)
     issues.extend(
-        _ancestry_issues(containers=plan.containers, styles=config.styles, units=units)
+        _ancestry_issues(
+            containers=plan.containers, styles=plan.inputs.styles, units=units
+        )
     )
 
-    if not quiet:
-        split = sum(issue.check == "chain_split" for issue in issues)
-        skipped = sum(issue.check == "verdict_not_applied" for issue in issues)
-        logger.info(
-            "Assembly: {units} in the reading flow, {furniture} outside it, "
-            "{decisions}, {chains} ({split} split), {headings} in the outline, "
-            "{plain} with a plain version, {left} left out as repeats, "
-            "{skipped} not applied",
-            chains=_count(len(plan.chains), "chain"),
-            decisions=_count(len(decisions), "decision"),
-            furniture=_count(len(furniture), "page-furniture unit"),
-            headings=_count(len(found.nodes), "heading"),
-            left=_count(len(left_out), "piece"),
-            plain=_count(
-                sum(
-                    text.plain is not None
-                    for unit in units
-                    for text in unit_texts(unit)
-                ),
-                "text",
-            ),
-            skipped=_count(skipped, "verdict value"),
-            split=split,
-            units=_count(len(flow), "unit"),
-        )
     inputs = plan.inputs
     return DocumentFile(
         assembly=AssemblyRecord(
@@ -1054,8 +1006,13 @@ def _build(  # noqa: PLR0913 - document inputs and logging
             assembled_at=datetime.now(UTC),
             fingerprint=_document_fingerprint(inputs),
             inputs=inputs,
-            verified=config.verify_assembly
-            and all(record.verification is not None for record in records),
+            verified=plan.verify
+            and joined.reviewed
+            and all(
+                record.verification is not None
+                for record in records
+                if record.kind != _CHAIN_KIND
+            ),
         ),
         containers=plan.containers,
         decisions=decisions,
@@ -1068,7 +1025,7 @@ def _build(  # noqa: PLR0913 - document inputs and logging
         pdf_sha256=inputs.pdf_sha256,
         pydelity_version=version("pydelity"),
         schema_version=DOCUMENT_SCHEMA_VERSION,
-        translation=translation,
+        translation=None,
         units=flow,
         unresolved_figures=unresolved,
     )
@@ -1084,137 +1041,26 @@ def _chain_pages(plan: "AssemblyPlan") -> dict[str, tuple[int, ...]]:
 
 
 def _chain_inputs(
-    context: ChainContext,
-    *,
-    config: Config,
-    hashes: Mapping[int, str],
-    pdf_sha256: str,
+    context: ChainContext, *, assembly: AssemblyInputs, hashes: Mapping[int, str]
 ) -> ChainInputs:
-    """Collect what a chain's answer depends on.
-
-    Parameters
-    ----------
-    context
-        The chain's context.
-    config
-        The run's settings.
-    hashes
-        Each page's page file SHA-256, by page index.
-    pdf_sha256
-        The PDF's SHA-256 hex digest.
-
-    Returns
-    -------
-    ChainInputs
-        The inputs, as stored in the chain's answer file.
-    """
+    """Collect the chain inputs from the selected assembly and current pages."""
 
     chain = context.chain
     return ChainInputs(
-        instructions=config.advanced.assembly.instructions,
+        instructions=assembly.instructions,
         items=chain.items,
-        model=config.assembly_model.setting,
+        model=assembly.model,
         offered=context.offered,
         pages=[
             ChainPage(page_file_sha256=hashes[index], page_index=index)
             for index in chain.pages
         ],
-        pdf_sha256=pdf_sha256,
+        pdf_sha256=assembly.pdf_sha256,
         prompt_version=PROMPT_VERSION,
         rendering=RENDERING_SETTINGS,
-        settings=_settings(config),
+        settings=assembly.settings,
         verdicts=[link.verdict for link in context.links],
     )
-
-
-def _checked_chain(
-    file: ChainAnswerFile, *, context: ChainContext
-) -> tuple[ChainAnswerFile, list[AssemblyCheckResult]]:
-    """Check the kept join and restore the proposal if its correction now fails."""
-
-    if file.windows:
-        file = _checked_windows(context=context, file=file)
-    failures = run_checks(answer=file.kept, context=context)
-    review = file.verification
-    if review is not None and review.correction_applied and any(failures.values()):
-        rejected = _rejected_review(failures=failures, review=review)
-        file = file.model_copy(update={"verification": rejected})
-        failures = run_checks(answer=file.kept, context=context)
-    checks = check_results(
-        attempts=file.attempts,
-        failures=mark_kept(
-            failures=failures, review=file.verification, saved=file.checks
-        ),
-    )
-    return file, checks
-
-
-def _checked_plain(file: PlainAnswerFile) -> PlainAnswerFile:
-    """Recheck a saved correction before indexing either kind of plain version."""
-
-    review = file.verification
-    if review is None or not review.correction_applied:
-        return file
-    failures = run_plain_checks(
-        answer=file.kept, original=file.answer, texts=file.inputs.texts
-    )
-    if not any(failures.values()):
-        return file
-    rejected = _rejected_review(failures=failures, review=review)
-    return file.model_copy(update={"verification": rejected})
-
-
-def _checked_windows(
-    file: ChainAnswerFile, *, context: ChainContext
-) -> ChainAnswerFile:
-    """Check the retained sources before using a window that saw them."""
-
-    changed = False
-    units: list[ChainUnit] = []
-    windows = []
-    for saved in file.windows:
-        window = window_context(
-            context=context,
-            first_page_index=saved.first_page_index,
-            last_page_index=saved.last_page_index,
-            so_far=units,
-        )
-        if changed:
-            prompts = join_window(instructions=file.inputs.instructions, window=window)
-            if saved.fingerprint != prompt_hash(prompts, window.earlier):
-                # The incomplete chain will fail coverage and stay split.
-                break
-        kept = saved.answer
-        review = saved.verification
-        if (
-            review is not None
-            and review.correction_applied
-            and review.verdict.corrected is not None
-        ):
-            corrected = review.verdict.corrected
-            failures = run_window_checks(answer=corrected, window=window)
-            if any(failures.values()):
-                review = _rejected_review(failures=failures, review=review)
-                changed = True
-            else:
-                kept = corrected
-        windows.append(saved.model_copy(update={"verification": review}))
-        if not kept.joined:
-            return file.model_copy(update={"answer": kept, "windows": windows})
-        units = [*window.earlier, *kept.units]
-        # A later window can replace an invalid unit or drop a picture link.
-        # Stop at the same failed check as a fresh join.
-        if (
-            kept is saved.answer
-            and saved is not file.windows[-1]
-            and any(run_window_checks(answer=kept, window=window).values())
-        ):
-            changed = True
-            break
-    if not changed:
-        return file
-    answer = file.answer.model_copy(update={"units": units})
-    return file.model_copy(update={"answer": answer, "windows": windows})
 
 
 def _count(number: int, noun: str) -> str:
@@ -1234,6 +1080,75 @@ def _count(number: int, noun: str) -> str:
     """
 
     return f"{number} {noun}" + ("" if number == 1 else "s")
+
+
+def _current_decision(
+    *, folder: Path, records: Sequence[_Review], result: DecisionAnswerFile
+) -> bool:
+    """Require the current disagreement and its complete selected decision."""
+
+    inputs = result.inputs
+    index = inputs.earlier.page_index
+    data = publication.read(
+        break_file_path(earlier_page_index=index, output_folder=folder)
+    )
+    pair = BreakFile.model_validate_json(data, strict=True)
+    if (
+        pair.verification is None
+        or not pair.verification.differences
+        or pair.inputs.pdf_sha256 != inputs.pdf_sha256
+        or pair.inputs.earlier != inputs.earlier
+        or pair.inputs.later != inputs.later
+        or inputs.prompt_version != PROMPT_VERSION
+        or inputs.break_file_sha256 != f"sha256:{hashlib.sha256(data).hexdigest()}"
+    ):
+        return False
+    pages = [
+        PageFile.model_validate_json(
+            publication.read(page_file_path(output_folder=folder, page_index=number))
+        )
+        for number in (index, index + 1)
+    ]
+    planned = _plan_decision(
+        break_file=pair,
+        inputs=inputs,
+        pages=(pages[0], pages[1]),
+        source=_DecisionSource(file=result, records=records),
+    )
+    return planned.saved == result
+
+
+def _current_links(*, document: DocumentFile, folder: Path) -> bool:
+    """Rebuild the recorded assembly from its bound pages without opening the PDF."""
+
+    inputs = document.assembly.inputs
+    if document.page_count < 1 or len(inputs.files) != document.page_count * 2 - 1:
+        return False
+    pages = []
+    for index in range(document.page_count):
+        path = page_file_path(output_folder=folder, page_index=index)
+        page = _read_current(path)
+        if (
+            page is None
+            or page.page_index != index
+            or inputs.files.get(path.relative_to(folder).as_posix()) != page.sha256
+        ):
+            return False
+        pages.append(page)
+    breaks = _read_breaks(output_folder=folder, pages=pages, preview={})
+    if any(inputs.files.get(pair.name) != pair.sha256 for pair in breaks):
+        return False
+    plan = _plan_document(
+        breaks=breaks,
+        folder=folder,
+        inputs=inputs,
+        pages=pages,
+        previous=document,
+        quiet=True,
+        recorded=True,
+        verify=document.assembly.verified,
+    )
+    return _same_assembly(plan, document=document)
 
 
 def _damage(document: DocumentFile) -> str | None:
@@ -1335,7 +1250,23 @@ async def _decide_concurrently(  # noqa: PLR0913 - the pages and the step's shar
                     schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
                     verification=None,
                 )
-                _write_answer(answer_file, folder=folder)
+                if planned._source is not None:
+                    # A fresh answer can still match the proposal shown to a
+                    # previous reviewer. Check it before asking a second time.
+                    matched = planned._request._select(
+                        exhausted_strict=result.exhausted_strict,
+                        original=answer_file,
+                        source=planned._source,
+                    )
+                    if matched is not None:
+                        answer_file = matched
+                if verify and answer_file.verification is None:
+                    name = answer_file_name(
+                        fingerprint=planned.fingerprint, kind=_DECISION_KIND
+                    )
+                    publication._hold_judgment(path=folder / name, result=answer_file)
+                else:
+                    _write_answer(answer_file, folder=folder)
             if verify and answer_file.verification is None:
                 verification = await verify_decision(
                     planned.break_file,
@@ -1349,90 +1280,48 @@ async def _decide_concurrently(  # noqa: PLR0913 - the pages and the step's shar
                     update={"verification": verification}
                 )
                 _write_answer(answer_file, folder=folder)
+            elif verify:
+                await model.model._reuse_review(page_index=planned.earlier_page_index)
         found[planned.fingerprint] = answer_file
 
     await _run_all([decide(planned) for planned in decisions])
     return found
 
 
-def _decision(
-    answer_file: DecisionAnswerFile, *, earlier: PageFile, file: str, later: PageFile
-) -> BreakDecision:
-    """Record a decision for ``document.json``, with the checks run on it again.
+def _decision(answer_file: DecisionAnswerFile, *, file: str) -> BreakDecision:
+    """Record only the checks on the selected answer."""
 
-    The decision is the verifier's correction when it is used.
-
-    Parameters
-    ----------
-    answer_file
-        The decision's answer file.
-    earlier
-        The page file of the page before the break.
-    file
-        The answer file, relative to the output folder.
-    later
-        The page file of the page after the break.
-
-    Returns
-    -------
-    BreakDecision
-        The decision with its reason and each page-break check's result on it.
-    """
-
-    kept = answer_file.kept
+    review = answer_file.verification
+    checks = answer_file.checks
+    if review is not None and review.correction_applied:
+        # A correction is applied only after passing every check.
+        checks = break_check_results(
+            attempts=review.attempts, failures={check.name: [] for check in checks}
+        )
     return BreakDecision(
-        checks=break_check_results(
-            mark_kept(
-                failures=run_break_checks(earlier=earlier, later=later, verdict=kept),
-                review=answer_file.verification,
-                saved=answer_file.checks,
-            ),
-            attempts=answer_file.attempts,
-        ),
-        earlier_page_index=earlier.page_index,
+        checks=checks,
+        earlier_page_index=answer_file.inputs.earlier.page_index,
         file=file,
-        verdict=kept,
+        verdict=answer_file.kept,
     )
 
 
 def _decision_inputs(
-    current: _CurrentBreak,
-    *,
-    config: Config,
-    hashes: Mapping[int, str],
-    pdf_sha256: str,
+    current: _CurrentBreak, *, assembly: AssemblyInputs
 ) -> DecisionInputs:
-    """Collect what a decision on a break depends on.
+    """Use both checked page links and the bytes of the selected break."""
 
-    Parameters
-    ----------
-    current
-        The break's verdict file, with the SHA-256 of its bytes.
-    config
-        The run's settings.
-    hashes
-        Each page's page file SHA-256, by page index.
-    pdf_sha256
-        The PDF's SHA-256 hex digest.
-
-    Returns
-    -------
-    DecisionInputs
-        The inputs, as stored in the decision's answer file.
-    """
-
-    break_file = current.break_file
-    earlier, later = break_file.earlier_page_index, break_file.later_page_index
+    inputs = current.break_file.inputs
     return DecisionInputs(
         break_file_sha256=current.sha256,
-        earlier=BreakPage(page_file_sha256=hashes[earlier], page_index=earlier),
-        instructions=config.advanced.assembly.instructions,
-        later=BreakPage(page_file_sha256=hashes[later], page_index=later),
-        model=config.assembly_model.setting,
-        pdf_sha256=pdf_sha256,
+        earlier=inputs.earlier,
+        instructions=assembly.instructions,
+        later=inputs.later,
+        model=assembly.model,
+        pdf_sha256=assembly.pdf_sha256,
         prompt_version=PROMPT_VERSION,
         rendering=RENDERING_SETTINGS,
-        settings=_settings(config),
+        settings=assembly.settings,
     )
 
 
@@ -1468,6 +1357,69 @@ def _decision_issues(
         )
         for issue in check_issues(decision.checks, earlier=earlier, later=later)
     ]
+
+
+def _decision_records(
+    *,
+    answers: Mapping[str, DecisionAnswerFile],
+    links: Sequence[BreakLinks],
+    pages: Sequence[PageFile],
+    planned: Sequence["PlannedDecision"],
+) -> tuple[list[BreakDecision], list[AnswerRecord], list[ReviewIssue]]:
+    """Use the same decisions and issues for publication and inspection."""
+
+    decisions: list[BreakDecision] = []
+    decision_issues: dict[int, list[ReviewIssue]] = {}
+    records: list[AnswerRecord] = []
+    for one in planned:
+        index = one.earlier_page_index
+        earlier, later = pages[index], pages[index + 1]
+        answer_file = answers[one.fingerprint]
+        decision = _decision(
+            answer_file,
+            file=_answer_file(fingerprint=one.fingerprint, kind=_DECISION_KIND),
+        )
+        decisions.append(decision)
+        record = AnswerRecord(
+            checks=decision.checks,
+            file=decision.file,
+            kind=_DECISION_KIND,
+            page_index=index,
+            target=None,
+            verification=_outcome(answer_file.verification),
+        )
+        records.append(record)
+        decision_issues[index] = _decision_issues(
+            decision, earlier=earlier, later=later
+        ) + _verifier_issues(record, places=_item_places([earlier, later]))
+
+    # Each break's issues in break order: its decision's check failures and verifier
+    # issues, then the values of its effective verdict that assembly skips. The
+    # chains', the outline's and the plain versions' issues follow.
+    issues = [
+        issue
+        for link in links
+        for issue in decision_issues.get(link.earlier_page_index, []) + link.issues
+    ]
+    return decisions, records, issues
+
+
+def _decision_source(*, folder: Path, key: str, quiet: bool) -> _DecisionSource | None:
+    """Read only the owned candidate for this arbiter request."""
+
+    name = _answer_file(fingerprint=key, kind=_DECISION_KIND)
+    path = folder / name
+    candidate = publication._page_result(model_type=DecisionAnswerFile, path=path)
+    if candidate is not None:
+        file, records = candidate
+        return _DecisionSource(file=file, records=records)
+    if not quiet and publication.damaged(path):
+        warn(
+            f"Cannot validate {name}. Asking for its answer again.",
+            code="damaged_output",
+            details={"file": name},
+        )
+    return None
 
 
 def _document_fingerprint(inputs: AssemblyInputs) -> str:
@@ -1548,113 +1500,39 @@ def _held_key(text: Text) -> str:
 
 
 def _held_plain(
-    plan: "AssemblyPlan", *, found: Mapping[str, _FoundPlain]
-) -> dict[str, tuple[str, Text]]:
-    """Match held wording to the actual answer used for the same source.
+    *,
+    answers: Mapping[str, CheckedBatch[PlainAnswerFile]],
+    found: Mapping[str, _FoundPlain],
+    previous: DocumentFile | None,
+) -> dict[str, str]:
+    """Find the producing key for each previously displayed source variant."""
 
-    The new assembly instructions can differ from the ones that produced the
-    plain text. Use the saved batch inputs when looking up its language key.
-    """
-
-    previous = plan.previous
     if previous is None:
         return {}
-    inputs = {
-        sent.text: file.inputs
-        for file in plan.plain_answers.values()
-        for sent in file.inputs.texts
-    }
-    held: dict[str, tuple[str, Text]] = {}
+    inputs = previous.assembly.inputs
+    bases = (
+        [_plain_base(inputs)]
+        if inputs.plain_text
+        else [checked.file.inputs for checked in answers.values()]
+    )
+    held = {}
     for unit in [*previous.units, *previous.furniture]:
         for text in unit_texts(unit):
-            if text.plain is None or text.text not in inputs:
+            if text.plain is None:
                 continue
-            key = _plain_key(base=inputs[text.text], text=text)
-            answer = found.get(key)
-            if answer is None or not answer.given:
-                continue
-            value = text.text if answer.plain is None else answer.plain
-            runs = text.styles if answer.plain is None else answer.plain_styles
-            if value == text.plain and (
-                not text.plain_styles or runs == text.plain_styles
-            ):
-                held.setdefault(_held_key(text), (key, text))
+            for base in bases:
+                key = _plain_key(base=base, text=text)
+                answer = found.get(key)
+                if answer is None or not answer.given:
+                    continue
+                value = text.text if answer.plain is None else answer.plain
+                runs = text.styles if answer.plain is None else answer.plain_styles
+                if value == text.plain and text.plain_styles == (
+                    runs if inputs.styles else []
+                ):
+                    held[_held_key(text)] = key
+                    break
     return held
-
-
-def _held_translation(*, styles: bool, text: Text) -> dict[str, object] | None:
-    """Keep usable variants from a document that may predate the blank checks."""
-
-    if text.translation is None or _blank_replacement(
-        plain=False, source=text.text, value=text.translation
-    ):
-        return None
-    plain = text.translation_plain
-    if _blank_replacement(plain=True, source=text.translation, value=plain):
-        plain = None
-    return {
-        "translation": text.translation,
-        "translation_plain": plain,
-        "translation_plain_styles": text.translation_plain_styles
-        if styles and plain is not None
-        else [],
-        "translation_styles": text.translation_styles if styles else [],
-    }
-
-
-def _hold_translations(
-    units: Sequence[Unit], *, config: Config, previous: DocumentFile | None
-) -> tuple[list[Unit], TranslationRecord | None]:
-    """Give each text the translation the previous ``document.json`` held for it.
-
-    A text gets the translation and the translation's plain version, with their
-    runs while ``styles`` is on, held for the same text, runs and language.
-
-    Parameters
-    ----------
-    units
-        Every unit, in reading order.
-    config
-        Keep translations when translation is off or the target is unchanged.
-        Keep their runs only when ``styles`` is on.
-    previous
-        The previous document, or ``None`` with ``overwrite`` or when there is none.
-
-    Returns
-    -------
-    tuple[list[Unit], TranslationRecord | None]
-        The units and the source record for matching translations. Publication
-        checks which answers still apply before making the document available.
-    """
-
-    record = None if previous is None else previous.translation
-    if previous is None or record is None:
-        return list(units), None
-    if config.translate_to is not None and config.translate_to != record.language:
-        return list(units), None
-
-    held: dict[str, dict[str, object]] = {}
-    for unit in [*previous.units, *previous.furniture]:
-        for text in unit_texts(unit):
-            found = _held_translation(styles=config.styles, text=text)
-            if found is not None:
-                held.setdefault(_held_key(text), found)
-    kept = 0
-
-    def keep(text: Text) -> Text:
-        """Give one text its held translation, if there is one."""
-
-        nonlocal kept
-        found = held.get(_held_key(text))
-        if found is None:
-            return text
-        kept += 1
-        return text.model_copy(update=found)
-
-    changed = [map_texts(unit, keep) for unit in units]
-    if not kept:
-        return changed, None
-    return changed, record.model_copy(update={"fingerprint": None})
 
 
 def _in_page_order(
@@ -1709,6 +1587,35 @@ def _item_places(pages: Sequence[PageFile]) -> dict[str, tuple[str, int]]:
     }
 
 
+def _join(
+    chains: Sequence["PlannedChain"],
+    *,
+    chain_answers: Mapping[str, ChainAnswerFile],
+    containers: Sequence[DocumentContainer],
+    links: Sequence[BreakLinks],
+    pages: Sequence[PageFile],
+) -> _Joined:
+    """Reuse the local joins only for the same evidence and kept answers."""
+
+    key = prompt_hash(
+        [(chain.fingerprint, chain.context) for chain in chains],
+        chain_answers,
+        containers,
+        links,
+        pages,
+    )
+    joined = publication._joins()
+    if key not in joined:
+        joined[key] = _join_units(
+            chains,
+            chain_answers=chain_answers,
+            containers=containers,
+            links=links,
+            pages=pages,
+        )
+    return joined[key]
+
+
 def _join_units(
     chains: Sequence["PlannedChain"],
     *,
@@ -1757,7 +1664,7 @@ def _join_units(
         answer_file = chain_answers.get(planned.fingerprint)
         if answer_file is None:
             continue
-        answer_file, checks = _checked_chain(context=planned.context, file=answer_file)
+        checks = _kept_checks(answer_file)
         kept = answer_file.kept
         file = _answer_file(fingerprint=planned.fingerprint, kind=_CHAIN_KIND)
         chain = planned.context.chain
@@ -1808,95 +1715,11 @@ def _join_units(
         issues=issues,
         left_out=left_out,
         records=records,
+        reviewed=all(_reviewed(file) for file in chain_answers.values()),
         units=link_captions(
             in_reading_order(units, pages=pages), links=links, pages=pages
         ),
     )
-
-
-async def _join_chain(
-    planned: "PlannedChain",
-    *,
-    folder: Path,
-    images: list[UprightImage],
-    model: StepModel,
-    verify: bool,
-) -> ChainAnswerFile:
-    """Ask the model how a chain's items join, and write its answer file.
-
-    When the request with every page is too long for the model, the chain is joined
-    in windows of pages, each reviewed as it is joined when ``verify`` is set.
-
-    Parameters
-    ----------
-    planned
-        The chain.
-    folder
-        Assembly's folder in the output folder.
-    images
-        The upright image of each of the chain's pages, in page order.
-    model
-        The step's model and settings.
-    verify
-        Whether assembly's verifier is on.
-
-    Returns
-    -------
-    ChainAnswerFile
-        The answer file, as written, with no review of the whole answer.
-
-    Raises
-    ------
-    AssemblyError
-        If the joiner or the verifier gives no usable answer.
-    ProviderError
-        If a request fails for another reason than its length, or a window of two
-        pages or a verifier's request about a window is too long.
-    """
-
-    windows: list[ChainWindow] = []
-    error = None
-    result = None
-    if planned.saved is None:
-        try:
-            result = await ask_joiner(planned.context, images=images, model=model)
-        except ProviderError as failure:
-            error = failure
-    if result is None:
-        joined = await join_in_windows(
-            planned.context,
-            error=error,
-            images=images,
-            model=model,
-            saved=[] if planned.saved is None else planned.saved.windows,
-            verify=verify,
-        )
-        answer, attempts, windows = joined.answer, joined.attempts, joined.windows
-        # Only the final window can have checked the complete join.
-        last = windows[-1]
-        failures = mark_kept(
-            failures=run_checks(answer=answer, context=planned.context),
-            saved=last.checks
-            if last.last_page_index == planned.context.chain.pages[-1]
-            else (),
-        )
-    else:
-        answer, attempts, failures = result.answer, result.attempts, result.failures
-    answer_file = ChainAnswerFile(
-        answer=answer,
-        answered_at=datetime.now(UTC),
-        attempts=attempts,
-        checks=check_results(failures, attempts=attempts),
-        fingerprint=planned.fingerprint,
-        inputs=planned.inputs,
-        kind=_CHAIN_KIND,
-        pydelity_version=version("pydelity"),
-        schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
-        verification=None,
-        windows=windows,
-    )
-    _write_answer(answer_file, folder=folder)
-    return answer_file
 
 
 async def _join_concurrently(  # noqa: PLR0913 - the step's shared parts
@@ -1907,7 +1730,7 @@ async def _join_concurrently(  # noqa: PLR0913 - the step's shared parts
     model: StepModel,
     verify: bool,
     worker: PdfWorker,
-) -> dict[str, ChainAnswerFile]:
+) -> dict[str, FinishedChain]:
     """Ask the model about chains, at most ``concurrent_requests`` at once.
 
     Each answer file is written as soon as its answer is accepted, so a run that
@@ -1932,11 +1755,11 @@ async def _join_concurrently(  # noqa: PLR0913 - the step's shared parts
 
     Returns
     -------
-    dict[str, ChainAnswerFile]
+    dict[str, FinishedChain]
         Each new or reviewed chain's answer file, by the chain's fingerprint.
     """
 
-    found: dict[str, ChainAnswerFile] = {}
+    found: dict[str, FinishedChain] = {}
 
     async def join(planned: PlannedChain) -> None:
         """Ask about a chain once fewer than the limit are running."""
@@ -1948,53 +1771,53 @@ async def _join_concurrently(  # noqa: PLR0913 - the step's shared parts
                 )
                 for page in planned.context.pages
             ]
-            answer_file = planned.saved
-            if answer_file is None or answer_file.windows:
-                answer_file = await _join_chain(
-                    planned, folder=folder, images=images, model=model, verify=verify
-                )
-            if verify and not _reviewed(answer_file):
-                verification = await verify_chain(
-                    planned.context,
-                    answer=answer_file.answer,
-                    images=images,
-                    model=model,
-                )
-                answer_file = answer_file.model_copy(
-                    update={"verification": verification}
-                )
-                _write_answer(answer_file, folder=folder)
-        found[planned.fingerprint] = answer_file
+            joined = await planned.join(
+                folder=folder, images=images, model=model, verify=verify
+            )
+            _write_answer(joined.file, folder=folder)
+        found[planned.fingerprint] = joined
 
     await _run_all([join(planned) for planned in chains])
     return found
 
 
-def _keep_plain(
-    unit: Unit,
+def _layout(
     *,
-    held: Mapping[str, tuple[str, Text]],
-    holders: dict[str, Unit],
-    styles: bool,
-) -> Unit:
-    """Register the new location of each retained plain version."""
+    break_files: Sequence[BreakFile],
+    decisions: Mapping[int, BreakVerdict],
+    hashes: Mapping[int, str],
+    pages: Sequence[PageFile],
+    undecided: Collection[int],
+) -> _Layout:
+    """Apply each selection of verdicts to the bound page bytes once."""
 
-    def keep(text: Text) -> Text:
-        """Copy the version only when its source still matches."""
+    layouts = publication._layouts()
+    key = prompt_hash(hashes, break_files, decisions, sorted(undecided))
+    if key in layouts:
+        return layouts[key]
 
-        match = held.get(_held_key(text))
-        if match is None:
-            return text
-        key, old = match
-        holders.setdefault(key, unit)
-        return text.model_copy(
-            update={
-                "plain": old.plain,
-                "plain_styles": old.plain_styles if styles else [],
-            }
+    links = []
+    for break_file in break_files:
+        index = break_file.earlier_page_index
+        if index in undecided:
+            continue
+        decision = decisions.get(index)
+        links.append(
+            apply_verdict(
+                break_file.verdict if decision is None else decision,
+                decided=decision is not None,
+                earlier=pages[index],
+                later=pages[index + 1],
+            )
         )
-
-    return map_texts(unit, keep)
+    shifts, links = level_shifts(links, pages=pages)
+    containers = merge_containers(links=links, pages=pages)
+    contexts = [
+        chain_context(chain, links=links, pages=pages, shifts=shifts)
+        for chain in find_chains(containers=containers, links=links, pages=pages)
+    ]
+    layouts[key] = _Layout(containers=containers, contexts=contexts, links=links)
+    return layouts[key]
 
 
 def _log_chain(chain: Chain, *, reused: bool) -> None:
@@ -2061,6 +1884,33 @@ def _log_decision(planned: "PlannedDecision", *, reused: bool) -> None:
         number=number,
         outcome="decision reused" if reused else "asking the model to decide",
         places=_count(count, "place"),
+    )
+
+
+def _log_document(document: DocumentFile, *, chains: int) -> None:
+    """Summarize the selected assembly, including a cached reconstruction."""
+
+    issues = document.issues
+    units = [*document.units, *document.furniture]
+    split = sum(issue.check == "chain_split" for issue in issues)
+    skipped = sum(issue.check == "verdict_not_applied" for issue in issues)
+    logger.info(
+        "Assembly: {units} in the reading flow, {furniture} outside it, "
+        "{decisions}, {chains} ({split} split), {headings} in the outline, "
+        "{plain} with a plain version, {left} left out as repeats, "
+        "{skipped} not applied",
+        chains=_count(chains, "chain"),
+        decisions=_count(len(document.decisions), "decision"),
+        furniture=_count(len(document.furniture), "page-furniture unit"),
+        headings=_count(len(document.outline.nodes), "heading"),
+        left=_count(len(document.left_out), "piece"),
+        plain=_count(
+            sum(text.plain is not None for unit in units for text in unit_texts(unit)),
+            "text",
+        ),
+        skipped=_count(skipped, "verdict value"),
+        split=split,
+        units=_count(len(document.units), "unit"),
     )
 
 
@@ -2255,6 +2105,70 @@ def _outline_issues(
     return issues
 
 
+def _outline_result(
+    outline: "PlannedOutline | None",
+) -> tuple[Outline, list[AnswerRecord], list[ReviewIssue]]:
+    """Use the same headings, omission reasons and diagnostics on build and load."""
+
+    records: list[AnswerRecord] = []
+    issues: list[ReviewIssue] = []
+    found = Outline(left_out=[], nodes=[], unmatched=[])
+    if outline is not None and outline.saved is not None:
+        answer_file = outline.saved
+        kept = answer_file.kept
+        file = _answer_file(fingerprint=answer_file.fingerprint, kind=_OUTLINE_KIND)
+        checks = _kept_checks(answer_file)
+        record = AnswerRecord(
+            checks=checks,
+            file=file,
+            kind=_OUTLINE_KIND,
+            page_index=None,
+            target=None,
+            verification=_outcome(answer_file.verification),
+        )
+        records.append(record)
+        issues += _outline_issues(
+            kept, checks=checks, context=outline.context, file=file
+        )
+        issues += _verifier_issues(
+            record,
+            places={
+                unit.id: (unit.pieces[0].item, unit.pages[0])
+                for unit in outline.context.headings
+            },
+        )
+        issues += _pages_as_text_issues(
+            answer_file, page_count=len(outline.context.pages)
+        )
+        found = Outline.model_validate(kept.model_dump())
+
+    return found, records, issues
+
+
+def _outline_sources(folder: Path, *, quiet: bool) -> dict[str, _OutlineSource]:
+    """Collect intact submissions, including those awaiting a required review."""
+
+    sources = {}
+    for path in sorted(folder.glob("outline-*.json")):
+        candidate = publication._page_result(model_type=OutlineAnswerFile, path=path)
+        if candidate is None:
+            if not quiet and publication.damaged(path):
+                warn(
+                    f"Cannot validate {path.name}. Asking for its answer again.",
+                    code="damaged_output",
+                    details={"file": f"{folder.name}/{path.name}"},
+                )
+            continue
+        file, records = candidate
+        if (
+            file.inputs.prompt_version == PROMPT_VERSION
+            and file.schema_version.partition(".")[0]
+            == ASSEMBLY_ANSWER_SCHEMA_VERSION.partition(".")[0]
+        ):
+            sources[file.fingerprint] = _OutlineSource(file=file, records=records)
+    return sources
+
+
 def _pages_as_text_issues(
     answer_file: OutlineAnswerFile, *, page_count: int
 ) -> list[ReviewIssue]:
@@ -2286,34 +2200,23 @@ def _pages_as_text_issues(
     ]
 
 
-def _plain_base(config: Config, *, pdf_sha256: str) -> PlainInputs:
-    """Collect what every batch of plain versions depends on, besides its texts.
-
-    Parameters
-    ----------
-    config
-        The run's settings.
-    pdf_sha256
-        The PDF's SHA-256 hex digest.
-
-    Returns
-    -------
-    PlainInputs
-        The inputs, with no texts.
-    """
+def _plain_base(inputs: AssemblyInputs) -> PlainInputs:
+    """Use the same assembly settings for planning, selection and inspection."""
 
     return PlainInputs(
-        instructions=config.advanced.assembly.instructions,
-        model=config.assembly_model.setting,
-        pdf_sha256=pdf_sha256,
+        instructions=inputs.instructions,
+        model=inputs.model,
+        pdf_sha256=inputs.pdf_sha256,
         prompt_version=PROMPT_VERSION,
-        settings=_settings(config),
-        styles=config.styles,
+        settings=inputs.settings,
+        styles=inputs.styles,
         texts=[],
     )
 
 
-def _plain_index(answers: Mapping[str, PlainAnswerFile]) -> dict[str, _FoundPlain]:
+def _plain_index(
+    answers: Mapping[str, CheckedBatch[PlainAnswerFile]],
+) -> dict[str, _FoundPlain]:
     """Find each text's plain version in the saved answers, by the text's key.
 
     Parameters
@@ -2330,9 +2233,9 @@ def _plain_index(answers: Mapping[str, PlainAnswerFile]) -> dict[str, _FoundPlai
     """
 
     found: dict[str, _FoundPlain] = {}
-    for name, answer_file in answers.items():
-        given = _plain_texts(answer_file)
-        for sent in answer_file.inputs.texts:
+    for name, checked in preferred_batches(answers):
+        given = _plain_texts(checked.file)
+        for sent in checked.members:
             held = found.get(sent.key)
             answered = given.get(sent.id)
             if held is None or (not held.given and answered is not None):
@@ -2380,8 +2283,19 @@ def _plain_issues(
     for result in checks:
         for failure in result.failures:
             text = sent.get(str(failure.details.get("id")))
-            unit = None if text is None else holders.get(text.key)
-            if text is None or unit is None:
+            if text is None:
+                issues.append(
+                    batch_issue(
+                        check=result.name,
+                        failure=failure,
+                        file=file,
+                        kind=_PLAIN_KIND,
+                        step="assembly",
+                    )
+                )
+                continue
+            unit = holders.get(text.key)
+            if unit is None:
                 continue
             page = unit.pages[0]
             snippet = textwrap.shorten(text.text, placeholder=" ...", width=60)
@@ -2433,10 +2347,37 @@ def _plain_key(text: Text, *, base: PlainInputs) -> str:
             "prompt_sha256": _batch_rules(base),
             "language": text._language_key,
             "schema_version": ASSEMBLY_ANSWER_SCHEMA_VERSION,
+            "step": "assembly",
             "styles": [run.model_dump(mode="json") for run in text.styles],
             "text": text.text,
         }
     )
+
+
+def _plain_selection(plan: "AssemblyPlan", *, units: Sequence[Unit]) -> _PlainSelection:
+    """Select only wording that contributes to the reconstructed units."""
+
+    found = _plain_index(plan.plain_answers)
+    base = _plain_base(plan.inputs)
+    held = (
+        {}
+        if plan.inputs.plain_text
+        else _held_plain(
+            answers=plan.plain_answers, found=found, previous=plan.previous
+        )
+    )
+    keys = {}
+    for unit in units:
+        for text in unit_texts(unit):
+            source = _held_key(text)
+            key = (
+                _plain_key(base=base, text=text)
+                if plan.inputs.plain_text
+                else held.get(source)
+            )
+            if key is not None and key in found:
+                keys[source] = key
+    return _PlainSelection(found={key: found[key] for key in keys.values()}, keys=keys)
 
 
 def _plain_texts(file: PlainAnswerFile) -> dict[str, PlainText]:
@@ -2455,196 +2396,145 @@ def _plain_texts(file: PlainAnswerFile) -> dict[str, PlainText]:
 def _plain_unit(
     unit: Unit,
     *,
-    base: PlainInputs,
-    found: Mapping[str, _FoundPlain],
     holders: dict[str, Unit],
+    plain: _PlainSelection,
+    styles: bool,
 ) -> Unit:
-    """Give each of a unit's texts the plain version its key finds.
-
-    A text whose answer gives ``null`` gets the text itself and its runs. A text
-    with no answer, or one the model missed, gets none.
-
-    Parameters
-    ----------
-    unit
-        The unit.
-    base
-        What every batch depends on, besides its texts.
-    found
-        Each text's plain version in the saved answers, by the text's key.
-    holders
-        The first unit that holds each text, by the text's key. The unit is added
-        for each of its texts not there yet.
-
-    Returns
-    -------
-    Unit
-        The unit with its plain versions.
-    """
+    """Rebuild each version from its checked answer, including restored runs."""
 
     def change(text: Text) -> Text:
-        """Give one text its plain version."""
+        """Keep a reference to omissions and copy the source on a null answer."""
 
-        key = _plain_key(text, base=base)
-        holders.setdefault(key, unit)
-        held = found.get(key)
-        if held is None or not held.given:
+        key = plain.keys.get(_held_key(text))
+        if key is None:
             return text
-        if held.plain is None:
-            return text.model_copy(
-                update={"plain": text.text, "plain_styles": text.styles}
-            )
+        holders.setdefault(key, unit)
+        answer = plain.found[key]
+        if not answer.given:
+            return text
+        value = text.text if answer.plain is None else answer.plain
+        runs = text.styles if answer.plain is None else answer.plain_styles
         return text.model_copy(
-            update={"plain": held.plain, "plain_styles": held.plain_styles}
+            update={"plain": value, "plain_styles": runs if styles else []}
         )
 
     return map_texts(unit, change)
 
 
-def _plan_chains(  # noqa: PLR0913 - the verdicts, the pages and the saved answers
+def _plan_chains(  # noqa: PLR0913 - selected inputs, verdicts and reusable answers
     *,
-    answers: Mapping[str, ChainAnswerFile],
+    answers: dict[str, ChainSource],
+    assembly: AssemblyInputs,
     break_files: Sequence[BreakFile],
-    config: Config,
     decisions: Mapping[int, BreakVerdict],
     hashes: Mapping[int, str],
     pages: Sequence[PageFile],
-    pdf_sha256: str,
     undecided: Collection[int],
+    verify: bool,
 ) -> tuple[list[BreakLinks], list[DocumentContainer], list["PlannedChain"]]:
-    """Apply the effective verdicts and find the chains, with their saved answers.
+    """Apply settled verdicts and cumulative level shifts before finding chains.
 
-    Parameters
-    ----------
-    answers
-        The saved chain answer files, by fingerprint.
-    break_files
-        Every break's verdict file, in break order.
-    config
-        The run's settings.
-    decisions
-        The decision on each break that has one, by the page before the break. Every
-        other break's effective verdict is its kept verdict.
-    hashes
-        Each page's page file SHA-256, by page index.
-    pages
-        Every page's page file, in page order.
-    pdf_sha256
-        The PDF's SHA-256 hex digest.
-    undecided
-        The breaks, by the page before each, whose decision is still to be made.
-        Their kept verdicts stand in for now, for the cost estimate, and a chain
-        across one of them is counted as one to ask about.
-
-    Returns
-    -------
-    tuple[list[BreakLinks], list[DocumentContainer], list[PlannedChain]]
-        Each break's values that apply, the document containers, and the chains in
-        reading order of their first item. A chain joined in windows that no
-        verifier reviewed has no saved answer while assembly's verifier is on.
+    An unresolved disagreement can change adjacent chains. Leave that link
+    open in estimates and rebuild the plan after arbitration.
     """
 
-    links = []
-    for break_file in break_files:
-        index = break_file.earlier_page_index
-        decision = decisions.get(index)
-        links.append(
-            apply_verdict(
-                break_file.verdict if decision is None else decision,
-                decided=decision is not None,
-                earlier=pages[index],
-                later=pages[index + 1],
-            )
-        )
-    shifts, links = level_shifts(links, pages=pages)
-    containers = merge_containers(links=links, pages=pages)
+    layout = _layout(
+        break_files=break_files,
+        decisions=decisions,
+        hashes=hashes,
+        pages=pages,
+        undecided=undecided,
+    )
     planned = []
-    for chain in find_chains(containers=containers, links=links, pages=pages):
-        context = chain_context(chain, links=links, pages=pages, shifts=shifts)
-        inputs = _chain_inputs(
-            context, config=config, hashes=hashes, pdf_sha256=pdf_sha256
-        )
-        expected = _answer_fingerprint(
-            inputs, messages=join_chain(context, instructions=inputs.instructions)
-        )
-        publication._target(key=expected, label=chain.unit_id)
-        crosses_undecided = any(
-            index in undecided for index in range(chain.pages[0], chain.pages[-1])
-        )
-        saved = None if crosses_undecided else answers.get(expected)
+    for context in layout.contexts:
+        inputs = _chain_inputs(context, assembly=assembly, hashes=hashes)
         planned.append(
-            PlannedChain(
-                context=context, fingerprint=expected, inputs=inputs, saved=saved
-            )
+            plan_chain(context, inputs=inputs, sources=answers, verify=verify)
         )
-    return links, containers, planned
+    return layout.links, layout.containers, planned
 
 
-def _plan_decisions(  # noqa: PLR0913 - inputs and both pages of each break
+def _plan_decision(  # noqa: PLR0913 - published source or folder to plan
+    *,
+    break_file: BreakFile,
+    folder: Path | None = None,
+    inputs: DecisionInputs,
+    pages: tuple[PageFile, PageFile],
+    quiet: bool = True,
+    source: _DecisionSource | None = None,
+) -> "PlannedDecision":
+    """Prepare the request once per pair and reselect when its proof changes.
+
+    The inputs bind both page files and the break. Inspection supplies the
+    recorded source directly. Planning finds it by the prepared request.
+    """
+
+    earlier, later = pages
+    images = (_visible(earlier), _visible(later))
+    plans = publication._decision_plans()
+    key = prompt_hash(inputs, images)
+    prior = plans.get(key)
+    if prior is None:
+        request = _DecisionRequest(
+            earlier=earlier,
+            images=images,
+            inputs=inputs,
+            later=later,
+            prompts=decide_break(
+                break_file,
+                earlier=earlier,
+                instructions=inputs.instructions,
+                later=later,
+            ),
+        )
+        expected = request._fingerprint(None)
+    else:
+        request = prior._request
+        expected = prior.fingerprint
+
+    if folder is not None:
+        source = _decision_source(folder=folder, key=expected, quiet=quiet)
+    if source is not None and (
+        source.file.inputs.prompt_version != inputs.prompt_version
+        or source.file.schema_version.partition(".")[0]
+        != ASSEMBLY_ANSWER_SCHEMA_VERSION.partition(".")[0]
+    ):
+        source = None
+    if prior is not None and prior._source == source:
+        return prior
+
+    plans[key] = PlannedDecision(
+        _request=request,
+        _source=source,
+        break_file=break_file,
+        fingerprint=expected,
+        saved=request._stored(expected=expected, source=source),
+    )
+    return plans[key]
+
+
+def _plan_decisions(
     breaks: Sequence[_CurrentBreak],
     *,
-    config: Config,
-    found: Mapping[str, DecisionAnswerFile],
-    hashes: Mapping[int, str],
+    assembly: AssemblyInputs,
+    folder: Path | None,
     pages: Sequence[PageFile],
-    pdf_sha256: str,
+    quiet: bool,
 ) -> list["PlannedDecision"]:
-    """Find the breaks whose two judgments differ, each with its saved decision.
-
-    Parameters
-    ----------
-    breaks
-        Every break's verdict file, in break order.
-    config
-        The run's settings.
-    found
-        The saved decision answer files, by fingerprint.
-    hashes
-        Each page's page file SHA-256, by page index.
-    pages
-        The page files shown to the arbiter.
-    pdf_sha256
-        The PDF's SHA-256 hex digest.
-
-    Returns
-    -------
-    list[PlannedDecision]
-        One decision per break whose verifier ran and found differences, in break
-        order.
-    """
+    """Select one decision per current disagreement before planning joins."""
 
     planned = []
     for current in breaks:
-        verification = current.break_file.verification
-        if verification is None or not verification.differences:
+        pair = current.break_file
+        if pair.verification is None or not pair.verification.differences:
             continue
-        inputs = _decision_inputs(
-            current, config=config, hashes=hashes, pdf_sha256=pdf_sha256
-        )
-        expected = _answer_fingerprint(
-            inputs,
-            messages=decide_break(
-                current.break_file,
-                earlier=pages[inputs.earlier.page_index],
-                instructions=inputs.instructions,
-                later=pages[inputs.later.page_index],
-            ),
-        )
-        saved = found.get(expected)
-        if saved is None and config.verify_assembly:
-            saved = publication._unverified_judgment(
-                expected=expected,
-                model_type=DecisionAnswerFile,
-                path=config.output_folder
-                / _answer_file(fingerprint=expected, kind=_DECISION_KIND),
-                schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
-            )
         planned.append(
-            PlannedDecision(
-                break_file=current.break_file,
-                fingerprint=expected,
-                inputs=inputs,
-                saved=saved,
+            _plan_decision(
+                break_file=pair,
+                folder=folder,
+                inputs=_decision_inputs(current, assembly=assembly),
+                pages=(pages[pair.earlier_page_index], pages[pair.later_page_index]),
+                quiet=quiet,
             )
         )
     return planned
@@ -2656,41 +2546,131 @@ def _plain_jobs(batches: Sequence["PlannedBatch"], *, verify: bool) -> list[_Job
     return [
         job
         for item in batches
-        for job in _Job(agent=SIMPLIFIER, target=f"batch {item.batch.number}")._pending(
+        for job in _Job(agent=SIMPLIFIER, target=item.batch._target)._pending(
             answered=item.saved is not None, verify=verify
         )
     ]
 
 
+def _plan_document(  # noqa: PLR0913 - recorded or requested selection
+    *,
+    breaks: Sequence[_CurrentBreak],
+    folder: Path | None,
+    inputs: AssemblyInputs,
+    pages: Sequence[CurrentPage],
+    previous: DocumentFile | None,
+    quiet: bool,
+    recorded: bool,
+    verify: bool,
+) -> "AssemblyPlan":
+    """Select every contribution from the same page and break evidence.
+
+    Inspection uses the recorded settings and contributing wording files.
+    A new plan can use other checked batches when plain text is enabled.
+    """
+
+    break_files = [current.break_file for current in breaks]
+    hashes = {page.page_index: page.sha256 for page in pages}
+    page_files = [page.page_file for page in pages]
+    decisions = _plan_decisions(
+        breaks,
+        assembly=inputs,
+        folder=folder,
+        pages=page_files,
+        quiet=quiet,
+    )
+    answers_folder = folder / ASSEMBLY_FOLDER_NAME if folder is not None else None
+    chain_answers = (
+        {} if answers_folder is None else chain_sources(answers_folder, quiet=quiet)
+    )
+    outline_answers = (
+        {} if answers_folder is None else _outline_sources(answers_folder, quiet=quiet)
+    )
+    retained = (
+        {
+            record.file
+            for record in previous.assembly.answers
+            if record.kind == _PLAIN_KIND
+        }
+        if previous is not None
+        else set()
+    )
+    plain_answers = (
+        {}
+        if answers_folder is None or not (inputs.plain_text or retained)
+        else checked_batches(
+            files=retained if recorded or not inputs.plain_text else None,
+            folder=answers_folder,
+            model_type=PlainAnswerFile,
+            quiet=quiet or not inputs.plain_text,
+            schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
+        )
+    )
+    # A checked arbiter proposal can size the provisional joins. Resolve
+    # its review before selecting any chain for publication or dispatch.
+    undecided = [
+        planned.earlier_page_index for planned in decisions if planned.saved is None
+    ]
+    links, containers, chains = _plan_chains(
+        answers=chain_answers,
+        assembly=inputs,
+        break_files=break_files,
+        decisions={
+            planned.earlier_page_index: planned.saved.kept
+            for planned in decisions
+            if planned.saved is not None
+        },
+        hashes=hashes,
+        pages=page_files,
+        undecided=undecided,
+        verify=verify,
+    )
+    plan = AssemblyPlan(
+        break_files=break_files,
+        chain_answers=chain_answers,
+        chains=chains,
+        containers=containers,
+        decisions=decisions,
+        hashes=hashes,
+        inputs=inputs,
+        links=links,
+        outline=None,
+        outline_answers=outline_answers,
+        pages=page_files,
+        plain_answers=plain_answers,
+        plain_batches=[],
+        previous=previous,
+        saved=None,
+        verify=verify,
+    )
+    if not quiet:
+        pending = len(plan.decisions_to_send)
+        if decisions:
+            logger.info(
+                "Assembly: {decisions}, {reused} reused, {asked} to make",
+                asked=pending,
+                decisions=_count(len(decisions), "decision"),
+                reused=len(decisions) - pending,
+            )
+        if pending:
+            logger.info("Assembly: the chains are found once the decisions are made")
+        else:
+            _log_chains(chains)
+    return plan._with_text_requests()
+
+
 def _plan_outline(
     units: Sequence[Unit],
     *,
-    answers: Mapping[str, OutlineAnswerFile],
-    config: Config,
+    answers: Mapping[str, _OutlineSource],
     inputs: AssemblyInputs,
     pages: Sequence[PageFile],
+    verify: bool,
 ) -> "PlannedOutline | None":
-    """Find the outline's request, with its saved answer.
+    """Replay the producer and review from the current joined units.
 
-    Parameters
-    ----------
-    units
-        Every unit, in reading order.
-    answers
-        The saved outline answer files, by fingerprint.
-    config
-        The run's settings.
-    inputs
-        What ``document.json`` depends on, for the bookmarks, the profile and the
-        PDF's SHA-256.
-    pages
-        Every page's page file, in page order.
-
-    Returns
-    -------
-    PlannedOutline | None
-        The outline, with the saved answer of the request with the PDF, else of its
-        text form, or ``None`` when no unit is a heading unit.
+    Inspection supplies the assembly's recorded bookmarks and profile.
+    A run supplies the current survey's evidence, even on a document hit.
     """
 
     context = outline_context(
@@ -2698,66 +2678,41 @@ def _plan_outline(
     )
     if not context.headings:
         return None
-    instructions = config.advanced.assembly.instructions
-    pdf_inputs = OutlineInputs(
-        instructions=instructions,
-        model=config.assembly_model.setting,
-        pdf_sha256=inputs.pdf_sha256,
-        prompt_version=PROMPT_VERSION,
-        settings=_settings(config),
-        text=outline_request(context, instructions=instructions).user_message,
-    )
-    text_inputs = pdf_inputs.model_copy(
-        update={
-            "pdf_sha256": None,
-            "text": outline_request(
-                context, as_text=True, instructions=instructions
-            ).user_message,
-        }
-    )
-    names = [_answer_fingerprint(pdf_inputs), _answer_fingerprint(text_inputs)]
-    return PlannedOutline(
+    plans = publication._outline_plans()
+    key = prompt_hash(inputs, units, answers, verify)
+    if key in plans:
+        return plans[key]
+    request = _OutlineRequest(
+        assembly=inputs,
         context=context,
-        inputs=pdf_inputs,
-        saved=next((answers[name] for name in names if name in answers), None),
-        text_inputs=text_inputs,
+        pdf=outline_request(context, instructions=inputs.instructions),
+        text=outline_request(context, as_text=True, instructions=inputs.instructions),
     )
+    planned = PlannedOutline(
+        _keys=(
+            request._prompt(as_text=False, review=None),
+            request._prompt(as_text=True, review=None),
+        ),
+        _request=request,
+        _sources=answers,
+        saved=None,
+    )
+    plans[key] = planned._stored(verify=verify)
+    return plans[key]
 
 
 def _plan_plain(
     units: Sequence[Unit],
     *,
-    answers: Mapping[str, PlainAnswerFile],
-    config: Config,
-    pdf_sha256: str,
+    answers: Mapping[str, CheckedBatch[PlainAnswerFile]],
+    assembly: AssemblyInputs,
+    verify: bool,
 ) -> list["PlannedBatch"]:
-    """Find the texts with no plain version in the saved answers, in batches.
+    """Group only missing keys and keep each saved review in its original batch."""
 
-    While assembly's verifier is on, the saved answers the texts use that no
-    verifier reviewed are batches too, numbered after the batches to ask for.
-
-    Parameters
-    ----------
-    units
-        Every unit, in reading order.
-    answers
-        The saved plain-version answer files, by fingerprint.
-    config
-        The run's settings.
-    pdf_sha256
-        The PDF's SHA-256 hex digest.
-
-    Returns
-    -------
-    list[PlannedBatch]
-        The batches to ask for, each text and language once, in reading order of
-        their first use, then the saved answers to review in the same order, or
-        nothing while ``plain_text`` is off.
-    """
-
-    if not config.plain_text:
+    if not assembly.plain_text:
         return []
-    base = _plain_base(config, pdf_sha256=pdf_sha256)
+    base = _plain_base(assembly)
     found = _plain_index(answers)
     texts: dict[str, Text] = {}
     used: dict[str, None] = {}
@@ -2769,38 +2724,29 @@ def _plan_plain(
                 texts.setdefault(key, text)
             else:
                 used.setdefault(held.fingerprint)
-    batches = plain_batches(list(texts.items()), styles=config.styles)
-    to_review = [
-        answers[name]
-        for name in used
-        if _to_send(answers[name], verify=config.verify_assembly)
-    ]
-    total = len(batches) + len(to_review)
+    batches = plain_batches(list(texts.items()), styles=assembly.styles)
     planned = []
     for batch in batches:
         inputs = base.model_copy(update={"texts": batch.texts})
         planned.append(
             PlannedBatch(
-                batch=dataclasses.replace(batch, total=total),
+                batch=batch,
                 fingerprint=_answer_fingerprint(inputs),
                 inputs=inputs,
                 saved=None,
             )
         )
-    for number, answer_file in enumerate(to_review, start=len(batches) + 1):
-        planned.append(
-            PlannedBatch(
-                batch=PlainBatch(
-                    number=number,
-                    styles=answer_file.inputs.styles,
-                    texts=answer_file.inputs.texts,
-                    total=total,
-                ),
-                fingerprint=answer_file.fingerprint,
-                inputs=answer_file.inputs,
-                saved=answer_file,
+    for name in used:
+        saved = answers[name]
+        if verify and saved.file.verification is None:
+            planned.append(
+                PlannedBatch(
+                    batch=saved.batch,
+                    fingerprint=name,
+                    inputs=saved.file.inputs,
+                    saved=saved,
+                )
             )
-        )
     return planned
 
 
@@ -2833,7 +2779,10 @@ def _previous_document(
 
 
 def _read_breaks(
-    *, output_folder: Path, pages: Sequence[CurrentPage]
+    *,
+    output_folder: Path,
+    pages: Sequence[CurrentPage],
+    preview: Mapping[int, BreakFile],
 ) -> list[_CurrentBreak]:
     """Read every break's verdict file with the SHA-256 of its bytes.
 
@@ -2843,6 +2792,8 @@ def _read_breaks(
         The output folder.
     pages
         Every page's current page file, in page order.
+    preview
+        Locally rebuilt files for a read-only estimate, keyed by the earlier page.
 
     Returns
     -------
@@ -2862,7 +2813,11 @@ def _read_breaks(
         path = break_file_path(earlier_page_index=earlier, output_folder=output_folder)
         name = path.relative_to(output_folder).as_posix()
         try:
-            data = publication.read(path)
+            data = (
+                _model_bytes(preview[earlier])
+                if earlier in preview
+                else publication.read(path)
+            )
             break_file = BreakFile.model_validate_json(data)
         except (FileNotFoundError, ValidationError):
             raise AssemblyError(
@@ -2889,23 +2844,42 @@ def _read_breaks(
     return breaks
 
 
-def _rejected_review[VerdictT: ChainVerifierVerdict | PlainVerifierVerdict](
+def _rebuild(
+    plan: "AssemblyPlan",
     *,
-    failures: Mapping[AssemblyCheckName, list[CheckFailure]],
-    review: AnswerVerification[VerdictT],
-) -> AnswerVerification[VerdictT]:
-    """Keep the review and record the checks that ruled out its correction."""
+    decision_answers: Mapping[str, DecisionAnswerFile],
+    joined: _Joined,
+    outline: "PlannedOutline | None",
+) -> DocumentFile:
+    """Share one assembly for the same selected answers, links and wording."""
 
-    checks = check_results(
-        attempts=review.attempts,
-        failures=mark_kept(failures=failures, saved=review.correction_failures),
+    plain = _plain_selection(plan, units=joined.units)
+    used = {answer.fingerprint for answer in plain.found.values()}
+    key = prompt_hash(
+        plan.inputs,
+        plan.verify,
+        plan.links,
+        plan.containers,
+        joined,
+        decision_answers,
+        outline.saved if outline is not None else None,
+        plain,
+        {
+            name: (entry.file, entry.checks)
+            for name, entry in plan.plain_answers.items()
+            if name in used
+        },
     )
-    return review.model_copy(
-        update={
-            "correction_applied": False,
-            "correction_failures": [check for check in checks if not check.passed],
-        }
-    )
+    documents = publication._documents()
+    if key not in documents:
+        documents[key] = _build(
+            plan,
+            decision_answers=decision_answers,
+            joined=joined,
+            outline=outline,
+            plain=plain,
+        )
+    return documents[key]
 
 
 def _repeat_issue(*, record: LeftOut, source: str) -> ReviewIssue:
@@ -2950,29 +2924,36 @@ def _reviewed(answer_file: _AnswerFile) -> bool:
     return answer_file.verification is not None
 
 
-async def _run_all(jobs: Sequence[Coroutine[object, object, None]]) -> None:
-    """Run jobs together, stopping the others at the first error and raising it.
+def _same_assembly(plan: "AssemblyPlan", *, document: DocumentFile) -> bool:
+    """Require the selected proofs and the complete assembly, including issues."""
 
-    Parameters
-    ----------
-    jobs
-        The jobs, each a coroutine that limits itself to the step's requests at once.
+    if (
+        plan.previous is None
+        or plan.asks_model
+        or document.assembly.inputs != plan.inputs
+        or any(p._source is None or p.saved != p._source.file for p in plan.decisions)
+        or any(not chain.current for chain in plan.chains)
+        or (plan.outline is not None and not plan.outline._current)
+        or not batches_current(
+            answers=plan.plain_answers,
+            folder=ASSEMBLY_FOLDER_NAME,
+            records=document.assembly.answers,
+        )
+    ):
+        return False
 
-    Raises
-    ------
-    Exception
-        The first error a job raises, with its own cause.
-    """
-
-    try:
-        async with asyncio.TaskGroup() as group:
-            for job in jobs:
-                group.create_task(job)
-    except ExceptionGroup as errors:
-        # The task group cancels the other jobs after the first error, which is the
-        # one the step reports.
-        first = errors.exceptions[0]
-        raise first from first.__cause__
+    rebuilt = plan.estimate_document()
+    if rebuilt is None:
+        return False
+    comparable = rebuilt.model_copy(
+        update={
+            "assembly": rebuilt.assembly.model_copy(
+                update={"assembled_at": document.assembly.assembled_at}
+            ),
+            "pydelity_version": document.pydelity_version,
+        }
+    )
+    return comparable == _source_document(document)
 
 
 def _saved_document(output_folder: Path, *, quiet: bool) -> DocumentFile | None:
@@ -3008,28 +2989,63 @@ def _saved_document(output_folder: Path, *, quiet: bool) -> DocumentFile | None:
     return None
 
 
-def _saved_window_sizes(
-    planned: "PlannedChain", *, answer_format: int, windows: Sequence[ChainWindow]
-) -> list[AssemblyRequestSize]:
-    """Rebuild the saved cuts for review with each window's preceding units."""
+def _select_chains(plan: "AssemblyPlan", *, folder: Path) -> None:
+    """Publish only the checked aggregates on settled breaks."""
 
-    sizes = []
-    units: list[ChainUnit] = []
-    for saved in windows:
-        window = window_context(
-            planned.context,
-            first_page_index=saved.first_page_index,
-            last_page_index=saved.last_page_index,
-            so_far=units,
-        )
-        prompts = join_window(window, instructions=planned.inputs.instructions)
-        review = None
-        if saved.fingerprint == prompt_hash(prompts, window.earlier):
-            failures = run_window_checks(saved.answer, window=window)
-            review = len(review_text(saved.answer, failures=failures))
-        sizes.append(_chain_size(prompts, answer_format=answer_format, review=review))
-        units = [*window.earlier, *saved.answer.units]
-    return sizes
+    expected: dict[str, str | None] = {}
+    for chain in plan.chains:
+        file = chain.saved
+        if file is None:
+            continue
+        name = _answer_file(fingerprint=chain.fingerprint, kind=_CHAIN_KIND)
+        if not chain.current:
+            chain._bind()
+            _write_answer(file, folder=folder / ASSEMBLY_FOLDER_NAME)
+        elif load_model(model_type=ChainAnswerFile, path=folder / name).model != file:
+            raise AssemblyError(
+                "The saved chain changed before publication."
+            )._for_display()
+        expected[name] = file.fingerprint
+    publication.select_outputs(expected=expected, folder=folder)
+
+
+def _select_decisions(plan: "AssemblyPlan", *, folder: Path) -> None:
+    """Commit local repairs and admit complete decisions before dependent work."""
+
+    expected: dict[str, str | None] = {}
+    for planned in plan.decisions:
+        file = planned.saved
+        if file is None or _to_send(file, verify=plan.verify):
+            continue
+        name = _answer_file(fingerprint=planned.fingerprint, kind=_DECISION_KIND)
+        if planned._source is None or file != planned._source.file:
+            _write_answer(file, folder=folder / ASSEMBLY_FOLDER_NAME)
+        elif (
+            load_model(model_type=DecisionAnswerFile, path=folder / name).model != file
+        ):
+            raise AssemblyError(
+                "The saved decision changed before publication."
+            )._for_display()
+        expected[name] = file.fingerprint
+    publication.select_outputs(expected=expected, folder=folder)
+
+
+def _select_outline(plan: "AssemblyPlan", *, folder: Path) -> None:
+    """Admit only a complete checked answer for the settled headings."""
+
+    planned = plan.outline
+    if planned is None or planned.saved is None or plan.outline_to_send is not None:
+        return
+    file = planned.saved
+    name = _answer_file(fingerprint=file.fingerprint, kind=_OUTLINE_KIND)
+    if not planned._current:
+        planned._bind()
+        _write_answer(file, folder=folder / ASSEMBLY_FOLDER_NAME)
+    elif load_model(model_type=OutlineAnswerFile, path=folder / name).model != file:
+        raise AssemblyError(
+            "The saved outline changed before publication."
+        )._for_display()
+    publication.select_outputs(expected={name: file.fingerprint}, folder=folder)
 
 
 def _settings(config: Config) -> AssemblySettings:
@@ -3052,6 +3068,54 @@ def _settings(config: Config) -> AssemblySettings:
         effort=settings.effort,
         max_output_tokens=settings.max_output_tokens,
     )
+
+
+async def _simplify(
+    planned: "PlannedBatch",
+    *,
+    folder: Path,
+    model: StepModel,
+    schema_version: str,
+    verify: bool,
+) -> CheckedBatch[PlainAnswerFile]:
+    """Apply the same review and save boundaries to source and translated text."""
+
+    publication._target(key=planned.fingerprint, label=planned.batch._target)
+    if planned.saved is None:
+        result = await ask_simplifier(batch=planned.batch, model=model)
+        attempts = result.attempts
+        answer_file = PlainAnswerFile(
+            answer=result.answer,
+            answered_at=datetime.now(UTC),
+            attempts=attempts,
+            checks=check_results(attempts=attempts, failures=result.failures),
+            fingerprint=planned.fingerprint,
+            inputs=planned.inputs,
+            kind=_PLAIN_KIND,
+            pydelity_version=version("pydelity"),
+            schema_version=schema_version,
+            verification=None,
+        )
+        answer_file = prepare_review(
+            batch=planned.batch,
+            exhausted=result.exhausted_strict,
+            file=answer_file,
+            folder=folder,
+            required=verify,
+        )
+        shown = shown_answer(checks=answer_file.checks, file=answer_file)
+    else:
+        answer_file = planned.saved.file
+        shown = planned.saved.shown
+    if verify and answer_file.verification is None:
+        verification = await verify_plain(
+            answer=answer_file.answer, batch=planned.batch, model=model, shown=shown
+        )
+        answer_file = answer_file.model_copy(update={"verification": verification})
+        _write_answer(answer_file=answer_file, folder=folder)
+    elif verify:
+        await model.model._reuse_review(target=planned.batch._target)
+    return completed_batch(file=answer_file, folder=folder)
 
 
 def _sizes_before_verdicts(fixed: int, *, facts: Facts) -> list[AssemblyRequestSize]:
@@ -3086,6 +3150,33 @@ def _sizes_before_verdicts(fixed: int, *, facts: Facts) -> list[AssemblyRequestS
         )
         for index in range(len(facts.pages) - 1)
     ]
+
+
+def _source_document(document: DocumentFile) -> DocumentFile:
+    """Keep assembly's content when independently selecting translations."""
+
+    def source(text: Text) -> Text:
+        """Remove only the fields supplied by translation."""
+
+        return text.model_copy(
+            update={
+                "translation": None,
+                "translation_plain": None,
+                "translation_plain_styles": [],
+                "translation_styles": [],
+            }
+        )
+
+    return document.model_copy(
+        update={
+            "furniture": [map_texts(unit, source) for unit in document.furniture],
+            "issues": [
+                issue for issue in document.issues if issue.step != "translation"
+            ],
+            "translation": None,
+            "units": [map_texts(unit, source) for unit in document.units],
+        }
+    )
 
 
 def _split_issue(
@@ -3207,38 +3298,22 @@ def _verifier_issues(
 def _with_decisions(
     plan: "AssemblyPlan",
     *,
-    config: Config,
     decision_answers: Mapping[str, DecisionAnswerFile],
 ) -> "AssemblyPlan":
-    """Find the chains again once every decision is made and reviewed.
-
-    Parameters
-    ----------
-    plan
-        The plan, from `plan_assembly`.
-    config
-        The run's settings.
-    decision_answers
-        Each decision's answer file, by the decision's fingerprint.
-
-    Returns
-    -------
-    AssemblyPlan
-        The plan with the links, containers and chains the decisions give.
-    """
+    """Recompute joins after resolving every disagreement and required review."""
 
     links, containers, chains = _plan_chains(
         answers=plan.chain_answers,
+        assembly=plan.inputs,
         break_files=plan.break_files,
-        config=config,
         decisions={
             planned.earlier_page_index: decision_answers[planned.fingerprint].kept
             for planned in plan.decisions
         },
         hashes=plan.hashes,
         pages=plan.pages,
-        pdf_sha256=plan.inputs.pdf_sha256,
         undecided=(),
+        verify=plan.verify,
     )
     _log_chains(chains)
     return dataclasses.replace(plan, chains=chains, containers=containers, links=links)
@@ -3268,12 +3343,10 @@ class AssemblyPlan:
     break_files
         Every break's verdict file, in break order.
     chain_answers
-        The saved chain answer files, by fingerprint; empty with ``overwrite``.
+        The intact chain files and their independent request records.
     chains
-        Every chain, in reading order of its first item. While a decision is still
-        to be made, they are found with that break's kept verdict, and each chain
-        across it is one to ask about. They are found again once the decisions are
-        made.
+        The chains on breaks with a checked proposal, in reading order.
+        Resolve any pending reviews before selecting the final chains.
     containers
         The document containers, found as the chains are.
     decisions
@@ -3285,37 +3358,31 @@ class AssemblyPlan:
     links
         Each break's values that apply, in break order, found as the chains are.
     outline
-        The outline, made from the units the saved chain answers give, or ``None``
-        when they hold no heading unit. A chain with no saved answer counts as split.
-        The outline is found again once the chains are joined.
+        The outline from the checked joins, or ``None`` when there are no headings.
+        Estimates use the proposal while a review is pending. Plan the outline
+        again after applying the reviews.
     outline_answers
         The saved outline answer files, by fingerprint; empty with ``overwrite``.
     pages
         Every page's page file, in page order.
     plain_answers
-        The plain-version answer files, by fingerprint; empty with ``overwrite`` or
-        while ``plain_text`` is off. The answers made or reviewed during the run
-        are added before the document is built.
+        Checked plain answers by fingerprint. When plain text is off, only
+        the batches that supplied held versions are considered.
     plain_batches
-        The batches of texts with no plain version, then those of the saved answers
-        the verifier is still to review, made from the units the saved chain
-        answers give, or nothing while ``plain_text`` is off. A chain with no saved
-        answer counts as split. The batches are found again once the chains are
-        joined.
+        The batches needing plain versions or reviews, or none when
+        ``plain_text`` is off. Estimate them from the same units as the
+        outline and plan them again after joining the pages.
     previous
         The previous ``document.json``, for the plain versions and translations it
         holds, or ``None`` with ``overwrite`` or when there is none.
     saved
-        The saved ``document.json`` to reuse, or ``None``. When it is set,
-        ``chain_answers``, ``chains``, ``containers``, ``decisions``, ``links``,
-        ``outline_answers``, ``plain_answers`` and ``plain_batches`` are empty, and
-        ``outline`` and ``previous`` are ``None``, since nothing else is planned.
+        The saved document when the completed selection permits reuse.
     verify
         Whether assembly's verifier is on, so that each answer used needs a review.
     """
 
     break_files: list[BreakFile]
-    chain_answers: dict[str, ChainAnswerFile]
+    chain_answers: dict[str, ChainSource]
     chains: list["PlannedChain"]
     containers: list[DocumentContainer]
     decisions: list["PlannedDecision"]
@@ -3323,48 +3390,79 @@ class AssemblyPlan:
     inputs: AssemblyInputs
     links: list[BreakLinks]
     outline: "PlannedOutline | None"
-    outline_answers: dict[str, OutlineAnswerFile]
+    outline_answers: dict[str, _OutlineSource]
     pages: list[PageFile]
-    plain_answers: dict[str, PlainAnswerFile]
+    plain_answers: dict[str, CheckedBatch[PlainAnswerFile]]
     plain_batches: list["PlannedBatch"]
     previous: DocumentFile | None
     saved: DocumentFile | None
     verify: bool
 
-    def _saved_joins(self) -> _Joined:
-        """Join the chains with matching answers and leave pending ones split."""
+    def _plan_writes(self, folder: Path) -> None:
+        """Check every answer in the next group before any worker can send."""
 
-        return _join_units(
+        if decisions := self.decisions_to_send:
+            for decision in decisions:
+                name = _answer_file(
+                    fingerprint=decision.fingerprint, kind=_DECISION_KIND
+                )
+                publication._plan_write(folder / name)
+            return
+        if chains := self.chains_to_send:
+            for chain in chains:
+                name = _answer_file(fingerprint=chain.fingerprint, kind=_CHAIN_KIND)
+                publication._plan_write(folder / name)
+            return
+        if outline := self.outline_to_send:
+            saved = outline.saved
+            key = outline._keys[0] if saved is None else saved.fingerprint
+            name = _answer_file(fingerprint=key, kind=_OUTLINE_KIND)
+            publication._plan_write(folder / name)
+        for batch in self.plain_batches:
+            name = _answer_file(fingerprint=batch.fingerprint, kind=_PLAIN_KIND)
+            publication._plan_write(folder / name)
+
+    def _preview_joins(self) -> _Joined:
+        """Size text requests using checked answers, including pending reviews."""
+
+        return _join(
             self.chains,
             chain_answers={
-                p.fingerprint: p.saved for p in self.chains if p.saved is not None
+                p.fingerprint: p._preview for p in self.chains if p._preview is not None
             },
             containers=self.containers,
             links=self.links,
             pages=self.pages,
         )
 
-    def _with_text_requests(
-        self, *, config: Config, joined: _Joined | None = None
-    ) -> "AssemblyPlan":
+    def _publish_plain(self, *, document: DocumentFile, folder: Path) -> None:
+        """Admit the contributing plain files before restoring the document."""
+
+        publish_batches(
+            answers=self.plain_answers,
+            folder=folder / ASSEMBLY_FOLDER_NAME,
+            records=document.assembly.answers,
+        )
+
+    def _with_text_requests(self, *, joined: _Joined | None = None) -> "AssemblyPlan":
         """Plan the outline and plain versions from the joins available so far."""
 
         if joined is None:
-            joined = self._saved_joins()
+            joined = self._preview_joins()
         return dataclasses.replace(
             self,
             outline=_plan_outline(
                 joined.units,
                 answers=self.outline_answers,
-                config=config,
                 inputs=self.inputs,
                 pages=self.pages,
+                verify=self.verify,
             ),
             plain_batches=_plan_plain(
                 joined.units,
                 answers=self.plain_answers,
-                config=config,
-                pdf_sha256=self.inputs.pdf_sha256,
+                assembly=self.inputs,
+                verify=self.verify,
             ),
         )
 
@@ -3405,7 +3503,7 @@ class AssemblyPlan:
             if _to_send(planned.saved, verify=self.verify)
         ]
 
-    def estimate_document(self, config: Config) -> DocumentFile | None:
+    def estimate_document(self) -> DocumentFile | None:
         """Size later steps from the current answers before any corrections.
 
         A new decision, join or outline can change the reading flow. Pending
@@ -3415,17 +3513,19 @@ class AssemblyPlan:
 
         if self.saved is not None:
             return self.saved
-        if self.decisions_to_ask or self.to_ask or self.outline_to_ask:
+        if (
+            self.decisions_to_ask
+            or any(chain._preview is None for chain in self.chains)
+            or self.outline_to_ask
+        ):
             return None
-        return _build(
+        return _rebuild(
             self,
-            config=config,
             decision_answers={
                 p.fingerprint: p.saved for p in self.decisions if p.saved is not None
             },
-            joined=self._saved_joins(),
+            joined=self._preview_joins(),
             outline=self.outline,
-            quiet=True,
         )
 
     @property
@@ -3448,7 +3548,7 @@ class AssemblyPlan:
     def to_ask(self) -> list["PlannedChain"]:
         """The chains with no saved answer to reuse, in reading order."""
 
-        return [planned for planned in self.chains if planned.saved is None]
+        return [planned for planned in self.chains if planned.asks_joiner]
 
 
 @dataclass(frozen=True)
@@ -3499,52 +3599,17 @@ class PlannedBatch:
     batch: PlainBatch
     fingerprint: str
     inputs: PlainInputs
-    saved: PlainAnswerFile | None
-
-
-@dataclass(frozen=True)
-class PlannedChain:
-    """A chain to join, with its saved answer when one can be reused.
-
-    Attributes
-    ----------
-    context
-        What the chain's request shows and its answer is checked against.
-    fingerprint
-        The ``sha256:`` fingerprint of ``inputs``.
-    inputs
-        What the chain's answer depends on.
-    saved
-        The saved answer file whose fingerprint matches, or ``None`` when the model
-        is to be asked.
-    """
-
-    context: ChainContext
-    fingerprint: str
-    inputs: ChainInputs
-    saved: ChainAnswerFile | None
+    saved: CheckedBatch[PlainAnswerFile] | None
 
 
 @dataclass(frozen=True)
 class PlannedDecision:
-    """A break whose two judgments differ, with its saved decision when reusable.
+    """A current disagreement and the arbiter answer eligible for reuse."""
 
-    Attributes
-    ----------
-    break_file
-        The break's verdict file, with both judgments.
-    fingerprint
-        The ``sha256:`` fingerprint of ``inputs``.
-    inputs
-        What the decision depends on.
-    saved
-        The saved decision whose fingerprint matches, or ``None`` when the model is
-        to be asked.
-    """
-
+    _request: _DecisionRequest
+    _source: _DecisionSource | None
     break_file: BreakFile
     fingerprint: str
-    inputs: DecisionInputs
     saved: DecisionAnswerFile | None
 
     @property
@@ -3552,6 +3617,12 @@ class PlannedDecision:
         """The page before the break (0-based)."""
 
         return self.break_file.earlier_page_index
+
+    @property
+    def inputs(self) -> DecisionInputs:
+        """Return the current file links and request settings."""
+
+        return self._request.inputs
 
 
 @dataclass(frozen=True)
@@ -3563,20 +3634,152 @@ class PlannedOutline:
     context
         What the outline's request shows and its answer is checked against, with at
         least one heading unit.
-    inputs
-        What the outline's answer depends on when its request carries the PDF.
     saved
-        The saved answer file whose fingerprint matches either form's inputs, or
-        ``None`` when the model is to be asked.
-    text_inputs
-        What the outline's answer depends on when its request carries the
-        document's text in place of the PDF.
+        The checked original and any matching review, or None when the
+        outliner needs a fresh request.
     """
 
-    context: OutlineContext
-    inputs: OutlineInputs
+    _keys: tuple[str, str]
+    _request: _OutlineRequest
+    _sources: Mapping[str, _OutlineSource]
     saved: OutlineAnswerFile | None
-    text_inputs: OutlineInputs
+    _review_key: str | None = None
+
+    def _bind(self) -> None:
+        """Bind a kept review to its owned source before publication."""
+
+        if self.saved is not None and self._review_key is not None:
+            publication._outline_origin(
+                key=self.saved.fingerprint, previous=self._review_key
+            )
+
+    @property
+    def _current(self) -> bool:
+        """Check that the chosen file already holds every selected outcome."""
+
+        file = self.saved
+        if file is None:
+            return False
+        source = self._sources.get(file.fingerprint)
+        return (
+            source is not None
+            and source.file == file
+            and all(source.records)
+            and self._review_key in (None, file.fingerprint)
+        )
+
+    def _matching_review(
+        self, original: OutlineAnswerFile
+    ) -> tuple[str | None, PdfAnswerVerification[OutlineVerifierVerdict] | None]:
+        """Match the exact proposal, findings and document form the reviewer saw."""
+
+        proposal = prompt_hash(original.answer)
+        prompts: dict[bool, str] = {}
+        # Prefer the review stored alongside this submission. A new outliner
+        # can also return the same proposal after changing its own transport.
+        keys = sorted(self._sources, key=lambda key: key != original.fingerprint)
+        for key in keys:
+            source = self._sources[key]
+            review = source.file.verification
+            if review is None:
+                continue
+            record = source.records[1]
+            if record is None or record.proposal_sha256 != proposal:
+                continue
+            as_text = review.pdf_sha256 is None
+            if as_text not in prompts:
+                shown = review_text(
+                    original.answer,
+                    failures={c.name: c.failures for c in original.checks},
+                )
+                prompts[as_text] = self._request._prompt(as_text=as_text, review=shown)
+            if prompts[as_text] == record.prompt_sha256:
+                return key, review
+        return None, None
+
+    def _select(
+        self, *, exhausted: list[str], original: OutlineAnswerFile
+    ) -> "PlannedOutline | None":
+        """Check a proposed correction independently of the original's retries."""
+
+        def check(
+            *, answer: OutlineAnswer, attempts: int, correction: bool
+        ) -> list[AssemblyCheckResult]:
+            """Check either submission against the same headings and references."""
+
+            if not correction:
+                return original.checks
+            return check_results(
+                attempts=attempts,
+                failures=run_outline_checks(answer=answer, context=self.context),
+            )
+
+        key, review = self._matching_review(original)
+        selected = _select_answer(
+            check=check,
+            check_retries=self._request.assembly.settings.check_retries,
+            exhausted_strict=exhausted,
+            original=original,
+            require_review=False,
+            review=review,
+            review_matches=review is not None,
+        )
+        if selected.answer is None:
+            return None
+        kept = (
+            PdfAnswerVerification[OutlineVerifierVerdict].model_validate(
+                selected.verification
+            )
+            if selected.verification is not None
+            else None
+        )
+        checks = original.checks
+        if kept is None or not kept.correction_applied:
+            checks = [AssemblyCheckResult.model_validate(c) for c in selected.checks]
+        file = original.model_copy(update={"checks": checks, "verification": kept})
+        return dataclasses.replace(
+            self, _review_key=key if kept is not None else None, saved=file
+        )
+
+    def _stored(self, *, verify: bool) -> "PlannedOutline":
+        """Prefer a complete selection over a producer awaiting review."""
+
+        pending = None
+        for as_text, key in zip((False, True), self._keys, strict=True):
+            source = self._sources.get(key)
+            if source is None or source.file.inputs != self._request._inputs(
+                as_text=as_text
+            ):
+                continue
+            producer = source.records[0]
+            if not isinstance(producer, _Producer) or producer.prompt_sha256 != key:
+                continue
+            file = source.file
+            checks = check_results(
+                attempts=file.attempts,
+                failures=mark_kept(
+                    failures=run_outline_checks(
+                        answer=file.answer, context=self.context
+                    ),
+                    saved=file.checks,
+                ),
+            )
+            plan = self._select(
+                exhausted=producer.exhausted_strict,
+                original=file.model_copy(update={"checks": checks}),
+            )
+            if plan is None:
+                continue
+            if not _to_send(plan.saved, verify=verify):
+                return plan
+            pending = pending or plan
+        return pending or self
+
+    @property
+    def context(self) -> OutlineContext:
+        """The headings, navigation and ordered units used to check both answers."""
+
+        return self._request.context
 
 
 async def assemble_document(
@@ -3644,18 +3847,20 @@ async def assemble_document(
     if config.overwrite and plan.asks_model:
         for path in clear_answers(config.output_folder / ASSEMBLY_FOLDER_NAME):
             logger.debug("Removed {path}, for overwrite", path=path)
-    plan, decision_answers, chain_answers = await _ask_breaks_and_chains(
+    plan, decision_answers, completed = await _ask_breaks_and_chains(
         plan, config=config, model=model, pdf_path=pdf.path
     )
-    joined = _join_units(
+    joined = _join(
         plan.chains,
-        chain_answers=chain_answers,
+        chain_answers={key: result.file for key, result in completed.items()},
         containers=plan.containers,
         links=plan.links,
         pages=plan.pages,
     )
     remaining = dataclasses.replace(plan, chains=[], decisions=[])
-    remaining = remaining._with_text_requests(config=config, joined=joined)
+    if plan.decisions_to_send or plan.chains_to_send:
+        remaining = remaining._with_text_requests(joined=joined)
+        _select_outline(remaining, folder=config.output_folder)
     outline = remaining.outline
     batches = remaining.plain_batches
     _log_outline(outline)
@@ -3668,6 +3873,7 @@ async def assemble_document(
         # A decision can leave no joins. Price the remaining work directly.
         revise = bool(plan.decisions_to_send)
     if model is not None and revise:
+        remaining._plan_writes(config.output_folder)
         await model.model._plan(
             estimate=estimate_assembly(
                 config=config,
@@ -3693,31 +3899,25 @@ async def assemble_document(
             pdf=pdf,
         )
         plan = dataclasses.replace(plan, plain_answers=plan.plain_answers | new)
-    document = _build(
+    document = _rebuild(
         plan,
-        config=config,
         decision_answers=decision_answers,
         joined=joined,
         outline=outline,
     )
-    # While the verifier is on, each answer sent gets one review. The plan's
-    # decisions and chains keep the saved answers found when planning, so the lists
-    # to send name the answers sent.
-    sent = (
-        len(plan.decisions_to_send)
-        + len(plan.chains_to_send)
-        + outline_sent
-        + len(batches)
-    )
+    _log_document(document, chains=len(plan.chains))
+    plan._publish_plain(document=document, folder=config.output_folder)
+    # A new proposal can match a saved review. A correction can also
+    # reopen later windows. Count only the reviews that actually ran.
     return AssemblyResult(
-        chains_asked=len(plan.to_ask),
+        chains_asked=sum(result.asked for result in completed.values()),
         decisions_asked=len(plan.decisions_to_ask),
         document=document,
         outline_asked=outline_asked,
         plain_asked=sum(
             len(planned.batch.texts) for planned in batches if planned.saved is None
         ),
-        reviewed=sent if plan.verify else 0,
+        reviewed=model.model._reviews() if model is not None else 0,
     )
 
 
@@ -3738,23 +3938,7 @@ def chain_request_sizes(plan: AssemblyPlan) -> list[AssemblyRequestSize]:
         One size per pending chain or saved window to review, in reading order.
     """
 
-    answer_format = len(json.dumps(ChainAnswer.model_json_schema()))
-    sizes = []
-    for planned in plan.chains_to_send:
-        if planned.saved is not None and planned.saved.windows:
-            sizes.extend(
-                _saved_window_sizes(
-                    planned, answer_format=answer_format, windows=planned.saved.windows
-                )
-            )
-            continue
-        prompts = join_chain(planned.context, instructions=planned.inputs.instructions)
-        sizes.append(
-            _chain_size(
-                prompts, answer_format=answer_format, review=review_chars(planned.saved)
-            )
-        )
-    return sizes
+    return [size for planned in plan.chains_to_send for _, size in planned._work]
 
 
 def chain_request_sizes_before_verdicts(
@@ -3804,13 +3988,7 @@ def decision_request_sizes(plan: AssemblyPlan) -> list[AssemblyRequestSize]:
     answer_format = len(json.dumps(BreakVerdict.model_json_schema()))
     sizes = []
     for planned in plan.decisions_to_send:
-        index = planned.earlier_page_index
-        prompts = decide_break(
-            planned.break_file,
-            earlier=plan.pages[index],
-            instructions=planned.inputs.instructions,
-            later=plan.pages[index + 1],
-        )
+        prompts = planned._request.prompts
         sizes.append(
             AssemblyRequestSize(
                 answered=planned.saved is not None,
@@ -3855,7 +4033,7 @@ def outline_request_size(plan: AssemblyPlan) -> AssemblyRequestSize | None:
     )
     if answered and plan.outline_to_send is None:
         return None
-    prompts = outline_request(planned.context, instructions=planned.inputs.instructions)
+    prompts = planned._request.pdf
     return AssemblyRequestSize(
         answered=answered,
         chars=len(prompts.system_message)
@@ -3936,10 +4114,9 @@ def plain_request_sizes(plan: AssemblyPlan) -> list[AssemblyRequestSize]:
                 + answer_formats[planned.batch.styles],
                 images=0,
                 pdf_pages=0,
-                review_chars=review_chars(
-                    planned.saved,
-                    text_only=None if planned.batch.styles else TextOnlyPlainAnswer,
-                ),
+                review_chars=None
+                if planned.saved is None
+                else len(planned.saved.shown),
             )
         )
     return sizes
@@ -3989,21 +4166,17 @@ def plan_assembly(
     *,
     config: Config,
     pages: Sequence[CurrentPage],
+    preview: Mapping[int, BreakFile] | None = None,
     quiet: bool = False,
     survey: PdfSurvey,
 ) -> AssemblyPlan:
-    """Plan assembly: reuse ``document.json``, or find what to ask the model.
+    """Select current break decisions and plan the assembly requests.
 
-    The saved ``document.json`` is reused when it is valid, its fingerprint matches,
-    ``overwrite`` is not set, and assembly's verifier is off or reviewed it.
-    Otherwise each break whose verifier ran and found differences needs a decision,
-    and the chains are found from the effective verdicts. The outline and the
-    batches of plain versions are found from the units the saved chain answers
-    give. Each decision, chain and outline comes with its saved answer when its
-    fingerprint matches and ``overwrite`` is not set, and a text is batched only
-    when no saved answer holds its key. A break whose decision is still to be made
-    counts with its kept verdict until then, and one whose saved decision the
-    verifier is still to review counts with that decision.
+    Check the saved decisions and their effects before reusing a document.
+    Leave unresolved disagreements open until their decisions and any required
+    reviews are complete. Plan the outline and plain versions from the units
+    available after applying the selected verdicts. With ``overwrite`` set,
+    start without saved answers.
 
     Parameters
     ----------
@@ -4011,6 +4184,8 @@ def plan_assembly(
         The run's settings.
     pages
         Every page's current page file, in page order.
+    preview
+        Checked local replacements available during an estimate.
     quiet
         Whether to leave out the warnings and log lines and remove no file, for the
         cost estimate.
@@ -4029,156 +4204,25 @@ def plan_assembly(
     """
 
     folder = config.output_folder
-    breaks = _read_breaks(output_folder=folder, pages=pages)
+    breaks = _read_breaks(
+        output_folder=folder, pages=pages, preview=preview if quiet and preview else {}
+    )
     inputs = _assembly_inputs(breaks=breaks, config=config, pages=pages, survey=survey)
-    break_files = [current.break_file for current in breaks]
-    hashes = {page.page_index: page.sha256 for page in pages}
-    page_files = [page.page_file for page in pages]
     saved = _saved_document(folder, quiet=quiet)
-    if (
-        saved is not None
-        and saved.assembly.fingerprint == _document_fingerprint(inputs)
-        and not config.overwrite
-        and publication._reviews_current(
-            saved.assembly.answers,
-            plain_text=config.plain_text,
-            require_review=config.verify_assembly and not saved.assembly.verified,
-        )
-    ):
-        if not quiet:
-            logger.info("Assembly: {name} reused", name=DOCUMENT_FILE_NAME)
-        return AssemblyPlan(
-            break_files=break_files,
-            chain_answers={},
-            chains=[],
-            containers=[],
-            decisions=[],
-            hashes=hashes,
-            inputs=inputs,
-            links=[],
-            outline=None,
-            outline_answers={},
-            pages=page_files,
-            plain_answers={},
-            plain_batches=[],
-            previous=None,
-            saved=saved,
-            verify=config.verify_assembly,
-        )
-
-    answers_folder = folder / ASSEMBLY_FOLDER_NAME
-    decisions = _plan_decisions(
-        breaks,
-        config=config,
-        found={}
-        if config.overwrite
-        else load_answers(
-            answers_folder,
-            kind=_DECISION_KIND,
-            model_type=DecisionAnswerFile,
-            quiet=quiet,
-            schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
-        ),
-        hashes=hashes,
-        pages=page_files,
-        pdf_sha256=inputs.pdf_sha256,
-    )
-    chain_answers = (
-        {}
-        if config.overwrite
-        else load_answers(
-            answers_folder,
-            kind=_CHAIN_KIND,
-            model_type=ChainAnswerFile,
-            quiet=quiet,
-            schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
-        )
-    )
-    outline_answers = (
-        {}
-        if config.overwrite
-        else load_answers(
-            answers_folder,
-            kind=_OUTLINE_KIND,
-            model_type=OutlineAnswerFile,
-            quiet=quiet,
-            schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
-        )
-    )
-    previous = _previous_document(
-        config=config, pdf_sha256=inputs.pdf_sha256, saved=saved
-    )
-    retained = (
-        {
-            record.file
-            for record in previous.assembly.answers
-            if record.kind == _PLAIN_KIND
-        }
-        if previous is not None
-        else set()
-    )
-    plain_answers = (
-        {}
-        if config.overwrite or not (config.plain_text or retained)
-        else load_answers(
-            answers_folder,
-            check_review=config.plain_text,
-            kind=_PLAIN_KIND,
-            model_type=PlainAnswerFile,
-            quiet=quiet or not config.plain_text,
-            schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
-        )
-    )
-    undecided = [
-        planned.earlier_page_index for planned in decisions if planned.saved is None
-    ]
-    links, containers, chains = _plan_chains(
-        answers=chain_answers,
-        break_files=break_files,
-        config=config,
-        decisions={
-            planned.earlier_page_index: planned.saved.kept
-            for planned in decisions
-            if planned.saved is not None
-        },
-        hashes=hashes,
-        pages=page_files,
-        pdf_sha256=inputs.pdf_sha256,
-        undecided=undecided,
-    )
-    plan = AssemblyPlan(
-        break_files=break_files,
-        chain_answers=chain_answers,
-        chains=chains,
-        containers=containers,
-        decisions=decisions,
-        hashes=hashes,
+    plan = _plan_document(
+        breaks=breaks,
+        folder=None if config.overwrite else folder,
         inputs=inputs,
-        links=links,
-        outline=None,
-        outline_answers=outline_answers,
-        pages=page_files,
-        plain_answers={
-            name: _checked_plain(file)
-            for name, file in plain_answers.items()
-            if config.plain_text
-            or _answer_file(fingerprint=name, kind=_PLAIN_KIND) in retained
-        },
-        plain_batches=[],
-        previous=previous,
-        saved=None,
+        pages=pages,
+        previous=_previous_document(
+            config=config, pdf_sha256=inputs.pdf_sha256, saved=saved
+        ),
+        quiet=quiet,
+        recorded=False,
         verify=config.verify_assembly,
     )
-    if not quiet:
-        if decisions:
-            logger.info(
-                "Assembly: {decisions}, {reused} reused, {asked} to make",
-                asked=len(undecided),
-                decisions=_count(len(decisions), "decision"),
-                reused=len(decisions) - len(undecided),
-            )
-        if undecided:
-            logger.info("Assembly: the chains are found once the decisions are made")
-        else:
-            _log_chains(chains)
-    return plan._with_text_requests(config=config)
+    if saved is not None and _same_assembly(plan, document=saved):
+        if not quiet:
+            logger.info("Assembly: {name} reused", name=DOCUMENT_FILE_NAME)
+        return dataclasses.replace(plan, saved=saved)
+    return plan

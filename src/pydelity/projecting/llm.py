@@ -17,16 +17,16 @@ from dataclasses import dataclass
 
 # Third Party Library
 from pydantic import JsonValue
-from pydantic_ai.messages import CachePoint
+from pydantic_ai.messages import CachePoint, UserContent
 
 # Package Library
 from pydelity.assembling.llm import StepModel, run_agent
-from pydelity.assembling.prompts import review_text
 from pydelity.assembling.schemas import (
     AnswerVerification,
     ProjectionCheckResult,
     RejectedCorrection,
 )
+from pydelity.pipeline import current as publication
 from pydelity.projecting.agents import (
     PROJECTOR,
     VERIFIER,
@@ -39,13 +39,17 @@ from pydelity.projecting.places import Place, Window
 from pydelity.projecting.schemas import (
     SentBackAnswer,
     WindowAnswer,
+    WindowInputs,
     WindowVerifierVerdict,
 )
 from pydelity.projecting.validators import check_results, run_projection_checks
 from pydelity.providers.factory import _decoder_proof
+from pydelity.providers.ledger_model import _plan_request, _Signature
+from pydelity.providers.profiles import _AnswerFormat, parse_model
 from pydelity.review import CheckFailure, ProjectionCheckName
 from pydelity.utils.answers import _DecoderProof
 from pydelity.utils.check_retries import RetryRule
+from pydelity.utils.fingerprints import _RequestInputs
 from pydelity.utils.prompts import PromptPair
 
 
@@ -99,6 +103,8 @@ class WindowRequest:
 
     Attributes
     ----------
+    pdf_sha256
+        The source document digest for this text request.
     places
         Every place of ``document.json``, by reference.
     prompts
@@ -113,11 +119,58 @@ class WindowRequest:
         The window.
     """
 
+    pdf_sha256: str
     places: Mapping[str, Place]
     prompts: PromptPair
     schema: Mapping[str, JsonValue]
     verifier_instructions: str
     window: Window
+
+    def _content(self, review: str | None) -> list[UserContent]:
+        """Keep the complete window and the optional review in dispatch order."""
+
+        content: list[UserContent] = [self.prompts.user_message]
+        if review is not None:
+            content.append(review)
+        content.append(CachePoint())
+        return content
+
+    def _signature(self, *, inputs: WindowInputs, review: str | None) -> _Signature:
+        """Recreate the actual streamed request without opening a provider client."""
+
+        choice = parse_model(inputs.model)
+        settings = inputs.settings
+        identity = _RequestInputs(
+            agent=PROJECTOR if review is None else VERIFIER,
+            bounds=None,
+            check_retries=settings.check_retries,
+            model=inputs.model,
+            page_index=None,
+            pdf_sha256=self.pdf_sha256,
+            recover_obscured=publication.authorized(),
+            step="projection",
+            target=self.window.id,
+        )
+        return _plan_request(
+            answer=_AnswerFormat(
+                check_retries=settings.check_retries,
+                instructions=self.prompts.system_message
+                if review is None
+                else self.verifier_instructions,
+                output_type=WindowAnswer if review is None else WindowVerifierVerdict,
+                strict=False,
+            ),
+            choice=choice,
+            content=self._content(review),
+            inputs=identity,
+            pdf=None,
+            settings=choice._settings(
+                effort=settings.effort,
+                max_output_tokens=settings.max_output_tokens,
+                step=identity.step,
+            ),
+            streamed=True,
+        )
 
     def checks(self, value: JsonValue) -> dict[ProjectionCheckName, list[CheckFailure]]:
         """Run every check on an answer's value.
@@ -231,7 +284,7 @@ async def ask_projector(request: WindowRequest, *, model: StepModel) -> WindowRe
     )
     result = await run_agent(
         created,
-        content=[request.prompts.user_message, CachePoint()],
+        content=request._content(None),
         model=model,
         where=label,
     )
@@ -248,7 +301,7 @@ async def ask_projector(request: WindowRequest, *, model: StepModel) -> WindowRe
 
 
 async def verify_window(
-    request: WindowRequest, *, answer: WindowAnswer, model: StepModel
+    request: WindowRequest, *, answer: WindowAnswer, model: StepModel, shown: str
 ) -> WindowReview:
     """Ask the verifier to review a window's answer, with the checks enforced.
 
@@ -261,6 +314,8 @@ async def verify_window(
     model
         Projection's model and settings. Requests are recorded for the verifier,
         with no page and the window's ID as the target.
+    shown
+        The submitted answer and its current findings as shown to the verifier.
 
     Returns
     -------
@@ -292,11 +347,7 @@ async def verify_window(
     )
     result = await run_agent(
         created,
-        content=[
-            request.prompts.user_message,
-            review_text(answer, failures=request.checks(answer.value)),
-            CachePoint(),
-        ],
+        content=request._content(shown),
         model=model,
         where=label,
     )

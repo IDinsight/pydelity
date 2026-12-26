@@ -239,22 +239,18 @@ async def aestimate(
 ) -> CostEstimate:
     """Estimate what a run on a PDF would cost, writing nothing and calling no model.
 
-    The saved facts are used when they match, and otherwise the PDF is measured
-    without saving them. A survey, page file or verdict file that would be reused
-    costs nothing. The estimate covers page extraction whenever the run would extract
-    pages: the selected pages without a page file to reuse, or every selected page
-    when the survey runs first and the run would not pause. It covers page-break
-    verification whenever the run would reach it, with the breaks whose verdict
-    would not be reused, and assembly whenever the run would reach it. While
-    ``translate_to`` is set, it covers translation whenever the run would reach it,
-    from the saved ``document.json`` when assembly would reuse it, and otherwise from
-    every page's stored text. Unless ``document_only`` is on, it covers the domain
-    schema whenever the run would reach it, the same way. When ``schema_only``
-    is off, projection uses saved notes if they are reusable. No API key is needed.
+    Estimate the steps the run can reach with these settings and pauses.
+    Check saved answers and reviews separately. If only an independent break
+    judgment is missing, use the first judgment to estimate assembly until
+    the second is available. A disagreement can change which requests follow.
+    Use the measured pages to size requests whose inputs are still unknown.
+    No API key is needed.
 
     Each step's ``planned_requests`` includes check retries for each producer and
     reviewer. Its ``requests_max`` is ``None`` when the listed ``conditions`` can add
-    work, even when the current count is zero. Expected cost prices first attempts.
+    work, even when the current count is zero. A saved answer that fails a
+    strict check for the first time may need another request and review.
+    Expected cost prices first attempts. The estimate authorizes no spending.
 
     Parameters
     ----------
@@ -1239,7 +1235,10 @@ def load(
     """Read an output folder back as Python objects.
 
     It calls no model, needs no API key and writes nothing, so it works anywhere,
-    including in a running event loop.
+    including in a running event loop. It checks the published results against
+    their recorded inputs. It withholds results and dependent records when
+    that evidence is incomplete or a new request is needed. Use `estimate` with
+    the PDF and intended settings to check what a new run would reuse.
 
     Parameters
     ----------

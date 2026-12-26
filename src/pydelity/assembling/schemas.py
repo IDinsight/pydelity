@@ -441,7 +441,18 @@ class AnswerRecord(_Output):
             problems = [
                 problem for problem in review.problems if problem.ref not in omitted
             ]
-            review = review.model_copy(update={"problems": problems})
+            failed = []
+            for result in review.correction_failures:
+                remaining = [
+                    failure
+                    for failure in result.failures
+                    if str(failure.details.get("id")) not in omitted
+                ]
+                if remaining:
+                    failed.append(result.model_copy(update={"failures": remaining}))
+            review = review.model_copy(
+                update={"correction_failures": failed, "problems": problems}
+            )
         return self.model_copy(update={"checks": checks, "verification": review})
 
     @model_validator(mode="before")
@@ -681,7 +692,7 @@ class ChainPage(_Output):
 
 
 class ChainInputs(_Output):
-    """What a chain's answer depends on, which its fingerprint covers."""
+    """The page links, verdicts and settings used for a chain."""
 
     instructions: str | None
     """The user's assembly instructions, if any."""
@@ -734,7 +745,7 @@ class ChainWindow(_Output):
     """The window's original answer, before any correction."""
 
     fingerprint: str
-    """Hash of the request with the earlier units it used."""
+    """Fingerprint of the prepared joiner request including the units shown."""
 
     attempts: int
     """How many answers the joiner gave for the window: 1 plus the retries used."""
@@ -772,7 +783,7 @@ class ChainAnswerFile(_Output):
     that still fails one is not used, and the chain stays split."""
 
     fingerprint: str
-    """``sha256:`` fingerprint of ``inputs``; a matching file is reused."""
+    """Fingerprint of the whole joiner request used to find the chain."""
 
     inputs: ChainInputs
     """What the answer depends on."""
@@ -832,7 +843,7 @@ class ContainerPiece(_Output):
 
 
 class DecisionInputs(_Output):
-    """What a decision on a break depends on, which its fingerprint covers."""
+    """The assembly settings, two page links and break used for a decision."""
 
     break_file_sha256: str
     """``sha256:`` digest of the break's verdict file, which holds both judgments
@@ -892,7 +903,7 @@ class DecisionAnswerFile(_Output):
     run. A decision that still fails one is used and its failures are listed."""
 
     fingerprint: str
-    """``sha256:`` fingerprint of ``inputs``; a matching file is reused."""
+    """Fingerprint of the arbiter's prepared request, independent of its review."""
 
     inputs: DecisionInputs
     """What the decision depends on."""
@@ -1101,7 +1112,7 @@ class OutlineAnswerFile(_Output):
     that still fails one is used and its failures are listed."""
 
     fingerprint: str
-    """``sha256:`` fingerprint of ``inputs``; a matching file is reused."""
+    """Fingerprint of the outliner's prepared request in its actual form."""
 
     inputs: OutlineInputs
     """What the answer depends on."""

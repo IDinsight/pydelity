@@ -24,8 +24,8 @@ The user approved the revised plan with SHA-256 prefix
 `d8b72bfc3d9741d4`, including the
 [reuse names](#proposed-reuse-names), [cost and restart cases](#request-counts-and-restart-checks)
 and locked `tony` style. The [two design revisions](#return-from-the-two-reuse-revisions)
-add 20 shared steps before DEV-053. Of 82 approved steps, 59 are complete
-and 23 pending. The 18 batches and 77 primary assignments are unchanged.
+add 20 shared steps before DEV-053. Of 82 approved steps, 69 are complete
+and 13 pending. The 18 batches and 77 primary assignments are unchanged.
 
 [DEV-063](#dev-063--check-the-actual-model-request-before-dispatch)
 checks the prepared request before dispatch.
@@ -46,9 +46,29 @@ records each request independently and recovers interrupted writes.
 [DEV-071](#dev-071--recheck-complete-surveys-and-individual-ranges)
 rechecks complete surveys and individual ranges.
 [DEV-072](#dev-072--reconstruct-each-page-and-its-actual-review)
-reconstructs each page and its actual review. Pause before
+reconstructs each page and its actual review.
 [DEV-073](#dev-073--rebind-adjoining-breaks-one-judgment-at-a-time)
-to rebind adjoining breaks one judgment at a time.
+rebinds adjoining breaks one judgment at a time.
+[DEV-074](#dev-074--reconsider-arbitration-before-applying-a-break)
+reconsiders arbitration before applying a break.
+[DEV-075](#dev-075--replay-chains-in-order-through-the-last-usable-window)
+replays chains in order through the last usable window.
+[DEV-076](#dev-076--select-the-outline-from-current-headings-and-bookmarks)
+selects the outline from current headings and bookmarks.
+[DEV-077](#dev-077--recheck-wording-batches-before-looking-up-individual-texts)
+rechecks wording batches before looking up individual texts.
+[DEV-078](#dev-078--rebuild-the-document-and-retain-only-proven-variants)
+rebuilds the document and retains only proven variants.
+[DEV-079](#dev-079--select-proposal-and-mapping-answers-against-the-current-schema)
+selects proposal and mapping answers against the current schema.
+[DEV-080](#dev-080--schedule-newly-strict-projection-windows-before-merge)
+schedules newly strict projection windows before merge.
+[DEV-081](#dev-081--reconstruct-domain-and-coverage-as-one-result)
+reconstructs domain and coverage as one result.
+[DEV-082](#dev-082--reconcile-pending-work-across-every-entry-point)
+reconciles pending work across every entry point. Pause before
+[DEV-053](#dev-053--carry-verbatim-forms-through-schema-choices)
+to carry verbatim forms through schema choices.
 A newly strict failure on a needed original can require a fresh call under
 normal spending controls. A proven exhausted occurrence alone costs no more.
 Keep `STEPWISE`, `AFTER_IMPLEMENTATION`, no increment and `FULL_DELIVERABLE`.
@@ -17599,7 +17619,7 @@ No implementation changes or reopened steps.
 
 ### DEV-073 — Rebind adjoining breaks one judgment at a time
 
-`Status`: `PENDING` `Depends On`: `DEV-072, DEV-034, DEV-038, DEV-041`
+`Status`: `DONE` `Depends On`: `DEV-072, DEV-034, DEV-038, DEV-041`
 `Acceptance`:
 `AC-010, AC-011, AC-023, AC-027, AC-028, AC-029, AC-030`
 
@@ -17629,11 +17649,101 @@ Check both adjacent links. Enable the second judgment, then introduce a
 strict failure on it alone. Expect one independent request in each isolated
 case. Inspect the two prompts, disagreement and reload after interruption.
 
+**Developer results**
+
+- **Cause and change.** A page file hash served both as a publication
+  link and as grounds to discard a paid judgment. A combined verdict
+  also hid which request was still usable. Kept the two file hashes for
+  publication. Check each role against its own prepared request, proof,
+  ordered images and strict failures. Rebuild checks, hints, differences
+  and issues on the selected verdicts. A required second judgment keeps
+  the first private until completion. Reuse the same selection within
+  the call. Empty breaks and local repairs need no model.
+- **Related paths.** Updated the four planned modules plus the shared
+  request preparation in `providers/ledger_model.py` and both `llm.py`
+  callers, `utils/answers.py`, `costs/budget.py` and the field descriptions
+  in `verifying/schemas.py`. In `assembling/assembly.py` only the read-only
+  estimate accepts checked replacement bytes. Both links still have to
+  match. Arbitration logic remains for DEV-074.
+- **Assessed tree.** Ran from `/Users/tzz/Projects/private/idi/pydelity`
+  on `tz6/evals` at `c926bbad4f92a26fe42ed850886cd96875f3e10b`.
+  SHA-256 of `git diff HEAD -- src/pydelity` was
+  `634b0f580dd9d5a77f0424af9bc8c68e0b3364287de18e56aa25ed1a80b647c0`.
+  Only this plan and the workflow state changed outside those 11 modules.
+- **Offline checks.** Ran
+  `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -u -`
+  with disposable roots, synthetic pages, the approved 1965 public scan,
+  loopback stand-ins and external connections blocked. On Opus, Astra
+  and Gemini, rewriting a middle page with the same content withdrew
+  both adjacent links and retained the unrelated pair. Rebinding used
+  zero calls without keys, preserved timestamps and request records and
+  matched both new file hashes. Changed content sent four requests for
+  two pairs. Repeats sent none. Changing continuation notes or start
+  markers changed both requests. The two model inputs matched and the
+  second saw no first answer. Rotated views stayed in order. Reversing
+  one role's recorded views required only that role on each adapter.
+- **Independent checks.** At zero retries, enabling review cost one
+  verifier request. A new strict failure on either judgment, or loss of
+  its proof, required just that role. Kept a proven second judgment with
+  new reviews off. A repeated strict failure with two retries used three
+  attempts once. Its exhausted occurrence cost nothing on repeat.
+  Advisory findings were marked `rechecked`. Disagreements reached
+  assembly. A budget stop sent nothing. Estimates left files unchanged.
+  Empty and locally rebound breaks honored the pause and cost zero
+  through assembly on the two-page separation cases.
+- **Restart and consent.** Interrupting a local replacement before the
+  rename initially lost both judgments. Preserve the intact previous
+  file privately for rechecking even when its old links have expired.
+  Interruptions on either side now resume with zero calls. Around the
+  first and second writes of a new pair, resume needed 2, 1, 1 and 0
+  calls. A refusal left the first private and only the verifier ran on
+  resume. With a page pending and only second-role proof, a fresh first
+  answer could disagree outside the disclosed plan. Include that
+  possibility before extraction. Checked saved agreement, disagreement,
+  missing proof, changed instructions and a changed prompt version.
+  All 16 Z, AA and AF controls passed before and after. In Z and AA the
+  neighbor, style and instruction changes saved one break call each.
+  Visibility, other requests and all four AF pauses matched baseline.
+- **Repository checks.** Under the same environment ran
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no`
+  on `tests/pydelity/verifying/{test_verification,test_validators}.py`.
+  Exit 1 before and after, from 32 passes and 57 failures to 30 and 59,
+  with five warnings. The 54 fixture failures at `conftest.py:257`
+  lack `container_status`. The other three prior failures concern log
+  and error text. Supplying current synthetic page fields in memory
+  let 62 validator cases pass. The remaining assertion at
+  `test_validators.py:1406` omits the repeat position issue from DEV-041.
+  The two new mismatches at `test_verification.py:1045,1297` expect
+  publication after refusal and repeat calls for unchanged evidence.
+- **Wider comparison.** Added `-n 4` to the same pytest command. The
+  final combined run used the two files above followed by
+  `tests/pydelity/assembling/test_assembly.py tests/pydelity/assembling/test_reruns.py tests/pydelity/costs/test_budget.py tests/pydelity/pipeline/test_runner.py tests/pydelity/providers/test_ledger_model.py tests/pydelity/extracting/test_extraction.py tests/pydelity/report/test_html.py tests/pydelity/test_context_window.py tests/pydelity/utils/test_check_retries.py tests/pydelity/utils/test_files.py -k 'not authorized_page_sends_its_supplement'`.
+  Exit 1 with 186 passes, 74 failures and 40 warnings. All 70 baseline
+  failures remained, including 13 reproduced with the ten additional
+  modules against a temporary copy of the starting source. Both style
+  settings at `pipeline/test_runner.py:797` also expect a redundant
+  request. Leave these four changed expectations for independent
+  verification. The focused command
+  `PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' tests/pydelity/verifying/test_verification.py -k 'no_content_items or verifier_judges_the_break_again_unseen or the_api_judges'`
+  passed all four selected cases.
+- **Engineering checks.** Ruff check and format, ty and
+  `git diff --check HEAD` passed as in DEV-072.
+  `.venv/bin/interrogate -c /dev/null -f 100` gave 100% on the changed
+  modules. On Python 3.13.9, `PYTHONPATH=src .venv/bin/python -B -c` and
+  `.venv/bin/python -I -B -c` resolved all 11 in this tree and passed
+  22 examples each with `doctest.testmod`.
+- **Limits and pause.** Developer self-checks only. No live calls,
+  charges, private inputs, concealed-content recovery, source PDF or
+  saved-run changes, test edits or commits. Retain frame 1, STEPWISE,
+  AFTER_IMPLEMENTATION and independent verification and review. Pause
+  before DEV-074 with 60 of 82 complete. Suggested commit
+  `fix(verification): rebind adjoining breaks one judgment at a time`.
+
 ---
 
 ### DEV-074 — Reconsider arbitration before applying a break
 
-`Status`: `PENDING` `Depends On`: `DEV-073, DEV-034, DEV-038, DEV-040, DEV-041, DEV-042`
+`Status`: `DONE` `Depends On`: `DEV-073, DEV-034, DEV-038, DEV-040, DEV-041, DEV-042`
 `Acceptance`:
 `AC-010, AC-011, AC-013, AC-027, AC-028, AC-029, AC-030`
 
@@ -17661,11 +17771,88 @@ reviewed disagreement to agreement and back. Compare a newly invalid header
 with an exhausted one, a failed correction and an explicit valid boundary
 join. Check arbiter calls, retained entries, list levels and the chain plan.
 
+**Developer results**
+
+- **Cause and change.** A matching document or decision key could bypass
+  today's checks. Page file hashes also invalidated answers when neither
+  model saw a change. Rebuild the arbiter request from both judgments,
+  current pages and ordered views. Bind the two page files and the
+  break separately. Match each role's proof, check both answers, keep
+  a usable original on a failed correction and withhold required
+  reviews until complete. Agreement withdraws the decision. Pending
+  disagreements leave their links open until assembly replans.
+- **Coverage.** Changed `assembling/assembly.py`, `llm.py` and the field
+  descriptions in `schemas.py` there, `pipeline/current.py` and
+  `runner.py`, `providers/ledger_model.py`, `utils/answers.py` and
+  `fingerprints.py`. Applied the same selection to estimates, execution,
+  inspection, publication and restart. Keep the existing chain checks
+  here. Window replay remains DEV-075.
+- **Assessed tree.** From `/Users/tzz/Projects/private/idi/pydelity`
+  on `tz6/evals` at `c926bbad4f92a26fe42ed850886cd96875f3e10b`,
+  SHA-256 of `git diff HEAD -- src/pydelity` including uncommitted
+  DEV-073 went from
+  `634b0f580dd9d5a77f0424af9bc8c68e0b3364287de18e56aa25ed1a80b647c0`
+  to `ddb2c3254ba2fd235b0e889bfb6d6a9238025a01a041be0be1c9f3e400fbcfda`.
+- **Offline checks.** Ran
+  `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -u -`
+  in temporary roots with external connections blocked, loopback
+  providers, synthetic PDFs and the approved public scan. Estimates
+  left files unchanged. A reviewed disagreement became agreement and
+  returned without further arbiter or decision review calls. Changing
+  only the second reason required both. The new request included both
+  judgments. A file-only change rebound the links without a call or
+  change to the answer time or proof.
+- **Selection and attempts.** On Opus, Astra and Gemini, missing review
+  proof took one reviewer. A failed correction alone restored the
+  separate items locally. A new strict finding that changed the
+  displayed failures took one arbiter and one review. Removing the
+  displayed failure took only the reviewer. A passing correction with
+  unchanged review text covered a newly strict original for zero calls.
+  When both failed, the replaced original matched the reviewed proposal
+  and needed only the arbiter. A missing first record initially displaced
+  the review. Matching by role and page pair preserved that review too.
+- **Applied breaks.** A newly invalid header caused two strict findings
+  on one arbiter job. At zero retries it used one attempt. With two
+  retries it used three. A budget stop sent zero. Exhausted repeats
+  kept both rows, reported the skipped link and sent nothing. Rejecting
+  a bad correction kept the explicit join of `1` and `25` as `125` with
+  both citations. Three list levels changed from 0, 1, 2 to 0, 0, 1 and
+  back. Only the changed chain needed a call. The later decision held.
+  Changing just the local shift calculation exposed stale levels despite
+  unchanged chain keys. Reapplying the links now hides and repairs that
+  document locally. Two disagreements prepared two prompts each on
+  load, estimate and run, down from six, eight and eighteen.
+- **Restarts.** Stops before and after replacing the original and the
+  review resumed with 2, 1, 1 and 0 calls. A review interruption kept
+  the original private. Both sides of a local rebind resumed for zero.
+  A failed second chain resumed with one joiner and retained the first
+  chain and decision. All 16 Z, AA and AF controls matched the entry run.
+- **Repository checks.** Ran
+  `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no`
+  on `tests/pydelity/assembling/test_assembly.py tests/pydelity/assembling/test_reruns.py`
+  before and again with `-n 4` after. Exit 1 both times with 41 passes
+  and the same failure at `test_reruns.py:225`. The assertion expects
+  mock error text and receives the provider's HTTP 400 message. The
+  same twelve-module comparison and exclusion as DEV-073 with `-n 4`
+  gave 186 passes, the same 74 failures and 40 warnings, exit 1.
+  `PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' tests/pydelity/assembling/test_assembly.py -k 'decision or arbiter or judgments'`
+  passed all four selected tests.
+- **Engineering checks.** Ruff check and format, ty, Interrogate at
+  100%, `git diff --check HEAD` and `node .standards/bin/check.mjs`
+  passed. The DEV-073 doctest commands on the eight changed modules
+  resolved this tree and passed five examples each on Python 3.13.9.
+- **Limits and pause.** Developer checks only. No live calls, spending,
+  recovery of obscured content, source PDF or existing run changes,
+  test edits or commits. Keep frame 1, STEPWISE, AFTER_IMPLEMENTATION
+  and independent verification and review. Pause before DEV-075 with
+  61 of 82 complete. Suggested commit
+  `fix(assembly): recheck arbitration before applying page breaks`.
+
 ---
 
 ### DEV-075 — Replay chains in order through the last usable window
 
-`Status`: `PENDING` `Depends On`: `DEV-074, DEV-011, DEV-031, DEV-042, DEV-044`
+`Status`: `DONE` `Depends On`: `DEV-074, DEV-011, DEV-031, DEV-042, DEV-044`
 `Acceptance`:
 `AC-010, AC-011, AC-012, AC-013, AC-023, AC-027, AC-028, AC-029, AC-030`
 
@@ -17694,11 +17881,90 @@ one producer. Change its carried units and count the changed suffix. Contrast
 an exhausted split, a stale reviewer, a completed aggregate and an interrupted
 unsaved one. Inspect grid, caption targets and retained prefix on reload.
 
+**Developer results**
+
+- **Cause and change.** A parent key could hide a changed check on one
+  window or discard a usable prefix. A later request depends on which
+  units survived earlier checks. In `assembling/replay.py`, rebuild the
+  ordered views and context, match each role's request and retry evidence,
+  check the original and correction and carry only a passing join. Resume
+  at the first gap, recheck later requests against the resulting units
+  and check the aggregate before publication. A split or an unresolved
+  window stops the chain. Keep the shared boundary page on context overflow.
+- **Coverage.** Changed `assembling/assembly.py`, `llm.py`, `schemas.py`
+  and `validators.py` there, `pipeline/current.py`, `runner.py`,
+  `providers/ledger_model.py`, `utils/answers.py`, `fingerprints.py`
+  and `costs/budget.py`. Inspection, estimates, execution and restarts
+  use the checked selection. A stopped chain initially overcounted
+  later windows. Replace the remaining forecast as work becomes known.
+  A review reopening the chain also bypassed the assembly pause. Count
+  actual joiner work. The repeat paused before translation.
+- **Assessed tree.** From `/Users/tzz/Projects/private/idi/pydelity`
+  on `tz6/evals` at `c926bbad4f92a26fe42ed850886cd96875f3e10b`,
+  SHA-256 of `git diff HEAD -- src/pydelity` including uncommitted
+  DEV-073 and DEV-074 went from
+  `ddb2c3254ba2fd235b0e889bfb6d6a9238025a01a041be0be1c9f3e400fbcfda`
+  to `9e1af1c9e3ffaa63f1a3a5bb35004343e54d796ae32493ef1ff56eabf56d3aab`.
+  New untracked `src/pydelity/assembling/replay.py` has SHA-256
+  `85ce961ab980b2fc00af7cfb7a56b50d2c48f2b55c12b0b616ceacf1df97c2b4`.
+- **Offline replay.** Ran
+  `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -u -`
+  with temporary outputs, outside connections blocked, local providers,
+  synthetic PDFs and the public scan. Four overlapping windows covered
+  five pages. Two new strict findings in the middle took one producer
+  with zero retries and stable later inputs. Changed units took two
+  producers when the next answer restored the old input and three when
+  the change reached the end. Explicit and exhausted splits kept five
+  separate items. Two retries estimated three attempts, a budget stop
+  sent zero and exhaustion took three. Unchanged repeats took zero.
+  Reload kept the prefix, five two-cell rows including the blank cell,
+  each cell's source page and both caption targets.
+- **Review and restart.** On Opus, Astra and Gemini doubles a missing
+  review took one reviewer. Missing producer proof took one joiner
+  when the review still matched. A changed proposal took both. A failed
+  correction restored the original and changed just the dependent
+  window. A reopened split started with one review and then priced
+  the remaining windows. A changed last page kept the first three
+  windows. A file-only change retained the proof and answer time.
+  An aggregate-only failure cleared locally. Stopping before and after
+  replacing an aggregate took one and zero calls on restart. A first
+  interrupted window sequence left no aggregate and repeated eleven
+  requests including three context rejections. An unsplit answer
+  awaiting review resumed with one reviewer. All 16 Z, AA and AF
+  controls matched.
+- **Repository checks.** Ran
+  `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/assembling/test_chains.py tests/pydelity/test_context_window.py`
+  before and after. Both exited 1 with 70 passes, the same four
+  failures and 25 warnings. Three concern placed pictures and one
+  expects no `container_ancestry` finding. The DEV-073 twelve-module
+  comparison with the same exclusion and `-n 4` returned 186 passes,
+  74 existing failures and 40 warnings. With other checks running,
+  one repeat also reported an unresolved attempt in
+  `test_break_requests_sent_at_once_are_held_to_max_cost_together`.
+  The same test passed alone. The intermittent cause remains open.
+  Repeated both suites separately with `.venv/bin/python -I -B`
+  without `PYTHONPATH`. Both matched all baseline failure IDs, exit 1.
+  `PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' tests/pydelity/test_context_window.py -k 'a_pdf_too_long_for_one_request or a_chain_whose_two_page_window'`
+  passed all four selected tests.
+- **Engineering checks.** The strict editable install initially missed
+  the new module. After a dry run, `uv sync --offline --locked --inexact --reinstall-package pydelity`
+  refreshed only the local package. `uv pip check --offline` passed.
+  The DEV-073 import and doctest commands on all eleven modules
+  resolved this checkout and passed ten examples each on Python 3.13.9.
+  Ruff check and format, ty, Interrogate at 100%, `git diff --check HEAD`
+  and `node .standards/bin/check.mjs` passed.
+- **Limits and pause.** Developer checks only. No live calls, spending,
+  obscured-content recovery, source PDF or existing run changes, test
+  edits or commits. Preserve frame 1, STEPWISE, AFTER_IMPLEMENTATION and
+  independent verification and review. Pause before DEV-076 with 62
+  of 82 complete. Suggested commit
+  `fix(assembly): replay checked chain windows in order`.
+
 ---
 
 ### DEV-076 — Select the outline from current headings and bookmarks
 
-`Status`: `PENDING` `Depends On`: `DEV-075, DEV-012, DEV-014` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-075, DEV-012, DEV-014` `Acceptance`:
 `AC-012, AC-013, AC-014, AC-015, AC-027, AC-028, AC-029, AC-030`
 
 **Goal**
@@ -17725,11 +17991,101 @@ a bookmark, a heading omission and just the review transport. Compare kept
 headings, preamble, local ancestry, affected requests and a disconnected
 reload. A matching document hash alone must never bypass the comparison.
 
+**Developer results**
+
+- **Cause and change.** A document hit bypassed the remaining selections.
+  An outline filename described only the producer's inputs. Plan decisions,
+  joins, outline and plain versions before considering the saved document.
+  Render both outline forms from the current ordered units, contents,
+  bookmarks and profile. Check each role's actual request, proposal and
+  proof. Recheck both submissions and preserve the original when a
+  correction fails. Inspection uses the recorded assembly inputs and
+  compares the selected outline, issues, section paths and piece ancestry.
+- **Coverage.** Changed `assembling/assembly.py`, `evidence.py`, `llm.py`,
+  `schemas.py` and `replay.py` there, `pipeline/current.py`, `runner.py`,
+  `providers/ledger_model.py`, `surveying/llm.py`, `utils/answers.py`,
+  `fingerprints.py` and `costs/budget.py`. Survey and outline share the
+  document prompt comparison. Keep the existing survey range proof.
+  The runner counts completed reviews across retries and fallbacks.
+  Full wording batch replay remains DEV-077.
+- **Assessed tree.** From `/Users/tzz/Projects/private/idi/pydelity`
+  on `tz6/evals` at `c926bbad4f92a26fe42ed850886cd96875f3e10b`,
+  SHA-256 of `git diff HEAD -- src/pydelity` including uncommitted
+  DEV-073 through DEV-075 went from
+  `9e1af1c9e3ffaa63f1a3a5bb35004343e54d796ae32493ef1ff56eabf56d3aab`
+  to `d037a98d8b5f2f236b5617264c1d4c2f4bf5fd99f57b3c668fc9cc58f3d84ff1`.
+  Untracked `src/pydelity/assembling/replay.py` went from
+  `85ce961ab980b2fc00af7cfb7a56b50d2c48f2b55c12b0b616ceacf1df97c2b4`
+  to `b06378612ef1f0e747811808a63504bc21061bb59635148435355bfabde9764d`.
+- **Offline evidence.** Ran
+  `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -u -`
+  in temporary folders with outside connections blocked, synthetic PDFs,
+  the public control scan and local providers. Opus, Astra and Gemini
+  doubles each passed all four PDF and text combinations. With the
+  synthetic PDF moved away, reload retained the bookmark, preamble,
+  heading omission reason and local box paths. Estimates left files
+  unchanged. Matched reruns kept document and outline bytes and times.
+- **Selection.** A changed survey bookmark, changed profile, changed
+  contents entry and changed heading each needed both roles. Restoring
+  the original bookmark and profile took zero calls. A body-only change
+  required just the roles whose text forms changed when the new proposal
+  matched. A stale reviewer transport needed only review. Its PDF overflow
+  then used text. A replacement producer retained a matching review.
+  Synthetic servers shared upload state after a fresh server's missing
+  upload initially added a 404 and replacement.
+- **Repeated checks.** Comparing different outline model types initially
+  rewrote an equal document. Check the selected file after comparing
+  the applied outline. Changing only the rendered system message then
+  exposed separate prompt construction. Reuse and dispatch now share
+  both forms. That change asked only the outliner. A changed reviewer
+  instruction asked only the reviewer. The summary initially counted
+  a retained review as new. Actual counts were 1, 0, 1 and 0 on first
+  run, producer replacement, review replacement and unchanged rerun.
+  Reopening chain windows counted three reviews and paused before
+  translation. A changed text key initially left an old plain version
+  on a document hit. Comparing selected wording removed it for zero
+  calls while disabled and requested only the simplifier when enabled.
+- **Checks and restarts.** Two new strict findings required one producer
+  with zero retries and three attempts with two retries. A budget stop
+  sent zero. Unchanged exhausted repeats sent zero. Removing the failures,
+  rejecting a correction and restoring it were local. A new non-strict
+  finding shown to the reviewer needed only review. Stops before and
+  after replacing the original and review resumed with 2, 1, 1 and 0
+  calls. An interrupted text producer's review kept the original private
+  and resumed with one review. All 16 Z, AA and AF controls matched.
+- **Repository checks.** Ran
+  `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/assembling/test_assembly.py tests/pydelity/assembling/test_reruns.py`
+  before and after, exit 1 with 41 passes, one failure and 30 warnings.
+  The same `test_reruns.py:225` assertion expected the stand-in's text
+  and received the provider's HTTP 400 message.
+  `PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' tests/pydelity/assembling/test_assembly.py tests/pydelity/assembling/test_reruns.py -k 'outline or turning_the_verifier_on_later'`
+  passed all seven selected tests.
+  Repeating the required suites with `.venv/bin/python -I -B` without
+  `PYTHONPATH` gave the same result. The same twelve modules and exclusion
+  as DEV-075 with `-n 4` on source and on the installed checkout gave
+  186 passes, the same 74 failing test IDs and 40 warnings, exit 1.
+  `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -I -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/surveying/test_survey.py -k 'request_sends_the_facts or verifier_request_carries or turning_the_survey_s_verifier_on'`
+  passed all three shared survey checks.
+- **Engineering checks.** `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/ruff format --no-cache --check src` and
+  `.venv/bin/interrogate -c /dev/null -f 100` on the twelve changed
+  modules passed. The DEV-073 import and doctest commands on these
+  modules resolved this tree and passed eight examples each on Python
+  3.13.9. `git diff --check HEAD` and `node .standards/bin/check.mjs`
+  passed.
+- **Limits and pause.** Developer checks only. No live calls, spending,
+  obscured-content recovery, source PDF or existing run changes, test
+  edits or commits. Preserve frame 1, STEPWISE, AFTER_IMPLEMENTATION
+  and independent verification and review. Pause before DEV-077 with
+  63 of 82 complete. Suggested commit
+  `fix(assembly): recheck outline evidence before reusing a document`.
+
 ---
 
 ### DEV-077 — Recheck wording batches before looking up individual texts
 
-`Status`: `PENDING` `Depends On`: `DEV-076, DEV-045, DEV-046, DEV-047`
+`Status`: `DONE` `Depends On`: `DEV-076, DEV-045, DEV-046, DEV-047`
 `Acceptance`:
 `AC-023, AC-027, AC-028, AC-029, AC-030, AC-031`
 
@@ -17759,11 +18115,100 @@ payload and original review payload. Split today's misses differently, swap
 identical words between sources and vary target and styles. Expect one
 request for one affected member with review off, zero when disabled.
 
+**Developer results**
+
+- **Cause.** A document fingerprint or a text key could bypass the
+  batch's request and original checks. New misses renumbered old reviews.
+  Two distinct requests could also share the label `batch 1`. Translated
+  plain lookups lost the source when different texts translated alike.
+- **Change.** In `assembling/wording.py`, replay each original request
+  and the actual proposal, failures and review with the saved settings,
+  schema, ordered lines, number and total. Check the whole correction
+  separately. Compare strict occurrences with the producer's terminal
+  evidence before excluding individual IDs or an inseparable batch.
+  Share the checked result within the operation. Use it in
+  `assembling/assembly.py`, `translating/translation.py`, both `llm.py`
+  modules, `assembling/prompts.py` and `assembling/schemas.py`. Keep
+  objections and failed correction checks with contributing members.
+  Include the source in translated plain keys. Replan after translation.
+- **Publication.** In `providers/ledger_model.py`, `utils/fingerprints.py`,
+  `utils/answers.py`, `pipeline/current.py` and `pipeline/runner.py`,
+  distinguish the ordered batch at dispatch while keeping the printed
+  label in the ledger. Check producer and review records by role. Keep
+  unfinished work private. Check held wording under its own settings,
+  including during inspection. Older evidence that cannot establish the
+  request is a miss for enabled work. No migration or new output file.
+- **Assessed tree.** From `/Users/tzz/Projects/private/idi/pydelity` on
+  `tz6/evals` at `c926bbad4f92a26fe42ed850886cd96875f3e10b`, SHA-256 of
+  `git diff HEAD -- src/pydelity` including the uncommitted earlier steps
+  went from
+  `d037a98d8b5f2f236b5617264c1d4c2f4bf5fd99f57b3c668fc9cc58f3d84ff1`
+  to `4998303ac66da17f2b3c2f5e70e0d5dcc841158a61749eed7495ad107a6bebb1`.
+  Untracked `src/pydelity/assembling/replay.py` stayed at
+  `b06378612ef1f0e747811808a63504bc21061bb59635148435355bfabde9764d`.
+  New untracked `src/pydelity/assembling/wording.py` has SHA-256
+  `64ab43362ec19a3d1aae5160811834b26a7c3d5f2bd8cd3b80da7018cda83eff`.
+  `uv sync --offline --locked --inexact --reinstall-package pydelity`
+  refreshed only the editable project. `uv pip check --offline` passed.
+- **Offline evidence.** Ran
+  `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -u -`
+  with synthetic PDFs, temporary folders, dummy credentials, blocked
+  outside connections and local stand-ins. For all three paths a new
+  strict member failure with review off sent only that member once.
+  An inseparable failure sent both texts once. Disabled options withheld
+  affected wording with zero sends. Estimates and inspection changed no
+  files. Matching reruns sent nothing. Across Opus, Astra and Gemini
+  changing the batch limit from two texts to one sent the fresh member
+  in batch 1 of 1. Review still showed both original members in batch 2
+  of 3. Simultaneous original and fresh reviews with the same printed
+  number kept separate records.
+- **Counterexamples.** Swapping target words between sources produced two
+  new plain versions. Two sources translated to the same word retained
+  separate answers and objections when one source changed. Reversing
+  mixed language evidence changed the key. Checked styled and text-only
+  answers, a language switch and restoration, changed JSON spacing and
+  inconsistent printed totals. An unchanged replacement translation
+  reused its plain answer. A changed translation asked the simplifier
+  only for that target. Removing a current finding updated the document
+  locally. A subsequent equal run kept its bytes and modification time.
+- **Review and restart.** A failing correction restored the original
+  and its objections locally. Changed findings shown for review or a
+  missing reviewer record needed only review. A missing producer record
+  needed a new producer and retained the matching review on identical
+  output. With one retry, each interrupted producer used two attempts
+  of four planned. Only the review remained on resume. The same exhausted
+  failure then sent nothing. All 16 Z, AA and AF controls matched.
+  A probe initially shadowed its socket guard's saved function. Rerunning
+  with separate bindings confirmed the prompt and provider comparisons.
+- **Repository checks.** Before and after, ran
+  `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/translating/test_translation.py tests/pydelity/assembling/test_reruns.py`.
+  The source and isolated local install both ended with 31 passes, one
+  failure and 30 warnings, exit 1. The existing `test_reruns.py:225`
+  assertion expected the joiner stand-in's text and received the HTTP
+  400 provider message. `.venv/bin/python -I -B -m pytest -q -p no:cacheprovider -m 'not costs-money' tests/pydelity/translating/test_translation.py tests/pydelity/assembling/test_reruns.py::test_turning_the_verifier_on_later_reviews_the_kept_answers_only`
+  passed all 26 selected tests. The twelve modules and exclusion from
+  DEV-076 gave 186 passes, the same 74 failing IDs and 40 warnings on
+  source and the installed checkout, exit 1.
+- **Engineering checks.** `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/ruff format --no-cache --check src` and
+  `.venv/bin/interrogate -c /dev/null -f 100` on the twelve changed
+  modules passed. The DEV-073 import and doctest commands on those
+  modules resolved this checkout and passed 11 examples each on Python
+  3.13.9. `git diff --check HEAD` and `node .standards/bin/check.mjs`
+  passed.
+- **Limits and pause.** Developer checks only. Full document reconstruction
+  remains DEV-078. No live requests, spending, obscured-content recovery,
+  source PDF or saved run changes, test edits or commits. Preserve frame 1,
+  STEPWISE, AFTER_IMPLEMENTATION and independent verification and review.
+  Pause before DEV-078 with 64 of 82 complete. Suggested commit
+  `fix(wording): recheck original batches before reusing individual texts`.
+
 ---
 
 ### DEV-078 — Rebuild the document and retain only proven variants
 
-`Status`: `PENDING` `Depends On`: `DEV-077, DEV-011, DEV-012, DEV-014, DEV-044, DEV-047, DEV-048`
+`Status`: `DONE` `Depends On`: `DEV-077, DEV-011, DEV-012, DEV-014, DEV-044, DEV-047, DEV-048`
 `Acceptance`:
 `AC-010, AC-011, AC-012, AC-013, AC-014, AC-015, AC-016, AC-027, AC-028, AC-029, AC-030`
 
@@ -17793,11 +18238,100 @@ Run `assembling/test_reruns.py`, `translating/test_translation.py` and
 held objection, then one printed contributor. Compare rebuilt document,
 printed pack, pending work, file times, load, review and report.
 
+**Developer results**
+
+- **Cause.** Planning and inspection compared different subsets of a
+  document. A matching request and unchanged links could hide a changed
+  local unit or diagnostic. Copying displayed wording could also preserve
+  the loss of style runs after a display change. During replacement the
+  outgoing and incoming documents can hold different plain answers.
+- **Change.** In `assembling/assembly.py` use one selection and full
+  reconstruction from bound pages, verdicts, bookmarks, checked answers
+  and settings. Compare the whole assembly including source pieces,
+  grids, repeats, headings, omissions, pictures, captions, ancestry,
+  furniture, verification and issues. Ignore incidental build times and
+  package stamps. Remove the superseded partial outline comparison in
+  `assembling/evidence.py`. Share applied verdicts, joins, assembly and
+  wording for each distinct selection within the operation.
+- **Variants and publication.** In `translating/translation.py`,
+  `pipeline/current.py` and `pipeline/runner.py` apply translations
+  separately to current source units. Rebuild runs, answer references
+  and objections from selected answers. Match both source and translated
+  target under the producing settings before restoring a plain version.
+  Check the intended plain hashes before publication. Recover the owned
+  side of an interrupted write and its paired hashes together. Intact
+  previous bytes can supply individual proofs privately. Selection and
+  load require the reconstructed document and its dependencies.
+- **Assessed tree.** From `/Users/tzz/Projects/private/idi/pydelity` on
+  `tz6/evals` at `c926bbad4f92a26fe42ed850886cd96875f3e10b`, SHA-256 of
+  `git diff HEAD -- src/pydelity` including the uncommitted earlier steps
+  went from
+  `4998303ac66da17f2b3c2f5e70e0d5dcc841158a61749eed7495ad107a6bebb1`
+  to `50b9fd0f6eae6da4ecff8885d166ebb43bed9738ce1d16e1b4bc47d7a3d4a8a2`.
+  Untracked `src/pydelity/assembling/replay.py` stayed at
+  `b06378612ef1f0e747811808a63504bc21061bb59635148435355bfabde9764d`
+  and `src/pydelity/assembling/wording.py` at
+  `64ab43362ec19a3d1aae5160811834b26a7c3d5f2bd8cd3b80da7018cda83eff`.
+- **Offline evidence.** Ran
+  `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -u -`
+  with synthetic PDFs and approved fixtures, temporary directories,
+  dummy credentials, blocked outside connections and local stand-ins.
+  With no `run.json`, changing a local caption link withheld the stale
+  document. The zero-request rebuild changed the printed pack and window.
+  Removing variants from the comparison copy left both identical. A held
+  objection alone updated the document, review and HTML with zero sends,
+  unchanged answer files and an unchanged pack. Changing one printed
+  contributor changed the pack. Only its variants and objection disappeared
+  with options off. The other source kept its version of the same target.
+  Re-enabling wording planned one assembly request and four translation
+  requests including reviews. Estimates and inspection changed no files.
+  Equal reruns kept document bytes and modification time. Counters showed
+  one join, assembly, plain application and translation record build per
+  unchanged selection. Changing the options produced separate selections.
+- **Interruption and counterexamples.** Stopped a French to German switch
+  before and after renaming `document.json`. Inspection exposed neither
+  unfinished document. The former restored French with two plain links,
+  the latter German with none. Both resumed without a request or rewrite.
+  Switching back with simplification off restored no unsupported versions.
+  Enabling it reused the two checked answers. Swapping their proof hashes
+  for two sources translated alike withheld both plain versions. Removing
+  each kind of producer evidence separately withheld only its dependent
+  versions with options off. Two style off/on cycles restored all three
+  sets of runs without wording requests. Rechecked overlapping batches,
+  changed targets and strict member failures. All 16 Z, AA and AF
+  interruption and partial-selection controls matched.
+- **Required checks.** Before and after, ran
+  `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/translating/test_translation.py tests/pydelity/assembling/test_reruns.py tests/pydelity/pipeline/test_runner.py`.
+  The final source and the isolated install with
+  `.venv/bin/python -I -B` and no `PYTHONPATH` matched entry with 48
+  passes, four failures and 31 warnings, exit 1. Unchanged assertions
+  concern the joiner's HTTP 400 message at `test_reruns.py:225`, the
+  leftover survey temporary file at `test_runner.py:578` and both
+  style-switch request lists at `test_runner.py:797`.
+  `.venv/bin/python -I -B -m pytest -q -p no:cacheprovider -m 'not costs-money' tests/pydelity/assembling/test_reruns.py::test_a_damaged_document_is_made_again_from_the_saved_answers tests/pydelity/translating/test_translation.py::test_a_withheld_translation_regains_its_plain_version_only_with_the_same_wording tests/pydelity/pipeline/test_runner.py::test_a_rerun_with_unchanged_inputs_reuses_everything`
+  passed four cases. The DEV-075 chain and context command gave 70 passes,
+  the same four failures and 25 warnings. The twelve-module comparison
+  and exclusion from DEV-076 gave 186 passes, the same 74 failing IDs and
+  40 warnings. Both comparisons exited 1.
+- **Engineering checks.** `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/ruff format --no-cache --check src` and
+  `.venv/bin/interrogate -c /dev/null -f 100` on the five touched modules
+  passed. The DEV-073 import and doctest commands on those modules
+  resolved this checkout and passed seven examples each on Python 3.13.9.
+  `git diff --check HEAD` and `node .standards/bin/check.mjs` passed.
+- **Limits and pause.** Developer checks only. No full suite, live calls,
+  spending, obscured-content recovery, source PDF or saved run changes,
+  test edits, staging or commits. Preserve frame 1, STEPWISE,
+  AFTER_IMPLEMENTATION and independent verification and review.
+  Pause before DEV-079 with 65 of 82 complete. Suggested commit
+  `fix(assembly): rebuild documents and retain only proven wording`.
+
 ---
 
 ### DEV-079 — Select proposal and mapping answers against the current schema
 
-`Status`: `PENDING` `Depends On`: `DEV-078, DEV-004, DEV-025, DEV-036, DEV-048`
+`Status`: `DONE` `Depends On`: `DEV-078, DEV-004, DEV-025, DEV-036, DEV-048`
 `Acceptance`:
 `AC-012, AC-014, AC-015, AC-016, AC-017, AC-027, AC-028, AC-029, AC-030`
 
@@ -17827,11 +18361,96 @@ a supplied input and ambiguous ownership. Edit during planning, before a
 dependent send and before publication. Verify the edit survives, stale
 notes disappear and no unauthorized spend or replacement occurs.
 
+**Developer results**
+
+- **Cause.** A matching notes fingerprint could bypass the checks on the
+  submitted answer, the review and the resulting destinations. A separate
+  supplied schema could change after selection. Traced the shared decision
+  through estimate, pause, execution, inspection, dispatch and publication,
+  including the earlier PDF switch, interrupted correction, edit, pause
+  and ownership cases from DEV-004 and DEV-025.
+- **Selection.** In `proposing/domain_schema.py`, `proposing/llm.py`,
+  `proposing/prompts.py`, `proposing/schemas.py`, `providers/ledger_model.py`
+  and `utils/answers.py`, compare each prepared PDF or text request, including
+  the actual mapping schema in canonical order. Check originals against
+  recorded exhaustion. Match reviews to the submitted answer and findings
+  and recheck corrections separately. Rebuild destinations, exclusions,
+  checks and issues. An empty mapping stays local.
+- **Publication.** In `pipeline/current.py` and `pipeline/runner.py` bind
+  notes to the document and selected answer. Inspect from recorded inputs
+  without opening an external path named by saved notes. Recheck the
+  selected file, permission and ownership during active calls. Require full
+  proof for additional kept proposals. An explicit input remains protected
+  during overwrite. A change stops dependent dispatch and publication.
+- **Assessed tree.** From `/Users/tzz/Projects/private/idi/pydelity` on
+  `tz6/evals` at `c926bbad4f92a26fe42ed850886cd96875f3e10b`, SHA-256 of
+  `git diff HEAD -- src/pydelity` including earlier uncommitted work went from
+  `50b9fd0f6eae6da4ecff8885d166ebb43bed9738ce1d16e1b4bc47d7a3d4a8a2`
+  to `3ac7cdce6d16e8b3c2337678be75b542cd6032282ef87094fccf456b9c6e014e`.
+  Untracked `src/pydelity/assembling/replay.py` stayed at
+  `b06378612ef1f0e747811808a63504bc21061bb59635148435355bfabde9764d`
+  and `src/pydelity/assembling/wording.py` at
+  `64ab43362ec19a3d1aae5160811834b26a7c3d5f2bd8cd3b80da7018cda83eff`.
+- **Offline evidence.** Ran
+  `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -u -`
+  with temporary results, dummy credentials, blocked outside connections,
+  loopback providers, synthetic PDFs and `irs_form_1040a_1965_scan.pdf`.
+  For each producer a new non-strict issue needed no request. A new strict
+  cause and an additional occurrence each needed one producer with review
+  off. The next restart needed none. With review on, missing reviewer proof
+  needed one verifier. Missing producer proof allowed two requests and
+  sent only the producer when its answer matched the surviving review.
+  Changing only the producer instructions also preserved a matching review.
+  A newly failing correction restored the eligible original with a diagnostic.
+  Restoring the check restored the correction. Both changes preserved
+  responses, times and request proof. Without `run.json`, changed local
+  destinations hid notes and rebuilt them without a request.
+- **Distinct failure checks.** The first document binding hid equal notes
+  after translation. Recheck suspended notes against the new document
+  before rebinding only that link. Both pause cases now pass. A changed
+  reviewer prompt could produce an identical verdict. Commit the fresh
+  request proof even then. Exercised both mixed PDF and text combinations
+  on the three provider doubles. An unchanged run built the evidence pack,
+  checked the original and rebuilt the notes once each for both kinds.
+- **Edit checks.** Reordered keys preserved the edited or generated file
+  and equal notes. A changed schema remapped. Duplicate decoded names,
+  UTF-16, unsupported keywords and missing ownership blocked implicit use.
+  Explicit valid input took precedence. Injected changes during planning,
+  before dispatch, before notes and proposal renames, and at final summary.
+  Edits survived. The estimate wrote nothing. A change before projection
+  stopped after the mapper. A change at summary retained both simulated
+  requests and withdrew the report. Replanning mapped and projected the
+  edit, then repeated for free. The 16 Z, AA and AF interruption and
+  missing-page controls completed.
+- **Suite comparison.** `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/proposing/test_domain_schema.py tests/pydelity/pipeline/test_runner.py`
+  at entry and exit, then the isolated install with `.venv/bin/python -I -B`
+  and no `PYTHONPATH`, gave 54 passes, the same five failures and 27
+  warnings, exit 1. The failures concern the provider message and furniture
+  wording at `test_domain_schema.py:556,1734`, the leftover temporary file
+  at `test_runner.py:578` and both style-switch request lists at line 797.
+  The twelve-module command and exclusion from DEV-076 gave 186 passes,
+  the same 74 failing IDs and 40 warnings, exit 1. The focused command
+  `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -I -B -m pytest -q -p no:cacheprovider -m 'not costs-money' tests/pydelity/proposing/test_domain_schema.py -k 'a_pause_after_translation or a_correction_saved_before or undoing_the_verifier or no_units or verifier_on_later'`
+  passed all six selected cases.
+- **Engineering checks.** `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/ruff format --no-cache --check src` and
+  `.venv/bin/interrogate -c /dev/null -f 100` on the eight touched modules
+  passed. Both DEV-073 import and doctest checks on those modules resolved
+  this checkout and passed two examples each with Python 3.13.9.
+  `git diff --check HEAD` and `node .standards/bin/check.mjs` passed.
+- **Limits and pause.** Developer checks only. No full suite, live calls,
+  spending, obscured-content recovery, source PDF or saved run changes,
+  test edits, staging or commits. Preserve frame 1, STEPWISE,
+  AFTER_IMPLEMENTATION and independent verification and review.
+  Pause before DEV-080 with 66 of 82 complete. Suggested commit
+  `fix(schema): recheck proposals and mappings before reusing notes`.
+
 ---
 
 ### DEV-080 — Schedule newly strict projection windows before merge
 
-`Status`: `PENDING` `Depends On`: `DEV-079, DEV-015, DEV-049, DEV-050, DEV-051, DEV-052`
+`Status`: `DONE` `Depends On`: `DEV-079, DEV-015, DEV-049, DEV-050, DEV-051, DEV-052`
 `Acceptance`:
 `AC-017, AC-023, AC-025, AC-027, AC-028, AC-029, AC-030, AC-031`
 
@@ -17862,11 +18481,104 @@ Change a constraint absent from the prompt, then change the rendered form.
 Remove only stream or verdict proof. Compare planned and actual calls,
 rejection, saved proposal and a second restart with every socket blocked.
 
+**Developer results**
+
+- **Cause.** The old key included local schema and placement details while
+  a saved verdict could survive a change to the review request. The domain
+  could then hide a producer or reviewer that needed work. Traced the
+  request, decoder, exhaustion, review, estimate, write and inspection
+  paths against the projection and recovery cases in DEV-015 and DEV-049
+  through DEV-052. Kept the existing place, schema path and quote checks in
+  `projecting/validators.py` for both saved and live answers.
+- **Selection.** In `projecting/projection.py` and `projecting/llm.py`,
+  rebuild the mapped windows and prepared requests, including each ID,
+  cut, citation property and answer form. Match the reviewer to the actual
+  original, displayed failures and verifier instructions. Recheck each
+  correction. Plan an uncovered strict occurrence before sizing, accepting
+  the domain or merging. Rematch a surviving verdict after the real
+  replacement. Preserve the producer's attempts when only review changes.
+- **Evidence.** In `projecting/decoding.py`, `projecting/schemas.py`,
+  `utils/answers.py`, `pipeline/current.py` and `pipeline/runner.py`,
+  require role-specific request and decoder proof, including the terminal
+  attempt for a rejected correction. Strict rereading initially rejected
+  valid JSON timestamps. Limit the review conversion to the verification
+  field. Save an awaiting producer privately. Check the ordered windows
+  on publication, restoration and inspection. Count actual reviews.
+- **Assessed tree.** From `/Users/tzz/Projects/private/idi/pydelity` on
+  `tz6/evals` at `c926bbad4f92a26fe42ed850886cd96875f3e10b`, SHA-256 of
+  `git diff HEAD -- src/pydelity` including earlier uncommitted work went from
+  `3ac7cdce6d16e8b3c2337678be75b542cd6032282ef87094fccf456b9c6e014e`
+  to `f4c4dbc14b0053471e8f58bb94a57a4cd70ea9fcd601877b0a15bdde40f6fdff`.
+  Untracked `src/pydelity/assembling/replay.py` stayed at
+  `b06378612ef1f0e747811808a63504bc21061bb59635148435355bfabde9764d`
+  and `src/pydelity/assembling/wording.py` at
+  `64ab43362ec19a3d1aae5160811834b26a7c3d5f2bd8cd3b80da7018cda83eff`.
+- **Offline checks.** Ran
+  `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -u -`
+  in temporary folders with synthetic PDFs, loopback providers, dummy
+  credentials and external sockets blocked. The two-window example printed
+  `100` and `200`. A saved `−100` first failing the quote check hid both
+  outputs. One planned projector sent once, either restoring `100` or
+  preserving the issue with no unsupported value. The neighbor kept its
+  bytes and time. Durable results cost zero requests on restart with all
+  sockets blocked. With two retries, three planned attempts took two for
+  a pass or three for exhaustion, including a mixed format and check case.
+  Display changes alone cost zero. A new cause or extra occurrence qualified
+  again. Read-only estimates left bytes and times unchanged.
+- **Request boundaries.** Before a new mapping the provisional estimate
+  allowed both windows. With each mapping settled, changing a synthetic
+  local constraint absent from the prompt needed zero projectors, then one
+  when it caused a strict failure. A changed shared form needed two. One
+  changed cut took a producer and reviewer. Reverting cost zero. On an
+  unchanged estimate, run and load, each operation mapped once and checked
+  each original once. Inspection caught a changed cut without the source
+  PDF or `run.json`.
+- **Verdicts.** A matching passing correction covered an ineligible original.
+  A newly failing correction restored the eligible original with an issue.
+  Both were local. A changed review prompt or missing verifier proof needed
+  only review. Removing producer proof allowed two sends and took one when
+  the proposal matched the surviving verdict. Isolated each stream record
+  on the Astra double. An outdated stream adapter could not publish.
+  Gemini ignored the OpenAI stream change. The Anthropic double retained
+  the safe rejection of an out-of-range correction at attempt three.
+  Removing review proof dropped stale reviewer retries and kept producer
+  history. Disabling review reused the eligible original for free.
+- **Interruptions.** Decline and cost limit each sent nothing and kept both
+  jobs pending. Stopping after the producer save left one review. Stopping
+  after that review left only the local merge. For identical answer bytes
+  with different exhausted causes, recovery preferred the proven intended
+  record. Previous proof alone required a fresh check and one producer.
+  Neither proof also required one. The 16 Z, AA and AF controls with the
+  approved fixture and synthetic pages matched the entry run.
+- **Suite comparison.** `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/projecting/test_projection.py tests/pydelity/test_context_window.py`
+  at entry and exit, then the isolated install with `.venv/bin/python -I -B`
+  and no `PYTHONPATH`, gave 58 passes, the same three failures and 25
+  warnings, exit 1. The existing table-cell figure failures remain at
+  `test_projection.py:2668,2709,2804`. The twelve-module comparison and
+  exclusion from DEV-076 gave 186 passes, the same 74 failing IDs as
+  DEV-079 and 40 warnings, exit 1. The focused command
+  `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -I -B -m pytest -q -p no:cacheprovider -m 'not costs-money' tests/pydelity/projecting/test_projection.py -k 'a_failing_answer or a_refused_window or verifier_s_correction or projection_settings or could_pass_max_cost'`
+  passed all five selected cases.
+- **Engineering checks.** `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/ruff format --no-cache --check src` and
+  `.venv/bin/interrogate -c /dev/null -f 100` on the seven touched modules
+  passed. Both DEV-073 import and doctest checks on these modules resolved
+  this checkout and passed two examples each with Python 3.13.9.
+  `git diff --check HEAD` and `node .standards/bin/check.mjs` passed.
+- **Limits and pause.** Developer checks only. Full local reconstruction of
+  both outputs, including zero windows, remains DEV-081. No full suite,
+  live calls, spending, obscured-content recovery, saved run or source PDF
+  changes, test edits, staging or commits. Preserve frame 1, STEPWISE,
+  AFTER_IMPLEMENTATION and independent verification and review.
+  Pause before DEV-081 with 67 of 82 complete. Suggested commit
+  `fix(projection): schedule newly strict windows before merge`.
+
 ---
 
 ### DEV-081 — Reconstruct domain and coverage as one result
 
-`Status`: `PENDING` `Depends On`: `DEV-080, DEV-035, DEV-036, DEV-052`
+`Status`: `DONE` `Depends On`: `DEV-080, DEV-035, DEV-036, DEV-052`
 `Acceptance`:
 `AC-017, AC-018, AC-019, AC-020, AC-021, AC-027, AC-028, AC-029, AC-030, AC-031`
 
@@ -17896,11 +18608,92 @@ coverage. Check styles off, no windows, an absent member and a stop between
 writes. Expect zero sends for local repairs. Compare both files with a
 clean merge, then check an unchanged rerun preserves bytes and times.
 
+**Developer results**
+
+- **Cause.** A matching input fingerprint and a partial string comparison
+  could leave stale conflicts, positions, support, gaps or issues visible.
+  With styles off the comparison skipped the merge. With zero windows
+  inspection could not recover the settings from a first answer. Traced
+  the checks through planning, loading, both sides of an interrupted
+  replacement, run dependencies and HTML. Reused the component, key and
+  style computations from DEV-035, DEV-036 and DEV-052 after DEV-080
+  selects the eligible original or correction.
+- **Reconstruction.** In `projecting/schemas.py` require `instructions`,
+  `model` and `settings` on `DomainInputs`. In `projecting/projection.py`
+  replace the three shortcuts with a shared merge and coverage calculation.
+  Compare the complete JSON results except the projection time and package
+  stamps. Use the existing `merging.py` and `support.py` computations
+  for ordered values, validation, conflicts, strings, support and gaps.
+  Unchanged estimate, run and load each mapped once, merged once and
+  computed sections and retry details once per operation.
+- **Publication.** In `pipeline/current.py` bind both members to each
+  other, the selected document and notes bytes and all ordered answers.
+  Check the intended pair before the first write. Validate the same side
+  of a replacement before restoring either member. The runner and report
+  already read these dependencies through publication. An early repair
+  updated the domain time on a coverage-only change. Preserve an intact
+  member's stamps only after its content matches. Changing a gap's text,
+  a conflict or retry detail then left the domain's bytes and time intact.
+  A changed heading also changed the issue and updated both files.
+- **Assessed tree.** From `/Users/tzz/Projects/private/idi/pydelity` on
+  `tz6/evals` at `c926bbad4f92a26fe42ed850886cd96875f3e10b`, SHA-256 of
+  `git diff HEAD -- src/pydelity` including earlier uncommitted work went from
+  `f4c4dbc14b0053471e8f58bb94a57a4cd70ea9fcd601877b0a15bdde40f6fdff`
+  to `56b6a988c37b1b845af401284eb2d09a8e4346f9a4a714cc827d181e6da94e16`.
+  Untracked `src/pydelity/assembling/replay.py` stayed at
+  `b06378612ef1f0e747811808a63504bc21061bb59635148435355bfabde9764d`
+  and `src/pydelity/assembling/wording.py` at
+  `64ab43362ec19a3d1aae5160811834b26a7c3d5f2bd8cd3b80da7018cda83eff`.
+- **Local checks.** Ran
+  `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -u -`
+  with synthetic PDFs, temporary output, dummy credentials and loopback
+  doubles. Blocked all sockets during repairs. Varied one local computation
+  at a time with saved hashes intact. Stale offsets, fill, translated or
+  plain wording, object order, support, conflicts, gaps and retries hid
+  the pair and dependent run. Inspection and estimates left all files
+  untouched. Removed both members to compare a fresh merge with a repaired
+  styled result. The complete results agreed apart from build stamps.
+  Styles off, sync and async projection, missing or damaged members and
+  either missing answer dependency all repaired for zero sends. Unchanged
+  repeats preserved both files and the window files, including times.
+- **Empty and interrupted cases.** A mapping excluding all sections kept
+  the requested settings and rebuilt after a model change without sending.
+  Removing any new input failed validation. Without `run.json`, a changed
+  gap was withheld and repaired. Placing one unit then planned four attempts
+  for producer and review at one retry each. Stopped before, between and
+  after the two writes. No partial pair was visible. A complete intended
+  pair resumed unchanged and a split pair rebuilt locally. HTML reflected
+  the repaired issue and its reversal. The 16 Z, AA and AF controls on the
+  approved fixture and synthetic pages matched DEV-080.
+- **Suite comparison.** `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/projecting/test_projection.py tests/pydelity/pipeline/test_runner.py tests/pydelity/report/test_html.py`
+  at entry and exit and the isolated install with `.venv/bin/python -I -B`
+  and no `PYTHONPATH` gave 79 passes, the same six failures and 29 warnings,
+  exit 1. These remain the three table-cell figure cases at
+  `test_projection.py:2668,2709,2804`, the leftover temporary file at
+  `test_runner.py:578` and both style-switch request lists at line 797.
+  The twelve-module comparison and exclusion from DEV-076 gave 186 passes,
+  the same 74 failing IDs as DEV-080 and 40 warnings, exit 1. The command
+  `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -I -B -m pytest -q -p no:cacheprovider -m 'not costs-money' tests/pydelity/projecting/test_projection.py tests/pydelity/pipeline/test_runner.py tests/pydelity/report/test_html.py -k 'windows_that_fill_nothing or coverage_lists_a_cell or project_fills_the_schema or styled_texts_show or with_styles_off_no_request or report_shows_projection'`
+  passed all six selected cases.
+- **Engineering checks.** `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/ruff format --no-cache --check src` and
+  `.venv/bin/interrogate -c /dev/null -f 100` on the three touched modules
+  passed. Python 3.13.9 imported all three from this checkout in both
+  DEV-073 environments. The modules contain no doctest examples.
+  `git diff --check HEAD` and `node .standards/bin/check.mjs` passed.
+- **Limits and pause.** Developer checks only. No full suite, live calls,
+  spending, recovery of obscured content, edits to source PDFs, saved runs
+  or tests, staging or commits. Keep frame 1, STEPWISE, AFTER_IMPLEMENTATION
+  and the independent verification and review gates. Pause before DEV-082
+  with 68 of 82 complete. Suggested commit
+  `fix(projection): rebuild domain and coverage as one result`.
+
 ---
 
 ### DEV-082 — Reconcile pending work across every entry point
 
-`Status`: `PENDING` `Depends On`: `DEV-081, DEV-005, DEV-026, DEV-027, DEV-028, DEV-031, DEV-032, DEV-033`
+`Status`: `DONE` `Depends On`: `DEV-081, DEV-005, DEV-026, DEV-027, DEV-028, DEV-031, DEV-032, DEV-033`
 `Acceptance`:
 `AC-003, AC-004, AC-005, AC-021, AC-023, AC-024, AC-025, AC-026, AC-027, AC-028, AC-029, AC-030, AC-031, AC-032, AC-033, AC-034`
 
@@ -17930,6 +18723,1335 @@ the seven steps, including mixed models and concurrent work. Reconcile
 ordered requests, holds, response receipts, token and cache counts, ledger,
 publication, inspection and a second resume. Record any unresolved limits
 before continuing.
+
+**Developer results**
+
+- **Estimates and spending.** In `pipeline/runner.py` use the same page,
+  break and document planners for inspection of pending work, consent and
+  step estimates. Check keys for later models from the included steps with
+  positive planned counts. Explain provisional reuse and new strict failures
+  before consent and in `api.py`. Estimate and load authorize no requests.
+  Earlier code inferred the later jobs and credentials separately and
+  discarded a proven first judgment when the second needed replacement.
+  On two pages this planned 14 extra jobs across assembly, translation,
+  schema and projection and could stop for unrelated keys.
+- **Break evidence.** Keep the checked first judgment private for the
+  preview. In all three provider rotations, a newly strict second
+  judgment needed just one request when it agreed. While it was pending,
+  the later counts were zero with open ceilings. On
+  disagreement, disclose the revised count, price and reason and check
+  the grant, credentials and limit before arbitration. Removing the key
+  or permission or enforcing a USD 0.24 limit against USD 0.60 stopped
+  after the verdict. Only the arbiter remained on resume. A missing
+  first judgment or unresolved page still needs a provisional estimate.
+- **Ownership.** The destination check had depended on review and both
+  pages being selected. Verification can write every adjoining verdict.
+  Check each reachable path before sending. With an unrelated file there,
+  full and standalone runs with review off had each sent four requests,
+  a partial selection one. All three and the review-on control now
+  preserve the bytes and send zero. Replacing a page destination during
+  consent also stopped before dispatch.
+- **Interruption.** A task group could finish with a canceled child,
+  leaving a missing window at merge. A queued job could also mask the
+  interruption with a refusal. Replace five versions of batch handling
+  in extraction, verification, assembly, translation and projection
+  with `utils/coroutines.py`'s `_run_all`. Propagate the first exception,
+  cancel remaining jobs once and wait for cleanup. Checked parent and
+  child cancellation, unequal cleanup times, both job orders, ordinary
+  errors with a cause and empty batches. Interrupted each of the seven
+  steps after its first receipt with one worker at a time. Each resumed at the unsaved
+  job, finished with 12 receipts including the interrupted response and
+  needed zero on the next run.
+- **Receipt boundaries.** In an isolated replacement, interruption after
+  recording the response gave ten confirmed rows and USD 0.240 after
+  retry. Interruption before recording it preserved an unresolved attempt.
+  Even a USD 500 limit required an explicit override. After retry the
+  known subtotal was USD 0.216 on nine responses with one still unresolved.
+  The pair stayed hidden until complete. The neighbor was unchanged.
+- **Checkout.** In `/Users/tzz/Projects/private/idi/pydelity` on
+  `tz6/evals` at `c926bbad4f92a26fe42ed850886cd96875f3e10b`, SHA-256 of
+  `git diff HEAD -- src/pydelity` including earlier work went from
+  `56b6a988c37b1b845af401284eb2d09a8e4346f9a4a714cc827d181e6da94e16`
+  to `c0897441ccf500c8131974939c1dabd571245c0590b2794438c35f2eba67097e`.
+  Untracked `assembling/replay.py` and `assembling/wording.py` retained
+  the DEV-081 hashes.
+- **Offline comparisons.** Ran
+  `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -u -`
+  with temporary directories, dummy keys, loopback doubles, nonlocal
+  sockets blocked, synthetic PDFs and the approved 1965 scan. All 16
+  Z, AA and AF restart controls matched DEV-081. Checked visible control
+  state, equivalent facts and failed isolation metadata. No supplementary
+  view was prepared. Repeated the checks for rejected corrections, nested
+  reviews, position, support, fills, styles and local reconstruction.
+- **Entry points.** Compared configuration and CLI, sync and async, full
+  runs, pauses and the seven standalone endpoints. With review on, paused
+  estimates, confirmation and dispatch agreed at 2, 4, 2, 4, 4, 2 and 4
+  requests, then zero. Switched review off and on and removed verdict
+  proof separately in ten places across all steps. Only the missing
+  reviewer ran on unchanged inputs. With the PDF and schema absent,
+  disconnected load retained 22 confirmed responses and USD 0.720 in
+  the standalone example. Withholding a window verdict hid both domain
+  files. Repair added one review, then zero. File hashes and times
+  stayed unchanged on inspection and estimate.
+- **Prices and grants.** Rotated Opus 5.5, Astra and Gemini through
+  all steps with styles on and off. Reconciled each plan's roles and
+  targets, provider order, holds, attempt IDs, receipts, ledger hashes,
+  step, run and folder totals. Each rotation had 22 responses, at most
+  two overlapping holds and none left. At 3,000 input and 600 output
+  tokens with 600 cache reads and 300 writes (zero writes for Gemini),
+  the simulated rows cost USD 0.02202, 0.04404 and 0.02172 respectively.
+  Disconnected repeats needed no keys or requests. Duplicate jobs, a
+  fixed ceiling, changed model or selection, missing grant and canceled
+  consent allowed no invalid sends. CLI decline exited 3. Ordinary yes,
+  `--yes` and initial over-limit approval covered the disclosed work.
+- **Strict checks and restart.** Repeated the printed `100` case with
+  saved `−100`. One projector corrected it or exhausted the occurrence
+  without crediting a sign. With two retries the plan counted three,
+  a pass used two and persistent failure used three. Format and check
+  retries shared the allowance. A new cause reopened the job. Unchanged
+  repeats cost zero. Refusal sent neither job. Interruption after the
+  producer left one review, after review none. Compared intended,
+  previous and missing proof with identical bytes and interrupted both
+  members of the output pair. The repaired merge matched a clean result.
+  Two findings in one chain window needed one joiner with stable inputs.
+  An isolated wording miss needed one member. With that variant disabled
+  only the affected value was withheld. Reset injected faults between
+  batches and checked that the unchanged neighbor remained available.
+- **Required selection.** `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=line --disable-warnings --show-capture=no tests/pydelity/test_cli.py tests/pydelity/test_api.py tests/pydelity/pipeline/test_runner.py tests/pydelity/costs/test_budget.py tests/pydelity/providers/test_ledger_model.py --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest`
+  gave 100 passes, 28 failures and 31 warnings, exit 1, at entry and
+  after the changes, also with `.venv/bin/python -I -B` and no
+  `PYTHONPATH`. All failing IDs and assertion locations matched. They
+  cover 13 CLI output and diagnostic expectations, three API log and
+  output lists, eight cost fields and ceilings, the two style-switch
+  request lists and leftover file case in the runner and one provider
+  error cause. Tests remain with their owner.
+- **Other selections.** The DEV-076 twelve-module comparison including
+  context limits, fallbacks and retry controls gave 186 passes, the same
+  74 failing IDs as DEV-081 and 40 warnings, exit 1. The same pytest
+  options with only `projecting/test_projection.py`,
+  `translating/test_translation.py` and `report/test_html.py` under
+  `tests/pydelity/` and no deselections gave 87 passes, 28 warnings
+  and the same three table-cell figure failures as DEV-081, exit 1.
+  `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' tests/pydelity/test_cli.py tests/pydelity/costs/test_budget.py tests/pydelity/verifying/test_verification.py -k 'verifier_judges_the_break_again_unseen or check_before_spending or requests_running_at_once or answering_no_at_the_terminal or over_max_cost_warns_then_a_yes'`
+  passed all six selected cases.
+- **Engineering checks.** Ruff check and format and ty on `src` passed
+  with the DEV-081 commands. Interrogate reported 100% on the eight
+  touched modules. Python 3.13.9 imported all eight from this checkout
+  and passed all 21 doctests in each environment. `git diff --check HEAD`
+  and `node .standards/bin/check.mjs` passed.
+- **Limits and pause.** When survey or page inputs are still unknown,
+  later estimates can use proxies. Positive planned counts can require
+  keys before the final inputs are available. A receipt cannot recover
+  an unsaved answer. Developer checks only. No full suite, live calls,
+  spending, obscured-content recovery, edits to source PDFs, saved runs
+  or tests, staging or commits. Keep frame 1, STEPWISE, AFTER_IMPLEMENTATION
+  and independent verification and review. Pause before DEV-053 with 69
+  of 82 complete. Suggested commit
+  `fix(pipeline): reconcile pending requests and propagate worker cancellation`.
+
+**Major issue review of DEV-073 through DEV-082**
+
+- **Scope.** Rechecked DEV-073 through DEV-082 against the fourth review
+  and the individual corrections. Traced the inputs for adjoining judgments,
+  decisions, joins, wording, translation, schema and projection through
+  reuse, strict checks, spending, interruption and publication. The earlier
+  check for unrelated files at page and break destinations left a separate
+  question. Could an answer with a name derived from the request be paid
+  for when its destination could never accept it?
+- **One major defect.** Reopened DEV-082. An unreadable answer can require a
+  replacement. This does not establish ownership of its file. The runner
+  checked public destinations before spending but first enforced ownership
+  of these answers on write. Replacing an answer with an unrelated file
+  in a temporary run preserved that file yet caused a paid response to be
+  discarded on every attempt. Reproduced two consecutive requests and
+  two output errors per path for outline, assembled plain text, translation,
+  translated plain text, mapping and projection. All charges were simulated.
+- **Correction.** In `pipeline/runner.py`, `assembling/assembly.py`,
+  `translating/translation.py` and `proposing/domain_schema.py`, check every
+  destination in the ready group with the existing publication guard.
+  Recheck after approval and when jobs change. Keep reviews at the saved
+  producer's path. In `providers/ledger_model.py` and `pipeline/current.py`,
+  check the actual text prompt's destination when a PDF request falls back
+  to text. Retain the check on write. Earlier work can still incur costs
+  before a dependent path is known. A file can change after dispatch.
+- **Counterexamples.** With review on and off all 24 blocked attempts
+  preserved the unrelated bytes and sent zero requests. Removing the
+  conflict allowed the producer and any required reviewer, then zero.
+  Blocked adjudication and chain joins also sent zero and resumed with one
+  request each. Changing one destination during confirmation stopped both
+  workers in assembly and both in projection. Both pairs resumed with two
+  requests then zero. For outline, mapping and proposal, a rejected PDF
+  stopped before a blocked text retry. A successful PDF request could still
+  finish with that text path occupied.
+- **Interactions.** With the DEV-082 offline setup, removed eight pieces of
+  request evidence together across breaks, assembly, translation, schema
+  and projection. Compared read-only sync and async estimates, confirmation,
+  dispatch, receipts, load and resume with and without pauses. Each case
+  required eight requests then zero. The 16 Z, AA and AF restart controls
+  matched. Rechecked three mixed-provider rotations of 22 receipts each,
+  two overlapping reservations, second judgments and conditional arbitration,
+  denied grants, cancellation before and after a receipt and interruption
+  of both domain writes. No other major defect or contradiction identified.
+- **Comparisons.** Repeated the required DEV-082 selection and exclusions
+  above in both environments. Each had 100 passes, the same 28 failing
+  IDs and assertion locations, 31 warnings and exit 1. The DEV-076
+  twelve-module selection had 186 passes, the same 74 failing IDs, 40
+  warnings and exit 1. Adding `proposing/test_domain_schema.py` to the
+  three-module selection above gave 124 passes, the same five known
+  failures (three table-cell figures, schema prompt and provider error),
+  29 warnings and exit 1. These selections overlap. All six focused cases
+  above passed. No full suite or independent verification claimed.
+- **Checkout and checks.** Same checkout and HEAD as DEV-082. The source
+  diff SHA-256 changed from the DEV-082 result above to
+  `6efeb2f5041d862a31d847f54aec88f0f1a114f6e3e9319306697c6617e284f9`.
+  Both untracked modules retained their hashes. The DEV-081 Ruff and ty
+  commands passed. Interrogate gave 100% on all 32 changed Python modules.
+  Both Python 3.13.9 environments imported those modules from this checkout
+  and passed 47 doctests each. `git diff --check HEAD` and
+  `node .standards/bin/check.mjs` passed.
+- **Pause.** DEV-082 is complete again. Keep 69 of 82 complete, frame 1,
+  STEPWISE, AFTER_IMPLEMENTATION and the independent Tester and Reviewer
+  gates. Pause before DEV-053. No live calls, spending, recovery of obscured
+  content, edits to tests, source PDFs or saved runs, staging or commits.
+  Suggested commit `fix(pipeline): check answer destinations before spending`.
+
+**Offline reproduction for the destination check**
+
+From the repository root, run the following with the existing environment.
+The grades fixture uses a temporary directory and local stand-ins. Expect
+a warning about the changed window and the final line below. No live
+requests or charges.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B - <<'PY'
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import pydelity, pytest
+from pydelity.errors import OutputError
+from tests import conftest as base
+from tests.pydelity import conftest as pdf
+from tests.pydelity.projecting import conftest as cases, test_projection as data
+
+with TemporaryDirectory() as tmp, pytest.MonkeyPatch.context() as patch, (
+    contextmanager(base._no_provider_access.__wrapped__)(patch, Path(tmp))
+), contextmanager(base.mock_providers.__wrapped__)(patch) as start:
+    assemble = pdf.assemble_pdf.__wrapped__(
+        base.blank_pdf.__wrapped__(), start, base.survey_answer.__wrapped__()
+    )
+    grades = cases.grades_pdf.__wrapped__(
+        assemble, pdf.page_answer.__wrapped__(),
+        pdf.page_item.__wrapped__(), pdf.table.__wrapped__()
+    )
+    mock = grades(projection_answers={
+        data._FIRST: data._FIRST_ANSWER, data._SECOND: data._SECOND_ANSWER
+    })
+    window = next(Path("out/projection").glob("window-*.json"))
+    window.rename("original.json")
+    window.write_text("keep")
+    before = len(mock.requests)
+    for _ in range(2):
+        with pytest.raises(OutputError):
+            pydelity.run("blank.pdf", **data._SETTINGS)
+    assert window.read_text() == "keep" and len(mock.requests) == before
+    window.unlink()
+    for count in (1, 0):
+        before = len(mock.requests)
+        assert pydelity.run("blank.pdf", **data._SETTINGS).domain
+        assert len(mock.requests) - before == count
+    print("Blocked twice with zero requests. Repaired with one. Repeated with zero.")
+PY
+```
+
+**Second major issue review of DEV-073 through DEV-082**
+
+- **Question.** The previous review checked whether each paid answer could
+  be saved. This pass followed costs after a replacement matched an old
+  verdict. The estimate includes a possible reviewer until the new answer
+  and checks are known. Does the next reservation still include that
+  reviewer after reuse is certain?
+- **Major finding.** Reopened DEV-082. The grant removed a planned review
+  on dispatch or replanning. Matching a saved verdict could bypass both.
+  With two projection windows, removed producer evidence from the first
+  and reviewer evidence from the second. After the identical replacement,
+  USD 2.17 already spent plus the last reservation of USD 2.58217 was
+  within USD 4.77. A stale USD 0.05089 for the first review raised the
+  forecast to USD 4.80306. Python stopped after the first paid response.
+  The same limit allowed the remaining reviewer on restart. All prices
+  and requests in these checks were simulated.
+- **Fix.** In `costs/budget.py` and `providers/ledger_model.py` remove the
+  matching reviewer by page and target under the admission lock. Use
+  the same removal for the original and split forecasts. Preserve other
+  pending work, reservations, retry limits, receipts and the initial
+  estimate. Signal a matched review in `extracting/extraction.py`,
+  `assembling/assembly.py`, `assembling/replay.py`,
+  `translating/translation.py`, `proposing/domain_schema.py` and
+  `projecting/projection.py`. Survey already replans the remaining
+  ranges. Breaks plan the two judgments independently.
+- **Checks.** Repeated the DEV-082 offline setup. At USD 4.77 one ordinary
+  confirmation covered the projector and the other window's verifier.
+  No limit override. Two receipts added USD 0.14 and a repeat sent zero.
+  A different answer still stopped at the same limit and left both reviews
+  pending. A limit below the initial reservation stopped before either send.
+  Across three model rotations, 11 replacements each kept their reviews.
+  Checked each change to pending work against the other jobs. Also checked
+  concurrent joins, split windows and PDF rejection followed by text for
+  outlining, mapping and proposal. Only the successful text response added
+  cost in each fallback.
+- **Other interactions.** A new second judgment changed arbitration, the
+  join, wording, translation, mapping and one projection window. With and
+  without pauses, the two cases each went from 22 to 37 receipts then
+  needed zero. Both domain files returned together. Checked 12 changes to
+  overlapping wording batches, disabled options, verification and strict
+  findings. Changing a destination at the later budget question stopped
+  both workers before dispatch. The 16 restart controls, changed grants,
+  conditional arbitration, mixed prices, cancellation, incomplete receipts
+  and interrupted paired writes matched the previous checks. No other
+  major issue identified.
+- **Comparisons.** The required DEV-082 command with the same exclusions
+  returned 100 passes, 28 failures and 31 warnings at entry and after the
+  change, also on the isolated install. The failure IDs and locations
+  matched. The twelve- and four-module selections above returned 186
+  passes with 74 failures and 40 warnings, and 124 passes with five failures
+  and 29 warnings. All three selections overlap, exited 1 and added no
+  failing IDs. The six focused cases and prior destination example passed.
+  The same Ruff, ty, Interrogate (100%), doctest (47 examples in each
+  environment), whitespace and workflow checks passed.
+- **Checkout.** Same checkout and HEAD as the first review. The source
+  diff SHA-256 went from the result above to
+  `50296a168d347e7ee6db1aeebb1d09e699c8682b444edd9dcfd6650486991d7b`.
+  Untracked `assembling/replay.py` now has SHA-256
+  `fa1eec400a571325805074c9200b750459bd3f022aa5b1e102d4425b05e74592`.
+  `assembling/wording.py` retained its earlier hash.
+- **Limits and pause.** Developer checks only. Estimates still include
+  possible reviews until a match is proven. No full suite, live calls,
+  spending, obscured-content recovery, test edits, changes to source PDFs
+  or saved runs, staging or commits. DEV-082 is complete again. Leave 69
+  of 82 complete, frame 1, STEPWISE, AFTER_IMPLEMENTATION and independent
+  verification and review in place. Pause before DEV-053. Suggested commit
+  `fix(costs): remove reused reviews from pending spend`.
+
+**Offline reproduction for the remaining review cost**
+
+Run from the repository root. This uses a temporary grades document and
+local stand-ins. It removes one producer record and one reviewer record.
+Expect `['projector', 'verifier'] 0.14` then `[] 0`. With the stale cost
+retained in memory the second request stopped at this limit. No live
+requests or charges.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B - <<'PY'
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from decimal import Decimal
+import json, pydelity, pytest
+from tests import conftest as base
+from tests.pydelity import conftest as pdf
+from tests.pydelity.projecting import conftest as cases, test_projection as data
+
+with TemporaryDirectory() as tmp, pytest.MonkeyPatch.context() as patch, (
+    contextmanager(base._no_provider_access.__wrapped__)(patch, Path(tmp))
+), contextmanager(base.mock_providers.__wrapped__)(patch) as start:
+    assemble = pdf.assemble_pdf.__wrapped__(
+        base.blank_pdf.__wrapped__(), start, base.survey_answer.__wrapped__()
+    )
+    grades = cases.grades_pdf.__wrapped__(
+        assemble, pdf.page_answer.__wrapped__(),
+        pdf.page_item.__wrapped__(), pdf.table.__wrapped__()
+    )
+    cfg = {"model": "anthropic:claude-opus-5-5", "advanced": {"projection": {
+        "verify": True, "check_retries": 0, "concurrent_requests": 1
+    }}}
+    mock = grades(
+        run=cfg, input_tokens=2500, output_tokens=3000,
+        answer_verdicts={"projector": [dict(corrected=None, passed=True, problems=[])]},
+        projection_answers={data._FIRST: data._FIRST_ANSWER, data._SECOND: data._SECOND_ANSWER},
+    )
+    saved = pydelity.load("out")
+    path = Path("out/current.json")
+    index = json.loads(path.read_bytes())
+    for role, window in enumerate(saved.domain.answers):
+        index["outputs"][window.file]["requests"].pop(role)
+    path.write_text(json.dumps(index))
+    cap = saved.accounting.cost_usd + Decimal("2.67")
+    for expected in (["projector", "verifier"], []):
+        before = len(mock.requests)
+        result = pydelity.run("blank.pdf", **data._SETTINGS, **cfg, max_cost=cap)
+        sent = [r.agent for r in mock.requests[before:] if r.route == "model"]
+        assert result.domain and result.domain_coverage and sent == expected
+        print(sent, result.record.cost.run_usd)
+PY
+```
+
+**Third major issue review of DEV-073 through DEV-082**
+
+- **One major issue.** Reopened DEV-082. The previous reviews covered
+  destination checks and the remaining cost of a reused review. Both
+  examples still passed. This time one worker was preparing a request
+  or finishing a response while another waited for a limit decision.
+  The spending guard marked the question declined before asking it.
+  Reading the grant outside the lock then raised `BudgetExceededError`
+  and canceled the question. Reproduced in assembly, including a delayed
+  PDF upload, and projection. One run recorded a response but left both
+  projection windows pending even though the answer was yes.
+- **Correction.** In `costs/budget.py` keep the grant available for local
+  work during the question. The admission lock already blocks model sends.
+  Finish the decision under that lock. Refusal, cancellation, a callback
+  error or a failed destination check closes admission before releasing it.
+  In `providers/ledger_model.py` and `providers/uploads.py` put the upload
+  check under the same lock. Release it before the provider call.
+- **Boundaries.** Used the DEV-082 offline setup. Delayed preparation, the
+  initial send check, upload admission and completion after a receipt.
+  Approval allowed both jobs after one question. Rerunning the
+  completed projection needed zero requests. A refused upload sent
+  nothing. With two reviews waiting, each negative exit above sent zero.
+  A restart needed two requests and a repeat needed zero. A late yes
+  after cancellation had no effect. An edit to the supplied schema
+  during approval survived. It stopped both sends and withheld the old
+  mapping, domain and coverage. Restoring the input allowed both reviews.
+- **Already sent.** Forced one second judgment to reach the stand-in
+  before the next reservation required approval. Refusal stopped the queued jobs.
+  The interrupted request had no confirmed response. One unresolved
+  attempt remained and a USD 500 limit still required approval on restart.
+  This can explain the intermittent warning noted at DEV-075.
+  With approval, all three second judgments settled and none repeated.
+  A limit decision cannot recall an earlier send.
+- **Interactions.** With and without pauses, changed just the second
+  judgment under a low limit. Each invocation asked at most once. The
+  first judgment survived arbitration, joining, wording, translation,
+  mapping and projection. Both cases went from 22 to 37 receipts with
+  the domain and coverage together, then zero new requests. Rechecked
+  the 16 restart controls, three model rotations, conditional arbitration,
+  changed grants, both interrupted domain writes and uncertain charges.
+  No further major issue found.
+- **Comparisons.** Same DEV-082 command and exclusions at entry and after
+  the change, also on the isolated install afterward. Each returned 100
+  passes, 28 failures and 31 warnings with matching IDs and locations.
+  The twelve- and four-module selections above returned 186 passes with
+  74 failures and 40 warnings, and 124 passes with five failures and 29
+  warnings. The DEV-075 chain and context selection had 70 passes, four
+  failures and 25 warnings. Ran `providers/test_uploads.py` alone with
+  the same offline exclusions and no parallel workers. It gave 11 passes
+  and two failures, also on a disposable copy of the entry code. These
+  concern the provider error text and replacing an unrecognized upload
+  file. These overlapping selections exited 1 with no new failing IDs.
+  The six focused tests, both earlier examples,
+  Ruff, ty, Interrogate (100% on 33 modules), 47 doctests per environment,
+  whitespace and workflow checks passed.
+- **Checkout and pause.** Same checkout and HEAD. SHA-256 of
+  `git diff HEAD -- src/pydelity` went from the previous review's result to
+  `bc0e54c70d77f7440f6a2d956924ff3bdf7c159860bc4bab717703cc9118887e`.
+  Both untracked assembly modules retained their hashes. Developer checks
+  only. No full suite, live calls, spending, obscured-content recovery,
+  test edits, source PDF or saved run changes, staging or commits.
+  DEV-082 is complete again. Keep 69 of 82 complete, frame 1, STEPWISE,
+  AFTER_IMPLEMENTATION and independent verification and review. Pause
+  before DEV-053. Suggested commit
+  `fix(costs): keep pending budget decisions from stopping concurrent work`.
+
+**Offline reproduction for a pending limit decision**
+
+From the repository root, enable two reviews on temporary synthetic output.
+The second starts preparing while the limit question is open. The entry code
+raised `BudgetExceededError` before either send. Expect one warning, two
+local reviews after approval and zero on repeat. No live requests or cost.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B - <<'PY'
+import asyncio
+from contextlib import asynccontextmanager, contextmanager
+from decimal import Decimal
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Event
+
+import pydelity
+import pytest
+from pydelity.api import arun_with_questions
+from pydelity.providers.ledger_model import LedgerModel
+from tests import conftest as base
+from tests.pydelity import conftest as pdf
+from tests.pydelity.projecting import conftest as cases, test_projection as data
+
+with TemporaryDirectory() as tmp, pytest.MonkeyPatch.context() as patch, (
+    contextmanager(base._no_provider_access.__wrapped__)(patch, Path(tmp))
+), contextmanager(base.mock_providers.__wrapped__)(patch) as start:
+    assert Path.cwd() == Path(tmp).resolve()
+    assemble = pdf.assemble_pdf.__wrapped__(
+        base.blank_pdf.__wrapped__(), start, base.survey_answer.__wrapped__()
+    )
+    grades = cases.grades_pdf.__wrapped__(
+        assemble, pdf.page_answer.__wrapped__(),
+        pdf.page_item.__wrapped__(), pdf.table.__wrapped__()
+    )
+    cfg = {"model": "anthropic:claude-opus-5-5", "advanced": {"projection": {
+        "verify": False, "check_retries": 0, "concurrent_requests": 2
+    }}}
+    mock = grades(
+        run=cfg,
+        answer_verdicts={"projector": [dict(corrected=None, passed=True, problems=[])]},
+        projection_answers={data._FIRST: data._FIRST_ANSWER, data._SECOND: data._SECOND_ANSWER},
+    )
+    saved = pydelity.load("out")
+    cfg["advanced"]["projection"]["verify"] = True
+    cfg.update(data._SETTINGS)
+    cost = pydelity.estimate("blank.pdf", **cfg).expected_usd
+    cfg["max_cost"] = saved.accounting.cost_usd + cost + Decimal("0.001")
+    before = len(mock.requests)
+    question, prepared = Event(), Event()
+    plan = LedgerModel._planned
+    asked = []
+
+    @asynccontextmanager
+    async def delay(self, **kwargs):
+        second = self._job().target == data._SECOND
+        if second:
+            assert await asyncio.to_thread(question.wait, 10)
+        async with plan(self, **kwargs):
+            if second:
+                prepared.set()
+            yield
+
+    def approve(warning):
+        asked.append(warning.check)
+        question.set()
+        assert prepared.wait(10) and len(mock.requests) == before
+        return True
+
+    patch.setattr(LedgerModel, "_planned", delay)
+    result = asyncio.run(arun_with_questions(
+        "blank.pdf", config=cfg, confirm=lambda estimate: True, decide_over_max_cost=approve
+    ))
+    assert result == pydelity.load("out") and result.domain and result.domain_coverage
+    assert asked == ["request"] and len(result.ledger) == len(saved.ledger) + 2
+    assert [r.agent for r in mock.requests[before:]] == ["verifier", "verifier"]
+    pydelity.run("blank.pdf", **cfg)
+    assert len(mock.requests) == before + 2
+    print("One limit question. Two requests after approval. Zero on repeat.")
+PY
+```
+
+**Fourth major issue review of DEV-073 through DEV-082**
+
+- **One major issue.** Reopened DEV-075. The three earlier corrections
+  covered write destinations, reused reviews in cost forecasts and pending
+  decisions. All three examples still passed. This pass asked whether
+  changing opposite ends of a chain could repeat a paid request when the
+  matching windows were in different saved files.
+- **Evidence.** Used the DEV-082 offline setup and a four-page chain with
+  three overlapping windows. Saved readings A–X and B–Y, then asked for
+  A–Y and B–X. All six producer and review records for each combination
+  already existed. The planner selected a single parent by prefix length.
+  Publication also expected one parent. Each combination repeated the
+  final joiner and verifier. The example below estimated and sent two
+  assembly requests on a disposable copy of the entry code. Both counts
+  are now zero, and the joined text survives reload and a zero-cost repeat.
+- **Correction.** In `assembling/replay.py` keep the ordered cuts and
+  consider compatible saved chains for each window. Match the current
+  target, page range, images, carried units and prepared request. Recheck
+  each original, exhaustion, review submission and correction before
+  continuing. Keep producer and reviewer evidence separately. In
+  `pipeline/current.py` reopen each contributing file at publication and
+  carry only the selected proofs. Keep the aggregate save boundary.
+  No new persisted format or history.
+- **Counterexamples.** With Opus, Astra and Gemini stand-ins, checked
+  complementary evidence, a chain with only review proof, identical
+  records in two files, repair without a content change and interruption
+  before replacing the aggregate. Where only a producer was missing,
+  an identical replacement kept its review for one request. A missing
+  review alone took one. Two new strict findings on the middle window
+  required one producer. The limit stopped it before dispatch. A changed
+  proposal and carried units then required both roles in the middle and
+  final windows, with the first unchanged. Repeats took zero requests.
+- **Other interactions.** Checked 14 combinations of wording, language,
+  styles, review and model choices through document, schema and projection.
+  Each result matched load and repeated without requests or rewriting the
+  document, notes, domain or coverage. Rechecked two concurrent split
+  chains, the 16 restart controls and the changed second judgment through
+  arbitration, translation and projection with and without pauses.
+  No other major issue found.
+- **Comparisons.** The DEV-075 chain and context command gave 70 passes,
+  the same four failures and 25 warnings before and after, also on the
+  isolated install afterward. The twelve-module, DEV-082 and four-module
+  commands with the previous exclusions gave 186, 100 and 124 passes,
+  respectively, with 74, 28 and five failures. These overlapping selections
+  exited 1 with no new failing IDs. The six focused cases and four context
+  controls passed. Ruff, ty, Interrogate (100% on 33 modules), 47 doctests
+  per environment, whitespace and workflow checks passed.
+- **Checkout and pause.** Same checkout and HEAD. SHA-256 of
+  `git diff HEAD -- src/pydelity` went from the previous review's result to
+  `fc8832f9e595d78c030d885dda9265301d63917a6a51d4f53f2d1846d03458f5`.
+  Untracked `assembling/replay.py` now has SHA-256
+  `2b1aa326acca0aca55f4377b52a6d2fbf7c49fe7cec2e2fdc0fa7acbf46f1d50`.
+  `assembling/wording.py` retained its hash. Developer checks only. No
+  full suite, live calls, spending, obscured-content recovery, edits to
+  tests, source PDFs or saved runs, staging or commits. DEV-075 is complete
+  again. Keep frame 1, STEPWISE, AFTER_IMPLEMENTATION and the independent
+  verification and review gates. Pause before DEV-053 with 69 of 82 complete.
+  Suggested commit `fix(assembly): reuse matching windows across saved chains`.
+
+**Offline reproduction for combining saved chain windows**
+
+Run from the repository root. The stand-ins supply changed page readings
+and force the join into windows. After page extraction and break verification
+the third combination needs no assembly requests. All files are temporary.
+No live requests or spending.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B - <<'PY'
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import pydelity
+import pytest
+from tests import conftest as base
+from tests.pydelity import conftest as pdf
+from tests.pydelity.assembling.test_assembly import _text_chain
+from tests.pydelity.verifying.test_verification import _joined
+
+with TemporaryDirectory() as tmp, pytest.MonkeyPatch.context() as patch, (
+    contextmanager(base._no_provider_access.__wrapped__)(patch, Path(tmp))
+), contextmanager(base.mock_providers.__wrapped__)(patch) as start:
+    assert Path.cwd() == Path(tmp).resolve()
+    path = base.blank_pdf.__wrapped__()(4)
+    item = pdf.page_item.__wrapped__()
+    page = pdf.page_answer.__wrapped__()
+    survey = base.survey_answer.__wrapped__()
+    readings = [("A", "X", [2, 3, 4]), ("B", "Y", [2, 4]), ("A", "Y", [4])]
+    for number, (first, last, sizes) in enumerate(readings):
+        words = [first, "alpha", "beta", last]
+        answers = [_text_chain(*(f"p{i:04d}-001" for i in range(n))) for n in sizes]
+        mock = start(
+            answers=[survey(labels=pdf._LABELS)],
+            answer_verdicts={"joiner": [dict(corrected=None, passed=True, problems=[])]},
+            break_answers={i: _joined(i) for i in range(3)},
+            chain_answers={"u-p0000-001": answers},
+            page_answers={i: {"extractor": page(item(text=t))} for i, t in enumerate(words)},
+            too_long=lambda size: size.agent == "joiner" and size.images > 2,
+        )
+        cfg = dict(
+            advanced={
+                "assembly": {"check_retries": 0, "verify": True},
+                "extraction": {"instructions": f"Use reading {number}."},
+            },
+            document_only=True, output_dir="out", pause=False, plain_text=False,
+        )
+        pydelity.verify_breaks(path, config=cfg)
+        estimate = pydelity.estimate(path, **cfg)
+        pending = next(s.planned_requests for s in estimate.steps if s.name == "assembly")
+        before = len(mock.requests)
+        result = pydelity.run(path, **cfg)
+        assert result.document and result == pydelity.load("out")
+        if number == 2:
+            assert result.document.units[0].text.text == "A alpha beta Y"
+            assert pending == 0 and len(mock.requests) == before
+            pydelity.run(path, **cfg)
+            assert len(mock.requests) == before
+            print("A and Y joined. Zero assembly requests. Zero on repeat.")
+PY
+```
+
+**Fifth major issue review of DEV-073 through DEV-082**
+
+- **One major issue.** Reopened DEV-077. The fourth review combined
+  evidence from different chains. This pass checked competing wording
+  answers when a complete reviewed batch and newer unreviewed batches
+  all supplied the requested texts. The shared lookup used only answer
+  time and fingerprint. After a temporary strict check split two texts,
+  restoring the original rules estimated and sent two unnecessary reviews
+  each for source plain, translation and translated plain. The example below
+  stopped at the previous simulated spend of USD 0.42.
+- **Correction.** In `assembling/wording.py`, prefer a batch with a
+  matching review after rechecking the original and correction. Keep the
+  newest answer among equally reviewed choices. Each index still skips
+  ineligible members and prefers supplied text to missing text. Select
+  the original batch with its own proof. Never transfer a verdict between
+  batches. The example now estimates and sends zero at that cap.
+- **Counterexamples.** Checked all three paths on the Opus, Astra and
+  Gemini stand-ins using styled and text-only answers. A missing member
+  still needed one review of its replacement. A changed review submission
+  with two eligible singletons needed two reviews. Refusal stopped both
+  before dispatch. Rejected corrections kept the original and objections.
+  Restoring the checks recovered the correction and both request records.
+  Repeated with held variants, four regroupings and matching reruns.
+- **Through projection.** Restoring a corrected translation also restored
+  its plain version with sockets blocked. Both estimates showed zero
+  requests. No new reservations or receipts. Compared with the first
+  result, only build times and dependent fingerprints changed. Reload
+  matched. The next run preserved the document, notes, domain and coverage
+  bytes and modification times. Rechecked the four prior fixes, 16 restart
+  controls, concurrent split chains and the changed second break judgment
+  through projection with and without pauses. No other major issue found.
+- **Developer checks.** The DEV-077 two-module command before and after
+  and on the isolated install gave 31 passes, 30 warnings and the same
+  failure at `test_reruns.py:225` on HTTP 400 wording. The 26 isolated
+  cases passed. The twelve-module, DEV-082 and four-module comparisons
+  with their prior exclusions gave 186, 100 and 124 passes with 74, 28
+  and five failures respectively. These overlapping selections exited 1
+  with no new failing IDs. The six focused and four context cases passed.
+  Ruff, ty, Interrogate (100% on 33 modules), 47 doctests per environment,
+  whitespace and workflow checks passed.
+- **Checkout and pause.** Same checkout, HEAD, tracked source diff and
+  `assembling/replay.py` hashes as the fourth review. Only
+  `preferred_batches` changed in untracked `assembling/wording.py`.
+  SHA-256 went from
+  `64ab43362ec19a3d1aae5160811834b26a7c3d5f2bd8cd3b80da7018cda83eff`
+  to `2ca697e5c8bbe3454da1a5e0606083011d4b3f0d68947523f2c3f4a54db5ab1a`.
+  No full suite, live requests, spending, obscured-content recovery, edits
+  to tests, source PDFs or saved runs, staging or commits. DEV-077 is
+  complete again. Keep frame 1, STEPWISE, AFTER_IMPLEMENTATION and the
+  independent verification and review gates. Pause before DEV-053 with
+  69 of 82 complete. Suggested commit
+  `fix(wording): reuse reviewed batches before requesting another review`.
+
+**Offline reproduction for overlapping wording batches**
+
+Run from the repository root. The stand-ins use a synthetic page and a
+temporary folder. Expect zero requests on restore and repeat.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B - <<'PY'
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import pydelity
+import pytest
+from tests import conftest as base
+from tests.pydelity import conftest as pdf
+from pydelity.assembling import prompts, validators
+from pydelity.review import CheckFailure
+
+with TemporaryDirectory() as tmp, pytest.MonkeyPatch.context() as patch, (
+    contextmanager(base._no_provider_access.__wrapped__)(patch, Path(tmp))
+), contextmanager(base.mock_providers.__wrapped__)(patch) as start:
+    assert Path.cwd() == Path(tmp).resolve()
+    path = base.blank_pdf.__wrapped__()(1)
+    item = pdf.page_item.__wrapped__()
+    page = pdf.page_answer.__wrapped__()
+    survey = base.survey_answer.__wrapped__()
+    passed = dict(corrected=None, passed=True, problems=[])
+    mock = start(
+        input_tokens=2500, output_tokens=3000,
+        answers=[survey(labels=pdf._LABELS)],
+        answer_verdicts={"simplifier": [passed] * 3},
+        page_answers={0: {"extractor": page(item(text="Apple"), item(text="Berry"))}},
+        plain_texts={"Apple": "A", "Berry": "B"},
+    )
+    cfg = dict(document_only=True, output_dir="out", pause=False, plain_text=True)
+    review = dict(advanced={"assembly": {"verify": True, "check_retries": 0}})
+    original = pydelity.run(path, **cfg, **review)
+    check = validators.check_plain_versions
+
+    def temporary_check(answer, texts, *, original=None):
+        failures = check(answer=answer, original=original, texts=texts)
+        if len(texts) == 2:
+            failures.append(CheckFailure(
+                details={}, left_because=None, message="Recheck both texts",
+                page_index=None, strict=True,
+            )._with_condition("temporary"))
+        return failures
+
+    with patch.context() as changed:
+        changed.setattr(validators, "check_plain_versions", temporary_check)
+        changed.setattr(prompts, "PLAIN_BATCH_TEXTS", 1)
+        split = pydelity.run(path, **cfg, advanced={"assembly": {"check_retries": 0}})
+        assert len(split.document.assembly.answers) == 2
+
+    cap = split.accounting.cost_usd
+    before = len(mock.requests)
+    estimate = pydelity.estimate(path, **cfg, **review)
+    pending = next(s.planned_requests for s in estimate.steps if s.name == "assembly")
+    print("Estimated requests", pending)
+    restored = pydelity.run(path, **cfg, **review, max_cost=cap)
+    assert pending == 0 and restored == pydelity.load("out")
+    assert restored.document.assembly.answers == original.document.assembly.answers
+    pydelity.run(path, **cfg, **review, max_cost=cap)
+    assert len(mock.requests) == before
+    print("Reused the original review. Zero requests on restore and repeat.")
+PY
+```
+
+**Sixth major issue review of DEV-073 through DEV-082**
+
+- **One major issue.** Reopened DEV-075. The fourth review combined
+  records from different files when the window boundaries agreed.
+  Planning still followed one file's sequence of windows at a time.
+  On five pages, one saved chain split the first half and another split
+  the second. Combining the two readings would charge for another join
+  and review on pages 2–4 (zero-based). Rejecting just that join for
+  length let the existing fallback finish from the eight original records.
+- **Correction.** In `assembling/replay.py`, try the other recorded
+  windows that start on a shared page before making a request. Check
+  each against its images, the actual units carried into that page and
+  its original answer, review and correction. Repeat after a fresh
+  answer. Prefer a complete replay, then the furthest page covered by
+  a usable answer. Keep the existing split and failure stops. Publish
+  only the chosen records through the existing aggregate save.
+- **Counterexamples.** Choosing the first shorter match could leave
+  a gap later. In one case a longer answer needed only a review. In
+  the reverse combination, two larger windows covered the entire join
+  with verification off and the first synthetic file unavailable.
+  Keep alternatives separate and try each set of boundaries once per
+  page and carried input. The incomplete alternative now costs just
+  one review. Both complete combinations take zero requests.
+- **Other controls.** With temporary files and Opus, Astra and Gemini
+  stand-ins, the estimate, run and repeat all took zero assembly
+  requests for the combined reading. Reused all eight records after
+  interruption before the aggregate write. An identical replacement
+  took one joiner. A missing review took one verifier. Changed carried
+  units required both roles again until the next matching input.
+  Checked refusal, concurrent joins, changes to adjoining judgments,
+  restart controls and the five previous corrections. No other major
+  issue found.
+- **Developer checks.** The DEV-075 command before and after and on the
+  isolated install gave 70 passes, the same four failures and 25 warnings.
+  The twelve-module and DEV-082 comparisons with their existing exclusions
+  gave 186 and 100 passes with 74 and 28 failures respectively. These
+  overlapping selections exited 1 with no new failing IDs. The six focused
+  and four context cases passed. Ruff, ty, Interrogate (100% on 33 modules),
+  47 doctests per environment, whitespace and workflow checks passed.
+- **Checkout and pause.** Same checkout, HEAD, tracked source diff and
+  `assembling/wording.py` hashes as the fifth review. Untracked
+  `assembling/replay.py` changed from SHA-256
+  `2b1aa326acca0aca55f4377b52a6d2fbf7c49fe7cec2e2fdc0fa7acbf46f1d50`
+  to `aa89ff31157296e374adbc4703b0dd3cbea38509deaecb1d84e45ead1d6ea34f`.
+  No full suite, live requests, spending, obscured-content recovery,
+  edits to tests, source PDFs or saved runs, staging or commits. DEV-075
+  is complete again. Preserve frame 1, STEPWISE, AFTER_IMPLEMENTATION and
+  the independent verification and review gates. Pause before DEV-053
+  with 69 of 82 complete. Suggested commit
+  `fix(assembly): reuse saved joins across different window boundaries`.
+
+**Offline reproduction for different chain window boundaries**
+
+Run from the repository root. The provider stand-in accepts three images
+initially and two for the changed halves. On the combined reading it can
+accept three again. Expect four saved windows and no assembly requests.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B - <<'PY'
+import json
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import pydelity
+import pytest
+from tests import conftest as base
+from tests.pydelity import conftest as pdf
+from tests.pydelity.assembling.test_assembly import _text_chain
+from tests.pydelity.verifying.test_verification import _joined
+
+with TemporaryDirectory() as tmp, pytest.MonkeyPatch.context() as patch, (
+    contextmanager(base._no_provider_access.__wrapped__)(patch, Path(tmp))
+), contextmanager(base.mock_providers.__wrapped__)(patch) as start:
+    assert Path.cwd() == Path(tmp).resolve()
+    path = base.blank_pdf.__wrapped__()(5)
+    item = pdf.page_item.__wrapped__()
+    page = pdf.page_answer.__wrapped__()
+    survey = base.survey_answer.__wrapped__()
+    readings = [("A", "X", [3, 5]), ("B", "X", [2, 3]), ("A", "Y", [4, 5]), ("B", "Y", [5])]
+    for number, (first, last, sizes) in enumerate(readings):
+        words = [first, "alpha", "beta", "gamma", last]
+        limit = 2 if number in (1, 2) else 3
+        answers = [_text_chain(*(f"p{i:04d}-001" for i in range(n))) for n in sizes]
+        mock = start(
+            answers=[survey(labels=pdf._LABELS)],
+            answer_verdicts={"joiner": [dict(corrected=None, passed=True, problems=[])]},
+            break_answers={i: _joined(i) for i in range(4)},
+            chain_answers={"u-p0000-001": answers},
+            page_answers={i: {"extractor": page(item(text=t))} for i, t in enumerate(words)},
+            too_long=lambda size: size.agent == "joiner" and size.images > limit,
+        )
+        cfg = dict(
+            advanced={
+                "assembly": {"check_retries": 0, "verify": True},
+                "extraction": {"instructions": f"Use reading {number}."},
+            },
+            document_only=True, output_dir="out", pause=False, plain_text=False,
+        )
+        pydelity.verify_breaks(path, config=cfg)
+        estimate = pydelity.estimate(path, **cfg)
+        pending = next(s.planned_requests for s in estimate.steps if s.name == "assembly")
+        before = len(mock.requests)
+        result = pydelity.run(path, **cfg)
+        assert result.document and result == pydelity.load("out")
+        if number == 3:
+            assert result.document.units[0].text.text == "B alpha beta gamma Y"
+            name = next(a.file for a in result.document.assembly.answers if a.kind == "chain")
+            windows = json.loads(Path("out", name).read_bytes())["windows"]
+            assert [(w["first_page_index"], w["last_page_index"]) for w in windows] == [
+                (0, 1), (1, 2), (2, 3), (3, 4)
+            ]
+            assert pending == 0 and len(mock.requests) == before
+            pydelity.run(path, **cfg)
+            assert len(mock.requests) == before
+            print("B and Y joined across four windows. Zero assembly requests. Zero on repeat.")
+PY
+```
+
+**Seventh major issue review of DEV-073 through DEV-082**
+
+- **DEV-075.** The sixth review compared
+  different splits. A whole join could still take precedence over
+  a longer checked prefix because `plan_chain` compared partial progress
+  only between split chains. A context rejection also started the split
+  with no saved answers. Both paths could charge again for usable work.
+- **Evidence.** After making the original five-page join newly strict,
+  the estimate counted two requests and the run sent both. The same pages
+  had two matching windows with just the last review missing. Excluding
+  the stale whole answer in memory reduced the work to that one review.
+  The first control also hid the replacement sharing its key. Narrowing
+  the filter to the stale whole answer confirmed publication and reload.
+- **Correction.** In `assembling/replay.py`, compare whole and split plans
+  by the same proven progress. Prefer a completed result. When both
+  need a producer from the first page, retain the checked window plan
+  in case the whole request exceeds the context limit. Run a copy and
+  check every later window against the actual units carried forward.
+- **Checks.** With temporary files and Opus, Astra and Gemini stand-ins,
+  the strict case now takes just the last review, matching both estimates.
+  A budget stop sent nothing. An interruption before the aggregate save
+  left that one review pending. Losing only the whole review still needed
+  one review. Losing the whole producer with an intact first window took
+  two requests instead of five. With a missing first window and a length
+  rejection, five dispatches fell to three including the rejection.
+  Changing the carried units correctly required both roles again on the
+  last window. Compared request records, reservations, receipts, reloads
+  and zero-request repeats.
+- **DEV-082.** Reopened after testing the same review through the
+  entire pipeline. The estimate treated a join awaiting review as a
+  missing answer. It split the text and priced later steps from
+  placeholders. Checked arbitration decisions also disappeared from
+  estimates during review. On five pages, the estimate counted three
+  assembly requests, twelve for translation and two each for mapping
+  and projection. A missing translation key stopped even the review.
+  With keys present the run needed only that review.
+- **Correction.** In `assembling/replay.py` preview the checked whole
+  answer or continue the checked windows on a private copy. Stop the
+  preview if a producer is missing. In `assembling/assembly.py`, size
+  the links, outline and wording from eligible proposals. Keep required
+  reviews pending and withhold publication. In `pipeline/runner.py`,
+  keep later schema and projection work conditional on decision and
+  join corrections. Replan on the actual outcome before dispatch.
+- **Downstream checks.** Sync and async estimates gave one review and conditional
+  zero for the later steps. The run succeeded without the translation
+  and mapping keys. Checked the original domain values, the neighboring
+  section and the four output files on a socket-blocked repeat. Compared
+  each run with its own ledger after an initial probe incorrectly
+  compared two run IDs. Moving the missing review to the first
+  window also took just one request and kept the later window. A whole
+  join and an arbiter each needed
+  just their own review with only the assembly key. Inspection withheld
+  the document pending review. Tested with and without pauses.
+- **Changed outcomes.** A correction splitting the chain triggered new
+  wording, translation, mapping and projection plans. Checked consent,
+  prices, requests, receipts, both final outputs and zero on repeat.
+  Changing a whole join or arbiter decision stopped before translation
+  with its key absent. A budget refusal then sent nothing. Restoring
+  the key and budget finished without repeating assembly. Changed an independent
+  break judgment and checked all 37 receipts through projection with
+  and without pauses.
+- **Developer checks.** The DEV-075 selection before and after and
+  under isolated Python gave 70 passes, four failures and 25 warnings.
+  The twelve-module and DEV-082 comparisons with their previous exclusions
+  gave 186 and 100 passes with 74 and 28 failures respectively. These
+  overlapping selections exited 1 with unchanged failing IDs. All six
+  earlier reproductions, ten focused cases, Ruff, ty, Interrogate (100%
+  for 33 modules), 47 doctests per environment, whitespace and workflow
+  checks passed. No other major issue found.
+- **Checkout.** Same checkout, HEAD and `assembling/wording.py` as the
+  sixth review. SHA-256 of `git diff HEAD -- src/pydelity` changed from
+  `fc8832f9e595d78c030d885dda9265301d63917a6a51d4f53f2d1846d03458f5`
+  to `8b9e400b6237121b9051757315137d8f0cc740f6f8cdb1380f8708aa44590bbb`.
+  Untracked `assembling/replay.py` changed from SHA-256
+  `aa89ff31157296e374adbc4703b0dd3cbea38509deaecb1d84e45ead1d6ea34f`
+  to `d7e82b325754cdd4575754af388b97aac58bf12cd25667cd7e9b47100f4e24a1`.
+- **Limits and pause.** Later estimates can still use proxies when a
+  required producer is missing. Unsaved responses can cost again. No
+  full suite, live calls, spending, obscured-content recovery, edits to
+  tests, source PDFs or saved runs, staging or commits. Both steps are
+  complete again. Keep frame 1, STEPWISE, AFTER_IMPLEMENTATION and the
+  independent verification and review gates. Pause before DEV-053 with
+  69 of 82 complete. Suggested commit
+  `fix(assembly): reuse saved joins and estimate work from pending reviews`.
+
+**Offline reproduction for competing whole and split joins**
+
+Run from the repository root. The stand-in accepts a whole join, then
+two readings in overlapping windows. A temporary strict check affects
+only the first whole answer. Returning to that reading takes one
+review even with the translation key removed. The repeat costs nothing.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B - <<'PY'
+import json
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import pydelity
+import pytest
+from pydelity.assembling import llm
+from pydelity.review import CheckFailure
+from tests import conftest as base
+from tests.pydelity import conftest as pdf
+from tests.pydelity.assembling.test_assembly import _text_chain
+from tests.pydelity.verifying.test_verification import _joined
+
+with TemporaryDirectory() as tmp, pytest.MonkeyPatch.context() as patch, (
+    contextmanager(base._no_provider_access.__wrapped__)(patch, Path(tmp))
+), contextmanager(base.mock_providers.__wrapped__)(patch) as start:
+    assert Path.cwd() == Path(tmp).resolve()
+    path = base.blank_pdf.__wrapped__()(5)
+    item = pdf.page_item.__wrapped__()
+    page = pdf.page_answer.__wrapped__()
+    survey = base.survey_answer.__wrapped__()
+    check = llm.run_checks
+
+    def tighter(answer, context):
+        failures = check(answer=answer, context=context)
+        if answer.reason == "Original whole join":
+            failures["coverage"].append(CheckFailure(
+                details={}, left_because=None, message="Recheck source coverage",
+                page_index=None, strict=True,
+            )._with_condition("temporary"))
+        return failures
+
+    readings = [("A", "X", [5]), ("A", "Y", [3, 5]), ("B", "X", [3, 5]), ("A", "X", [5])]
+    for number, (first, last, sizes) in enumerate(readings):
+        words = [first, "alpha", "beta", "gamma", last]
+        limit = 3 if number in (1, 2) else 5
+        answers = [_text_chain(*(f"p{i:04d}-001" for i in range(n))) for n in sizes]
+        if number == 0:
+            answers[0]["reason"] = "Original whole join"
+        if number == 3:
+            patch.setattr(llm, "run_checks", tighter)
+        mock = start(
+            answers=[survey(labels=pdf._LABELS)],
+            answer_verdicts={
+                role: [dict(corrected=None, passed=True, problems=[])] * 4
+                for role in ("joiner", "simplifier", "translator")
+            },
+            break_answers={i: _joined(i) for i in range(4)},
+            chain_answers={"u-p0000-001": answers},
+            page_answers={i: {"extractor": page(item(text=t))} for i, t in enumerate(words)},
+            too_long=lambda size: size.agent == "joiner" and size.images > limit,
+        )
+        cfg = dict(
+            advanced={
+                "assembly": {"check_retries": 0, "model": "google:gemini-4-carbon", "verify": number != 2},
+                "translation": {"check_retries": 0, "model": "openai:gpt-6.3-astra", "verify": True},
+                "extraction": {"instructions": f"Use reading {number}."},
+            },
+            document_only=True, output_dir="out", pause=False, plain_text=True, translate_to="fr",
+        )
+        pydelity.verify_breaks(path, config=cfg)
+        estimate = pydelity.estimate(path, **cfg)
+        pending = next(s.planned_requests for s in estimate.steps if s.name == "assembly")
+        if number == 3:
+            later = next(s for s in estimate.steps if s.name == "translation")
+            assert later.planned_requests == 0 and later.requests_max is None
+            patch.delenv("OPENAI_API_KEY")
+        before = len(mock.requests)
+        result = pydelity.run(path, **cfg)
+        assert result.document and result == pydelity.load("out")
+        if number == 3:
+            assert result.document.units[0].text.text == "A alpha beta gamma X"
+            assert result.document.units[0].text.translation == "[fr] A alpha beta gamma X"
+            name = next(a.file for a in result.document.assembly.answers if a.kind == "chain")
+            windows = json.loads(Path("out", name).read_bytes())["windows"]
+            assert [(w["first_page_index"], w["last_page_index"]) for w in windows] == [
+                (0, 2), (2, 4)
+            ]
+            sent = [(r.agent, r.reviews) for r in mock.requests[before:] if r.route == "model"]
+            assert pending == 1 and sent == [("verifier", "joiner")]
+            before = len(mock.requests)
+            pydelity.run(path, **cfg)
+            assert len(mock.requests) == before
+            print("One review. No new join or translation. Zero requests on repeat.")
+PY
+```
+
+**Eighth major issue review of DEV-073 through DEV-082**
+
+- **One major issue.** Reopened DEV-082. The seventh review checked
+  the first or last pending review in isolation. This time two saved
+  readings covered the same pages. The first was reviewed. Both ends
+  changed and the second reading ran with review off. Enabling review
+  estimated and confirmed one request at USD 0.050232 on the Gemini
+  stand-in. It sent two even though neither verdict changed the answer.
+  The run repriced the second review before sending it. The initial
+  estimate still omitted a known review.
+- **Cause and correction.** The document preview followed each checked
+  answer. The separate price calculation looked only at page ranges
+  after the first gap. A review from the other reading hid the second
+  job. In `assembling/replay.py` share the checked sequence between
+  the preview and the forecast. Price each pending review using its
+  current proposal and carried units. Keep the execution plan separate.
+  Recalculate the remaining jobs after each actual result or split.
+  Use provisional counts beyond a missing producer whose answer is
+  still unknown.
+- **Developer checks.** In disposable runs with local Opus, Astra and
+  Gemini stand-ins, both estimates and confirmation now counted two
+  reviews. The Gemini estimate was USD 0.100788. Kept both producers,
+  sent two reviews and repeated with zero. Four windows with two
+  unchanged middle reviews needed only the two end reviews. Removing
+  the last producer from the second reading needed an earlier review,
+  a joiner and a reviewer. With one retry per job the count went from
+  two to six and all three passed on their first attempt. The first
+  trial looked for a published entry after standalone verification.
+  Repeated with the corresponding suspended record.
+- **Changed outcomes.** With four outstanding reviews a limit below
+  the estimate stopped all four before dispatch. Approval sent four
+  in page order. In separate runs with two planned reviews, a split
+  after the first stopped the chain. Changed carried units required a
+  new join and review on the next window. Checked revised prices,
+  reservations, response receipts, saved records, reloads and zero
+  requests on repeat.
+- **Across the pipeline.** Two reviews from different saved files gave
+  two jobs at both estimate entry points and on dispatch. Translation,
+  schema and projection each showed zero with an open maximum. No
+  translation or mapping key was needed. A socket-blocked repeat kept
+  the document, notes, domain and coverage bytes and modification
+  times. A changed independent break judgment reached projection with
+  and without pauses. Checked all 37 receipts in each run.
+- **Comparisons.** The DEV-082 command and exclusions before and after
+  gave 100 passes, 28 failures and 31 warnings. The DEV-075 selection
+  on the checkout and isolated install gave 70 passes, four failures
+  and 25 warnings. The twelve-module comparison gave 186 passes, 74
+  failures and 40 warnings. These overlapping selections exited 1 with
+  unchanged failing IDs. The seven previous reproductions, ten focused
+  cases, Ruff, ty, Interrogate (100% for 33 modules), 47 doctests per
+  environment, whitespace and workflow checks passed. No other major
+  issue found.
+- **Checkout and pause.** Same checkout, HEAD, tracked source diff and
+  `assembling/wording.py` hashes as the seventh review. Untracked
+  `assembling/replay.py` changed from SHA-256
+  `d7e82b325754cdd4575754af388b97aac58bf12cd25667cd7e9b47100f4e24a1`
+  to `23f96c44845d6a49a83fea4b18236eb1fdc92363ddf1a40db8f08ba7e5e6f302`.
+  No full suite, live calls, spending, obscured-content recovery, edits
+  to tests, source PDFs or saved runs, staging or commits. DEV-082 is
+  complete again. Keep frame 1, STEPWISE, AFTER_IMPLEMENTATION and the
+  independent verification and review gates. Pause before DEV-053 with
+  69 of 82 complete. Suggested commit
+  `fix(assembly): count pending reviews from the selected chain windows`.
+
+**Offline reproduction for multiple pending chain reviews**
+
+Run from the repository root. Review the first reading, replace both
+ends with review off, then enable review for the second reading. Expect
+two reviews at estimate, confirmation and dispatch. The repeat costs
+nothing.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B - <<'PY'
+import asyncio
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import pydelity
+import pytest
+from pydelity.api import arun_with_questions
+from tests import conftest as base
+from tests.pydelity import conftest as pdf
+from tests.pydelity.assembling.test_assembly import _text_chain
+from tests.pydelity.verifying.test_verification import _joined
+
+with TemporaryDirectory() as tmp, pytest.MonkeyPatch.context() as patch, (
+    contextmanager(base._no_provider_access.__wrapped__)(patch, Path(tmp))
+), contextmanager(base.mock_providers.__wrapped__)(patch) as start:
+    assert Path.cwd() == Path(tmp).resolve()
+    path = base.blank_pdf.__wrapped__()(5)
+    item = pdf.page_item.__wrapped__()
+    page = pdf.page_answer.__wrapped__()
+    survey = base.survey_answer.__wrapped__()
+    readings = [("A", "X", True), ("B", "Y", False), ("B", "Y", True)]
+    for number, (first, last, verify) in enumerate(readings):
+        words = [first, "alpha", "beta", "gamma", last]
+        mock = start(
+            answers=[survey(labels=pdf._LABELS)],
+            answer_verdicts={"joiner": [dict(corrected=None, passed=True, problems=[])] * 2},
+            break_answers={i: _joined(i) for i in range(4)},
+            chain_answers={"u-p0000-001": [
+                _text_chain(*(f"p{i:04d}-001" for i in range(n))) for n in (3, 5)
+            ]},
+            page_answers={i: {"extractor": page(item(text=t))} for i, t in enumerate(words)},
+            too_long=lambda size: size.agent == "joiner" and size.images > 3,
+        )
+        cfg = dict(
+            advanced={
+                "assembly": {"check_retries": 0, "verify": verify},
+                "extraction": {"instructions": f"Use reading {first}."},
+            },
+            document_only=True, output_dir="out", pause=False, plain_text=False,
+        )
+        pydelity.verify_breaks(path, config=cfg)
+        if number < 2:
+            pydelity.run(path, **cfg)
+            continue
+
+        def count(estimate):
+            return next(s.planned_requests for s in estimate.steps if s.name == "assembly")
+
+        chosen = []
+        planned = count(pydelity.estimate(path, **cfg))
+        before = len(mock.requests)
+        result = asyncio.run(arun_with_questions(
+            path, config=cfg, confirm=lambda e: chosen.append(count(e)) or True,
+            decide_over_max_cost=lambda warning: False,
+        ))
+        assert result.document and result == pydelity.load("out")
+        assert result.document.units[0].text.text == "B alpha beta gamma Y"
+        sent = [(r.agent, r.reviews) for r in mock.requests[before:] if r.route == "model"]
+        assert sent == [("verifier", "joiner")] * 2
+        print("Estimated", planned, "Confirmed", chosen[0], "Sent", len(sent))
+        assert planned == 2 and chosen == [2]
+        before = len(mock.requests)
+        pydelity.run(path, **cfg)
+        assert len(mock.requests) == before
+        print("Zero requests on repeat.")
+PY
+```
+
+**Ninth major issue review of DEV-073 through DEV-082**
+
+No additional major issue found. The previous corrections aligned
+estimates with the saved answers selected for execution. Checked whether
+several missing reviews together could still hide a job, cause a duplicate
+charge or publish an obsolete projection.
+
+- **Combined reviews.** Enabled review for four stages on a completed
+  two-page run. Both estimate APIs, confirmation and dispatch agreed on
+  four assembly reviews, two translation reviews, one mapping review and
+  two projection reviews. All nine reused their producers. Removing the
+  review records in separate temporary runs gave the same result. A
+  missing translator or mapper review alone needed one request.
+  Inspection and estimates preserved
+  file hashes and times. Reload matched the run and repeats sent nothing.
+- **Changed mapping.** Dropping a section reduced two pending projection
+  reviews to one. Adding a section changed a conditional zero to a
+  projector and a reviewer before dispatch. With the projection key
+  absent the mapping correction survived. A budget refusal sent nothing.
+  Resume sent only the new pair. The first window's bytes stayed intact.
+  Checked both pause settings, all three provider rotations, reservations,
+  receipts, ledger totals and joint visibility of domain and coverage.
+- **Checks.** Ran from `/Users/tzz/Projects/private/idi/pydelity` on
+  `tz6/evals` with the eighth review's HEAD and source hashes. Used the
+  command below and the DEV-082 offline probe command. The eight previous
+  reproductions and ten focused cases passed. The DEV-082 selection with
+  its exclusions exited 1 with 100 passes, 28 failures and 31 warnings.
+  All failing IDs and assertion locations matched the eighth review.
+  Ruff, ty, Interrogate (100% for 33 modules), 47 doctests per import
+  mode, whitespace and workflow checks passed.
+- **Limits.** Developer checks only. No full suite, live calls, charges,
+  obscured-content recovery, edits to implementation, tests, source PDFs
+  or saved runs, staging or commits. Keep frame 1, STEPWISE,
+  AFTER_IMPLEMENTATION and independent verification and review. Pause
+  before DEV-053 with 69 of 82 complete. Suggested commit
+  `docs(development): record checks for pending reviews across stages`.
+
+**Run the combined review check offline**
+
+From the repository root with the existing environment, expect nine
+reviews and zero requests on repeat. The local stand-ins cost nothing.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src .venv/bin/python -B - <<'PY'
+import asyncio
+import json
+from collections import Counter
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import pydelity
+import pytest
+from pydelity.api import arun_with_questions
+from tests import conftest as base
+from tests.pydelity import conftest as pdf
+from tests.pydelity.assembling.test_assembly import _text_chain
+from tests.pydelity.verifying.test_verification import _NOTHING_CONTINUES, _joined
+from tests.pydelity.projecting import conftest as cases, test_projection as data
+
+with TemporaryDirectory() as tmp, pytest.MonkeyPatch.context() as patch, (
+    contextmanager(base._no_provider_access.__wrapped__)(patch, Path(tmp))
+), contextmanager(base.mock_providers.__wrapped__)(patch) as start:
+    assert Path.cwd() == Path(tmp).resolve()
+    path = base.blank_pdf.__wrapped__()(2)
+    item = pdf.page_item.__wrapped__()
+    page = pdf.page_answer.__wrapped__()
+    survey = base.survey_answer.__wrapped__()
+    Path("schema.json").write_text(json.dumps(data._TEXTS_SCHEMA))
+    pages = [
+        page(item(label="Heading", role="heading", text="Amount"), item(text="100")),
+        page(item(text="kg"), item(label="Heading", role="heading", text="Neighbor"),
+             item(text="200")),
+    ]
+    joined = _joined(0, earlier_item="p0000-002")
+    mapping = data._mapping("/properties/grades", "/properties/other_text")
+    passed = dict(corrected=None, passed=True, problems=[])
+    reviews = ["arbiter", "joiner", "outliner", "simplifier", "translator",
+               "simplifier", "mapper", "projector", "projector"]
+
+    def shift(answer):
+        return json.loads(json.dumps(answer).replace("p0001-001", "p0001-002"))
+
+    def project(name, unit, value):
+        row = {"$cites": [unit], "text": {"from": [unit], "quote": value}}
+        return {"value": {name: [row]}}
+
+    mock = start(
+        answer_verdicts={role: [passed] * 2 for role in reviews},
+        answers=[survey(labels=pdf._LABELS)],
+        break_answers={0: [_NOTHING_CONTINUES, joined]},
+        chain_answers={"u-p0000-002": _text_chain("p0000-002", "p0001-001")},
+        decision_answers={0: joined},
+        mapping_answers=[shift(mapping)],
+        outline_answers=[shift(cases._OUTLINE)],
+        page_answers={i: {"extractor": p} for i, p in enumerate(pages)},
+        projection_answers={
+            data._FIRST: project("grades", "u-p0000-002", "100 kg"),
+            shift(data._SECOND): project("other_text", "u-p0001-003", "200"),
+        },
+    )
+
+    def settings(verify):
+        steps = ("assembly", "translation", "schema", "projection")
+        options = {k: {"check_retries": 0, "verify": verify} for k in steps}
+        options["page_breaks"] = {"check_retries": 0, "verify": True}
+        return dict(**data._SETTINGS, advanced=options, plain_text=True, translate_to="fr")
+
+    def counts(estimate):
+        return {s.name: s.planned_requests for s in estimate.steps if s.planned_requests}
+
+    original = pydelity.run(path, **settings(False))
+    cfg = settings(True)
+    before = len(mock.requests)
+    planned = counts(pydelity.estimate(path, **cfg))
+    assert planned == counts(asyncio.run(pydelity.aestimate(path, config=cfg)))
+    assert len(mock.requests) == before
+    chosen = []
+    result = asyncio.run(arun_with_questions(
+        path, config=cfg, confirm=lambda e: chosen.append(counts(e)) or True,
+        decide_over_max_cost=lambda warning: False,
+    ))
+    sent = [(r.agent, r.reviews) for r in mock.requests[before:] if r.route == "model"]
+    print("Estimated", planned, "Confirmed", chosen, "Sent", sent)
+    assert planned == dict(assembly=4, translation=2, schema=1, projection=2)
+    assert chosen == [planned] and Counter(sent) == Counter(("verifier", r) for r in reviews)
+    assert result == pydelity.load("out") and result.domain_coverage
+    assert result.domain.value == original.domain.value
+    assert len(result.ledger) == len(original.ledger) + 9
+    before = len(mock.requests)
+    pydelity.run(path, **cfg)
+    assert len(mock.requests) == before
+    print("Zero requests on repeat.")
+PY
+```
 
 ---
 

@@ -21,7 +21,7 @@ import os
 import threading
 import warnings
 
-from collections.abc import Callable, Coroutine, Generator, Mapping
+from collections.abc import Callable, Coroutine, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -57,6 +57,37 @@ _SKIPPED_PREFIXES = (
         if module.__file__ is not None
     ),
 )
+
+
+async def _run_all(jobs: Sequence[Coroutine[object, object, None]]) -> None:
+    """Require every concurrent job to finish before using its results.
+
+    Parameters
+    ----------
+    jobs
+        The jobs of one step. Each applies the step's concurrency limit.
+
+    Raises
+    ------
+    asyncio.CancelledError
+        If the caller or an individual job was canceled.
+    Exception
+        The first error raised by a job, with its original cause.
+    """
+
+    # A task group treats a canceled child as a normal exit. Gather reports
+    # the first interruption even if a queued job then finds spending stopped.
+    tasks = [asyncio.create_task(job) for job in jobs]
+    try:
+        await asyncio.gather(*tasks)
+    except BaseException:
+        for task in tasks:
+            # Canceling gather already canceled its children. A second
+            # cancellation could interrupt a child's cleanup.
+            if not task.cancelling():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
 
 
 def _settle[ResultT](

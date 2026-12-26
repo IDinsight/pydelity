@@ -72,6 +72,7 @@ from pydelity.extracting.schemas import PageFile
 from pydelity.review import CheckFailure
 from pydelity.styles import stretches, without_styles
 from pydelity.surveying.schemas import ItemKind
+from pydelity.utils.fingerprints import _batch_target
 from pydelity.utils.prompts import PromptPair
 from pydelity.utils.visibility import VISIBLE_PAGE
 from pydelity.verifying.prompts import (
@@ -862,6 +863,12 @@ class PlainBatch:
     styles: bool
     texts: list[PlainSent]
     total: int
+
+    @property
+    def _target(self) -> str:
+        """Bind dispatch and completion to this ordered set of text keys."""
+
+        return _batch_target(number=self.number, texts=self.texts, total=self.total)
 
 
 def arbiter_instructions(instructions: str | None) -> str:

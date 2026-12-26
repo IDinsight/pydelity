@@ -191,6 +191,7 @@ def _page_matches(*, inputs: PageInputs, prompts: PromptPair, record: _Review) -
             max_output_tokens=settings.max_output_tokens,
             step=request.step,
         ),
+        streamed=True,
     )
 
 

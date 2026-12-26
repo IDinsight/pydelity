@@ -23,8 +23,14 @@ from pydantic_ai.messages import ModelResponse, TextPart, ThinkingPart
 from pydantic_ai.models import ModelRequestContext
 
 # Package Library
-from pydelity.assembling.schemas import AnswerProblem, AnswerVerdict, _CorrectionProblem
-from pydelity.projecting.schemas import WindowAnswer
+from pydelity.assembling.schemas import (
+    AnswerProblem,
+    AnswerVerdict,
+    AnswerVerification,
+    RejectedCorrection,
+    _CorrectionProblem,
+)
+from pydelity.projecting.schemas import WindowAnswer, WindowVerifierVerdict
 from pydelity.providers.profiles import parse_model
 from pydelity.utils.fingerprints import canonical_json, fingerprint
 
@@ -128,6 +134,23 @@ def _correction(
         return {**envelope, "corrected": value}
 
     return _RejectedVerdict(problem=problem, problems=verdict.problems)
+
+
+def _correction_matches(
+    review: AnswerVerification[WindowVerifierVerdict] | RejectedCorrection,
+    *,
+    check_retries: int,
+) -> bool:
+    """Require a readable correction or a checked rejection on the final attempt.
+
+    The request record separately proves the historical decoder and verdict.
+    Only the safe description of an unsafe correction can be retained.
+    """
+
+    if isinstance(review, RejectedCorrection):
+        return review.attempts == check_retries + 1
+    corrected = review.verdict.corrected
+    return corrected is None or can_publish(corrected)
 
 
 def _decode(

@@ -3,10 +3,8 @@
 A step that saves its model answers one by one, such as assembly in ``assembly/``,
 names each file by what the answer is about and the first 16 hex digits of its
 fingerprint, such as ``chain-3f2a9c41d07b8e65.json``. A file is written atomically as
-soon as its answer is accepted. When the step runs again, its folder's files are
-loaded and indexed by fingerprint, so an answer whose inputs are unchanged is found
-and reused. A damaged file gives a warning and is ignored, so its answer is asked for
-again.
+soon as its answer is accepted. Reuse requires evidence for the original request
+and any review, followed by current checks on the saved answers.
 """
 
 # Standard Library
@@ -38,9 +36,9 @@ from pydelity.utils.check_retries import (
     _valid_exhaustion,
     mark_kept,
 )
-from pydelity.utils.coroutines import warn
-from pydelity.utils.files import load_model, remove_stale_temp_files, write_model_atomic
+from pydelity.utils.files import remove_stale_temp_files, write_model_atomic
 from pydelity.utils.fingerprints import (
+    _batch_target,
     _Completed,
     _Evidence,
     _Producer,
@@ -376,15 +374,45 @@ def _compatibility(
     # Each model sees only the sections and views in its own request.
     context = value["inputs"]
     key = origin.fingerprint
+    name = origin.name
     if inputs.step == "survey":
         key = None
         context = context["facts_fingerprint"]
+    elif inputs._chain:
+        # A later page can change the parent request. Each proven window
+        # stays bound to its PDF, permission, unit, pages and actual prompt.
+        name = "assembly/chain"
+        key = None
+        context = context["prompt_version"]
+    elif inputs.step == "projection":
+        # Keep the actual retry history with the role that incurred it.
+        # A replacement can still give the reviewer an identical submission.
+        retries = [item for item in value["sent_back"] if item["agent"] == inputs.agent]
+        context = [context["prompt_version"], retries]
+        if outcome._review:
+            name = "projection/window"
+            key = None
+    elif (inputs._outline or inputs.step == "schema") and outcome._review:
+        # The same proposal may survive a new producer request. The reviewer
+        # sees its own form of the document and the current findings.
+        name = "assembly/outline" if inputs._outline else f"schema/{value['kind']}"
+        key = None
+        context = context["prompt_version"]
+    elif inputs._decision:
+        # The filename binds the prepared arbiter request. The page and
+        # break links can change without changing either model's input.
+        context = context["prompt_version"]
+    elif inputs.step == "page_breaks":
+        # A page rewrite changes the published links. Each judgment still
+        # has its own prepared prompt, ordered views and retry decision.
+        key = None
+        context = context["prompt_version"]
     elif inputs.step == "extraction":
         key = None
         page = context["context"]
         context = [context["prompt_version"], page["rotation"], context["neighbors"]]
     return prompt_hash(
-        origin.name,
+        name,
         key,
         inputs,
         context,
@@ -414,17 +442,34 @@ def _evidence_matches(
             and evidence.number is None
             and evidence.total is None
         )
-    if evidence.transport is not None and (
-        value.get("kind") not in ("outline", "proposal", "mapping")
-        or evidence.pdf_sha256 != inputs.pdf_sha256
-    ):
+    if inputs._outline or inputs.step == "schema":
+        supplied = (
+            value["verification"] if inputs.agent == "verifier" else value["inputs"]
+        )
+        return (
+            value["kind"]
+            in (("outline",) if inputs._outline else ("proposal", "mapping"))
+            and evidence.streamed
+            and evidence.pdf_sha256 == supplied["pdf_sha256"]
+            and evidence.pdf_sha256 in (None, inputs.pdf_sha256)
+            and not evidence.parts
+            and evidence.number is None
+            and evidence.total is None
+        )
+    if evidence.transport is not None:
         return False
     if value.get("kind") in ("plain", "translation"):
         return (
             evidence.number is not None
             and evidence.total is not None
             and evidence.number <= evidence.total
-            and inputs.target == f"batch {evidence.number}"
+            and evidence.streamed
+            and inputs.target
+            == _batch_target(
+                number=evidence.number,
+                texts=value["inputs"]["texts"],
+                total=evidence.total,
+            )
             and not evidence.parts
         )
     return (
@@ -638,11 +683,11 @@ def _parts_match(
     kinds = [part.kind for part in evidence.parts]
     if inputs.step == "extraction":
         count = len(value["inputs"]["neighbors"]) + 1
-        if kinds.count("visible") != count or kinds.count("supplement") > int(
-            bool(inputs.recover_obscured)
+        if (
+            kinds.count("visible") != count
+            or kinds.count("supplement") > int(bool(inputs.recover_obscured))
+            or kinds.count("guide") > 1
         ):
-            return False
-        if kinds.count("guide") > 1:
             return False
         if inputs.agent == "verifier":
             return kinds.count("legend") == kinds.count("differences") == 1 and set(
@@ -656,9 +701,18 @@ def _parts_match(
                 "sheet",
             }
         return set(kinds) <= {"visible", "supplement", "guide"}
+    if inputs._chain or inputs.step == "page_breaks" or inputs._decision:
+        expected = ["visible"] * len(kinds) if inputs._chain else ["visible", "visible"]
+        return (
+            bool(kinds[1:])
+            and evidence.streamed == (inputs.step == "assembly")
+            and kinds == expected
+        )
     if inputs.page_index is not None:
         return "visible" in kinds and set(kinds) <= {"visible", "guide", "differences"}
-    return not kinds
+    return not kinds and (
+        inputs.step != "projection" or (evidence.streamed and inputs.target is not None)
+    )
 
 
 def _records(
@@ -675,7 +729,19 @@ def _records(
     if completed is None and len(previous) > len(outcomes):
         raise ValueError("Unexpected request count.")
     aligned: Sequence[_Review | None] = previous
-    if origin.name == "pdf_survey.json" or origin.name.startswith("pages/"):
+    if origin.name == "pdf_survey.json" or origin.name.startswith(
+        (
+            "pages/",
+            "page_breaks/",
+            "assembly/decision-",
+            "assembly/chain-",
+            "assembly/outline-",
+            "assembly/plain-",
+            "projection/",
+            "schema/",
+            "translation/",
+        )
+    ):
         aligned = _ordered_records(
             outcomes=outcomes, previous=previous, writing=completed is not None
         )
@@ -916,9 +982,7 @@ def _target_label(
     kind = value.get("kind")
     if kind not in ("window", "chain", "plain", "translation"):
         return None
-    if label is None or (
-        kind in ("plain", "translation") and prior and not outcome._review
-    ):
+    if label is None:
         return None if prior is None else prior.target.name
     if value.get("windows"):
         return f"{label}, page indexes {outcome.first} to {outcome.last}"
@@ -1018,80 +1082,6 @@ def clear_answers(folder: Path) -> list[Path]:
             path.unlink(missing_ok=True)
             removed.append(path)
     return removed
-
-
-def load_answers[FileT: BaseModel](  # noqa: PLR0913 - answer and review options
-    folder: Path,
-    *,
-    check_review: bool = True,
-    kind: str,
-    model_type: type[FileT],
-    quiet: bool = False,
-    schema_version: str,
-) -> dict[str, FileT]:
-    """Load a step's answer files of one kind, indexed by fingerprint.
-
-    Temporary files that an interrupted write left in the folder are removed first.
-    A file that is not valid, or whose schema has another major version, gives a
-    ``damaged_output`` warning and is left out.
-
-    Parameters
-    ----------
-    folder
-        The step's folder, such as ``<output folder>/assembly``. A folder that does
-        not exist holds no answers.
-    check_review
-        Check the current verifier rules. Disable only to identify a proposal
-        by the schema kept when it was written.
-    kind
-        What the answers are about, the start of their file names, such as
-        ``chain``.
-    model_type
-        The answer file's model, which has ``fingerprint`` and ``schema_version``
-        fields.
-    quiet
-        Whether to remove no file and give no warning, for the cost estimate.
-    schema_version
-        The schema version this pydelity writes, ``"MAJOR.MINOR"``.
-
-    Returns
-    -------
-    dict[str, FileT]
-        Each valid answer file by its recorded fingerprint.
-    """
-
-    if not quiet:
-        for leftover in remove_stale_temp_files(folder):
-            logger.debug("Removed {path}, left by an interrupted write", path=leftover)
-    if not folder.is_dir():
-        return {}
-
-    major = schema_version.split(".", maxsplit=1)[0]
-    found: dict[str, FileT] = {}
-    for path in sorted(folder.glob(f"{kind}-*.json")):
-        loaded = load_model(model_type=model_type, path=path)
-        damage, model = loaded.damage, loaded.model
-        if model is not None:
-            answer_fingerprint, version = _shared(model)
-            if path.name != answer_file_name(fingerprint=answer_fingerprint, kind=kind):
-                damage = f"{path.name} does not match the saved answer's fingerprint"
-            elif version.split(".", maxsplit=1)[0] == major:
-                found[answer_fingerprint] = (
-                    publication.reviewed(model, path=path) if check_review else model
-                )
-                continue
-            else:
-                damage = (
-                    f"{path.name} has schema version {version}; this pydelity reads "
-                    f"version {major}.x"
-                )
-        if not quiet and damage is not None:
-            warn(
-                f"{damage}; asking for its answer again",
-                code="damaged_output",
-                details={"file": f"{folder.name}/{path.name}"},
-            )
-    return found
 
 
 def save_answer(answer_file: BaseModel, *, folder: Path, kind: str) -> str:

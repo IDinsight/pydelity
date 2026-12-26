@@ -27,7 +27,7 @@ from datetime import datetime
 from typing import Literal
 
 # Third Party Library
-from pydantic import BaseModel, ConfigDict, JsonValue, model_validator
+from pydantic import BaseModel, ConfigDict, JsonValue, field_validator
 
 # Package Library
 from pydelity.assembling.schemas import (
@@ -220,17 +220,39 @@ class DomainCoverageFile(_Output):
     in window order."""
 
 
+class ProjectionSettings(_Output):
+    """The projection settings its answers depend on."""
+
+    check_retries: int
+    """How many times a model could answer again after failing the checks."""
+
+    effort: Effort
+    """How hard the model thought before answering."""
+
+    max_output_tokens: int
+    """The most tokens one model answer could contain, thinking included."""
+
+
 class DomainInputs(_Output):
     """What ``domain.json`` depends on, which its fingerprint covers."""
 
     document_sha256: str
     """``sha256:`` and the hex digest of ``document.json``'s bytes."""
 
+    instructions: str | None
+    """The user's projection instructions, including when no window was sent."""
+
+    model: str
+    """The effective projection model in provider:model-id form."""
+
     notes_fingerprint: str
     """The ``fingerprint`` of the ``schema_notes.json`` filled."""
 
     prompt_version: int
     """The version of projection's prompts."""
+
+    settings: ProjectionSettings
+    """The settings used to cut windows and prepare each request."""
 
     windows: list[str]
     """The fingerprint of each window's answer file, in window order."""
@@ -370,19 +392,6 @@ class DomainFile(_Output):
     """Whether the verifier reviewed every window's answer."""
 
 
-class ProjectionSettings(_Output):
-    """The projection settings its answers depend on."""
-
-    check_retries: int
-    """How many times a model could answer again after failing the checks."""
-
-    effort: Effort
-    """How hard the model thought before answering."""
-
-    max_output_tokens: int
-    """The most tokens one model answer could contain, thinking included."""
-
-
 class SentBackAnswer(_Output):
     """An answer that failed a check and was sent back for another try."""
 
@@ -429,8 +438,7 @@ class WindowInputs(_Output):
     them, as ``document.json`` records the ``styles`` setting."""
 
     text_sha256: str
-    """``sha256:`` and the hex digest of the window's text as sent, its context
-    included, from its printed text only."""
+    """Digest of the full window message including its ID, cut and context."""
 
 
 class WindowVerifierVerdict(AnswerVerdict):
@@ -458,7 +466,7 @@ class WindowAnswerFile(_Output):
     that still fails one is used and its failures are listed."""
 
     fingerprint: str
-    """``sha256:`` fingerprint of ``inputs``; a matching file is reused."""
+    """Fingerprint of the prepared projector request for this window."""
 
     inputs: WindowInputs
     """What the answer depends on."""
@@ -480,7 +488,7 @@ class WindowAnswerFile(_Output):
     """The verifier's review of the answer, or ``None`` when no verifier reviewed
     it."""
 
-    @model_validator(mode="before")
+    @field_validator("verification", mode="before")
     @classmethod
     def _correction_checks(cls, data: object) -> object:
         """Read the check results of the verifier's correction as projection's.
@@ -491,7 +499,7 @@ class WindowAnswerFile(_Output):
         Parameters
         ----------
         data
-            The file's contents as given.
+            The review as given.
 
         Returns
         -------
@@ -500,7 +508,8 @@ class WindowAnswerFile(_Output):
             `ProjectionCheckResult`.
         """
 
-        return _window_review(data) if isinstance(data, dict) else data
+        # Keep the timestamp in JSON mode during strict validation of a file.
+        return _window_review({"verification": data})["verification"]
 
     @property
     def kept(self) -> WindowAnswer:

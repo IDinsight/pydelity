@@ -31,9 +31,9 @@ from pydelity.errors import ProviderError, SurveyError
 from pydelity.providers.factory import _run_model
 from pydelity.providers.ledger_model import (
     LedgerModel,
+    _document_prompt,
     _fallback,
     _prepared,
-    _survey_prompt,
 )
 from pydelity.providers.profiles import PdfTransport, _AnswerFormat, parse_model
 from pydelity.providers.uploads import (
@@ -339,13 +339,13 @@ class SurveyRequest:
                 step="survey",
             ),
         )
-        return record.prompt_sha256 == _survey_prompt(
+        return record.prompt_sha256 == _document_prompt(
             attachment=_pdf_evidence(
                 bounds=bounds,
                 pdf_sha256=evidence.pdf_sha256,
                 source_sha256=inputs.pdf_sha256,
                 transport=evidence.transport,
-            ),
+            ).compatibility,
             inputs=request,
             message=message,
             parameters=parameters,
