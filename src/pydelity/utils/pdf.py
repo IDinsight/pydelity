@@ -237,8 +237,8 @@ def _attachment_sha256(
     )
 
 
-def _check_document(*, document: pymupdf.Document, pdf_sha256: str) -> None:
-    """Verify the worker's open buffer before attributing a cut or report to it."""
+def _check_document(*, document: pymupdf.Document, pdf_sha256: str) -> bytes:
+    """Return the verified bytes of the worker's unmodified document."""
 
     data = document.stream
     if (
@@ -247,6 +247,7 @@ def _check_document(*, document: pymupdf.Document, pdf_sha256: str) -> None:
         or document.is_dirty
     ):
         raise PdfError("The open PDF differs from the verified source.")._for_display()
+    return data
 
 
 def _count_pages(document: pymupdf.Document, *, path: Path) -> int:
@@ -523,7 +524,7 @@ def cut_pages(
         pages.pdf.page_count  # 3
     """
 
-    _check_document(document=document, pdf_sha256=source.sha256)
+    data = _check_document(document=document, pdf_sha256=source.sha256)
     if (
         type(first) is not int
         or type(last) is not int
@@ -535,8 +536,10 @@ def cut_pages(
             f"{document.page_count} pages"
         )
     name = f"{source.path.stem}-pages-{first:04d}-{last:04d}.pdf"
-    with pymupdf.open() as part:
-        part.insert_pdf(docsrc=document, from_page=first, to_page=last)
+    # Copying form fields can change the source document. Give each cut its
+    # own handle so the worker can verify the original again for later ranges.
+    with pymupdf.open(filetype="pdf", stream=data) as reader, pymupdf.open() as part:
+        part.insert_pdf(docsrc=reader, from_page=first, to_page=last)
         snapshot = _Snapshot(
             data=part.tobytes(deflate=_DEFLATE, garbage=_GARBAGE), path=Path(name)
         )

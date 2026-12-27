@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from stat import S_ISREG
 from threading import RLock
-from typing import TYPE_CHECKING, Annotated, Any, TypedDict
+from typing import TYPE_CHECKING, Annotated, Any, NamedTuple, TypedDict
 
 # Third Party Library
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -152,12 +152,21 @@ class _EditableSchema:
     sha256: str | None
 
 
+class _FileId(NamedTuple):
+    """Keep the original location and creation time as separate digests."""
+
+    directory: _Hash
+    number: _Hash
+    created: _Hash
+    binding: _Hash
+
+
 class _File(BaseModel):
     """Identify one file and the destination for which it was written."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
     file: str
-    file_id: _Hash
+    file_id: _FileId
     sha256: _Hash
 
 
@@ -361,12 +370,13 @@ class _Session:
     editable: _EditableSchema | None = None
     indexes: dict[Path, _Index] = field(default_factory=dict)
     inputs: list[_Input] = field(default_factory=list, repr=False)
-    lock: RLock = field(default_factory=RLock)
+    inspected_directory: str | None = None
     inspecting: bool = False
     joins: dict[str, "_Joined"] = field(default_factory=dict, repr=False)
     layouts: dict[str, "_Layout"] = field(default_factory=dict, repr=False)
     ledger_entries: list["LedgerEntry"] | None = field(default=None, repr=False)
     ledger_versions: dict[Path, tuple[int, ...]] = field(default_factory=dict)
+    lock: RLock = field(default_factory=RLock)
     mapped: dict[str, "_MappedWindows"] = field(default_factory=dict, repr=False)
     outline_origins: dict[str, str] = field(default_factory=dict)
     outline_plans: dict[str, "PlannedOutline"] = field(default_factory=dict, repr=False)
@@ -509,7 +519,7 @@ def _bind_index(*, active: _Session, digest: str, folder: Path) -> None:
     authorized = folder != active.root
     # A missing neutral input can invalidate the root report even when
     # the call publishes its page results in a separate directory.
-    index = _index(assets=active.asset_hashes, authorized=authorized, folder=folder)
+    index = _index(active=active, authorized=authorized, folder=folder)
     if index is None:
         active.indexes[folder] = _Index(
             candidates={},
@@ -1266,6 +1276,25 @@ def _facts_digest(value: dict[str, Any]) -> str:
     )
 
 
+def _file_id(
+    *,
+    authorized: bool,
+    location: tuple[str, str, str],
+    name: str,
+    pending: tuple[str, str] | None = None,
+    sha256: str,
+) -> _FileId:
+    """Bind the recorded location to the destination, permission and bytes."""
+
+    directory, number, created = location
+    return _FileId(
+        binding=fingerprint([location, authorized, pending, name, sha256]),
+        created=created,
+        directory=directory,
+        number=number,
+    )
+
+
 def _file_record(
     *, folder: Path, key: str, name: str, sha256: str, stat: os.stat_result
 ) -> _File:
@@ -1279,23 +1308,21 @@ def _file_record(
     active = _ACTIVE.get()
     if active is None:
         raise RuntimeError("Missing output session")
-    directory = folder.stat()
-    source = active.indexes[folder].pdf_sha256 if key != name else None
+    authorized = folder != active.root
+    pending = (key, active.indexes[folder].pdf_sha256) if key != name else None
+    created = getattr(stat, "st_birthtime_ns", getattr(stat, "st_birthtime", None))
     return _File(
         file=name,
-        file_id=fingerprint(
-            [
-                directory.st_dev,
-                directory.st_ino,
-                folder != active.root,
-                source,
-                key,
-                name,
-                sha256,
-                stat.st_dev,
-                stat.st_ino,
-                getattr(stat, "st_birthtime_ns", getattr(stat, "st_birthtime", None)),
-            ]
+        file_id=_file_id(
+            authorized=authorized,
+            location=(
+                _folder_id(authorized=authorized, folder=folder),
+                fingerprint([stat.st_dev, stat.st_ino]),
+                fingerprint(created),
+            ),
+            name=name,
+            pending=pending,
+            sha256=sha256,
         ),
         sha256=sha256,
     )
@@ -1393,6 +1420,22 @@ def _finish_write(
         _persist_writes(folder=folder, index=index)
 
 
+def _folder_id(*, authorized: bool, folder: Path) -> str:
+    """Identify an output directory across renames and edits to its files."""
+
+    stat = folder.stat()
+    if not stat.st_ino:
+        raise OutputError("Cannot identify the output folder.")._for_display()
+    return fingerprint(
+        [
+            authorized,
+            stat.st_dev,
+            stat.st_ino,
+            getattr(stat, "st_birthtime_ns", getattr(stat, "st_birthtime", None)),
+        ]
+    )
+
+
 def _generated(name: str, *, shared: bool) -> bool:
     """Allow only exact relative names produced by atomic writers."""
 
@@ -1450,30 +1493,11 @@ def _hold_judgment(
         _release_requests(entry=entry, folder=folder)
 
 
-def _image_fingerprint(
-    *, folder: Path, index: _Index, owner: _File, recipe: str, stat: os.stat_result
-) -> str:
-    """Identify the encoded image, its original owner and the file we can read.
+def _image_fingerprint(*, index: _Index, owner: _File, recipe: str) -> str:
+    """Identify the encoded image by its original write and render settings."""
 
-    Backdating a JPEG on macOS can also move its birth time. Bind the folder
-    and file numbers independently for reuse. Replacement and deletion still
-    require the complete original file record, including its birth time.
-    """
-
-    directory = folder.stat()
     return fingerprint(
-        [
-            index.pdf_sha256,
-            index.recover_obscured,
-            owner.file,
-            owner.file_id,
-            owner.sha256,
-            recipe,
-            directory.st_dev,
-            directory.st_ino,
-            stat.st_dev,
-            stat.st_ino,
-        ]
+        [index.pdf_sha256, index.recover_obscured, owner.model_dump(), recipe]
     )
 
 
@@ -1505,9 +1529,7 @@ def _image_matches(
         and (sha256 is None or entry.sha256 == f"sha256:{sha256}")
         and not entry.dependencies
         and entry.fingerprint
-        == _image_fingerprint(
-            folder=folder, index=index, owner=owner, recipe=recipe, stat=stat
-        )
+        == _image_fingerprint(index=index, owner=owner, recipe=recipe)
         and _image_unchanged(folder=folder, owner=owner, stat=stat)
     )
 
@@ -1521,11 +1543,21 @@ def _image_unchanged(*, folder: Path, owner: _File, stat: os.stat_result) -> boo
     )
     if not _matches_file(expected=current, folder=folder, key=name):
         return False
-    if current != owner:
-        active = _ACTIVE.get()
-        if active is None or getattr(stat, "st_birthtime", None) != stat.st_mtime:
-            return False
-        active.backdated_images[folder / name] = current
+    active = _ACTIVE.get()
+    if active is None:
+        return False
+    if active.inspecting or current == owner:
+        return True
+
+    # Backdating a JPEG on macOS can move its birth time. Reuse still
+    # requires the original directory and file number.
+    if (
+        current.file_id.directory != owner.file_id.directory
+        or current.file_id.number != owner.file_id.number
+        or getattr(stat, "st_birthtime", None) != stat.st_mtime
+    ):
+        return False
+    active.backdated_images[folder / name] = current
     return True
 
 
@@ -1546,9 +1578,7 @@ def _independent_schema(path: Path) -> bool:
     return stat is None or stat.st_nlink == 1
 
 
-def _index(
-    folder: Path, *, assets: dict[Path, str] | None = None, authorized: bool
-) -> _Index | None:
+def _index(*, active: _Session, authorized: bool, folder: Path) -> _Index | None:
     """Read a binding without inferring permission from it."""
 
     path = folder / _INDEX
@@ -1581,16 +1611,16 @@ def _index(
             raise OutputError(f"Unexpected result in {path}")._for_display()
         # Keep the exact prior bytes identifiable when older evidence is
         # withheld. Their hashes grant no permission to reuse the images.
-        if assets is not None and _is_asset(name):
-            assets[folder / name] = entry.sha256
-    active = _ACTIVE.get()
-    if active is not None:
-        active.bindings[folder] = (
-            _file_record(
-                folder=folder, key=_INDEX, name=_INDEX, sha256=_digest(data), stat=stat
-            ),
-            data,
-        )
+        if not active.inspecting and _is_asset(name):
+            active.asset_hashes[folder / name] = entry.sha256
+    active.bindings[folder] = (
+        _file_record(
+            folder=folder, key=_INDEX, name=_INDEX, sha256=_digest(data), stat=stat
+        ),
+        data,
+    )
+    if active.inspecting:
+        active.inspected_directory = _inspect_files(index=index, stat=stat)
     _filter_schema(index)
     _filter_report(index)
     return index
@@ -1603,6 +1633,40 @@ def _input(*, label: str, path: Path) -> _Input:
     # Check its current identity so a recycled inode cannot block a later write.
     original = None if label == "editable proposal" else _stat(path)
     return _Input(label=label, path=path, resolved=path.resolve(), stat=original)
+
+
+def _inspect_files(*, index: _Index, stat: os.stat_result) -> str | None:
+    """Keep records from the same original directory for inspection.
+
+    Facts identify the directory even after a standalone call. A run can
+    also stop before measurement. Readers check each published file's
+    current path, bytes and inputs separately.
+    """
+
+    if not _single_file(stat):
+        raise OutputError(
+            "The output index must be an independent file."
+        )._for_display()
+    owners = index.owned_files
+    original = (
+        owners.get("pdf_facts.json") if "pdf_facts.json" in index.outputs else None
+    )
+    if original is None:
+        original = owners.get("run.json")
+    if original is None:
+        owners.clear()
+        return None
+    directory = original.file_id.directory
+    for name, owner in list(owners.items()):
+        expected = _file_id(
+            authorized=index.recover_obscured,
+            location=(directory, owner.file_id.number, owner.file_id.created),
+            name=name,
+            sha256=owner.sha256,
+        )
+        if owner.file != name or owner.file_id != expected:
+            del owners[name]
+    return directory
 
 
 def _is_answer(name: str) -> bool:
@@ -1748,12 +1812,16 @@ def _matches_bytes(*, entry: _Output, path: Path) -> bool:
             owner = index.owned_files.get(name)
             if active is None or owner is None or owner.file != name or entry.requests:
                 return False
-            expected = active.backdated_images.get(path, owner)
-            return (
-                expected.sha256 == owner.sha256 == entry.sha256
-                and entry.fingerprint != entry.suspended_fingerprint(name)
-                and _matches_file(expected=expected, folder=active.selected, key=name)
-            )
+            if entry.fingerprint == entry.suspended_fingerprint(name):
+                return False
+            if not active.inspecting:
+                expected = active.backdated_images.get(path, owner)
+                return (
+                    expected.sha256 == owner.sha256 == entry.sha256
+                    and _matches_file(
+                        expected=expected, folder=active.selected, key=name
+                    )
+                )
         if bound is not None and not _owned_result(
             entry=entry, index=bound[0], name=bound[1], path=path
         ):
@@ -2257,19 +2325,19 @@ def _owned(
 
 
 def _owned_result(*, entry: _Output, index: _Index, name: str, path: Path) -> bool:
-    """Require the saved file identity even if another file has the same bytes."""
+    """Require the physical file for planning and the recorded write for inspection."""
 
+    active = _ACTIVE.get()
     owner = index.owned_files.get(name)
+    if owner is None or owner.file != name or entry.sha256 != owner.sha256:
+        return False
     stat = _stat(path)
+    if stat is None or not _single_file(stat):
+        return False
+    if active is not None and active.inspecting:
+        return entry is index.outputs.get(name)
     folder = path.parents[len(Path(name).parts) - 1]
-    return (
-        stat is not None
-        and _single_file(stat)
-        and owner is not None
-        and owner.file == name
-        and entry.sha256 == owner.sha256
-        and _owned(expected=owner, folder=folder, name=name, stat=stat)
-    )
+    return _owned(expected=owner, folder=folder, name=name, stat=stat)
 
 
 def _owns_file(*, digest: str | None = None, path: Path) -> bool:
@@ -2825,9 +2893,7 @@ def _published_image(*, folder: Path, index: _Index, name: str, recipe: str) -> 
         raise OutputError(
             "The rendered image changed during publication."
         )._for_display()
-    return _image_fingerprint(
-        folder=folder, index=index, owner=owner, recipe=recipe, stat=stat
-    )
+    return _image_fingerprint(index=index, owner=owner, recipe=recipe)
 
 
 def _rebind_notes(*, entry: _Output, index: _Index) -> _Output:
@@ -3492,27 +3558,15 @@ def _schema_notes() -> dict[str, SchemaNotesFile]:
 
 
 def _schema_origin(authorized: bool) -> str:
-    """Identify the directory independently of its name and the editable file.
-
-    Renaming the directory or saving an edit by atomic replacement keeps
-    the directory identity. Copying the index to another folder changes it.
-    """
+    """Recheck the original selection on load and the live directory on reuse."""
 
     active = _ACTIVE.get()
     if active is None:
         raise RuntimeError("Missing output session")
+    if active.inspecting and active.inspected_directory is not None:
+        return active.inspected_directory
     folder = active.selected if authorized else active.root
-    stat = folder.stat()
-    if not stat.st_ino:
-        raise OutputError("Cannot identify the schema folder.")._for_display()
-    return fingerprint(
-        [
-            authorized,
-            stat.st_dev,
-            stat.st_ino,
-            getattr(stat, "st_birthtime_ns", getattr(stat, "st_birthtime", None)),
-        ]
-    )
+    return _folder_id(authorized=authorized, folder=folder)
 
 
 def _schema_owner(*, candidate: str, index: _Index) -> str:
@@ -4175,13 +4229,13 @@ def inspection(path: Path, *, digest: str | None) -> Generator[Path]:
                 f"{folder} does not exist or is not a folder"
             )._for_display()
         active.selected = folder
-        index = _index(folder, authorized=digest is not None)
+        active.inspecting = True
+        index = _index(active=active, authorized=digest is not None, folder=folder)
         if index is None:
             raise OutputError(
                 f"Missing PDF and recovery binding in {folder / _INDEX}"
             )._for_display()
         active.indexes[folder] = index
-        active.inspecting = True
         yield folder
 
 
@@ -4373,11 +4427,11 @@ def read(path: Path, *, validate: bool = False) -> bytes:
     if _is_asset(name) and entry.fingerprint == entry.suspended_fingerprint(name):
         raise FileNotFoundError(path)
     folder = path.parents[len(Path(name).parts) - 1]
-    # The page and report readers check each asset separately so one missing
-    # image can be named and replaced without discarding the others.
-    if not _is_asset(name) and not _owned_result(
-        entry=entry, index=index, name=name, path=path
-    ):
+    # Planners check each image separately so they can replace a missing
+    # one without discarding the others. Inspection never repairs images.
+    active = _ACTIVE.get()
+    checking = not _is_asset(name) or (active is not None and active.inspecting)
+    if checking and not _owned_result(entry=entry, index=index, name=name, path=path):
         raise FileNotFoundError(path)
     if validate and name == "schema_notes.json" and entry is index.candidates.get(name):
         preview = _rebind_notes(entry=entry, index=index)

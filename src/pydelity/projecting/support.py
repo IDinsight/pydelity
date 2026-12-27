@@ -8,6 +8,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Literal
 
 # Third Party Library
@@ -25,12 +26,16 @@ from pydelity.projecting.positions import (
 from pydelity.projecting.schemas import Component, CoverageComponent, CoverageSupport
 from pydelity.proposing.validators import escape
 from pydelity.review import _Reason
+from pydelity.utils.fingerprints import comparison_value
 
 if TYPE_CHECKING:
     # Package Library
     from pydelity.projecting.validators import AnswerWalk
 
 _CELL_DEPTH = 2
+_EXPONENT = re.compile(
+    r"(?<![\w.,])(?:(?:0|[1-9][0-9]*)(?:\.[0-9]+)?|\.[0-9]+)[Ee][+-]?[0-9]+(?!\w)"
+)
 _LEADING_SEPARATOR = re.compile(r"(?<!\w)([.,\u066b\uff0c\uff0e])(?=\d)")
 _NUMBER_SEPARATOR = re.compile(r"(?<=\d)[^\S\r\n]*([^\s\d]+)[^\S\r\n]*(?=\d)")
 _SCALE = frozenset("%‰‱٪\uff05﹪°℃℉")
@@ -223,6 +228,66 @@ def _checked(place: Place) -> bool | None:
     return place.unit.field.checked if place.unit and place.unit.field else None
 
 
+def _cited_words(
+    printed: str, *, number: str | None, span: tuple[int, int] | None = None
+) -> _Spans:
+    """Keep equivalent decimal spellings together at their printed positions."""
+
+    left, right = span or (0, len(printed))
+    if number is None or not any(c in printed for c in ".eE"):
+        return _words(printed[left:right], offset=left)
+
+    words = _number_words(offset=left, text=printed[left:right])
+    spelling = number.removeprefix("-")
+    magnitude = Decimal(spelling)
+    # Only expand the bounded JSON value. An exponent in the document
+    # can be arbitrarily large.
+    whole, _, fraction = format(magnitude, "f").partition(".")
+    # JSON requires the zero before the point in .50. Only the printed
+    # characters have source positions.
+    prefixes = ("", whole) if whole == "0" else (whole,)
+
+    # A citation can name just the zero fraction, or end midway through it.
+    # Use the same occurrence for all its pieces and clip credit afterwards.
+    fragment = range(left, right)
+    sources = [(printed[left:right], left, words)]
+    if span is not None and (left, right) != (0, len(printed)):
+        sources.insert(0, (printed, 0, _number_words(offset=0, text=printed)))
+    for text, offset, source in sources:
+        # Both .50 and 0 .50 can end at the same digit. Keep the full
+        # amount so those two readings never compete for the same value.
+        decimals = {
+            match[-1]: match
+            for prefix in prefixes
+            for match in _decimal_spans(
+                digits=prefix + fraction,
+                fragment=fragment,
+                point=len(prefix),
+                printed=printed,
+                words=source,
+            )
+        }
+        matches = [
+            *decimals.values(),
+            *_exponent_spans(
+                fragment=fragment,
+                magnitude=magnitude,
+                offset=offset,
+                printed=printed,
+                text=text,
+            ),
+        ]
+        if not matches:
+            continue
+
+        # A spaced point can also give a separate match for the whole part.
+        # Count the complete amount once, even across several citations.
+        used = {index for match in matches for index in match}
+        others = [match for match in words.get(spelling, ()) if used.isdisjoint(match)]
+        return {spelling: [*others, *matches]}
+    return words
+
+
 def _components(place: Place) -> Iterator[_Range]:
     """Separate the text components without duplicating row or table content."""
 
@@ -231,6 +296,34 @@ def _components(place: Place) -> Iterator[_Range]:
             yield from _parts(
                 component=part.component, offset=offset, text=part.text.text
             )
+
+
+def _decimal_spans(
+    words: _Spans, *, digits: str, fragment: range, point: int, printed: str
+) -> Iterator[_Span]:
+    """Match the printed point and digits, including any trailing fractional zeros."""
+
+    for word, spans in words.items():
+        if len(word) <= point or not word.startswith(digits):
+            continue
+        if word[len(digits) :].strip("0"):
+            continue
+        for span in spans:
+            right = span[point]
+            left = span[point - 1] + 1 if point else right - 1
+            # Check the original boundary even for a fragment of 12.50.
+            if not point and not _LEADING_SEPARATOR.match(printed, left):
+                continue
+            if printed[left:right].strip() != ".":
+                continue
+            if printed[right : span[-1] + 1] != word[point:]:
+                continue
+            dot = printed.index(".", left, right)
+            if dot not in fragment and not any(i in fragment for i in span):
+                continue
+
+            # Other separators and signs still need their own evidence.
+            yield (*span[:point], dot, *span[point:])
 
 
 def _direct(
@@ -269,6 +362,25 @@ def _direct(
         if key not in (cite, name)
         for pair in scalars(child, pointer=f"/{escape(key)}")
     )
+
+
+def _exponent_spans(
+    *, fragment: range, magnitude: Decimal, offset: int, printed: str, text: str
+) -> Iterator[_Span]:
+    """Compare a complete scientific numeral without rounding either quantity."""
+
+    for match in _EXPONENT.finditer(text):
+        start, end = offset + match.start(), offset + match.end()
+        if end <= fragment.start or start >= fragment.stop:
+            continue
+        if match[0].startswith(".") and not _LEADING_SEPARATOR.match(printed, start):
+            continue
+        try:
+            if Decimal(match[0]) == magnitude:
+                yield tuple(range(start, end))
+        except InvalidOperation:
+            # The printed exponent exceeds the decimal reader's limits.
+            continue
 
 
 def _explicit(
@@ -320,15 +432,19 @@ def _fragment(
         if start < 0:
             return []
     end = start + len(text)
+    numeric = _number_fragment(place, start=start, text=text, value=value)
+    if numeric is not None:
+        return numeric
     for part in _components(place):
         if part.component == "mark":
             if (start, end) == (part.start, part.end):
                 return _mark(place, basis="value", part=part, value=value)
         elif part.start <= start and end <= part.end and not isinstance(value, bool):
-            return _scalar(place, basis="value", span=(start, end), value=value)
-    if not isinstance(value, bool) and _marked_fragment(place, end=end, start=start):
-        return _scalar(place, basis="value", span=(start, end), value=value)
-    return []
+            break
+    else:
+        if isinstance(value, bool) or not _marked_fragment(place, end=end, start=start):
+            return []
+    return _scalar(place, basis="value", span=(start, end), value=value)
 
 
 def _mark(
@@ -338,22 +454,6 @@ def _mark(
 
     start, end = part.start, part.end
     printed = place.text[start:end]
-    if value != printed:
-        # A separate numeric sign or scale still belongs to its number.
-        # Restrict that word's credit to the explicitly named symbol.
-        for anchor, symbols in _number_marks(place.text).items():
-            if any(start in span for span, _ in symbols):
-                return [
-                    _Words(
-                        basis=basis,
-                        fragment=(start, end),
-                        place=place.id,
-                        spans={word: [span]},
-                    )
-                    for word, spans in _words(place.text).items()
-                    for span in spans
-                    if anchor in span
-                ]
     if isinstance(value, str) and value in printed and not printed.startswith(value):
         # Only the overlap is certain if the piece occurs several times.
         start += printed.rfind(value)
@@ -432,14 +532,14 @@ def _marked_fragment(place: Place, *, end: int, start: int) -> bool:
         for part, offset in place.offsets()
     ):
         return False
-    text = place.text[start:end]
-    numeric = _numeric_positions(_number_marks(text))
+    # A fragment can stop after a sign whose digit is in the next piece.
+    numeric = _numeric_positions(_number_marks(place.text))
     if not numeric:
-        return text == place.text and all(
+        return (start, end) == (0, len(place.text)) and all(
             part.component == "mark" for part in _components(place)
         )
     return all(
-        part.start - start in numeric and part.end == part.start + 1
+        part.start in numeric and part.end == part.start + 1
         for part in _components(place)
         if part.component == "mark" and start < part.end and part.start < end
     )
@@ -468,6 +568,15 @@ def _matching_words(
         layouts = {
             span: frozenset(_word_marks(span, marks=source)) for span in cited[word]
         }
+        # Prefer the supplied spelling over an equivalent representation.
+        # The signs and separators must agree as well as the digits.
+        if word == value.removeprefix("-"):
+            exact = {
+                span: layout
+                for span, layout in layouts.items()
+                if layout in available and "".join(printed[i] for i in span) == word
+            }
+            layouts = exact or layouts
         needed = Counter(layouts.values())
         for span, layout in layouts.items():
             if needed[layout] <= available[layout]:
@@ -500,6 +609,50 @@ def _missing(
         yield start, end
 
 
+def _number_fragment(
+    place: Place, *, start: int, text: str, value: _Scalar
+) -> list[_Words] | None:
+    """Check a numeric symbol against its amount, whether attached or spaced.
+
+    Return None for ordinary fragments. An empty list rejects a claim when
+    the value cannot account for the cited symbol on that number.
+    """
+
+    if len(text) != 1 or text.isalnum() or text == value:
+        return None
+    marks = _number_marks(place.text)
+    anchor = next(
+        (i for i, group in marks.items() if any(start in span for span, _ in group)),
+        None,
+    )
+    if anchor is None:
+        return None
+
+    spelling = _scalar_text(value)
+    numeric = type(value) in (int, float)
+    given = _value_words(numeric=numeric, text=spelling)
+    cited = _cited_words(number=spelling if numeric else None, printed=place.text)
+    supplied = _number_marks(spelling)
+    matches: _Spans = {}
+    for word in given.keys() & cited.keys():
+        positions = _word_positions(
+            given=given[word],
+            printed=marks,
+            spans={span for span in cited[word] if anchor in span},
+            supplied=supplied,
+        )
+        for span, indices in positions.items():
+            if start in indices:
+                matches.setdefault(word, []).append(span)
+    if not matches:
+        return []
+    return [
+        _Words(
+            basis="value", fragment=(start, start + 1), place=place.id, spans=matches
+        )
+    ]
+
+
 def _number_marks(text: str) -> _Marks:
     """Anchor each printed numeric symbol to its neighboring digit.
 
@@ -510,11 +663,6 @@ def _number_marks(text: str) -> _Marks:
     marks: _Marks = {}
     separators = set()
     for match in _number_separators(text):
-        # Leave a sign on the following amount, including a leading decimal.
-        if _sign(match[1][0]) and (
-            len(match[1]) == 1 or _LEADING_SEPARATOR.match(text, match.start(1) + 1)
-        ):
-            continue
         span = range(*match.span(1))
         separators.update(span)
         marks.setdefault(match.start() - 1, []).append((span, match[1]))
@@ -547,8 +695,24 @@ def _number_separators(text: str) -> Iterator[re.Match[str]]:
     """
 
     for match in _NUMBER_SEPARATOR.finditer(text):
+        # Leave a sign on the following amount, including a leading decimal.
+        if _sign(match[1][0]) and (
+            len(match[1]) == 1 or _LEADING_SEPARATOR.match(text, match.start(1) + 1)
+        ):
+            continue
         if _separator(match[1]):
             yield match
+
+
+def _number_words(*, offset: int, text: str) -> _Spans:
+    """Reserve scientific notation for comparison as a complete number.
+
+    In 2e+3 the plus would otherwise split off 3 as a separate amount.
+    Keep all other words at their printed positions.
+    """
+
+    plain = _EXPONENT.sub(lambda match: " " * len(match[0]), text)
+    return _words(plain, offset=offset)
 
 
 def _numeric_positions(marks: _Marks) -> set[int]:
@@ -710,7 +874,7 @@ def _scalar(
         if len(parts) == 1 and parts[0].component == "mark" and _checked(place) is None:
             return _mark(place, basis=basis, part=parts[0], value=value)
         return []
-    text = value if isinstance(value, str) else json.dumps(value)
+    text = _scalar_text(value)
     printed = place.text
     left, right = span or (0, len(printed))
     # A mark alongside words needs a specific fragment.
@@ -725,16 +889,23 @@ def _scalar(
 
     # Check each citation locally. Other windows can still contribute matches
     # for the same word when their values merge.
-    given = _words(text)
-    cited = _words(printed[left:right], offset=left)
+    number = None if isinstance(value, str) else text
+    given = _value_words(numeric=number is not None, text=text)
+    cited = _cited_words(number=number, printed=printed, span=span)
     if span is not None:
-        _split_words(printed, cited=cited, given=given)
+        _split_words(cited=cited, given=given, printed=printed)
     matches = _matching_words(cited, given=given, printed=printed, value=text)
     return (
         [_Words(basis=basis, fragment=span, place=place.id, spans=matches)]
         if matches
         else []
     )
+
+
+def _scalar_text(value: JsonValue) -> str:
+    """Compare numeric scalars the same way before and after JSON decoding."""
+
+    return value if isinstance(value, str) else json.dumps(comparison_value(value))
 
 
 def _separator(symbol: str) -> bool:
@@ -830,6 +1001,19 @@ def _uncertain_positions(
     }
 
 
+def _value_words(*, numeric: bool, text: str) -> _Spans:
+    """Share the payload positions of a whole number and its individual digits."""
+
+    if not numeric:
+        return _words(text)
+    # The point and exponent belong to the magnitude. Compare the
+    # leading sign separately, just as for ordinary digit matches.
+    words = _number_words(offset=0, text=text)
+    magnitude = text.removeprefix("-")
+    words[magnitude] = [tuple(range(len(text) - len(magnitude), len(text)))]
+    return words
+
+
 def _word_claims(
     claims: Sequence[_Words], *, evidence: _Evidence, printed: str
 ) -> dict[str, set[_Span]]:
@@ -856,10 +1040,13 @@ def _word_claims(
 def _word_marks(span: _Span, *, marks: _Marks) -> _Layout:
     """Locate signs and separators by digit position within one occurrence."""
 
+    included = set(span)
     return {
-        (slot, source.start < anchor, symbol): source
+        # A leading sign belongs at the start in both -.50 and -0.5.
+        (0 if source.stop <= span[0] else slot, source.start < anchor, symbol): source
         for slot, anchor in enumerate(span)
         for source, symbol in marks.get(anchor, ())
+        if source.start not in included
         if source.start < span[-1]
         or (len(symbol) == 1 and (_sign(symbol) or not _separator(symbol)))
     }
@@ -1075,7 +1262,7 @@ def final_support(
             yield part
     if not claims and not marks:
         return
-    text = value if isinstance(value, str) else json.dumps(value)
+    text = _scalar_text(value)
     proven = _proven_ranges(origins, portions=portions, value=text)
     supplied = _number_marks(text)
     if marks:
@@ -1095,7 +1282,12 @@ def final_support(
                 given=symbols,
             )
 
-    payload = _Payload(marks=supplied, text=text, words=_words(text) if claims else {})
+    numeric = type(value) in (int, float)
+    payload = _Payload(
+        marks=supplied,
+        text=text,
+        words=_value_words(numeric=numeric, text=text) if claims else {},
+    )
     for key, words in claims.items():
         yield from _word_support(
             places[key],
