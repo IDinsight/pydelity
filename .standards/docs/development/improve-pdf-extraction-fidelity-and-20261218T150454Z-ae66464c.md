@@ -29914,6 +29914,17 @@ the independent gates and progress of 49 of 62 approved steps. Retain
 `STEPWISE`, locked `tony`, `AFTER_IMPLEMENTATION`, no increment and
 `FULL_DELIVERABLE`. No implementation or change to formal evidence.
 
+### Suspended Assignment 4
+
+`Recovery Frame`: `3` `Recovery Reason`:
+`Revise T-4 to trust the selected output folder, compare file hashes between runs and check filesystem identity only during each call.`
+`Purpose`: `CORRECTION` `Target`:
+`Frame 2. Reconcile T-1 numeric citations and T-4 output ownership before resuming full testing.`
+`Assessed Inputs`:
+`tz6/evals at 7b91f55. Incoming SHA-256 prefixes for plan 16720ada0c085684, design 0bbf56fd13981cc7, scope 3b46a2b06efc5746, context 3ca8d32462a98cf7, verification 2cbbaf044024a31b and implementation review 1efaaa02ad1a5b42. The T-1 and T-4 plan revision has not started.`
+`Next Action`:
+`Reconcile the revised ownership rules and unchanged T-1 decision with the approved plan, affected controls and evidence. Present the material revision as PROPOSED for explicit approval before implementation. Preserve the full Tester assignment and outer review recovery.`
+
 ### Earlier recovery history
 
 - Fifth implementation review recovery, frame 1 at `d4563a3`. Reopened only

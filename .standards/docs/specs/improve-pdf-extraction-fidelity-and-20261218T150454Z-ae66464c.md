@@ -48,10 +48,10 @@ remapping styles from intact answers without another model call.
 The
 [suspended full assessment](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#suspended-assignment-2)
 returns two decisions at source `99e9e9b`. T-1 concerns the source positions a
-number still represents after JSON normalization. T-4 concerns the authority to
-use and update a result directory after a copy, restore or remount. The same
-inputs must lead to the same selection in inspection, planning and execution,
-subject to the evidence each operation can actually check.
+number still represents after JSON normalization. T-4 covers both a complete
+restore and a single file restored between calls. The user chose the selected
+output folder as the trust boundary. A manual mix-up can be indistinguishable
+from an intentional edit.
 
 ## Decision
 
@@ -89,10 +89,13 @@ original in place.
 
 Compare a numeric answer to a complete printed occurrence before assigning
 positions. This lets a verifier correct 30 to 3 for `3,0` without erasing
-evidence of a missing decimal mark when 30 survives. Bind saved work to a
-portable directory identifier and the bytes at each destination. Keep live
-filesystem identity checks for substitutions and concurrent changes. A device
-number can change between two calls with every byte intact.
+evidence of a missing decimal mark when 30 survives.
+
+Between calls, identify a generated file by its relative path and SHA-256 in the
+selected folder's `current.json`. During each call, also check live filesystem
+identity to catch substitutions. Restoring an identical `report.html` before the
+next run permits normal replacement. A swap during the run after the file has
+been checked blocks the write.
 
 ### From source to request
 
@@ -180,8 +183,9 @@ verifier would respond.
   comparison.
 - `AC-027` — Price pending producers and reviewers separately after local work.
   Preserve conditional counts, scope of consent and reservations.
-- `AC-028` — Portable ownership, live file checks, independent request and
-  evidence matching, dependency publication and interruption recovery.
+- `AC-028` — Relative paths and file hashes between calls, live identity checks
+  during a call, independent request and evidence matching, dependency
+  publication and interruption recovery.
 - `AC-029` — Check originals, verdicts and corrections independently. Use actual
   terminal failures to distinguish a new strict failure from exhaustion before
   requesting a replacement.
@@ -298,11 +302,8 @@ representations remain implementation choices.
   including root files and temporary paths. Check resolved paths, existing file
   identity, hard links, symlinks and platform aliases. Reject colliding inputs
   without touching them. Protect the editable proposal in place under the
-  selection rules below. Recheck at replacement. Delete only proven generated
-  files from this output, using validated ownership records and exact asset or
-  interrupted-write identities. A name pattern, directory, extension, temporary
-  suffix or missing or foreign manifest grants no ownership. Leave uncertain
-  files intact. Refuse an unsafe replacement.
+  selection rules below. Recheck before replacement or deletion. A name pattern,
+  directory, extension or temporary suffix grants no authority.
 - `RunResult.output_dir` names the selected result directory. For inspection,
   sync-only `load` defaults to ordinary results. Select saved authorized results
   with `recover_obscured=<digest>` on the root or matching result directory.
@@ -310,55 +311,36 @@ representations remain implementation choices.
   directly. A missing or inconsistent binding never falls through to another
   result. Measurement and survey alone need no recovery switch.
 
-### Ownership across folders (T-4)
+### Output folder as the trust boundary (T-4)
 
-**Directory identity.** Propose one immutable `output_id.json` in each result
-directory. Its entire value is a JSON string of 32 lowercase hex digits from 16
-random bytes generated once locally. Record its exact digest and file identity
-in `current.json` under `owned_files` at the same relative name. Use that digest
-as the stable directory identity. A root keeps it across PDF changes. Each
-authorized child gets its own. Copies carry the identifier with their index. A
-new directory gets a fresh one even for identical PDFs. The identifier is
-public, carries no document data and grants neither recovery permission nor
-consent to spend.
+Use the same rule for `load`, estimates, full runs and standalone steps.
+Validate `current.json` inside each selected result directory. Check its
+structure, mode, PDF binding and confined paths. Treat the ordinary root and
+each authorized child separately. Each index governs only its own directory.
+Preserve the explicit sharing rules and independent root accounting.
 
-This replaces the no-sidecar decision for directory ownership only. A second
-file can corroborate the index even before facts or a run record exist. Keep it
-out of results, reports, model evidence, costs and cache keys. Create it only on
-first write after checking all destinations and inputs. Use exclusive creation
-and the existing synced temporary write and index protocol. The only incomplete
-initialization is an otherwise empty index with the single pending identifier
-write. Finish it only from that exact recorded write. If both temporary and
-final paths are absent, start that empty initialization again. Complete the pair
-before any other result write, cleanup or dispatch. Never adopt a preexisting
-identifier, regenerate a lost one for a populated index or remove it on
-overwrite. A missing partner, link, malformed value or mismatch invalidates the
-binding. Preserve independent accounting and leave uncertain files alone.
-
-**Per-file proof.** Keep `file_id` with its recorded directory, device and file
-number, creation time where available and binding digests. Bind the recorded
-coordinates, directory identifier, mode, exact relative destination and byte
-hash together. Include the temporary name and issuing PDF for pending writes.
-Bind the identifier's own record to its exact digest and the index PDF. On a
-root PDF switch verify that record against the old PDF before committing the new
-binding. Require the recorded directory of each committed file to agree with
-that of the identifier. Use the stable identifier in place of the live directory
-in generated proposal comparisons. Bind generation authority, supplied-schema
-selection and image recipes to the identifier, issuing PDF, mode, name and their
-content proofs. Keep these links independent of physical coordinates. A PDF
-switch can preserve authority to manage proven old files and recognize past
-generated content. It cannot transfer edit authority or model answers to another
-PDF.
-
-**Reuse.** Check the index and identifier from independent, confined files.
-Validate each named owner's binding and the actual file's role, relative path,
-independence and exact bytes. Require the matching entry and applicable
-dependencies, input selection, recipe and request evidence before publication.
-An ownership record alone cannot publish a result. Apply this to published work
-and, privately, to eligible candidates and replacement sides. Retain `load`
-inspection of intact publications even if their file numbers changed. Withhold a
-damaged member and its dependents. Keep independently proven results available.
-Do not scan for substitute files or consult an old path.
+- In `owned_files` map each managed relative path directly to the SHA-256 of the
+  exact bytes written. Retain this evidence for safe replacement even after
+  withdrawing a result. In `pending_writes` map the exact temporary path to the
+  destination `file` and its intended `sha256`. Resolve pending writes under the
+  issuing index's PDF and permission before a switch.
+- Remove the filesystem `file_id` field. Never persist or compare host paths,
+  device numbers, inodes or file times as proof across calls. Use only the
+  applicable PDF, mode, relative name, content and source evidence for schema
+  and image fingerprints. Provider upload IDs retain their existing meaning. A
+  copy, remount, rename or restore requires no detection, metadata refresh or
+  separate file.
+- Check each path against its allowed role and hash the bytes actually read.
+  Require agreement with the relevant output, candidate or replacement record.
+  Matching bytes establish integrity. Publication still requires current
+  dependencies, requests, checks and any asset recipe. Withhold a damaged member
+  and its dependents. Preserve unrelated results. Never search another path to
+  fill a gap.
+- A missing index grants no ownership of existing files. A malformed or
+  conflicting binding cannot authorize reuse or replacement. On a PDF change
+  check the old binding first. Retain only the evidence needed to manage proven
+  old outputs, distinguish past generated proposals and preserve accounting.
+  Never transfer answers or an edit to a different PDF.
 
 ### What a saved answer proves
 
@@ -392,8 +374,8 @@ review. Changing review instructions cannot invalidate the producer.
 
 **Saved representation.** The following names and changed meanings are proposed
 for approval together. Keep answers in the existing result files with their
-evidence in `current.json`. The only additional file is the directory identifier
-above. No new setting, service, output directory or answer archive.
+evidence in `current.json`. No new setting, service, directory, ownership file
+or answer archive.
 
 - Keep `sha256` for the actual file and `dependencies` for its required inputs.
   Keep `fingerprint` for a producer or a local result's inputs. In answer
@@ -1290,10 +1272,10 @@ counts, sizes, cache assumptions and prices before the additional invocations.
 #### Select a result
 
 1. Resolve the active inputs and permission first. Check the binding, confined
-   path, file bytes, strict shape, identity and required evidence. Separate a
-   private answer candidate from a published result. A changed dependency
-   withdraws the publication and its dependents. Reconsider an intact answer
-   only after rebuilding its actual request from trusted current inputs.
+   path, file hash, strict shape, request identity and required evidence.
+   Separate a private answer candidate from a published result. A changed
+   dependency withdraws the publication and its dependents. Reconsider an intact
+   answer only after rebuilding its actual request from trusted current inputs.
    Preserve its original provenance and bind any new publication to the current
    dependency bytes. Never excuse an unexplained byte change. Treat page, break
    and document file digests as publication dependencies. Do not fold them into
@@ -1563,83 +1545,58 @@ inputs suffice and no measured rebuild cost justifies another invalidation rule.
   incomplete or reconstruction differs. Keep existing safe errors and root
   accounting available. Inspection and estimates never publish repairs.
 
-#### Resume or replace after a move
+#### File checks during a call
 
-1. Establish ownership in `pipeline/current.py` before recovering writes,
-   filtering the schema, switching PDFs or planning spend. Check root and
-   selected child separately, including shared neutral inputs and uploads.
-   Compare the live directory with the identifier's recorded directory at entry.
-   A changed directory with a matching identifier and index admits a copy,
-   restore or remount. For a restore into the same directory require new file
-   numbers for the identifier and every present committed generated member,
-   including at least one other member. An isolated replacement in the same
-   directory never establishes a move.
-2. In place, retain physical checks for planning, replacement and cleanup.
-   Require the original identifier file in place. A single file substituted with
-   identical bytes gives no write or deletion rights. Keep the narrow read
-   allowance for a backdated image and in-place repair of damaged noneditable
-   JSON on its proven original file. After a move require the portable proof for
-   each committed destination, including unpublished files retained for
-   replacement. Never extend the damage allowance to a new file. A missing
-   member grants no rights over a file appearing later. Untracked, changed,
-   linked or conflicting files cannot acquire ownership. Refuse an unsafe
-   destination before spending, including on overwrite. Check the entire linked
-   report and image set before changing any member.
-3. Pin the live directory, index, identifier, inputs, selected files and
-   destinations, including expected absence, starting at entry. Compare open
-   handles, paths, identities and bytes before use, after callbacks and before
-   dispatch, unlink or rename. Recheck publication after replacement. A change
-   during the call stops affected work. Never treat it as another move.
-   Estimates and `load` change nothing. Resolve interrupted writes and edits in
-   memory against the old proof first. Reconcile accounting and check
-   destinations before writing. On a move, make the first result write one
-   atomic index update with all refreshed physical records. Recheck the old and
-   new bindings around that update. Preserve the identifier and actual
-   provenance. Carry only proven owners, drop stale physical authority and
-   withhold affected publications. An interruption leaves either the prior
-   portable proof or the new complete set of records.
-4. Keep temporary files tied to the exact original physical write. Never
-   reassign or delete a copied temporary file. For an interrupted rename, prove
-   the original pending record, absence of its temporary name and exact
-   destination bytes. In place still require the original file identity. On a
-   move require the matching directory proof and the pending write's exact
-   destination, digest and issuing PDF. Require agreement with the intended
-   replacement wherever one is recorded. An intact previous destination remains
-   eligible on its own proof. For equal bytes check intended evidence first,
-   then previous evidence. Never combine attempts, dependencies or domain pair
-   members from different sides. Preserve uncertain remnants and reject
-   collisions. Recovery offers private candidates only.
-5. Apply the same proof to ordinary resume, deliberate refresh, withdrawal and
-   cleanup of committed files. Recheck exact bytes before deletion, even of
-   obsolete crops, answers and HTML. Preserve unknown HTML and everything it
-   links to. Reuse still requires current inputs. Overwrite still requests fresh
-   work within its selected boundary. Neither action changes past spend. A
-   copied ledger and checkpoint keep their independent receipt and gap checks.
-   Never combine histories across copies.
+1. On first resolving the folder, index, inputs, saved files and destinations,
+   keep their identities or expected absence in memory. Require independent
+   regular output files. Compare open handles, resolved paths and bytes. Check
+   known destinations before spending and new ones before their jobs. Recheck
+   after callbacks, before use, dispatch, unlink and rename, and at publication.
+   An unexpected change, even a byte-identical swap, stops the affected
+   operation. Update the expected state only for this call's own verified
+   writes, appends or deletions. Discard it at exit.
+2. Allow normal replacement and cleanup of an indexed generated file whose path
+   and hash match. Apply this equally to a complete copy and one restored file.
+   A missing file can be recreated at a safe vacant path. Preserve untracked
+   files and backups. Check HTML and linked assets together before changing
+   either. Protect an unrecognized report and its images. A missing or
+   inconsistent manifest cannot authorize asset deletion. Overwrite never
+   bypasses these checks.
+3. A hash mismatch forbids reuse and cleanup. Allow the existing damage repair
+   only for a recorded noneditable JSON result or upload cache at its exact
+   destination. Require consistent records of the prior write. Warn, rebuild
+   from valid inputs under normal spending controls and recheck the observed
+   file before atomic replacement. This exception excludes the index,
+   accounting, editable schemas, private answers, HTML, images and manifests.
+   Refuse unsafe replacements before paying for affected jobs.
+4. For an interrupted write, validate the exact temporary name, destination and
+   digest against the pending entry. Clean up only a matching remnant. Recognize
+   a completed rename only if the temporary path is absent and the final bytes
+   match the recorded write. Preserve the previous destination on its own proof.
+   Never carry an unresolved temporary write into another PDF binding.
 
 #### Protect edits and publish atomically
 
-- Preserve proposal selection by canonical content against trusted kept
-  proposals. Supplied schemas win. Check the paired directory proof and
-  generated proposal record for this PDF and permission before interpreting an
-  in-place or atomic save as an edit. A copied index alone, another directory's
-  identifier, a kept answer alone or a changed PDF cannot identify an edit.
-  Preserve valid edits and their canonical selection across moves, pauses and
-  invalidations. Retain the original generation proof separately when refreshing
-  the directory. A previous edit must still match the recorded selection to
-  reuse its results. Keep changed bytes as an input, never as newly generated
-  content. A local supplied file stays a dependency even through an alias.
-  Missing, corrupt or ambiguous origin blocks implicit use in estimates and
-  execution. Require explicit safe selection or the existing deliberate
-  overwrite reaching schema. That exception applies only to the editable
-  proposal after destination checks. Never replace a supplied input or let
-  overwrite cure an invalid directory binding.
+- Supplied schemas win. Preserve the dependency on a local supplied file even
+  through an alias. For `schema_proposed.json` retain the canonical generated
+  hash and its association with the issuing PDF, mode and recorded write across
+  pauses and withdrawals. Compare canonical content before classifying an edit.
+  An unchanged generated proposal from another PDF calls for a new proposal.
+- With consistent generation evidence for this PDF and mode, accept a valid
+  changed proposal as the user's edit, whether saved in place, replaced or
+  copied in. Preserve the edit and use its canonical hash for selection and
+  downstream dependencies. Keep the generated hash separate. A kept answer alone
+  cannot establish ownership. Missing or conflicting generation evidence blocks
+  implicit use in estimates and execution. Require explicit safe selection or
+  deliberate overwrite reaching schema. Only that overwrite may replace an edit.
+  Never replace a supplied input.
 - Apply the same strict UTF-8 parser rejecting duplicate decoded names and the
   same schema validation and canonical comparison at selection, estimate, before
   dependent spend, on publication and on read. Harmless formatting and key order
-  do not matter. If the editable source changes, preserve the edit, stop
-  dependent dispatch, withhold stale results and replan from the current source.
-  Check again before presenting a result or report.
+  do not affect selection between calls. If the editable source changes during a
+  call, preserve the edit, stop dependent dispatch, withhold stale results and
+  replan from the current source. Check again before presenting a result or
+  report.
 - Publish a small atomic `current.json` per result directory with the PDF
   digest, permission, request evidence and hashes of current outputs. Record
   dependencies including the actual kept answers or their hashes, schema content
@@ -1653,12 +1610,14 @@ inputs suffice and no measured rebuild cost justifies another invalidation rule.
   reuse intact paid inputs after full revalidation. Estimates never change
   visibility or cleanup state.
 - Persist old and intended new hashes, dependencies and review identities before
-  replacing a file. After interruption compare actual bytes against both.
-  Recover a fully written candidate only when its entire recorded dependency set
-  validates. Never publish a failed operation on mere path existence. Neither
-  side matching means unavailable. Commit each completed page or answer
-  independently and domain and coverage as a pair after both atomic writes.
-  Rebuild a stale pair locally when answers still match.
+  replacing a file. After interruption compare actual bytes against both. For
+  equal bytes prefer a fully evidenced intended result after rename, then the
+  previous result. Validate each side separately. Never mix attempts,
+  dependencies or members of a domain pair across sides. A matching candidate
+  must still pass selection before publication. If neither matches, withhold the
+  result. Commit each completed page or answer independently and domain and
+  coverage as a pair after both atomic writes. Rebuild a stale pair locally when
+  answers still match.
 - Use the same currentness checks in step APIs, full runs, `load`, review and
   reports. Never promote a file by path or PDF hash alone. Load matching
   unselected pages too. Hide stale dependent results, including old review or
@@ -1837,22 +1796,32 @@ verification off unless specified. Keep a neighboring unit unchanged.
   discarded and conflicting contributions distinct. A claim of 3 for the whole
   of `3,000`, `3,01`, `13,0`, `300` or `2e+3` has no match. A percent or minus
   alone cannot support an unrelated correction.
-- `AC-025`, `AC-027`, `AC-028` — A rename, changed device number, complete copy,
-  archive restore or backup restored at the original path preserves inspection
-  and estimate without writes. With identical inputs, a completed run resumes
-  with zero requests, uploads or new charges. After stopping at page one, pay
-  only for unfinished work. A second restart after local publication and a
-  second move obey the same rule. Include standalone results without a run
-  record, generated and supplied schemas, selected edits, crops, HTML and
-  interruptions on either side of a rename. A deliberate overwrite can refresh
-  proven results at the ordinary estimated cost.
-- `AC-003`, `AC-005`, `AC-017`, `AC-027`, `AC-028` — A transplanted index cannot
-  turn another proposal into an edit. A foreign identifier, mixed owner, damaged
-  manifest, isolated same-byte substitution, link, input alias or late swap
-  confers no replacement or cleanup authority. Stop before affected spend for
-  known collisions. Preserve unrelated files, edits, mode boundaries,
-  outstanding receipts and independent results. No such refusal can silently
-  trigger a paid rebuild.
+- `AC-025`, `AC-027`, `AC-028` — After a rename, remount, complete copy or
+  restore, inspection and estimates write nothing. A matching completed run
+  resumes with no requests, uploads or new charges. After a stop at page one,
+  only unfinished jobs remain. Repeat after local publication and a second move.
+  Include standalone results without a run record, interrupted renames,
+  generated and supplied schemas, edits, crops and reports. Deliberate overwrite
+  can refresh proven results at its usual cost. Each copy retains its own
+  accounting history.
+- `AC-021`, `AC-027`, `AC-028` — Deleting `report.html` and restoring an
+  identical copy between calls permits normal regeneration and publication. The
+  same holds for an identical answer or image at its recorded path. Swapping a
+  checked file during the call blocks the affected write even with identical
+  bytes. Changed HTML and its linked images stay protected. An unrelated
+  temporary file survives cleanup. Only the recorded matching remnant is
+  eligible.
+- `AC-003`, `AC-005`, `AC-017`, `AC-028` — A valid edit in a matching folder
+  survives resume and changes dependent selection. A valid schema copied over
+  the proposal in that same folder has the same effect. A missing index,
+  conflicting generation evidence or another PDF's binding cannot authorize
+  implicit use of a changed proposal. A linked output, active input alias or
+  unexpected destination change stops affected work before replacement and any
+  pending spend.
+- `AC-027`, `AC-028` — A damaged indexed document rebuilds from intact answers
+  without new requests. A damaged survey needing a fresh answer enters the
+  normal cost and consent checks. An unrecognized file at a pending answer
+  destination survives with zero requests for that job.
 - `AC-027`, `AC-028`, `AC-029` — Suppose a saved quote `−100` for printed `100`
   first fails a strict verbatim check. This is hypothetical. With the same
   prompt and valid proof, estimate one projector call. Withhold the old domain
@@ -1885,12 +1854,12 @@ verification off unless specified. Keep a neighboring unit unchanged.
 
 ## Build Plan
 
-Reconcile the 82 previously completed steps with T-1 and T-4. The approved
-sequence through DEV-053 and the final integration already ran. Preserve the
-three earlier Developer suspensions, all 18 batches and 77 primary mappings, the
-shared caption assignment, exclusions, controls and unaffected evidence. These
-two corrections change implementation and its supporting evidence. Full testing
-resumes after Developer re-establishes both. The outer implementation review
+Reconcile the 82 completed steps with T-1 and the user's revised T-4 rule.
+Resume the assignment in
+[Suspended Assignment 4](../development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#suspended-assignment-4).
+Preserve the earlier assignments, all 18 batches and 77 primary mappings,
+exclusions, controls and unaffected evidence. Full testing resumes after
+Developer re-establishes both corrections. The outer implementation review
 recovery stays open.
 
 Present the material revision with ordering, affected steps, alternatives,
@@ -1901,18 +1870,17 @@ locked Developer `tony`, `AFTER_IMPLEMENTATION`, no increment and
 
 ### Dependency order after approval
 
-Source paths are relative to `src/pydelity/`. The two changes are independent
-until saved projection selection. Establish the ownership contract before
-relying on copied runs for any comparison.
+Source paths are relative to `src/pydelity/`. The two changes meet at saved
+projection selection. Establish the file checks before relying on copied runs.
 
-1. Reconcile DEV-070 with input protection, edit authority, atomic writes,
-   interruption and publication. CREATE `output_id.json` at runtime per result
-   directory. Change the writer and all readers together in MODIFY
-   `pipeline/current.py` and MODIFY `utils/files.py`. Carry the same proof
-   through schema selection, images, uploads, cleanup, standalone calls and
-   planning. Check integration in CANDIDATE `proposing/domain_schema.py`,
-   CANDIDATE `report/images.py`, CANDIDATE `providers/uploads.py` and CANDIDATE
-   `pipeline/runner.py`. Preserve independent root accounting.
+1. Reconcile DEV-070 with DEV-004 and DEV-021 through DEV-025. In MODIFY
+   `pipeline/current.py` and MODIFY `utils/files.py` change the index writer and
+   readers together. Keep filesystem checks local to one call. Remove separate
+   inspection rules for moved folders and backdated images. Check schema
+   selection, assets, uploads, cleanup, interrupted writes and spend planning in
+   CANDIDATE `proposing/domain_schema.py`, CANDIDATE `report/images.py`,
+   CANDIDATE `providers/uploads.py` and CANDIDATE `pipeline/runner.py`. Preserve
+   independent accounting.
 2. Reconcile DEV-017 in MODIFY `projecting/support.py`. Share the comparison
    across attribution and coverage. Check both sides of fresh and saved
    decisions through CANDIDATE `projecting/projection.py` and CANDIDATE
@@ -1925,10 +1893,13 @@ relying on copied runs for any comparison.
 ### Evidence to reassess
 
 - Cover batches 3, 9, 13, 16 and 18 and affected controls, including batch 4
-  schema selection, batch 2 interruptions, the split survey and read-only copied
-  results. Exercise real ownership checks in all copied-folder cases. Preserve
-  Tester's scenario limits and outstanding verification dependencies. The
-  following earlier comparisons apply where the revised paths affect them.
+  schema selection, batch 2 interruptions and the split survey. Use real file
+  checks. Replace earlier expectations that a changed file number between calls
+  blocks replacement or that a consistent folder can reveal a manual mix-up.
+  Retain the same-byte swap control during a call, missing-index and
+  different-PDF controls, and protection of inputs and unrelated files. Preserve
+  Tester's scenario limits and outstanding verification dependencies. Repeat the
+  following comparisons where the revised paths affect them.
 - Recheck the new strict-failure decision at each live answer boundary,
   including survey ranges, held and shared batches, both break judgments, split
   chains and projection. Compare the same exhausted failure against a different
@@ -1970,17 +1941,15 @@ recovery of concealed content.
 
 ## Risks and Follow-up
 
-- `output_id.json` and the revised owner bindings are required together. Earlier
-  directories, including four-digest indexes without the identifier, stop
-  loading as bound results and cannot resume or refresh in place. No backfill.
-  Keep the producing release for those folders. Losing either part of the new
-  proof can require a fresh root and a full run. Copy the entire directory,
-  including the root accounting files for a resumed run.
-- The identifier detects an index transplanted alone. A complete copy carries
-  the same authority over matching files within that copy. Coordinated forgery
-  or a byte-identical substitution made as part of the copy is indistinguishable
-  from a restore. Copies can diverge. Rechecking and refreshing physical
-  identities costs local I/O. Uncertain temporary files may remain on disk.
+- Replace the old `current.json` ownership records outright. Indexes storing
+  filesystem `file_id` values cannot establish the new contract. No migration or
+  fallback reader. Such folders may require a fresh run at full cost.
+- Users are responsible for keeping a folder's files together. An identical
+  restored file can be replaced or removed as generated output. Putting a
+  different file at a managed JSON result path can lead to its replacement
+  during repair. A foreign schema copied into an otherwise consistent folder can
+  look exactly like an intentional edit and reach the selected provider. Copied
+  histories can diverge. Never merge spend across independent root copies.
 - Three-place decimals shaped like grouped integers can lose numeric support,
   including `3.000` for 3. Space grouping (`1 250` for 1250) and other
   unrecognized notation do not establish equivalence. A newly invalid explicit
@@ -2052,11 +2021,11 @@ recovery of concealed content.
   punctuation or trying both readings of every separator can hide changes of
   scale. Comparing the entire spelling against the selected value keeps
   ambiguous marks visible without a new model step or locale setting.
-- **Moves.** A permanent device check ties paid results to a mount. Accepting
-  any file listed by an index lets a misplaced index authorize unrelated edits.
-  Facts and run records can be absent or withdrawn. One small independent
-  identifier works through those gaps without changing PDF facts, requiring a
-  registry or sending any new data.
+- **Folder trust.** Persistent filesystem checks reject ordinary restores. A
+  second directory record adds a failure point and cannot distinguish an
+  intentional schema edit from a file copied over it. The existing index
+  supplies the expected paths and hashes. Live checks protect the interval
+  between reading and acting on them.
 - **Reuse.** Descriptive strings, source hashes and a single package version can
   invalidate valid requests on an edit and miss indirect changes. A single
   producer and verifier key makes a review-only change cost both calls. Keeping
