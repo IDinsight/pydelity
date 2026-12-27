@@ -14,7 +14,8 @@
 `.standards/docs/specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
+`Approve the proposed five-step Developer revision for T-4 and T-1, including the current.json fields and locked tony style, and begin DEV-021 only?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

@@ -6,7 +6,7 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 # Development Plan
 
 `Cycle`: `improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c` `Mode`:
-`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `COMPLETE`
+`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `PROPOSED`
 `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`: `NONE`
 
 ## Implementation Contract
@@ -16,9 +16,37 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 - `Architecture`:
   `.standards/docs/specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 - `Request`:
-  `Preserve PDF evidence through cited domain values across the nine open issues. Bind recovery to explicit PDF permission, show accurate coverage and account for Astra and mixed-provider spend. Reconcile all 32 open implementation findings and 27 additional user-requested cases across 18 batches. Preserve resolved controls. Recheck saved answers against current inputs, preserve actual exhaustion and plan newly strict failures before DEV-053. Obtain explicit approval for the material revision and names before implementation.`
+  `Preserve PDF evidence across the nine issues, 32 open review findings and 27 additional cases. Keep recovery specific to an authorized PDF. Preserve coverage, actual requests and mixed-provider spend. Resume unchanged results in the selected folder by content. Match numeric citations at printed positions. Require approval of this revision before implementation.`
 
-**Current recovery after full verification began**
+**Proposed recovery after the design revision**
+
+[Resume the fourth suspended assignment](#recovery-at-4a8e028) with
+[the revised folder rule](../specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#output-folder-as-the-trust-boundary-t-4)
+and
+[numeric citations](../specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#numeric-citations-t-1).
+Reopen five of 82 steps. The other 77 stay complete. Earlier approvals and
+results describe the implementation before these changes. Keep all earlier
+requirements and checks except where this revision replaces them.
+
+1. [DEV-021](#dev-021--protect-inputs-before-any-output-operation) detects files
+   changed or swapped during a call.
+2. [DEV-022](#dev-022--identify-owned-writes-before-cleaning-up) changes all
+   readers and writers of
+   [the ownership records](#ownership-fields-for-approval) together. Identical
+   files can be restored between calls.
+3. [DEV-070](#dev-070--publish-independent-request-records-and-recover-interrupted-writes)
+   decides what can resume, be repaired or be replaced after interruption.
+4. [DEV-017](#dev-017--report-missing-marks-and-numeric-content-by-position)
+   checks each cited number against the complete printed amount.
+5. [DEV-018](#dev-018--reconcile-the-full-run-with-its-estimate-and-saved-work)
+   reconciles both changes with saved corrections, costs and publication.
+
+Approval covers this order, the changed fields and locked `tony`. Begin only
+DEV-021 on approval. Pause after each step while work remains. Keep `STEPWISE`,
+`AFTER_IMPLEMENTATION`, no increment and `FULL_DELIVERABLE`. No live requests,
+spending, concealed content recovery or automatic commits.
+
+**Previous recovery after full verification began**
 
 The [Tester return](#tester-return-at-7f91f11) reopened three steps in
 approved order. DEV-067 corrected the fillable survey ranges. DEV-070
@@ -29,7 +57,7 @@ in DEV-017. The [next check](#printed-fractions-before-full-testing)
 corrected printed fractions without a leading zero and inconsistent
 validation of numeric symbols in DEV-017. The
 [combined check](#combined-check-before-independent-testing) found no
-additional major defect. All 82 approved steps are done.
+additional major defect. All 82 steps were done at that handoff.
 
 **Approved revision after Group 7**
 
@@ -3411,35 +3439,51 @@ transport.
 
 ### DEV-021 — Protect inputs before any output operation
 
-`Status`: `DONE` `Depends On`: `DEV-020` `Acceptance`: `AC-017, AC-028`
+`Status`: `PENDING` `Depends On`: `DEV-020` `Acceptance`:
+`AC-003, AC-005, AC-017, AC-025, AC-027, AC-028`
 
 Batch 4 · I-37, I-40
 
 **Goal**
 
-Preflight the complete destination set, including replacements, root files, step
-directories and temporary paths, before cleanup, writes or spend. Recheck at
-replacement.
+Detect a change to a checked path during the current call, including a
+byte-identical swap. Keep the existing index format until DEV-022.
 
 **Affected Area**
 
-`pipeline/runner.py`, `pipeline/current.py`, `config/`, `utils/files.py`,
-`utils/answers.py`, all entry points and writers.
+`pipeline/current.py` and `utils/files.py`. Trace input resolution, callbacks,
+dispatch, directory creation, cleanup and appends through `config/`,
+`pipeline/runner.py`, `utils/answers.py`, `costs/budget.py`, providers and the
+affected writers. Change callers only where a check is missing.
 
 **Expected Outcome**
 
-Resolve PDF, schema and configuration inputs by path and existing file identity,
-including links and platform aliases. Reject unsafe destinations and escapes
-before mutations, including a schema at `run.json`. Protect the editable
-proposal under its own selection rules. Never sweep a directory on overwrite.
+Extend the existing session and lock. On first resolution remember identities or
+absence for directories, index, inputs, saved files and destinations, including
+temporary paths. Require independent regular output files. Compare resolved
+paths, open handles and the bytes used. Protect PDF, configuration and schema
+inputs through links and aliases. Cover inspection too.
+
+Check known destinations before cleanup, writing or spending and new paths
+before their jobs. Recheck after callbacks, before use, dispatch, unlink and
+rename, and at publication. Stop affected work on change. Advance the recorded
+state only for verified changes by this call, including ledger appends. Release
+it on every exit. Preserve the editable proposal. Never sweep a directory on
+overwrite.
 
 **Self-Check**
 
-Run `utils/test_files.py`, `pipeline/test_runner.py`. AC in disposable stand-in
-roots. Try ordinary and overwrite runs, standalone calls and limit denial with
-direct, hard-linked, symlinked and aliased inputs. Compare pre/post hashes and
-zero writes or sends on collision. Exercise legitimate proposal and
-separate-output controls.
+Run `utils/test_files.py`, `pipeline/test_runner.py` and the affected ledger and
+schema cases. Repeat control AC with ordinary, standalone, overwrite and denied
+runs in separate roots. Include `run.json` as input, hard links, symlinks and
+platform aliases. After preflight create a missing destination or swap a
+directory, index, input, answer, asset or temporary file. Compare identical
+bytes with a change in place, including a reformatted schema. Check the affected
+operation stops before its next send or write. Inspect hashes and charges.
+Exercise legitimate parallel completions, a normal rename, cancellation and a
+second call with fresh observations.
+
+**Evidence before the [proposed recovery](#recovery-at-4a8e028)**
 
 **Developer results for the approved revision**
 
@@ -4330,32 +4374,50 @@ identity, damaged-pair withdrawal and a free rebuild from matching answers.
 
 ### DEV-022 — Identify owned writes before cleaning up
 
-`Status`: `DONE` `Depends On`: `DEV-004` `Acceptance`: `AC-017, AC-028`
+`Status`: `PENDING` `Depends On`: `DEV-004` `Acceptance`:
+`AC-003, AC-005, AC-017, AC-021, AC-027, AC-028, AC-031, AC-034`
 
 Batch 13 · I-55
 
 **Goal**
 
-Bind generated files and interrupted writes to exact destinations and recorded
-identities in the selected output.
+Recognize generated files by their paths and bytes within the selected folder.
+Change the [index fields](#ownership-fields-for-approval) and every reader and
+writer in one step.
 
 **Affected Area**
 
-`utils/files.py`, `utils/answers.py`, `pipeline/current.py`, root and standalone
-writers.
+`pipeline/current.py` and `utils/files.py`. Follow registrations and removals
+through `utils/answers.py`, `proposing/domain_schema.py`, `report/images.py`,
+`extracting/extraction.py` and `providers/uploads.py` where needed.
 
 **Expected Outcome**
 
-Use validated ownership and file identity at cleanup and replacement. Preserve
-backups, untracked files and uncertain remnants even when their names match
-temporary patterns. Refuse unsafe collisions. Protect active inputs through
-cleanup and exclude unrelated roots and modes.
+Validate each index, PDF, mode, confined relative path and file role. Compare
+bytes actually read with the recorded write and the applicable result, candidate
+or replacement. Retain the write hash after withdrawal. Remove the alternate
+inspection path and the backdated image exception. Bind schema and image
+fingerprints to the selected content and source. Keep the root and each
+authorized child separate under the existing sharing rules.
+
+Resolve pending writes against the issuing PDF and permission before a switch.
+Clean up only a matching temporary file at its recorded path. Only infer a
+rename if that path is absent and the final digest matches. Keep an old
+destination on its own evidence. Preserve untracked files, backups, inputs and
+uncertain remnants. A mismatch cannot authorize reuse or cleanup. Apply the
+[replacement limits](#replacement-and-edits) from the first write.
 
 **Self-Check**
 
-Run `utils/test_files.py`. Simulate a recorded interrupted temporary write
-beside a matching-suffix backup, input alias and foreign entry. Only the proven
-orphan can be removed. Exercise normal retry and estimate with no cleanup.
+Run `utils/test_files.py`, `test_api.py`, `providers/test_uploads.py` and
+`report/test_html.py` cases for interruption, copied results, uploads and
+images. Inspect the serialized fields. Move a complete folder and restore just
+one file. Compare read-only load and estimate hashes, a normal write, withdrawal
+and cleanup. Repeat with a lookalike backup, changed temp, active input alias,
+wrong role, missing, old or conflicting index and PDF or mode switch. Check the
+exact remnant before and after rename. Repeat DEV-021 swaps with the new index.
+
+**Evidence before the [proposed recovery](#recovery-at-4a8e028)**
 
 **Developer results for the approved revision**
 
@@ -17035,37 +17097,53 @@ env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src \
 
 ### DEV-070 — Publish independent request records and recover interrupted writes
 
-`Status`: `DONE` `Depends On`: `DEV-065, DEV-066, DEV-067, DEV-068, DEV-069, DEV-003, DEV-022, DEV-029, DEV-033`
+`Status`: `PENDING` `Depends On`:
+`DEV-065, DEV-066, DEV-067, DEV-068, DEV-069, DEV-003, DEV-022, DEV-029, DEV-033`
 `Acceptance`:
-`AC-003, AC-005, AC-017, AC-025, AC-027, AC-028, AC-029, AC-031, AC-033`
+`AC-003, AC-005, AC-017, AC-021, AC-025, AC-027, AC-028, AC-029, AC-031, AC-033, AC-034`
 
 **Goal**
 
-Make one atomic change to the index contract across every writer and reader.
-Distinguish a proven paid candidate from a current publication.
+Make estimates, execution and inspection agree on the work a restored or
+interrupted folder still needs. Separate safe replacement, private reuse and
+publication.
 
 **Affected Area**
 
-`pipeline/current.py`, `pipeline/runner.py`, `utils/answers.py`, all outcome
-and local file registrations, `costs/budget.py` and publication consumers.
+`pipeline/current.py` binding, replacement recovery and selection. Check
+`pipeline/runner.py`, `costs/budget.py`, `utils/answers.py`, schema, upload and
+report consumers for different decisions before dispatch or publication.
 
 **Expected Outcome**
 
-Require the ordered records described in Plan Notes on all index paths.
-Use the shared eligibility decision before any reuse or spend. Replace broad
-eviction, combined check hashes and folder summaries. Suspend dependents and
-old HTML before mutation. Preserve both proven sides of a replacement and
-recover by bytes, dependencies and completed decisions even for equal bytes.
-Never publish a private candidate on its key alone.
+Recover each side from its own hashes, dependencies, ordered requests and review
+decisions. With equal bytes after rename prefer a fully proven intended result,
+then a proven previous one. Withhold the result if neither side qualifies. Never
+mix attempts or domain pair members. Recheck private candidates before
+publication. Keep independent page completions. Suspend stale dependents and
+proven old HTML before changes. Preserve unrelated work, actual exhaustion and
+independent accounting.
+
+Apply [replacement and edit checks](#replacement-and-edits) to each planned job,
+including overwrite. Rebuild damaged eligible outputs from valid inputs. Block
+unsafe work before its cost. Inspection and estimates make no repairs. An intact
+completed copy needs no uploads, requests or charges. A paused copy needs only
+outstanding jobs, subject to the usual controls.
 
 **Self-Check**
 
-Run `pipeline/test_runner.py`, `costs/test_budget.py` and `utils/test_files.py`.
-Exercise each role and a local file. Swap order, bounds, proof or owner.
-Interrupt concurrent saves before and after replacement with equal and
-unequal bytes. Recover intended, previous or neither. Repeat with refusal
-and a receipt alone. Compare visibility, estimate immutability, pending
-jobs, original exhaustion, ledger and ownership against the restart cases.
+Run `pipeline/test_runner.py`, `costs/test_budget.py`,
+`proposing/test_domain_schema.py` and `report/test_html.py`. Repeat the
+[restart cases](#request-counts-and-restart-checks) for each role and a local
+result with real ownership checks. Swap order, bounds, source or proof.
+Interrupt concurrent saves before and after rename and index save, including
+equal bytes with changed decisions. Check intended, previous and neither, a
+receipt alone, refusal and return to prior settings. Exercise the
+[restored folder cases](#independent-comparisons) before and after a second
+move. Compare visibility, unchanged estimate inputs, holds, jobs, ledger and
+charges.
+
+**Evidence before the [proposed recovery](#recovery-at-4a8e028)**
 
 **Developer results**
 
@@ -22680,36 +22758,58 @@ for printed, value, fragment, windows in [
 
 ### DEV-017 — Report missing marks and numeric content by position
 
-`Status`: `DONE` `Depends On`: `DEV-060, DEV-052` `Acceptance`:
-`AC-012, AC-013, AC-018, AC-019, AC-020, AC-021, AC-029, AC-032, AC-034`
+`Status`: `PENDING` `Depends On`: `DEV-060, DEV-052` `Acceptance`:
+`AC-012, AC-013, AC-018, AC-019, AC-020, AC-021, AC-027, AC-028, AC-029, AC-030, AC-031, AC-032, AC-034`
 
 Batch 9 · I-31, I-43
 
 **Goal**
 
-Calculate component gaps from credited positions, then share the result across
-the machine and human outputs.
+Use one comparison for nonverbatim JSON numbers in direct record credit,
+explicit `$supports`, producer and verifier checks, saved answers and final
+coverage. Preserve partial evidence at its original positions.
 
 **Affected Area**
 
-`projecting/support.py`, `projecting/merging.py`, `projecting/projection.py`,
-`review.py`, `pipeline/runner.py` and `report/html.py`.
+`projecting/support.py`. Follow `contributions` through projection validation,
+`_with_saved`, `_correction_matches` and merge. Change
+`projecting/projection.py` or `projecting/merging.py` only for a divergent
+decision. Compare the pair, review, load and HTML.
 
 **Expected Outcome**
 
-Keep ordinary word matching. Preserve partial combining groups, marks and
-punctuation-only content, numeric signs, separators, scale and units in place.
-Traverse children even with a cited parent. Distinguish partial, absent,
-unplaced and intentional gaps. Preserve exact page and cell detail through row
-summaries, review, load and escaped HTML.
+Find a whole numeral in one printed leaf before clipping to a fragment. Retain
+original offsets and compare Unicode decimal digits by value. Match bounded
+coefficient and power of ten exactly using the
+[decimal and grouping rules](../specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#numeric-citations-t-1).
+Include leading fractions, fractional padding, spaced internal marks and
+contiguous signed exponents. Never expand an arbitrary exponent, round, guess a
+locale, detach a suffix or join amounts across spaces.
+
+Prefer exact spelling with matching marks, then equivalence, then complete digit
+evidence. Credit digits, a proven decimal mark and matched exponent. Leave
+grouping, missing signs, changed marks, currency, units and scale visible unless
+independently represented. Clip only proven positions. Preserve occurrence
+limits, intersections, split evidence and surviving pointers. Keep ordinary
+words, combining marks, child gaps, quotes, copies, booleans, schema checks and
+record identity unchanged.
+
+Unmatched explicit attribution fails `places`. A direct miss earns no numeric
+credit. Gaps alone never trigger retries. Choose the answer after rechecking
+both sides. Keep a usable original on failed correction. Preserve decoding,
+retry history and actual request keys.
 
 **Self-Check**
 
-Run `projecting/test_projection.py`, `report/test_html.py`. AE with complete,
-partial and split combining evidence, attached or spaced signs, moved decimal or
-comma, slash, colon, percent and per mille. Compare quote, direct record and
-explicit attribution. Check the saved pair and HTML for the same gaps and zero
-coverage requests.
+Run `projecting/test_projection.py` and `report/test_html.py`. Repeat AE,
+including partial combining groups, slash, colon, signs, percent and per mille.
+Compare direct, explicit and quoted evidence in repeated, split, discarded and
+conflicting records. Run the [numeric cases](#independent-comparisons) on fresh
+and saved decisions. Check literal cuts, malformed groups, extreme exponents,
+exact positions, page and cell summaries, escaped HTML, retained values and
+request counts. No coverage calls.
+
+**Evidence before the [proposed recovery](#recovery-at-4a8e028)**
 
 **Developer result for DEV-017**
 
@@ -24556,7 +24656,7 @@ with (
 
 ### DEV-018 — Reconcile the full run with its estimate and saved work
 
-`Status`: `DONE` `Depends On`:
+`Status`: `PENDING` `Depends On`:
 `DEV-001, DEV-010, DEV-033, DEV-047, DEV-048, DEV-050, DEV-061, DEV-062, DEV-082`
 `Acceptance`:
 `AC-003, AC-004, AC-005, AC-006, AC-007, AC-008, AC-009, AC-010, AC-011, AC-012, AC-013, AC-014, AC-015, AC-016, AC-017, AC-018, AC-019, AC-020, AC-021, AC-022, AC-023, AC-024, AC-025, AC-026, AC-027, AC-028, AC-029, AC-030, AC-031, AC-032, AC-033, AC-034`
@@ -24565,34 +24665,40 @@ All 18 batches · Integration and regression controls
 
 **Goal**
 
-Close the remaining integration differences across survey, extraction, breaks,
-assembly, translation, schema and projection. Repeat the planning and spending
-comparisons with final evidence.
+Re-establish estimate, spend and publication comparisons with both changes in
+the same run, including a saved correction in a restored folder.
 
 **Affected Area**
 
 Step planners and verifiers, `pipeline/runner.py`, `pipeline/current.py`,
 `costs/`, `providers/`, `api.py`, `cli.py`, `report/` and affected first-party
-consumers.
+consumers. Change code only for a demonstrated integration defect.
 
 **Expected Outcome**
 
-Plan, consent, holds, effective requests, charges and current outputs agree
-across standalone and full runs. Count actual metadata, review-only work,
-retries, cache treatment and conditional expansions. Pause and failure show only
-valid progress. An unchanged resume sends nothing. Inspection and report
-identify PDF, pages, review choices, remaining issues and spend.
+Across full and standalone runs, compare planned and dispatched jobs, consent,
+holds, tokens, cache treatment, conditional splits, retries, receipts and actual
+charges. A local selection change with matching evidence needs no send. A
+changed rendered review on an eligible answer needs only its required reviewer.
+Count a newly strict failure on a needed original before dispatch. Preserve a
+proven exhausted failure on unchanged reruns. Withhold a stale pair on
+inspection. Rebuild both members together from valid inputs. Keep matching
+neighbors, pages and unrelated work.
 
 **Self-Check**
 
 Run `pipeline/test_runner.py`, `providers/test_ledger_model.py`,
-`test_context_window.py`, `report/test_html.py`. Run the integrated matrix in
-Plan Notes, including both carried outcomes, pauses, changed and identical
-resume and the independent-comparison inputs. Repeat the
-[restart and cost checks](#request-counts-and-restart-checks) after Groups
-8 and 9. Compare per-job counts, sizes,
-serialized evidence, request captures, proof, cost and output identities. Record
-commands and limits. Satisfy the full Developer gate before routing.
+`test_context_window.py` and `report/test_html.py`. Repeat the
+[integrated checks](#integrated-checks-and-independent-scenarios),
+[restart and cost checks](#request-counts-and-restart-checks) and
+[affected comparisons](#independent-comparisons). Interrupt after review and
+between pair writes. Restore, inspect while disconnected, estimate, decline,
+resume and repeat. Compare both saved decisions, selected values, positions,
+dependencies, file hashes, requests and spend with uninterrupted execution.
+Record commands, assessed inputs and limits. Apply the full Developer gate
+before returning to Tester.
+
+**Evidence before the [proposed recovery](#recovery-at-4a8e028)**
 
 **Developer result for DEV-018 · Group 10**
 
@@ -25039,6 +25145,207 @@ for offset, first in enumerate(models):
 ```
 
 ## Plan Notes
+
+### Recovery at 4a8e028
+
+Restore [Suspended Assignment 4](#suspended-assignment-4) after the return from
+Architect. The extra directory identifier is withdrawn. The numeric rule stands.
+Frame 2 requires the Developer rerun before
+[full assessment resumes](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#suspended-assignment-2).
+Frame 1 stays open through testing. Project references loaded — NONE.
+
+**Inputs and prior evidence**
+
+At `4a8e028` on `tz6/evals` the clean source tree `14f160ce2c607b86` matches
+Tester's `99e9e9b`. The 18 test files committed in `5500f10` match the assessed
+diff from that source (SHA-256 prefix `8e24ca93cd49b80d`). They include point
+and leading-fraction corrections, form ranges and copied-folder inspection. They
+do not establish comma matching or resume. Keep Tester's changes. The
+[latest assessment](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#execution-evidence)
+supersedes earlier suite failures on those inputs. It preserves the point, split
+survey and copied load as controls.
+
+The
+[design](../specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#build-plan)
+changed from `52554f42cf86f05b` through `0bbf56fd13981cc7` to
+`619bbb2b32cbe9d2`. Incoming plan `10ffc3dbdb18f523` includes the fourth
+suspension since the assessment of `16720ada0c085684`. Scope `3b46a2b06efc5746`,
+context `3ca8d32462a98cf7`, verification `2cbbaf044024a31b` and
+[implementation review](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md)
+`1efaaa02ad1a5b42` still match. Full reads of
+`graveyard/decisions_and_backlog.md`, `artifacts/issues_to_fix.md` and
+`artifacts/issues_validation.md` match `3ad365ffa85105a0`, `33af226c65e87237`
+and `2a5630af3517b70b` respectively.
+
+**Why reopen these steps**
+
+- [T-4](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#open-findings-and-dependencies).
+  `_file_record` includes physical identity. `_owned_result` relaxes that check
+  for inspection alone. `_schema_origin` and `_image_fingerprint` also depend on
+  the original location or file. A rename on the same disk can succeed while a
+  complete copy or remount fails before mapping. A second identifier would
+  travel with a copied index and prove nothing about individual files. Hashes
+  alone cannot detect an identical swap after preflight. DEV-021 first protects
+  that interval. DEV-022 then replaces the persisted evidence. DEV-070 rechecks
+  admission and restart against it. Prior refusals based only on changed file
+  numbers between calls and claims to recognize an otherwise consistent mix of
+  files no longer apply.
+- [T-1](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#open-findings-and-dependencies).
+  `_cited_words` takes the ordinary word path without a point or exponent.
+  `_decimal_spans` requires a literal point. Both affect validation and later
+  coverage. In the repository root on Python 3.13.9, an offline
+  `PYTHONPATH=src .venv/bin/python -B -c` probe passed `_cited_words` and
+  `_value_words` to `_matching_words`. For 3 it found every position in `3.0`
+  and `3.000`, none in `3,0`, `३` or `٣٫٠`. For 30 in `3,0` it found positions 0
+  and 2. This probes the existing matcher only. Replacing commas with points
+  would falsely accept 3 for `3,000`. Stripping marks could hide a changed
+  amount. DEV-017 needs one positional comparison. DEV-018 then checks the saved
+  decision after both changes.
+
+Keep all [primary assignments](#primary-assignments), exclusions, resolved and
+duplicate controls. The two regressions add no catalogue cases. The 32 open
+review findings still account for 50 of 77 entries, with 27 additional cases.
+Keep the single caption assignment across batches 7 and 15. Only the five named
+outcomes reopen. Existing dependency paths already order them. No new step or
+renumbering.
+
+DEV-004 and DEV-025 still govern source precedence and strict schema validation.
+Formatting is neutral between calls only. DEV-023 and DEV-024 still govern which
+assets can change and when HTML must be withdrawn. Their common proof changes
+once in DEV-021 and DEV-022. Check these four outcomes again in DEV-070.
+Preserve the two-sided journal of DEV-029, the range reader of DEV-067 and the
+render recipes of DEV-068. Reuse the existing occurrence and conflict rules of
+DEV-060 and DEV-062, and the selection, merge and planning rules of DEV-079
+through DEV-082. Their prior checks cannot establish the new cross-step results.
+
+#### Ownership fields for approval
+
+In each `current.json` replace the following shapes together. Use the existing
+`sha256:` digest format on the exact bytes written.
+
+- `owned_files` maps each managed relative path directly to its SHA-256.
+- `pending_writes` maps each exact relative temporary path to an object with
+  only `file` (relative destination) and `sha256` (hash of intended bytes).
+- Remove filesystem `file_id` including `directory`, `number`, `created` and
+  `binding`. Persist no host path, filesystem number, time or additional
+  directory identifier as proof. Leave provider upload IDs alone. Use the
+  applicable PDF, permission, relative name, content and source evidence for
+  generated and supplied schemas and image recipes.
+
+Keep the existing [request records](#proposed-reuse-names), version values and
+comments. No new file, field name, setting, flag, issue, hint, model,
+dependency, prompt or price change. A different comparison or folder alone does
+not change a request key. No migration or fallback for the old index. Those
+folders may require a fresh folder and all requests at full cost.
+
+#### Replacement and edits
+
+- Validate the old binding before a PDF change. Keep only proven file
+  management, prior generation and accounting evidence. Never transfer answers
+  or edits. No missing index, conflicting proof, name pattern, extra search or
+  overwrite can grant ownership. A vacant safe path may be recreated. Retain the
+  established neutral snapshots, root upload rules and shared root accounting
+  across modes. Each copy keeps its own history. Never merge charges across
+  copies.
+- Check HTML and linked assets together before changing either. Protect
+  unrecognized HTML and its links, including vacant image paths. A missing or
+  inconsistent manifest cannot authorize deletion. Retire proven stale HTML
+  under the prior binding. Publish images before new HTML.
+- On damage allow replacement only for a recorded noneditable JSON result or
+  upload cache at its exact destination with consistent prior proof. Warn,
+  rebuild under normal spending controls and recheck observed bytes and identity
+  before atomic replacement. Exclude the index, accounting, private answers,
+  editable schemas, HTML, images and manifests. Hold back damaged results and
+  dependents. Preserve mismatched files during cleanup.
+- A safely supplied schema wins. Keep its local dependency even through an
+  alias. Never replace an input. For `schema_proposed.json` preserve the
+  generated canonical hash, issuing PDF, mode and recorded write across pauses
+  and withdrawal. Compare canonical content first. A known old PDF's generated
+  proposal needs a new proposal. Only consistent generation evidence for this
+  PDF and mode permits implicit selection of a valid edit, including a copied-in
+  schema. Keep its canonical hash separate. A kept answer alone is insufficient.
+  For missing or conflicting proof require safe explicit selection or deliberate
+  overwrite reaching schema. Only that overwrite may replace an edit. Reject
+  duplicate decoded names and invalid UTF-8 throughout. Preserve changes during
+  a call, stop dependent work, withhold stale results and replan from current
+  bytes.
+
+Users keep each folder together. An identical restoration may be replaced or
+removed. Repair can replace unrelated bytes put at a recorded JSON result path.
+A valid foreign schema in an otherwise consistent folder can look like an edit
+and reach the chosen provider. Observable conflicts still block the affected
+operation.
+
+#### Independent comparisons
+
+Apply the [per-step controls](#controls-on-each-affected-step) and the
+[design's offline cases](../specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#offline-cases-for-saved-answers).
+Use the repository root, disposable outputs, approved public fixtures under 500
+KB, synthetic permission evidence and isolated loopback stand-ins. Keep the
+source PDFs, saved runs and issue reports intact. Use existing tests and
+temporary probes only. No concealed views or live services.
+
+- Repeat batches 3, 9, 13, 16 and 18, batch 4 selection and the fillable range
+  survey. Run batch 2 controls Z, AA and AF before and after each change to
+  currentness. Repeat the resolved controls with actual file checks enabled.
+  Tester's earlier scratch substitution cannot demonstrate restored-folder
+  behavior. Compare Groups 1–3 for ownership, accounting and consent, Groups 4–6
+  for held decisions, joins, geometry, links, language, variants and objections
+  at publication and on read. Retain the [Group 7 limits](#fourth-group-7-check)
+  on decoding, review and positions.
+- Compare rename, full copy, restore, changed device and individual restored
+  HTML, answer or image. Distinguish a simulated device change from an actual
+  remount. Check standalone output without `run.json`, both sides of a pending
+  write, a completed run, a stop after page one, local publication and a second
+  move. Hash before and after load and estimate. Expect zero new sends on a
+  complete match, only pending jobs after a stop and normal cost for deliberate
+  overwrite. Restore one edited proposal, change a linked image, remove its
+  manifest and repeat with a different PDF and simulated permission switch. An
+  intact answer rebuilds a damaged document locally. A survey needing a new
+  answer needs normal consent. A foreign file at a pending answer path survives
+  with zero sends for it.
+- For `3,0` require one projector call for 3 with review off. With review on and
+  two retries available, require one projector for 30 and one verifier
+  correcting it to 3. Expect `[0, 3)`. A failed correction leaves 30 with the
+  gap `[1, 2)`. In a restored folder a proven saved correction with matching
+  review inputs supersedes 30 locally for zero sends. Compare domain, coverage,
+  inspection, review and HTML. Keep a neighboring window unchanged.
+- Compare `10,0 kg`, `12,0 %`, `0,0`, `2,50`, `0,50`, `100,00`, `,50`, `0,125`,
+  `३`, `٣٫٠`, fullwidth marks, Arabic grouping and exponent spellings. For 1250
+  in `1.250,00` expect `[0, 1)` and `[2, 8)`. Try `1,250.00` too. Neither
+  `3.000` nor `3,000` supports 3. For 3000 leave the separator as a gap. Some
+  genuine three-place decimals consequently lose support. Do not infer 1250 from
+  `1 250`, 3 from `3,01`, `13,0`, `300` or `2e+3`, or a different amount from a
+  sign or percent alone. Check partial digits in `1.25` for 12.5 and `1/2`
+  for 12. A newly invalid explicit attribution can require a paid producer under
+  the normal limits.
+- Across all seven steps compare new and exhausted strict failures, including a
+  different cause at the same location. Include ranges, held and shared batches,
+  independent break judgments and split chains. Compare unchanged, locally
+  changed and request-changing cases with review off, on or changed, zero and
+  positive retries and both style modes. Cover prompted Anthropic and Gemini,
+  native OpenAI Responses including Astra, supported fallback and mixed models.
+  Include whole and streamed responses, duplicate escaped keys, completion
+  disagreement, malformed verdicts, lossy numbers and unreadable nested reviews.
+  Exercise CLI, configuration, sync and async calls, changed selection, rotated
+  neighbors and preserved wording. Compare actual ordered evidence, charges and
+  dispositions separately from variable answers. Record commands, source
+  identity and limits on each step.
+
+Only after full Developer completion and the workflow check, pop frame 2 and
+`RESUME` the
+[independent full assessment](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#suspended-assignment-2).
+No checkpoint or concurrent Developer work. Tester retains the
+[scenario budget](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#scenario-budget).
+One of five `projecting/support.py` slots remains. `pipeline/current.py` is at
+12 of 12. Tester needs approval before adding a permanent case there. Preserve
+the two Python suites, build, wheel and
+[open evidence gaps](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#evidence-gaps)
+including separate permission to recover content in `handwritten` at index 0,
+four final replays and unverified Windows and CI behavior. Leave smaller
+observations, the review question and later maintenance with their owners. Full
+testing still precedes independent implementation review. Preserve the
+[remaining gates](#completion-and-return), including AC-035.
 
 ### Tester return at 7f91f11
 
@@ -26224,6 +26531,9 @@ Exclude L-01 through L-19 and unrelated Postponed work. A proven violation in an
 included case still requires correction.
 
 ### Names requiring approval
+
+The [current proposal](#ownership-fields-for-approval) replaces the earlier
+filesystem `file_id` and ownership shapes below. Keep the other names.
 
 **Earlier approval through Group 7.** The
 [approved reuse names](#proposed-reuse-names) now replace overlapping uses. The following list records what the user approved. This includes
