@@ -555,14 +555,15 @@ def test_changing_a_survey_input_or_overwrite_reruns_the_survey(
     assert rerun.record.steps[0].status == "completed"
 
 
-def test_damaged_outputs_and_leftover_temp_files_are_replaced(
+def test_damaged_outputs_are_replaced_and_an_unknown_temp_file_is_left_alone(
     mock_providers: Callable[..., MockProviders],
     pdf_path: Callable[[str], Path],
     survey_answer: Callable[..., dict],
 ) -> None:
     """Corrupt facts and survey files are regenerated with a warning each.
 
-    A temporary file left by an interrupted write is removed.
+    A file that only looks like a leftover of an interrupted write could be the
+    user's, so its name alone does not get it deleted.
     """
 
     mock = mock_providers(answers=[survey_answer()])
@@ -575,11 +576,14 @@ def test_damaged_outputs_and_leftover_temp_files_are_replaced(
     with pytest.warns(PydelityWarning, match="again"):
         result = pydelity.run(pdf_path(_SCAN), output_dir="out")
 
-    assert not leftover.exists()
+    assert leftover.read_text(encoding="utf-8") == "partial"
     assert _model_requests(mock) == 2
     assert result.record is not None
     damaged = [w.details for w in result.record.warnings if w.code == "damaged_output"]
-    assert damaged == [{"file": "pdf_facts.json"}, {"file": "pdf_survey.json"}]
+    assert {str(details["file"]) for details in damaged} == {
+        "pdf_facts.json",
+        "pdf_survey.json",
+    }
     assert pydelity.load("out") == result
 
 
@@ -777,11 +781,12 @@ def test_changing_styles_extracts_every_page_again_and_reruns_every_later_step(
 ) -> None:
     """A page file or answer made with the other ``styles`` setting is not reused.
 
-    The second run, with ``styles`` turned on or off, reuses the survey and the
-    outline, whose inputs do not hold the setting, and sends every other request
-    again: each page, the break, the plain versions, the translation and its plain
-    versions, the proposal and the projection window. Each page file's fingerprint
-    changes, and every record of the setting says which setting made it.
+    The second run, with ``styles`` turned on or off, reuses the survey, the outline
+    and the break's verdict, whose requests stay the same because these pages have
+    no styles. It sends every other request again: each page, the plain versions,
+    the translation and its plain versions, the proposal and the projection window.
+    Each page file's fingerprint changes, and every record of the setting says which
+    setting made it.
     """
 
     mock = mock_providers(**canned_answers(_SCAN))
@@ -799,7 +804,6 @@ def test_changing_styles_extracts_every_page_again_and_reruns_every_later_step(
         for request in mock.requests[sent:]
         if request.route == "model"
     ) == [
-        "None",
         "extractor",
         "extractor",
         "projector",

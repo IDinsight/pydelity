@@ -437,6 +437,38 @@ def test_a_survey_whose_one_page_range_is_too_long_stops_with_the_provider_error
     assert not Path("out/pdf_survey.json").exists()
 
 
+def test_a_fillable_pdf_is_surveyed_in_page_ranges_and_a_rerun_asks_nothing(
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """Cutting one page range from a PDF with form fields leaves it fit for the next.
+
+    The six-page form is too long for one request, so the survey reads it in two
+    ranges of three pages. Both cuts succeed and the survey is saved. A second call
+    uploads and asks nothing.
+    """
+
+    form = pdf_path("irs_form_w9.pdf")
+    mock = mock_providers(
+        answers=[survey_answer()], too_long=lambda size: size.pdf_pages > 3
+    )
+
+    survey = pydelity.survey(form, output_dir="out")
+
+    assert _uploads(mock) == [
+        ("irs_form_w9.pdf", 6),
+        ("irs_form_w9-pages-0000-0002.pdf", 3),
+        ("irs_form_w9-pages-0003-0005.pdf", 3),
+    ]
+    ranges = [(one.first_page_index, one.last_page_index) for one in survey.ranges]
+    assert ranges == [(0, 2), (3, 5)]
+    sent = len(mock.requests)
+
+    assert pydelity.survey(form, output_dir="out") == survey
+    assert len(mock.requests) == sent
+
+
 def test_the_survey_s_verifier_reviews_the_answer_in_page_ranges_when_it_is_too_long(
     mock_providers: Callable[..., MockProviders],
     blank_pdf: Callable[..., Path],

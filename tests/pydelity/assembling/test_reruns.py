@@ -222,7 +222,7 @@ def test_a_failed_chain_request_stops_the_run_and_the_next_run_asks_only_for_it(
     }
     one_at_a_time = {"advanced": {"assembly": {"concurrent_requests": 1}}}
 
-    with pytest.raises(ProviderError, match="No joiner answer for u-p0002-001"):
+    with pytest.raises(ProviderError, match=r"HTTP 400 .* joiner, u-p0002-001\."):
         assemble_pdf(
             pages,
             verdicts,

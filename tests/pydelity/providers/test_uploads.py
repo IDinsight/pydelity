@@ -15,8 +15,6 @@ from pathlib import Path
 # Third Party Library
 import pytest
 
-from pydantic_ai.exceptions import ModelHTTPError
-
 # Package Library
 import pydelity
 
@@ -89,16 +87,20 @@ def test_a_damaged_uploads_file_counts_as_empty(
     pdf_path: Callable[[str], Path],
     survey_answer: Callable[..., dict],
 ) -> None:
-    """A damaged ``uploads.json`` is ignored with a warning; the PDF is uploaded."""
+    """A damaged ``uploads.json`` is ignored with a warning, and the PDF uploaded again.
+
+    The file is one an earlier run wrote. The next survey uploads the PDF and
+    writes the record again.
+    """
 
     mock = mock_providers(answers=[survey_answer()])
-    Path("out").mkdir()
+    pydelity.run(pdf_path(_SCAN), output_dir="out")
     Path("out/uploads.json").write_text("{not json", encoding="utf-8")
 
     with pytest.warns(PydelityWarning, match="uploading the PDF again"):
-        result = pydelity.run(pdf_path(_SCAN), output_dir="out")
+        result = pydelity.run(pdf_path(_SCAN), output_dir="out", overwrite=True)
 
-    assert len(_uploads_of(mock)) == 1
+    assert len(_uploads_of(mock)) == 2
     assert len(_uploads().uploads) == 1
     assert result.record is not None
     assert [w.code for w in result.record.warnings] == ["damaged_output"]
@@ -155,7 +157,11 @@ def test_a_fallback_request_the_provider_rejects_reports_both_errors(
     pdf_path: Callable[[str], Path],
     survey_answer: Callable[..., dict],
 ) -> None:
-    """When the in-request PDF is rejected too, the error carries both messages."""
+    """When the in-request PDF is rejected too, the error reports both failures.
+
+    Its text gives the request's status and says that the upload failed first. The
+    provider's message stays in the error's own field.
+    """
 
     mock = mock_providers(answers=[survey_answer()])
     mock.add_fault(route="upload", status=500, times=None)
@@ -172,9 +178,10 @@ def test_a_fallback_request_the_provider_rejects_reports_both_errors(
     assert error.provider_message == rejection
     assert error.upload_error is not None
     assert "Internal Server Error" in error.upload_error
-    assert rejection in str(error)
-    assert error.upload_error in str(error)
-    assert isinstance(error.__cause__, ModelHTTPError)
+    assert "HTTP 400 (Bad Request)" in str(error)
+    assert "The upload had failed before." in str(error)
+    assert rejection not in str(error)
+    assert error.__cause__ is None
     assert sum(1 for r in mock.requests if r.route == "model") == 1
 
 

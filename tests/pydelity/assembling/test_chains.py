@@ -371,10 +371,12 @@ def _pictures_pages(
         return page_answer(
             page_item(
                 "table",
+                box=[100, 100, 900, 240],
                 table=_spanning_table([["Animal", "Picture"], [animal, None]]),
             ),
             page_item(
                 "figure",
+                box=[500, 180, 900, 240],
                 figure={
                     "cell": {"cell": 1, "row": 1, "table": "t1"},
                     "description": f"A drawing of a {animal.lower()}.",
@@ -3994,7 +3996,8 @@ def test_a_table_joined_from_a_heading_item_is_a_table_unit_and_no_outline_node(
     a heading, and the box goes on as a table on the later page. The answer puts
     the title in the table's first row. The joined unit is a table with the table
     item's role and label, so the outline request lists only the real heading, the
-    outline has one node, and no unit sits under the table.
+    outline has one node, and no unit sits under the table. The frame is only on
+    the earlier page, so the one issue says that the pieces' boxes differ.
     """
 
     pages = [
@@ -4057,7 +4060,8 @@ def test_a_table_joined_from_a_heading_item_is_a_table_unit_and_no_outline_node(
         ("u-p0000-002", ["u-p0000-001"]),
         ("u-p0001-002", ["u-p0000-001"]),
     ]
-    assert [issue.check for issue in document.issues] == []
+    (issue,) = document.issues
+    assert (issue.check, issue.details["unit"]) == ("container_ancestry", "u-p0000-002")
 
 
 def test_a_table_with_fewer_columns_on_a_later_page_lines_up_by_the_answer_s_spans(  # noqa: PLR0913, PLR0917 - fixtures

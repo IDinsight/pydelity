@@ -8,12 +8,13 @@ The page files are shaped like the ones page extraction writes, with item IDs su
 # Standard Library
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
+from typing import get_args
 
 # Third Party Library
 import pytest
 
 # Package Library
-from pydelity.extracting.schemas import Item, PageFile
+from pydelity.extracting.schemas import ExtractionCheckName, Item, PageFile
 from pydelity.surveying.schemas import StartMarker
 from pydelity.verifying.schemas import BreakContext
 
@@ -99,7 +100,7 @@ def page_file() -> Callable[..., PageFile]:
             ],
             "languages": ["ar", "en", "ja", "zh-Hans"],
             "neighbor_pages": 1,
-            "page_count": 8,
+            "page_count": max(8, page_index + 1),
             "page_index": page_index,
             "repeated_lines": [],
             "rotation": rotation,
@@ -110,14 +111,19 @@ def page_file() -> Callable[..., PageFile]:
             "width_pt": 612.0,
             "writing_direction": writing_direction,
         }
+        checks = [
+            {"attempts": 1, "failures": [], "name": name, "passed": True}
+            for name in get_args(ExtractionCheckName.__value__)
+        ]
         data: dict[str, object] = {
-            "checks": [],
+            "checks": checks,
             "column_order": column_order,
             "containers": [
                 {
                     "bbox": [36.0, 36.0, 576.0, 756.0],
                     "bbox_valid": True,
                     "container": None,
+                    "container_status": "root",
                     "fill": None,
                     "id": container_id,
                     "label": label,
@@ -157,6 +163,11 @@ def page_file() -> Callable[..., PageFile]:
             },
             "issues": [],
             "items": [item.model_dump(mode="json") for item in items],
+            "original": {
+                "answer": {"column_order": None, "containers": [], "items": []},
+                "attempts": 1,
+                "checks": checks,
+            },
             "page_index": page_index,
             "page_number": page_index + 1,
             "pydelity_version": "0.3.0",
@@ -254,6 +265,9 @@ def page_item() -> Callable[..., Item]:
                 "text": None,
             }
         data.update(changes)
+        data.setdefault(
+            "container_status", "root" if data["container"] is None else "linked"
+        )
         return Item.model_validate(data)
 
     return build

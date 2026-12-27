@@ -1051,7 +1051,10 @@ def test_captions_check_needs_each_caption_to_name_an_item_or_a_neighboring_page
         answer_item(box=[100, 840, 900, 870], caption_of_page="after", ref="body_flag"),
     )
 
-    failures = check_captions(answer, page_context(), no_page_text)
+    # The page has a page on each side, so a caption can name either one.
+    failures = check_captions(
+        answer, page_context(page_count=3, page_index=1), no_page_text
+    )
 
     found = _found(failures)
     assert _matches(

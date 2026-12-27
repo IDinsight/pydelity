@@ -725,7 +725,9 @@ def test_a_failed_page_stops_the_run_and_the_next_run_extracts_only_what_is_miss
     )
     advanced = {"extraction": {"concurrent_pages": 1}}
 
-    with pytest.raises(ProviderError, match="No extractor answer for page index 1"):
+    with pytest.raises(
+        ProviderError, match=r"HTTP 400 .* page 2 \(index 1\), extractor"
+    ):
         pydelity.run(pdf, advanced=advanced, output_dir="out", pause=False)
 
     failed = pydelity.load("out")
@@ -902,16 +904,15 @@ def test_a_one_page_pdf_s_requests_carry_only_its_page(
     assert page.issues == []
 
 
-def test_a_page_file_naming_a_missing_crop_is_extracted_again(
+def test_a_missing_crop_is_cut_again_from_the_pdf_without_a_request(
     answer_item: Callable[..., AnswerItem],
     mock_providers: Callable[..., MockProviders],
     profile_labels: list[dict[str, object]],
 ) -> None:
-    """A page file whose figure image is gone is damaged; the page is extracted again.
+    """A figure image that is gone is cut again, and the page's answer is reused.
 
-    The warning names the missing image, and the page's crop is written again.
-    Temporary files that an interrupted write left beside the page files and the
-    crops are removed.
+    The new crop has the same bytes as the first. Files that only look like
+    leftovers of an interrupted write are left alone.
     """
 
     pdf = _blank_pdf(pages=1)
@@ -919,9 +920,11 @@ def test_a_page_file_naming_a_missing_crop_is_extracted_again(
         answers=[_survey_answer(profile_labels, artifacts=[])],
         page_answers={0: {"extractor": _figure_page(answer_item)}},
     )
-    pydelity.extract(pdf, output_dir="out")
+    first = pydelity.extract(pdf, output_dir="out")
     crop = Path("out/figures/p0000-001.png")
+    image = crop.read_bytes()
     crop.unlink()
+    sent = len(mock.requests)
     leftovers = [
         Path("out/pages/0000.json.tmp-0123456789abcdef"),
         Path("out/figures/p0000-001.png.tmp-0123456789abcdef"),
@@ -929,12 +932,13 @@ def test_a_page_file_naming_a_missing_crop_is_extracted_again(
     for leftover in leftovers:
         leftover.write_bytes(b"partial")
 
-    with pytest.warns(PydelityWarning, match=r"figures/p0000-001\.png, which is miss"):
-        pydelity.extract(pdf, output_dir="out")
+    second = pydelity.extract(pdf, output_dir="out")
 
-    assert _page_requests(mock)[2:] == [(0, "extractor")]
-    assert crop.read_bytes().startswith(b"\x89PNG")
-    assert not any(leftover.exists() for leftover in leftovers)
+    assert len(mock.requests) == sent
+    assert image.startswith(b"\x89PNG")
+    assert crop.read_bytes() == image
+    assert [page.items for page in second] == [page.items for page in first]
+    assert all(leftover.read_bytes() == b"partial" for leftover in leftovers)
 
 
 def test_a_page_file_whose_figure_has_no_cell_is_extracted_again(

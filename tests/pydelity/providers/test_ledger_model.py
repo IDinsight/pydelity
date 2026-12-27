@@ -13,8 +13,6 @@ from pathlib import Path
 # Third Party Library
 import pytest
 
-from pydantic_ai.exceptions import ModelHTTPError
-
 # Package Library
 import pydelity
 
@@ -85,16 +83,18 @@ def test_a_request_is_sent_at_most_one_plus_the_retry_setting_times(
     assert pydelity.load("out").ledger == []
 
 
-def test_a_request_the_provider_rejects_is_sent_once_and_raises_its_message(
+def test_a_request_the_provider_rejects_is_sent_once_and_keeps_its_message_apart(
     mock_providers: Callable[..., MockProviders],
     pdf_path: Callable[[str], Path],
     survey_answer: Callable[..., dict],
 ) -> None:
-    """A 400 is not retried; `ProviderError` keeps the message and the SDK error.
+    """A 400 is not retried, and only the error's own field holds the message.
 
-    The message names the context window, but the provider's error is not the one
-    for a request too long for it, so the survey does not try page ranges. The run
-    is recorded as failed and every file in the folder still loads.
+    The provider's message could quote the PDF. The error's text, its cause and
+    ``run.json`` leave it out. The message names the context window, but the
+    provider's error is not the one for a request too long for it, so the survey
+    does not try page ranges. The run is recorded as failed and every file in the
+    folder still loads.
     """
 
     mock = mock_providers(answers=[survey_answer()])
@@ -114,12 +114,14 @@ def test_a_request_the_provider_rejects_is_sent_once_and_raises_its_message(
         error.context_window_exceeded,
     ) == (400, False, None, False)
     assert (error.provider, error.model) == ("anthropic", "claude-opus-5-5")
-    assert isinstance(error.__cause__, ModelHTTPError)
+    assert rejection not in str(error)
+    assert error.__cause__ is None
     loaded = pydelity.load("out")
     assert loaded.record is not None
     assert loaded.record.status == "failed"
     assert loaded.record.error is not None
-    assert rejection in loaded.record.error
+    assert "HTTP 400 (Bad Request)" in loaded.record.error
+    assert rejection not in Path("out/run.json").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize(

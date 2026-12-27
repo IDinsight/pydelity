@@ -902,8 +902,10 @@ def test_lists_of_values_from_several_windows_are_combined_in_reading_order(
     section's printed characters, so each section is a window of its own. The first
     window's answer gives an empty list, and the other three each give their own
     line. Two of them also copy the first heading, which is in their context.
-    The list holds the heading once and the three lines, ordered as printed, with no
-    conflict. Only the first window is listed, as citing none of its units.
+    The list holds the heading once and the three lines in the order printed, with
+    no conflict. A heading copied from the context has no place of its own in the
+    list, so it stays beside the line the same answer gave. Only the first window
+    is listed, as citing none of its units.
     """
 
     Path("schema.json").write_text(
@@ -966,10 +968,10 @@ def test_lists_of_values_from_several_windows_are_combined_in_reading_order(
     )
 
     domain, coverage = _loaded()
-    assert domain.value == {"lines": ["Part 1", "Line 2.", "Line 3.", "Line 4."]}
+    assert domain.value == {"lines": ["Line 2.", "Part 1", "Line 3.", "Line 4."]}
     assert [(string.pointer, _citations(string)) for string in domain.strings] == [
-        ("/lines/0", [("u-p0000-001", [0])]),
-        ("/lines/1", [("u-p0001-002", [1])]),
+        ("/lines/0", [("u-p0001-002", [1])]),
+        ("/lines/1", [("u-p0000-001", [0])]),
         ("/lines/2", [("u-p0002-002", [2])]),
         ("/lines/3", [("u-p0003-002", [3])]),
     ]
@@ -1258,6 +1260,83 @@ def test_a_number_cited_from_a_cell_of_two_numbers_leaves_the_other_one_uncited(
         "section_uncited: domain_coverage.json lists 1 place of the text before the "
         "first heading on page 1 that domain.json cites in part or not at all"
     ]
+
+
+@pytest.mark.parametrize(
+    ("printed", "wrong", "right", "covered", "uncovered"),
+    [("3.0", 30, 3.0, (0, 3), []), (".50 2.0", 2.0, 0.5, (0, 3), [(4, 7)])],
+    ids=["zero after the point", "no zero before the point"],
+)
+def test_a_correction_to_a_number_printed_with_decimals_is_kept_and_cites_the_cell(  # noqa: PLR0913, PLR0917 - fixtures
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    covered: tuple[int, int],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    printed: str,
+    right: float,
+    table: Callable[..., dict[str, object]],
+    uncovered: list[tuple[int, int]],
+    wrong: float,
+) -> None:
+    """JSON spells a number differently from the page, and its citation still holds.
+
+    The page holds a one-cell table. The projector gives the wrong amount, and the
+    verifier corrects it to the amount printed in the cell. The saved number has no
+    trailing zero, and always has a zero before its point. The first correction is
+    kept, and the coverage report credits every printed character of the amount.
+    Another amount in the cell stays uncited.
+    """
+
+    cell = "u-p0000-001/r0/c0"
+    schema = {
+        "additionalProperties": False,
+        "properties": {"amount": {"type": "number"}, "other_text": OTHER_TEXT_SCHEMA},
+        "type": "object",
+    }
+
+    def answer(amount: float) -> dict[str, object]:
+        """Give this amount and cite the cell for it."""
+
+        supports = [{"place": cell, "pointer": "/amount"}]
+        return {"value": {"$supports": supports, "amount": amount}}
+
+    mock, _ = assemble_pdf(
+        [page_answer(page_item("table", table=table([[printed]], header_rows=0)))],
+        answer_verdicts={
+            "projector": [
+                {
+                    "corrected": answer(right),
+                    "passed": False,
+                    "problems": [{"description": "Another amount.", "ref": None}],
+                }
+            ]
+        },
+        projection_answers={"before_first_heading": answer(wrong)},
+        proposal_answers=[
+            {
+                "before_first_heading": {"path": "", "reason": None},
+                "domain_schema": schema,
+                "parts": [],
+                "sections": [],
+            }
+        ],
+        run={"advanced": {"projection": {"verify": True}}},
+    )
+
+    assert _projection_requests(mock) == [
+        "projector before_first_heading",
+        "verifier before_first_heading",
+    ]
+    domain, coverage = _loaded()
+    assert domain.value == {"amount": right}
+    assert [
+        (one.pointer, one.place, one.start, one.end) for one in coverage.support
+    ] == [("/amount", cell, *covered)]
+    assert [
+        (gap.place, gap.start, gap.end)
+        for section in coverage.sections
+        for gap in section.places
+    ] == [(cell, *gap) for gap in uncovered]
 
 
 def test_items_keyed_by_position_join_only_by_places_no_other_item_of_their_answer_has(
@@ -2611,10 +2690,11 @@ def test_a_picture_the_mapping_leaves_out_shows_in_its_cell_as_left_out_with_why
     pictures = table([["Animal", "Picture"], ["Cat", ""]])
     page = page_answer(
         page_item(label="Heading", role="heading", text="Animals"),
-        page_item("table", table=pictures),
+        page_item("table", box=[100, 180, 900, 400], table=pictures),
         page_item(label="Heading", role="heading", text="Decorations"),
         page_item(
             "figure",
+            box=[500, 300, 900, 400],
             figure={
                 "cell": {"cell": 1, "row": 1, "table": "t2"},
                 "description": "A cat.",
@@ -2688,9 +2768,14 @@ def test_a_cell_naming_no_figure_is_broken_and_a_figure_two_cells_name_is_a_conf
     _, document = assemble_pdf(
         [
             page_answer(
-                page_item("table", table=table([["Animal", "Picture"], ["Cat", ""]])),
+                page_item(
+                    "table",
+                    box=[100, 100, 900, 240],
+                    table=table([["Animal", "Picture"], ["Cat", ""]]),
+                ),
                 page_item(
                     "figure",
+                    box=[500, 180, 900, 240],
                     figure={
                         "cell": {"cell": 1, "row": 1, "table": "t1"},
                         "description": "A cat.",
@@ -2766,9 +2851,10 @@ def test_a_table_and_its_picture_share_one_window_and_a_spanning_cell_lists_it_o
         [
             page_answer(
                 page_item(text="A long opening paragraph about animals and pets."),
-                page_item("table", table=pictures),
+                page_item("table", box=[100, 180, 900, 320], table=pictures),
                 page_item(
                     "figure",
+                    box=[500, 220, 900, 320],
                     figure={
                         "cell": {"cell": 1, "row": 1, "table": "t2"},
                         "description": "A cat.",

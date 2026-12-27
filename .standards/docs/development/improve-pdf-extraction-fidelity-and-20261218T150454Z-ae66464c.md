@@ -18,13 +18,26 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 - `Request`:
   `Preserve PDF evidence through cited domain values across the nine open issues. Bind recovery to explicit PDF permission, show accurate coverage and account for Astra and mixed-provider spend. Reconcile all 32 open implementation findings and 27 additional user-requested cases across 18 batches. Preserve resolved controls. Recheck saved answers against current inputs, preserve actual exhaustion and plan newly strict failures before DEV-053. Obtain explicit approval for the material revision and names before implementation.`
 
+**Current recovery after full verification began**
+
+The [Tester return](#tester-return-at-7f91f11) reopened three steps in
+approved order. DEV-067 corrected the fillable survey ranges. DEV-070
+restored read-only inspection of copied results. DEV-017 restored evidence
+for ordinary printed decimals. A [further check](#major-defect-check-before-testing)
+found and corrected the same failure across decimal and exponent spellings
+in DEV-017. The [next check](#printed-fractions-before-full-testing)
+corrected printed fractions without a leading zero and inconsistent
+validation of numeric symbols in DEV-017. The
+[combined check](#combined-check-before-independent-testing) found no
+additional major defect. All 82 approved steps are done.
+
 **Approved revision after Group 7**
 
 The user approved the revised plan with SHA-256 prefix
 `d8b72bfc3d9741d4`, including the
 [reuse names](#proposed-reuse-names), [cost and restart cases](#request-counts-and-restart-checks)
 and locked `tony` style. The [two design revisions](#return-from-the-two-reuse-revisions)
-add 20 shared steps before DEV-053. All 82 approved steps are done.
+add 20 shared steps before DEV-053. All 82 were done at the Tester handoff.
 The 18 batches and 77 primary assignments are unchanged.
 
 [DEV-063](#dev-063--check-the-actual-model-request-before-dispatch)
@@ -16689,6 +16702,71 @@ env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src \
   DEV-068 with 54 of 82 complete. Suggested commit
   `fix(pdf): verify source and attachment bytes on each send`.
 
+**Correction for T-2 during the [Tester return](#tester-return-at-7f91f11)**
+
+- **Cause.** Reproduced the second cut failure on `7f91f11` with
+  `irs_form_w9.pdf` and a four-page form, including overflow confined to
+  the verifier. PyMuPDF 2.1 copies widgets by editing source objects.
+  Its first cut left the worker's buffer unchanged but its handle dirty.
+  The next check correctly refused that handle. Neither survey was saved.
+  The two-page scan without fields passed.
+- **Change.** In `src/pydelity/utils/pdf.py`, return the immutable bytes
+  checked by `_check_document`. Open a separate reader over those bytes
+  for each `insert_pdf` on the same worker. Close it with the output
+  document, including on failure. This preserves form fields, real edit
+  rejection, report checks and the evidence for each attachment. No path
+  reread, new setting, request change or version change. One extra
+  in-memory open per cut. Large-file overhead was not measured.
+- **Inputs.** At the repository root on macOS, Python 3.13.9, the
+  SHA-256 of `git diff HEAD -- src/pydelity` was
+  `6e2dff6e6d14d15613ce80702f7462b2cf98f2f6c18340af9ac7115a6bdf28e0`.
+  Only the PDF module changed in source. Tester's diff stayed
+  `dc9d443b0ce84caa`. No edits to tests or independent evidence.
+- **Checks.** Ran
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -c`
+  with inline probes and `pytest.main`. Used the review A setup, disposable
+  directories, dummy keys, a loopback-only socket guard and disabled
+  supplementary rendering. The pytest arguments below gave 121 passes
+  and seven warnings. No live calls, real charges or private inputs.
+
+```text
+-q -p no:cacheprovider -m 'not costs-money' --tb=line --show-capture=no --disable-warnings
+tests/pydelity/utils/test_pdf.py tests/pydelity/providers/test_uploads.py
+tests/pydelity/test_context_window.py tests/pydelity/surveying/test_survey.py
+tests/pydelity/surveying/test_probe.py tests/pydelity/providers/test_ledger_model.py
+tests/pydelity/report/test_html.py tests/pydelity/pipeline/test_runner.py
+tests/pydelity/extracting/test_rendering.py
+```
+
+- **Ranges.** Cut the W-9 at indexes 0–2 and 3–5 and checked the scan
+  again. Both handles stayed clean. A forced failure after insertion closed
+  both temporary documents and a retry succeeded. Genuine rotation edits,
+  wrong digest, bad bounds, count mismatch and altered attachment bytes
+  still failed. Two cuts differed only in PDF IDs. The recorded digest
+  still matched its own bounds and source. Changing either failed.
+- **Public calls.** With a two-page limit the W-9 completed in four
+  ranges. On each of the Anthropic, OpenAI Astra and Google stand-ins,
+  ran a four-page form with a field on every page. Split the survey alone,
+  only its verifier, both at different limits, then both with range
+  uploads refused and the PDF sent inline. Swapped the source path during
+  each synthetic cut. Across 13 runs and 42 cuts, checked page dimensions,
+  widget counts, attachment digests, saved request evidence, ledger counts
+  and reload. Each unchanged estimate left files intact with zero pending
+  survey requests. Each repeat sent nothing and made no cuts.
+- **Retries.** Simulated expiration between each range and review. Both
+  replacement uploads preserved their range bytes. An empty label list
+  was valid, so the initial retry probe did not exercise a retry. Omitting
+  languages instead gave two attempts then one. The first retry and its
+  review kept the range's file ID. After simulated expiry, estimates and
+  async repeats without credentials needed no cuts, uploads or sends.
+- **Engineering checks.** `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise`, `git diff --check HEAD`
+  and `.venv/bin/interrogate -c /dev/null -f 100 src/pydelity/utils/pdf.py`
+  passed. Both source and strict editable imports resolved to the changed
+  file. `doctest.testmod(pdf)` passed two examples and skipped two in each.
+  This is Developer evidence only. Keep both frames and pause for DEV-070.
+
 ---
 
 ### DEV-068 — Bind visible evidence and rebuild proven local images
@@ -17105,6 +17183,113 @@ env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src \
   Preserve the recovery frame and Group 7 dispositions. Pause before
   DEV-071 with 57 of 82 complete. Suggested commit
   `fix(pipeline): verify each request and recover interrupted publications`.
+
+**Correction for T-3 during the [Tester return](#tester-return-at-7f91f11)**
+
+- **Cause.** A complete copy and a ZIP restore of the approved 1965 scan
+  returned only accounting. The new directory and file numbers differed
+  from the originals. Isolating the physical comparison in `_owned_result`
+  restored the document in a scratch probe. Generated and supplied schemas
+  still required the live directory. Image checks also required the original
+  file number. A standalone page with a figure was still missing.
+- **Change.** In `src/pydelity/pipeline/current.py`, store four digests in
+  the existing `file_id` for the directory, file number and device, creation
+  time and their binding to permission, destination and bytes. Pending writes
+  also bind the temporary name and PDF. Sync `load` checks the recorded
+  directory from facts or the run, each recorded write, independent paths,
+  published bytes, inputs, schema selection and image recipes. Only the
+  inspection session can use the original directory for these comparisons.
+  Planning, reuse, rename recovery, replacement and cleanup still check live
+  identity. Preserve the separate rule for a backdated image on the original
+  file. No new field name, version, option or migration.
+- **Compatibility.** The former single digest cannot establish those
+  separate facts. An index with that representation fails validation even
+  in place. Keep prior folders intact for their producing release. A new
+  run in a fresh folder can require all requests again. No claim about
+  coordinated edits of data and proof. The copy confers no right to resume
+  or overwrite. Only local copies and archives were tested. The device
+  change was simulated.
+- **Inputs.** At `/Users/tzz/Projects/private/idi/pydelity`, macOS, Python
+  3.13.9, `tz6/evals` at `7f91f1173cac8e2a79104624c9c0000863ce02c3`,
+  SHA-256 of `git diff HEAD -- src/pydelity` went from the DEV-067 result
+  `6e2dff6e6d14d156` to
+  `3a0d301e90e77fdd3cc190c841cf5e1326b3afa2f986dffaae2773669f736856`.
+  Only the publication module changed in source this step. The 17 Tester
+  files still give `dc9d443b0ce84caa`. The verification report stayed
+  `4556c3650923c9b0`. Scope, design, context and review matched entry.
+  Updated this plan and `.standards/STATE.md`.
+- **Checks.** Ran
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -c`
+  with inline probes and `pytest.main`. Used the review A setup, disposable
+  folders, dummy keys, loopback stand-ins, blocked external sockets and
+  disabled supplementary rendering. The following arguments gave 178 passes,
+  two deselections and 12 warnings. Guarded against the G-1 cases.
+
+```text
+-q -p no:cacheprovider -m 'not costs-money' --tb=line --show-capture=no --disable-warnings
+tests/pydelity/pipeline/test_runner.py tests/pydelity/costs/test_budget.py
+tests/pydelity/utils/test_files.py tests/pydelity/test_api.py
+tests/pydelity/proposing/test_domain_schema.py tests/pydelity/report/test_html.py
+tests/pydelity/extracting/test_extraction.py
+-k 'not test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models and not test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant and not test_a_run_without_permission_never_reuses_recovered_results and not test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest'
+```
+
+- **Inspection.** Compared every returned field except the new output path.
+  Copies, renames and ZIP restores matched for complete and translated runs,
+  local and external supplied schemas, standalone measurement, assembly and
+  figure extraction. A read-only restore matched with the original paths
+  gone, PDF opening disabled and credentials removed. A single-digest index
+  failed. Estimate, run and overwrite refused an unowned complete copy.
+  No request or file change followed. A same-byte substitute could be
+  inspected but did not authorize replacement.
+- **Integrity.** In 28 copy checks, absent or conflicting bindings, escaping
+  paths, links, mixed files and owners, damaged identities, private entries,
+  reordered or changed request evidence, incorrect dependencies and broken
+  pairs failed or withheld affected results. An independent page remained
+  available. Schema edits withheld derived results and retained the document.
+  Key reordering retained the domain. A damaged report image invalidated
+  the report link. The first ordering probe lacked a reviewer. Enabled
+  extraction review and reran the checks. Also tested external file removal,
+  local selection proof and dependency loss, a changed local input and six
+  cases of damaged crop bytes, recipe, link, owner, absence and hard link.
+- **Restart.** Ran batch 2 Z, AA and AF before and after each change to
+  currentness. Used separate original runs for the 17 controls. Six public
+  cancellations and eight preparation failures hid unchecked results.
+  Estimates preserved files. Matching and subset resumes sent nothing.
+  Changed language needed translation and simplification, changed neighbors
+  and instructions two extractions each, supplied schema one mapper.
+  Changed styles refreshed affected work. A new survey ran before failure.
+  Three partial runs each requested one missing page. Only matching break
+  settings retained the first verdict.
+- **Writes.** Interrupted page replacement before and after rename and
+  before committing equal bytes with different request proofs. The original
+  folder recovered the intended, previous or neither side as appropriate.
+  Only the last case required a new extraction. Repeats sent nothing.
+  Copies exposed neither side. Cleanup removed only the original recorded
+  remnant. A lookalike and copied remnant survived. Budget refusal kept
+  the stopped run without sending.
+- **Accounting.** On each Anthropic, Google and OpenAI Astra stand-in,
+  stopped after the extraction receipt and before the page write. The
+  failed run retained both receipts. Estimate left the folder unchanged.
+  Resume sent seven requests. Copied the running folder during concurrent
+  page saves immediately before and after a rename. In both copies only
+  the completed page loaded. Paused, failed and completed copies matched.
+  Simulated a changed device. Each unchanged estimate and rerun needed zero
+  requests. Each ledger had nine entries, 27,000 input and 5,400 output
+  tokens, zero cache reads or writes and simulated totals of USD 0.216,
+  0.162 and 0.432 respectively. Six recorded views per run at 1632 × 2268
+  or 1652 × 2236. Real cost USD 0.
+- **Engineering checks.** `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/interrogate -c /dev/null -f 100 src/pydelity/pipeline/current.py`
+  and `git diff --check HEAD` passed. Source and isolated editable imports
+  resolved to the changed file. The module has no doctest examples.
+  No test edits, private PDFs, changes to saved runs, concealed-content
+  recovery, live calls or formal verification. Tester's proposed scenario
+  limit remains pending. Keep both frames and pause before DEV-017.
+  Suggested commit
+  `fix(pipeline): validate copied results without granting write access`.
 
 ---
 
@@ -22678,6 +22863,224 @@ for printed, value, mode, expected in [
 # End offline position check
 ```
 
+**Correction for T-1 during the [Tester return](#tester-return-at-7f91f11)**
+
+- **Cause.** Exact JSON decoding correctly maps `3.0` to `3` and `2.50`
+  to `2.5`. The matcher compared the digits of the shorter spelling
+  against every printed digit. A correct `3.0` took three attempts and
+  left the cell uncited. A verifier correcting 30 to 3.0 took three
+  attempts and the run published 30. Zero, fractional padding, 10.00
+  and 1,250.00 also lost support. The plain 3 and 2.5 controls passed.
+- **Change.** In `src/pydelity/projecting/support.py`, compare numeric
+  scalars consistently at attribution and final merge. Match trailing
+  fractional zeros only at the corresponding printed decimal point.
+  Keep the point when the entire fraction disappears. Use the original
+  occurrence for split citations and limit each to its own positions.
+  Prefer an exact spelling with matching symbols. One payload occurrence
+  cannot cover two printed amounts. Strings, quotes, numeric decoding,
+  request identity, saved formats and versions are unchanged.
+- **Limits.** No locale, rounding or unit inference. In `1,250.00`, 1250
+  covers [0, 1) and [2, 8). The comma still needs evidence. In `3.0`,
+  30 leaves the point missing. A missing sign or percent remains a gap.
+  This handles ordinary point decimals. It does not translate between
+  exponential and fixed notation. For example, `1e-05` still matches
+  itself and leaves `0.000010` unsupported.
+- **Inputs.** At `/Users/tzz/Projects/private/idi/pydelity` on macOS,
+  Python 3.13.9, branch `tz6/evals` at
+  `7f91f1173cac8e2a79104624c9c0000863ce02c3`. SHA-256 prefixes for
+  `support.py` went from `b0c74f261906fbe6` to `65a7008c7df6d4d6`.
+  The package diff from HEAD started at `3a0d301e90e77fdd` with the
+  two previous corrections. See the [return](#tester-return-at-7f91f11)
+  for the final diff. Also updated this plan and `.standards/STATE.md`.
+- **Commands.** Used
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -c`
+  for inline probes and `pytest.main`. Used dummy keys, temporary runs,
+  the repository's loopback stand-ins, external connections blocked and
+  supplementary rendering disabled. Both affected test runs passed
+  169 tests with one deselection and eight warnings. The final run took
+  151.53 seconds. Excluded the G-1 cases.
+
+```text
+-q -p no:cacheprovider -m 'not costs-money' --tb=line --show-capture=no --disable-warnings
+tests/pydelity/projecting/test_projection.py tests/pydelity/report/test_html.py
+tests/pydelity/pipeline/test_runner.py tests/pydelity/test_api.py
+tests/pydelity/utils/test_pdf.py tests/pydelity/surveying/test_survey.py
+tests/pydelity/utils/test_files.py tests/pydelity/costs/test_budget.py
+-k 'not test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models and not test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant and not test_a_run_without_permission_never_reuses_recovered_results and not test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest'
+```
+
+- **Positions.** Repeated the 16 AE controls above. Used the same
+  `run_projection_checks`, `merge_answers` and `unsupported` path for
+  3,676 additional checks. Across 129 amounts, checked 258 direct and
+  explicit citations, 2,982 individual and combined fragments, 129
+  two-window merges, 129 repeats and 129 selected occurrences. The other
+  49 covered signs, punctuation, units, moved points, string and boolean
+  values, overlaps, exact integers beyond binary float precision and
+  rejected decimal tokens. Early probes found competing spans for split
+  fractions and a loss of priority for an exact amount. Corrected both.
+- **Publication.** Ran nine synthetic table cases each with Opus 5.5,
+  Gemini 4 Neon and GPT-6.3 Astra stand-ins. All 27 passed. Checked the
+  selected value, attempts, pointer, basis, offsets, both saved JSON
+  files, domain issues, run review, HTML, reload, estimate and repeat.
+  HTML displays the whole cell and the missing range. Corrected the
+  initial probe that expected only the missing characters. A valid
+  correction of 30 to 3 took one review. An unrelated correction of
+  3 to 31 exhausted review and kept 3. No retries for coverage gaps.
+  Unchanged estimates preserved files and reruns sent nothing.
+- **Reuse.** With the earlier digit matching in memory, built five
+  saved runs. Current inspection withheld four stale pairs together
+  and retained the unchanged control. Rebuilt the previously rejected
+  correction locally. Only the changed verifier input required a request.
+  Sync and async estimates included its two possible retries and changed
+  no files. One review ran. No projector ran. All five repeats sent
+  nothing. Batch 2 Z, AA and AF passed 17 of 17 at entry and after each
+  matcher revision. Checked cancellations, failed preparation, partial
+  pages, altered break settings and compatible resumes as in DEV-070.
+- **Spending.** In 12 before and after runs, projection fell from three
+  requests to one for the valid answer and from four to two for the
+  corrected amount. Each simulated response used 3,000 input and 600
+  output tokens with no cache activity, images or PDF pages in projection.
+  Both paths saved two requests per run. Simulated savings were USD 0.048
+  for Opus, 0.036 for Neon and 0.096 for Astra. Every dispatch had a grant
+  and a positive reservation. All holds cleared and all receipts agreed
+  with accounting. Both `project` and `aproject` reused the result without
+  requests. Actual cost was USD 0.
+- **Engineering checks.** `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/interrogate -c /dev/null -f 100 src/pydelity/projecting/support.py`
+  and `git diff --check HEAD` passed. The source and isolated editable
+  imports resolved to the changed module. It contains no doctest examples.
+  Suggested commit
+  `fix(projection): match printed decimals after JSON normalization`.
+
+**Further correction for T-1 before independent testing resumed**
+
+- **Cause and consequence.** The fixed-notation limit above affected the
+  published number. On all three stand-ins, JSON rendered 0.000010 as
+  1e-05. Matching digits rejected the valid correction three times
+  and kept 0. The same assumption could split 2e+3 and credit 3 as a
+  separate amount or overlook a changed exponent sign.
+- **Change.** In `src/pydelity/projecting/support.py`, compare complete
+  decimal and scientific numerals by exact decimal magnitude at attribution
+  and merge. Expand only the validated JSON value. Preserve printed offsets
+  and account for the leading sign, other separators and units separately.
+  A split citation can end at the exponent sign. Each piece can cover
+  only its own positions. A whole-place citation cannot take the exponent
+  digits alone. Exact spelling still takes priority among equal values.
+  This supersedes the earlier notation limit. No rounding, regional
+  notation or unit conversion. JSON decoding, strings, quotes, request
+  identity, saved formats, versions and dependencies are unchanged.
+- **Inputs and commands.** Used the same root, revision, Python, inline
+  command, test selection and engineering commands recorded immediately
+  above. SHA-256 prefixes for `support.py` went from `65a7008c7df6d4d6`
+  to `c108e3a6e3ef0a38`. All 169 selected tests passed in 155.46 seconds,
+  one deselected, eight warnings. Ruff checks and formatting, ty,
+  interrogate (100%), source and isolated editable imports passed.
+  `doctest.testmod` found no examples in this module.
+- **Positions.** Repeated all 16 AE controls and 3,676 preceding checks,
+  now expecting full support for 0.000010. Another 1,266 checks passed
+  for 50 signed and unsigned inputs through `run_projection_checks`,
+  `merge_answers` and `unsupported`. Covered direct and explicit
+  citations, individual and combined fragments, repeats, selected
+  occurrences, signs, scale and two-window merges. The initial run
+  exposed split signs and isolated exponent digits. Corrected both.
+  Included 5e-324, 9.007199254740993e15 and 1.23e+100. With 2e+3 3 only
+  the last 3 supports a whole-place claim of 3. A 5,000-digit exponent
+  stayed unsupported without expansion. An explicitly cited substring
+  still credits only that substring.
+- **Publication.** Ran six cases before and after on each of the same
+  three offline stand-ins. Checked 0.0001, 0.00001, a correction from 0
+  in 0.000010, a correction from 1 in 0.00001 1, 3.0e2 and 1.23e-6.
+  Afterward each needed one projector call. Each correction needed one
+  verifier call and published 0.00001. The first covered [0, 8). The
+  second left [8, 9) missing. Copies matched. Estimates and unchanged
+  repeats sent nothing. The earlier 27 cases including saved JSON,
+  review and HTML also passed.
+- **Reuse and spending.** Simulated the earlier word comparison in memory
+  for five saved runs per stand-in. Read-only load withheld 12 stale
+  domain and coverage pairs on originals and copies and kept three
+  unchanged pairs. Rechecking applied the valid correction locally and
+  restored the original 2 after rejecting 1e-5 for 1e05. Changed review
+  input needed one verifier call per stand-in. A newly invalid claim
+  of 3 for 2e+3 exhausted three projector attempts and kept the places
+  issue visible. Sync and async estimates agreed, allowed two retries
+  and left files unchanged. ZIP restores matched. No unchanged rerun
+  sent a request. Grants, reservations, releases and receipts agreed.
+  Each response used 3,000 input and 600 output tokens without cache.
+  Simulated costs for one review and three projector attempts respectively
+  were USD 0.024 and 0.072 for Opus, 0.018 and 0.054 for Neon, 0.048
+  and 0.144 for Astra. Actual cost was USD 0.
+- Suggested commit
+  `fix(projection): match equivalent decimal and exponent citations`.
+
+**Printed fractions and numeric symbols**
+
+- **Cause.** JSON requires a zero before a leading point. In a cell
+  printing `.50`, a correct 0.5 failed the places check on all three
+  stand-ins. A verifier correcting 50 to 0.5 exhausted three attempts
+  and left 50 in the domain. The same happened with 2 in `.50 2.0`.
+  In addition, a separate sign or unit used to pass attribution as soon
+  as it had a neighboring digit. Only final coverage checked whether the
+  scalar represented it. A verifier citing just the minus in `- 3.0` or
+  the percent in `3.0 %` replaced the valid original with 345. The same
+  minus attached to a number could fail a legitimate split citation.
+- **Correction.** In `src/pydelity/projecting/support.py` compare both
+  forms of a zero whole part, including in the mantissa of an exponent.
+  Check the original point boundary and credit only printed positions.
+  The first probe exposed competing matches for `0 .50` and grouping
+  across the minus in `-0 .50 -0 .50`. Keep one complete amount per
+  final digit and apply the same sign rule when grouping and marking.
+  For a single numeric symbol, locate its amount and check the claimed
+  position with the same comparison used at emission. A valid piece
+  can still stand alone. An unrelated amount cannot rely on the symbol.
+  Keep ordinary marks, literal symbols, states and genuine split evidence.
+- **Limits.** The guarantee is structural. Other partial representations
+  still expose missing positions without making coverage a retry rule.
+  For instance 50 for `.50` leaves the point missing. An ambiguous
+  amount such as one attached to letters can require its exact fragment.
+  No guess about regional separators, units or meaning. No decoder,
+  prompt, version, schema, dependency or file format change.
+- **Commands and inputs.** Used the repository root, branch, revision,
+  macOS Python 3.13.9, inline command and loopback guards of the first
+  T-1 correction above. `support.py` SHA-256 changed from
+  `c108e3a6e3ef0a38` to `a9dcae1c7e2487f1`. The same eight-module
+  `pytest.main` selection passed 169 in 152.25 seconds, one deselection
+  and eight warnings. Repeated the listed Ruff, ty, interrogate,
+  import, doctest and diff checks. All passed, with no doctest
+  examples in this module.
+- **Positions.** Through the same validation, merge and gap calls above,
+  7,743 checks passed. These included the 16 AE controls, 3,676 earlier
+  checks, 1,341 decimal and exponent cases including splits at the
+  leading minus, and 714 leading and spaced fraction checks. Another
+  1,761 checked digit scripts, punctuation omissions, magnitudes,
+  embedded suffixes, currency, scale, multiple amounts and competing
+  windows. The last 235 checked sign and scale citations, literal
+  amounts, independent state marks and split evidence across windows.
+  Neither the full `12.50` nor its suffix `.50` established 0.5.
+- **Publication.** After reproducing the failures, ran 20 amount and six
+  symbol cases per stand-in on the final source. All 78 passed. Checked
+  attempts, pointers, selected values, printed ranges, saved JSON,
+  review, HTML, reload, estimates and unchanged repeats. The correct
+  0.5 now takes one projector call. Corrections of 50 or 2 to 0.5 and
+  split evidence for -0.5 take one review. For `.50 2.0`, [0, 3) is
+  covered and [4, 7) stays missing. The unrelated corrections exhausted
+  review and kept the originals. The missing percent remained visible.
+- **Saved answers.** Ran seven cases each with the Opus 5.5, Gemini 4
+  Neon and GPT-6.3 Astra stand-ins, using the entry comparison functions
+  in memory for the initial writes. Inspection withheld 18 stale pairs
+  on originals and copies and kept the three unchanged pairs. Twelve
+  runs applied a valid correction or restored the valid original locally.
+  Three changed verifier inputs took one review each. Three newly strict
+  invalid producer claims took three attempts each. A repeatedly wrong
+  producer answer retained the places issue. Estimates agreed across
+  sync and async, allowed two retries and changed no files. All grants,
+  reservations, releases, token counts, ledger entries and simulated
+  amounts matched the preceding spending check. ZIP restores matched.
+  Unchanged repeats sent nothing. Actual cost was USD 0.
+- Suggested commit
+  `fix(projection): preserve leading fractions and validate numeric symbol citations`.
+
 ---
 
 ### DEV-061 — Require a valid exclusion before suppressing a link gap
@@ -24636,6 +25039,264 @@ for offset, first in enumerate(models):
 ```
 
 ## Plan Notes
+
+### Tester return at 7f91f11
+
+Frame 2 interrupts Tester's full assessment for
+[T-1 through T-3](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#open-findings-and-dependencies).
+Preserve frame 1 through TESTING and the
+[suspended assessment](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#suspended-assignment-1).
+No Developer assignment was interrupted. Keep the approved order, names,
+dependencies, locked style, stepwise pauses and verification cadence.
+Project references loaded — NONE.
+
+At entry, source `7f91f1173cac8e2a79104624c9c0000863ce02c3` on `tz6/evals`
+matched Tester's assessment. SHA-256 prefixes match for the package diff
+from `f1c4219` (`bd8ff536fd6c2849`), the 17 unstaged test files as a diff
+from HEAD (`dc9d443b0ce84caa`), incoming plan (`cd1b9f09c39ab03d`),
+scope, design, context and implementation review. The verification report
+is `4556c3650923c9b0`. The decisions and both catalogues match the full
+reads in the earlier recovery. The test changes address fixtures, request
+counts, diagnostics, ordering and ownership, including actual prior upload
+records and complete survey originals. The previous 111 suite failures
+are separate from these regressions. Leave all Tester changes intact.
+
+Reopen only these existing outcomes. Prior evidence remains historical.
+
+1. **DEV-067 · T-2 · AC-028, AC-031.** In `utils/pdf.py`, isolate page
+   copying from the verified worker handle. Check multiple cuts with form
+   fields, survey and verifier overflow, source changes, failures, actual
+   attachments, publication and a free restart. Preserve DEV-002 and DEV-020.
+2. **DEV-070 · T-3 · AC-028.** I copied an intact stand-in run of the
+   approved 1965 scan. All file hashes matched but `load` returned no
+   record, pages or domain. Check read-only inspection of copied and
+   restored publications in `pipeline/current.py` independently of physical
+   identity for replacement and cleanup. Retain all binding, dependency,
+   content, path and permission checks. Repeat batch 2 before and after
+   changing currentness. Check damaged and mixed copies and refusal to
+   replace unowned files.
+3. **DEV-017 · T-1 · AC-018, AC-020, AC-029, AC-030.** Confirmed that
+   `json_decimal` followed by `_scalar` loses matches for printed `3.0`,
+   `0.0`, `2.50` and `10.00` while `3` and `2.5` match. Recheck direct,
+   explicit and fragment evidence in `projecting/support.py`, the correction
+   of 30 to 3, zero, repeated amounts, signs, units and separators including
+   `1,250.00`. Keep exact decoding and source positions. Do not infer a
+   locale or hide missing punctuation. Route any required new interpretation
+   to Architect. Compare retries, reload, merged coverage, review and HTML.
+
+Recheck affected integration before returning to independent full testing.
+Tester retains its scenario budget and evidence gaps. The smaller observations,
+review question and post-testing suggestions are outside this correction.
+No live calls, spending, recovery of obscured content or automatic commits.
+
+**Return to full assessment**
+
+The three corrections above complete the approved Developer work. See the
+correction entries in [DEV-067](#dev-067--verify-the-source-and-the-pdf-actually-attached),
+[DEV-070](#dev-070--publish-independent-request-records-and-recover-interrupted-writes)
+and [DEV-017](#dev-017--report-missing-marks-and-numeric-content-by-position).
+All 82 steps are done under the approved contract. No Developer question,
+obligation or material plan revision remains. The full assessment itself
+was interrupted, so resume it directly. Close only the frame for T-1 to
+T-3. Preserve frame 1 through TESTING for the implementation review.
+
+On `7f91f11`, SHA-256 of `git diff HEAD -- src/pydelity` is
+`a1b304b2b24c7176088da0eaf2ece7d1e1221f1cf863137efa9d79ffec9b9668`.
+Only `utils/pdf.py`, `pipeline/current.py` and `projecting/support.py`
+changed in the package. The 17 Tester files still give `dc9d443b0ce84caa`
+and the verification report `4556c3650923c9b0`. Scope, design, context and
+review match entry. Preserve prior output folders. The old single-digest
+index cannot be loaded by this version. A fresh isolated run can need all
+requests again. An intact current copy allows inspection only.
+
+Resume Tester's [suspended assignment 1](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#suspended-assignment-1)
+on this checkout. Recheck the three regressions, affected catalogue cases,
+both Python versions and wheel. The proposed increase from 11 to 12 cases
+in `pipeline/current.py` still needs user approval. The ten G-1 fixture
+tests still need permission or acceptance of the evidence gap. The four
+G-2 local replays remain with Tester. No Windows or CI result for this
+source. No new authorization, live calls, obscured recovery, private
+samples, test or verification edits, staging or commit by Developer.
+
+### Major defect check before testing
+
+The user requested another Developer check of the corrections for major
+defects only, before the independent Tester resumed. This rework uses
+frame 2 with reason
+`Recheck the three corrections for major implementation defects and fix confirmed ones before full testing resumes.`
+The original [full assignment](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#suspended-assignment-1)
+remains suspended. No new Tester work intervened. Keep frame 1 through
+testing. Entry plan SHA-256 prefix `a4862cf3dd3b36b5`, package diff
+`a1b304b2b24c7176`, other inputs as in the preceding return.
+Project references loaded — NONE.
+
+The earlier fixed-notation limit also changes retained answers. On each
+stand-in, a verifier correcting 0 to the printed 0.000010 failed three
+times and the result kept 0. JSON rendered the same number as 1e-05.
+Reopen only DEV-017 for T-1 under the approved coverage and exact number
+rules. Recheck equivalent decimal and exponent spellings, changed sign,
+point, exponent and units, split and repeated evidence, retained original
+and correction, estimates, review, copies and reload. Keep the existing
+controls, stepwise boundaries and independent assessment.
+
+**Result and return**
+
+The [DEV-017 correction](#dev-017--report-missing-marks-and-numeric-content-by-position)
+addresses the confirmed cause. No other major defect surfaced in the
+three affected paths. Rechecked the two other corrections without editing
+them. Used the same offline Python command as DEV-017.
+
+- For DEV-067, built four in-memory forms with unique or repeated text
+  and checkbox names, varying page dimensions and rotations. A fifth
+  form used four widgets linked to one parent field. Called `cut_pages`
+  on six overlapping ranges per form. All 60 page comparisons matched
+  a separately opened source on size, rotation, pixel hash and widget
+  count. The source stayed clean throughout.
+- For DEV-070, rechecked copied and restored results against current
+  and stale saved answers as described in DEV-017. Batch 2 Z, AA and AF
+  passed 17 of 17 at entry and after both revisions. The earlier limits
+  for single-digest indexes and inspection of intact copies still apply.
+
+At `7f91f11`, SHA-256 of `git diff HEAD -- src/pydelity` is
+`6aae1eb7cf2959a583e95778ae316a24acb237f3e89df2363e566bd8d8be6dd7`.
+Only `projecting/support.py`, this plan and `.standards/STATE.md` changed
+in this recheck. Tester diff `dc9d443b0ce84caa`, verification report
+`4556c3650923c9b0`, scope, design, context and review match entry.
+No live calls, obscured content recovery, new permissions, staging or commit.
+
+All 82 steps are done. No Developer question, obligation or material
+deviation remains. Close only this user rework frame. The suspended
+full assessment is the next required check. Resume it directly in
+the independent Tester chat and preserve frame 1 through TESTING.
+Include the changed numeric behavior in the T-1 regression and repeat
+the affected catalogue, both Python suites and wheel checks. Tester
+still needs approval to increase the `pipeline/current.py` limit from
+11 to 12 cases, and permission to run the ten G-1 tests or acceptance
+of that gap. The four G-2 replays and G-3 platform evidence remain
+as in the preceding return.
+
+### Printed fractions before full testing
+
+The user asked for another major-only check before Tester resumed.
+The new frame 2 reason is
+`Recheck the latest corrections for major interactions across evidence, publication and reuse. Fix confirmed implementation defects before Tester resumes.`
+Preserve the [suspended full assessment](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#suspended-assignment-1)
+and frame 1 through TESTING. No new Tester work since the preceding return.
+The entry plan SHA-256 prefix was `647fc8c2b8c2850f`. Other inputs match
+the preceding return. Project references loaded — NONE.
+
+Earlier checks covered dropping trailing zeros and switching to an
+exponent. Check the converse, a digit added by JSON, and what happens
+when another amount in the same cell is also a valid answer. On all
+three stand-ins a correction from 50 to 0.5 for .50 was rejected three
+times. The run published 50. A correction from 2 in .50 2.0 also kept
+the wrong value. Reopen only DEV-017 for the existing T-1 outcome.
+Check original positions, signs and units, embedded and repeated
+fractions, fragments, saved corrections, copies, costs and reruns.
+Preserve the approved interpretation of printed punctuation.
+
+**Result and return**
+
+The [DEV-017 result](#dev-017--report-missing-marks-and-numeric-content-by-position)
+records both confirmed defects and their corrections. The second check
+compared attached and spaced symbols after the fraction change. No other
+major defect surfaced in the three reviewed paths. Used the same guarded
+inline Python command for the following checks.
+
+- DEV-067. In a four-page form with rotated pages, checkboxes and eight
+  internal links, interleaved rendering, reading links and six overlapping
+  cuts. All 14 range pages preserved the rendered pixels, dimensions,
+  rotation, widget count and in-range destinations. All 24 source page
+  comparisons kept the original links and content. The handle stayed clean.
+- DEV-070. Changed only projection instructions on the same PDF to select
+  the other amount. Each stand-in needed one projector call. Six intact
+  copies preserved their respective results. Swapped the window answer,
+  domain, coverage, both outputs or all three between revisions in both
+  directions. All 30 mixed copies withheld the affected results or refused
+  the load, with no writes or sends. The first probes assumed the same
+  filename or the first indexed answer. The final probe selected the
+  actual answer of each revision. Batch 2 Z, AA and AF passed 17 of 17
+  at entry and on the final source.
+
+At `7f91f1173cac8e2a79104624c9c0000863ce02c3`, SHA-256 of
+`git diff HEAD -- src/pydelity` is
+`c6b9f2923d26b91d4bf3b41154088a0de3e124b5dcbddf3550fc9d7f02fc51e9`.
+Only `projecting/support.py`, this plan and `.standards/STATE.md` changed
+in this pass. The Tester diff `dc9d443b0ce84caa`, verification report
+`4556c3650923c9b0`, scope, design, context and review match entry.
+No live calls, obscured recovery, new permissions, staging or commit.
+
+All 82 steps are done. No material deviation, unresolved Developer
+question or obligation remains. Close only this user rework frame.
+The interrupted full Tester assessment is the next required check.
+Resume it directly with frame 1 preserved through TESTING. Include both
+T-1 cases with T-2 and T-3, the affected catalogue, both Python versions
+and wheel. The earlier scenario limit, G-1 decision, four local replays
+and Windows and CI evidence remain with Tester.
+
+### Combined check before independent testing
+
+The user requested another major-only review before Tester resumed.
+Frame 2 reason
+`Recheck whether the corrected implementation preserves evidence and saved results when inputs interact. Resolve major defects before full testing.`
+Project references loaded — NONE. No intervening Tester work.
+
+The [previous check](#printed-fractions-before-full-testing) covered
+individual amounts, symbols, form cuts and copies. This time I checked
+whether a value could gain another record's evidence during a merge or
+a rejected correction, and whether loading a relocated run after a
+split survey could lose valid evidence or expose dependent results.
+The three original causes remain distinct. The number check compares
+printed positions, each cut uses its own reader, and inspection verifies
+published bytes without granting permission to replace them.
+
+From `/Users/tzz/Projects/private/idi/pydelity` on macOS Python 3.13.9
+I used the guarded inline command and fixtures recorded under DEV-017
+for T-1. I ran the following on the Opus 5.5, Gemini 4 Neon and GPT-6.3
+Astra stand-ins.
+
+- Three four-page synthetic forms with fields on every page. Refuse
+  requests carrying more than two pages. Each survey split into pages
+  0–1 and 2–3. Two windows listed the same keyed rows in reverse order.
+  The escaped pointer for `amount/net~A` kept both sources of 0.5
+  (`.50` and `5.0e-1`). The first -3 stayed in the domain. Both signs
+  of 3 appeared in the conflict. The discarded 3.0 stayed uncited.
+- Moved the source PDF, schema and original output away. All three
+  intact copies loaded identically apart from the output path. In
+  separate copies I changed the second survey original, withheld one
+  page, withheld one projection answer or changed a coverage pointer.
+  All 12 withheld the dependent domain, coverage and run record. The
+  last two retained the assembled document. No copy changed on read.
+- Nine runs with three array entries from separate cells. Changing
+  2 to 0.5 while citing only a minus for 345 exhausted three reviews
+  and kept the whole original. A valid correction with split evidence
+  for -3 worked immediately or after one rejection. The two 0.5 entries
+  kept distinct sources. Checked the saved original and selection,
+  final pointers, missing positions, review list and an intact copy.
+  All 12 runs estimated zero requests without writes and reran without
+  requests.
+- In memory, 48 orders and repetitions of explicit citations within
+  `.50 - 3.0 .50` kept the exact positions. Three ambiguous cases
+  withheld the competing fractions. Eight literal range checks kept
+  their signs and percent marks. The final probes used a required key,
+  directory paths and a schema-valid change to the second original.
+  Changing a range's attempt count alone failed schema validation.
+
+No additional major defect, contradictory behavior or unnecessary
+duplicate work was established. All 82 steps remain done. No new
+Developer obligation or plan change. Only this record and
+`.standards/STATE.md` changed. On `tz6/evals` at `7f91f11`, the incoming
+plan SHA-256 prefix was `9829dc1be8492dbb`. The package diff from HEAD
+remains `c6b9f2923d26b91d4bf3b41154088a0de3e124b5dcbddf3550fc9d7f02fc51e9`.
+The Tester diff, verification report, context, scope, design and review
+match the previous return. No live calls, spend, obscured recovery,
+new permissions, staging or commit.
+
+Close this frame only. No implementation or downstream results changed.
+Resume the [suspended full assessment](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#suspended-assignment-1)
+directly with frame 1 preserved through TESTING. Tester's regression
+scenarios, budget decision, full suite, wheel and G-1 through G-3
+remain open as recorded.
 
 ### Return from the two reuse revisions
 

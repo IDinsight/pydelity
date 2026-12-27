@@ -218,8 +218,8 @@ def test_a_failing_user_schema_stops_the_run_before_any_request(
     assert result.exit_code == ExitCode.INVALID_INPUT, result.output
     assert mock.requests == []
     assert f"The domain schema in {path.absolute()} cannot be used:" in result.stderr
-    assert "- keys: at /properties/lines, " in result.stderr
-    assert "- verbatim: at /properties/count, " in result.stderr
+    assert "2 validation problems. Failed checks: keys, verbatim." in result.stderr
+    assert "/properties/" not in result.stderr
     assert (path.read_bytes(), path.stat().st_mtime_ns) == written
 
 
@@ -233,7 +233,8 @@ def test_a_final_proposal_failing_a_check_is_kept_and_its_issue_listed(
 
     It is asked again within the check retries, then kept as
     ``schema_proposed.json``. Its failure is a review issue that names the step, the
-    check and the schema path, in ``run.json``, the summary and the report.
+    check and the schema path in ``run.json`` and the report. The summary gives only
+    the step and the check.
     """
 
     answers = canned_answers(_SCAN)
@@ -263,7 +264,8 @@ def test_a_final_proposal_failing_a_check_is_kept_and_its_issue_listed(
         "schema completed (proposed schema; 2 sections mapped, 0 left out; 0 units and "
         "boxes placed on their own; 1 issue)" in (result.stderr)
     )
-    assert f"  schema: {issue.message}" in result.stderr
+    assert _log_line(result.stderr, "  schema, ") == "  schema, keys"
+    assert issue.message not in result.stderr
     report = Path("out/report.html").read_text(encoding="utf-8")
     assert '<code dir="ltr">/properties/lines</code>' in report
 
@@ -288,18 +290,21 @@ def test_a_gemini_model_s_steps_are_priced_in_their_estimate_lines(
     )
 
     assert result.exit_code == ExitCode.COMPLETED, result.output
-    for step, pages in [
-        ("Survey", ""),
-        ("Extraction", "2 pages, "),
-        ("Page-break verification", "1 break, "),
-        ("Assembly", ""),
-        ("Domain schema", ""),
-        ("Projection", ""),
+    for step, requests in [
+        ("Survey", "3 planned requests to google:gemini-4-neon, conditional"),
+        ("Extraction", "2 pages, up to 6 requests to google:gemini-4-neon"),
+        (
+            "Page-break verification",
+            "1 break, up to 3 requests to google:gemini-4-neon",
+        ),
+        ("Assembly", "9 planned requests to google:gemini-4-neon, conditional"),
+        ("Domain schema", "3 planned requests to google:gemini-4-neon, conditional"),
+        ("Projection", "3 planned requests to google:gemini-4-neon, conditional"),
     ]:
         line = _log_line(result.stderr, f"{step} cost estimate: ")
         found = re.fullmatch(
             rf"{step} cost estimate: about \$([\d,]+\.\d{{2}}) "
-            rf"\({pages}up to \d+ requests? to google:gemini-4-neon\)",
+            rf"\({re.escape(requests)}\)",
             line,
         )
         assert found is not None, line
@@ -380,7 +385,7 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
     ]
     assert re.fullmatch(
         r"Survey cost estimate: about \$[\d,]+\.\d{2} "
-        r"\(up to 3 requests to anthropic:claude-opus-5-5\)",
+        r"\(3 planned requests to anthropic:claude-opus-5-5, conditional\)",
         _log_line(result.stderr, "Survey cost estimate: "),
     )
     assert "Extraction cost estimate" not in result.stderr
@@ -475,16 +480,13 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
     ]
     assert re.fullmatch(
         r"Assembly cost estimate: about \$[\d,]+\.\d{2} "
-        r"\(up to 6 requests to anthropic:claude-opus-5-5\)",
+        r"\(6 planned requests to anthropic:claude-opus-5-5, conditional\)",
         _log_line(assembled.stderr, "Assembly cost estimate: "),
     )
     assert "assembly completed (31 units in the reading flow" in assembled.stderr
     assert "document.json" in assembled.stderr
     assert "Review issues by check: heading_left_out 1" in assembled.stderr
-    assert (
-        "assembly, unit u-p0000-002, item p0000-002: page 1: heading_left_out"
-        in assembled.stderr
-    )
+    assert "  assembly, page 1, heading_left_out\n" in assembled.stderr
     assert (
         "Paused after assembly wrote a new document. Check document.json and "
         "report.html, then run pydelity again to make the domain schema"
@@ -506,7 +508,7 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
     ]
     assert re.fullmatch(
         r"Domain schema cost estimate: about \$[\d,]+\.\d{2} "
-        r"\(up to 3 requests to anthropic:claude-opus-5-5\)",
+        r"\(3 planned requests to anthropic:claude-opus-5-5, conditional\)",
         _log_line(schemed.stderr, "Domain schema cost estimate: "),
     )
     assert (
@@ -544,17 +546,23 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
     )
     assert "domain.json, domain_coverage.json" in projected.stderr
     assert "projection: window_uncited" not in projected.stderr
-    assert projected.stderr.count("section_uncited: domain_coverage.json lists") == 2
+    assert (
+        "Review issues by check: heading_left_out 1, section_uncited 2"
+        in projected.stderr
+    )
     assert "Paused" not in projected.stderr
 
 
-def test_a_pdf_the_provider_rejects_ends_with_its_message(
+def test_a_pdf_the_provider_rejects_ends_with_the_status_and_not_its_message(
     mock_providers: Callable[..., MockProviders],
     pdf_path: Callable[[str], Path],
     run_cli: Callable[..., Result],
     survey_answer: Callable[..., dict],
 ) -> None:
-    """A provider rejecting the PDF ends the run with exit code 1 and its message."""
+    """A provider rejecting the PDF ends the run with exit code 1 and the status.
+
+    The provider's own message could quote the PDF, so the log leaves it out.
+    """
 
     mock = mock_providers(answers=[survey_answer()])
     rejection = "The PDF has more pages than this model accepts."
@@ -564,9 +572,10 @@ def test_a_pdf_the_provider_rejects_ends_with_its_message(
 
     assert result.exit_code == ExitCode.FAILED, result.output
     assert (
-        f"anthropic:claude-opus-5-5: {rejection} The request carried {_SCAN} "
-        "(2 pages, 85,909 bytes)." in result.stderr
+        "anthropic:claude-opus-5-5: The request failed with HTTP 400 (Bad Request). "
+        f"The request carried {_SCAN} (2 pages, 85,909 bytes)." in result.stderr
     )
+    assert rejection not in result.output + result.stderr
     assert _record().status == "failed"
 
 
@@ -683,8 +692,8 @@ def test_an_unpriced_model_s_estimate_line_gives_only_its_request_count(
 ) -> None:
     """For a model with no known price, the estimate line gives no cost.
 
-    The line says that no price is known and gives the most requests the step can
-    send. Without a terminal or ``--yes`` the run then stops with nothing sent.
+    The line says that no price is known and gives the step's planned requests.
+    Without a terminal or ``--yes`` the run then stops with nothing sent.
     """
 
     mock = mock_providers(answers=[survey_answer()])
@@ -693,8 +702,8 @@ def test_an_unpriced_model_s_estimate_line_gives_only_its_request_count(
 
     assert result.exit_code == ExitCode.STOPPED, result.output
     assert _log_line(result.stderr, "Survey cost estimate: ") == (
-        "Survey cost estimate: unknown, no price is known for "
-        f"{_UNPRICED_MODEL} (at most 3 requests)"
+        "Survey cost estimate: unknown, no price is known "
+        f"(3 planned requests to {_UNPRICED_MODEL}, conditional)"
     )
     assert mock.requests == []
 
@@ -875,8 +884,9 @@ def test_no_plain_text_makes_no_plain_versions_and_leaves_them_out_of_the_estima
     agents = [request.agent for request in mock.requests if request.route == "model"]
     assert agents[-3:] == ["outliner", "proposer", "projector"]
     assert "simplifier" not in agents
-    assert "Assembly cost estimate: about $" in result.stderr
-    assert "(up to 6 requests to anthropic:claude-opus-5-5)" in result.stderr
+    assert _log_line(result.stderr, "Assembly cost estimate: about $").endswith(
+        " (6 planned requests to anthropic:claude-opus-5-5, conditional)"
+    )
     assert "plain version" not in result.stderr
     document = pydelity.load("out").document
     assert document is not None
@@ -1103,10 +1113,8 @@ def test_pages_and_no_pause_extract_only_those_pages_in_one_run(
         "skipped, projection skipped; cost $0.10 this run (survey $0.02, extraction "
         "$0.07)"
     ) in result.stderr
-    assert (
-        "extraction, page 2, item p0001-001: labels: item 'f1' has the label "
-        "'Not a label'"
-    ) in result.stderr
+    assert _log_line(result.stderr, "  extraction, ") == "  extraction, page 2, labels"
+    assert "Not a label" not in result.stderr
     assert [path.name for path in Path("out/pages").iterdir()] == ["0001.json"]
 
 
@@ -1175,14 +1183,17 @@ def test_styles_turns_on_styles_and_fills_for_the_run(
     assert record["settings"]["styles"] is True
 
 
-def test_temporary_failures_past_the_retries_end_with_the_providers_message(
+def test_temporary_failures_past_the_retries_end_with_the_status_and_retry_count(
     mock_providers: Callable[..., MockProviders],
     pdf_path: Callable[[str], Path],
     run_cli: Callable[..., Result],
     survey_answer: Callable[..., dict],
     tmp_path: Path,
 ) -> None:
-    """A request failing more times than the retry setting ends with exit code 1."""
+    """A request failing more times than the retry setting ends with exit code 1.
+
+    The log gives the status and the retries, and leaves out the provider's message.
+    """
 
     mock = mock_providers(answers=[survey_answer()])
     mock.add_fault(
@@ -1195,7 +1206,8 @@ def test_temporary_failures_past_the_retries_end_with_the_providers_message(
 
     assert result.exit_code == ExitCode.FAILED, result.output
     assert _sent(mock) == ["upload", "model", "model"]
-    assert "Overloaded right now." in result.stderr
+    assert "The request failed with HTTP 529." in result.stderr
+    assert "Overloaded right now." not in result.output + result.stderr
     assert "It still failed after 1 retry (advanced.provider_retries)." in result.stderr
 
 
@@ -1353,8 +1365,9 @@ def test_verify_adds_a_verifier_request_for_each_step_and_to_the_estimate(  # no
         in result.stderr
     )
     assert "(1 break, up to 6 requests to anthropic:claude-opus-5-5)" in result.stderr
-    assert "Assembly with its verifier cost estimate: about $" in result.stderr
-    assert "(up to 24 requests to anthropic:claude-opus-5-5)" in result.stderr
+    assert _log_line(
+        result.stderr, "Assembly with its verifier cost estimate: about $"
+    ).endswith(" (18 planned requests to anthropic:claude-opus-5-5, conditional)")
     assert "Domain schema with its verifier cost estimate: about $" in result.stderr
     assert "Projection with its verifier cost estimate: about $" in result.stderr
     assert "2 answers reviewed by the verifier" in result.stderr
@@ -1430,7 +1443,10 @@ def test_verify_counts_the_survey_s_verifier_in_the_estimate_and_the_question(
 
     assert result.exit_code == ExitCode.STOPPED, result.output
     assert "Survey with its verifier cost estimate: about $" in result.stderr
-    assert "(up to 6 requests to anthropic:claude-opus-5-5)" in result.stderr
+    assert (
+        "(6 planned requests to anthropic:claude-opus-5-5, conditional)"
+        in result.stderr
+    )
     assert result.output.count(_OVER) == 1
     assert mock.requests == []
 

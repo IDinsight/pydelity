@@ -553,8 +553,9 @@ def test_a_failed_schema_request_stops_with_the_provider_s_error_and_keeps_the_r
     document = Path("out/document.json").read_bytes()
     mock.add_fault(message="The request is not valid.", route="model", status=400)
 
-    with pytest.raises(ProviderError, match=r"The request is not valid\."):
+    with pytest.raises(ProviderError, match=r"HTTP 400 \(Bad Request\)") as raised:
         pydelity.run(pdf, output_dir="out", pause=False)
+    assert "The request is not valid." not in str(raised.value)
 
     names = {path.name for path in Path("out").iterdir()}
     assert not names & {"schema_notes.json", "schema_proposed.json"}
@@ -1713,9 +1714,9 @@ def test_the_instructions_leave_furniture_out_of_the_text_before_any_heading() -
     """The proposer's and mapper's instructions count no page furniture there.
 
     The text before the first heading is the units of the reading flow with no
-    section that are not a section's heading. Page furniture with no section, such
-    as a logo above the first heading, needs no entry, and goes where the entry puts
-    it. The verifiers' instructions quote these.
+    section that are not a section's heading. Page furniture, such as a logo above
+    the first heading, never goes with that text and needs an entry of its own or its
+    box's. The verifiers' instructions quote these.
     """
 
     for instructions in (
@@ -1732,8 +1733,8 @@ def test_the_instructions_leave_furniture_out_of_the_text_before_any_heading() -
             "section"
         ) in instructions
         assert (
-            "furniture with no section goes where before_first_heading puts it, or "
-            "nowhere when before_first_heading is null"
+            "Page furniture outside the reading flow needs its own entry or a box "
+            "entry."
         ) in instructions
         assert "unit lines with no section" not in instructions
 

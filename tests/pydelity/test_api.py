@@ -9,6 +9,7 @@ import asyncio
 import gc
 import hashlib
 import json
+import shutil
 import time
 import warnings
 
@@ -165,6 +166,7 @@ def test_aextract_runs_the_survey_first_and_load_reads_the_page_files(
     names = sorted(path.name for path in Path("out").iterdir())
     assert names == [
         "cost.jsonl",
+        "cost_state.json",
         "current.json",
         "figures",
         "pages",
@@ -460,6 +462,28 @@ def test_load_leaves_out_the_page_files_of_another_pdf(
     assert [page.page_index for page in pydelity.load("out").pages] == [1]
 
 
+def test_load_of_a_copied_folder_gives_the_results_of_the_original(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """A copy of an output folder loads the same results, without the original.
+
+    After a run, the folder is copied and the original is deleted. `load` returns
+    everything the run returned, apart from the folder's own path.
+    """
+
+    mock_providers(**canned_answers(_SCAN))
+    result = pydelity.run(pdf_path(_SCAN), output_dir="out", pause=False)
+    assert result.domain is not None
+
+    shutil.copytree("out", "copied")
+    shutil.rmtree("out")
+
+    copied = pydelity.load("copied")
+    assert copied == result.model_copy(update={"output_dir": copied.output_dir})
+
+
 def test_load_of_a_damaged_file_raises_naming_it(
     mock_providers: Callable[..., MockProviders],
     pdf_path: Callable[[str], Path],
@@ -614,7 +638,8 @@ def test_measure_saves_the_facts_with_no_key_and_reuses_them(
 ) -> None:
     """`measure` needs no API key or provider and writes ``pdf_facts.json`` only.
 
-    It returns the saved facts and logs their summary; a second call reuses them.
+    It returns the saved facts and logs the text layer's quality. The log leaves out
+    the running lines, which quote the PDF. A second call reuses the facts.
     """
 
     monkeypatch.delenv("ANTHROPIC_API_KEY")
@@ -635,8 +660,9 @@ def test_measure_saves_the_facts_with_no_key_and_reuses_them(
     assert first == pydelity.PdfFacts.model_validate(saved)
     assert second == first
     info = [text for level, text in log_messages if level == "INFO"]
-    for line in first.summary:
-        assert f"  {line}" in info
+    assert info.count("  Every page has a text layer.") == 2
+    quoted = max((line.text for line in first.facts.repeated_lines), key=len)
+    assert not [text for _, text in log_messages if quoted in text]
     assert (
         info.count(
             "Facts reused from " + str(Path("out").absolute() / "pdf_facts.json")
@@ -773,7 +799,8 @@ def test_survey_writes_the_step_outputs_but_no_run_record_or_report(
 ) -> None:
     """`survey` saves only its results and the index of current outputs.
 
-    Its results are the facts, the survey, the ledger and the upload record.
+    Its results are the facts, the survey, the ledger with its checkpoint and the
+    upload record.
     """
 
     mock_providers(answers=[survey_answer()])
@@ -783,6 +810,7 @@ def test_survey_writes_the_step_outputs_but_no_run_record_or_report(
     names = sorted(path.name for path in Path("out").iterdir())
     assert names == [
         "cost.jsonl",
+        "cost_state.json",
         "current.json",
         "pdf_facts.json",
         "pdf_survey.json",
