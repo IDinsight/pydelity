@@ -568,7 +568,7 @@ class _Journal:
     ) -> None:
         """Serialize the checked read, any append, and checkpoint replacement."""
 
-        with publication._LEDGER_LOCK:
+        with publication._ledger_lock():
             if self._blocked:
                 raise _uncertain()
             try:
@@ -784,16 +784,8 @@ def _read(ledger_path: Path) -> _State:
     stat = publication._check_ledger(path=path, reading=True)
     if stat is None:
         return _State(history_gaps=[], open_attempts=[], receipts=[])
-    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
-    flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
-        descriptor = os.open(flags=flags, path=path)
-        with os.fdopen(fd=descriptor, mode="rb") as handle:
-            if publication._ledger_version(stat) != publication._ledger_version(
-                os.fstat(descriptor)
-            ):
-                raise _uncertain()
-            data = handle.read()
+        data = files._checked_bytes(expected=stat, path=path)
         publication._check_ledger(path=path, reading=True)
         state = _State.model_validate(
             json.loads(
@@ -829,7 +821,7 @@ def _reconcile(
     can it discard a recognized fragment or supply a missing newline.
     """
 
-    with publication._LEDGER_LOCK:
+    with publication._ledger_lock():
         state = _read(ledger_path)
         ledger = read_ledger(
             first_attempts={

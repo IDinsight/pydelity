@@ -186,8 +186,7 @@ def render_pages(
     }
     if pending:
         publication._check_image_writes([manifest_path, *pending.values()])
-        publication._check_destination(folder / "pages")
-        (folder / "pages").mkdir(exist_ok=True, parents=True)
+        publication._make_folder(folder / "pages")
     images = [
         _render_page(
             document=document, index=index, path=pending[index], pdf_sha256=pdf_sha256

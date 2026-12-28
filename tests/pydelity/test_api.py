@@ -9,6 +9,7 @@ import asyncio
 import gc
 import hashlib
 import json
+import os
 import shutil
 import time
 import warnings
@@ -24,7 +25,7 @@ import pytest
 import pydelity
 
 from pydelity.errors import ConfigError, OutputError, PydelityWarning
-from tests.fixtures.mock_providers import MockProviders
+from tests.fixtures.mock_providers import MockProviders, RequestSize
 
 # The output files that only `run` writes.
 _RUN_ONLY_FILES = ("report", "report.html", "run.json")
@@ -790,6 +791,80 @@ def test_propose_schema_with_overwrite_replaces_a_proposed_schema_that_is_not_js
     assert notes is not None
     assert notes.schema_source == "proposed"
     assert json.loads(path.read_text(encoding="utf-8")) == notes.domain_schema
+
+
+def test_run_continues_from_a_copied_folder_without_new_requests(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """A run on a copy of a finished folder reuses all of its answers.
+
+    After a run, the folder is copied and the original is deleted. Running the same
+    PDF with the copy sends no request and gives the same results.
+    """
+
+    mock = mock_providers(**canned_answers(_SCAN))
+    first = pydelity.run(pdf_path(_SCAN), output_dir="out", pause=False)
+    assert first.domain is not None
+    sent = len(mock.requests)
+
+    shutil.copytree("out", "copied")
+    shutil.rmtree("out")
+
+    second = pydelity.run(pdf_path(_SCAN), output_dir="copied", pause=False)
+    assert len(mock.requests) == sent
+    assert second.document == first.document
+    assert second.domain == first.domain
+
+
+def test_run_continues_when_only_the_times_and_permissions_of_its_files_change(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """New times and permissions on a run's files neither stop it nor cost a request.
+
+    Backup and sync programs change them while a run works. Here the PDF, the settings
+    file and the saved files change at every model request. The run completes with as
+    many requests as an undisturbed run, and running again sends none.
+    """
+
+    def disturb(_: RequestSize) -> bool:
+        """Change the files' times and permissions, and accept the request."""
+
+        for name in (
+            "in.pdf",
+            "config.yaml",
+            "out/pdf_facts.json",
+            "out/cost.jsonl",
+            "out/pages/0000.json",
+        ):
+            path = Path(name)
+
+            if path.exists():
+                path.chmod(0o600)
+                os.utime(path, (disturbed[0], disturbed[0]))
+
+        disturbed[0] += 1
+        return False
+
+    disturbed = [1_000_000_000]
+    shutil.copy(pdf_path(_SCAN), "in.pdf")
+    Path("config.yaml").write_text("pause: false\n", "utf-8")
+
+    mock = mock_providers(**canned_answers(_SCAN))
+    pydelity.run("in.pdf", config="config.yaml", output_dir="undisturbed")
+    expected = len(mock.requests)
+
+    mock = mock_providers(**canned_answers(_SCAN), too_long=disturb)
+    result = pydelity.run("in.pdf", config="config.yaml", output_dir="out")
+    assert result.domain is not None
+    assert disturbed[0] > 1_000_000_000
+    assert len(mock.requests) == expected
+
+    pydelity.run("in.pdf", config="config.yaml", output_dir="out")
+    assert len(mock.requests) == expected
 
 
 def test_survey_writes_the_step_outputs_but_no_run_record_or_report(

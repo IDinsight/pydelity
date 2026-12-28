@@ -1365,7 +1365,7 @@ async def _restore_crops(
         return
 
     publication._check_image_writes(folder / name for _, name, _ in pending)
-    (folder / FIGURES_FOLDER_NAME).mkdir(exist_ok=True, parents=True)
+    publication._make_folder(folder / FIGURES_FOLDER_NAME)
     async with PdfWorker(digest=pdf.sha256, path=pdf.path) as worker:
         for page, name, crop in pending:
             data = await worker.crop(
@@ -1435,7 +1435,7 @@ async def _rewrite(*, folder: Path, page: PageFile, pdf: PdfInfo) -> None:
     pending = _pending_crops(folder=folder, page=page)
     if pending:
         publication._check_image_writes([path, *(folder / name for name in pending)])
-        (folder / FIGURES_FOLDER_NAME).mkdir(exist_ok=True, parents=True)
+        publication._make_folder(folder / FIGURES_FOLDER_NAME)
         async with PdfWorker(digest=pdf.sha256, path=pdf.path) as worker:
             for name, crop in pending.items():
                 data = await worker.crop(
@@ -1855,8 +1855,7 @@ async def extract_pages(
         output_folder / PAGES_FOLDER_NAME,
         output_folder / FIGURES_FOLDER_NAME,
     ):
-        publication._check_destination(folder)
-        folder.mkdir(exist_ok=True, parents=True)
+        publication._make_folder(folder)
         for leftover in remove_stale_temp_files(folder):
             logger.debug("Removed {path}, left by an interrupted write", path=leftover)
 

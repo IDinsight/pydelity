@@ -1376,9 +1376,9 @@ class SpendGuard:
             allowed = await run_in_daemon_thread(lambda: self._decide(warning))
             issued.details["allowed"] = allowed
             self.warnings.append(warning.model_copy(update={"allowed": allowed}))
+            await asyncio.to_thread(publication._preflight)
             if not allowed:
                 raise _stopped_error(max_cost)
-            await asyncio.to_thread(publication._preflight)
             self.allowed = True
         finally:
             # Cancellation or a failed destination check also closes admission.

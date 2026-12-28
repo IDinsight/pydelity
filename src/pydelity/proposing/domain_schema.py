@@ -921,7 +921,7 @@ def _remove_unedited_proposed(output_folder: Path) -> bool:
     publication._check_destination(path)
     if not publication._owns_file(path=path):
         return False
-    path.unlink(missing_ok=True)
+    publication._unlink(path)
     logger.debug("Removed {path}, for overwrite", path=path)
     return True
 

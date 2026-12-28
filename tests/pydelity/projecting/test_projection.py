@@ -1264,8 +1264,12 @@ def test_a_number_cited_from_a_cell_of_two_numbers_leaves_the_other_one_uncited(
 
 @pytest.mark.parametrize(
     ("printed", "wrong", "right", "covered", "uncovered"),
-    [("3.0", 30, 3.0, (0, 3), []), (".50 2.0", 2.0, 0.5, (0, 3), [(4, 7)])],
-    ids=["zero after the point", "no zero before the point"],
+    [
+        ("3.0", 30, 3.0, (0, 3), []),
+        (".50 2.0", 2.0, 0.5, (0, 3), [(4, 7)]),
+        ("3,0", 30, 3.0, (0, 3), []),
+    ],
+    ids=["zero after the point", "no zero before the point", "decimal comma"],
 )
 def test_a_correction_to_a_number_printed_with_decimals_is_kept_and_cites_the_cell(  # noqa: PLR0913, PLR0917 - fixtures
     assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],

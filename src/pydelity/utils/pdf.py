@@ -8,6 +8,7 @@ carries only those pages.
 
 # Standard Library
 import hashlib
+import os
 import re
 
 from contextlib import ContextDecorator
@@ -325,7 +326,13 @@ def _read_snapshot(path: Path) -> _Snapshot:
     if not path.is_file():
         raise PdfError(f"{path}: not a file")._for_display()
     try:
-        data = path.read_bytes()
+        selected = path.stat()
+        with path.open("rb") as handle:
+            if not os.path.samestat(s1=selected, s2=os.fstat(handle.fileno())):
+                raise OSError
+            data = handle.read()
+            if not os.path.samestat(s1=selected, s2=path.stat()):
+                raise OSError
     except OSError:
         raise PdfError(f"{path}: cannot be read")._for_display() from None
     if not data:

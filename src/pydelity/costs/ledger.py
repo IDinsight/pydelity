@@ -7,13 +7,14 @@ needs independent evidence of its attempt.
 
 # Standard Library
 import codecs
+import hashlib
 import json
 import os
 import re
 
 from collections.abc import Generator, Set
 from contextlib import contextmanager
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
@@ -41,18 +42,6 @@ class _Fragment:
     run_id: str | None
     size: int
     step: str | None
-
-
-def _append_bytes(*, data: bytes, handle: BinaryIO, offset: int) -> None:
-    """Require the complete new row at the checked offset after syncing."""
-
-    if handle.write(data) != len(data):
-        raise OutputError("Incomplete ledger write.")._for_display()
-    handle.flush()
-    os.fsync(handle.fileno())
-    handle.seek(offset)
-    if handle.read() != data:
-        raise OutputError("Cannot confirm the appended ledger row.")._for_display()
 
 
 def _distinct(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -117,6 +106,21 @@ def _incomplete_row(*, error: ValidationError, line: bytes) -> _Fragment | None:
     )
 
 
+def _ledger_digest(*, handle: BinaryIO, size: int, tail: bytes = b"") -> str:
+    """Hash the retained bytes with any new tail, or the entire file after writing."""
+
+    handle.seek(0)
+    digest = hashlib.sha256()
+    while size:
+        block = handle.read(min(size, 1024 * 1024))
+        if not block:
+            raise OutputError("The ledger lost earlier rows.")._for_display()
+        digest.update(block)
+        size -= len(block)
+    digest.update(tail)
+    return digest.hexdigest()
+
+
 def _partial_scalar(*, name: str, value: bytes) -> bool:
     """Check a cut inside a value against its declared field type."""
 
@@ -177,12 +181,15 @@ def _read_rows(
         If a complete record is damaged or the file is not recognizable.
     """
 
+    opened = os.fstat(handle.fileno())
+    digest = hashlib.sha256()
     entries = []
     hashes: dict[str, str] = {}
     separator = b""
     damage = None
     fragment = None
     for number, line in enumerate(iterable=handle, start=1):
+        digest.update(line)
         try:
             entry = LedgerEntry.model_validate_json(
                 extra="forbid", json_data=line, strict=True
@@ -207,10 +214,13 @@ def _read_rows(
         )
         entries.append(entry)
         separator = b"" if line.endswith(b"\n") else b"\n"
+    sha256 = digest.hexdigest()
+    publication._check_read(path=path, sha256=sha256, stat=opened)
     return Ledger(
         _fragment=fragment,
         _hashes=hashes,
         _separator=separator,
+        _version=publication._FileObservation(sha256=sha256, stat=opened),
         damage=damage,
         entries=entries,
     )
@@ -232,7 +242,9 @@ def _sync_rows(*, ledger: "Ledger", path: Path) -> Generator[None]:
     with os.fdopen(fd=descriptor, mode="r+b") as handle:
         publication._ledger_file(descriptor=descriptor, path=path)
         opened = os.fstat(descriptor)
-        if publication._ledger_version(opened) != ledger._version:
+        if ledger._version is None or not ledger._version.matches(
+            now=opened, path=path
+        ):
             raise OutputError("The ledger changed before syncing.")._for_display()
         os.fsync(descriptor)
         yield
@@ -240,20 +252,56 @@ def _sync_rows(*, ledger: "Ledger", path: Path) -> Generator[None]:
         # A receipt or a durable record of uncertainty now covers the last line.
         publication._check_ledger(path.with_name(publication._CHECKPOINT))
         publication._ledger_file(descriptor=descriptor, path=path)
-        if publication._ledger_version(os.fstat(descriptor)) != ledger._version:
+        if not ledger._version.matches(now=os.fstat(descriptor), path=path):
             raise OutputError(
                 "The ledger changed during reconciliation."
             )._for_display()
-        if ledger._fragment is not None:
-            end = opened.st_size - ledger._fragment.size
-            handle.truncate(end)
-            os.fsync(descriptor)
-            if os.fstat(descriptor).st_size != end:
-                raise OutputError("Cannot confirm the ledger boundary.")._for_display()
-        elif ledger._separator:
-            handle.seek(0, os.SEEK_END)
-            _append_bytes(data=ledger._separator, handle=handle, offset=opened.st_size)
-        publication._finish_ledger(descriptor=descriptor, entry=None, path=path)
+        if ledger._fragment is not None or ledger._separator:
+            cut = ledger._fragment.size if ledger._fragment is not None else 0
+            verified = _write_tail(
+                data=ledger._separator,
+                handle=handle,
+                offset=opened.st_size - cut,
+                opened=opened,
+                path=path,
+            )
+            publication._finish_ledger(
+                descriptor=descriptor, entry=None, path=path, verified=verified
+            )
+
+
+def _write_tail(
+    *,
+    data: bytes,
+    handle: BinaryIO,
+    offset: int,
+    opened: os.stat_result,
+    path: Path,
+) -> publication._FileObservation:
+    """Confirm both the retained rows and the exact change to the end of the file."""
+
+    descriptor = handle.fileno()
+    expected = _ledger_digest(handle=handle, size=offset, tail=data)
+    publication._ledger_file(descriptor=descriptor, path=path)
+    if opened.st_size:
+        publication._check_ledger(path)
+    if not publication._same_file(before=opened, now=os.fstat(descriptor)):
+        raise OutputError("The ledger changed before the write.")._for_display()
+    if data:
+        handle.seek(offset)
+        if handle.write(data) != len(data):
+            raise OutputError("Incomplete ledger write.")._for_display()
+    else:
+        handle.truncate(offset)
+    handle.flush()
+    os.fsync(descriptor)
+    written = os.fstat(descriptor)
+    if (
+        written.st_size != offset + len(data)
+        or _ledger_digest(handle=handle, size=written.st_size) != expected
+    ):
+        raise OutputError("Cannot confirm the ledger write.")._for_display()
+    return publication._FileObservation(sha256=expected, stat=written)
 
 
 @dataclass(frozen=True)
@@ -273,7 +321,9 @@ class Ledger:
     _fragment: _Fragment | None = field(default=None, compare=False, repr=False)
     _hashes: dict[str, str] = field(default_factory=dict, compare=False, repr=False)
     _separator: bytes = field(default=b"", compare=False, repr=False)
-    _version: tuple[int, ...] = field(default=(), compare=False, repr=False)
+    _version: publication._FileObservation | None = field(
+        default=None, compare=False, repr=False
+    )
 
     @property
     def spent_usd(self) -> Decimal:
@@ -310,7 +360,7 @@ def append_entry(*, entry: LedgerEntry, path: Path) -> str:
     """
 
     line = entry.model_dump_json().encode("utf-8")
-    with publication._LEDGER_LOCK:
+    with publication._ledger_lock():
         previous = publication._check_ledger(path)
 
         # A late link must never cause creation of its target outside the folder.
@@ -329,8 +379,7 @@ def append_entry(*, entry: LedgerEntry, path: Path) -> str:
             opened = os.fstat(descriptor)
             if (previous is None and opened.st_size) or (
                 previous is not None
-                and publication._ledger_version(previous)
-                != publication._ledger_version(opened)
+                and not publication._same_file(before=previous, now=opened)
             ):
                 raise OutputError("The ledger changed before opening.")._for_display()
             publication._ledger_file(descriptor=descriptor, path=path)
@@ -350,15 +399,16 @@ def append_entry(*, entry: LedgerEntry, path: Path) -> str:
                             "Duplicate attempt in cost.jsonl."
                         )._for_display()
 
-            publication._ledger_file(descriptor=descriptor, path=path)
-            if publication._ledger_version(opened) != publication._ledger_version(
-                os.fstat(descriptor)
-            ):
-                raise OutputError(
-                    "The ledger changed before the append."
-                )._for_display()
-            _append_bytes(data=line + b"\n", handle=handle, offset=end)
-            publication._finish_ledger(descriptor=descriptor, entry=entry, path=path)
+            verified = _write_tail(
+                data=line + b"\n",
+                handle=handle,
+                offset=end,
+                opened=opened,
+                path=path,
+            )
+            publication._finish_ledger(
+                descriptor=descriptor, entry=entry, path=path, verified=verified
+            )
         return publication._digest(line)
 
 
@@ -383,7 +433,7 @@ def read_ledger(path: Path, *, first_attempts: Set[str] = frozenset()) -> Ledger
         If a complete record is damaged or the file is not recognizable.
     """
 
-    with publication._LEDGER_LOCK:
+    with publication._ledger_lock():
         stat = publication._check_ledger(path=path, reading=True)
         if stat is None:
             return Ledger(damage=None, entries=[])
@@ -392,9 +442,7 @@ def read_ledger(path: Path, *, first_attempts: Set[str] = frozenset()) -> Ledger
         try:
             descriptor = os.open(flags=flags, path=path)
             with os.fdopen(fd=descriptor, mode="rb") as handle:
-                if publication._ledger_version(stat) != publication._ledger_version(
-                    os.fstat(descriptor)
-                ):
+                if not publication._same_file(before=stat, now=os.fstat(descriptor)):
                     raise OutputError(
                         "cost.jsonl changed before reading."
                     )._for_display()
@@ -404,7 +452,6 @@ def read_ledger(path: Path, *, first_attempts: Set[str] = frozenset()) -> Ledger
         except OSError:
             raise OutputError("Cannot read cost.jsonl.")._for_display() from None
         current = publication._check_ledger(path=path, reading=True)
-        version = publication._ledger_version(stat)
-        if publication._ledger_version(current) != version:
+        if rows._version is None or not rows._version.matches(now=current, path=path):
             raise OutputError("cost.jsonl changed while reading.")._for_display()
-        return replace(rows, _version=version)
+        return rows

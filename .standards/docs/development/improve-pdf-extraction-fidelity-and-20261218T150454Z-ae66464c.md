@@ -6,7 +6,7 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 # Development Plan
 
 `Cycle`: `improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c` `Mode`:
-`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `PROPOSED`
+`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `COMPLETE`
 `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`: `NONE`
 
 ## Implementation Contract
@@ -18,7 +18,20 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 - `Request`:
   `Preserve PDF evidence across the nine issues, 32 open review findings and 27 additional cases. Keep recovery specific to an authorized PDF. Preserve coverage, actual requests and mixed-provider spend. Resume unchanged results in the selected folder by content. Match numeric citations at printed positions. Require approval of this revision before implementation.`
 
-**Proposed recovery after the design revision**
+**T-5 during full testing**
+
+[DEV-021](#dev-021--protect-inputs-before-any-output-operation) corrected
+T-5, [temporary edits during a read](#bytes-used-during-a-read) and
+[edits with unchanged file times](#edits-with-unchanged-file-times).
+On [cancellation](#publication-after-cancellation) the call waits for
+the report writer to finish.
+[DEV-024](#dev-024--withdraw-the-old-report-while-ownership-is-known)
+withdraws proven stale HTML after [edits during report publication](#edits-during-report-publication).
+It also [retains ownership when deletion fails](#interrupted-report-withdrawal).
+All 82 approved steps are complete. Resume
+[Tester's third suspended assignment](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#suspended-assignment-3).
+
+**Approved recovery after the design revision**
 
 [Resume the fourth suspended assignment](#recovery-at-4a8e028) with
 [the revised folder rule](../specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#output-folder-as-the-trust-boundary-t-4)
@@ -41,10 +54,15 @@ requirements and checks except where this revision replaces them.
 5. [DEV-018](#dev-018--reconcile-the-full-run-with-its-estimate-and-saved-work)
    reconciles both changes with saved corrections, costs and publication.
 
-Approval covers this order, the changed fields and locked `tony`. Begin only
-DEV-021 on approval. Pause after each step while work remains. Keep `STEPWISE`,
-`AFTER_IMPLEMENTATION`, no increment and `FULL_DELIVERABLE`. No live requests,
-spending, concealed content recovery or automatic commits.
+The user approved the five-step revision at `a32baeb` (plan SHA-256 prefix
+`e4b5a99be7792328`), including the changed index fields and locked `tony`. The
+user continued through DEV-018. Two further checks corrected DEV-017 for
+[ranges and separators](#major-issue-check-of-the-five-corrections) and
+[grouped decimals](#recheck-after-the-range-correction). All 82 approved steps
+are done. Resume independent full testing with these corrections and the
+[DEV-018 results](#dev-018--reconcile-the-full-run-with-its-estimate-and-saved-work).
+Keep `STEPWISE`, `AFTER_IMPLEMENTATION`, no increment and `FULL_DELIVERABLE`. No
+live requests, spending, concealed content recovery or automatic commits.
 
 **Previous recovery after full verification began**
 
@@ -3439,7 +3457,7 @@ transport.
 
 ### DEV-021 — Protect inputs before any output operation
 
-`Status`: `PENDING` `Depends On`: `DEV-020` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-020` `Acceptance`:
 `AC-003, AC-005, AC-017, AC-025, AC-027, AC-028`
 
 Batch 4 · I-37, I-40
@@ -3482,6 +3500,635 @@ bytes with a change in place, including a reformatted schema. Check the affected
 operation stops before its next send or write. Inspect hashes and charges.
 Exercise legitimate parallel completions, a normal rename, cancellation and a
 second call with fresh observations.
+
+**Developer results for publication after cancellation**
+
+- **One major defect.** The checks for one call must last until its
+  final writer stops. On [the incoming source](#publication-after-cancellation)
+  paused the HTML worker at entry. Canceled and awaited `arun`, then
+  released the worker. It still changed `current.json` and `report.html`.
+  Repeated at the report rename and saved a new report after receiving
+  `CancelledError`. The old worker overwrote it. Both runs used the
+  two-page 1965 scan and eight local model requests each.
+- **Cause and correction.** Canceling an await of `asyncio.to_thread`
+  could end the publication session while the thread was still writing.
+  Traced the background calls in the pipeline, accounting, uploads,
+  model dispatch and rendering. Ledger changes already wait for settlement.
+  The PDF worker closes on its own thread after pending jobs, including
+  during repeated cancellation. In `src/pydelity/pipeline/runner.py`,
+  `_write_report` now submits the HTML and index work to that same
+  worker after the images. The event loop can still run. A caller
+  canceling during publication can wait for the current write. The
+  report does not change a run status that was already saved.
+- **After.** With the writer held at entry and at the rename, two
+  cancellation requests left the task waiting until release. The caller
+  received `CancelledError` after the writer stopped. In seven separate
+  copies, covered image, HTML and index publication, a write failure with
+  and without cancellation, and a new file at the report destination.
+  Observed zero renames after return. The unexpected file survived.
+  Edits after return remained intact. Each copy retained all eight rows
+  with no unresolved charge. After removing the scratch edit, each
+  resumed with zero requests and no pending writes.
+- **Read costs.** With 24 synthetic pages, an 8 MiB PDF and eight
+  requests in flight, extraction took 8.74 seconds, including 1.54
+  seconds comparing the PDF. All 25 rows matched their receipts. Reuse
+  took 2.14 seconds with zero sends. The 390 PDF comparisons read
+  about 3.05 GiB of logical data. A second trace with a 1 MiB PDF
+  attributed 321 to 107 writes, checking before staging, before rename
+  and after installation. Another 50 surrounded the 25 intent writes.
+  These cover distinct opportunities for edits. Kept the checks.
+  The overhead grows with file size and write count. These timings
+  reflect local scratch runs alongside the suite.
+- **Checks.** At `a32baeb` in `/Users/tzz/Projects/private/idi/pydelity`
+  on macOS and Python 3.13.9, `git diff HEAD -- src | shasum -a 256`
+  gives `9eebf3966f0e43618a2ba599bf571a82b65eed01b099c76cb5ee0a745c73492c`.
+  Verified the editable install uses the working runner. Ran the
+  reproduction below and all three earlier T-5 examples. Repeated
+  the 20 confirmation edits and swaps, links, collisions, refusal
+  and the 17 Z, AA and AF cases with the earlier results. Used the
+  probe launcher, pytest and static commands under **Developer results
+  for T-5**, with formatting and docstring coverage on the runner.
+  700 passed with 51 warnings in 209.43 seconds, excluding ten
+  recovery cases. 124 doctests passed, one skipped, five warnings.
+  Ruff, ty, interrogate and the diff check passed. No live calls,
+  spend, concealed content recovery, real sync client, Windows or CI
+  run. The change does not lock out other writers during a call.
+
+**Run the report cancellation check offline**
+
+From the repository root, use the 1965 scan and a local stand-in.
+Expect `returned early False`, `writer finished True` and
+`extra requests 0`. The first run sends eight requests to the stand-in.
+The repeat uses the results in the temporary folder. Cost USD 0.
+
+```sh
+sed -n '/^# Begin offline report cancellation$/,/^# End offline report cancellation$/p' .standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md | env PYTHONPATH=src .venv/bin/python -B -
+```
+
+```python
+# Begin offline report cancellation
+import asyncio
+import os
+import threading
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
+from unittest.mock import patch
+
+import pydelity
+from pydelity.pipeline import runner
+from tests.conftest import canned_answers, pdf_path
+from tests.fixtures.mock_providers import MockProviders
+
+name = "irs_form_1040a_1965_scan.pdf"
+pdf = pdf_path.__wrapped__()(name)
+answers = canned_answers.__wrapped__()(name)
+entered = threading.Event()
+release = threading.Event()
+finished = threading.Event()
+write = runner._report_files
+
+
+def _pause(**kwargs: Any) -> Path:
+    """Hold the report writer until the caller cancels the task."""
+
+    entered.set()
+    if not release.wait(10):
+        raise TimeoutError("The caller did not release the writer")
+    try:
+        return write(**kwargs)
+    finally:
+        finished.set()
+
+
+async def _check(folder: Path) -> None:
+    """Confirm that the output folder is safe to use after cancellation."""
+
+    with patch.object(runner, "_report_files", _pause):
+        task = asyncio.create_task(
+            pydelity.arun(output_dir=folder, pause=False, pdf=pdf)
+        )
+        try:
+            assert await asyncio.to_thread(entered.wait, 30)
+            assert task.cancel()
+            await asyncio.sleep(0.1)
+            print("returned early", task.done())
+            assert not task.done()
+        finally:
+            release.set()
+        try:
+            await task
+        except asyncio.CancelledError:
+            assert finished.is_set()
+            print("writer finished", finished.is_set())
+        else:
+            raise AssertionError("Cancellation did not reach the caller")
+    before = len(mock.requests)
+    result = await pydelity.arun(output_dir=folder, pause=False, pdf=pdf)
+    assert pydelity.load(folder) == result and (folder / "report.html").exists()
+    print("extra requests", len(mock.requests) - before)
+    assert before == len(mock.requests)
+
+
+with TemporaryDirectory() as root, MockProviders(**answers) as mock:
+    with patch.dict(clear=True, in_dict=os.environ, values=mock.environment()):
+        asyncio.run(_check(Path(root) / "out"))
+# End offline report cancellation
+```
+
+**Developer results for edits with unchanged file times**
+
+- **One major defect.** The earlier check compares the bytes a reader
+  used. The later decision to spend, replace, delete or publish could
+  still rely on a previous read if the file times matched. Opened a
+  shared writable memory map, saved the original bytes through it, then
+  changed bytes in the same mapping. Verified the change with another
+  read. File identity, size, modification time and status change time
+  stayed the same on this Mac. No simulated timestamps.
+- **Before.** With [the incoming source](#edits-with-unchanged-file-times),
+  lowered `max_cost` from 9.000001 to 0.000001 during confirmation.
+  Separately changed the PDF. Both runs completed with eight model
+  requests and an upload each. Editing either file during the first
+  response also allowed all eight requests. Changing the trailing
+  whitespace of `cost_state.json` after appending the first row let the
+  call replace the edit and continue. As controls, a change to
+  `pdf_facts.json` at confirmation or a ledger change during a response
+  already stopped the affected work when the file was read again.
+- **Correction.** In `src/pydelity/pipeline/current.py`,
+  `_FileObservation.matches` now checks each known digest through a
+  verified handle, including when times match. Kept the separate check
+  on the actual bytes read. An edit can disappear before the next check.
+  Before the first permitted read a time change can still stop selection.
+  Never open a schema early to obtain a digest. No changes to permission,
+  schemas, saved data formats, retry rules or pricing.
+- **After.** The two confirmation edits stopped with `ConfigError` and
+  zero requests. Each input edit during the first response left one
+  matching receipt and stopped the next send. The checkpoint edit
+  survived with one open attempt and the first ledger row. Both `load`
+  and `estimate` recognized the response with no writes. The next
+  `measure` saved one matching receipt, no open attempt and no history
+  gap without resending. Saving identical settings through the map
+  retained all eight receipts. Editing the report just before removal
+  preserved it and stopped the call before spending. Interrupting
+  `measure` just before and just after the facts rename left one pending
+  write in each case. A repeat cleared each safely without a request.
+- **Concurrent accounting.** Separately held a different valid checkpoint
+  only during a read. At intent verification, settlement and receipt
+  verification, the calls stopped after zero, one and one sends.
+  Read-only load and estimate agreed on one, one and zero unresolved
+  attempts. A capped retry sent nothing in both uncertain cases. With
+  14 synthetic pages and up to eight workers, injected the same fault
+  during admission and settlement. The final send counts stayed at
+  three and nine, respectively, including calls already in flight.
+  Every attempt had a matching row and receipt or remained unresolved.
+  Counted delayed mock responses after the local server finished.
+- **Regression controls.** All 18 transient cases reached the actual
+  readers. The report image change withheld only HTML. No extra sends.
+  All 12 metadata cases across the three provider stand-ins retained
+  eight receipts each. With 24 pages, eight requests in flight and
+  330 timestamp updates, all 25 rows matched their receipts. Free reuse
+  sent nothing. Repeated the 20 confirmation changes and swaps, links,
+  collisions, refusal, temporary writes, 92 rename touches, ledger
+  repair and append, and the 17 Z, AA and AF cases. Results agree with
+  the earlier check.
+- **Cost of rechecking.** On the same 24 synthetic pages without the
+  timestamp updates, timed one extraction and one repeat on each source.
+  Extraction took 5.84 then 6.49 seconds. Reuse took 1.91 then 1.94.
+  The corrected first call compared about 74 MB across 8,400 checks
+  of files with digests, including 390 checks of the small PDF.
+  Large PDFs and output folders can take substantially longer. These
+  local timings do not predict that cost. A verified read cannot lock
+  out another writer between filesystem operations.
+- **Reproduction and checks.** In `/Users/tzz/Projects/private/idi/pydelity`
+  on macOS and Python 3.13.9, `git diff HEAD -- src | shasum -a 256`
+  gives `947da5b0143c9f66b916a87cc6923af9d2c3cd36f14cf935b532484e9df018cb`.
+  Verified the editable install uses this working file. Ran the example
+  below and the probe launcher, pytest and static commands recorded
+  under **Developer results for T-5**. Used the same four paths for
+  formatting and docstring coverage as the previous recheck. 700 passed
+  with 51 warnings in 224.71 seconds alongside other checks, excluding
+  ten recovery cases. 124 doctests passed, one skipped, five warnings.
+  Ruff, ty, interrogate and the diff check passed. No live service,
+  spend, concealed content recovery, Windows, real sync client or CI run.
+
+**Run the mapped edit check offline**
+
+From the repository root, lower the spending limit in a temporary file
+during confirmation. Expect `ConfigError requests 0` and the edit
+preserved. This Mac printed `same times True`. A filesystem that updates
+either time can print `False` and must also refuse the changed file.
+The scan uses local stand-ins. Cost USD 0.
+
+```sh
+sed -n '/^# Begin offline mapped edit$/,/^# End offline mapped edit$/p' .standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md | env PYTHONPATH=src .venv/bin/python -B -
+```
+
+```python
+# Begin offline mapped edit
+import asyncio
+import mmap
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from pydelity import ConfigError
+from pydelity.api import arun_with_questions
+from tests.conftest import canned_answers, pdf_path
+from tests.fixtures.mock_providers import MockProviders
+
+name = "irs_form_1040a_1965_scan.pdf"
+pdf = pdf_path.__wrapped__()(name)
+answers = canned_answers.__wrapped__()(name)
+with TemporaryDirectory() as folder, MockProviders(**answers) as mock:
+    config = Path(folder) / "config.yaml"
+    original = b"pause: false\nmax_cost: 9.000001\n"
+    lower = original.replace(b"9.000001", b"0.000001")
+    config.write_bytes(original)
+    with config.open("r+b") as stream, mmap.mmap(stream.fileno(), 0) as edit:
+        edit[:] = original
+
+        def _confirm(estimate: object) -> bool:
+            """Lower the limit in the existing file while the question is open."""
+
+            before = config.stat()
+            edit[:] = lower
+            after = config.stat()
+            print("same times", (before.st_mtime_ns, before.st_ctime_ns)
+                  == (after.st_mtime_ns, after.st_ctime_ns))
+            return True
+
+        with patch.dict(clear=True, in_dict=os.environ, values=mock.environment()):
+            try:
+                asyncio.run(arun_with_questions(
+                    config=config, confirm=_confirm,
+                    decide_over_max_cost=lambda _: False,
+                    output_dir=Path(folder) / "out", pdf=pdf,
+                ))
+            except ConfigError:
+                print("ConfigError requests", len(mock.requests))
+            else:
+                raise AssertionError("Expected the edited settings to stop dispatch")
+            assert config.read_bytes() == lower and not mock.requests
+# End offline mapped edit
+```
+
+**Developer results for the additional check of T-5**
+
+- **One major defect.** With a stable open file, the initial and final
+  path checks could agree on version A while a reader used version B.
+  Repeating a read when the timestamps change within the read misses
+  this case. A second writer can restore A just after the handle closes.
+  [The first check](#t-5-during-a-call) compared persistent edits,
+  replacements and metadata. It did not cover a different version held
+  throughout the read.
+- **Before and after.** On source diff `f7b1f6605c999807`, temporarily
+  changing `max_cost` from 0.000001 to 9.000001 made the 1965 scan run
+  complete with eight local model requests and one upload. The unchanged
+  limit refused all sends. A transient checkpoint hid the only unresolved
+  attempt from `load`. A temporarily invalid page caused one extra
+  request and replacement. On `f4c077dd9b6c3562` the settings fail with
+  `ConfigError`. Both other reads fail with `OutputError`. No new sends,
+  and all three original files remain intact.
+- **Correction.** In `src/pydelity/pipeline/current.py` compare the
+  identity and digest of the bytes actually read with the original
+  observation before using the result. `config/loading.py` checks the
+  raw settings before UTF-8 decoding. `utils/files.py` covers saved files,
+  both schema choices and the checkpoint. A newly written file is checked
+  directly against the intended bytes before adopting it.
+  `costs/ledger.py` supplies the digest already computed while reading the
+  exact rows and tail. The PDF already checks the digest of its retained
+  snapshot. No change to public settings, stored records, pricing or
+  permission.
+- **Other readers.** Used two handles on the same temporary file. Wrote
+  a different version of equal length for the whole reader lifetime and
+  restored the original before the next path check. Covered the PDF,
+  symlinked JSON and hard-linked YAML settings with CRLF, both schema
+  choices, page, ledger, checkpoint, index, run, facts, survey, upload
+  cache, document, schema notes, domain and coverage. All stopped before
+  dispatch. A changed survey exercised the upload cache because a free
+  repeat did not read it beyond the initial hash. A changed report image
+  stopped report publication alone. Its original bytes survived and the
+  next run completed without a request. No other major defect,
+  redundancy or contradiction found in this correction.
+- **Controls.** All 12 metadata changes across the three providers
+  retained eight rows and eight receipts apiece. The 24-page run had
+  eight requests in flight and 325 timestamp updates. All 25 responses
+  had matching receipts and the repeat sent nothing. The 20 permanent
+  edits and identical replacements at confirmation, link and collision
+  controls, refusal, temporary writes, 92 rename touches, ledger append
+  and repair, and 17 Z, AA and AF cases matched the earlier results.
+- **Reproduction and checks.** From `/Users/tzz/Projects/private/idi/pydelity`
+  at `a32baeb`, `git diff HEAD -- src | shasum -a 256` gives
+  `f4c077dd9b6c356295a20fb11e082576340e4ed1d9fd20d1701e99755aec172b`.
+  Confirmed the editable install used all four files. Ran the settings
+  example below and the same Python probe launcher, pytest commands,
+  doctests, Ruff, ty, interrogate and diff check recorded under
+  **Developer results for T-5** below. Formatting and docstring coverage
+  used the four files above. 700 passed with 51 warnings in 155.44
+  seconds, excluding ten recovery cases. 124 doctests passed, one skipped,
+  five warnings. All static checks passed.
+- **Limits.** macOS and Python 3.13.9 only. No live calls, spending,
+  concealed content recovery, real sync client, Windows or CI run.
+  Verifying a buffer does not lock out other writers between operations.
+  A change before the first permitted read can still stop setup. Checks
+  that only inspect a path between reads still depend on observable file
+  identity, size, link count and time changes.
+
+**Run the settings check offline**
+
+From the repository root, use the committed scan and local stand-ins.
+The first run saves the original bytes again and reaches the budget
+refusal. The second substitutes a higher limit just for the read.
+Expect `BudgetExceededError requests 0` then `ConfigError requests 0`.
+Cost USD 0. The settings and outputs are temporary.
+
+```sh
+sed -n '/^# Begin offline settings read$/,/^# End offline settings read$/p' .standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md | env PYTHONPATH=src .venv/bin/python -B -
+```
+
+```python
+# Begin offline settings read
+import os
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any, IO
+from unittest.mock import patch
+
+import pydelity
+from tests.conftest import canned_answers, pdf_path
+from tests.fixtures.mock_providers import MockProviders
+
+name = "irs_form_1040a_1965_scan.pdf"
+pdf = pdf_path.__wrapped__()(name)
+answers = canned_answers.__wrapped__()(name)
+with TemporaryDirectory() as folder, MockProviders(**answers) as mock:
+    config = Path(folder) / "config.yaml"
+    saved = b"max_cost: 0.000001\npause: false\n"
+    config.write_bytes(saved)
+    original = Path.open
+
+    @contextmanager
+    def _open(path: Path, *args: Any, **kwargs: Any) -> Iterator[IO[Any]]:
+        """Keep a temporary version in place only while reading settings."""
+
+        with original(path, *args, **kwargs) as handle:
+            if path != config:
+                yield handle
+                return
+            with original(buffering=0, mode="r+b", self=config) as writer:
+                writer.write(version)
+                try:
+                    yield handle
+                finally:
+                    writer.seek(0)
+                    writer.write(saved)
+
+    with patch.dict(clear=True, in_dict=os.environ, values=mock.environment()):
+        for version in (saved, saved.replace(b"0.000001", b"9.000001")):
+            try:
+                with patch.object(Path, "open", _open):
+                    pydelity.run(config=config, output_dir=Path(folder) / "out", pdf=pdf)
+            except pydelity.PydelityError as error:
+                print(type(error).__name__, "requests", len(mock.requests))
+# End offline settings read
+```
+
+**Developer results for T-5**
+
+- **Reproduction.** On [the incoming source](#t-5-during-a-call), the
+  two-page 1965 form completed with eight local model requests and eight
+  receipts. During reply four, changed permissions on the PDF, settings or
+  `pdf_facts.json`, saved `current.json` again in place, touched
+  `cost.jsonl` or set `com.apple.lastuseddate#PS` on `cost_state.json`.
+  All six runs stopped. The first four recorded four receipts. The last
+  two recorded three and left an attempt open.
+- **Cause and correction.** The file, ledger and checkpoint checks all
+  treated a change in either file time as proof of an edit. Under
+  `src/pydelity/`, `pipeline/current.py` now remembers identity, size,
+  link count and the original digest for a regular file during a call.
+  It uses the PDF snapshot and verified writes. A time change triggers a
+  byte comparison. Only a match refreshes the times. `utils/files.py`
+  checks the open handle against the path and repeats the read on that
+  handle if times change during it. `costs/accounting.py` uses this for
+  the checkpoint. `costs/ledger.py` checks complete rows, separators and
+  any fragment. It verifies the retained prefix and intended tail together
+  before accepting an append or repair. No change to saved formats.
+- **First callback.** At source diff `39e774157d131e92`, touching the PDF
+  or supplied schema from the “Settings OK” log handler still stopped
+  measurement. Neither had been read. Moved that message from `api.py`
+  to `pipeline/runner.py` after opening the PDF and checking permission
+  for the schema. The call rechecks the inputs before accounting.
+  All three input touches now pass. A same-size edit to each still
+  stops with `ConfigError`.
+- **Assessed source.** In `/Users/tzz/Projects/private/idi/pydelity` on macOS
+  with Python 3.13.9, `git diff HEAD -- src | shasum -a 256` gives
+  `f7b1f6605c9998076a2c6d821b2aa2e717c23dd6cd49120f266acbc95146377d`.
+  The editable install uses all six working files. Tests and upstream
+  inputs retain the [incoming hashes](#t-5-during-a-call). Ran
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -c '<probe>'`
+  with temporary folders, fixture copies, synthetic pages, blocked
+  external connections, loopback stand-ins and supplementary rendering
+  disabled. The runnable example below covers the fourth response.
+- **Costs and reuse.** All 12 injections across the three providers
+  completed with eight requests, eight rows, eight receipts and no open
+  attempt. Included page, upload and run records, a settings resave and
+  the macOS attribute. Load matched the result, estimate preserved
+  hashes and repeat sent nothing. With 24 blank pages, eight requests
+  in flight and 325 timestamp updates, all 25 responses had distinct
+  attempts and matching row hashes. No gaps or new requests on repeat.
+- **Content and identity.** At confirmation edited a byte and restored
+  the modification time, then separately swapped in an identical copy.
+  Covered PDF, settings, supplied and editable schemas, index, facts,
+  page, report image, ledger and checkpoint. All 20 stopped before any
+  send and preserved the changed file. Four added links, seven input
+  collisions, a new file at a vacant destination, a replaced directory
+  and a schema reformat also stopped. Touching either schema succeeded.
+  A decline after a touch sent nothing. A restored page and a renamed
+  copy loaded, estimated and resumed free between calls.
+- **Writes and interruptions.** A touch during reading or just before
+  rename passed. An edit or swap stopped and preserved the unexpected
+  temporary file. Updated timestamps after all 92 renames in one run.
+  All eight responses survived. Touched the ledger during sync. A lost
+  newline restored all eight rows, a torn final row kept seven and one
+  gap, and an append added only the ninth row. Repeats sent nothing.
+  An edit or swap during repair and a retained-row edit during append
+  stopped without another send. All 17 Z, AA and AF controls matched
+  the incoming behavior across cancellation, failed preparation, partial
+  pages, settings changes and retained review issues.
+- **Commands.** `.venv/bin/python -B -m pytest -q -n 5 -p no:cacheprovider -m 'not costs-money' --disable-warnings --show-capture=no --tb=line --ignore=tests/pydelity/extracting/test_replay.py -k 'not test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant and not test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models and not test_a_run_without_permission_never_reuses_recovered_results and not test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest'`
+  gave 700 passes and 51 warnings in 150.97 seconds. Excluded ten recovery cases.
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider --doctest-modules src --disable-warnings --tb=line --show-capture=no`
+  gave 124 passes, one skip and five warnings.
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ty check src --output-format concise`, `git diff --check HEAD`,
+  `.venv/bin/ruff format --no-cache --diff` and
+  `.venv/bin/interrogate -c /dev/null -f 100` passed. The last two used the
+  six files above. No live calls, spend or concealed content recovery.
+- **Limits.** Before the first permitted read, a change without proof of
+  matching bytes still stops setup. Checks add local reads and cannot
+  exclude races between filesystem operations or detect every edit that
+  leaves both time fields unchanged. No real sync client, Windows or CI
+  run here. Independent full verification remains with Tester.
+
+**Run the metadata check offline**
+
+From the repository root, expect a completed run, eight model requests,
+eight rows, eight receipts, zero open attempts and zero new requests on
+repeat. This uses a temporary copy of the fixture and local stand-ins.
+Cost USD 0.
+
+```sh
+sed -n '/^# Begin offline metadata check$/,/^# End offline metadata check$/p' .standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md | env PYTHONPATH=src .venv/bin/python -B -
+```
+
+```python
+# Begin offline metadata check
+import json
+import os
+import shutil
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+import pydelity
+from tests.conftest import canned_answers, pdf_path
+from tests.fixtures.mock_providers import MockProviders, Provider, _Reply
+
+name = "irs_form_1040a_1965_scan.pdf"
+answers = canned_answers.__wrapped__()(name)
+with TemporaryDirectory() as folder, MockProviders(**answers) as mock:
+    pdf = Path(folder) / "input.pdf"
+    out = Path(folder) / "out"
+    shutil.copyfile(dst=pdf, src=pdf_path.__wrapped__()(name))
+    reply = mock._model_reply
+    calls = []
+
+    def _touch_and_reply(
+        *, body: dict[str, object], path: str, provider: Provider
+    ) -> _Reply:
+        """Update the timestamps while the fourth reply is in flight."""
+
+        calls.append(1)
+        if len(calls) == 4:
+            pdf.touch()
+            for filename in ("pdf_facts.json", "cost.jsonl", "cost_state.json"):
+                (out / filename).touch()
+        return reply(body=body, path=path, provider=provider)
+
+    mock._model_reply = _touch_and_reply
+    with patch.dict(clear=True, in_dict=os.environ, values=mock.environment()):
+        result = pydelity.run(output_dir=out, pause=False, pdf=pdf)
+        state = json.loads((out / "cost_state.json").read_bytes())
+        print(result.record.status, "model requests", len(calls),
+              "rows", len(result.ledger), "receipts", len(state["receipts"]),
+              "open", len(state["open_attempts"]))
+        before = len(mock.requests)
+        pydelity.run(output_dir=out, pause=False, pdf=pdf)
+        print("new requests on repeat", len(mock.requests) - before)
+# End offline metadata check
+```
+
+**Developer results for the approved recovery**
+
+- The user approved the five steps and locked `tony` at `a32baeb`. This
+  continuation covers DEV-021 only. Started clean at
+  `a32baeb79275547b38572c59956e7d4a99b4ceff` on `tz6/evals`. Ran from
+  `/Users/tzz/Projects/private/idi/pydelity` on macOS with Python 3.13.9. The
+  SHA-256 of `git diff HEAD -- src` is
+  `9387091312a59bcce3d80244bff2fa5465e5a3bcb7841ce586a5e6f154af0ee6`. Only this
+  plan and `.standards/STATE.md` also changed.
+- **Cause.** Most paths were checked against what existed at the next use. A
+  replacement or a file created at a previously vacant destination could pass.
+  At entry, replacing a PDF or configuration with identical bytes or adding a
+  report or page directory during confirmation allowed nine local requests each,
+  including upload. A supplied schema swap allowed eight. The index already
+  stopped an identical swap with zero requests.
+- **Change.** Under `src/pydelity/`, `api.py`, `config/loading.py` and
+  `utils/pdf.py` protect input selection through reading. `pipeline/current.py`
+  retains file and directory identities or absence in the call. `utils/files.py`
+  and `proposing/validators.py` share the checked reader. The writer checks the
+  handle, path and bytes before recording a temporary file, before rename and
+  after installation. Only verified changes update the expected state.
+  Inspection uses the same checks. Observations expire on exit.
+- `pipeline/runner.py`, `costs/budget.py`, `providers/ledger_model.py` and
+  `providers/uploads.py` check callbacks, planned paths and dispatch.
+  `utils/answers.py`, `extracting/extraction.py`, `verifying/verification.py`,
+  `proposing/domain_schema.py` and `report/images.py` use the same folder
+  creation and removal checks. The existing schema failure path can still
+  withdraw stale results and record the failure. It keeps the changed file.
+- **Accounting.** An intermediate check stopped a ledger swap before sending but
+  still changed the report and run record. An earlier row edited during sync
+  also passed the append check. `costs/accounting.py` and `costs/ledger.py` now
+  hold the ledger lock before the call lock. Publication checks both accounting
+  files. Each append or repair compares the retained bytes in bounded blocks and
+  verifies the new tail. A response already received can still settle.
+- **Method.** Ran
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  with temporary Python probes and separately with `pytest.main`. Used the
+  repository's dummy credentials, isolated loopback providers, blocked external
+  connections, disabled supplementary rendering, disposable roots, synthetic
+  PDFs and approved public fixtures under 500 KB. The main probe used
+  `irs_form_1040a_1965_scan.pdf`. Compared local hashes, identities, requests,
+  receipts, ledger bytes and returned and loaded results. No live calls,
+  charges, recovery of concealed material or changes to tests, source PDFs,
+  saved runs or issue reports.
+- **AC and callbacks.** All 34 collisions left the file hashes unchanged and
+  sent no requests. Covered standalone measurement, ordinary and denied runs,
+  overwrite, both inputs at `run.json`, direct names, parent paths, hard links,
+  symlinks in each direction and case aliases on this volume. A separate
+  configuration, supplied proposal and unrelated backup survived normal use,
+  overwrite and free repeat. All 13 confirmation changes, including budget
+  approval, decline, a replaced schema link and a reformat in place, stopped
+  with zero requests.
+- **Timing.** Nine saved-file checks covered answers, images, a directory with
+  the same children, proposal replacement and reformatting, both accounting
+  files, inspection and cleanup. No further sends or ledger changes. Only the
+  two proposal failures changed `run.json` and `current.json`. Four temporary or
+  installed file changes stopped and preserved the unexpected bytes.
+  Interruptions immediately before and after rename resumed on the next call. A
+  new image or page at a vacant path and a change just before upload stopped all
+  sends. A swap after registration allowed only the earlier upload. A PDF swap
+  after the response left one receipt, one row and no open attempt.
+- **Ledger and reuse.** Clean append, missing newline and torn final row
+  retained the expected bytes. Edits and replacements during both append and
+  repair stopped. Claude Opus 5.5, GPT-6.3 Astra and Gemini 4 Carbon each made
+  eight local model requests and one upload. Load and estimate preserved file
+  hashes. Unchanged repeat added no request or ledger row. Z, AA and AF matched
+  the 17 cases run before implementation, including cancellation, forced
+  preparation failure, changed settings and partial selection. Nine R, S, T, U
+  and W cases also passed. Budget refusal preserved the edit and all three
+  wording variants on resume.
+- **Existing tests.** Ran `pytest.main` with
+  `-q -p no:cacheprovider -m "not costs-money" --disable-warnings --show-capture=no --tb=line`
+  and
+  `-k "not test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant and not test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models"`.
+  Under `tests/pydelity/` selected `utils/test_files.py`,
+  `pipeline/test_runner.py`, `proposing/test_domain_schema.py`,
+  `providers/test_ledger_model.py`, `providers/test_uploads.py`,
+  `costs/test_budget.py`, `config/test_loading.py`, `test_api.py`,
+  `utils/test_pdf.py`, `proposing/test_validators.py`, `report/test_html.py`,
+  `extracting/test_extraction.py` and `verifying/test_verification.py`. 270
+  passed with 14 warnings in 286.08 seconds, including concurrent page requests.
+  Excluded the two supplementary view cases.
+- **Local checks.**
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/interrogate -c /dev/null -f 100` on the 17 changed Python files and
+  `git diff --check HEAD` passed. The 270 tests and final probes used source
+  diff `eaa084001d37686f`. Afterward moved one helper into alphabetical order
+  and corrected a docstring. Compared the syntax trees and repeated the six
+  rename and five dispatch cases on the final source. All passed.
+- **Limits and resume.** A check can stop the next operation. It cannot undo a
+  completed write or request or lock out another process between filesystem
+  operations. Checking all known paths and reading retained ledger bytes adds
+  local I/O. Windows, large runs and live services remain untested here. No
+  change to the public API, index format or proof between calls. Keep both
+  recovery frames open and pause before DEV-022. Formal testing and review
+  remain with their owners.
 
 **Evidence before the [proposed recovery](#recovery-at-4a8e028)**
 
@@ -4374,7 +5021,7 @@ identity, damaged-pair withdrawal and a free rebuild from matching answers.
 
 ### DEV-022 — Identify owned writes before cleaning up
 
-`Status`: `PENDING` `Depends On`: `DEV-004` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-004` `Acceptance`:
 `AC-003, AC-005, AC-017, AC-021, AC-027, AC-028, AC-031, AC-034`
 
 Batch 13 · I-55
@@ -4416,6 +5063,102 @@ one file. Compare read-only load and estimate hashes, a normal write, withdrawal
 and cleanup. Repeat with a lookalike backup, changed temp, active input alias,
 wrong role, missing, old or conflicting index and PDF or mode switch. Check the
 exact remnant before and after rename. Repeat DEV-021 swaps with the new index.
+
+**Developer results for the approved recovery**
+
+- **Revision.** The user continued with DEV-022 only. Worked from
+  `/Users/tzz/Projects/private/idi/pydelity` on macOS with Python 3.13.9, branch
+  `tz6/evals`, HEAD `a32baeb79275547b38572c59956e7d4a99b4ceff`. DEV-021 left 17
+  source files, this plan and `.standards/STATE.md` modified. The SHA-256 of
+  `git diff HEAD -- src` changed from
+  `9387091312a59bcce3d80244bff2fa5465e5a3bcb7841ce586a5e6f154af0ee6` to
+  `ca0de0282e8127a6b93a76a49f1c90684e8fb008801c8f98f42c4e068b07339c`. Only
+  `src/pydelity/pipeline/current.py`, `src/pydelity/utils/files.py` and the two
+  workflow records changed in this step.
+- **Cause and fix.** A full copy lost its schema proof and restoring one
+  identical projection answer blocked replacement. Filesystem identities had
+  survived the call in the index and in schema and image comparisons. Now
+  `owned_files` maps each confined relative path to the exact write hash. A
+  pending key identifies the temporary path and its value contains only `file`
+  and `sha256`. Kept provider upload IDs. Checked serialized keys and digests,
+  reader and writer registrations, result roles, dependencies, schema sources,
+  image recipes, PDF and permission. Removed the separate inspection rule and
+  backdated image exception. In-call identity checks still apply.
+- **Interruption.** Kept write hashes after withdrawal and resolved pending
+  writes under the issuing binding. A projection remnant initially survived a
+  normal resume. Cleanup now follows recorded paths throughout the selected
+  tree. The shared root still limits child cleanup to uploads. All 20 snapshots
+  taken before and after real renames passed across ten destinations. Before
+  installing the projection answer, resume needed one projector call. After
+  installation it needed none. Both domain members, the JPEG and HTML needed no
+  new model work. Every repeat was free. Thirteen more cases covered an
+  identical restored temporary file, changed or untracked bytes, backups,
+  aliasing an input, conflicting metadata, duplicate keys, escapes, both files
+  present and PDF switches.
+- **Copies and isolation.** Loading and estimating left file hashes unchanged. A
+  complete copy, separate answer, schema, page, image, HTML and index
+  restorations, a rename and standalone extraction without `run.json` all
+  repeated without requests. A copied run containing page one extracted only
+  page two before the remaining work. A second move with a simulated device
+  change on all 32 known paths needed zero requests and kept the ledger
+  unchanged. A neutral facts snapshot and its copy loaded in a simulated
+  authorized child. A different PDF, mode, root index or child upload claim
+  failed. No root files changed in these child cases.
+- **Replacement.** Absent, old or inconsistent proof could not authorize
+  replacement. Changed private answers, HTML, images and manifests survived. An
+  unrecognized projection answer blocked its projector. Ordinary execution sent
+  nothing. Deliberate overwrite had already sent seven earlier model requests to
+  the stand-in. Missing upload proof blocked dispatch. A changed recorded upload
+  cache warned and uploaded again. A damaged ledger stopped the run. Twelve
+  repairs of noneditable JSON across normal and overwrite runs each warned once.
+  Fixed three regressions that hid missing field names and added a warning for
+  repairs that skipped the reader.
+- **Selection.** Reformatting preserved reuse. A copied-in edit survived and
+  requested only mapping. Missing or conflicting generation evidence, a
+  different PDF's edit, duplicate decoded schema keys and invalid UTF-8 stopped
+  implicit use before requests. Changing the PDF required a fresh proposal.
+  Verified withdrawal of matching HTML, preservation of unrelated HTML and its
+  images, restoration from the retained hash, a missing manifest and backdated
+  JPEGs with matching and changed bytes.
+- **Method.** Ran
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  with temporary probes and separately with `pytest.main`. Used disposable
+  folders, synthetic cases, public fixtures under 500 KB including
+  `irs_form_1040a_1965_scan.pdf`, dummy credentials and isolated loopback
+  stand-ins. Blocked external connections and disabled supplementary rendering.
+  Repeated the 17 Z, AA and AF cases around the changes and nine R, S, T, U and
+  W cases. Cancellation, preparation failure, changed settings, partial
+  selection, rotations, markers and declined spend retained the expected work.
+  All three provider stand-ins repeated without added requests. The DEV-021
+  comparisons passed again across 34 input aliases, 13 callbacks, nine saved
+  file changes, six rename cases and five dispatch and settlement cases.
+- **Tests.** Used
+  `-q -p no:cacheprovider -m "not costs-money" --disable-warnings --show-capture=no --tb=line`
+  and
+  `-k "not test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant and not test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models"`.
+  Selected `utils/test_files.py`, `test_api.py`, `providers/test_uploads.py` and
+  `report/test_html.py` under `tests/pydelity/`, plus `pipeline/test_runner.py`,
+  `proposing/test_domain_schema.py`, `providers/test_ledger_model.py`,
+  `costs/test_budget.py`, `config/test_loading.py`, `utils/test_pdf.py`,
+  `proposing/test_validators.py`, `extracting/test_extraction.py` and
+  `verifying/test_verification.py`. At source diff `fa0b39f08db12616`, 270
+  passed in 282.00 seconds with 17 warnings and the two supplementary view cases
+  excluded. Then moved only the independent `_Pending` class into alphabetical
+  order. Compared the syntax trees and repeated the first four modules. On the
+  final source 63 passed in 60.58 seconds with six warnings and one
+  supplementary view case excluded.
+- **Local checks.**
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/interrogate -c /dev/null -f 100` on the two changed source files
+  and `git diff --check HEAD` passed.
+- **Limits.** No real remount, Windows run, live calls, charges or recovery of
+  obscured material. No changes to tests, fixtures, saved runs or reports. The
+  old index has no migration. A fresh folder may require all requests at full
+  cost. Matching bytes can be replaced or removed. An unrelated file at a
+  recorded noneditable JSON path can be rebuilt. Keep both recovery frames open.
+  Pause before DEV-070. Formal verification and review remain with their owners.
 
 **Evidence before the [proposed recovery](#recovery-at-4a8e028)**
 
@@ -4801,6 +5544,204 @@ Run `report/test_html.py`, `pipeline/test_runner.py`. AK with a standalone
 source switch, same-source resume and interruption after images but before HTML.
 Inspect the normal path and load at each stop, then check regeneration and asset
 identity.
+
+**Developer results for interrupted report withdrawal**
+
+- **One major issue.** On [the incoming source](#interrupted-report-withdrawal)
+  changed the first linked JPEG at the HTML rename, then denied deletion
+  of the stale report. Cleanup discarded the pending write without saving
+  the hash of the installed HTML. The next run completed without replacing
+  the stale HTML, even after restoring the image. Measuring another PDF
+  in a separate copy left that same report at the normal path. Denying
+  deletion after the index committed did preserve the hash.
+- **Correction.** In `src/pydelity/pipeline/current.py`, record ownership
+  of the verified rename before clearing its pending write or rechecking
+  other inputs. Keep pending evidence when a result still needs its
+  replacement committed. Report withdrawal no longer discards pending
+  writes independently. On retry the saved hash identifies the file
+  eligible for removal. Publication still requires successful input checks.
+- **Two failures.** After both the HTML rename and final publication,
+  denied deletion or failed the cleanup index write immediately before
+  or after its rename. All six preserved the edit, separate user copy,
+  paid files and accounting. Load and estimate left the files unchanged.
+  Switching PDFs withdrew stale HTML. Restoring the JPEG and retrying
+  in the original folder published a matching report with no pending
+  writes or further requests. Three cancellations with blocked deletion
+  kept the cancellation, withheld publication and retried free.
+- **Counterexamples.** HTML edited during removal, replaced before
+  retry or edited after a rename whose success was never confirmed
+  survived the PDF switch with all images. A removal that succeeded
+  before raising also recovered. Repeated the 18 publication cases,
+  11 ownership and failure controls, seven cancellation and error cases,
+  the AK switches and the four DEV-021 examples. All passed.
+- **Shared writer.** Changed settings after ten renames across uploads,
+  survey, page, proposal, domain, coverage, JPEG, manifest and the
+  initial and final run records. The first uncommitted run alone gave
+  `load` no results to read, as expected. Both sides of the domain
+  pair stayed together. After restoring settings each run finished
+  with eight model requests in total, eight ledger rows, no open
+  attempt, pending write or replacement, and a free repeat.
+- **Checks.** From `/Users/tzz/Projects/private/idi/pydelity` at
+  `a32baeb`, macOS and Python 3.13.9, `git diff HEAD -- src | shasum -a 256`
+  gives `d76ae0043ed9795eb85b67841a3867b281bf89c7ebd3618b216a95dd4c840081`.
+  Used the probe launcher, pytest and static commands recorded under
+  DEV-021 **Developer results for T-5**. The editable install, format
+  and docstring checks covered `pipeline/current.py` and `pipeline/runner.py`.
+  700 passed, 51 warnings in 226.47 seconds, excluding ten recovery
+  cases. 124 doctests passed, one skipped and five warnings. Ruff, ty,
+  interrogate and diff checks passed. Ran the expanded example below.
+- **Limits.** A denied deletion can leave HTML on disk until a later
+  writable run. A failed index save can leave an entry for a missing
+  file. Lost proof of the directory, index or report prevents removal.
+  Simulated local failures only. No live requests, spend, concealed
+  content recovery, Windows, real sync client or CI run here.
+
+**Developer results for edits during report publication**
+
+- **One major defect.** On [the incoming source](#edits-during-report-publication)
+  replaced the first linked JPEG with page two just after installing
+  `report.html` or `current.json`. Both failures left the new HTML
+  showing page two under page one's results. At the second point the
+  index still published the report. Repeated with a schema description
+  change, a report edit and cancellation. An ordinary schema change at
+  the HTML rename withdrew the report. Cancellation there and either
+  outcome at index installation left stale HTML. Editing the HTML itself
+  must preserve it.
+- **Cause.** The failed input check also blocked withdrawal. A verified
+  index replacement could leave the call checking its predecessor.
+  Waiting for the writer prevents later writes, but cancellation can
+  still hide its error. A first correction covered both renames.
+  Pausing just before the worker returned showed that a change then
+  could also leave the wrong page visible.
+- **Correction.** In `src/pydelity/pipeline/current.py` keep proof of
+  verified installation before checking the other files. Guard report
+  publication and the last checks of the call, including exceptional
+  exits after installation. Under the writer lock, withdraw only this
+  call's report. Check the index, folder, aliases and the actual HTML
+  again. A changed input cannot veto cleanup. A changed report stays
+  in place and loses its publication entry when the index is safe to
+  update. In `pipeline/runner.py` recheck report links after the worker
+  closes and before recommending the report. No change to saved formats,
+  permission, planned requests, retries or prices.
+- **Controls.** Crossed all three edits with both renames and worker
+  return, with and without cancellation. In all 18 cases the edit
+  survived, the generated stale report was absent, the index withheld
+  the report and there was no extra request. Cancellation reached the
+  caller. Restoring the affected inputs or removing the scratch HTML
+  allowed free regeneration and a matching reload without pending writes.
+  Eleven further checks covered identical HTML and index replacements,
+  hard links, symlinks, index edits, a replaced folder, an independent
+  copy, an unrelated file, a change at summary time and failed report
+  and index writes. The seven earlier cancellation and failure cases
+  still passed. Repeated all four DEV-021 examples.
+- **AK.** Same-PDF measurement and estimation preserved every file.
+  Switched to a one-page synthetic PDF through standalone measurement.
+  Before the first facts rename both the old HTML and its index entry
+  were gone. Failure on either side left no old record visible. Both
+  retries were free. Images and a separate unrecognized report survived.
+- **Checks.** From `/Users/tzz/Projects/private/idi/pydelity` at
+  `a32baeb`, macOS and Python 3.13.9, `git diff HEAD -- src | shasum -a 256`
+  gives `fa7e482c8bf23dbd549ca7b91da8e012a1c15e8af907c2722c09b3435337e0ca`.
+  Verified the editable install uses both working files. Ran the example
+  below and the same probe launcher, pytest and static commands as
+  DEV-021 under **Developer results for T-5**. Used the two changed files
+  for formatting and docstring coverage. 700 passed with 51 warnings in
+  229.15 seconds, excluding ten recovery cases. 124 doctests passed,
+  one skipped, five warnings. Ruff, ty, interrogate and diff checks passed.
+- **Limits.** Losing the index or folder proof can prevent safe cleanup.
+  Preserved both files on index or directory substitution. No lock
+  against external writers, power-loss test, real sync client, Windows,
+  CI, live calls, spending or recovery of concealed material.
+
+**Run the report withdrawal check offline**
+
+From the repository root, change a linked page as the index is saved.
+Repeat at the HTML rename and block deletion. Expect
+`stale report withdrawn, edited image preserved`,
+`blocked deletion recovered on PDF switch` and `extra requests 0`.
+Uses temporary folders, the two-page 1965 scan, the W-9 and eight
+initial model requests to a local stand-in. Cost USD 0.
+
+```sh
+sed -n '/^# Begin offline report withdrawal$/,/^# End offline report withdrawal$/p' .standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md | env PYTHONPATH=src .venv/bin/python -B -
+```
+
+```python
+# Begin offline report withdrawal
+import json
+import os
+import shutil
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
+from unittest.mock import patch
+
+import pydelity
+from tests.conftest import canned_answers, pdf_path
+from tests.fixtures.mock_providers import MockProviders
+
+name = "irs_form_1040a_1965_scan.pdf"
+pdf = pdf_path.__wrapped__()(name)
+answers = canned_answers.__wrapped__()(name)
+with TemporaryDirectory() as root, MockProviders(**answers) as mock:
+    folder = Path(root).resolve() / "out"
+    html = folder / "report.html"
+    index = folder / "current.json"
+    image = folder / "report/pages/0000.jpg"
+    other = folder / "report/pages/0001.jpg"
+    replace = os.replace
+    unlink = Path.unlink
+    saved: list[bytes] = []
+
+    def _edit(src: Path, dst: Path, *args: Any, **kwargs: Any) -> None:
+        """Change a linked page during the selected rename."""
+
+        replace(src, dst, *args, **kwargs)
+        if dst == target and html.exists() and not saved:
+            saved.append(image.read_bytes())
+            image.write_bytes(other.read_bytes())
+
+    def _remove(path: Path, missing_ok: bool = False) -> None:
+        """Block removal only for the new report in the second case."""
+
+        if path == html and target == html and saved:
+            raise PermissionError("The report is in use.")
+        unlink(missing_ok=missing_ok, self=path)
+
+    with patch.dict(clear=True, in_dict=os.environ, values=mock.environment()):
+        for target in (index, html):
+            saved.clear()
+            with patch.object(os, "replace", _edit), patch.object(Path, "unlink", _remove):
+                try:
+                    pydelity.run(output_dir=folder, pause=False, pdf=pdf)
+                except pydelity.OutputError:
+                    pass
+                else:
+                    raise AssertionError("Expected the page change to stop publication")
+            assert saved and image.read_bytes() == other.read_bytes() != saved[0]
+            state = json.loads(index.read_bytes())
+            assert html.name not in state["outputs"]
+            if target == index:
+                assert not html.exists()
+                before = len(mock.requests)
+                print("stale report withdrawn, edited image preserved")
+            else:
+                digest = "sha256:" + sha256(html.read_bytes()).hexdigest()
+                assert state["owned_files"][html.name] == digest
+                switch = shutil.copytree(dst=folder.parent / "switch", src=folder)
+                pydelity.measure(output_dir=switch, pdf=pdf_path.__wrapped__()("irs_form_w9.pdf"))
+                assert not (switch / html.name).exists()
+                print("blocked deletion recovered on PDF switch")
+            image.write_bytes(saved[0])
+            result = pydelity.run(output_dir=folder, pause=False, pdf=pdf)
+            state = json.loads(index.read_bytes())
+            assert result == pydelity.load(folder) and html.name in state["outputs"]
+            assert not state["pending_writes"] and html.is_file()
+        print("extra requests", len(mock.requests) - before)
+        assert before == len(mock.requests)
+# End offline report withdrawal
+```
 
 **Developer results for the approved revision**
 
@@ -17097,7 +18038,7 @@ env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src \
 
 ### DEV-070 — Publish independent request records and recover interrupted writes
 
-`Status`: `PENDING` `Depends On`:
+`Status`: `DONE` `Depends On`:
 `DEV-065, DEV-066, DEV-067, DEV-068, DEV-069, DEV-003, DEV-022, DEV-029, DEV-033`
 `Acceptance`:
 `AC-003, AC-005, AC-017, AC-021, AC-025, AC-027, AC-028, AC-029, AC-031, AC-033, AC-034`
@@ -17142,6 +18083,111 @@ receipt alone, refusal and return to prior settings. Exercise the
 [restored folder cases](#independent-comparisons) before and after a second
 move. Compare visibility, unchanged estimate inputs, holds, jobs, ledger and
 charges.
+
+**Developer results for the approved recovery**
+
+- **Revision.** The user continued with DEV-070 only. Worked in
+  `/Users/tzz/Projects/private/idi/pydelity` on macOS with Python 3.13.9, branch
+  `tz6/evals`, HEAD `a32baeb79275547b38572c59956e7d4a99b4ceff`. DEV-021 and
+  DEV-022 left 17 source files, this plan and `.standards/STATE.md` modified.
+  The SHA-256 of `git diff HEAD -- src` changed from
+  `ca0de0282e8127a6b93a76a49f1c90684e8fb008801c8f98f42c4e068b07339c` to
+  `dccc336cad78fd3593b51990b9e9c37158ddf69634cc36747f33677599dcd738`. Changed
+  only `src/pydelity/pipeline/current.py`, `src/pydelity/utils/files.py` and the
+  two workflow records in this step.
+- **Estimates.** A read-only estimate measured missing or invalid facts, then
+  read the old file again while checking the survey for assembly. This could
+  raise `AssemblyError` even when the run needed no model work. Reuse the
+  measured facts with their digest throughout the estimate. Missing bytes,
+  malformed JSON, missing proof, the wrong fingerprint and a spurious request
+  each needed zero sends to repair. Inspection still rejected malformed JSON.
+  Checked that inspection and estimation left the files unchanged.
+- **Recovery.** Conflicting ownership or multiple temporary paths could imply a
+  rename. Require one consistent pending record and check each side separately.
+  Check document inputs, PDF, retained hashes and local evidence before reusing
+  variants. After enabling translation and stopping before or after the document
+  rename, inspection hid the document and resume rebuilt it without another
+  send. A domain member can be identical on both sides while its partner
+  differs. Require both members from one side. The intended pair and a complete
+  previous pair survived privately. Two invalid sides or one valid member on
+  each side supplied neither. All four cases rebuilt together locally.
+- **Equal answers.** A changed review or terminal decision could skip the rename
+  when the answer bytes matched. Write the new decision through the same
+  replacement sequence. A failure just after saving the pending index or while
+  removing the temporary file could look like a completed rename. Preserve the
+  matching temporary file on an uncertain save. Clear the pending record before
+  cleanup, then recheck the file before deletion. Forced stops on either side of
+  the pending index save, during cleanup and before the answer rename each left
+  one projector call. After the answer rename none remained. Ledger totals were
+  11 and 10 respectively. An interruption after clearing the record but before
+  deletion can leave an unrecorded file. Leave it alone.
+- **Snapshots.** Captured 19 copies around actual file and index renames during
+  concurrent page work, projection, review and paired publication. With six
+  responses recorded, one completed page stayed visible. The run needed 16 more
+  requests before the last page rename and 14 after. A receipt alone left both
+  projection jobs pending. Installing the answer left only review. Installing
+  the review left zero. Neither domain member appeared before the pair
+  committed. Each copy reconciled prior receipts plus actual sends, cleared
+  pending writes and repeated after a second move without a send or ledger
+  change.
+- **Requests.** At source diff `ffb2c58e6f77df8d`, independently changed each
+  producer and last decision across ten files from survey through projection.
+  One bad review required just that verifier. Changing one break judgment
+  required only that judgment. When the new proposal matched, replanning could
+  reuse its proven review. Reversing the projection records or changing the
+  evidence shown to both models required both jobs. Declining the changed input
+  or survey sent nothing. Returning to compatible settings reused the prior
+  result. Enabling review for the survey, two pages, a break or projection used
+  two, four, one and one requests respectively. Checked target bounds, source,
+  ownership, dependencies and four local results. With two retries, a persistent
+  strict failure used three attempts once. A new cause at the same location
+  qualified again.
+- **Restoration and cost.** Compared full and individual restorations,
+  standalone extraction without `run.json`, a different PDF, edited proposals,
+  permission bindings and a simulated device change across 32 paths. A copy with
+  one completed page needed only the other page before later work. A foreign
+  private answer survived and blocked its projector. Ordinary execution sent
+  nothing. Overwrite had already run seven earlier jobs. An intact reviewed
+  overwrite used 20 requests. Each Anthropic, OpenAI and Google stand-in used
+  one upload and 20 responses for the reviewed translation run. Each recorded
+  60,000 input and 12,000 output tokens with zero cache tokens and no open
+  attempts. Simulated charges were USD 0.48, 0.96 and 0.48 respectively. Two
+  moves added no uploads, responses or charges.
+- **Method.** Ran
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  with temporary probes and separately with `pytest.main`. Used disposable
+  outputs, synthetic failures, public fixtures under 500 KB including
+  `irs_form_1040a_1965_scan.pdf`, dummy credentials and loopback stand-ins.
+  Blocked external connections and supplementary views. Repeated 17 Z, AA and AF
+  controls around the changes and nine R, S, T, U and W comparisons. Rechecked
+  dispatch, settlement, aliases, callback changes, temporary paths, same-call
+  swaps and cancellation. The final source passed the 19 snapshots, strict and
+  equal-answer interruptions, 12 review comparisons, eight local and page
+  comparisons and 13 pending-write cases.
+- **Tests.** Used
+  `-q -p no:cacheprovider -m "not costs-money" --disable-warnings --show-capture=no --tb=line`
+  and
+  `-k "not test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant and not test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models"`.
+  Under `tests/pydelity/` the four required modules were
+  `pipeline/test_runner.py`, `costs/test_budget.py`,
+  `proposing/test_domain_schema.py` and `report/test_html.py`. The first run
+  passed 101 tests in 151.59 seconds with seven warnings. Added
+  `utils/test_files.py`, `test_api.py`, `providers/test_uploads.py`,
+  `verifying/test_verification.py` and `proposing/test_validators.py` to the
+  selection. The wider selection passed 187 tests in 230.61 seconds before the
+  last two interruption fixes. On the final source 187 passed in 233.43 seconds
+  with ten warnings and one supplementary view case deselected.
+- **Local checks.**
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/interrogate -c /dev/null -f 100` on both changed source files and
+  `git diff --check HEAD` passed. Checked helper ordering and call arguments.
+- **Limits.** The interruption probes used copies and injected exceptions. No
+  real remount, power loss, Windows run, live services, charges or concealed
+  views. No tests, saved runs, fixtures or reports changed. Keep both recovery
+  frames open. Pause before DEV-017. Formal verification and review remain with
+  their owners.
 
 **Evidence before the [proposed recovery](#recovery-at-4a8e028)**
 
@@ -22758,7 +23804,7 @@ for printed, value, fragment, windows in [
 
 ### DEV-017 — Report missing marks and numeric content by position
 
-`Status`: `PENDING` `Depends On`: `DEV-060, DEV-052` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-060, DEV-052` `Acceptance`:
 `AC-012, AC-013, AC-018, AC-019, AC-020, AC-021, AC-027, AC-028, AC-029, AC-030, AC-031, AC-032, AC-034`
 
 Batch 9 · I-31, I-43
@@ -22808,6 +23854,180 @@ conflicting records. Run the [numeric cases](#independent-comparisons) on fresh
 and saved decisions. Check literal cuts, malformed groups, extreme exponents,
 exact positions, page and cell summaries, escaped HTML, retained values and
 request counts. No coverage calls.
+
+**Developer results for the approved recovery**
+
+- **Revision.** The user continued with DEV-017 only. Worked in
+  `/Users/tzz/Projects/private/idi/pydelity` on macOS with Python 3.13.9, branch
+  `tz6/evals`, HEAD `a32baeb79275547b38572c59956e7d4a99b4ceff`. DEV-021, DEV-022
+  and DEV-070 had changed 17 source files, this plan and `.standards/STATE.md`.
+  SHA-256 of `git diff HEAD -- src` changed from
+  `dccc336cad78fd3593b51990b9e9c37158ddf69634cc36747f33677599dcd738` to
+  `def64eb1e3f49f4382f57eef76e4bdef4487256f5ce899e69831464d8b2d2b68`. Only
+  `src/pydelity/projecting/support.py` and the two workflow records changed in
+  this step. The module's SHA-256 prefix changed from `a9dcae1c7e2487f1` to
+  `587c61c1a8eeb520`.
+- **Cause.** The matcher used ordinary words unless it saw a point or an
+  exponent. It could normalize a fraction only at a literal point and could
+  start over at a cut. For `3,0`, 3 needed three projector attempts and remained
+  uncited. Correcting 30 to 3 used three verifier attempts and published 30. The
+  same code credited 3 for all of `3.000`.
+- **Change.** Locate the complete numeral in its printed leaf, keeping its
+  original positions. Compare Unicode decimal digits by value. Check the
+  grouping layout before comparing exact decimal coefficients and powers of ten.
+  Never expand the printed exponent. Keep the whole occurrence through fragment
+  selection and emission. Prefer the exact spelling with matching marks, then
+  equivalence, then matching digits. Intersect competing positions and combine
+  genuine splits at the surviving pointer. A literal cut of an integer can still
+  support its own digits. A suffix cannot become a new fraction or exponent.
+- **Trace.** The first answer, correction and saved selection check explicit
+  `$supports` through `contributions`. A miss still fails `places`. Direct
+  record inference uses the same comparison at merge and gives no numeric credit
+  on a miss. Traced `_with_saved`, `_correction_matches`, selection, merge,
+  publication and inspection. No second comparison needed changing. Kept
+  decoding, review and retry evidence, request keys, versions, schema and record
+  identity unchanged.
+- **Positions.** Ran 3,861 checks through `run_projection_checks`,
+  `merge_answers` and `unsupported`. Compared record and value support, each
+  nonspace position in 161 examples, adjacent and split claims across windows,
+  repeats, leading fractions, spaced separators, signs, units, scripts,
+  ambiguous and malformed groups and exponents up to 5,000 digits. For 1250 in
+  `1.250,00` only [0, 1) and [2, 8) counted. Neither `3,000` nor `3.000`
+  proved 3. For 3000 both left the separator uncovered. Neither a detached sign
+  nor percent could support 345. A bare space never joined `1 250`. Some genuine
+  three-place fractions consequently lose support.
+- **Earlier controls.** All 16 AE examples passed, including combining groups,
+  split quotes, slash, colon, percent and per mille. Rechecked occurrence
+  limits, mixed claims, merges, overlaps, conflicts and discarded sources. The
+  first change dropped both digits of `2–3` for numeric 23. Restored the digits
+  with a gap at the dash. An older Group 9 example expects the string `2 – 3` to
+  cover `2–3`. Both the entry and final source leave [0, 3) uncovered for that
+  string. Kept the existing string rules as required. All 1,968 comparisons of
+  strings and booleans matched the entry behavior.
+- **Fresh runs.** All 36 synthetic table cases passed across the Opus 5.5,
+  Gemini 4 Carbon and GPT-6.3 Astra stand-ins. With two retries available, 3 for
+  `3,0` took one projector call. Correcting 30 to 3 took one projector and one
+  verifier. Both covered [0, 3). An invalid correction exhausted review, kept 30
+  and exposed [1, 2). Gaps alone never retried. Checked the saved proposal,
+  attempts, answer, pointer, basis, page and cell ranges, domain and coverage
+  JSON, review, escaped HTML, reload and unchanged repeat. Simulated costs for
+  the successful correction were USD 0.048, 0.048 and 0.096 respectively.
+- **Restored runs.** Used the entry module in memory to create seven prior
+  decisions per provider. On copies, inspection withheld 18 stale pairs and kept
+  three unchanged. A proven correction of 30 to 3 took effect locally. A
+  formerly accepted 3 for `3.000` fell back to the usable 3000 without a send.
+  Changed verifier input alone used one review. An unsupported explicit claim of
+  3 for `3.000` planned and used three projector attempts. Each unchanged repeat
+  used zero. Estimates preserved file hashes. Receipts agreed with the ledger
+  and holds cleared. Nine two-window cases checked equal values, discarded
+  conflicts and a saved correction next to an unchanged answer. Only the
+  surviving values received credit on their source pages. The neighboring file
+  stayed byte-identical.
+- **Commands.** Ran
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -c`
+  for inline comparisons and the same environment with
+  `.venv/bin/python -B -u -` for disposable probes and `pytest.main`. Used
+  synthetic inputs and approved public fixtures under 500 KB, dummy credentials
+  and loopback stand-ins. Blocked external connections and supplementary
+  rendering. Repeated 17 Z, AA and AF cases and nine R, S, T, U and W controls
+  before and after the changes.
+- **Tests.** Used
+  `-q -p no:cacheprovider -m "not costs-money" --disable-warnings --show-capture=no --tb=line`
+  and
+  `-k "not test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant and not test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models"`
+  on `tests/pydelity/projecting/test_projection.py` and
+  `tests/pydelity/report/test_html.py`. All 67 passed before and after both
+  changes, with four warnings. The final run took 90.75 seconds.
+- **Local checks and limits.**
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/interrogate -c /dev/null -f 100 src/pydelity/projecting/support.py`
+  and `git diff --check HEAD` passed. Checked ordering and call arguments. The
+  isolated editable import resolved to the same source. No live requests, real
+  charges, concealed views, commits or changes to tests, fixtures, saved runs or
+  reports. No Windows, Python 3.14 or full suite run. Keep both frames and
+  independent assessment open. Pause before DEV-018.
+
+**Major issue check before independent testing**
+
+- **Cause.** The digit comparison joined punctuation across complete amounts. It
+  hid both sides of `3,0–4,0 kg` and both values in `1.25; 2.50`. Even a precise
+  fragment failed. The reverse error occurred at a spaced separator before a
+  leading fraction. An explicit claim for just `/` in `3 / .50` bypassed numeric
+  validation as a standalone mark. An unrelated verifier correction to 345
+  replaced 3. The same happened for `;` in `3 ; -.50`. See the
+  [reproduction and return](#major-issue-check-of-the-five-corrections).
+- **Correction.** In `src/pydelity/projecting/support.py` compare complete
+  amounts separately while keeping decimal and grouping marks and exponents
+  attached. Preserve the complete digit sequence across other punctuation for
+  partial credit. A range dash cannot disambiguate the two occurrences in `3–3`.
+  Keep a leading minus even after punctuation. Reject an isolated separator as
+  numeric evidence between amounts, including signed and leading fractions.
+  Traced validation, retained answers and corrections, merge, publication,
+  inspection and estimates. They use the same comparison. No change to retry
+  limits, fingerprints, prompts, formats, versions or settings.
+- **Counterexamples.** Repeated the 3,861 position checks and all 16 offline
+  position examples above. Added 962 in-memory checks through
+  `run_projection_checks`, `merge_answers` and `unsupported`. These cover direct
+  and explicit claims, splits, competing windows, exact and partial matches,
+  signs, grouped amounts, scripts and attached exponents. Both endpoints were
+  available. A claim of 23 for `2–3` still left [1, 2) missing. A cut could not
+  detach an exponent or a decimal suffix. All 1,755 string and boolean
+  comparisons matched the entry code. Checked 21 independent zero claims on
+  marks, 32 invalid symbol claims and four qualified minus signs.
+- **Public results.** All 39 new synthetic table cases passed across the three
+  stand-ins above. For `3,0–4,0 kg`, 3 and 4 received only [0, 3) and [4, 7)
+  respectively. The producer needed one request. Correcting 3040 needed one
+  additional verifier request. Total simulated projection cost was USD 0.048,
+  0.048 and 0.096 respectively. The unrelated 345 corrections exhausted the
+  configured review attempts and kept 3. Gaps alone did not retry. Checked
+  domain and coverage JSON, pointers, cell and page positions, review, HTML,
+  load, estimate and unchanged repeat. Repeated all 36 earlier fresh cases, 21
+  restored decisions and nine two-window cases.
+- **Limits.** The matcher checks represented positions. It cannot decide which
+  reading the model intended. Ambiguous decimal and grouping layouts still do
+  not establish equivalence. A missing separator can still leave all digits
+  credited with the punctuation visible for review.
+
+Suggested commit
+`fix(projection): preserve numeric evidence across ranges and lists`.
+
+**Grouped decimals beside leading fractions**
+
+- The [further check](#recheck-after-the-range-correction) exposed an
+  inconsistency within `src/pydelity/projecting/support.py`. The amount
+  comparison required a consistent grouping mark. The scan that found the amount
+  checked the first group and the width of the latest group. In `1,250.000 .50`
+  it treated the three zeros as another possible group and took `.50` into the
+  same numeral. The combined digits could support 125000050. Neither actual
+  amount could pass a specific citation.
+- In `_number_tokens`, keep the normalized grouping mark and require each group
+  to fit the preceding groups. A change to a decimal mark ends grouping even
+  before three digits. A following spaced leading fraction can then start a
+  separate amount. Kept the existing exact comparison, digit evidence, offsets
+  and ambiguity rule. In particular `1,250 .50` still establishes 1250.5 and
+  `3,000` still cannot establish 3. No change to schema, model requests, retry
+  policy or versions.
+- Repeated the 3,861 original position checks, 962 range and punctuation cases
+  and 16 AE examples. Another 719 checks through validation, merge and gap
+  reporting covered both sides, direct and explicit claims, cuts, splits, shared
+  digits, malformed groups, exponents and multiple scripts. Corrected two probe
+  expectations to allow digit-only credit for 50 in `.50` and to require 10 in
+  `100–10` to use [4, 6). Checked 3,825 grouped boundaries independently and
+  three long inputs with 4,096 spaced groups.
+- Across Opus 5.5, Gemini 4 Carbon and GPT-6.3 Astra stand-ins, ran 39 fresh
+  table cases. A fresh 0.5 in `1,250.000 .50` took one projector request and
+  covered [10, 13). Repeatedly returning 125000050 now used the configured three
+  producer attempts. One verifier correction to 0.5 succeeded. For
+  `1.250,500 ,25`, correcting the first amount to 1250.5 represented [0, 1) and
+  [2, 9). A bad correction kept the usable original. Checked pointers, review,
+  returned and saved results, HTML, load and unchanged repeat. A direct record
+  with a wrong value gets no numeric credit. A gap alone still cannot force a
+  new answer.
+
+Suggested commit
+`fix(projection): separate leading fractions from grouped decimals`.
 
 **Evidence before the [proposed recovery](#recovery-at-4a8e028)**
 
@@ -24656,7 +25876,7 @@ with (
 
 ### DEV-018 — Reconcile the full run with its estimate and saved work
 
-`Status`: `PENDING` `Depends On`:
+`Status`: `DONE` `Depends On`:
 `DEV-001, DEV-010, DEV-033, DEV-047, DEV-048, DEV-050, DEV-061, DEV-062, DEV-082`
 `Acceptance`:
 `AC-003, AC-004, AC-005, AC-006, AC-007, AC-008, AC-009, AC-010, AC-011, AC-012, AC-013, AC-014, AC-015, AC-016, AC-017, AC-018, AC-019, AC-020, AC-021, AC-022, AC-023, AC-024, AC-025, AC-026, AC-027, AC-028, AC-029, AC-030, AC-031, AC-032, AC-033, AC-034`
@@ -24697,6 +25917,202 @@ resume and repeat. Compare both saved decisions, selected values, positions,
 dependencies, file hashes, requests and spend with uninterrupted execution.
 Record commands, assessed inputs and limits. Apply the full Developer gate
 before returning to Tester.
+
+**Developer results for the approved recovery**
+
+The user continued with DEV-018. All 82 approved steps are done. Worked from
+`/Users/tzz/Projects/private/idi/pydelity` on macOS, branch `tz6/evals`, HEAD
+`a32baeb79275547b38572c59956e7d4a99b4ceff`. Entry plan and state SHA-256
+prefixes were `13e95eef176f6f70` and `0b602092a0870356`. The checkout already
+had changes in 18 source files, this plan and the workflow state. This step
+changed `src/pydelity/pipeline/runner.py`, this plan and `.standards/STATE.md`.
+SHA-256 of `git diff HEAD -- src` went from
+`def64eb1e3f49f4382f57eef76e4bdef4487256f5ce899e69831464d8b2d2b68` to
+`1eae56d7b153137131b15bb8b53742ec1dfcc902e88c983aa44a5ce09b98f394`. The final
+runner hashes to
+`6c76fd1ca1260e2e103e680885d93457eab0b6a5b04da287f4ef84964b0c96e2`. Scope,
+design, context, verification, implementation review, decisions and both issue
+reports match the [recovery inputs](#recovery-at-4a8e028).
+
+**Estimate after a local survey change**
+
+- With a survey finding removed, `estimate` raised `AssemblyError` for
+  `page_breaks/0000-0001.json`. The same `run` completed with zero sends. The
+  break planner had rechecked both pages and their judgment. Assembly then read
+  that unchanged judgment through the old survey, which inspection correctly
+  withheld. In `_assembly_estimate` pass every available checked judgment to the
+  private assembly preview. Actual assembly still reads the published results.
+  Missing judgments, approvals, pause boundaries, file checks and spending rules
+  are unchanged.
+- To reproduce, start the 1965 scan with canned answers, French translation, no
+  pause or review and zero check retries throughout. Temporarily append a strict
+  `CheckFailure` to `surveying.validators.CHECKS["labels"]` at page index zero.
+  Complete the run, restore the check and compare inspection, both estimates and
+  execution in place and in a copy. The original sync estimate failed in both
+  folders. The run changed only the survey, index, run record and report. On the
+  final source sync and async forecasts agreed without writes, consent or calls.
+  The break, cost ledger, domain and coverage hashes held. Repeated with pause
+  enabled.
+- Changing just the projector instructions gave one planned and actual projector
+  call. A missing or malformed break needed one judgment. Later conditional work
+  narrowed to zero. Enabling independent break review needed only that review.
+  Swapping the checked break for identical bytes during estimation still stopped
+  the call. Recommend this local survey change as an independent comparison,
+  including the break and page hashes.
+
+**Restored numbers and interrupted publication**
+
+- Used disposable synthetic tables and the previous `projecting/support.py` from
+  `git show HEAD:src/pydelity/projecting/support.py` in memory to make prior
+  answers. The revised source withheld stale pairs on inspection. For printed
+  `3,0` it kept the original 30 and the recorded verdict, applied the saved
+  correction to 3, credited `[0, 3)` and preserved both request records and the
+  prior charges. A fresh 3 needed one projector. Correcting 30 required one
+  projector and one verifier. A failing correction kept 30 and the gap `[1, 2)`.
+- Checked Opus 5.5, GPT-6.3 Astra and Gemini 4 Carbon locally. For each
+  provider, took snapshots after saving the reused and refreshed reviews. For
+  those two cases and the exhausted producer, took snapshots after each member
+  of the pair was written and before the index was committed. Across the 24
+  copies, disconnected inspection and both estimates wrote nothing. Neither half
+  appeared alone. Async completion, sync reload and a second copy matched
+  uninterrupted output. Fixed the projection clock for the byte comparison.
+  Compared decisions, issues, positions, report, file hashes, reciprocal
+  dependencies, receipts and charges. Each copy resumed for zero sends.
+- Changed review evidence cost one verifier out of three allowed attempts. An
+  explicit 3 against `3.000` used three projector attempts once. Declining
+  either plan first sent nothing and retained the ledger. Each admitted attempt
+  had a positive hold, one receipt and a released hold. The saved correction had
+  no hold or added cost. Repeated on the final runner.
+- Before the runner change, repeated 3,861 position checks, 36 fresh cases, 21
+  previous-answer cases and nine two-window cases. Checked signs, grouping,
+  decimals, exponents, scripts, escaped HTML, repeated and split evidence, equal
+  and conflicting neighbors. Unaffected window bytes held. The numeric
+  implementation did not change in this step. The documented ambiguity for three
+  trailing digits remains.
+
+**Planning, retries and accounting**
+
+- Ran the 17 cancellation, preparation failure and partial page controls and the
+  nine rotation, settings, pause and cost comparisons before and after the fix.
+  Before the fix also repeated file alias and replacement checks, permission and
+  device simulations, schema edits, damaged documents and surveys, copied
+  individual files, 19 write snapshots, pending writes, interrupted translation
+  and the previous and intended sides of joint writes. With only a projector
+  receipt, two jobs remained. A durable producer left one review. A durable
+  review left zero. Checked separate producer and review evidence in ten files
+  across the seven stages. A foreign answer survived and blocked its own
+  request.
+- On the final runner injected fresh strict failures at each of the seven stages
+  for each provider. Affected producers ran once. The unchanged rerun needed
+  zero requests. A different strict cause at the same location qualified again
+  across all stages on Opus and for the survey on all three. Checked one
+  affected text in a two-text batch, a second independent break judgment and two
+  failures on one later chain window. Each needed one request after the other
+  inputs held. Disabling translation needed zero. When a failed join changed the
+  outline inputs, the outliner also ran. A matching replacement kept the earlier
+  window and needed only the joiner. A fillable W-9 split at three pages on
+  either survey or review overflow for each provider. Its bytes held and
+  restored standalone surveys needed no sends.
+- With each provider alone, a reviewed French run used one upload and 20 model
+  responses. Each recorded 60,000 input and 12,000 output tokens without cache
+  use. In Anthropic, OpenAI and Google order the simulated charges were USD
+  0.48, 0.96 and 0.48. Two moves added nothing. Alternating sync and async
+  standalone steps, then repeating via the opposite API, matched the separately
+  paused runs. At zero retries the respective first sends were
+  `2, 4, 2, 4, 4, 2, 2`. The spending question omitted already reused stages.
+  Its pending work and costs agreed with the estimate.
+- Rotated providers by stage across both style and review settings. Compared
+  cold estimates, confirmations, conditional limits, image dimensions, held
+  amounts, request fingerprints, row digests, receipts and totals. With two
+  retries 33 or 66 provisional attempts included a possible chain. The runs
+  needed 10 or 20. Forcing outline and proposal text fallback added four
+  definitive rejections and no extra receipt. Also checked prompted fallback.
+  Repeated each rotation on the final source without review, with review and
+  styles, and with text fallback.
+- With synthetic usage of 600 reads and 300 writes per response (Google writes
+  zero), mixed totals without review were USD 0.307680, 0.307080 and 0.263040.
+  Review doubled them. Seven synthetic windows with one saved producer and two
+  concurrent sends gave 13 first attempts, 39 allowed, 5,300 shared reads and
+  17,700 writes for Anthropic and Astra, zero writes for Google. Zero overrides
+  stayed zero. Recomputed the 14 historical Astra rows separately with
+  normalized responses and the tier boundary controls. They agreed with the
+  reference USD 2.189201. Saved null prices stayed null.
+- Checked 78 synthetic whole and streamed decoding cases with valid answers,
+  duplicate escaped keys, lossy numbers and unsafe nested corrections. Four
+  malformed verdicts and five inconsistent stream proofs were rejected. The four
+  existing local runs had matching PDF bindings and domain pair fingerprints.
+  Checked the 5/6/6 cells, two signatures, separate heading and box parents,
+  omission reason, 90 nested boxes of 182, 2/3/3/2/2 pictures and 60
+  description-only pictures. The 21 inspected files retained hashes and
+  modification times. These are structural comparisons only.
+
+**Commands and limits**
+
+- From the repository root ran
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  with in-memory probes and `pytest.main`. Used `.venv/bin/python -B -c` for
+  read-only comparisons. Used temporary outputs, approved fixtures under 500 KB
+  including `irs_form_1040a_1965_scan.pdf` and `irs_form_w9.pdf`, synthetic
+  answers, dummy credentials and loopback stand-ins. Blocked external
+  connections and supplementary views. No new permanent tests. The four modules
+  in the self-check under `tests/pydelity/` passed 56 tests on entry with
+  `-q -p no:cacheprovider -m "not costs-money" --disable-warnings --show-capture=no --tb=line`
+  and the two API and extraction recovery exclusions. All four ran in both final
+  suites.
+- Ran the following selections on Python 3.13.9 and 3.14.10 before and after the
+  fix. Used
+  `-B -m pytest -p guarded_runs -q -p no:cacheprovider -m "not costs-money" --disable-warnings --show-capture=no --tb=line --randomly-seed=82018`.
+  The scratch-only plugin blocked external connections and supplementary
+  rendering. For `-n 4 tests` ignored `tests/pydelity/extracting/test_replay.py`
+  and used `-k` to omit the same four recovery cases named in the earlier
+  commands below. Each final run passed 699 tests, with 47 and 46 warnings
+  respectively. Separate `--doctest-modules src` passed 124 with one skip per
+  version.
+- Copied 198 tracked working files to disposable folders and checked their
+  bytes. Ran `uv sync --offline --locked --python 3.14.10`. The 3.13 cache
+  lacked `websockets==17.4`, so used the repository’s installed 3.13
+  environment. Pointed doctest collection at its source path after pytest
+  rejected duplicate paths in the scratch copy. Used strict editable imports for
+  the suites.
+- In scratch ran `ruff check --no-cache`, `ruff format --no-cache --check`,
+  `ty check` and `interrogate` on `examples scripts src tests`. Passed with 172
+  files formatted and 100% docstring coverage. Passed
+  `uv lock --check --offline --python 3.14.10`,
+  `uv build --offline --quiet --python 3.14.10` and `twine check --strict` on
+  the wheel and source distribution. The repository wheel smoke script passed 19
+  of 19 for each version with its installer replaced in memory. Used
+  `uv venv --offline` and `uv pip install --offline`. The 3.14 wheel had a clean
+  offline install. The 3.13 wheel used `--no-deps` and the existing
+  dependencies. Used local dependencies throughout.
+- Simulated file moves between devices and interruptions. No physical remount,
+  power cut, Windows or CI run. No live requests, provider spending, obscured
+  content recovery or private PDF replay. Cache and price comparisons do not
+  establish actual bills or model quality. No saved run, input, fixture, report
+  or test edits. Nothing staged or committed.
+
+**Return to independent full verification**
+
+The approved order, 82 steps, dependencies, acceptance mappings, 18 batches, 77
+primary assignments, four suspended assignments and locked `tony` remain intact.
+Retained `STEPWISE`, `AFTER_IMPLEMENTATION`, `FULL_DELIVERABLE` and no
+increment. No material deviation, open Developer question or outstanding
+obligation. Project references loaded — NONE. Checked the provenance and
+assignments, `git diff --check HEAD`, `markdownlint-cli2` on both workflow
+records and `node .standards/bin/check.mjs` with the plan complete.
+
+Resume
+[Tester's second suspended assignment](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#suspended-assignment-2)
+on this checkout. Reconcile the final source, verify T-1 and T-4, repeat batches
+3, 9, 13, 16 and 18, retain selection and range controls and check both Python
+versions, build and wheel. One permanent `projecting/support.py` case remains
+available. `pipeline/current.py` is at 12 of 12 and needs approval for another.
+Preserve the
+[evidence gaps](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#evidence-gaps).
+G-1 requires separate permission for `handwritten` index 0. G-2 retains the four
+local replays within the user's permissions. G-3 covers Windows and CI. Any live
+work still requires explicit approval. The outer recovery stays open through
+full testing. Reviewer owns formal resolution under the major-only bar. Retain
+the [remaining gates](#completion-and-return).
 
 **Evidence before the [proposed recovery](#recovery-at-4a8e028)**
 
@@ -25145,6 +26561,459 @@ for offset, first in enumerate(models):
 ```
 
 ## Plan Notes
+
+### Replacing saved results after a schema change
+
+Frame 2 records
+`Review the ownership correction against interrupted replacement of existing results and later reuse. Fix confirmed major issues before independent testing.`
+Frame 1 and [Tester's third suspended assignment](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#suspended-assignment-3)
+are unchanged. Project references loaded — NONE. No intervening assessment.
+At `a32baeb`, plan `071121f610f0eefe`, the source, tests, verification,
+scope, design, context and review match [the preceding check](#interrupted-report-withdrawal).
+
+DEV-024 moved ownership recording earlier in the shared writer. The last
+check interrupted initial writes. This time replaced existing results and
+changed the schema during replacement. Handling that error can save
+the index again in the same call. Checked whether the later save lost
+an installed answer, accepted an unfinished review or linked a page to
+the wrong crop. Ownership must permit a safe repair without making the
+file current on its own. Revisited the DEV-070 interruption cases and
+the suspended crop link in DEV-072.
+
+- **Reviewed answer.** Started from a completed two-page 1965 scan and
+  enabled projection verification. The control added one verifier.
+  Edited the proposal at the answer rename, its index commit, each
+  domain file rename, the pair commit and final run record. All six
+  stopped with a failed record and nine settled rows. No stale notes,
+  domain, coverage or HTML. Restoring the schema allowed estimation,
+  retry and repeat without a request. Both request records survived.
+- **Before and after the rename.** Repeated through standalone projection
+  and a full run, then copied each interrupted folder. With a USD 0.000001
+  limit, both pending reviews stopped before spending. The original
+  result remained reusable with review off. Lifting the limit required
+  just the missing verifier. Both installed reviews completed under the
+  same limit without a request. No pending writes or replacements remained.
+- **Crops.** Changed the supplied schema after replacing a whole-page
+  figure with a smaller crop, after its index save or after installing
+  the new page. The first two retries restored the original crop under
+  the original settings. The third kept the new crop under the new
+  settings. A substituted image blocked estimate and execution and
+  survived. All four preserved the unrelated PNG and retried without
+  requests. Incomplete pages and document stayed hidden.
+- **Method.** In `/Users/tzz/Projects/private/idi/pydelity` on macOS
+  and Python 3.13.9, ran
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -c '<probe>'`
+  with temporary copies, a synthetic page, local stand-ins, blocked
+  external connections and supplementary rendering disabled. No live
+  calls, spend, concealed content recovery, Windows or power-loss test.
+  The prior 700 tests and 124 doctests passed on this unchanged source.
+  Did not repeat those suites or change Tester-owned files.
+
+**Resume.** No further major issue, redundancy or contradiction found in
+these paths. No step reopened or implementation changed. The SHA-256 of
+`git diff HEAD -- src` remains
+`d76ae0043ed9795eb85b67841a3867b281bf89c7ebd3618b216a95dd4c840081`.
+Return directly to independent full testing. No intervening rerun.
+Keep the outer recovery through testing before implementation review.
+
+### Interrupted report withdrawal
+
+Frame 2 records
+`Recheck failed report withdrawal and subsequent reuse for major issues, redundancies and contradictions. Fix confirmed major issues before independent testing.`
+Frame 1 and [Tester's third suspended assignment](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#suspended-assignment-3)
+are unchanged. Project references loaded — NONE. No intervening assessment.
+At `a32baeb`, source diff `fa7e482c8bf23dbd` and plan `3f1ce32c243d01a4`,
+the tests, verification, scope, design, context and review match
+[the previous check](#edits-during-report-publication).
+
+That check covered edits during publication. A second fault while
+withdrawing the rejected report exposed one major defect. When deletion
+failed after the verified HTML rename but before recording ownership,
+cleanup lost proof of the write. The stale report survived both a retry
+and a switch to a different PDF. Reopened only
+[DEV-024](#dev-024--withdraw-the-old-report-while-ownership-is-known)
+under AC-028 and AC-034. Completed the correction with the existing
+file and ownership rules. No other major issue, redundancy or
+contradiction established in the affected paths.
+
+**Resume.** Return directly to independent full testing at source diff
+`d76ae0043ed9795e`. No intervening role needs to rerun. Include blocked
+report removal, interrupted index saves and the next call's ownership
+checks alongside T-4 and T-5. The test limit, Python versions, packaging
+and remaining evidence gaps stay with Tester. Preserve the outer
+recovery through testing before implementation review.
+
+### Edits during report publication
+
+Frame 2 records
+`Recheck the report cancellation correction and other work that could outlive the call or corrupt a subsequent run. Correct confirmed major issues before independent testing.`
+Frame 1 and [Tester's third suspended assignment](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#suspended-assignment-3)
+are unchanged. No intervening assessment. Project references loaded — NONE.
+At `a32baeb`, source diff `9eebf3966f0e4361` and plan `b1a1a9aa6dacaa8e`,
+the tests, verification, scope, design, context and review match
+[the T-5 check](#t-5-during-a-call).
+
+The [previous check](#publication-after-cancellation) established that
+the writer stopped before the call returned. This time changed a linked
+page image or the selected schema during the final renames, with and
+without cancellation. The writer stopped, but a reader could open the
+new HTML with the wrong image or stale results. Reopened only
+[DEV-024](#dev-024--withdraw-the-old-report-while-ownership-is-known)
+under the existing AC-028 and AC-034 requirements.
+Completed the correction in the publication checks and runner. No other
+major issue, redundancy or contradiction established in these paths.
+
+**Resume.** Return directly to independent full testing at source diff
+`fa7e482c8bf23dbd`. No intervening role needs to rerun. Include linked
+asset, schema and report edits across both renames and worker exit,
+alongside delayed cancellation and the T-4 and T-5 controls. The test
+limit, both Python versions, package checks and evidence gaps remain
+with Tester. Keep the outer recovery through testing before review.
+
+### Publication after cancellation
+
+Frame 2 records
+`Review the shared file checks for major correctness problems or consequential duplication after the mapped edit fix. Correct confirmed major issues before independent testing.`
+Frame 1 and [Tester's third suspended assignment](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#suspended-assignment-3)
+are unchanged. No intervening assessment. Project references loaded — NONE.
+At `a32baeb`, source diff `947da5b0143c9f66` and plan `dc96f777f98b20d2`,
+the tests, verification, scope, design, context and review match
+[the T-5 check](#t-5-during-a-call).
+
+The [previous check](#edits-with-unchanged-file-times) covered edits
+during a call, concurrent settlement and interruptions on either side
+of a rename. This check asks whether the caller has regained exclusive
+use of its folder when cancellation returns. Paused the report writer
+during `arun`, canceled and awaited the task, then released the writer.
+It still updated HTML and the index. An edit saved after cancellation
+was lost. Reopened only [DEV-021](#dev-021--protect-inputs-before-any-output-operation)
+under AC-028 to keep publication inside the call that owns the checks.
+Completed that correction in the runner. No other major defect,
+redundancy or contradiction established in the affected paths.
+
+**Resume.** Return directly to independent full testing at source diff
+`9eebf3966f0e4361`. No intervening role needs to rerun. Include delayed
+report writes across cancellation alongside the existing T-4 and T-5
+controls. The remaining test limit, both Python versions, package
+checks and evidence gaps stay with Tester. Keep the outer recovery
+through testing before implementation review.
+
+### Edits with unchanged file times
+
+Frame 2 records
+`Check the corrected readers and their callers for further major defects, redundancies and contradictions before Tester resumes. Fix confirmed major issues.`
+Frame 1 and [Tester's third suspended assignment](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#suspended-assignment-3)
+are unchanged. No intervening assessment. Project references loaded — NONE.
+At `a32baeb`, source diff `f4c077dd9b6c3562` and plan `d210fa5f6acb451d`,
+the tests, verification, scope, design, context and review match
+[the T-5 check](#t-5-during-a-call).
+
+The [previous check](#bytes-used-during-a-read) covered different bytes
+seen by a reader. A later operation can also accept an earlier decision
+without reading the file again. During confirmation, a same-size write
+through an existing memory map changed the configuration or PDF while
+both file times stayed identical. Each run sent eight model requests
+and an upload to a local stand-in. Reopened only
+[DEV-021](#dev-021--protect-inputs-before-any-output-operation) under
+the existing AC-025, AC-027 and AC-028 requirements. Completed the
+correction in the shared observation check. Confirmed the same cause
+also let an edited checkpoint be overwritten. No other major issue,
+redundancy or contradiction found in the affected paths.
+
+**Resume.** Return directly to independent full testing at source diff
+`947da5b0143c9f66`. No intervening role needs to rerun. Include the
+mapped edits at confirmation, settlement and cleanup alongside the
+earlier transient reads and T-4 and T-5 controls. The test limit,
+Python versions, package checks and evidence gaps stay with Tester.
+Keep the outer recovery through testing before implementation review.
+
+### Bytes used during a read
+
+The user requested a major-only check before Tester continued. Frame 2
+records
+`Recheck the T-5 implementation for major defects, redundancies and contradictions before independent testing. Correct confirmed major implementation defects.`
+Frame 1 and [Tester's third suspended assignment](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#suspended-assignment-3)
+are unchanged. No intervening assessment. Project references loaded — NONE.
+On `a32baeb`, source diff `f7b1f6605c999807` and plan `b564888f14ff993f`,
+the tests, verification, design, scope, context and review match
+[the T-5 check](#t-5-during-a-call).
+
+The earlier check covered persistent edits, swaps, metadata and a change
+in the middle of a read. Here a second writer holds a different version
+for the whole read, then restores the original bytes before the next
+check. In scratch runs a different cost limit permitted eight model
+requests and an upload despite the original limit, inspection lost sight
+of one open attempt and a complete page cost one extra request. Reopened
+and completed only [DEV-021](#dev-021--protect-inputs-before-any-output-operation)
+under its existing AC-025, AC-027 and AC-028 requirements.
+
+Return directly to independent full testing against source diff
+`f4c077dd9b6c3562`. No intervening role needs to rerun. Include the
+transient read cases when reassessing T-5. The earlier T-4 controls,
+test limit question, package checks and verification gaps remain with
+Tester. Keep the outer frame through testing before implementation review.
+
+### T-5 during a call
+
+Frame 2 interrupted full testing. Frame 1 still requires testing before
+implementation review. Project references loaded — NONE. At `a32baeb` on
+`tz6/evals` the source diff `37aada993431e29a`, tests diff `986109133e77b04e`,
+plan `4dc824601310e026`, scope `3b46a2b06efc5746`, design `619bbb2b32cbe9d2`,
+context `3ca8d32462a98cf7` and implementation review `1efaaa02ad1a5b42`
+match [the report](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md)
+(`b91ab5a682fedc0d`). The only test change adds the decimal comma case.
+Keep it and the earlier T-1 through T-4 results as controls. The decisions
+and both issue reports match the prior full reads.
+
+Reopened only [DEV-021](#dev-021--protect-inputs-before-any-output-operation)
+for the existing AC-028 guarantee and its AC-025 cost effects. The
+correction affects checks within one call. The saved records, recovery
+permissions, request keys, pricing, retries and dependencies did not
+change. No change to extraction, assembly, projection or their evidence.
+The approved plan, locked style, cadence and other 81 outcomes stand.
+
+**Resume.** Return directly to independent full testing. No intervening
+role needs to rerun. Resume
+[Suspended Assignment 3](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#suspended-assignment-3)
+against source diff `f7b1f6605c999807`. Tester owns the T-5 reproducer,
+T-4 controls, test limit request, both Python versions, package checks
+and gaps G-1 through G-3. Keep the outer recovery through testing.
+Only a full pass can return to independent implementation review.
+
+### Recheck after the grouped decimal correction
+
+The user requested another major-only check before independent testing. Frame 2
+records
+`Check the five changes for further major correctness problems after the grouped decimal fix. Correct any confirmed implementation defects before independent testing.`
+Frame 1 and the
+[second suspended Tester assignment](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#suspended-assignment-2)
+remain intact. No Tester work intervened. Project references loaded — NONE.
+
+**Finding.** No new major defect, redundancy or contradiction in DEV-021,
+DEV-022, DEV-070, DEV-017 or DEV-018. The
+[first check](#major-issue-check-of-the-five-corrections) separated amounts
+across punctuation. The [next check](#recheck-after-the-range-correction)
+distinguished grouped decimals from integers that can take a fraction. Both
+involved crediting the wrong printed digits. This pass asked whether retaining
+the same numeric value or the same schema content could hide a change in what
+supports a result. Also checked that only actual new work needs credentials.
+
+- **Same value, different evidence.** Used the earlier matcher
+  (`033a94b21afe111a`) in memory to generate six saved runs with synthetic
+  tables. In `1,250.000 .50   0.50`, the saved correction keeps 0.5 but moves
+  support from [16, 20) to [10, 13). In `7 1,250.000 .50`, it changes 7 to 0.5
+  at [12, 15). Across Opus 5.5, Gemini 4 Carbon and GPT-6.3 Astra stand-ins,
+  inspected two copies of each run. All 12 withheld the stale value and coverage
+  together. Sync and async estimates left files intact. Standalone projection
+  first, then a full run with the review setting reversed, restored the right
+  value, positions, gaps and report. Checked reload, repeated calls, stored
+  answers, verdicts, request identities and spend.
+- **Spending boundary.** Removed dummy keys and made key lookups and spend
+  questions fail on the free path. No prompt, key lookup, send or extra charge
+  under a USD 0.001 cap. Changing projection instructions instead planned six
+  requests with two retries and verification. Without the key, execution stopped
+  before sending. Restoring the original settings still cost nothing.
+- **Same content, different file.** Switched a supplied link both ways between a
+  local proposal and a separate file with reordered keys while the equal-value
+  correction was pending. Switching the link inside the spend confirmation
+  stopped both calls with `ConfigError` before sending. Selecting between calls
+  refreshed the correct dependency and citation for free. Editing the proposal
+  then hid only the results that used it. Initially attributed a hidden run
+  record to an unrelated edit. Checking each operation separately showed the
+  standalone write had already withdrawn the full run record and HTML. Repeated
+  with the edit immediately after the full run and confirmed that the
+  independent result and record remained available.
+
+**Evidence and limits.** Ran from `/Users/tzz/Projects/private/idi/pydelity`,
+macOS, `tz6/evals` at `a32baeb79275547b38572c59956e7d4a99b4ceff`. Entry SHA-256
+prefixes for plan and state were `d9e75b00a996668c` and `dfab5fa4faf9e642`. All
+18 existing source changes stayed intact. SHA-256 of `git diff HEAD -- src`
+stayed `37aada993431e29a4cd9b01d0dd80564a37c1f933f5afa4cfcdf2a88d42bab80`. Only
+this plan and `.standards/STATE.md` changed during the check. Nothing staged or
+committed.
+
+Used
+`env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+with inline Python 3.13.9, temporary directories, loopback only and
+supplementary rendering disabled. With the same guards ran `pytest.main` on
+`tests/pydelity/proposing/test_domain_schema.py`,
+`tests/pydelity/projecting/test_projection.py` and
+`tests/pydelity/report/test_html.py` with
+`-q -p no:cacheprovider -m "not costs-money" --disable-warnings --show-capture=no --tb=line`
+and
+`-k "not test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant and not test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models"`.
+All 106 passed with five warnings in 162.02 seconds. No live calls, charges,
+concealed views or private replays. Did not repeat the full suites, build,
+wheel, Windows or CI.
+
+All 82 approved steps remain done. No outstanding Developer question, obligation
+or deviation. Resume independent full testing under frame 1 with the existing
+T-1 and T-4 checks, test limits and G-1 through G-3. The equal-value correction
+also provides a check of the actual citation and gap locations.
+
+### Recheck after the range correction
+
+The user requested a further major-only Developer check before independent
+testing. Frame 2 records
+`Reassess the five corrections after the range and separator fixes. Investigate distinct major risks and correct any confirmed implementation defects before full testing.`
+Frame 1 and the
+[second suspended Tester assignment](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#suspended-assignment-2)
+remain intact. No Tester work intervened. Project references loaded — NONE.
+Entry HEAD `a32baeb`, plan SHA-256 prefix `0b3d1795ff82822f`, source diff
+`c7e1c23710d8a665`, state `9e19421599ca38ee`. The
+[previous check](#major-issue-check-of-the-five-corrections) covered ranges,
+isolated punctuation and interrupted publication. This pass tests whether
+grouped decimals and adjacent leading fractions can share digits, and how
+restoring incomplete accounting evidence affects local revalidation and further
+spending.
+
+On three provider stand-ins, a correction citing just `.50` in `1,250.000 .50`
+exhausted three verifier attempts and left 125000050. Changing the final group
+to two decimal digits or adding the leading zero separated the amounts
+correctly. The same fault hid the first amount in `1.250,500 ,25`. Reopen only
+[DEV-017](#dev-017--report-missing-marks-and-numeric-content-by-position) under
+the approved whole-numeral and spacing rules. Keep the approved order, style,
+other steps, constraints and independent gates.
+
+**Result and return**
+
+Corrected
+[DEV-017](#dev-017--report-missing-marks-and-numeric-content-by-position). No
+other major defect, redundancy or contradiction surfaced in the five changes.
+The checkout at `/Users/tzz/Projects/private/idi/pydelity` was on `tz6/evals`,
+HEAD `a32baeb79275547b38572c59956e7d4a99b4ceff`, with 18 modified source files,
+the plan and state. Changed only `src/pydelity/projecting/support.py` (SHA-256
+prefix `033a94b21afe111a` to `113247becce41ead`) and these two workflow records.
+Final SHA-256 of `git diff HEAD -- src` is
+`37aada993431e29a4cd9b01d0dd80564a37c1f933f5afa4cfcdf2a88d42bab80`.
+
+- **Revalidation and cost.** Used the entry matcher in memory to seed 18 prior
+  runs. Applied a proven correction, rejected a newly unsupported correction or
+  revised coverage locally. In `7 1,250.000 .50` the valid original 7 and its
+  saved verdict were retained when switching to 0.5. A newly invalid explicit
+  125000050 changed the evidence shown to the verifier. With two retries, the
+  estimate allowed six requests. Declining sent none. The stand-ins used three
+  projector attempts and one review, adding USD 0.096, 0.096 and 0.192
+  respectively. Repeats and second copies were free. Repeated the nine equal,
+  conflicting and unchanged neighboring window controls.
+- **Interrupted writes.** Copied the restored output after the fresh producer,
+  after review and after each member of the domain pair. In these 12 snapshots,
+  inspection withheld both members. Sync and async estimates preserved the
+  files. After the producer, refusal preserved it and resume used only one
+  verifier. Later snapshots needed no sends. Compared values, checks, support,
+  reciprocal hashes, dependencies, producer and review identities, receipts and
+  charges with uninterrupted execution. No pending write or replacement
+  remained.
+- **Accounting.** Combined a free correction with eleven intact, missing,
+  interrupted and conflicting histories. Reordered, conflicting and duplicate
+  rows stopped reads and writes. Missing history stayed visible across local
+  revalidation. A restored row settled a matching intent. A deliberately mixed
+  backup also had a saved response shortfall in that step. Initially expected
+  the matching row to clear both. Five comparisons using actual checkpoint
+  snapshots showed that after a free rerun the recorded counts cannot establish
+  that the losses overlap. Preserved the
+  [I-59 safeguard](#dev-027--preserve-proof-of-missing-spend-history). Restoring
+  just the row or the accounting pair can leave a warning. Confirmed eight rows
+  and USD 0.192 once, with one unresolved attempt and no added charge. New work
+  under a USD 100 cap stopped before sending. Restoring the consistent folder
+  cleared the warning. No accounting change.
+- **Commands and limits.** Repeated the DEV-017 inline Python, two-module pytest
+  and source checks above from the repository root on macOS Python 3.13.9. The
+  26 cancellation, recovery, rotation and settings controls matched before and
+  after. The module selection passed 67 with four warnings in 97.29 seconds.
+  Ruff, format, ty, interrogate and `git diff --check HEAD` passed. Repeated the
+  [DEV-018 offline suite commands](#dev-018--reconcile-the-full-run-with-its-estimate-and-saved-work)
+  on Python 3.14.10 with 198 byte-checked inputs, the same guarded setup, seed
+  and exclusions. Passed 699 with 46 warnings in 187.63 seconds and 124 doctests
+  with one skip. No live requests, real charges, concealed views, private
+  replays, Windows or CI. The full 3.13 suite, build and wheel were not
+  repeated. No changes to tests, fixtures, saved runs or reports. Nothing staged
+  or committed.
+
+All 82 approved steps are done. No open Developer obligation, deviation or
+blocking question. Keep the outer frame through independent testing. Resume
+Tester's second suspended assignment with these inputs, the previous controls,
+test limits and G-1 through G-3. Include both whole amounts and the rejected
+digit combination in the T-1 comparison.
+
+### Major issue check of the five corrections
+
+The user requested another Developer check before Tester. Frame 2 records
+`Recheck the five approved corrections for major implementation defects, redundancies and contradictions. Fix confirmed major issues before full testing resumes.`
+Frame 1 and the
+[second suspended Tester assignment](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#suspended-assignment-2)
+remain in place. No Tester work intervened. Project references loaded — NONE.
+Entry HEAD `a32baeb`, plan SHA-256 prefix `e1ed9b5ffd940361`, source diff
+`1eae56d7b1531371`, state `44d50aba2ac61431`. The approved contract, step order,
+locked style, limits and other inputs still apply.
+
+Earlier checks covered single numbers, separated repeats and missing
+punctuation. They did not establish whether partial digit evidence across
+punctuation could hide whole amounts on either side. On each of three offline
+provider stand-ins, correcting 3040 to 3 or 4 with the corresponding fragment in
+`3,0–4,0 kg` exhausted three verifier attempts and published 3040. A semicolon
+between two decimals caused the same failure. Reopen only
+[DEV-017](#dev-017--report-missing-marks-and-numeric-content-by-position) under
+T-1. Check independent amounts, intact groups and exponents, competing
+occurrences, fragment boundaries, retained corrections and the interaction with
+restored files, request counts and costs.
+
+**Result and return**
+
+Both major errors were in
+[DEV-017](#dev-017--report-missing-marks-and-numeric-content-by-position). Found
+no other major defect, redundancy or contradiction in these five steps. Only
+`src/pydelity/projecting/support.py`, this plan and `.standards/STATE.md`
+changed during the recheck. The other 17 modified source files were already in
+the checkout. The module's SHA-256 prefix changed from `587c61c1a8eeb520` to
+`033a94b21afe111a`. Final SHA-256 of `git diff HEAD -- src` is
+`c7e1c23710d8a665146a6d4ce9f17905fa1dc39794db599a2396c1e6d99ce222`.
+
+- **DEV-021 and DEV-022.** The new question was whether a local correction could
+  publish mismatched files after a replacement during the same call. Between the
+  two result writes, substituted byte-identical copies of the PDF, the proposed
+  schema, the selected answer and each result in turn. All five calls stopped.
+  Inspection withheld the pair. Each restored copy completed with 4 for the
+  second endpoint, no new request and unchanged spend. Reintroducing the
+  withdrawn HTML also stopped publication and preserved that file. Between
+  calls, identical copies worked. A damaged coverage file and an absent domain
+  file rebuilt locally. A modified private answer stayed intact and the run
+  stopped before a send.
+- **DEV-070 and DEV-018.** Used the entry module in memory to seed 12 saved
+  runs. Across three providers, applying the valid correction or withdrawing the
+  invalid one cost zero additional requests. Preserved the original, verdict,
+  attempts, request fingerprints and receipts. With changed verifier input only,
+  three calls were budgeted and one used. A newly invalid producer claim planned
+  and used three. Refusing spend sent nothing. Checked held amounts, ledger,
+  cleared attempts and unchanged repeats. Across 33 snapshots after review or
+  either publication rename, both estimates and load kept the copies unchanged.
+  Restarts repaired the pair without another send. Verified mutual hashes, all
+  recorded dependencies and the result on a second copy.
+- **Commands.** Worked in `/Users/tzz/Projects/private/idi/pydelity` on macOS,
+  branch `tz6/evals`, HEAD `a32baeb79275547b38572c59956e7d4a99b4ceff`. Repeated
+  the inline Python 3.13.9 commands, AE example, two-module pytest selection and
+  source checks recorded for DEV-017. Passed 67 tests with four warnings in
+  97.25 seconds. Before and after the change the same 26 cancellation, recovery,
+  rotation and settings controls returned identical results. Ruff, format, ty,
+  interrogate and `git diff --check HEAD` passed.
+- **Broader checks.** Repeated the
+  [DEV-018 offline commands](#dev-018--reconcile-the-full-run-with-its-estimate-and-saved-work)
+  on Python 3.14.10 in a disposable copy of 198 byte-checked files. Used the
+  same offline sync, connection and rendering guards, seed, four workers and
+  exclusions. Passed 699 tests with 46 warnings in 189.36 seconds. Doctests
+  passed 124 with one skip. The complete 3.13 selection, build and wheel were
+  not repeated in this recheck. No external model traffic, spending, concealed
+  views, private replays, Windows or CI. File copies and interruptions were
+  simulated. No changes to tests, fixtures, reports or saved runs. Nothing
+  staged or committed.
+
+All 82 approved steps are done. No open Developer question, deviation or
+outstanding obligation. Keep the
+[DEV-018 handoff](#dev-018--reconcile-the-full-run-with-its-estimate-and-saved-work),
+including the test limits and G-1 through G-3. Resume full independent testing
+against the source above. Include a range with a retained correction and a
+separator-only claim before a leading fraction in the T-1 assessment. Keep frame
+1 open through testing.
 
 ### Recovery at 4a8e028
 

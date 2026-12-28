@@ -1078,8 +1078,7 @@ def clear_answers(folder: Path) -> list[Path]:
     for path, digest in sorted(answers.items()):
         publication._check_destination(path)
         if publication._owns_file(digest=digest, path=path):
-            publication._check_destination(path)
-            path.unlink(missing_ok=True)
+            publication._unlink(path)
             removed.append(path)
     return removed
 
@@ -1104,7 +1103,6 @@ def save_answer(answer_file: BaseModel, *, folder: Path, kind: str) -> str:
     """
 
     name = answer_file_name(fingerprint=_shared(answer_file)[0], kind=kind)
-    publication._check_destination(folder)
-    folder.mkdir(exist_ok=True, parents=True)
+    publication._make_folder(folder)
     write_model_atomic(model=answer_file, path=folder / name)
     return f"{folder.name}/{name}"

@@ -7,6 +7,7 @@ problem is collected and reported in one `ConfigError`, before any work starts.
 """
 
 # Standard Library
+import hashlib
 import json
 import os
 
@@ -21,6 +22,7 @@ from pydantic import SecretStr, ValidationError
 # Package Library
 from pydelity.config.schemas import Config, ProviderEnv
 from pydelity.errors import ConfigError, MissingApiKeyError
+from pydelity.pipeline import current as publication
 from pydelity.providers.profiles import (
     DEFAULT_SURVEY_MODEL,
     PROFILES,
@@ -157,7 +159,17 @@ def _load_file(path: Path) -> dict[str, object]:
             f"not {path.suffix or 'a file with no extension'}"
         )._for_display()
     try:
-        text = path.read_text(encoding="utf-8")
+        selected = path.stat()
+        with path.open("rb") as handle:
+            if not os.path.samestat(s1=selected, s2=os.fstat(handle.fileno())):
+                raise OSError
+            raw = handle.read()
+            if not os.path.samestat(s1=selected, s2=path.stat()):
+                raise OSError
+        publication._check_read(
+            path=path.absolute(), sha256=hashlib.sha256(raw).hexdigest(), stat=selected
+        )
+        text = raw.decode("utf-8")
     except FileNotFoundError as error:
         raise ConfigError(f"config file {path}: no such file")._for_display() from error
     except (OSError, UnicodeDecodeError):

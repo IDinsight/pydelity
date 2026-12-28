@@ -859,8 +859,7 @@ def _write_local_breaks(
     """Publish local changes and empty breaks before any request or refusal."""
 
     folder = output_folder / BREAKS_FOLDER_NAME
-    publication._check_destination(folder)
-    folder.mkdir(exist_ok=True, parents=True)
+    publication._make_folder(folder)
     for leftover in remove_stale_temp_files(folder):
         logger.debug("Removed {path}, left by an interrupted write", path=leftover)
 

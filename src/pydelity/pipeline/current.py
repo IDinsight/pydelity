@@ -11,17 +11,18 @@ import json
 import os
 import re
 
+from collections import Counter
 from collections.abc import Generator, Iterable
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
-from stat import S_ISREG
+from stat import S_IFMT, S_ISDIR, S_ISREG
 from threading import RLock
-from typing import TYPE_CHECKING, Annotated, Any, NamedTuple, TypedDict
+from typing import TYPE_CHECKING, Annotated, Any, TypedDict
 
 # Third Party Library
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field
 
 # Package Library
 from pydelity.assembling.schemas import (
@@ -43,7 +44,7 @@ from pydelity.proposing.schemas import (
 )
 from pydelity.surveying.schemas import PdfFacts, PdfSurvey
 from pydelity.translating.schemas import TranslationAnswerFile
-from pydelity.utils import answers, files
+from pydelity.utils import answers, coroutines, files
 from pydelity.utils.fingerprints import (
     _Completed,
     _Producer,
@@ -152,32 +153,74 @@ class _EditableSchema:
     sha256: str | None
 
 
-class _FileId(NamedTuple):
-    """Keep the original location and creation time as separate digests."""
+@dataclass
+class _FileObservation:
+    """Remember the identity and exact content of a path for one call."""
 
-    directory: _Hash
-    number: _Hash
-    created: _Hash
-    binding: _Hash
+    stat: os.stat_result | None
+    sha256: str | None = None
 
+    def matches(
+        self, *, independent: bool = True, now: os.stat_result | None, path: Path
+    ) -> bool:
+        """Compare the selected bytes even when the file times stay the same."""
 
-class _File(BaseModel):
-    """Identify one file and the destination for which it was written."""
+        if not _same_file(before=self.stat, now=now):
+            return False
+        if self.stat is None or now is None or not S_ISREG(now.st_mode):
+            return True
+        if self.sha256 is None:
+            # A supplied schema may still be awaiting the permission check.
+            return not files._times_changed(before=self.stat, now=now)
+        # A write through an existing memory map can leave both times unchanged.
+        try:
+            return self.sha256 == files._checked_sha256(
+                expected=now, independent=independent, path=path
+            )
+        except OSError:
+            return False
 
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
-    file: str
-    file_id: _FileId
-    sha256: _Hash
+    def matches_read(self, *, sha256: str, stat: os.stat_result) -> bool:
+        """Compare the bytes the reader got, even if the path has since changed back."""
+
+        return self.sha256 == sha256 and _same_file(before=self.stat, now=stat)
 
 
 @dataclass(frozen=True)
 class _Input:
     """Keep the selected path, its target and the original file identity."""
 
+    file: _FileObservation
     label: str
+    link: os.stat_result | None
     path: Path
     resolved: Path
-    stat: os.stat_result | None
+
+    def _changed(self) -> ConfigError:
+        """Keep the separate failure path for edits to a supplied schema."""
+
+        if self.label == "schema":
+            return _SchemaChanged(
+                "The supplied schema changed during the call."
+            )._for_display()
+        return ConfigError(f"The {self.label} changed during the call.")._for_display()
+
+    def _check(self) -> None:
+        """Reject a new target, a replaced link or a change to the selected file."""
+
+        if self.label == "editable proposal":
+            # The output checks follow this file through our own replacements.
+            return
+        if (
+            self.resolved != self.path.resolve()
+            or not _same_file(before=self.link, now=_link(self.path))
+            or not self.file.matches(
+                independent=self.label == "schema",
+                now=_stat(self.path),
+                path=self.resolved,
+            )
+        ):
+            raise self._changed()
 
     def matches(self, *, path: Path, stat: os.stat_result | None) -> bool:
         """Recognize the input even after it moves or its link changes."""
@@ -190,6 +233,12 @@ class _Input:
             return True
         live = _stat(self.path)
         return live is not None and os.path.samestat(s1=live, s2=stat)
+
+    @property
+    def stat(self) -> os.stat_result | None:
+        """Return the file selected for this input."""
+
+        return self.file.stat
 
 
 class _Output(BaseModel):
@@ -228,6 +277,14 @@ class _Output(BaseModel):
         return fingerprint([name, self.sha256, None])
 
 
+class _Pending(BaseModel):
+    """Keep the intended destination and bytes under the exact temporary name."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    file: str
+    sha256: _Hash
+
+
 class _Replacement(BaseModel):
     """Keep both possible contents of a destination until publication commits."""
 
@@ -246,8 +303,8 @@ class _Index(BaseModel):
     outputs: dict[str, _Output]
     replacements: dict[str, _Replacement]
     # These records can authorize a write or cleanup, never a read.
-    owned_files: dict[str, _File] = Field(default_factory=dict)
-    pending_writes: dict[str, _File] = Field(default_factory=dict)
+    owned_files: dict[str, _Hash]
+    pending_writes: dict[str, _Pending]
     # Keep the identities needed for accounting and for matching plain
     # versions after withdrawal. None of these hashes publishes a result.
     dependencies: _Retained = Field(
@@ -278,7 +335,7 @@ class _Index(BaseModel):
             )._for_display()
         return links
 
-    def _record_owner(self, owner: _File) -> None:
+    def _record_owner(self, *, name: str, sha256: str) -> None:
         """Keep a suspended page's crop link with the proven rename.
 
         A new reading can reuse a crop name for different geometry. Only
@@ -286,20 +343,15 @@ class _Index(BaseModel):
         checks the image recipe against the selected page.
         """
 
-        name = owner.file
         previous = self.owned_files.get(name)
-        self.owned_files[name] = owner
-        if (
-            not name.startswith("figures/p")
-            or previous is None
-            or previous.file != name
-        ):
+        self.owned_files[name] = sha256
+        if not name.startswith("figures/p") or previous is None:
             return
 
         number = name.removeprefix("figures/p").partition("-")[0]
         page = self.candidates.get(f"pages/{number}.json")
-        if page is not None and page.dependencies.get(name) == previous.sha256:
-            page.dependencies[name] = owner.sha256
+        if page is not None and page.dependencies.get(name) == previous:
+            page.dependencies[name] = sha256
 
     def _recover_document(self, *, renamed: bool) -> None:
         """Keep the document hash and plain answers from the same file."""
@@ -347,12 +399,9 @@ class _Session:
     neutral: bool
     admitted: set[tuple[str, str]] = field(default_factory=set)
     asset_hashes: dict[Path, str] = field(default_factory=dict)
-    # Read-only proof for images with a changed birth time. It never grants
-    # permission to replace or remove a file.
-    backdated_images: dict[Path, _File] = field(default_factory=dict)
     # Keep the last committed bytes separate from in-progress changes such
     # as the first half of a domain and coverage pair.
-    bindings: dict[Path, tuple[_File, bytes]] = field(default_factory=dict, repr=False)
+    bindings: dict[Path, tuple[str, bytes]] = field(default_factory=dict, repr=False)
     batches: dict[str, "CheckedBatch[PlainAnswerFile | TranslationAnswerFile]"] = field(
         default_factory=dict, repr=False
     )
@@ -370,24 +419,26 @@ class _Session:
     editable: _EditableSchema | None = None
     indexes: dict[Path, _Index] = field(default_factory=dict)
     inputs: list[_Input] = field(default_factory=list, repr=False)
-    inspected_directory: str | None = None
     inspecting: bool = False
     joins: dict[str, "_Joined"] = field(default_factory=dict, repr=False)
     layouts: dict[str, "_Layout"] = field(default_factory=dict, repr=False)
     ledger_entries: list["LedgerEntry"] | None = field(default=None, repr=False)
-    ledger_versions: dict[Path, tuple[int, ...]] = field(default_factory=dict)
     lock: RLock = field(default_factory=RLock)
     mapped: dict[str, "_MappedWindows"] = field(default_factory=dict, repr=False)
+    observed: dict[Path, _FileObservation] = field(default_factory=dict, repr=False)
     outline_origins: dict[str, str] = field(default_factory=dict)
     outline_plans: dict[str, "PlannedOutline"] = field(default_factory=dict, repr=False)
+    output_path: Path = field(init=False)
     overwrite: bool = False
     page_prompts: dict[int, "PageEvidence"] = field(default_factory=dict)
     pending_plain: dict[str, str] = field(default_factory=dict)
     planned: set[Path] = field(default_factory=set)
-    preview_facts: str | None = None
+    preview_facts: tuple[PdfFacts, str] | None = field(default=None, repr=False)
     preview_pages: dict[Path, str] = field(default_factory=dict)
     projections: dict[str, "_Projection"] = field(default_factory=dict, repr=False)
     renamed: set[Path] = field(default_factory=set)
+    report_installed: bool = False
+    retiring_schema: bool = False
     root: Path = field(init=False)
     schema_notes: dict[str, SchemaNotesFile] = field(default_factory=dict, repr=False)
     schema_origins: dict[str, str] = field(default_factory=dict)
@@ -400,6 +451,7 @@ class _Session:
     source: _Snapshot | None = field(default=None, repr=False)
     window_origins: dict[str, str] = field(default_factory=dict)
     window_plans: dict[str, "PlannedWindow"] = field(default_factory=dict, repr=False)
+    withdrawing_report: bool = False
     wording: dict[str, "_Wording"] = field(default_factory=dict, repr=False)
 
 
@@ -429,14 +481,14 @@ async def _acquire(
     active = _ACTIVE.get()
     if active is None or active.inspecting or active.source is not None:
         raise RuntimeError("PDF acquisition requires a new output session")
-    for label, source in (
-        ("PDF", path),
-        ("configuration", config_path),
-        ("schema", schema),
-    ):
-        if source is not None:
-            active.inputs.append(_input(label=label, path=source))
+    _protect_input(label="PDF", path=path)
+    _protect_input(label="configuration", path=config_path)
+    _protect_input(label="schema", path=schema)
     active.source = await asyncio.to_thread(_read_snapshot, path)
+    for source in active.inputs:
+        if source.label == "PDF":
+            source.file.sha256 = active.source.sha256
+        source._check()
     return active.source
 
 
@@ -492,7 +544,7 @@ def _attachment_bytes(pdf: PdfInfo | PdfRange) -> bytes:
 
 
 def _begin_write(
-    *, data: bytes, opened: os.stat_result, path: Path, temporary: Path
+    *, data: bytes, path: Path, previous: str | None, temporary: Path
 ) -> None:
     """Record the flushed file before its rename can be interrupted."""
 
@@ -503,10 +555,8 @@ def _begin_write(
     index = active.indexes[folder]
     key = temporary.relative_to(folder).as_posix()
     name = path.relative_to(folder).as_posix()
-    record = _file_record(
-        folder=folder, key=key, name=name, sha256=_digest(data), stat=opened
-    )
-    index.pending_writes[key] = record
+    _warn_repair(index=index, name=name, previous=previous)
+    index.pending_writes[key] = _Pending(file=name, sha256=_digest(data))
     _persist_writes(folder=folder, index=index)
     if name == "report.html":
         # Check links before the final checks of both sides of the rename.
@@ -524,7 +574,9 @@ def _bind_index(*, active: _Session, digest: str, folder: Path) -> None:
         active.indexes[folder] = _Index(
             candidates={},
             outputs={},
+            owned_files={},
             pdf_sha256=digest,
+            pending_writes={},
             recover_obscured=authorized,
             replacements={},
         )
@@ -536,12 +588,19 @@ def _bind_index(*, active: _Session, digest: str, folder: Path) -> None:
     shared = ()
     if folder != active.selected and index.pdf_sha256 == digest:
         shared = tuple(name for name in _NEUTRAL if name in index.replacements)
-    _recover_writes(folder=folder, index=index, shared=("uploads.json", *shared))
+    renamed = _recover_writes(
+        folder=folder, index=index, shared=("uploads.json", *shared)
+    )
     if index.pdf_sha256 == digest:
         names = tuple(index.replacements) if folder == active.selected else shared
         if names:
-            _recover_replacements(folder=folder, index=index, names=names)
+            _recover_replacements(
+                folder=folder, index=index, names=names, renamed=renamed
+            )
         return
+    # Leave unresolved remnants on disk under the old PDF. Their records
+    # cannot authorize a later cleanup or rename for the new PDF.
+    index.pending_writes.clear()
     index.proposal_sha256 = _schema_hashes(index)
     index.candidates.clear()
     index.replacements.clear()
@@ -670,7 +729,20 @@ def _chain_records(*, active: _Session, key: str) -> list[_Review]:
     return records
 
 
-def _check_asset(*, active: _Session, folder: Path, name: str) -> _File:
+def _changed_output(path: Path) -> OutputError | _SchemaChanged:
+    """Identify the affected file without including any of its contents."""
+
+    if path.name == "schema_proposed.json":
+        return _SchemaChanged(
+            "schema_proposed.json changed during the call. "
+            "Run again to use the current schema."
+        )._for_display()
+    if path.name in (_LEDGER, _CHECKPOINT):
+        return OutputError(f"{path.name} changed during this call.")._for_display()
+    return OutputError("An output path changed during this call.")._for_display()
+
+
+def _check_asset(*, active: _Session, folder: Path, name: str) -> str:
     """Require the previous image or report to match its recorded write.
 
     An interruption on either side of an image rename can leave ownership
@@ -681,9 +753,8 @@ def _check_asset(*, active: _Session, folder: Path, name: str) -> _File:
     prior = active.asset_hashes.get(folder / name)
     if (
         entry is None
-        or entry.file != name
         or (prior is None and name == "report.html")
-        or (prior is not None and prior != entry.sha256)
+        or (prior is not None and prior != entry)
         or not _matches_file(expected=entry, folder=folder, key=name)
     ):
         raise OutputError(
@@ -692,7 +763,30 @@ def _check_asset(*, active: _Session, folder: Path, name: str) -> _File:
     return entry
 
 
-def _check_destination(path: Path, *, planning: bool = False) -> os.stat_result | None:
+def _check_call() -> None:
+    """Recheck the files and vacant paths that the call has relied on so far."""
+
+    active = _ACTIVE.get()
+    if active is None:
+        return
+    with active.lock:
+        for source in active.inputs:
+            if not (active.retiring_schema and source.label == "schema"):
+                source._check()
+        if active.output_path.resolve() != active.root:
+            raise OutputError("The selected output folder changed.")._for_display()
+        for path in active.observed:
+            if (
+                active.retiring_schema
+                and path == active.selected / "schema_proposed.json"
+            ):
+                continue
+            _check_observation(active=active, now=_status(path), path=path)
+
+
+def _check_destination(
+    path: Path, *, planning: bool = False, temporary: bool = False
+) -> os.stat_result | None:
     """Reject an escaped path or an alias of an input before changing a file.
 
     Parameters
@@ -702,6 +796,9 @@ def _check_destination(path: Path, *, planning: bool = False) -> os.stat_result 
     planning
         Allow an explicitly supplied proposal in place during preflight.
         A writer can never replace a supplied schema.
+    temporary
+        Check the parent and aliases of an exclusively created temporary file.
+        Its writer checks the open handle and bytes.
 
     Returns
     -------
@@ -715,9 +812,14 @@ def _check_destination(path: Path, *, planning: bool = False) -> os.stat_result 
     _reject_link(path)
     if path.resolve() != path or not path.is_relative_to(active.root):
         raise OutputError("An output path leaves its selected folder.")._for_display()
-    stat = _stat(path)
-    if planning and stat is not None and not S_ISREG(stat.st_mode):
-        raise OutputError("An output path requires a regular file.")._for_display()
+    if temporary or (
+        path.parent == active.root and path.name in (_LEDGER, _CHECKPOINT)
+    ):
+        # Accounting tracks its own appends and checkpoint replacements.
+        _observe(path.parent)
+        stat = _stat(path)
+    else:
+        stat = _observe(path)
     for source in active.inputs:
         if not source.matches(path=path, stat=stat):
             continue
@@ -730,6 +832,8 @@ def _check_destination(path: Path, *, planning: bool = False) -> os.stat_result 
             f"The {source.label} conflicts with an output path. "
             "Choose a separate output folder."
         )._for_display()
+    if planning and stat is not None and not _single_file(stat):
+        raise OutputError("An output requires an independent file.")._for_display()
     return stat
 
 
@@ -737,8 +841,11 @@ def _check_folder(folder: Path) -> None:
     """Check directories before any discovery or cleanup."""
 
     _reject_link(folder)
+    _observe(folder)
     for name in (*_FOLDERS, *_SHARED, _INDEX, "schema_proposed.json"):
         _reject_link(folder / name)
+        if name not in _SHARED:
+            _observe(folder / name)
 
 
 def _check_image_writes(paths: Iterable[Path]) -> None:
@@ -752,7 +859,7 @@ def _check_image_writes(paths: Iterable[Path]) -> None:
             _check_replacement(path=path, planning=True)
 
 
-def _check_index(*, active: _Session, folder: Path) -> _File | None:
+def _check_index(*, active: _Session, folder: Path) -> str | None:
     """Compare the index with the snapshot retained when it was read or written."""
 
     saved = active.bindings.get(folder)
@@ -760,6 +867,30 @@ def _check_index(*, active: _Session, folder: Path) -> _File | None:
     if not _matches_file(expected=expected, folder=folder, key=_INDEX):
         raise OutputError("The output index changed during this call.")._for_display()
     return expected
+
+
+def _check_index_paths(*, active: _Session, folder: Path, index: _Index) -> None:
+    """Check each path in its role before observing or using a saved file."""
+
+    shared = folder == active.root
+    for name in index.owned_files:
+        if not _generated(name=name, shared=shared):
+            raise OutputError("Invalid owned path in current.json.")._for_display()
+    _check_pending(index=index, shared=shared)
+    for name, entry in (index.outputs | index.candidates).items():
+        _check_result_path(name)
+        for dependency in entry.dependencies:
+            _check_result_path(dependency)
+        if folder == active.selected:
+            _observe(folder / name)
+        if index.owned_files.get(name) != entry.sha256:
+            # Withhold conflicting evidence even after withdrawal or a PDF switch.
+            index.owned_files.pop(name, None)
+    # Withdrawal can leave the write proof without a published result.
+    if not active.inspecting:
+        for name, digest in index.owned_files.items():
+            if _is_asset(name):
+                active.asset_hashes[folder / name] = digest
 
 
 def _check_ledger(path: Path, *, reading: bool = False) -> os.stat_result | None:
@@ -778,17 +909,13 @@ def _check_ledger(path: Path, *, reading: bool = False) -> os.stat_result | None
         The file checked before dispatch or append, or ``None`` if absent.
     """
 
-    with _LEDGER_LOCK:
+    with _ledger_lock():
         active = _ACTIVE.get()
         if active is not None and active.inspecting and not reading:
             raise OutputError("The inspected ledger is read-only.")._for_display()
         stat = _ledger_file(path)
         if active is not None:
-            version = _ledger_version(stat)
-            if active.ledger_versions.setdefault(path, version) != version:
-                raise OutputError(
-                    f"{path.name} changed during this call."
-                )._for_display()
+            _check_observation(active=active, now=stat, path=path)
         return stat
 
 
@@ -805,9 +932,30 @@ def _check_links(value: dict[str, Any]) -> None:
             _relative(unit["figure"]["crop"])
 
 
+def _check_observation(
+    *, active: _Session, now: os.stat_result | None, path: Path
+) -> None:
+    """Stop before relying on an external change, including an identical copy."""
+
+    before = active.observed.get(path)
+    if before is None:
+        observed = _FileObservation(stat=now)
+        if now is not None and _single_file(now):
+            try:
+                observed.sha256 = files._checked_sha256(expected=now, path=path)
+            except OSError:
+                raise OutputError(
+                    "Cannot verify the selected output file."
+                )._for_display() from None
+        active.observed[path] = observed
+        return
+    if not before.matches(now=now, path=path):
+        raise _changed_output(path)
+
+
 def _check_output(
     *, active: _Session, folder: Path, name: str, planning: bool
-) -> _File | None:
+) -> str | None:
     """Check the particular output's ownership and replacement rules."""
 
     if name == "schema_proposed.json" or name in _SCHEMA_OUTPUTS:
@@ -826,25 +974,63 @@ def _check_output(
         return _check_asset(active=active, folder=folder, name=name)
     if not _single_file(stat):
         raise OutputError("An output requires an independent file.")._for_display()
-    expected = active.indexes[folder].owned_files.get(name)
-    if not (name == "schema_proposed.json" and active.overwrite) and not _owned(
-        expected=expected, folder=folder, name=name, stat=stat
-    ):
+    index = active.indexes[folder]
+    digest = _digest(_read_output(path))
+    if not _replaceable(digest=digest, index=index, name=name, path=path):
         raise OutputError(
             "Cannot replace an unrecognized output. Choose a separate output folder."
         )._for_display()
-    if planning:
-        return expected
-    return _file_record(
-        folder=folder, key=name, name=name, sha256=_digest(path.read_bytes()), stat=stat
-    )
+    return digest
 
 
-def _check_replacement(*, path: Path, planning: bool = False) -> _File | None:
+def _check_pending(*, index: _Index, shared: bool) -> None:
+    """Require one unambiguous temporary path for each intended write."""
+
+    counts = Counter(item.file for item in index.pending_writes.values())
+    for key, pending in list(index.pending_writes.items()):
+        if not _pending_name(entry=pending, key=key, shared=shared):
+            raise OutputError("Invalid pending write in current.json.")._for_display()
+        name = pending.file
+        change = index.replacements.get(name)
+        if (
+            counts[name] != 1
+            or name in index.outputs
+            or name in index.candidates
+            or (change is not None and change.intended.sha256 != pending.sha256)
+            or (
+                change is not None
+                and change.previous is not None
+                and name not in index.owned_files
+            )
+        ):
+            # Neither cleanup nor a rename can resolve conflicting records.
+            del index.pending_writes[key]
+
+
+def _check_read(*, path: Path, sha256: str, stat: os.stat_result) -> None:
+    """Verify the actual read before parsing it or relying on its contents."""
+
+    active = _ACTIVE.get()
+    if active is None:
+        return
+    with active.lock:
+        for source in active.inputs:
+            if source.label == "editable proposal":
+                continue
+            if path in (source.path, source.resolved) and not source.file.matches_read(
+                sha256=sha256, stat=stat
+            ):
+                raise source._changed()
+        observed = active.observed.get(path)
+        if observed is not None and not observed.matches_read(sha256=sha256, stat=stat):
+            raise _changed_output(path)
+
+
+def _check_replacement(*, path: Path, planning: bool = False) -> str | None:
     """Reject unknown destinations and capture the version about to be replaced.
 
-    Noneditable JSON outputs can be repaired in place on the same file.
-    Deletion, images and interrupted writes also require the recorded bytes.
+    Only recorded noneditable results and the upload cache allow damage repair.
+    Deletion, images and interrupted writes require the recorded bytes.
     """
 
     active = _ACTIVE.get()
@@ -882,12 +1068,19 @@ def _check_replacements(index: _Index) -> None:
     if not names.isdisjoint(_PAIR) and not set(_PAIR).issubset(names):
         raise OutputError("Incomplete domain replacement.")._for_display()
     for name, change in index.replacements.items():
+        _check_result_path(name)
         if not _can_recover(name) or name in index.outputs or name in index.candidates:
             raise OutputError("Unexpected replacement in current.json.")._for_display()
-        for entry in (change.previous, change.intended):
-            if entry is not None:
-                for key in entry.dependencies:
-                    _relative(key)
+        sides = [change.intended]
+        if change.previous is not None:
+            sides.append(change.previous)
+        if change.previous is not None and index.owned_files.get(name) not in {
+            entry.sha256 for entry in sides
+        }:
+            index.owned_files.pop(name, None)
+        for entry in sides:
+            for key in entry.dependencies:
+                _check_result_path(key)
 
 
 def _check_report(folder: Path) -> None:
@@ -904,6 +1097,13 @@ def _check_report_inputs(folder: Path) -> None:
     _check_schema()
     for name in _REPORT_INPUTS:
         read(folder / name)
+
+
+def _check_result_path(name: str) -> None:
+    """Exclude temporary names, accounting and root uploads from result links."""
+
+    if not _generated(name=name, shared=False):
+        raise OutputError("Invalid result path in current.json.")._for_display()
 
 
 def _check_results(*, data: dict[str, bytes], entries: dict[str, _Output]) -> None:
@@ -942,6 +1142,7 @@ def _check_schema() -> None:
     if active.editable is None:
         return
     path = active.selected / "schema_proposed.json"
+    _observe(path)
     expected = active.editable.sha256
     if expected is None:
         unchanged = not path.exists() and not path.is_symlink()
@@ -955,6 +1156,15 @@ def _check_schema() -> None:
             "schema_proposed.json changed during the run. "
             "Run again to use the current schema."
         )._for_display()
+
+
+def _check_session(active: _Session) -> None:
+    """Check the final selection after callbacks and worker shutdown."""
+
+    with _guard_report(active):
+        _check_call()
+        for name in (_LEDGER, _CHECKPOINT):
+            _check_ledger(path=active.root / name, reading=True)
 
 
 def _check_shared_report(active: _Session) -> None:
@@ -975,8 +1185,25 @@ def _check_shared_report(active: _Session) -> None:
         _check_destination(path=path, planning=True)
 
 
+def _check_write(path: Path) -> None:
+    """Keep settlement and withdrawal possible after an input changes."""
+
+    active = _ACTIVE.get()
+    if (
+        active is not None
+        and active.withdrawing_report
+        and path.parent == active.selected
+        and path.name in (_INDEX, "report.html")
+    ):
+        # The unlink also checks the installed HTML. Both need the exact index.
+        _check_replacement(path=active.selected / _INDEX)
+        return
+    if path.name != _CHECKPOINT:
+        _check_call()
+
+
 def _clean_writes(folder: Path) -> list[Path]:
-    """Remove only interrupted writes recorded for this exact folder."""
+    """Clean recorded paths across the selected tree or in one subfolder."""
 
     active = _ACTIVE.get()
     if active is None or active.inspecting:
@@ -993,17 +1220,19 @@ def _clean_writes(folder: Path) -> list[Path]:
             if root != active.selected and entry.file != "uploads.json":
                 continue
             path = root / key
-            if path.parent != folder:
+            if folder not in (active.selected, path.parent):
                 continue
             _check_replacement(path=root / _INDEX)
             _check_destination(path)
-            if _matches_file(expected=entry, folder=root, key=key):
-                _check_destination(path)
-                path.unlink()
-                removed.append(path)
+            if _matches_file(expected=entry.sha256, folder=root, key=key):
+                # Forget the pending rename before cleanup can make an
+                # unchanged destination look like a completed replacement.
                 del index.pending_writes[key]
-        if removed:
-            _persist_writes(folder=root, index=index)
+                _persist_writes(folder=root, index=index)
+                if not _matches_file(expected=entry.sha256, folder=root, key=key):
+                    raise OutputError("The temporary output changed.")._for_display()
+                _unlink(path)
+                removed.append(path)
         return removed
 
 
@@ -1037,8 +1266,7 @@ def _crop_owner(*, folder: Path, name: str, page: str) -> None:
     if (
         parent is None
         or owner is None
-        or owner.file != name
-        or owner.sha256 != parent.dependencies.get(name)
+        or owner != parent.dependencies.get(name)
         or not _owns_output(digest=parent.sha256, folder=folder, name=page)
         or _page_candidate(folder / page) is None
     ):
@@ -1181,6 +1409,15 @@ def _digest(data: bytes) -> str:
     return f"sha256:{hashlib.sha256(data).hexdigest()}"
 
 
+def _distinct_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Reject ambiguous index keys, including escaped duplicates."""
+
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Duplicate field in current.json.")
+    return fields
+
+
 def _document_records(
     *,
     active: _Session,
@@ -1276,58 +1513,6 @@ def _facts_digest(value: dict[str, Any]) -> str:
     )
 
 
-def _file_id(
-    *,
-    authorized: bool,
-    location: tuple[str, str, str],
-    name: str,
-    pending: tuple[str, str] | None = None,
-    sha256: str,
-) -> _FileId:
-    """Bind the recorded location to the destination, permission and bytes."""
-
-    directory, number, created = location
-    return _FileId(
-        binding=fingerprint([location, authorized, pending, name, sha256]),
-        created=created,
-        directory=directory,
-        number=number,
-    )
-
-
-def _file_record(
-    *, folder: Path, key: str, name: str, sha256: str, stat: os.stat_result
-) -> _File:
-    """Bind a file to its output tree, destination and exact temporary name.
-
-    The birth time, where available, distinguishes recycled file numbers.
-    A pending file also belongs to one selected PDF. A committed output may
-    need replacement when a different PDF uses the same output directory.
-    """
-
-    active = _ACTIVE.get()
-    if active is None:
-        raise RuntimeError("Missing output session")
-    authorized = folder != active.root
-    pending = (key, active.indexes[folder].pdf_sha256) if key != name else None
-    created = getattr(stat, "st_birthtime_ns", getattr(stat, "st_birthtime", None))
-    return _File(
-        file=name,
-        file_id=_file_id(
-            authorized=authorized,
-            location=(
-                _folder_id(authorized=authorized, folder=folder),
-                fingerprint([stat.st_dev, stat.st_ino]),
-                fingerprint(created),
-            ),
-            name=name,
-            pending=pending,
-            sha256=sha256,
-        ),
-        sha256=sha256,
-    )
-
-
 def _filter_report(index: _Index) -> None:
     """Keep hashes of older images for replacement without publishing them."""
 
@@ -1360,8 +1545,7 @@ def _filter_schema(index: _Index) -> None:
     if (
         index.proposal_sha256
         or written is None
-        or written.file != name
-        or written.sha256 != entry.sha256
+        or written != entry.sha256
         or entry.proposal_sha256 is None
         or entry.fingerprint != _schema_fingerprint(entry=entry, index=index)
     ):
@@ -1369,13 +1553,21 @@ def _filter_schema(index: _Index) -> None:
         index.proposal_sha256 = ()
 
 
-def _finish_ledger(*, descriptor: int, entry: "LedgerEntry | None", path: Path) -> None:
-    """Accept a synchronized append or tail repair under the ledger lock."""
+def _finish_ledger(
+    *,
+    descriptor: int,
+    entry: "LedgerEntry | None",
+    path: Path,
+    verified: _FileObservation,
+) -> None:
+    """Keep only the version whose previous rows and new tail were verified."""
 
     stat = _ledger_file(descriptor=descriptor, path=path)
+    if not verified.matches(now=stat, path=path):
+        raise OutputError("The ledger changed during the write.")._for_display()
     active = _ACTIVE.get()
     if active is not None:
-        active.ledger_versions[path] = _ledger_version(stat)
+        active.observed[path] = verified
         if active.ledger_entries is not None and entry is not None:
             active.ledger_entries.append(entry)
 
@@ -1388,52 +1580,38 @@ def _finish_write(
     active = _ACTIVE.get()
     if active is None:
         return
+    digest = _record_write(
+        active=active, data=data, opened=opened, path=path, temporary=temporary
+    )
     if path.name == _CHECKPOINT:
-        # A shared checkpoint must survive replacement of either PDF index.
-        stat = _ledger_file(path)
-        if stat is None or not files._unchanged(data=data, opened=opened, path=path):
-            raise OutputError("The accounting checkpoint changed.")._for_display()
-        active.ledger_versions[path] = _ledger_version(stat)
+        # Accounting must settle paid requests even if another result changed.
+        _check_ledger(path)
         return
     folder = _write_folder(active=active, path=path)
     name = path.relative_to(folder).as_posix()
-    entry = _file_record(
-        folder=folder, key=name, name=name, sha256=_digest(data), stat=opened
-    )
     if name == _INDEX:
-        active.bindings[folder] = entry, data
+        # A failed input check can require withdrawal from this exact index.
+        active.bindings[folder] = digest, data
+        _check_write(path)
         return
     index = active.indexes[folder]
+    # Keep proof of the installed file even if its inputs changed and
+    # cleanup cannot remove it. Ownership alone never publishes a result.
+    index._record_owner(name=name, sha256=digest)
     # A new review can have the same bytes as its predecessor. Keep proof of
     # which file reached the destination until the result commits.
     if name not in index.replacements:
         del index.pending_writes[temporary.relative_to(folder).as_posix()]
-    index._record_owner(entry)
+    _check_call()
     if name == "schema_proposed.json":
         _watch_schema(_proposal_digest(data))
     if name in _SCHEMA_OUTPUTS:
         _check_schema()
     if name == "report.html":
-        active.asset_hashes[path] = entry.sha256
+        active.asset_hashes[path] = digest
         _check_report(folder)
     if name in _SHARED:
         _persist_writes(folder=folder, index=index)
-
-
-def _folder_id(*, authorized: bool, folder: Path) -> str:
-    """Identify an output directory across renames and edits to its files."""
-
-    stat = folder.stat()
-    if not stat.st_ino:
-        raise OutputError("Cannot identify the output folder.")._for_display()
-    return fingerprint(
-        [
-            authorized,
-            stat.st_dev,
-            stat.st_ino,
-            getattr(stat, "st_birthtime_ns", getattr(stat, "st_birthtime", None)),
-        ]
-    )
 
 
 def _generated(name: str, *, shared: bool) -> bool:
@@ -1444,6 +1622,19 @@ def _generated(name: str, *, shared: bool) -> bool:
         or (shared and name == "uploads.json")
         or _GENERATED.fullmatch(name) is not None
     )
+
+
+@contextmanager
+def _guard_report(active: _Session) -> Generator[None]:
+    """Withdraw only HTML installed and verified by this call."""
+
+    try:
+        yield
+    except BaseException:
+        with active.lock:
+            if active.report_installed:
+                _retract_report(active)
+        raise
 
 
 def _has_model(name: str) -> bool:
@@ -1475,8 +1666,7 @@ def _hold_judgment(
     if active is None:
         raise RuntimeError("Missing publication session.")
     with active.lock:
-        _check_destination(path.parent)
-        path.parent.mkdir(exist_ok=True, parents=True)
+        _make_folder(path.parent)
         _check_replacement(path=path, planning=True)
         folder = active.selected
         index = active.indexes[folder]
@@ -1493,12 +1683,10 @@ def _hold_judgment(
         _release_requests(entry=entry, folder=folder)
 
 
-def _image_fingerprint(*, index: _Index, owner: _File, recipe: str) -> str:
-    """Identify the encoded image by its original write and render settings."""
+def _image_fingerprint(*, index: _Index, name: str, recipe: str, sha256: str) -> str:
+    """Bind the image bytes and render settings to this PDF, mode and path."""
 
-    return fingerprint(
-        [index.pdf_sha256, index.recover_obscured, owner.model_dump(), recipe]
-    )
+    return fingerprint([index.pdf_sha256, index.recover_obscured, name, sha256, recipe])
 
 
 def _image_matches(
@@ -1518,47 +1706,18 @@ def _image_matches(
     entry = index.outputs.get(key)
     owner = index.owned_files.get(key)
     link = index._lookup(parent) if isinstance(parent, str) else parent
-    stat = _stat(folder / name)
-    if entry is None or owner is None or link is None or stat is None:
+    if entry is None or owner is None or link is None:
         return False
     return (
-        _single_file(stat)
-        and key == name
-        and owner.file == name
-        and owner.sha256 == entry.sha256 == link.dependencies.get(name)
+        key == name
+        and owner == entry.sha256 == link.dependencies.get(name)
+        and not entry.requests
         and (sha256 is None or entry.sha256 == f"sha256:{sha256}")
         and not entry.dependencies
         and entry.fingerprint
-        == _image_fingerprint(index=index, owner=owner, recipe=recipe)
-        and _image_unchanged(folder=folder, owner=owner, stat=stat)
+        == _image_fingerprint(index=index, name=name, recipe=recipe, sha256=owner)
+        and _matches_file(expected=owner, folder=folder, key=name)
     )
-
-
-def _image_unchanged(*, folder: Path, owner: _File, stat: os.stat_result) -> bool:
-    """Pin the exact file for later checks after the recipe and identity match."""
-
-    name = owner.file
-    current = _file_record(
-        folder=folder, key=name, name=name, sha256=owner.sha256, stat=stat
-    )
-    if not _matches_file(expected=current, folder=folder, key=name):
-        return False
-    active = _ACTIVE.get()
-    if active is None:
-        return False
-    if active.inspecting or current == owner:
-        return True
-
-    # Backdating a JPEG on macOS can move its birth time. Reuse still
-    # requires the original directory and file number.
-    if (
-        current.file_id.directory != owner.file_id.directory
-        or current.file_id.number != owner.file_id.number
-        or getattr(stat, "st_birthtime", None) != stat.st_mtime
-    ):
-        return False
-    active.backdated_images[folder / name] = current
-    return True
 
 
 def _in_recovered(path: Path) -> bool:
@@ -1584,13 +1743,15 @@ def _index(*, active: _Session, authorized: bool, folder: Path) -> _Index | None
     path = folder / _INDEX
     _reject_link(path)
     try:
-        with path.open("rb") as handle:
-            stat = os.fstat(handle.fileno())
-            data = handle.read()
+        stat = _observe(path)
+        if stat is None:
+            return None
+        data = _read_output(path)
+        json.loads(object_pairs_hook=_distinct_fields, s=data.decode("utf-8"))
         index = _Index.model_validate_json(data)
     except FileNotFoundError:
         return None
-    except (OSError, ValidationError):
+    except (OSError, RecursionError, ValueError):
         raise OutputError(f"Cannot validate {path}")._for_display() from None
     if index.recover_obscured != authorized or (
         authorized and index.pdf_sha256 != folder.name
@@ -1603,24 +1764,8 @@ def _index(*, active: _Session, authorized: bool, folder: Path) -> _Index | None
         name in index.outputs or not _can_recover(name) for name in index.candidates
     ):
         raise OutputError(f"Unexpected candidate in {path}")._for_display()
-    for name, entry in (index.outputs | index.candidates).items():
-        _relative(name)
-        for dependency in entry.dependencies:
-            _relative(dependency)
-        if name in (_INDEX, *_SHARED):
-            raise OutputError(f"Unexpected result in {path}")._for_display()
-        # Keep the exact prior bytes identifiable when older evidence is
-        # withheld. Their hashes grant no permission to reuse the images.
-        if not active.inspecting and _is_asset(name):
-            active.asset_hashes[folder / name] = entry.sha256
-    active.bindings[folder] = (
-        _file_record(
-            folder=folder, key=_INDEX, name=_INDEX, sha256=_digest(data), stat=stat
-        ),
-        data,
-    )
-    if active.inspecting:
-        active.inspected_directory = _inspect_files(index=index, stat=stat)
+    _check_index_paths(active=active, folder=folder, index=index)
+    active.bindings[folder] = _digest(data), data
     _filter_schema(index)
     _filter_report(index)
     return index
@@ -1632,41 +1777,20 @@ def _input(*, label: str, path: Path) -> _Input:
     # A generated proposal may be deliberately replaced during overwrite.
     # Check its current identity so a recycled inode cannot block a later write.
     original = None if label == "editable proposal" else _stat(path)
-    return _Input(label=label, path=path, resolved=path.resolve(), stat=original)
-
-
-def _inspect_files(*, index: _Index, stat: os.stat_result) -> str | None:
-    """Keep records from the same original directory for inspection.
-
-    Facts identify the directory even after a standalone call. A run can
-    also stop before measurement. Readers check each published file's
-    current path, bytes and inputs separately.
-    """
-
-    if not _single_file(stat):
-        raise OutputError(
-            "The output index must be an independent file."
-        )._for_display()
-    owners = index.owned_files
-    original = (
-        owners.get("pdf_facts.json") if "pdf_facts.json" in index.outputs else None
+    resolved = path.resolve()
+    selected = _FileObservation(stat=original)
+    if label == "configuration" and original is not None and S_ISREG(original.st_mode):
+        try:
+            selected.sha256 = files._checked_sha256(
+                expected=original, independent=False, path=resolved
+            )
+        except OSError:
+            raise ConfigError(
+                "Cannot read the configuration file."
+            )._for_display() from None
+    return _Input(
+        file=selected, label=label, link=_link(path), path=path, resolved=resolved
     )
-    if original is None:
-        original = owners.get("run.json")
-    if original is None:
-        owners.clear()
-        return None
-    directory = original.file_id.directory
-    for name, owner in list(owners.items()):
-        expected = _file_id(
-            authorized=index.recover_obscured,
-            location=(directory, owner.file_id.number, owner.file_id.created),
-            name=name,
-            sha256=owner.sha256,
-        )
-        if owner.file != name or owner.file_id != expected:
-            del owners[name]
-    return directory
 
 
 def _is_answer(name: str) -> bool:
@@ -1691,6 +1815,31 @@ def _joins() -> dict[str, "_Joined"]:
 
     active = _ACTIVE.get()
     return active.joins if active is not None else {}
+
+
+def _keep_temporary(*, path: Path, previous: str | None, temporary: Path) -> bool:
+    """Keep evidence of an unfinished rename when the old bytes match.
+
+    Saving the pending write can itself fail after replacing the index.
+    Only discard the temporary file if the unchanged index rules that out.
+    """
+
+    active = _ACTIVE.get()
+    if active is None or previous is None or path.name in (_INDEX, _CHECKPOINT):
+        return False
+    folder = _write_folder(active=active, path=path)
+    key = temporary.relative_to(folder).as_posix()
+    pending = active.indexes[folder].pending_writes.get(key)
+    if pending is None or pending.sha256 != previous:
+        return False
+    try:
+        _check_index(active=active, folder=folder)
+    except (OSError, OutputError):
+        return True
+    saved = active.bindings.get(folder)
+    return (
+        saved is not None and key in _Index.model_validate_json(saved[1]).pending_writes
+    )
 
 
 def _layouts() -> dict[str, "_Layout"]:
@@ -1730,6 +1879,8 @@ def _ledger_file(path: Path, *, descriptor: int | None = None) -> os.stat_result
         raise OutputError("Accounting requires the shared output root.")._for_display()
     if active is None or active.inspecting:
         _reject_link(path)
+        if active is not None:
+            _observe(path.parent)
         stat = _stat(path)
     else:
         stat = _check_destination(path)
@@ -1751,12 +1902,27 @@ def _ledger_file(path: Path, *, descriptor: int | None = None) -> os.stat_result
     return stat
 
 
-def _ledger_version(stat: os.stat_result | None) -> tuple[int, ...]:
-    """Distinguish a missing ledger, a replacement and an edit in place."""
+@contextmanager
+def _ledger_lock() -> Generator[None]:
+    """Keep publication from observing a half-written row or checkpoint.
 
-    if stat is None:
-        return ()
-    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+    Always take the shared ledger lock first. A call can settle a response
+    even if a different output has changed.
+    """
+
+    active = _ACTIVE.get()
+    with _LEDGER_LOCK:
+        if active is None:
+            yield
+        else:
+            with active.lock:
+                yield
+
+
+def _link(path: Path) -> os.stat_result | None:
+    """Keep a selected input link distinct from the file it names."""
+
+    return path.lstat() if path.is_symlink() or path.is_junction() else None
 
 
 def _locate(path: Path) -> tuple[_Index, str] | None:
@@ -1784,6 +1950,40 @@ def _locate(path: Path) -> tuple[_Index, str] | None:
     return active.indexes[folder], name
 
 
+def _make_folder(folder: Path) -> None:
+    """Create only directories still vacant and remember our own creations."""
+
+    active = _ACTIVE.get()
+    if active is None:
+        folder.mkdir(exist_ok=True, parents=True)
+        return
+    with active.lock:
+        _check_call()
+        if _check_destination(folder) is not None:
+            if not folder.is_dir():
+                raise OutputError(
+                    "The output folder conflicts with a file."
+                )._for_display()
+            return
+        if folder != active.root:
+            _make_folder(folder.parent)
+        _check_destination(folder)
+        try:
+            folder.mkdir(parents=folder == active.root)
+        except FileExistsError:
+            raise OutputError(
+                "The output folder changed during creation."
+            )._for_display() from None
+        created = _status(folder)
+        if (
+            created is None
+            or not S_ISDIR(created.st_mode)
+            or folder.resolve() != folder
+        ):
+            raise OutputError("Cannot verify the new output folder.")._for_display()
+        active.observed[folder] = _FileObservation(stat=created)
+
+
 def _mapped_windows() -> dict[str, "_MappedWindows"]:
     """Share the placed windows for each document and projection configuration."""
 
@@ -1806,28 +2006,16 @@ def _matches_bytes(*, entry: _Output, path: Path) -> bool:
 
     bound = _locate(path)
     try:
-        if bound is not None and _is_asset(bound[1]):
+        if bound is not None:
             index, name = bound
-            active = _ACTIVE.get()
-            owner = index.owned_files.get(name)
-            if active is None or owner is None or owner.file != name or entry.requests:
+            if not _owned_result(entry=entry, index=index, name=name, path=path):
                 return False
-            if entry.fingerprint == entry.suspended_fingerprint(name):
+            if _is_asset(name) and entry.fingerprint == entry.suspended_fingerprint(
+                name
+            ):
                 return False
-            if not active.inspecting:
-                expected = active.backdated_images.get(path, owner)
-                return (
-                    expected.sha256 == owner.sha256 == entry.sha256
-                    and _matches_file(
-                        expected=expected, folder=active.selected, key=name
-                    )
-                )
-        if bound is not None and not _owned_result(
-            entry=entry, index=bound[0], name=bound[1], path=path
-        ):
-            return False
         return _matches_data(
-            data=path.read_bytes(), entry=entry, name=bound[1] if bound else path.name
+            data=_read_output(path), entry=entry, name=bound[1] if bound else path.name
         )
     except FileNotFoundError:
         return False
@@ -1868,10 +2056,14 @@ def _matches_data(
 def _matches_document(*, active: _Session, data: bytes, entry: _Output) -> bool:
     """Check the document's own bytes before reading it or its held variants."""
 
+    if entry.requests or entry.proposal_sha256 is not None:
+        return False
     key = entry._admission("document.json")[1]
     if key not in active.checked_evidence:
         try:
             document = json.loads(data)
+            if document["pdf_sha256"] != active.indexes[active.selected].pdf_sha256:
+                return False
             translation = document.get("translation") or {}
             if translation.get("verified") and any(
                 answer["verification"] is None for answer in translation["answers"]
@@ -1879,12 +2071,13 @@ def _matches_document(*, active: _Session, data: bytes, entry: _Output) -> bool:
                 return False
             if not _result_matches(entry=entry, name="document.json", value=document):
                 return False
-            inputs = _entry_inputs(
-                digest=entry.sha256, name="document.json", value=document
+            sources = document["assembly"]["inputs"]["files"]
+            active.checked_evidence[key] = all(
+                entry.dependencies.get(name) == digest
+                for name, digest in sources.items()
             )
         except (AttributeError, KeyError, RecursionError, TypeError, ValueError):
             return False
-        active.checked_evidence[key] = inputs == entry.fingerprint
     return active.checked_evidence[key]
 
 
@@ -1906,7 +2099,7 @@ def _matches_facts(
         and folder == active.selected
         and active.preview_facts is not None
     ):
-        return active.preview_facts == expected
+        return active.preview_facts[1] == expected
     path = folder / "pdf_facts.json"
     if (
         active is None
@@ -1917,7 +2110,7 @@ def _matches_facts(
         return False
     _locate(path)
     try:
-        data = path.read_bytes()
+        data = _read_output(path)
     except FileNotFoundError:
         data = None
     if (
@@ -1950,29 +2143,14 @@ def _matches_facts(
         return False
 
 
-def _matches_file(
-    *, expected: _File | None, folder: Path, key: str, renamed: bool = False
-) -> bool:
-    """Check the exact path, file identity and bytes, including after a rename."""
+def _matches_file(*, expected: str | None, folder: Path, key: str) -> bool:
+    """Check the exact path and bytes against the selected index or this call."""
 
-    path = folder / (expected.file if renamed and expected else key)
-    stat = _stat(path)
+    path = folder / key
+    stat = _observe(path)
     if stat is None or expected is None:
         return stat is None and expected is None
-    if not _single_file(stat):
-        return False
-    actual = _file_record(
-        folder=folder, key=key, name=expected.file, sha256=expected.sha256, stat=stat
-    )
-    if actual != expected:
-        return False
-    with path.open("rb") as handle:
-        if not os.path.samestat(s1=stat, s2=os.fstat(handle.fileno())):
-            return False
-        if _digest(handle.read()) != expected.sha256:
-            return False
-    after = path.lstat()
-    return _single_file(after) and os.path.samestat(s1=stat, s2=after)
+    return _single_file(stat) and _digest(_read_output(path)) == expected
 
 
 def _matches_links(*, active: _Session, data: bytes, entry: _Output) -> bool:
@@ -2223,7 +2401,8 @@ def _matches_pair_member(
         peer = index._lookup(other)
     else:
         partner = index.replacements[other]
-        peer = partner.intended if entry == change.intended else partner.previous
+        # One member can be identical on both sides. Its partner may differ.
+        peer = partner.intended if entry is change.intended else partner.previous
 
     path = active.selected / other
     _locate(path)
@@ -2232,7 +2411,7 @@ def _matches_pair_member(
     ):
         return False
     try:
-        content = path.read_bytes()
+        content = _read_output(path)
     except FileNotFoundError:
         return False
     return _matches_pair(
@@ -2267,8 +2446,13 @@ def _matches_survey(*, active: _Session, entry: _Output, survey: PdfSurvey) -> b
     # Package Library
     from pydelity.surveying.survey import _current_survey  # noqa: PLC0415 - survey uses publication
 
-    facts = PdfFacts.model_validate_json(read(active.selected / "pdf_facts.json"))
-    digest = _facts_digest(facts.model_dump(mode="json"))
+    # A read-only estimate can measure a missing file without repairing it.
+    # Use the same measurement when rechecking the survey for a later step.
+    if active.preview_facts is None:
+        facts = PdfFacts.model_validate_json(read(active.selected / "pdf_facts.json"))
+        digest = _facts_digest(facts.model_dump(mode="json"))
+    else:
+        facts, digest = active.preview_facts
     if entry.dependencies != {"pdf_facts.json": digest}:
         return False
     key = prompt_hash(digest, entry.requests, survey)
@@ -2285,7 +2469,31 @@ def _measured(*, entry: _Output, pdf_sha256: str) -> bool:
     # Package Library
     from pydelity.surveying.facts import facts_fingerprint  # noqa: PLC0415 - the facts builder calls request here
 
-    return not entry.requests and entry.fingerprint == facts_fingerprint(pdf_sha256)
+    return (
+        not entry.requests
+        and entry.proposal_sha256 is None
+        and entry.fingerprint == facts_fingerprint(pdf_sha256)
+    )
+
+
+def _observe(path: Path) -> os.stat_result | None:
+    """Remember the path and each enclosing output directory before use."""
+
+    active = _ACTIVE.get()
+    if active is None:
+        return _stat(path)
+    with active.lock:
+        if not path.is_relative_to(active.root):
+            raise OutputError(
+                "An output path leaves its selected folder."
+            )._for_display()
+        if path != active.root:
+            _observe(path.parent)
+        elif active.output_path.resolve() != active.root:
+            raise OutputError("The selected output folder changed.")._for_display()
+        now = _status(path)
+        _check_observation(active=active, now=now, path=path)
+        return now
 
 
 def _origin(*, index: _Index, key: str, name: str) -> answers._Origin:
@@ -2314,30 +2522,15 @@ def _outline_plans() -> dict[str, "PlannedOutline"]:
     return active.outline_plans if active is not None else {}
 
 
-def _owned(
-    *, expected: _File | None, folder: Path, name: str, stat: os.stat_result
-) -> bool:
-    """Identify an existing output independently of whether its contents are usable."""
-
-    return expected is not None and expected == _file_record(
-        folder=folder, key=name, name=name, sha256=expected.sha256, stat=stat
-    )
-
-
 def _owned_result(*, entry: _Output, index: _Index, name: str, path: Path) -> bool:
-    """Require the physical file for planning and the recorded write for inspection."""
+    """Check the record before comparing the actual bytes in the reader."""
 
-    active = _ACTIVE.get()
-    owner = index.owned_files.get(name)
-    if owner is None or owner.file != name or entry.sha256 != owner.sha256:
-        return False
-    stat = _stat(path)
-    if stat is None or not _single_file(stat):
-        return False
-    if active is not None and active.inspecting:
-        return entry is index.outputs.get(name)
-    folder = path.parents[len(Path(name).parts) - 1]
-    return _owned(expected=owner, folder=folder, name=name, stat=stat)
+    stat = _observe(path)
+    return (
+        stat is not None
+        and _single_file(stat)
+        and index.owned_files.get(name) == entry.sha256
+    )
 
 
 def _owns_file(*, digest: str | None = None, path: Path) -> bool:
@@ -2363,8 +2556,7 @@ def _owns_output(*, digest: str | None, folder: Path, name: str) -> bool:
     entry = active.indexes[folder].owned_files.get(name)
     return (
         entry is not None
-        and entry.file == name
-        and (digest is None or entry.sha256 == digest)
+        and (digest is None or entry == digest)
         and _generated(name=name, shared=False)
         and _matches_file(expected=entry, folder=folder, key=name)
     )
@@ -2374,8 +2566,10 @@ def _owns_schema(index: _Index) -> bool:
     """Require the original PDF and permission before treating a change as an edit."""
 
     hashes = _schema_hashes(index)
-    return bool(hashes) and hashes[1:] == (
-        _schema_owner(candidate=hashes[0], index=index),
+    return (
+        "schema_proposed.json" in index.owned_files
+        and bool(hashes)
+        and hashes[1:] == (_schema_owner(candidate=hashes[0], index=index),)
     )
 
 
@@ -2454,7 +2648,7 @@ def _page_result[
     ):
         return None
     try:
-        data = path.read_bytes()
+        data = _read_output(path)
         if _digest(data) != entry.sha256:
             return None
         page = model_type.model_validate_json(data, strict=True)
@@ -2531,7 +2725,7 @@ def _pair_sources(
     return sources
 
 
-def _pending_name(*, entry: _File, key: str, shared: bool) -> bool:
+def _pending_name(*, entry: _Pending, key: str, shared: bool) -> bool:
     """Validate the destination and suffix before using a path from the index."""
 
     return (
@@ -2558,25 +2752,38 @@ def _persist_writes(*, folder: Path, index: _Index) -> None:
         else _Index(
             candidates={},
             outputs={},
+            owned_files={},
             pdf_sha256=index.pdf_sha256,
+            pending_writes={},
             recover_obscured=index.recover_obscured,
             replacements={},
         )
     )
     # A cleanup can be the first write after a crop rename. Save the
     # suspended page's link with the new owner even if cleanup stops here.
-    if published.pdf_sha256 == index.pdf_sha256:
+    if published.pdf_sha256 != index.pdf_sha256:
+        if folder == active.selected:
+            # The first write for a different PDF must use its own journal.
+            _save(folder=folder, index=index)
+            return
+        # A child can update uploads without changing the ordinary PDF.
+        published.pending_writes = {
+            key: entry
+            for key, entry in published.pending_writes.items()
+            if entry.file != "uploads.json"
+        }
+    else:
         for pending in published.pending_writes.values():
             owner = index.owned_files.get(pending.file)
-            if owner is not None and owner.sha256 == pending.sha256:
-                published._record_owner(owner)
+            if owner == pending.sha256:
+                published._record_owner(name=pending.file, sha256=pending.sha256)
     published.owned_files = index.owned_files
     # Cleanup and uploads can save ownership before the results are committed.
     # Keep proof of completed renames until the result index changes.
     published.pending_writes = {
         key: entry
         for key, entry in published.pending_writes.items()
-        if folder / key in active.renamed
+        if folder / key in active.renamed or published.pdf_sha256 != index.pdf_sha256
     } | index.pending_writes
     files.replace_bytes(
         data=(published.model_dump_json(indent=2) + "\n").encode(), path=folder / _INDEX
@@ -2618,31 +2825,33 @@ def _preflight() -> None:
     active = _ACTIVE.get()
     if active is None or active.inspecting:
         return
-    _check_folder(active.selected)
-    _check_shared_report(active)
-    proposal = active.selected / "schema_proposed.json"
-    if proposal.exists() and not any(
-        source.path == proposal for source in active.inputs
-    ):
-        active.inputs.append(_input(label="editable proposal", path=proposal))
-    for path in _destinations(active):
-        if path in (active.root / _LEDGER, active.root / _CHECKPOINT):
-            _check_ledger(path)
-        else:
-            _check_destination(path=path, planning=True)
-    with active.lock:
+    # Never discover a temporary file while another worker is writing it.
+    with _ledger_lock():
+        _check_call()
+        _check_folder(active.selected)
+        _check_shared_report(active)
+        proposal = active.selected / "schema_proposed.json"
+        if proposal.exists() and not any(
+            source.path == proposal for source in active.inputs
+        ):
+            active.inputs.append(_input(label="editable proposal", path=proposal))
+        for path in _destinations(active):
+            if path in (active.root / _LEDGER, active.root / _CHECKPOINT):
+                _check_ledger(path)
+            else:
+                _check_destination(path=path, planning=True)
         for folder in active.indexes:
             _check_replacement(path=folder / _INDEX)
         for path in active.planned:
             _check_replacement(path=path, planning=True)
 
 
-def _preview_facts(facts: BaseModel) -> None:
+def _preview_facts(facts: PdfFacts) -> None:
     """Let a read-only estimate use facts just measured from the opened PDF."""
 
     active = _ACTIVE.get()
     if active is not None and not active.inspecting:
-        active.preview_facts = _facts_digest(facts.model_dump(mode="json"))
+        active.preview_facts = facts, _facts_digest(facts.model_dump(mode="json"))
 
 
 def _preview_page(*, page: PageFile, path: Path) -> None:
@@ -2668,7 +2877,7 @@ def _previous_projection(path: Path) -> bytes | None:
     ):
         return None
     try:
-        data = path.read_bytes()
+        data = _read_output(path)
     except FileNotFoundError:
         return None
     return data if _digest(data) == entry.sha256 else None
@@ -2725,8 +2934,7 @@ def _previous_requests(
         entry is None
         or entry.fingerprint != key
         or owner is None
-        or owner.file != name
-        or entry.sha256 != owner.sha256
+        or entry.sha256 != owner
         or not _matches_file(expected=owner, folder=folder, key=name)
     ):
         return []
@@ -2755,14 +2963,14 @@ def _previous_run() -> tuple[bytes, str] | None:
     path = folder / "run.json"
     _locate(path)
     try:
-        data = path.read_bytes()
+        data = _read_output(path)
     except FileNotFoundError:
         return None
     except OSError:
         raise OutputError(
             "Cannot read prior spend from run.json."
         )._for_display() from None
-    if _digest(data) != run_sha256:
+    if index.owned_files.get("run.json") != run_sha256 or _digest(data) != run_sha256:
         return None
     return data, pdf_sha256
 
@@ -2792,6 +3000,23 @@ def _proposal_digest(data: bytes) -> str:
     if schema is None:
         raise OutputError("Cannot publish an invalid schema.")._for_display()
     return schema_rules.canonical_sha256(schema)
+
+
+def _protect_input(*, label: str, path: Path | None) -> None:
+    """Record the first selection even when settings come from a file."""
+
+    active = _ACTIVE.get()
+    if active is None or path is None:
+        return
+    for source in active.inputs:
+        if source.label == label:
+            if source.path != path:
+                raise ConfigError(
+                    f"The {label} path changed during the call."
+                )._for_display()
+            source._check()
+            return
+    active.inputs.append(_input(label=label, path=path))
 
 
 def _proven(
@@ -2849,7 +3074,7 @@ def _publish(
     if name == "run.json":
         index.dependencies.pop(name, None)
     if name == "schema_proposed.json":
-        # Only the completed rename establishes the proposal's file identity.
+        # Bind the canonical proposal to its recorded write after the rename.
         entry.fingerprint = _schema_fingerprint(entry=entry, index=index)
         index.proposal_sha256 = ()
     index.outputs[name] = entry
@@ -2863,37 +3088,49 @@ def _publish(
         raise
 
 
-def _publish_report(*, data: bytes, folder: Path, index: _Index) -> None:
-    """Keep a failed report write out of the index and the normal review path."""
-
-    try:
-        _publish(data=data, path=folder / "report.html")
-    except BaseException:
-        # The rename may have succeeded before the index write failed.
-        if "report.html" not in index.outputs:
-            _recover_writes(folder=folder, index=index)
-            _withdraw_report(folder)
-        raise
-    try:
-        _check_report(folder)
-    except BaseException:
-        # An input or the report itself changed during the index write.
-        _withdraw(folder=folder, index=index, names={"report.html"})
-        raise
-
-
 def _published_image(*, folder: Path, index: _Index, name: str, recipe: str) -> str:
-    """Bind the render to the file installed by the completed rename."""
+    """Bind the render to the bytes installed by the completed rename."""
 
     owner = index.owned_files[name]
-    stat = (folder / name).lstat()
-    if not _single_file(stat) or not _owned(
-        expected=owner, folder=folder, name=name, stat=stat
-    ):
+    if not _matches_file(expected=owner, folder=folder, key=name):
         raise OutputError(
             "The rendered image changed during publication."
         )._for_display()
-    return _image_fingerprint(index=index, owner=owner, recipe=recipe)
+    return _image_fingerprint(index=index, name=name, recipe=recipe, sha256=owner)
+
+
+def _read_output(path: Path) -> bytes:
+    """Read the observed independent file through one checked descriptor."""
+
+    active = _ACTIVE.get()
+    if active is None:
+        return path.read_bytes()
+    with active.lock:
+        stat = _observe(path)
+        if stat is None:
+            raise FileNotFoundError(path)
+        try:
+            data = files._checked_bytes(expected=stat, path=path)
+        except OSError:
+            raise OutputError(
+                "Cannot verify the selected output file."
+            )._for_display() from None
+        _observe(path)
+        return data
+
+
+def _read_shared(*, path: Path, validate: bool) -> bytes:
+    """Only the root index can identify an upload cache for reuse."""
+
+    data = _read_output(path)
+    active = _ACTIVE.get()
+    if active is not None and path == active.root / "uploads.json":
+        owner = active.indexes[active.root].owned_files.get(path.name)
+        if owner != _digest(data):
+            if validate:
+                raise files._DamagedFile(path.name)
+            raise FileNotFoundError(path)
+    return data
 
 
 def _rebind_notes(*, entry: _Output, index: _Index) -> _Output:
@@ -2926,6 +3163,26 @@ def _recorded_outcomes(
     return result, value, entry._history(name=name, value=value)
 
 
+def _record_write(
+    *,
+    active: _Session,
+    data: bytes,
+    opened: os.stat_result,
+    path: Path,
+    temporary: Path,
+) -> str:
+    """Keep proof of a completed rename even if a later input check fails."""
+
+    written = files._written(data=data, opened=opened, path=path)
+    if written is None or _status(temporary) is not None:
+        raise OutputError("The output changed during replacement.")._for_display()
+    sha256 = hashlib.sha256(data).hexdigest()
+    active.observed[path] = _FileObservation(sha256=sha256, stat=written)
+    if path == active.selected / "report.html":
+        active.report_installed = True
+    return f"sha256:{sha256}"
+
+
 def _recover_pair(
     *, folder: Path, index: _Index, options: dict[str, list[_Output]]
 ) -> None:
@@ -2936,9 +3193,9 @@ def _recover_pair(
         for name in _PAIR:
             change = index.replacements[name]
             entry = change.intended if intended else change.previous
-            if entry is not None and entry in options[name]:
+            if entry is not None and any(entry is side for side in options[name]):
                 pair[name] = entry
-        if not _same_pair(index=index, recovered=pair):
+        if len(pair) != len(_PAIR):
             continue
         index.candidates.update(pair)
         if all(
@@ -2950,16 +3207,14 @@ def _recover_pair(
 
 
 def _recover_replacements(
-    *, folder: Path, index: _Index, names: tuple[str, ...]
+    *, folder: Path, index: _Index, names: tuple[str, ...], renamed: set[str]
 ) -> None:
-    """Offer only proven results to the planner without publishing them.
-
-    A rename establishes ownership. Equal file bytes can still have different
-    terminal decisions, so try the intended records first in either case.
-    """
+    """Offer the intended side only when the pending rename reached its path."""
 
     options = {
-        name: _surviving_outputs(folder=folder, index=index, name=name)
+        name: _surviving_outputs(
+            folder=folder, index=index, name=name, renamed=name in renamed
+        )
         for name in names
     }
     recovered = {name: sides[0] for name, sides in options.items() if sides}
@@ -3003,41 +3258,31 @@ def _recover_replacements(
 def _recover_writes(
     *, folder: Path, index: _Index, shared: tuple[str, ...] = ()
 ) -> set[str]:
-    """Recognize a completed rename without publishing the interrupted result."""
+    """Recognize a rename only under the binding that recorded the pending write."""
 
     active = _ACTIVE.get()
-    renamed = set()
+    renamed: set[str] = set()
     if active is None:
         return renamed
     for key, entry in list(index.pending_writes.items()):
-        if not _pending_name(entry=entry, key=key, shared=folder == active.root):
+        name = entry.file
+        if folder != active.selected and name not in shared:
             continue
-        if folder != active.selected and entry.file not in shared:
+        if _check_destination(folder / key) is not None:
+            if not _matches_file(expected=entry.sha256, folder=folder, key=key):
+                # A changed remnant cannot later prove a completed rename.
+                del index.pending_writes[key]
             continue
-        path = folder / entry.file
-        _check_destination(folder / key)
-        if (folder / key).exists():
-            continue
+        path = folder / name
         _check_destination(path=path, planning=True)
-        stat = _stat(path)
-        if stat is not None and _matches_file(
-            expected=entry, folder=folder, key=key, renamed=True
-        ):
-            renamed.add(entry.file)
-            index._record_owner(
-                _file_record(
-                    folder=folder,
-                    key=entry.file,
-                    name=entry.file,
-                    sha256=entry.sha256,
-                    stat=stat,
-                )
-            )
-            if entry.file == "report.html":
-                active.asset_hashes.setdefault(path, entry.sha256)
-            if entry.file == "report.html" or entry.file in index.replacements:
+        if _matches_file(expected=entry.sha256, folder=folder, key=name):
+            renamed.add(name)
+            index._record_owner(name=name, sha256=entry.sha256)
+            if _is_asset(name):
+                active.asset_hashes[path] = entry.sha256
+            if name == "report.html" or name in index.replacements:
                 active.renamed.add(folder / key)
-        elif folder != active.selected and entry.file != "uploads.json":
+        elif folder != active.selected and name != "uploads.json":
             continue
         del index.pending_writes[key]
     return renamed
@@ -3058,7 +3303,7 @@ def _recovered_folder(folder: Path) -> bool:
     try:
         if not _single_file(stat):
             raise OSError
-        data = schema_rules._schema_bytes(expected=stat, path=path)
+        data = files._checked_bytes(expected=stat, path=path)
     except OSError:
         raise ConfigError(
             "Cannot check the recovery setting beside the supplied schema."
@@ -3112,7 +3357,7 @@ def _release_requests(*, entry: _Output, folder: Path) -> None:
 def _remember_ledger(*, entries: list["LedgerEntry"], path: Path) -> None:
     """Keep the initial rows only if the ledger stayed unchanged during validation."""
 
-    with _LEDGER_LOCK:
+    with _ledger_lock():
         _check_ledger(path)
         active = _ACTIVE.get()
         if active is not None:
@@ -3144,9 +3389,8 @@ def _remove_old_crops(*, folder: Path, page_index: int) -> list[Path]:
                 _check_destination(path)
                 if _report_protected(folder):
                     continue
-                path.unlink(missing_ok=True)
+                _unlink(path)
                 removed.append(path)
-            index.owned_files.pop(name, None)
         _persist_writes(folder=folder, index=index)
         return removed
 
@@ -3163,9 +3407,10 @@ def _replace_results(
 
     _check_results(data=data, entries=entries)
     for name, entry in entries.items():
-        index.replacements[name] = _Replacement(
-            intended=entry, previous=index._lookup(name)
-        )
+        previous = index._lookup(name)
+        if previous is not None and index.owned_files.get(name) != previous.sha256:
+            previous = None
+        index.replacements[name] = _Replacement(intended=entry, previous=previous)
         index.candidates.pop(name, None)
     _withdraw(
         folder=folder,
@@ -3175,10 +3420,13 @@ def _replace_results(
     )
     pending = index.pending_writes.copy()
     for name, content in data.items():
+        change = index.replacements[name]
         owner = index.owned_files.get(name)
+        # A different review or terminal retry decision needs its own rename
+        # even when the answer serializes to the previous bytes.
         if (
-            owner is not None
-            and owner.sha256 == entries[name].sha256
+            owner == change.intended.sha256
+            and (not change.intended.requests or change.previous == change.intended)
             and _matches_file(expected=owner, folder=folder, key=name)
         ):
             continue
@@ -3192,6 +3440,30 @@ def _replace_results(
         pending_review=pending_review,
         ready=entries,
     )
+
+
+def _replaceable(*, digest: str, index: _Index, name: str, path: Path) -> bool:
+    """Allow exact writes, deliberate proposal overwrite and limited JSON repair."""
+
+    owner = index.owned_files.get(name)
+    if name == "schema_proposed.json":
+        active = _ACTIVE.get()
+        if active is not None and active.overwrite:
+            return True
+        # A generated proposal can be reformatted between calls. An edit
+        # with different canonical content must stay in place.
+        canonical = _schema_digest(path)
+        return (
+            owner is not None
+            and canonical is not None
+            and _schema_candidate(authorized=index.recover_obscured, sha256=canonical)
+            in _schema_hashes(index)
+        )
+    if owner is None:
+        return False
+    if owner == digest:
+        return True
+    return name.endswith(".json") and not _is_answer(name) and not _is_asset(name)
 
 
 def _report_protected(folder: Path) -> bool:
@@ -3232,7 +3504,7 @@ def _restore(
     *,
     folder: Path,
     index: _Index,
-    pending: dict[str, _File],
+    pending: dict[str, _Pending],
     pending_review: bool = False,
     ready: dict[str, _Output],
 ) -> None:
@@ -3375,6 +3647,34 @@ def _retained_run(index: _Index) -> _Retained:
     return {"run.json": hashes} if hashes is not None else {}
 
 
+def _retire_schema() -> None:
+    """Permit withdrawal and failure reporting after the schema has changed."""
+
+    active = _ACTIVE.get()
+    if active is not None:
+        active.retiring_schema = True
+
+
+def _retract_report(active: _Session) -> None:
+    """Remove a failed report without trusting its changed inputs."""
+
+    folder = active.selected
+    path = folder / "report.html"
+    index = active.indexes[folder]
+    active.report_installed = False
+    active.withdrawing_report = True
+    try:
+        try:
+            _unlink(path)
+        finally:
+            # Even if the HTML was edited or replaced, stop publishing it.
+            active.asset_hashes.pop(path, None)
+            index.outputs.pop(path.name, None)
+            _save(folder=folder, index=index)
+    finally:
+        active.withdrawing_report = False
+
+
 def _root(path: Path) -> Path:
     """Resolve an ordinary result root before looking for saved work."""
 
@@ -3404,15 +3704,17 @@ def _run_files(*, index: _Index, value: dict[str, Any]) -> set[str]:
     }
 
 
-def _same_pair(*, index: _Index, recovered: dict[str, _Output]) -> bool:
-    """Require both sides of the pair to belong to one complete generation."""
+def _same_file(*, before: os.stat_result | None, now: os.stat_result | None) -> bool:
+    """Allow directory contents to evolve while the directory itself stays put."""
 
-    if not set(_PAIR).issubset(recovered):
+    if before is None or now is None:
+        return before is now
+    if not os.path.samestat(s1=before, s2=now) or S_IFMT(before.st_mode) != S_IFMT(
+        now.st_mode
+    ):
         return False
-    domain, coverage = _PAIR
-    return recovered[domain].fingerprint == recovered[coverage].fingerprint and (
-        all(recovered[key] == index.replacements[key].intended for key in _PAIR)
-        or all(recovered[key] == index.replacements[key].previous for key in _PAIR)
+    return S_ISDIR(before.st_mode) or (
+        before.st_nlink == now.st_nlink and before.st_size == now.st_size
     )
 
 
@@ -3443,9 +3745,9 @@ def _save(*, folder: Path, index: _Index) -> None:
 
 
 def _schema_candidate(*, authorized: bool, sha256: str) -> str:
-    """Compare generations across PDFs only in the original result directory."""
+    """Recognize generated content across PDF changes in this permission mode."""
 
-    return fingerprint([_schema_origin(authorized), sha256])
+    return fingerprint([authorized, "schema_proposed.json", sha256])
 
 
 def _schema_current(entry: _Output, *, folder: Path, index: _Index) -> bool:
@@ -3474,7 +3776,7 @@ def _schema_digest(path: Path, *, overwrite: bool = False) -> str | None:
     if not _independent_schema(path):
         return None
     try:
-        data = schema_rules._schema_bytes(path)
+        data = _read_output(path)
     except OSError:
         return None
     schema, _ = schema_rules._schema_object(data)
@@ -3491,13 +3793,13 @@ def _schema_digest(path: Path, *, overwrite: bool = False) -> str | None:
 
 
 def _schema_fingerprint(*, entry: _Output, index: _Index) -> str:
-    """Bind the original write and canonical schema to this PDF and folder."""
+    """Bind the canonical schema and the exact generated bytes to this source."""
 
     return fingerprint(
         [
-            _schema_origin(index.recover_obscured),
             index.pdf_sha256,
-            index.owned_files["schema_proposed.json"].file_id,
+            index.recover_obscured,
+            "schema_proposed.json",
             entry.proposal_sha256,
             entry.sha256,
         ]
@@ -3509,6 +3811,8 @@ def _schema_hashes(index: _Index) -> tuple[str, ...]:
 
     entry = index.outputs.get("schema_proposed.json")
     if entry is None or entry.proposal_sha256 is None:
+        if "schema_proposed.json" not in index.owned_files:
+            return ()
         return index.proposal_sha256
     candidate = _schema_candidate(
         authorized=index.recover_obscured, sha256=entry.proposal_sha256
@@ -3523,6 +3827,7 @@ def _schema_input(path: Path) -> _Input:
     if active is None:
         raise RuntimeError("Missing output session")
     source = next(item for item in active.inputs if item.label == "schema")
+    source._check()
     if source.path != path or source.stat is None or path.resolve() != source.resolved:
         raise ConfigError(
             "The supplied schema changed. Select the file again."
@@ -3535,6 +3840,16 @@ def _schema_input(path: Path) -> _Input:
         raise ConfigError(
             "A recovered schema requires permission for its own PDF"
         )._for_display()
+    # Only read the schema after checking its recovery permission.
+    if source.file.sha256 is None and _single_file(source.stat):
+        try:
+            source.file.sha256 = files._checked_sha256(
+                expected=source.stat, path=source.resolved
+            )
+        except OSError:
+            raise ConfigError(
+                "Cannot read the supplied schema."
+            )._for_display() from None
     return source
 
 
@@ -3557,28 +3872,17 @@ def _schema_notes() -> dict[str, SchemaNotesFile]:
     return active.schema_notes if active is not None else {}
 
 
-def _schema_origin(authorized: bool) -> str:
-    """Recheck the original selection on load and the live directory on reuse."""
-
-    active = _ACTIVE.get()
-    if active is None:
-        raise RuntimeError("Missing output session")
-    if active.inspecting and active.inspected_directory is not None:
-        return active.inspected_directory
-    folder = active.selected if authorized else active.root
-    return _folder_id(authorized=authorized, folder=folder)
-
-
 def _schema_owner(*, candidate: str, index: _Index) -> str:
-    """Recheck the folder and generation even after the output was withdrawn."""
+    """Check the issuing PDF, mode and recorded write even after withdrawal."""
 
-    written = index.owned_files.get("schema_proposed.json")
+    name = "schema_proposed.json"
     return fingerprint(
         [
-            _schema_origin(index.recover_obscured),
             index.pdf_sha256,
+            index.recover_obscured,
+            name,
             candidate,
-            written.model_dump() if written is not None else None,
+            index.owned_files.get(name),
         ]
     )
 
@@ -3604,7 +3908,7 @@ def _schema_replacement(
 
     previous = _schema_hashes(index)
     if replacement is None or replacement.proposal_sha256 is None:
-        return previous[:1]
+        return previous
     pending = _schema_candidate(
         authorized=index.recover_obscured, sha256=replacement.proposal_sha256
     )
@@ -3659,6 +3963,9 @@ def _source(path: Path) -> _Snapshot | None:
     active = _ACTIVE.get()
     if active is None:
         return None
+    for source in active.inputs:
+        if source.label == "PDF":
+            source._check()
     if (
         active.source is None
         or active.source.path != path
@@ -3679,7 +3986,7 @@ def _stale_schema(folder: Path) -> bool:
     if notes is None:
         return False
     try:
-        data = (folder / name).read_bytes()
+        data = _read_output(folder / name)
         if _digest(data) != notes.sha256 or not _schema_link(
             notes, value=json.loads(data)
         ):
@@ -3700,6 +4007,22 @@ def _stat(path: Path) -> os.stat_result | None:
         raise OutputError(
             "Cannot check an input or output path."
         )._for_display() from None
+
+
+def _status(path: Path) -> os.stat_result | None:
+    """Inspect a single output name without following a substituted link."""
+
+    try:
+        stat = path.lstat()
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise OutputError("Cannot check an output path.")._for_display() from None
+    if not (S_ISDIR(stat.st_mode) or S_ISREG(stat.st_mode)) or path.is_junction():
+        raise OutputError(
+            "An output path requires a regular file or directory."
+        )._for_display()
+    return stat
 
 
 def _step_paths(*, folder: Path, overwrite: bool) -> Generator[Path]:
@@ -3727,14 +4050,14 @@ def _step_paths(*, folder: Path, overwrite: bool) -> Generator[Path]:
 
 
 def _supplied_schema_hash(*, index: _Index, local: str | None, notes: str) -> str:
-    """Bind supplied notes to the original folder and choice of editable file.
+    """Bind supplied notes to the selected source and choice of editable file.
 
     A missing dependency must not turn a local selection into an independent
     snapshot. This hash grants no permission to change the selected file.
     """
 
     return fingerprint(
-        [_schema_origin(index.recover_obscured), index.pdf_sha256, notes, local]
+        [index.pdf_sha256, index.recover_obscured, "schema_notes.json", notes, local]
     )
 
 
@@ -3749,11 +4072,13 @@ def _supplied_schema_matches(entry: _Output, *, index: _Index) -> bool:
 
 
 def _supplied_unchanged(*, digest: str, path: Path) -> bool:
-    """Allow a reformatted file only at the selected independent destination."""
+    """Check the selected schema's identity and canonical content again."""
 
     try:
         source = _schema_input(path)
-        schema, problems = schema_rules.check_user_schema(source.resolved)
+        schema, problems = schema_rules.check_user_schema(
+            expected=source.stat, path=source.resolved
+        )
         _schema_input(path)
         return (
             schema is not None
@@ -3783,7 +4108,7 @@ def _survey_candidate(path: Path) -> tuple[PdfSurvey, list[_Review | None]] | No
     ):
         return None
     try:
-        data = path.read_bytes()
+        data = _read_output(path)
         if _digest(data) != entry.sha256:
             return None
         survey = PdfSurvey.model_validate_json(data, strict=True)
@@ -3856,35 +4181,55 @@ def _surviving_answers(
     return complete + partial
 
 
-def _surviving_outputs(*, folder: Path, index: _Index, name: str) -> list[_Output]:
+def _surviving_documents(
+    *, data: bytes, folder: Path, index: _Index, sides: list[_Output]
+) -> list[_Output]:
+    """Prefer a complete document, keeping intact variants for a local rebuild."""
+
+    active = _ACTIVE.get()
+    if active is None:
+        return []
+    name = "document.json"
+    hashes = index.dependencies.get(name)
+    complete = []
+    held = []
+    for entry in sides:
+        position = 0 if entry is index.replacements[name].intended else 1
+        if hashes is not None and (
+            len(hashes) == 1 or hashes[position] != entry.sha256
+        ):
+            continue
+        if not _matches_document(active=active, data=data, entry=entry):
+            continue
+        preview = index.model_copy(
+            update={"candidates": index.candidates | {name: entry}}
+        )
+        if _dependencies_match(folder=folder, index=preview, name=name):
+            complete.append(entry)
+        else:
+            held.append(entry)
+    return complete + held
+
+
+def _surviving_outputs(
+    *, folder: Path, index: _Index, name: str, renamed: bool
+) -> list[_Output]:
     """Check both records against the confined owned file, before dependencies."""
 
     path = folder / name
     _locate(path)
     owner = index.owned_files.get(name)
-    if (
-        owner is None
-        or owner.file != name
-        or not _matches_file(expected=owner, folder=folder, key=name)
-    ):
+    if owner is None or not _matches_file(expected=owner, folder=folder, key=name):
         return []
-    data = path.read_bytes()
+    data = _read_output(path)
     change = index.replacements[name]
     sides = [
         entry
-        for entry in (change.intended, change.previous)
-        if entry is not None and entry.sha256 == owner.sha256
+        for entry in (change.intended if renamed else None, change.previous)
+        if entry is not None and entry.sha256 == owner
     ]
     if name == "document.json":
-        # Select the matching side of the interrupted pair first. Its intact
-        # source can supply individual variants even when a dependency changed.
-        active = _ACTIVE.get()
-        return [
-            side
-            for side in sides
-            if active is not None
-            and _matches_document(active=active, data=data, entry=side)
-        ]
+        return _surviving_documents(data=data, folder=folder, index=index, sides=sides)
     if _has_model(name):
         return _surviving_answers(data=data, name=name, sides=sides)
     return [
@@ -3924,6 +4269,23 @@ def _typed_result(*, data: bytes, name: str, value: dict[str, Any]) -> BaseModel
     window = name.startswith("projection/")
     model = WindowAnswerFile if window else _ANSWER_TYPES[value["kind"]]
     return model.model_validate_json(data, strict=True if window else None)
+
+
+def _unlink(path: Path) -> None:
+    """Remove a proven file and remember the resulting vacant path."""
+
+    active = _ACTIVE.get()
+    if active is None or active.inspecting:
+        raise OutputError("Deletion requires a writable output folder.")._for_display()
+    with active.lock:
+        _check_write(path)
+        _check_destination(path)
+        path.unlink()
+        if _status(path) is not None:
+            raise OutputError("The deleted output was replaced.")._for_display()
+        active.observed[path] = _FileObservation(stat=None)
+        if path == active.selected / "report.html":
+            active.report_installed = False
 
 
 def _unused_crops(*, index: _Index, page_index: int) -> set[str]:
@@ -3969,11 +4331,29 @@ def _visible_fingerprint(
     )
 
 
+def _warn_repair(*, index: _Index, name: str, previous: str | None) -> None:
+    """Report a repair even when overwrite or withdrawal skipped the reader."""
+
+    if previous is None or name == "schema_proposed.json":
+        return
+    if index.owned_files.get(name) == previous:
+        return
+    for issued in coroutines._COLLECTED.get() or ():
+        if issued.code == "damaged_output" and issued.details.get("file") == name:
+            return
+    coroutines.warn(
+        code="damaged_output",
+        details={"file": name},
+        message=f"{name} differs from its recorded write. Pydelity is rebuilding it.",
+    )
+
+
 def _watch_schema(sha256: str | None) -> None:
     """Remember the editable schema at selection or after our own write."""
 
     active = _ACTIVE.get()
     if active is not None:
+        _observe(active.selected / "schema_proposed.json")
         active.editable = _EditableSchema(sha256=sha256)
 
 
@@ -4072,10 +4452,8 @@ def _withdraw_report(folder: Path) -> None:
         if _owns_output(
             digest=active.asset_hashes[path], folder=folder, name="report.html"
         ):
-            _check_destination(path)
-            path.unlink(missing_ok=True)
+            _unlink(path)
         del active.asset_hashes[path]
-        active.indexes[folder].owned_files.pop("report.html", None)
 
 
 def _wording() -> dict[str, "_Wording"]:
@@ -4111,7 +4489,6 @@ def _write_image(
         if page is not None:
             _crop_owner(folder=active.selected, name=name, page=page)
         _publish(data=data, image_recipe=recipe, path=path)
-        active.backdated_images.pop(path, None)
         active.asset_hashes[path] = index.outputs[name].sha256
 
 
@@ -4148,7 +4525,9 @@ def bind(
             "recover_obscured must match the SHA-256 of the selected PDF"
         )._for_display()
     authorized = not active.neutral and (active.direct is True or grant == digest)
+    active.output_path = root.absolute()
     active.root = _root(root)
+    _observe(active.root)
     for name in _SHARED:
         _reject_link(active.root / name)
     folder = active.root
@@ -4187,7 +4566,7 @@ def damaged(path: Path) -> bool:
         return False
     index, name = bound
     entry = index._lookup(name)
-    return entry is not None and entry.sha256 != _digest(path.read_bytes())
+    return entry is not None and entry.sha256 != _digest(_read_output(path))
 
 
 def document_fingerprint(value: dict[str, Any]) -> str:
@@ -4216,6 +4595,7 @@ def inspection(path: Path, *, digest: str | None) -> Generator[Path]:
                     "The requested digest does not match the result directory"
                 )._for_display()
             path = path.absolute().parent.parent
+        active.output_path = path.absolute()
         active.root = _root(path)
         _check_ledger(active.root / _LEDGER)
         _check_ledger(active.root / _CHECKPOINT)
@@ -4261,11 +4641,17 @@ def matches(*, data: bytes, model: BaseModel, path: Path) -> bool:
         return True
     index, name = bound
     entry = index._lookup(name)
-    if entry is None or not _matches_data(
-        data=data, entry=entry, name=name, planning=True
-    ):
-        return False
     active = _ACTIVE.get()
+    if entry is None or index.owned_files.get(name) != entry.sha256:
+        return False
+    if not _matches_data(data=data, entry=entry, name=name, planning=True):
+        if (
+            active is not None
+            and not active.inspecting
+            and _digest(data) != entry.sha256
+        ):
+            raise files._DamagedFile(path.name)
+        return False
     if _can_suspend(name) or name == "pdf_facts.json":
         value = model.model_dump(mode="json")
         if name in {"document.json", "schema_notes.json", "domain.json"}:
@@ -4380,10 +4766,10 @@ def previous_document(folder: Path) -> bytes | None:
     ):
         return None
     try:
-        data = path.read_bytes()
+        data = _read_output(path)
     except FileNotFoundError:
         return None
-    if entry.requests or _digest(data) != entry.sha256:
+    if _digest(data) != entry.sha256:
         return None
     return data if _matches_document(active=active, data=data, entry=entry) else None
 
@@ -4419,7 +4805,7 @@ def read(path: Path, *, validate: bool = False) -> bytes:
 
     bound = _locate(path)
     if bound is None:
-        return path.read_bytes()
+        return _read_shared(path=path, validate=validate)
     index, name = bound
     entry = index._lookup(name)
     if entry is None:
@@ -4427,11 +4813,7 @@ def read(path: Path, *, validate: bool = False) -> bytes:
     if _is_asset(name) and entry.fingerprint == entry.suspended_fingerprint(name):
         raise FileNotFoundError(path)
     folder = path.parents[len(Path(name).parts) - 1]
-    # Planners check each image separately so they can replace a missing
-    # one without discarding the others. Inspection never repairs images.
-    active = _ACTIVE.get()
-    checking = not _is_asset(name) or (active is not None and active.inspecting)
-    if checking and not _owned_result(entry=entry, index=index, name=name, path=path):
+    if not _owned_result(entry=entry, index=index, name=name, path=path):
         raise FileNotFoundError(path)
     if validate and name == "schema_notes.json" and entry is index.candidates.get(name):
         preview = _rebind_notes(entry=entry, index=index)
@@ -4445,7 +4827,9 @@ def read(path: Path, *, validate: bool = False) -> bytes:
         folder=folder, index=index, name=name, reading=True
     ):
         raise FileNotFoundError(path)
-    data = path.read_bytes()
+    data = _read_output(path)
+    # Let load_model distinguish a malformed file from a valid but stale
+    # result. Its final matches check also requires the recorded digest.
     if (not validate or _digest(data) == entry.sha256) and not _matches_data(
         data=data, entry=entry, name=name, planning=validate
     ):
@@ -4533,11 +4917,21 @@ def session(*, direct: bool | None, neutral: bool) -> Generator[_Session]:
     active = _Session(direct=direct, neutral=neutral)
     token = _ACTIVE.set(active)
     try:
-        yield active
+        try:
+            yield active
+        except BaseException:
+            # Cancellation can hide a worker's error. Keep the original exception.
+            if active.report_installed:
+                with suppress(ConfigError, OSError, OutputError):
+                    _check_session(active)
+            raise
+        if active.indexes:
+            _check_session(active)
     except _SchemaChanged as conflict:
         raise ConfigError(str(conflict))._for_display() from None
     finally:
         active.source = None
+        active.observed.clear()
         _ACTIVE.reset(token)
 
 
@@ -4596,8 +4990,8 @@ def write(*, data: bytes, path: Path) -> None:
             if _can_share(active=active, path=shared):
                 _publish(data=data, path=shared)
         if path == active.selected / "report.html":
-            _publish_report(
-                data=data, folder=active.selected, index=active.indexes[active.selected]
-            )
+            with _guard_report(active):
+                _publish(data=data, path=path)
+                _check_report(active.selected)
         else:
             _publish(data=data, path=path)

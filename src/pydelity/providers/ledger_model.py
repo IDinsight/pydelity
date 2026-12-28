@@ -991,6 +991,7 @@ class LedgerModel(WrapperModel):
                 publication._plan_text_answer(
                     inputs=self._inputs(), prompt_sha256=self._invocation.prompt_sha256
                 )
+        publication._check_call()
         if self._context.step in ("schema", "projection"):
             publication._check_schema()
         path = self._context.ledger_path

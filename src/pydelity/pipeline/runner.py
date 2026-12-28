@@ -193,7 +193,7 @@ from pydelity.providers.factory import build_model, output_mode
 from pydelity.providers.ledger_model import LedgerContext, LedgerModel
 from pydelity.providers.profiles import ModelChoice, PdfTransport, parse_model
 from pydelity.report.html import ReportInputs, write_report
-from pydelity.report.images import REPORT_FOLDER_NAME, render_pages
+from pydelity.report.images import REPORT_FOLDER_NAME, _image_path, render_pages
 from pydelity.report.schemas import ReportManifest
 from pydelity.review import ReviewIssue
 from pydelity.schema_versions import (
@@ -791,12 +791,13 @@ async def _ask_before_spending(
     )
     await run.guard.check(check="plan", upper_bound_usd=estimate.expected_usd)
     if not run.guard.allowed and confirm is not None:
-        if not await run_in_daemon_thread(lambda: confirm(estimate)):
+        accepted = await run_in_daemon_thread(lambda: confirm(estimate))
+        await asyncio.to_thread(publication._preflight)
+        if not accepted:
             raise SpendDeclinedError(
                 "Stopped before any model request, so nothing was spent. The measured "
                 "facts are saved and will be reused next time."
             )._for_display()
-        await asyncio.to_thread(publication._preflight)
     grant._check_scope()
     run.guard._grant = grant
 
@@ -996,14 +997,15 @@ def _assembly_estimate(
     )
     if len(current) != count:
         return []
-    # Each break has a current judgment, possibly awaiting independent review.
+    # A local survey change can hide even an unchanged break on disk.
+    # Use the judgments already checked against the previewed pages.
     plan = plan_assembly(
         config=config,
         pages=[current[index] for index in range(count)],
         preview={
             one.earlier_page_index: one._result
             for one in breaks.planned
-            if one.saved is None and one._result is not None
+            if one._result is not None
         },
         quiet=True,
         survey=survey,
@@ -2098,6 +2100,7 @@ def _finish_without_schema(
 ) -> RunRecord:
     """Record the spend and unaffected work without presenting stale outputs."""
 
+    publication._retire_schema()
     publication.invalidate(
         SCHEMA_NOTES_FILE_NAME, DOMAIN_FILE_NAME, DOMAIN_COVERAGE_FILE_NAME
     )
@@ -2126,6 +2129,7 @@ def _guard_schema(run: _Run, *, record: bool) -> Generator[None]:
         if record:
             _finish_without_schema(run, error=error, status="failed")
         else:
+            publication._retire_schema()
             publication.invalidate(
                 SCHEMA_NOTES_FILE_NAME, DOMAIN_FILE_NAME, DOMAIN_COVERAGE_FILE_NAME
             )
@@ -2938,6 +2942,8 @@ async def _open(config: Config, *, read_only: bool = False) -> PdfInfo:
         root=config.output_folder,
         schema=config.schema,
     )
+    # A log handler can touch an input. Wait until we can compare its bytes.
+    logger.info("Settings OK")
     # Validate the ledger before any folder preparation, cleanup or spend.
     ledger_path = publication.root(config.output_folder) / LEDGER_FILE_NAME
     canceled = await accounting._wait(
@@ -3253,8 +3259,7 @@ def _prepare_folder(folder: Path) -> None:
         The output folder.
     """
 
-    publication._check_destination(folder)
-    folder.mkdir(exist_ok=True, parents=True)
+    publication._make_folder(folder)
     report = folder / REPORT_FOLDER_NAME
     places = [folder, report, report / "pages"]
     if publication.authorized():
@@ -3267,6 +3272,7 @@ def _prepare_folder(folder: Path) -> None:
 def _prepare_ledger(*, path: Path, repair: bool) -> None:
     """Keep the validated prefix for failure reporting if the file changes."""
 
+    publication._check_call()
     state, ledger = accounting._reconcile(
         ledger_path=path, record=_previous_record(), repair=repair
     )
@@ -4573,13 +4579,15 @@ async def _write_report(record: RunRecord, *, run: _Run) -> Path | None:
                     pdf_sha256=run.pdf.sha256,
                 )
             )
-        path = await asyncio.to_thread(
-            _report_files, manifest=manifest, record=record, run=run
-        )
+            # The worker waits for pending writes on exit, even on cancellation.
+            # Keep the HTML and index writes in the same session as the images.
+            path = await worker.call(
+                lambda _: _report_files(manifest=manifest, record=record, run=run)
+            )
     except (OSError, OutputError, PdfError, RuntimeError, ValueError):
         logger.error("The report could not be written.")
         return None
-    publication._check_schema()
+    publication._check_report(run.config.output_folder)
     logger.info("Report written: {path}", path=path)
     return path
 
@@ -5000,6 +5008,8 @@ async def run_pipeline(
     folder = config.output_folder
     source = None if config.document_only else _schema_selection(config)
     publication._plan_write(folder / RUN_FILE_NAME)
+    for index in range(pdf.page_count):
+        publication._check_destination(path=folder / _image_path(index), planning=True)
     _prepare_folder(folder)
 
     run = _new_run(
