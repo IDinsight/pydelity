@@ -14,7 +14,8 @@
 `.standards/docs/specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
+`Approve the revised Developer plan for stable files during a call with locked tony and start DEV-021 only in STEPWISE mode?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

@@ -6,7 +6,7 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 # Development Plan
 
 `Cycle`: `improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c` `Mode`:
-`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `COMPLETE`
+`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `PROPOSED`
 `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`: `NONE`
 
 ## Implementation Contract
@@ -16,7 +16,45 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 - `Architecture`:
   `.standards/docs/specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 - `Request`:
-  `Preserve PDF evidence across the nine issues, 32 open review findings and 27 additional cases. Keep recovery specific to an authorized PDF. Preserve coverage, actual requests and mixed-provider spend. Resume unchanged results in the selected folder by content. Match numeric citations at printed positions. Require approval of this revision before implementation.`
+  `Preserve PDF evidence across the nine issues, 32 open review findings and 27 additional cases. Keep recovery specific to an authorized PDF. Preserve coverage, actual requests and mixed-provider spend. Resume unchanged results in the selected folder by content. Match numeric citations at printed positions. Assume stable files during a call. Check inputs and saved work on each new call and recover safely after interruption. Require approval of this revision before implementation.`
+
+**Proposed revision for stable files during a call**
+
+Use the [revised design](../specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#file-checks-and-call-boundaries).
+Read the settings and PDF once when needed. Check saved bytes against their
+records on first use in each call. Update those decisions when pydelity writes or withdraws
+results. Keep safe destinations, durable writes and fresh checks on restart.
+Edits belong between calls. A callback, confirmation prompt or retry stays
+inside the call. Returning a pause ends it.
+
+Reopen 11 of 82 steps. Keep the other 71 done. This is the execution order
+after explicit approval of this revision with locked `tony`. Start with DEV-021
+alone. Pause after each step while work remains.
+
+| Order | Step | Observable result |
+| --- | --- | --- |
+| 1 | [DEV-021](#dev-021--protect-inputs-before-any-output-operation) | Reject unsafe paths before writing or spending. Drop the scan of prior results on each send. |
+| 2 | [DEV-022](#dev-022--identify-owned-writes-before-cleaning-up) | A successful rename records the bytes written without reading them back. |
+| 3 | [DEV-070](#dev-070--publish-independent-request-records-and-recover-interrupted-writes) | Each call checks the saved work it uses. Its own changes update publication and report links. |
+| 4 | [DEV-002](#dev-002--bind-the-call-and-permission-to-one-immutable-pdf) | Read the settings and PDF once. Bind permission to those PDF bytes. |
+| 5 | [DEV-020](#dev-020--use-the-verified-bytes-for-every-transport-and-image) | Ranges, uploads and images use that buffer. Actual attachments still match the request. |
+| 6 | [DEV-025](#dev-025--carry-one-schema-selection-through-publication) | Resolve edits and aliases when choosing the schema. Use that choice throughout the call. |
+| 7 | [DEV-079](#dev-079--select-proposal-and-mapping-answers-against-the-current-schema) | A new proposal or kept correction updates the mapping and downstream work directly. |
+| 8 | [DEV-005](#dev-005--record-each-dispatch-and-returned-response-durably) | Each send and settlement advances durable accounting without rescanning history. |
+| 9 | [DEV-028](#dev-028--expose-incomplete-accounting-and-enforce-it-at-admission) | Estimates, limits, records and results use the same reconciled totals and gaps. |
+| 10 | [DEV-082](#dev-082--reconcile-pending-work-across-every-entry-point) | Early plans, step plans and actual jobs agree as answers change. |
+| 11 | [DEV-018](#dev-018--reconcile-the-full-run-with-its-estimate-and-saved-work) | Check restored and resumed results against uninterrupted runs and measure file reads. |
+
+See [evidence, tradeoffs and checks](#recovery-at-b7dd305). Keep `STEPWISE`,
+`AFTER_IMPLEMENTATION`, no increment and `FULL_DELIVERABLE`. Checks use offline
+stand-ins at USD 0. No live calls, recovery of obscured content or automatic
+commits. Full independent testing precedes resumed implementation review.
+
+**Earlier approvals and progress**
+
+The summaries below describe prior assignments. The order above and current
+step fields supersede prior sequencing, handoffs and checks for changes during
+a call. Earlier Developer results remain evidence for their stated revisions.
 
 **T-5 during full testing**
 
@@ -28,21 +66,19 @@ the report writer to finish.
 [DEV-024](#dev-024--withdraw-the-old-report-while-ownership-is-known)
 withdraws proven stale HTML after [edits during report publication](#edits-during-report-publication).
 It also [retains ownership when deletion fails](#interrupted-report-withdrawal).
-All 82 approved steps are complete. Resume
-[Tester's third suspended assignment](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#suspended-assignment-3).
+At that handoff all 82 steps were complete. Testing resumed under
+[the third suspended assignment](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#suspended-assignment-3).
 
 **Approved recovery after the design revision**
 
-[Resume the fourth suspended assignment](#recovery-at-4a8e028) with
+[The fourth suspended assignment resumed](#recovery-at-4a8e028) with
 [the revised folder rule](../specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#output-folder-as-the-trust-boundary-t-4)
 and
 [numeric citations](../specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#numeric-citations-t-1).
-Reopen five of 82 steps. The other 77 stay complete. Earlier approvals and
-results describe the implementation before these changes. Keep all earlier
-requirements and checks except where this revision replaces them.
+That revision reopened five of 82 steps. The other 77 stayed complete.
 
-1. [DEV-021](#dev-021--protect-inputs-before-any-output-operation) detects files
-   changed or swapped during a call.
+1. [DEV-021](#dev-021--protect-inputs-before-any-output-operation) detected files
+   changed or swapped during a call under the previous design.
 2. [DEV-022](#dev-022--identify-owned-writes-before-cleaning-up) changes all
    readers and writers of
    [the ownership records](#ownership-fields-for-approval) together. Identical
@@ -58,8 +94,8 @@ The user approved the five-step revision at `a32baeb` (plan SHA-256 prefix
 `e4b5a99be7792328`), including the changed index fields and locked `tony`. The
 user continued through DEV-018. Two further checks corrected DEV-017 for
 [ranges and separators](#major-issue-check-of-the-five-corrections) and
-[grouped decimals](#recheck-after-the-range-correction). All 82 approved steps
-are done. Resume independent full testing with these corrections and the
+[grouped decimals](#recheck-after-the-range-correction). All 82 steps
+were done. Independent full testing resumed with those corrections and the
 [DEV-018 results](#dev-018--reconcile-the-full-run-with-its-estimate-and-saved-work).
 Keep `STEPWISE`, `AFTER_IMPLEMENTATION`, no increment and `FULL_DELIVERABLE`. No
 live requests, spending, concealed content recovery or automatic commits.
@@ -439,10 +475,9 @@ interrupted review. The user requested the
 and a [follow-up on newly discovered strict failures](#suspended-assignment-3)
 before DEV-053. The user approved the resulting revision.
 
-After approval read [Build Steps](#build-steps) in file order, skipping completed
-steps. Each `Depends On` field names implementation prerequisites. The order
-below also settles priority among independent steps.
-Batch numbers preserve the original grouping. They grant no grouped execution.
+This table records the earlier build order. Use the
+[proposed recovery order](#implementation-contract) and each step's current
+`Depends On` field for this revision. Batches grant no grouped execution.
 
 | Order                                 | Approved order of corrections                                                                                       |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
@@ -469,7 +504,7 @@ covers the additional changes to saved work.
 [Checks and handoff](#checks-and-handoff) applies to every step. Earlier
 approvals and results are preserved as history.
 
-**Reading the checks**
+### Reading the checks
 
 Paths in Affected Area are relative to `src/pydelity/` unless rooted at the
 repository. Each pending Self-Check names existing tests relative to
@@ -477,9 +512,13 @@ repository. Each pending Self-Check names existing tests relative to
 test selection from the repository root with
 
 ```sh
-.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' tests/pydelity/providers/test_ledger_model.py tests/pydelity/test_context_window.py
+PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  tests/pydelity/utils/test_files.py \
+  tests/pydelity/pipeline/test_runner.py::test_a_rerun_with_unchanged_inputs_reuses_everything
 ```
 
+Expect the interrupted write to leave the old file intact and a second run
+to reuse its answers without more requests. The providers are local stand-ins.
 Use the same command with the listed paths. Keep the replay exclusion and
 four deselections in DEV-007 whenever applicable. Block external connections
 and stub supplemental rendering even in unpaid checks. Run the named
@@ -2938,36 +2977,41 @@ reaches only the intended stand-in.
 
 ### DEV-002 — Bind the call and permission to one immutable PDF
 
-`Status`: `DONE` `Depends On`: `DEV-019` `Acceptance`:
+`Status`: `PENDING` `Depends On`: `DEV-019, DEV-070` `Acceptance`:
 `AC-003, AC-004, AC-005, AC-007, AC-009, AC-023, AC-027, AC-028, AC-031, AC-033, AC-034`
 
 Batch 3 · I-65, I-64
 
 **Goal**
 
-Read one verified buffer for the full or standalone call before changing output.
-Bind permissions, PDF facts and rendering to that buffer.
+Resolve effective settings and bind permission and PDF facts to one immutable
+buffer for each operation that opens a PDF.
 
 **Affected Area**
 
-`utils/pdf.py`, `PdfInfo`, `PdfWorker`, `api.py`, `cli.py`, `config/`,
-`surveying/`, page preparation and `pipeline/`.
+`api.py`, `config/loading.py`, `utils/pdf.py`, `pipeline/current.py`,
+`pipeline/runner.py`, `PdfInfo` and the CLI, survey and worker entry paths.
 
 **Expected Outcome**
 
-Size, count, digest, neutral facts and page views describe the same bytes. Use
-independent worker handles on the snapshot and release on all exits. Verify any
-reacquired buffer before use. Reject a mismatched grant before schema selection.
-Require snapshot proof for existing affected facts and pages. Keep mode
-isolation, notice and selection on every entry point.
+Read the applicable settings once. Honor relative paths, overrides and direct
+denial. Remove remaining path and handle comparisons around acquisition.
+Read the PDF once before output changes. Derive size, SHA-256, page count,
+bounds and neutral facts from those bytes. Check the grant against that digest
+before schema selection. Preserve default-off notices, independent mode
+bindings and snapshot proof. Release resources on all exits. Each new call
+acquires its own inputs. Disconnected `load` needs no source PDF.
 
 **Self-Check**
 
-Run `utils/test_pdf.py`, `surveying/test_survey.py`. AD with different counts
-and same-count swaps between reads, including restoration. Inspect identity,
-fact markers, range limits, selected and remaining page counts and stable reuse.
-Exercise bad grants, direct denial, exceptions and cleanup. Stub all authorized
-paths.
+Run `config/test_loading.py`, `utils/test_pdf.py` and the page-bound cases
+in `test_api.py`. Count opens and bytes on CLI, sync, async and standalone
+paths. Between calls change settings, then the PDF with the same and different
+page counts. Compare digest, facts, selected pages and remaining work. Try
+missing files, an invalid grant, a direct veto and failure during acquisition.
+Expect no affected write or send on rejection. Simulate permissions only.
+
+> The results below predate the revised call boundary.
 
 **Developer results for the approved revision**
 
@@ -3265,35 +3309,41 @@ paths.
 
 ### DEV-020 — Use the verified bytes for every transport and image
 
-`Status`: `DONE` `Depends On`: `DEV-002` `Acceptance`:
+`Status`: `PENDING` `Depends On`: `DEV-002` `Acceptance`:
 `AC-003, AC-005, AC-007, AC-009, AC-023, AC-028, AC-034`
 
 Batch 3 · I-02, I-04, I-77
 
 **Goal**
 
-Close the remaining paths that reopen the PDF after identification.
+Use the acquired PDF for every consumer without rehashing the source at
+each worker, range or report boundary.
 
 **Affected Area**
 
-`providers/uploads.py`, `providers/schemas.py`, survey ranges, break and chain
-workers, `extracting/` crops, `report/images.py` and report manifest.
+`utils/pdf.py`, `extracting/rendering.py`, `providers/uploads.py`, survey
+and range requests, break and chain workers, crops and `report/images.py`.
 
 **Expected Outcome**
 
-Upload, missing-upload retry, inline and range fallback, break and chain views,
-crops and JPEGs use the same verified source or fail before use. Keep MuPDF on
-`PdfWorker`. Check upload proof by provider, PDF and expiry. Withhold unproven
-artifacts and dependent results, including an old report. Leave uncertain files
-intact.
+Share the immutable bytes without a defensive copy. Keep MuPDF on `PdfWorker`
+with independent handles and a fresh reader for each cut, including repeated
+cuts with form fields. Keep actual attachment checks at send, source and
+bounds proof for cuts, and original-only transport. Check the provider,
+digest and expiry of uploads. Text fallback needs no attachment. A reusable
+answer needs no new upload. Preserve render inputs, image hashes and the manifest.
 
 **Self-Check**
 
-Run `providers/test_uploads.py`, `report/test_html.py`. AD at each transport and
-render boundary. Swap in both directions and restore the path. Compare stand-in
-byte hashes, page identities, image hashes and manifest on partial and complete
-runs. Reject tainted caches, reuse a proven upload and keep original-only
-transport.
+Run `providers/test_uploads.py` and
+`test_context_window.py::test_a_fillable_pdf_is_surveyed_in_page_ranges_and_a_rerun_asks_nothing`.
+Capture hashes of whole, inline, uploaded and cut attachments, missing-upload
+retry and fallback. Compare break, chain, crop and JPEG evidence against the
+same source. Count source reads and hashes separately from actual request
+hashes. Vary bounds, only a serializer ID, then the next call's PDF. Repeat
+DEV-067 and DEV-068 controls including a proven missing crop.
+
+> The results below predate the revised call boundary.
 
 **Developer results for the approved revision**
 
@@ -3457,49 +3507,48 @@ transport.
 
 ### DEV-021 — Protect inputs before any output operation
 
-`Status`: `DONE` `Depends On`: `DEV-020` `Acceptance`:
+`Status`: `PENDING` `Depends On`: `DEV-019` `Acceptance`:
 `AC-003, AC-005, AC-017, AC-025, AC-027, AC-028`
 
 Batch 4 · I-37, I-40
 
 **Goal**
 
-Detect a change to a checked path during the current call, including a
-byte-identical swap. Keep the existing index format until DEV-022.
+Protect inputs and destinations without watching paths throughout the call.
 
 **Affected Area**
 
-`pipeline/current.py` and `utils/files.py`. Trace input resolution, callbacks,
-dispatch, directory creation, cleanup and appends through `config/`,
-`pipeline/runner.py`, `utils/answers.py`, `costs/budget.py`, providers and the
-affected writers. Change callers only where a check is missing.
+`pipeline/current.py`, `utils/files.py` and every caller of the observation
+and read checks in `api.py`, `config/loading.py`, `pipeline/runner.py`,
+`costs/` and `providers/`. Follow late destinations through the step planners.
 
 **Expected Outcome**
 
-Extend the existing session and lock. On first resolution remember identities or
-absence for directories, index, inputs, saved files and destinations, including
-temporary paths. Require independent regular output files. Compare resolved
-paths, open handles and the bytes used. Protect PDF, configuration and schema
-inputs through links and aliases. Cover inspection too.
+Remove `_check_call`, the exit scan, `_Session.observed`, `_FileObservation`
+and their consumers together. Remove the ledger's file identity and repeated
+prefix comparisons. Preserve per-row hashes. Keep the session, lock and input
+paths for collision checks. Remove before/after stat, time, link and digest comparisons from shared
+reads. Keep normal read errors, file type checks and hashes for saved content.
 
-Check known destinations before cleanup, writing or spending and new paths
-before their jobs. Recheck after callbacks, before use, dispatch, unlink and
-rename, and at publication. Stop affected work on change. Advance the recorded
-state only for verified changes by this call, including ledger appends. Release
-it on every exit. Preserve the editable proposal. Never sweep a directory on
-overwrite.
+Before cleanup, writes or spend, check known destinations against the PDF,
+settings, supplied schema and protected proposal. Include root files and
+directories. Check each later destination before its job and each temporary
+name before creation. Confine every component and stored relative link. Check
+resolved names, existing identities, platform aliases and hard links. Reject
+output links and escapes. Require independent regular output files, including
+on overwrite. No growing list of paths to visit after a prompt or on dispatch.
 
 **Self-Check**
 
-Run `utils/test_files.py`, `pipeline/test_runner.py` and the affected ledger and
-schema cases. Repeat control AC with ordinary, standalone, overwrite and denied
-runs in separate roots. Include `run.json` as input, hard links, symlinks and
-platform aliases. After preflight create a missing destination or swap a
-directory, index, input, answer, asset or temporary file. Compare identical
-bytes with a change in place, including a reformatted schema. Check the affected
-operation stops before its next send or write. Inspect hashes and charges.
-Exercise legitimate parallel completions, a normal rename, cancellation and a
-second call with fresh observations.
+Run `utils/test_files.py` and the unchanged rerun in `pipeline/test_runner.py`.
+Use a configuration at `run.json`, an input alias at an answer path, linked
+ledger, directory escape, occupied temporary name and a safe sibling. Try
+standalone, full, overwrite and refusal. Check zero affected sends, intact
+inputs and no cleanup on collision. Count file checks around confirmation,
+retry and concurrent completions. Repeat with a new conflict on the next call.
+Separate writer, schema and accounting reads still due in later steps.
+
+> The results below predate the revised call boundary.
 
 **Developer results for publication after cancellation**
 
@@ -5021,48 +5070,47 @@ identity, damaged-pair withdrawal and a free rebuild from matching answers.
 
 ### DEV-022 — Identify owned writes before cleaning up
 
-`Status`: `DONE` `Depends On`: `DEV-004` `Acceptance`:
+`Status`: `PENDING` `Depends On`: `DEV-021, DEV-004` `Acceptance`:
 `AC-003, AC-005, AC-017, AC-021, AC-027, AC-028, AC-031, AC-034`
 
 Batch 13 · I-55
 
 **Goal**
 
-Recognize generated files by their paths and bytes within the selected folder.
-Change the [index fields](#ownership-fields-for-approval) and every reader and
-writer in one step.
+Commit a managed write from its serialized bytes and recover an uncertain
+write from the durable record.
 
 **Affected Area**
 
-`pipeline/current.py` and `utils/files.py`. Follow registrations and removals
-through `utils/answers.py`, `proposing/domain_schema.py`, `report/images.py`,
-`extracting/extraction.py` and `providers/uploads.py` where needed.
+`utils/files.py` (`replace_bytes`), `pipeline/current.py` (pending writes,
+bindings, ownership and removal) and callers in `utils/answers.py`,
+`report/images.py`, schema, extraction, upload and checkpoint writers.
 
 **Expected Outcome**
 
-Validate each index, PDF, mode, confined relative path and file role. Compare
-bytes actually read with the recorded write and the applicable result, candidate
-or replacement. Retain the write hash after withdrawal. Remove the alternate
-inspection path and the backdated image exception. Bind schema and image
-fingerprints to the selected content and source. Keep the root and each
-authorized child separate under the existing sharing rules.
+Check authority for the destination, create an exclusive temporary file
+beside it, write fully, flush and sync. Serialize index updates. Before rename
+record the exact managed temporary path, destination and intended hash, plus
+both sides of any replacement with dependencies and review identities. Keep the
+last committed binding separate from staged changes. On success update it and
+ownership from the bytes written. Do not reread the temporary or final file
+after success. Retain proof after withdrawal. No directory sweep.
 
-Resolve pending writes against the issuing PDF and permission before a switch.
-Clean up only a matching temporary file at its recorded path. Only infer a
-rename if that path is absent and the final digest matches. Keep an old
-destination on its own evidence. Preserve untracked files, backups, inputs and
-uncertain remnants. A mismatch cannot authorize reuse or cleanup. Apply the
-[replacement limits](#replacement-and-edits) from the first write.
+Stop affected work on uncertain I/O. On restart resolve pending writes under
+the issuing PDF and mode before switching. Clean only a matching remnant.
+Infer rename only with the temporary file absent and matching final bytes.
+Preserve the old destination on its own proof and all uncertain files.
 
 **Self-Check**
 
-Run `utils/test_files.py`, `test_api.py`, `providers/test_uploads.py` and
-`report/test_html.py` cases for interruption, copied results, uploads and
-images. Inspect the serialized fields. Move a complete folder and restore just
-one file. Compare read-only load and estimate hashes, a normal write, withdrawal
-and cleanup. Repeat with a lookalike backup, changed temp, active input alias,
-wrong role, missing, old or conflicting index and PDF or mode switch. Check the
-exact remnant before and after rename. Repeat DEV-021 swaps with the new index.
+Run `utils/test_files.py` and copied-folder cases in `test_api.py`. Trace file
+opens through a successful page and index write. Inject short write, sync,
+rename and index failures on new and existing outputs. Interrupt on either
+side of rename. Restart twice with matching, missing and altered remnants,
+a lookalike backup and a PDF switch. Check hashes, ownership and completion
+of an unrelated concurrent page.
+
+> The results below predate the revised call boundary.
 
 **Developer results for the approved recovery**
 
@@ -6281,37 +6329,48 @@ with TemporaryDirectory() as root, MockProviders(**answers) as mock:
 
 ---
 
-### DEV-025 — Recheck editable schema bytes through publication
+### DEV-025 — Carry one schema selection through publication
 
-`Status`: `DONE` `Depends On`: `DEV-004, DEV-024` `Acceptance`:
+`Status`: `PENDING` `Depends On`: `DEV-004, DEV-024, DEV-020` `Acceptance`:
 `AC-017, AC-021, AC-028, AC-034`
 
-Batch 13 · I-14, I-45
+Batch 13 · I-14 (in-call edit requirement superseded), I-45
 
 **Goal**
 
-Use one strict schema parser and canonical comparison at selection, estimate,
-dependent dispatch, publication, load and presentation.
+Select a schema once with its value, canonical digest, origin and local
+dependency. Use that selection through planning, dispatch and publication.
 
 **Affected Area**
 
 `proposing/validators.py`, `proposing/domain_schema.py`, `pipeline/current.py`,
-`projecting/projection.py` and result/report construction.
+`pipeline/runner.py`, `providers/ledger_model.py` and `projecting/projection.py`.
 
 **Expected Outcome**
 
-Require valid UTF-8, distinct decoded member names and consistent schema
-validation. Formatting and object-key order are immaterial. A meaningful edit
-stops stale dispatch, survives intact and hides affected notes, pair and report.
-Replan against the edit before continuing. Preserve the independent supplied
-source.
+Replace schema watches, repeated parsing and edit-triggered abort paths,
+including `_SchemaChanged`, with the selected source. Keep initial validation
+and safe errors. Require strict UTF-8 and unique decoded names. Compare
+canonical content before classifying edits. A safe supplied file wins even
+through an alias. Never overwrite it. Keep the generated canonical hash, PDF,
+mode and write proof separate from the selected edit across pauses and
+withdrawals. A kept answer alone proves no ownership.
+
+Regenerate an unchanged proposal from a different PDF. With ambiguous
+provenance block implicit use, including estimates. Require explicit safe
+selection or deliberate overwrite reaching schema. Only that overwrite may
+replace an edit. Preserve invalid edits and stop before dependent spend.
 
 **Self-Check**
 
-Run `proposing/test_validators.py`, `proposing/test_domain_schema.py`. Inject
-edits before mapping, between windows, during each pair write and before return.
-Compare duplicate and escaped keys, UTF-16, reformatting and a real change.
-Check estimate, sends, returned result, load, HTML and subsequent reuse.
+Run `proposing/test_validators.py` and `proposing/test_domain_schema.py`.
+Count selections across multiple windows and a retry. Between calls try
+reordered keys, a copied-in edit, UTF-16, invalid UTF-8, duplicate escaped
+names, a supplied alias and conflicting generation proof. Check unchanged
+reuse, preserved bytes on error, refusal, overwrite and a pause before schema.
+Compare predicted and sent jobs, returned notes and report links.
+
+> The results below predate the revised call boundary.
 
 **Developer results for the approved revision**
 
@@ -6644,39 +6703,48 @@ Check estimate, sends, returned result, load, HTML and subsequent reuse.
 
 ### DEV-005 — Record each dispatch and returned response durably
 
-`Status`: `DONE` `Depends On`: `DEV-001, DEV-025` `Acceptance`:
+`Status`: `PENDING` `Depends On`: `DEV-001, DEV-025, DEV-079` `Acceptance`:
 `AC-024, AC-025, AC-026, AC-027, AC-028, AC-032, AC-034`
 
 Batch 5 · I-74
 
 **Goal**
 
-Make admission, intent and settlement one serialized accounting protocol at the
-configured root. Use independent receipts from the first new send.
+Use the root history reconciled at entry to serialize admission, intent and
+settlement. Recover from ambiguous storage failures before further spending.
 
 **Affected Area**
 
-`providers/ledger_model.py`, `costs/accounting.py`, `costs/ledger.py`,
-`costs/pricing.py`, `costs/schemas.py`, `costs/budget.py` and root-path
-protections.
+`costs/accounting.py` (`_Journal`), `costs/ledger.py`, `costs/budget.py`,
+`providers/ledger_model.py` and accounting setup in `pipeline/runner.py` and
+`pipeline/current.py`.
 
 **Expected Outcome**
 
-After admission and reservation, durably register a unique attempt before
-dispatch. No intent write means no send. Release the lock during transport.
-Finalize reported usage inside the hold, including refusals and the last
-cumulative partial stream. Append and sync one priced or unpriced row, then
-durably swap intent for receipt. Retire only proven unsent or definitive
-no-response attempts. On uncertain I/O stop sends pending reconciliation.
-Release every hold.
+Use one journal per operation. Keep the last committed state separate from a
+proposed change. Update under the lock on successful persistence. No normal
+dispatch or settlement rereads the checkpoint or ledger. Recheck intervening
+settlements, holds, actual request and consent before dispatch. Sync a unique
+intent first. Failure means no send. Release the lock for transport.
+
+Within the hold, serialize each returned response once. Append and sync its
+priced or unpriced row before replacing intent with receipt. Hash the exact
+row without its terminator. Include refusals and the last cumulative usage of
+a partial stream once. Release every hold. Retire only proven unsent or
+definitive no-response attempts. On ambiguous I/O block sends and reconcile
+the durable pair before another append. Keep DEV-026 and DEV-027 recovery.
+Never repeat a request or blindly append a row to repair accounting.
 
 **Self-Check**
 
-Run `providers/test_ledger_model.py`, `costs/test_pricing.py`. AC with
-concurrent stand-ins, range and fallback, a retry, partial streams and
-cancellation. Fault before intent, before first ledger byte and at settlement.
-Inspect sends, open IDs, receipts, rows, per-line Decimal totals and released
-holds. Contrast priced zero, missing rates and no response.
+Run `providers/test_ledger_model.py` and `costs/test_pricing.py`. Trace
+concurrent admissions, retry, rejection, partial stream and cancellation.
+Fault intent, zero-byte, torn and complete appends, sync and receipt. Recover
+twice. Check unique IDs, unchanged prefix, exact receipt hashes, known zero
+versus unpriced cost, unresolved attempts and holds. Check that a complete row
+without newline settles once and conflicting proof blocks storage.
+
+> The results below predate the revised call boundary.
 
 **Developer results for the approved revision**
 
@@ -7672,37 +7740,46 @@ matching proof clears the corresponding uncertainty.
 
 ### DEV-028 — Expose incomplete accounting and enforce it at admission
 
-`Status`: `DONE` `Depends On`: `DEV-027` `Acceptance`:
+`Status`: `PENDING` `Depends On`: `DEV-005, DEV-026, DEV-027` `Acceptance`:
 `AC-024, AC-025, AC-026, AC-027, AC-028, AC-032, AC-033, AC-034`
 
 Batches 5 and 12 · Accounting integration
 
 **Goal**
 
-Use one accounting result in public inspection, estimates, run records, warnings
-and the spend guard for batches 5 and 12.
+Derive estimates, limits, records and returned totals from the same
+accounting state for the duration of the operation.
 
 **Affected Area**
 
-`costs/schemas.py`, `costs/budget.py`, `pipeline/schemas.py`,
-`pipeline/runner.py`, `api.py`, `cli.py`, `errors.py` and `report/html.py`.
+`pipeline/runner.py` entry, `_inspect_ledger`, estimate, record, return and
+load paths, `costs/accounting.py`, `costs/budget.py` and CLI and report readers.
 
 **Expected Outcome**
 
-Count only unique complete rows. Expose known subtotals, real unpriced
-responses, unresolved sends and missing-history evidence separately even without
-`run.json`. Show receipt amounts as evidence only. With pending work and a
-limit, prior uncertainty or unknown prices give null projection and an
-over-limit decision. Without a limit warn and proceed only with safe storage.
-Free reuse warns without prompting.
+Reconcile once per operation needing history, including a standalone step,
+estimate or `load`. Compare trusted selected-run lower bounds before replacing
+any record or binding. Carry changes from DEV-005 through to the result.
+Remove redundant reads for prompts, summaries and final ledger lists. Keep
+read-only operations free of repair. Never use a failed writer's partial view
+to authorize spend. Keep one root history across PDFs and modes.
+
+Count each live hold or settled response once. Expose known subtotals,
+unpriced responses, open attempts and history gaps separately with or without
+`run.json`. Receipt amounts are evidence only. With a cap and pending work,
+unknown prices or uncertain history require a decision with a null projection.
+Without a cap warn and require safe storage. Free reuse warns without a prompt.
 
 **Self-Check**
 
-Run `costs/test_budget.py`, `pipeline/test_runner.py`. Compare API, CLI, report,
-ledger, load, estimate and guard with and without a record or cap. Include zero,
-unknown returned model, quantified and unquantified gaps, concurrent holds, free
-reuse and later grants. Do not double-count rows or clear uncertainty on
-approval.
+Run `costs/test_budget.py`, the max-cost cases in `test_cli.py` and the load
+and totals case in `test_api.py`. Count history reads for each operation.
+Restore partial ledgers, receipts and run records. Exercise a later grant,
+priced zero, unknown price, free reuse and overlapping holds. Compare estimates,
+rows, API, CLI, warnings, HTML and disconnected load. A higher total or a grant
+leaves a gap open.
+
+> The results below predate the revised call boundary.
 
 **Developer results for the approved revision**
 
@@ -17613,7 +17690,7 @@ expiry checks. Text fallback has no attachment requirement.
 **Self-Check**
 
 Run `utils/test_pdf.py` and `providers/test_uploads.py`. Change the source
-after acquisition, vary one bound, then vary only a regenerated file ID.
+between calls, vary one bound, then vary only a regenerated file ID.
 Compare whole, inline, uploaded, cut, retry and text paths. Expire a handle
 on an otherwise reusable run and check for zero uploads and requests.
 
@@ -18038,51 +18115,49 @@ env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src \
 
 ### DEV-070 — Publish independent request records and recover interrupted writes
 
-`Status`: `DONE` `Depends On`:
-`DEV-065, DEV-066, DEV-067, DEV-068, DEV-069, DEV-003, DEV-022, DEV-029, DEV-033`
+`Status`: `PENDING` `Depends On`: `DEV-022, DEV-023, DEV-024`
 `Acceptance`:
 `AC-003, AC-005, AC-017, AC-021, AC-025, AC-027, AC-028, AC-029, AC-031, AC-033, AC-034`
 
 **Goal**
 
-Make estimates, execution and inspection agree on the work a restored or
-interrupted folder still needs. Separate safe replacement, private reuse and
-publication.
+Use verified results throughout the call and change their visibility when
+pydelity replaces or withdraws them.
 
 **Affected Area**
 
-`pipeline/current.py` binding, replacement recovery and selection. Check
-`pipeline/runner.py`, `costs/budget.py`, `utils/answers.py`, schema, upload and
-report consumers for different decisions before dispatch or publication.
+`pipeline/current.py` index, output, candidate, replacement and asset paths,
+`pipeline/runner.py`, `utils/answers.py`, `report/images.py` and consumers.
 
 **Expected Outcome**
 
-Recover each side from its own hashes, dependencies, ordered requests and review
-decisions. With equal bytes after rename prefer a fully proven intended result,
-then a proven previous one. Withhold the result if neither side qualifies. Never
-mix attempts or domain pair members. Recheck private candidates before
-publication. Keep independent page completions. Suspend stale dependents and
-proven old HTML before changes. Preserve unrelated work, actual exhaustion and
-independent accounting.
+Check the selected index, PDF, permission, role and exact bytes on first use,
+including files needed only for cleanup or replacement. Use the verified
+values and plans for later decisions. Update them for this call's writes and
+removals. Recheck dependencies, ordered requests and reviews when the selected
+answer changes. Keep paid candidates private until full revalidation. Keep
+unrelated pages available. For equal bytes after rename prefer the fully
+proven intended result, then the previous one. Withhold the result if
+neither qualifies. Never mix attempts or members of a domain and coverage pair.
 
-Apply [replacement and edit checks](#replacement-and-edits) to each planned job,
-including overwrite. Rebuild damaged eligible outputs from valid inputs. Block
-unsafe work before its cost. Inspection and estimates make no repairs. An intact
-completed copy needs no uploads, requests or charges. A paused copy needs only
-outstanding jobs, subject to the usual controls.
+Apply the [repair limits](#replacement-and-edits) before paying. Suspend
+stale dependents even on refusal or survey reuse. Check HTML, manifest and
+linked assets together. Withdraw proven old HTML under the prior binding,
+keep proof if unlink fails and publish assets before HTML. Remove report
+rescans for outside edits. Close admission on cancellation and wait for workers
+and writers, including the report writer. Inspection and estimates never repair.
 
 **Self-Check**
 
-Run `pipeline/test_runner.py`, `costs/test_budget.py`,
-`proposing/test_domain_schema.py` and `report/test_html.py`. Repeat the
-[restart cases](#request-counts-and-restart-checks) for each role and a local
-result with real ownership checks. Swap order, bounds, source or proof.
-Interrupt concurrent saves before and after rename and index save, including
-equal bytes with changed decisions. Check intended, previous and neither, a
-receipt alone, refusal and return to prior settings. Exercise the
-[restored folder cases](#independent-comparisons) before and after a second
-move. Compare visibility, unchanged estimate inputs, holds, jobs, ledger and
-charges.
+Run `report/test_html.py`, `pipeline/test_runner.py` and copied and damaged
+result cases in `test_api.py`. Trace first use and later jobs. Restore a single
+file, corrupt an eligible result, then try an unowned answer, missing manifest
+and foreign HTML. Interrupt after review and between pair writes, including
+equal bytes with different evidence. Fail unlink, retry and cancel a slow
+report. Check visibility, no late writes, retained pages and zero sends for
+a fully matching copy. An unsafe destination blocks its job.
+
+> The results below predate the revised call boundary.
 
 **Developer results for the approved recovery**
 
@@ -19670,35 +19745,46 @@ printed pack, pending work, file times, load, review and report.
 
 ### DEV-079 — Select proposal and mapping answers against the current schema
 
-`Status`: `DONE` `Depends On`: `DEV-078, DEV-004, DEV-025, DEV-036, DEV-048`
+`Status`: `PENDING` `Depends On`: `DEV-004, DEV-025`
 `Acceptance`:
 `AC-012, AC-014, AC-015, AC-016, AC-017, AC-027, AC-028, AC-029, AC-030`
 
 **Goal**
 
-Reconstruct schema notes without mistaking an edited schema for a generated
-proposal or validating a mapping against the wrong input.
+Propagate a new or reselected proposal to mapping, projection and readers
+without rediscovering the schema from disk.
 
 **Affected Area**
 
-`proposing/domain_schema.py`, proposal and mapping checks and prompts,
-`pipeline/current.py` and `pipeline/runner.py`.
+`proposing/domain_schema.py` proposal preparation and mapping plans,
+`pipeline/current.py` dependencies, `pipeline/runner.py` selection and load,
+`projecting/projection.py` and review and report readers.
 
 **Expected Outcome**
 
-Rebuild `evidence_pack` from printed content. Recreate each applicable PDF
-or text request. Recheck originals and reviews separately. Rebuild destinations, exclusions, issues
-and notes even on a prior `_current` hit. Keep empty mapping local. Recheck
-strict parsing, canonical content, permission, ownership and supplied-input
-precedence at every read, spend and publication boundary.
+Update selection directly from a generated result or saved correction.
+Rebuild `evidence_pack` from printed content, reconstruct PDF or text requests
+and check originals and reviews separately. Refresh destinations, exclusions,
+issues and notes even on a prior hit. Empty mapping stays local. Recompute
+affected jobs and withdraw stale notes, windows, domain, coverage and report
+references. Keep unaffected answers.
+
+On a new `load` check a local proposal dependency even through a supplied
+alias. For an independent supplied source use the recorded selection in proven
+notes without following the external path. The next estimate or execution
+resolves that input afresh.
 
 **Self-Check**
 
-Run `proposing/test_domain_schema.py` and `pipeline/test_runner.py`.
-Compare reordered keys, duplicate decoded names, changed mapping schema,
-a supplied input and ambiguous ownership. Edit during planning, before a
-dependent send and before publication. Verify the edit survives, stale
-notes disappear and no unauthorized spend or replacement occurs.
+Run the saved-correction, edited-proposal and paused translation cases in
+`proposing/test_domain_schema.py` and the refused-window case in
+`projecting/test_projection.py`. Interrupt between correction and proposal.
+Compare a local alias with an independent source removed between calls.
+Check disconnected load, fresh estimate, decline, resume and another restart.
+Compare canonical hashes, notes, actual mapper and projector calls, pair
+visibility and HTML. A formatting change alone needs no request.
+
+> The results below predate the revised call boundary.
 
 **Developer results**
 
@@ -20032,36 +20118,43 @@ clean merge, then check an unchanged rerun preserves bytes and times.
 
 ### DEV-082 — Reconcile pending work across every entry point
 
-`Status`: `DONE` `Depends On`: `DEV-081, DEV-005, DEV-026, DEV-027, DEV-028, DEV-031, DEV-032, DEV-033`
+`Status`: `PENDING` `Depends On`:
+`DEV-081, DEV-005, DEV-026, DEV-027, DEV-028, DEV-031, DEV-032, DEV-033, DEV-066, DEV-068, DEV-069, DEV-078`
 `Acceptance`:
 `AC-003, AC-004, AC-005, AC-021, AC-023, AC-024, AC-025, AC-026, AC-027, AC-028, AC-029, AC-030, AC-031, AC-032, AC-033, AC-034`
 
 **Goal**
 
-Close differences between inspection, early and step estimates, consent,
-execution, pauses and reports before resuming Group 8.
+Keep pending jobs and the actual dispatch decision aligned when this call
+changes a selection, plan or budget.
 
 **Affected Area**
 
-`pipeline/`, `costs/`, `providers/`, `api.py`, `cli.py`, `review.py`,
-`report/` and affected step planners.
+`pipeline/runner.py`, `pipeline/current.py`, all seven step planners,
+`costs/budget.py`, `providers/ledger_model.py`, `api.py` and `cli.py`.
 
 **Expected Outcome**
 
-All entry points select the same evidence. Count each known job once, disclose
-conditional expansion and check the actual grant before every send. Require
-credentials only as needed. Keep costs visible even when the result is
-withheld. A disconnected read never changes files or certifies a new request.
+Use the selected inputs and updated work in early and step estimates, full
+and standalone calls, pauses and resumes. Revise the remaining plan after a
+kept correction, local rebuild, fallback or split. Count each known job
+once. Disclose uncertainty, including conditional zero. Keep retries tied to
+their job and check its actual ordered request, permission, grant, cost and
+reservation before sending. A stale plan cannot authorize another request.
+Require credentials only for pending work. No send walks previous results.
 
 **Self-Check**
 
-Run `test_cli.py`, `test_api.py`, `pipeline/test_runner.py`,
-`costs/test_budget.py` and `providers/test_ledger_model.py` with the
-exclusions below. Execute the restart and cost comparisons in Plan Notes on
-the seven steps, including mixed models and concurrent work. Reconcile
-ordered requests, holds, response receipts, token and cache counts, ledger,
-publication, inspection and a second resume. Record any unresolved limits
-before continuing.
+Run `pipeline/test_runner.py`, `costs/test_budget.py`, `test_context_window.py`
+and `providers/test_ledger_model.py`. Compare the
+[restart and cost cases](#request-counts-and-restart-checks) across the seven
+steps with CLI, configuration, sync and async entry, multiple pages and
+concurrency. Change verification, styles, selection, rotated neighbors and
+retained wording. Check local-only, reviewer-only, newly strict and exhausted
+failures, a declined revised plan and a mismatched outgoing request. Compare
+counts, conditional limits, holds, receipts, tokens, cache and saved work.
+
+> The results below predate the revised call boundary.
 
 **Developer results**
 
@@ -25876,7 +25969,7 @@ with (
 
 ### DEV-018 — Reconcile the full run with its estimate and saved work
 
-`Status`: `DONE` `Depends On`:
+`Status`: `PENDING` `Depends On`:
 `DEV-001, DEV-010, DEV-033, DEV-047, DEV-048, DEV-050, DEV-061, DEV-062, DEV-082`
 `Acceptance`:
 `AC-003, AC-004, AC-005, AC-006, AC-007, AC-008, AC-009, AC-010, AC-011, AC-012, AC-013, AC-014, AC-015, AC-016, AC-017, AC-018, AC-019, AC-020, AC-021, AC-022, AC-023, AC-024, AC-025, AC-026, AC-027, AC-028, AC-029, AC-030, AC-031, AC-032, AC-033, AC-034`
@@ -25885,38 +25978,42 @@ All 18 batches · Integration and regression controls
 
 **Goal**
 
-Re-establish estimate, spend and publication comparisons with both changes in
-the same run, including a saved correction in a restored folder.
+Re-establish the full offline comparison on the revised implementation,
+including saved corrections, interrupted writes and cumulative file reads.
 
 **Affected Area**
 
-Step planners and verifiers, `pipeline/runner.py`, `pipeline/current.py`,
-`costs/`, `providers/`, `api.py`, `cli.py`, `report/` and affected first-party
-consumers. Change code only for a demonstrated integration defect.
+All step planners and verifiers, `pipeline/`, `providers/`, `costs/`, `api.py`,
+`cli.py`, `review.py` and `report/`. Change code only for a demonstrated
+integration defect.
 
 **Expected Outcome**
 
-Across full and standalone runs, compare planned and dispatched jobs, consent,
-holds, tokens, cache treatment, conditional splits, retries, receipts and actual
-charges. A local selection change with matching evidence needs no send. A
-changed rendered review on an eligible answer needs only its required reviewer.
-Count a newly strict failure on a needed original before dispatch. Preserve a
-proven exhausted failure on unchanged reruns. Withhold a stale pair on
-inspection. Rebuild both members together from valid inputs. Keep matching
-neighbors, pages and unrelated work.
+With equivalent inputs and answers, independent calls agree on content,
+positions, review, coverage, warnings, costs and current results. Resume only
+the outstanding work. Preserve a usable original after a failed correction
+and a proven exhausted decision on unchanged reruns. A matching saved
+correction and a local rebuild require no new request. Inspection withholds
+stale results without changing files. Additional jobs and successful writes
+never rescan the accumulated results.
 
 **Self-Check**
 
-Run `pipeline/test_runner.py`, `providers/test_ledger_model.py`,
-`test_context_window.py` and `report/test_html.py`. Repeat the
-[integrated checks](#integrated-checks-and-independent-scenarios),
-[restart and cost checks](#request-counts-and-restart-checks) and
-[affected comparisons](#independent-comparisons). Interrupt after review and
-between pair writes. Restore, inspect while disconnected, estimate, decline,
-resume and repeat. Compare both saved decisions, selected values, positions,
-dependencies, file hashes, requests and spend with uninterrupted execution.
-Record commands, assessed inputs and limits. Apply the full Developer gate
-before returning to Tester.
+Run the offline selections in `test_api.py`, `pipeline/test_runner.py`,
+`projecting/test_projection.py`, `report/test_html.py` and the existing
+[per-step controls](#controls-on-each-affected-step). Repeat the
+[integrated scenarios](#integrated-checks-and-independent-scenarios),
+[restored folder and number comparisons](#independent-comparisons) and
+[read counts and restart checks](#checks-for-the-revised-call-boundary).
+Include an interrupted saved correction and a stop between pair writes.
+Compare clean, restored and resumed execution with the same stand-in replies.
+Include local reconstruction, selected and unselected pages and a second
+resume with sockets blocked. Repeat the repository engineering checks in the
+integrated scenarios, with the existing offline and replay restrictions.
+Record assessed inputs, commands and limitations. Apply the full Developer
+gate before independent testing.
+
+> The results below predate the revised call boundary.
 
 **Developer results for the approved recovery**
 
@@ -26562,6 +26659,139 @@ for offset, first in enumerate(models):
 
 ## Plan Notes
 
+### Recovery at b7dd305
+
+Frame 1 belongs to Architect. The [build plan](../specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#build-plan)
+requires a full rerun through Tester before implementation review resumes.
+This is a material change to approved behavior. Wait for explicit approval.
+Keep the frame and the forward handoff intact. Older suspended assignments
+and instructions to resume testing describe earlier recoveries. Project
+references loaded — NONE.
+
+#### What changed since the full assessment
+
+At clean `b7dd305` on `tz6/evals`, the source and tests match `d478016`.
+I compared the diffs from `a32baeb` for `src` and `5500f10` for `tests` with
+[the assessed inputs](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#assessed-inputs).
+Their SHA-256 prefixes match `d76ae0043ed9795e` and `acd942e6763ff8c3`.
+This includes the decimal corrections and copied-folder and metadata tests.
+Keep those tests. The incoming plan `2639336fc9c02554`, scope `3b46a2b06efc5746`,
+context `3ca8d32462a98cf7`, [review](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md)
+`1efaaa02ad1a5b42` and [verification](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md)
+`a1cc01a04204b41d` predate the change from design `619bbb2b32cbe9d2` to
+`aa5ba83f3892c6d4`. Rechecked the full decisions file and both issue reports
+against [the prior inputs](#recovery-at-4a8e028). They match.
+
+The previous full pass establishes the starting point. Its permissions do
+not carry over. Keep the [Tester limits](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#resume-or-handoff),
+including earlier live evidence for AC-034, Windows and CI still unassessed,
+the column alignment question for Reviewer and AC-035 for Documenter.
+Retain the numeric rule for ambiguous three-place decimals. Defer the
+unrelated maintenance suggestions.
+
+#### Why these steps change
+
+- `_check_call` revisits every observed file under the session lock. A later
+  send, prompt, directory creation or save can hash every earlier page.
+  [Tester measured](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#observations-below-the-major-threshold)
+  70.8 GB hashed by the checks in one 100-page run. Removing the loop alone
+  leaves `_check_index`, write verification, report guards, repeated schema
+  resolution, `_Journal._change` and final result construction reading files
+  again. A cache of filesystem observations keeps the same tracking problem.
+  Rely on selected values, plans, the committed binding and accounting state.
+  Update affected decisions when pydelity changes them. Keep actual request
+  comparisons, reconstruction, permission and spending checks.
+- DEV-021 removes the shared observation interfaces with all callers. DEV-022
+  establishes what was written. DEV-070 decides what is safe to use, replace or
+  publish. Retain DEV-003 suspension, DEV-023 asset ownership, DEV-024 report
+  withdrawal and DEV-029 interrupted replacement as controls. Removing the
+  checks for earlier ownership or accepting a digest as proof of currentness
+  could delete unrelated files or publish stale answers.
+- DEV-002 and DEV-020 separate acquisition from transport. Retain DEV-063
+  request matching, DEV-067 attachment proof and DEV-068 visible evidence.
+  DEV-025 replaces the watches. DEV-079 handles changes made by the pipeline
+  itself and disconnected inspection. DEV-004 precedence still applies.
+  A frozen initial plan could send a mapping for a superseded proposal.
+- DEV-005 changes how successful writes advance the journal. DEV-028 carries
+  that result to all readers. Keep DEV-006 conditional counts, DEV-026 torn
+  writes and DEV-027 missing history. Assuming success after a storage error
+  could lose spend. Reconcile from disk on uncertainty.
+- Existing implementations at `d478016` supply the completed prerequisites.
+  The revised dependencies order the corrections. DEV-070 can use the
+  existing answer and recovery records before the input and accounting
+  revisions. DEV-079 can use the existing document. DEV-082 brings those
+  dependencies back together, including DEV-071 through DEV-078 and
+  DEV-080 through DEV-081. DEV-018 checks delivery and restart together.
+  Change each shared interface with its callers. No temporary aliases.
+
+Keep the [ownership fields](#ownership-fields-for-approval),
+[request records](#proposed-reuse-names), provider and pricing choices,
+versions and version comments. No new public or persisted names, options,
+dependencies, formats, identifiers, migrations or fallback readers. No new
+response archive.
+A changed file between calls can require a paid request under the existing
+limits. A complete match needs no upload, send or charge. Copies keep separate
+histories. A file restored with matching bytes can be removed as generated
+output. Repair can replace a different file at a recorded JSON result path.
+A foreign schema in a consistent folder can look like an edit and reach a
+provider. A second writer or external edit during a call, including at a
+prompt, can lose changes or incur charges on earlier inputs. No detection or
+rescue is promised.
+
+#### Checks for the revised call boundary
+
+Keep the [primary assignments](#primary-assignments), priorities, exclusions
+and settled decisions. All 77 entries retain one primary assignment across
+18 batches, including the 50 under review and the 27 additional cases.
+[F-034](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-034)
+stays together across batches 7 and 15. Keep the resolved and duplicate
+controls. [F-012](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-012)
+was addressed first. Its visible, covered and uncertain controls still apply.
+[F-012](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-012)
+through [F-043](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-043)
+remain open for Reviewer. No new disposition here.
+
+- For [F-013](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-013)
+  keep I-64 and I-65 in DEV-002 and I-02, I-04 and I-77 in DEV-020.
+  Replace swaps during counting, measurement, a prompt, upload, range,
+  break, chain or report with stable calls on A, B and A at the same path.
+  Check distinct same-count PDFs, a changed page count, denial on the wrong
+  digest and fresh readers for fillable ranges. Change settings between
+  estimate and execution. A price-only change cannot reprice past responses
+  or invalidate an answer.
+- In batch 13 supersede only I-14's in-call edit requirement. Retain I-45,
+  local aliases and edits between calls after pause, failure or completion.
+  Drop expectations for swaps, transient reads, metadata changes and link
+  retargeting during a call, including callbacks. This qualifies the earlier
+  batch notes and [T-4, T-5 and O-8](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#open-findings-and-dependencies)
+  for this revision. Keep T-1 through T-3, restores, observable conflicts,
+  read and write errors, failed withdrawal, cancellation and killed runs.
+- For independent comparison use small and larger sets of completed pages,
+  sequential and concurrent work and extra retries with fixed answers. Count
+  file opens and bytes hashed by path and purpose, including reads outside
+  the former helpers. Compare the same inputs on the starting and revised
+  source in disposable roots. No reread of a prior page just because another
+  job sends or saves. No successful write needs a verification read. Separate
+  first use, request hashing, reconstruction and durable writes. Check the
+  next call detects damaged content. Record counts and timing without a
+  machine-specific speed target.
+- Apply the [per-step controls](#controls-on-each-affected-step) including
+  batch 2 before and after currentness changes. Use the
+  [independent comparisons](#independent-comparisons) under this boundary.
+  Include all seven steps, prompted Anthropic and Gemini, native OpenAI
+  Responses including Astra, supported prompted fallback and mixed models.
+  Compare whole and streamed replies, escaped duplicate keys, completion
+  disagreement, malformed verdicts, lossy numbers and unreadable nested
+  reviews. Check safe rejection, both style modes, verification off, on and
+  changed, zero and positive retries, neutral copies and simulated permission
+  changes. Separate ordered evidence and actual charges from variable answers.
+
+Run from the repository root using the [test commands](#reading-the-checks)
+and temporary probes. Keep the replay exclusions and isolation. Use approved
+public PDFs under 500 KB and synthetic evidence only. Preserve reports, fixtures,
+source PDFs and saved runs. Record each step's actual commands, assessed
+changes, results and limits before continuing. No formal verification claim.
+
 ### Replacing saved results after a schema change
 
 Frame 2 records
@@ -27089,13 +27319,13 @@ through DEV-082. Their prior checks cannot establish the new cross-step results.
 
 #### Ownership fields for approval
 
-In each `current.json` replace the following shapes together. Use the existing
-`sha256:` digest format on the exact bytes written.
+Keep the approved fields in each `current.json`. Use the existing `sha256:`
+digest format on the exact bytes written.
 
 - `owned_files` maps each managed relative path directly to its SHA-256.
 - `pending_writes` maps each exact relative temporary path to an object with
   only `file` (relative destination) and `sha256` (hash of intended bytes).
-- Remove filesystem `file_id` including `directory`, `number`, `created` and
+- Keep filesystem `file_id` absent, including `directory`, `number`, `created` and
   `binding`. Persist no host path, filesystem number, time or additional
   directory identifier as proof. Leave provider upload IDs alone. Use the
   applicable PDF, permission, relative name, content and source evidence for
@@ -27122,8 +27352,8 @@ folders may require a fresh folder and all requests at full cost.
   under the prior binding. Publish images before new HTML.
 - On damage allow replacement only for a recorded noneditable JSON result or
   upload cache at its exact destination with consistent prior proof. Warn,
-  rebuild under normal spending controls and recheck observed bytes and identity
-  before atomic replacement. Exclude the index, accounting, private answers,
+  check authority before spending and rebuild under normal spending controls.
+  Exclude the index, accounting, private answers,
   editable schemas, HTML, images and manifests. Hold back damaged results and
   dependents. Preserve mismatched files during cleanup.
 - A safely supplied schema wins. Keep its local dependency even through an
@@ -27135,9 +27365,8 @@ folders may require a fresh folder and all requests at full cost.
   schema. Keep its canonical hash separate. A kept answer alone is insufficient.
   For missing or conflicting proof require safe explicit selection or deliberate
   overwrite reaching schema. Only that overwrite may replace an edit. Reject
-  duplicate decoded names and invalid UTF-8 throughout. Preserve changes during
-  a call, stop dependent work, withhold stale results and replan from current
-  bytes.
+  duplicate decoded names and invalid UTF-8 at selection. Preserve changes made
+  between calls. Withhold stale results and replan from the selected value.
 
 Users keep each folder together. An identical restoration may be replaced or
 removed. Repair can replace unrelated bytes put at a recorded JSON result path.
@@ -28401,7 +28630,7 @@ included case still requires correction.
 
 ### Names requiring approval
 
-The [current proposal](#ownership-fields-for-approval) replaces the earlier
+The [approved fields](#ownership-fields-for-approval) replaced the earlier
 filesystem `file_id` and ownership shapes below. Keep the other names.
 
 **Earlier approval through Group 7.** The
@@ -28661,12 +28890,13 @@ an unfilled holder or styles off. Never climb for a color.
 #### How to work through the plan
 
 Stay in `DEVELOPING` with `STEPWISE`, locked `tony`, `AFTER_IMPLEMENTATION`,
-`Current Increment` set to `NONE` and `FULL_DELIVERABLE`. The user approved
-the full revision, names and locked style. Recorded `APPROVED` and cleared
-only the matching approval blocker. Follow the listed order,
-one atomic step per continuation. Recheck the relevant code, effective design and
-style each time. A material revision needs a new proposal. Route an upstream
-defect to its owner.
+`Current Increment` set to `NONE` and `FULL_DELIVERABLE`. On explicit approval
+of the [revised plan](#implementation-contract) with locked `tony`, record
+`APPROVED` and clear only the matching blocker. Start DEV-021 alone. Mark the
+plan `IN_PROGRESS` when work begins. Follow the listed order, one atomic step
+per continuation. Recheck the relevant code, effective design and style each
+time. A material revision needs a new proposal. Route an upstream defect to
+its owner.
 
 Record actual command, repository working directory, assessed revision and
 relevant dirty changes, observations and limits before marking a step `DONE`.
@@ -28853,7 +29083,7 @@ feedback. The following comparisons also protect the original nine outcomes.
   required checks. No unsupported claim of a full pass.
 - **Independent ownership.** Preserve existing
   [Tester decisions and scenario allocations](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#scenario-budget),
-  including 11 for `pipeline/current.py`, 9 for `pipeline/runner.py` and 6 for
+  including 14 for `pipeline/current.py`, 9 for `pipeline/runner.py` and 6 for
   `extracting/replay.py`. This plan adds no test quota. Developer neither writes
   formal tests nor edits verification, review, scope, design, context or
   documentation. Historical evidence alone cannot validate these new contracts.
@@ -28868,8 +29098,8 @@ Only after every approved step is done, reconcile changed inputs, effective
 implementation, limitations, styles, provenance, approvals, blockers and
 obligations. Record satisfactory actual self-check evidence, resolve or route
 blockers and run `node .standards/bin/check.mjs` at the full completion gate
-with `COMPLETE` and increment `NONE`. Do not use a checkpoint. Select the rerun
-boundary only then. Nothing in this proposal changes `RerunThrough`.
+with `COMPLETE` and increment `NONE`. Do not use a checkpoint. Keep frame 1 and
+Architect's `RerunThrough` of `TESTING`.
 
 The changed contracts affect the existing full assessment. Expect a rerun
 through `TESTING` in the separate independent Tester chat, `REVERIFY` for `FULL`
