@@ -48,16 +48,17 @@ table cell as `<unit id>/r<row>/c<cell>`. Rows count from 0 in the table's rows,
 and a cell is its position in its row's list of cells, from 0. A place's printed
 lines are its printed texts with each list entry's starting with its marker and
 a space, when `document.json` records one. Quotes are checked against them. A
-place's holders are the table cell it is, when it is one, then the boxes that
-hold its unit, innermost first, each with its fill. A unit of page furniture
-sorts just before the first unit of the reading flow printed on its first page
-or a later one, so a page's header sorts at the start of that page's content.
+place's holders follow its own sources, from a cell out through the enclosing
+boxes on each page, each with its local fill. A unit of page furniture sorts
+just before the first unit of the reading flow printed on its first page or a
+later one, so a page's header sorts at the start of that page's content.
 
 Each unit of the reading flow goes where the most specific entry of
 `schema_notes.json` puts it. A unit of page furniture is sent only when its own
-entry or the entry of a box holding it puts it at a schema node, and only once
-for each printed text at each node. Its section is where its page broke, not
-what it labels, so its section's entry does not place it.
+entry or the entry of a box holding it puts it at a schema node. Repeated
+printed headers fill each node once. Pictures and marked or unmarked controls
+keep their own places. The section where the page broke does not place its
+furniture.
 
 One request fills each window. A window holds the units sent of one top-level
 section of the outline, wherever the reading order puts them, or the units sent
@@ -88,19 +89,23 @@ it from a deep copy of the schema, so the schema itself never changes:
   come from, in `properties` and in `required`. An object node is one whose
   `type` includes `object`, or one with no `type` that has `properties`,
   `required` or `additionalProperties`, `anyOf` choices and `$defs` entries
-  included. The property's name is `$cites`, or when the schema names a property
-  `$cites`, the first of `$cites2`, `$cites3` and so on that it does not name.
+  included. When a record and a copied string are both possible, only the record
+  needs its properties and citations. The citation property is `$cites`, or the
+  first of `$cites2`, `$cites3` and so on the schema does not name.
 - Each string copied word for word (a node with `"x-verbatim": true`) becomes a
   choice of `{"copy": "<place>"}`, whose value is that place's printed text, or
   `{"quote": "<text>", "from": ["<place>", ...]}` for part of the places' text.
   The node's other types, such as `null`, stay. An `enum` on such a node applies
   to the text the copy or quote gives, so its values are written in the node's
-  `description`.
+  `description`. Choices and references constraining that text are described
+  there too. When overlapping declarations constrain the same child, a copy or
+  quote can satisfy its string constraints. Ordinary uses of a shared definition
+  retain their plain form.
 - Each array with `x-key` gets a sentence in its `description` that names the
   fields its items are told apart by, or says that they are told apart by the
   places they cite.
-- Every annotation whose name starts with `x-` is removed. Every other keyword,
-  `$ref` and `$defs` stays, so recursion and `anyOf` reach the model as written.
+- Every annotation whose name starts with `x-` is removed. Other references,
+  definitions and choices stay in the form, including recursive references.
 
 ## How an answer is read
 
@@ -114,11 +119,12 @@ domain schema in use in one way:
   nodes name it with in `properties`, and an item of an array with its nodes'
   `items`. A value that no node describes fits any value.
 - An `anyOf` choice fits when walking the value with that choice alone finds
-  nothing wrong, and every choice that fits is chosen. When none fits, the
-  closest choice is chosen. Among the choices whose `type` along their `$ref`
-  chain admits the value's JSON type, it is the one whose walk finds the fewest
-  problems, the earliest when tied. When no choice admits it, one problem says
-  that the value fits none of the choices.
+  nothing wrong. In an answer each choice inherits the copy or quote form from
+  the value's enclosing nodes and their references. Every fitting choice is
+  chosen. When none fits, the closest choice is chosen. Among the choices whose
+  `type` along their `$ref` chain admits the value's JSON type, it is the one
+  whose walk finds the fewest problems, the earliest when tied. When no choice
+  admits it, one problem says that the value fits none of the choices.
 - Where one of a value's nodes is a string copied word for word, a JSON object
   is a copy or a quote. Every other JSON object is a record. A record's citation
   property holds its own citations and is never checked against `properties`,
@@ -145,12 +151,11 @@ Every value fits its nodes in the answer form (types, `enum`, `properties` with
 `additionalProperties: false`, `items`, `anyOf`, `$ref`, and the copy and quote
 forms). `required` does not hold in an answer, since a window gives only what it
 holds and the merge completes each record, with two exceptions. Every record
-that is an item of an array told apart by key fields gives those fields. An item
-of an array told apart by places that cites places, all in the window's own
-units and none in a heading that another window holds in its context, gives each
-property its nodes require that has no empty value (see `empty_values`), since
-no other window's item can join it. A property missing under either exception
-gives a failure that is not strict. The others are strict.
+that is an item of an array told apart by key fields gives those fields. A
+record told apart by places that cites a window unit or a heading needs each
+required property with no empty value (see `empty_values`), unless a shared
+heading identifies it across windows. Failures for either missing field are
+non-strict. The others are strict.
 
 ### `places`
 
@@ -163,11 +168,10 @@ Every record other than the root cites at least one place.
 
 ### `verbatim`
 
-A copy names a place with exactly one printed text. A quote is not empty in the
-whitespace-free form, and it is part of the printed lines of the places it comes
-from, joined by line breaks in reading order, in that form or in the comparison
-form. So a quote may keep a list entry's marker, leave it out or be the marker
-alone, and may be a leading number such as `3.1` of `3.1 GRADE R`.
+A copy names a place with one printed text. A quote matches a nonempty substring
+of the cited texts in reading order after NFC normalization and whitespace
+removal. It may include or omit each cited entry's own marker, quote a marker
+alone or quote a leading number such as `3.1` of `3.1 GRADE R`.
 
 Each check returns every failure it finds, so one retry message can name them
 all. A failure's message starts with its check's name. Its `details` give the
@@ -176,12 +180,8 @@ all. A failure's message starts with its check's name. Its `details` give the
 
 ### Comparison form
 
-A quote and the text of its places are compared in this form: the text after
-Unicode NFC normalization, with the leading whitespace of each line dropped,
-then one list marker followed by whitespace at the start of the line, then every
-whitespace character. A marker is a list entry's marker that `document.json`
-records or one character of Unicode category `Pd`, `Po`, `Sm` or `So`. Case is
-kept.
+Projection normalizes the quote and its source to Unicode NFC, then compares the
+text in the whitespace-free form. Case and list markers are kept.
 
 ## How the answers are merged
 
@@ -189,39 +189,31 @@ Code merges the answers in window order and decides no content:
 
 - Each value is read as the walk of the answer with the schema finds it. Each
   record becomes an object, its citation property removed and kept as its own
-  citations. Each copy resolves to its place's printed text and each quote to
-  its `quote`. A copy of a place that is not in `document.json`, and an object
-  given for a verbatim string that is neither a copy nor a quote, resolve to
-  `null`. Places that are not in `document.json` are dropped from citations.
-  Each record remembers the windows whose answers gave it.
+  citations. A copy requires one printed text. A quote must match the cited
+  positions in the window. Unresolved forms yield `null` without citations or
+  credit. Each record remembers the windows whose answers gave it.
 - Each verbatim string keeps the styles of the characters it copies, as runs. A
-  copy's runs are its place's texts' runs, moved to where each text starts in
-  the copy, and each line break between two texts takes their style when both
-  have the same one. A quote's characters other than whitespace are matched with
-  the printed lines of its places, in reading order, as the `verbatim` check
-  compares them without whitespace, and each takes the style of the character it
-  matches (`pydelity.styles.quote_runs`). Whitespace in the quote takes the
-  style of the characters on both sides of it when the two have the same style.
-  A quote that matches nothing there, such as one kept after failing the check,
-  has no runs. A string's fill is the fill of the innermost table cell or box
-  that holds every place it cites, or `None` when that holder has none or no box
-  holds them all. A string that copies a whole text also gets the runs of that
-  text's plain version, translation and translation's plain version. When
-  `document.json` was made with the `styles` setting off, every string has no
-  runs and no fill.
+  quote's characters other than whitespace are matched with the printed lines of
+  its places, in reading order, as the `verbatim` check compares them without
+  whitespace, and each takes the style of the character it matches
+  (`pydelity.styles.quote_runs`). Whitespace in the quote takes the style of the
+  characters on both sides of it when the two have the same style. A string's
+  fill is the fill of the innermost table cell or box that holds every place it
+  cites, or `None` when that holder has none or no box holds them all. A string
+  that copies a whole text also gets the runs of that text's plain version,
+  translation and translation's plain version. When `document.json` was made
+  with the `styles` setting off, every string has no runs and no fill.
 - Objects at the same location merge property by property.
-- Two arrays at one location merge item by item when either holds a record,
-  whatever schema node describes the items. An item that is not a record stays
-  an item of its own. Two arrays that hold no record are combined: the kept
-  array's items, then each of the other's items that equals no kept item not yet
-  matched, as JSON and, for a verbatim string, by the places it cites. Each kept
-  item matches at most one of the other's items, and the other's items never
-  match each other, so `[]` and `[a, null, null]` combine to `[a, null, null]`.
-  Arrays never conflict.
-- The arrays merged at one location are told apart by key fields only when each
-  one that holds a record is told apart by the same key fields in its answer's
-  walk. Otherwise all their items, the kept ones included, are told apart by
-  places from then on. An array that holds no record does not change this.
+- Collect all original arrays at a location before combining their items. If any
+  array contains a record at any depth, only direct records can join. Keep other
+  items separate, including nested arrays and all their contents. The direct
+  records use key fields when every array containing direct records gives the
+  same valid key in its answer's walk. Otherwise use places.
+- When no array at that location contains a record, match items one to one
+  against the items kept from earlier answers. Equal items must also cite the
+  same places for every verbatim string, including those in nested arrays.
+  Append each unmatched item. For example, `[]` and `[a, null, null]` combine to
+  `[a, null, null]`. Arrays never conflict.
 - Items that one answer gives are never one item, whatever tells them apart,
   since the model gave them apart. So the items of an answer's array join
   nothing until another answer gives the same array.
@@ -231,20 +223,21 @@ Code merges the answers in window order and decides no content:
   equal its own and that holds no item from a window it came from, else it
   starts a group. So two records one answer gives with equal key fields stay
   two, and a later answer's record with those key fields joins the first of
-  them. A string key compares in key form: NFC, each run of whitespace as one
-  space, and no whitespace at the ends. Other values compare as JSON.
-- The records of any other array, and the records of an array told apart by key
-  fields that lack a key field, are told apart by places. An item's own places
-  are its citations and its verbatim strings'. The places that can identify it
-  are those in its window's units and in the heading units of its window's
-  context. A place of page furniture never identifies an item. Its identifying
-  places are those of its own places that can identify it and that no other item
-  of the array in its answer has among its own. So a record continued in a later
-  window joins the earlier window's record through the heading both cite, a unit
-  of the earlier window and context of the later one. Going through the items in
-  order, the kept ones first, an item joins the first group whose identifying
-  places overlap its own and that holds no item from a window it came from, else
-  it starts a group. An item with no identifying place merges with nothing.
+  them. Strings inside a key use NFC with whitespace collapsed and trimmed.
+  Numbers compare by value, booleans keep their type and array order matters.
+- Every key field must be supplied, resolved and valid before merging. An
+  explicit null counts when permitted. Other records can join only by place with
+  records that also lack a usable key. An item's own places are its citations
+  and resolved strings through arrays up to the next record. The window's units
+  and its context headings can identify the item. A place of page furniture
+  never identifies an item. Its identifying places are those of its own places
+  that can identify it and that no other item of the array in its answer has
+  among its own. So a record continued in a later window joins the earlier
+  window's record through the heading both cite, a unit of the earlier window
+  and context of the later one. Going through the items in order, the kept ones
+  first, an item joins the first group whose identifying places overlap its own
+  and that holds no item from a window it came from, else it starts a group. An
+  item with no identifying place merges with nothing.
 - `null` and another value at one location are one value. The other value is
   kept, and no conflict is listed.
 - Any other two values at one location are one value when they are equal as
@@ -259,28 +252,31 @@ Code merges the answers in window order and decides no content:
   an earlier one at that one's place. An item's ordering places are, for each
   answer that gave it or an item merged into it, its own places there that lie
   in that window's units, page furniture included, for records and verbatim
-  strings alike. Its ordering unit is the earliest unit, in reading order, that
-  holds one of them, or with none, the earliest unit that holds one of its
-  citations. An item's sort key is its ordering unit's position. An item with no
-  ordering unit, such as `null`, a plain value or a record that cites nothing,
-  takes the key of the nearest item before it in merge order that has one, or
-  with none before it, of the first item after it that has one. Each array is
-  sorted, stably from its merge order, by its items' sort keys, so an item with
-  no ordering unit stays beside its neighbors, and an array in which no item has
-  an ordering unit keeps its merge order. So items that start in one unit, such
-  as the entries of a table of contents printed in two columns or the cells of
-  one table row, keep the order the model gave, and an item never moves for a
-  heading it copies from the context or for a page tab its window does not hold.
+  strings alike. Its ordering unit is the earliest of those units in reading
+  order. A key field's arrays are ordered from the inside out before matching
+  the record. Later matches add support at those positions and leave the order
+  intact. An item with no ordering unit, such as `null`, a plain value or a
+  record that cites nothing, takes the key of the nearest item before it in
+  merge order that has one, or with none before it, of the first item after it
+  that has one. Each array is sorted, stably from its merge order, by its items'
+  sort keys, so an item with no ordering unit stays beside its neighbors, and an
+  array in which no item has an ordering unit keeps its merge order. So items
+  that start in one unit, such as the entries of a table of contents printed in
+  two columns or the cells of one table row, keep the order the model gave, and
+  an item never moves for a heading it copies from the context or for a page tab
+  its window does not hold.
 
-Each object's ID is its key path as JSON with sorted keys and no spaces: each
-property name from the root, and for an array item, its key fields in key form,
-`{"$place": <its earliest identifying place>}` for an item told apart by places,
-or `{"$place": <its earliest own place>}` when it has no identifying place, or
-`{"$index": <n>}` for one with no place. Items of one array with the same key
-object each get `"$n"`, their position among them from 1. The filled value is
-then validated against the domain schema, and each problem is a `domain_invalid`
-issue. Each object's schema node comes from that validation, where `required`
-holds. The merge never raises on an answer that fails its checks.
+Each object's ID is its key path as compact Unicode JSON with sorted keys. The
+path contains literal property names and one segment per array item. Before
+filling missing fields, take the key used for grouping, else the earliest
+identifying or own place (`$place`), then the final zero-based index (`$index`).
+Number all occurrences of a repeated base from one in final order. Use `$n` when
+every numbered object is distinct from all sibling bases. If `$n` already
+belongs to the key or a numbered object would collide, use `[base, ordinal]`
+throughout that group. The filled value is then validated against the domain
+schema, and each problem is a `domain_invalid` issue. Each object's schema node
+comes from that validation, where `required` holds. The merge never raises on an
+answer that fails its checks.
 
 ## Other review issues
 

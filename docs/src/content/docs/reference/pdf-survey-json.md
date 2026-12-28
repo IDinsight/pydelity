@@ -18,8 +18,8 @@ The contents of `pdf_survey.json`: the checked survey of one PDF.
   verifier's correction when it was kept.
 - `facts` (object ([`facts`](#facts)); required): A copy of the measured facts
   the survey used.
-- `fingerprint` (string; required): `sha256:` fingerprint of what the survey
-  depends on; a matching file is reused.
+- `fingerprint` (string; required): `sha256:` fingerprint of the producer
+  inputs. Each range and review also needs a matching request record.
 - `hints` (list of objects ([`hints[]`](#hints)); required): Each hint's
   differences on the kept answer, `rotation_differs` then `page_number_differs`,
   whether or not the review list shows them.
@@ -34,6 +34,8 @@ The contents of `pdf_survey.json`: the checked survey of one PDF.
   range that holds the difference's page; then the verifier's problems, when its
   correction was not kept. The `hints` list keeps every hint difference either
   way.
+- `originals` (list of objects ([`originals[]`](#originals)); required): One
+  original per surveyor request in page order, even if reviews split.
 - `profile` (object ([`profile`](#profile)); required): How the PDF's pages are
   laid out, for later steps.
 - `proposal` (object ([`proposal`](#proposal)); required): The rest of the
@@ -125,22 +127,23 @@ A problem a person should review.
 
 - `check` (one of `references`, `kinds`, `coverage`, `verdict_joins`, `tree`,
   `order`, `headings`, `navigation`, `plain_versions` or one of `chain_split`,
-  `contents_unmatched`, `heading_left_out`, `verdict_not_applied` or one of
-  `ids`, `continues`, `duplicates`, `joins`, `caption_links`, `furniture`,
-  `header_rows`, `repeats`, `markers` or `verdicts_differ` or `start_markers` or
-  `box_forms_differ` or one of `labels`, `content`, `languages`, `boxes`,
-  `containers`, `captions` or one of `reading_order`, `artifacts`,
-  `form_fields`, `text_dropped`, `text_added`, `text_outside_box`,
-  `images_dropped`, `styles_differ`, `fills_differ` or `no_matching_label` or
-  one of `shape`, `places`, `citations`, `verbatim` or one of `values_differ`,
-  `domain_invalid`, `window_uncited`, `section_uncited` or one of `keywords`,
-  `keys`, `printed_keys`, `verbatim`, `enums`, `other_text`, `sections`,
-  `parts`, `paths`, `reach` or `section_left_out` or one of `labels`, `regions`,
-  `rotation`, `page_numbering`, `artifacts`, `writing_direction`, `languages`,
-  `artifact_label` or one of `rotation_differs`, `page_number_differs` or
-  `pages_as_text` or one of `translations`, `plain_versions` or `verifier`;
-  required): What found the problem: a check, a hint or another source. `step`
-  says whose, since two steps can have checks and hints of the same name.
+  `container_ancestry`, `contents_unmatched`, `heading_left_out`,
+  `verdict_not_applied` or one of `ids`, `continues`, `duplicates`, `joins`,
+  `caption_links`, `furniture`, `header_rows`, `repeats`, `markers` or
+  `verdicts_differ` or `start_markers` or `box_forms_differ` or one of `labels`,
+  `content`, `languages`, `boxes`, `containers`, `captions` or one of
+  `reading_order`, `artifacts`, `form_fields`, `text_dropped`, `text_added`,
+  `text_outside_box`, `images_dropped`, `styles_differ`, `fills_differ` or
+  `no_matching_label` or one of `shape`, `places`, `citations`, `verbatim` or
+  one of `values_differ`, `domain_invalid`, `window_uncited`, `section_uncited`
+  or one of `keywords`, `keys`, `printed_keys`, `verbatim`, `enums`,
+  `other_text`, `sections`, `parts`, `paths`, `reach` or `section_left_out` or
+  one of `labels`, `regions`, `rotation`, `page_numbering`, `artifacts`,
+  `writing_direction`, `languages`, `artifact_label` or one of
+  `rotation_differs`, `page_number_differs` or `pages_as_text` or one of
+  `translations`, `plain_versions` or `verifier`; required): What found the
+  problem: a check, a hint or another source. `step` says whose, since two steps
+  can have checks and hints of the same name.
 - `details` (map of string to any value; required): The values the problem is
   about. A survey hint gives values such as `{"measured": 90, "profile": 0}`,
   and a check gives its failure's `details`, such as `{"item_ref": "t3"}` on a
@@ -165,10 +168,10 @@ A problem a person should review.
   it, other than those left out (`places`, `pages`).
 - `item_id` (string or null; required): The item the problem is about, or `None`
   when no single item applies.
-- `left_because` (one of `model_kept`, `retries_ran_out` or null; required): Why
-  the kept answer still has the check failure this issue comes from, as the
-  failure's `left_because` gives it. `None` for an issue that does not come from
-  a check failure on a kept answer.
+- `left_because` (one of `model_kept`, `rechecked`, `retries_ran_out` or null;
+  required): Why the kept answer still has the check failure this issue comes
+  from, as the failure's `left_because` gives it. `None` for an issue that does
+  not come from a check failure on a kept answer.
 - `message` (string; required): What is wrong.
 - `page_index` (integer or null; required): The page the problem is on, or
   `None` when no single page applies. For page-break verification, it is the
@@ -176,6 +179,21 @@ A problem a person should review.
 - `step` (one of `survey`, `extraction`, `page_breaks`, `assembly`,
   `translation`, `schema`, `projection`; required): The step whose check found
   the problem.
+
+## `originals[]`
+
+One surveyor answer before any clipping, joining or correction.
+
+- `answer` (object ([`originals[].answer`](#originalsanswer)); required): The
+  full answer about the pages sent to the surveyor.
+- `attempts` (integer; at least 1; required): The number of surveyor answers,
+  including format retries.
+- `checks` (list of objects ([`checks[]`](#checks)); required): All checks on
+  the submitted answer with their original retry decisions.
+- `first_page_index` (integer; at least 0; required): The first page sent,
+  counting from zero.
+- `last_page_index` (integer; at least 0; required): The last page sent,
+  inclusive.
 
 ## `profile`
 
@@ -278,12 +296,11 @@ A problem a check found in a model's answer, or a difference from a hint.
   the value in the answer as `pointer` and, where it applies, the places it is
   about as `places`, such as
   `{"places": ["u-p0003-007.2"], "pointer": "/grades/0", "window": "section:u-p0002-001"}`.
-- `left_because` (one of `model_kept`, `retries_ran_out` or null; required): Why
-  the kept answer still has this failure. `model_kept` means the model gave this
-  failure again after being told about it, so its answer was kept.
-  `retries_ran_out` means the answer was kept because no retries were left.
-  `None` for a hint difference, a difference between two verdicts, and a failure
-  on an answer that was sent back.
+- `left_because` (one of `model_kept`, `rechecked`, `retries_ran_out` or null;
+  required): Why this failure remains. `model_kept` records a repeated
+  non-strict failure. `retries_ran_out` records a failure kept at the retry
+  limit. `rechecked` identifies a finding from a local check on retained work.
+  Hints, verdict differences and failures sent back to the model use `None`.
 - `message` (string; required): What is wrong or differs, starting with the name
   of the check, hint or comparison.
 - `page_index` (integer or null; required): The page the problem is on, or
@@ -405,6 +422,40 @@ The survey settings a survey's result depends on.
 - `max_output_tokens` (integer; required): The most tokens one model answer
   could contain, thinking included.
 
+## `originals[].answer`
+
+The model's answer to the survey: the profile and the rest of the proposal.
+
+- `artifacts` (list of objects ([`proposal.artifacts[]`](#proposalartifacts));
+  required): Page furniture. Every measured repeated line ID appears exactly
+  once, here or in `non_artifact_lines`.
+- `continuation_notes` (list of strings; required): How content continues from
+  one page to the next, such as text or tables that run across a page break.
+- `labels` (list of objects ([`profile.labels[]`](#profilelabels)); required):
+  Names for the kinds of content in this PDF, each with one role.
+- `languages` (list of strings; required): BCP-47 tags of the languages the
+  PDF's text is written in; at least one.
+- `non_artifact_lines` (list of objects
+  ([`proposal.non_artifact_lines[]`](#proposalnon_artifact_lines)); required):
+  Measured repeated lines that are content rather than page furniture.
+- `notes` (list of strings; required): Anything else about the layout that later
+  steps should know.
+- `page_numbering` (list of objects
+  ([`profile.page_numbering[]`](#profilepage_numbering)); required): Ranges of
+  pages with their printed page numbers' style and offset.
+- `regions` (list of objects
+  ([`originals[].answer.regions[]`](#originalsanswerregions)); required): Areas
+  of single pages worth labeling.
+- `rotation` (list of objects ([`profile.rotation[]`](#profilerotation));
+  required): Ranges of pages whose content is not upright; other pages need no
+  rotation.
+- `start_markers` (list of objects
+  ([`profile.start_markers[]`](#profilestart_markers)); required): Text that
+  marks where a new unit of content starts.
+- `writing_direction` (object
+  ([`profile.writing_direction`](#profilewriting_direction)); required): The
+  writing direction of the pages.
+
 ## `profile.labels[]`
 
 A name for one kind of content in this PDF, with its role and allowed kinds.
@@ -488,8 +539,7 @@ An area of one page the model labeled, with its box in points.
 
 The verifier's verdict on the survey.
 
-- `corrected` (object
-  ([`verification.verdict.corrected`](#verificationverdictcorrected)) or null;
+- `corrected` (object ([`originals[].answer`](#originalsanswer)) or null;
   required): The whole survey answer again with the problems fixed; null when
   the survey passed or cannot be corrected.
 - `passed` (boolean; required): Whether the survey is faithful to the PDF, with
@@ -547,6 +597,17 @@ How much text a page's text layer holds, and whether it is readable.
 - `unassigned_chars` (integer; required): Characters Unicode does not assign,
   among them.
 
+## `originals[].answer.regions[]`
+
+An area of one page the model labels, with its box as page fractions.
+
+- `bbox` (object
+  ([`originals[].answer.regions[].bbox`](#originalsanswerregionsbbox));
+  required): The area on the displayed page.
+- `label` (string; required): The label of the area's content.
+- `note` (string; required): Why the area is worth marking; may be empty.
+- `page_index` (integer; required): The page (0-based).
+
 ## `profile.writing_direction.ranges[]`
 
 Consecutive pages written in one direction.
@@ -555,40 +616,6 @@ Consecutive pages written in one direction.
   these pages.
 - `first_page_index` (integer; required): The first page of the range (0-based).
 - `last_page_index` (integer; required): The last page of the range, inclusive.
-
-## `verification.verdict.corrected`
-
-The model's answer to the survey: the profile and the rest of the proposal.
-
-- `artifacts` (list of objects ([`proposal.artifacts[]`](#proposalartifacts));
-  required): Page furniture. Every measured repeated line ID appears exactly
-  once, here or in `non_artifact_lines`.
-- `continuation_notes` (list of strings; required): How content continues from
-  one page to the next, such as text or tables that run across a page break.
-- `labels` (list of objects ([`profile.labels[]`](#profilelabels)); required):
-  Names for the kinds of content in this PDF, each with one role.
-- `languages` (list of strings; required): BCP-47 tags of the languages the
-  PDF's text is written in; at least one.
-- `non_artifact_lines` (list of objects
-  ([`proposal.non_artifact_lines[]`](#proposalnon_artifact_lines)); required):
-  Measured repeated lines that are content rather than page furniture.
-- `notes` (list of strings; required): Anything else about the layout that later
-  steps should know.
-- `page_numbering` (list of objects
-  ([`profile.page_numbering[]`](#profilepage_numbering)); required): Ranges of
-  pages with their printed page numbers' style and offset.
-- `regions` (list of objects
-  ([`verification.verdict.corrected.regions[]`](#verificationverdictcorrectedregions));
-  required): Areas of single pages worth labeling.
-- `rotation` (list of objects ([`profile.rotation[]`](#profilerotation));
-  required): Ranges of pages whose content is not upright; other pages need no
-  rotation.
-- `start_markers` (list of objects
-  ([`profile.start_markers[]`](#profilestart_markers)); required): Text that
-  marks where a new unit of content starts.
-- `writing_direction` (object
-  ([`profile.writing_direction`](#profilewriting_direction)); required): The
-  writing direction of the pages.
 
 ## `verification.verdict.problems[]`
 
@@ -602,18 +629,7 @@ A problem the verifier found in the survey.
 - `page_index` (integer or null; required): The page the problem is about
   (0-based); null when it is about the whole PDF or several pages.
 
-## `verification.verdict.corrected.regions[]`
-
-An area of one page the model labels, with its box as page fractions.
-
-- `bbox` (object
-  ([`verification.verdict.corrected.regions[].bbox`](#verificationverdictcorrectedregionsbbox));
-  required): The area on the displayed page.
-- `label` (string; required): The label of the area's content.
-- `note` (string; required): Why the area is worth marking; may be empty.
-- `page_index` (integer; required): The page (0-based).
-
-## `verification.verdict.corrected.regions[].bbox`
+## `originals[].answer.regions[].bbox`
 
 A box on the displayed page, in fractions of its size from the top left.
 

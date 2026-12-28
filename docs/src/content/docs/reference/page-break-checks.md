@@ -120,19 +120,23 @@ others are strict.
 
 ### `repeats`
 
-Check that repeated items and `repeat` cells repeat text on the earlier page.
+Check repeated items and cells against the earlier page.
 
-A repeated item with text matches when its text matches an item's text, a list
-entry's text, or a table row's cell texts joined in order, or when either
-contains the other in comparison form. A cell of a merged row whose cell join is
-`repeat` must have text, and that text must match the text of a cell in the
-split row on the earlier page, the earlier table's last row, in the same way.
-Any cell of that row counts, so cells that span differently on the two pages
-still match. A continuing cell whose text join is `repeat` must have a later
-cell with text that matches its earlier cell's text.
+A field, list, table, formula or figure needs comparable content in one earlier
+item of the same kind. Only printed text is compared for figures. Checkbox and
+radio states must match even when both controls lack a prompt. Standalone
+symbols are compared literally. A repeated item with text matches when its text
+matches an item's text, a list entry's text, or a table row's cell texts joined
+in order, or when either contains the other in comparison form. A cell of a
+merged row whose cell join is `repeat` must have text, and that text must match
+the text of a cell in the split row on the earlier page, the earlier table's
+last row, in the same way. Any cell of that row counts, so cells that span
+differently on the two pages still match. A continuing cell whose text join is
+`repeat` must have a later cell with text that matches its earlier cell's text.
 
-The failures for text that matches no text on the earlier page are not strict.
-The others are strict.
+A repeated item must precede its piece's start. A later item is a strict
+failure, as is missing required cell text. The duplicates check handles the
+start itself. The model can reaffirm a content mismatch on retry.
 
 ### `markers`
 

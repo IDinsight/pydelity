@@ -67,22 +67,23 @@ A problem a person should review.
 
 - `check` (one of `references`, `kinds`, `coverage`, `verdict_joins`, `tree`,
   `order`, `headings`, `navigation`, `plain_versions` or one of `chain_split`,
-  `contents_unmatched`, `heading_left_out`, `verdict_not_applied` or one of
-  `ids`, `continues`, `duplicates`, `joins`, `caption_links`, `furniture`,
-  `header_rows`, `repeats`, `markers` or `verdicts_differ` or `start_markers` or
-  `box_forms_differ` or one of `labels`, `content`, `languages`, `boxes`,
-  `containers`, `captions` or one of `reading_order`, `artifacts`,
-  `form_fields`, `text_dropped`, `text_added`, `text_outside_box`,
-  `images_dropped`, `styles_differ`, `fills_differ` or `no_matching_label` or
-  one of `shape`, `places`, `citations`, `verbatim` or one of `values_differ`,
-  `domain_invalid`, `window_uncited`, `section_uncited` or one of `keywords`,
-  `keys`, `printed_keys`, `verbatim`, `enums`, `other_text`, `sections`,
-  `parts`, `paths`, `reach` or `section_left_out` or one of `labels`, `regions`,
-  `rotation`, `page_numbering`, `artifacts`, `writing_direction`, `languages`,
-  `artifact_label` or one of `rotation_differs`, `page_number_differs` or
-  `pages_as_text` or one of `translations`, `plain_versions` or `verifier`;
-  required): What found the problem: a check, a hint or another source. `step`
-  says whose, since two steps can have checks and hints of the same name.
+  `container_ancestry`, `contents_unmatched`, `heading_left_out`,
+  `verdict_not_applied` or one of `ids`, `continues`, `duplicates`, `joins`,
+  `caption_links`, `furniture`, `header_rows`, `repeats`, `markers` or
+  `verdicts_differ` or `start_markers` or `box_forms_differ` or one of `labels`,
+  `content`, `languages`, `boxes`, `containers`, `captions` or one of
+  `reading_order`, `artifacts`, `form_fields`, `text_dropped`, `text_added`,
+  `text_outside_box`, `images_dropped`, `styles_differ`, `fills_differ` or
+  `no_matching_label` or one of `shape`, `places`, `citations`, `verbatim` or
+  one of `values_differ`, `domain_invalid`, `window_uncited`, `section_uncited`
+  or one of `keywords`, `keys`, `printed_keys`, `verbatim`, `enums`,
+  `other_text`, `sections`, `parts`, `paths`, `reach` or `section_left_out` or
+  one of `labels`, `regions`, `rotation`, `page_numbering`, `artifacts`,
+  `writing_direction`, `languages`, `artifact_label` or one of
+  `rotation_differs`, `page_number_differs` or `pages_as_text` or one of
+  `translations`, `plain_versions` or `verifier`; required): What found the
+  problem: a check, a hint or another source. `step` says whose, since two steps
+  can have checks and hints of the same name.
 - `details` (map of string to any value; required): The values the problem is
   about. A survey hint gives values such as `{"measured": 90, "profile": 0}`,
   and a check gives its failure's `details`, such as `{"item_ref": "t3"}` on a
@@ -107,10 +108,10 @@ A problem a person should review.
   it, other than those left out (`places`, `pages`).
 - `item_id` (string or null; required): The item the problem is about, or `None`
   when no single item applies.
-- `left_because` (one of `model_kept`, `retries_ran_out` or null; required): Why
-  the kept answer still has the check failure this issue comes from, as the
-  failure's `left_because` gives it. `None` for an issue that does not come from
-  a check failure on a kept answer.
+- `left_because` (one of `model_kept`, `rechecked`, `retries_ran_out` or null;
+  required): Why the kept answer still has the check failure this issue comes
+  from, as the failure's `left_because` gives it. `None` for an issue that does
+  not come from a check failure on a kept answer.
 - `message` (string; required): What is wrong.
 - `page_index` (integer or null; required): The page the problem is on, or
   `None` when no single page applies. For page-break verification, it is the

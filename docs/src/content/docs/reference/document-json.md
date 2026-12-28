@@ -41,6 +41,9 @@ The contents of `document.json`: the whole PDF as one document.
   the translations were made; `None` when the document holds none.
 - `units` (list of objects ([`furniture[]`](#furniture)); required): The reading
   flow: the document's units in reading order.
+- `unresolved_figures` (list of objects
+  ([`unresolved_figures[]`](#unresolved_figures)); required): Picture links
+  without a surviving cell, in page reading order.
 
 ## `assembly`
 
@@ -62,8 +65,8 @@ How `document.json` was assembled.
 
 A bordered or shaded box in the document, which can span pages.
 
-- `container` (string or null; required): The ID of the document container this
-  one sits inside, or `None`.
+- `container` (string or null; required): The direct parent shared by all
+  pieces, if established.
 - `fill` (string or null; required): The color printed behind its first page
   container as `#rrggbb`, or `None` when it is the page's background.
 - `id` (string; required): The container's ID: `c-` and the ID of its first page
@@ -91,12 +94,12 @@ A decision on a break whose judgments differ, used in place of its verdict.
 One unit of the document: an item, or items joined across pages.
 
 - `caption_of` (list of strings or null; required): For a caption, the IDs of
-  the units that hold the items it captions, each once. The items on its own
-  page come first, in the order the caption lists them, then the tables and
-  figures it names on the page before or after, as the page-break verdicts link
-  them. `None` for other units, and when no unit holds any of those items.
-- `container` (string or null; required): The ID of the document container its
-  first piece sits inside, or `None`.
+  the units that hold the items it captions, each once. A split target lists all
+  its units in reading order. Each piece's local targets come first, followed by
+  the tables and figures linked across page breaks. `None` for other units and
+  when no unit holds any of those items.
+- `container` (string or null; required): The direct container shared by all
+  pieces, if established.
 - `entries` (list of objects ([`furniture[].entries[]`](#furnitureentries)) or
   null; required): A list's entries in reading order; `None` for other kinds.
 - `field` (object ([`furniture[].field`](#furniturefield)) or null; required): A
@@ -139,22 +142,23 @@ A problem a person should review.
 
 - `check` (one of `references`, `kinds`, `coverage`, `verdict_joins`, `tree`,
   `order`, `headings`, `navigation`, `plain_versions` or one of `chain_split`,
-  `contents_unmatched`, `heading_left_out`, `verdict_not_applied` or one of
-  `ids`, `continues`, `duplicates`, `joins`, `caption_links`, `furniture`,
-  `header_rows`, `repeats`, `markers` or `verdicts_differ` or `start_markers` or
-  `box_forms_differ` or one of `labels`, `content`, `languages`, `boxes`,
-  `containers`, `captions` or one of `reading_order`, `artifacts`,
-  `form_fields`, `text_dropped`, `text_added`, `text_outside_box`,
-  `images_dropped`, `styles_differ`, `fills_differ` or `no_matching_label` or
-  one of `shape`, `places`, `citations`, `verbatim` or one of `values_differ`,
-  `domain_invalid`, `window_uncited`, `section_uncited` or one of `keywords`,
-  `keys`, `printed_keys`, `verbatim`, `enums`, `other_text`, `sections`,
-  `parts`, `paths`, `reach` or `section_left_out` or one of `labels`, `regions`,
-  `rotation`, `page_numbering`, `artifacts`, `writing_direction`, `languages`,
-  `artifact_label` or one of `rotation_differs`, `page_number_differs` or
-  `pages_as_text` or one of `translations`, `plain_versions` or `verifier`;
-  required): What found the problem: a check, a hint or another source. `step`
-  says whose, since two steps can have checks and hints of the same name.
+  `container_ancestry`, `contents_unmatched`, `heading_left_out`,
+  `verdict_not_applied` or one of `ids`, `continues`, `duplicates`, `joins`,
+  `caption_links`, `furniture`, `header_rows`, `repeats`, `markers` or
+  `verdicts_differ` or `start_markers` or `box_forms_differ` or one of `labels`,
+  `content`, `languages`, `boxes`, `containers`, `captions` or one of
+  `reading_order`, `artifacts`, `form_fields`, `text_dropped`, `text_added`,
+  `text_outside_box`, `images_dropped`, `styles_differ`, `fills_differ` or
+  `no_matching_label` or one of `shape`, `places`, `citations`, `verbatim` or
+  one of `values_differ`, `domain_invalid`, `window_uncited`, `section_uncited`
+  or one of `keywords`, `keys`, `printed_keys`, `verbatim`, `enums`,
+  `other_text`, `sections`, `parts`, `paths`, `reach` or `section_left_out` or
+  one of `labels`, `regions`, `rotation`, `page_numbering`, `artifacts`,
+  `writing_direction`, `languages`, `artifact_label` or one of
+  `rotation_differs`, `page_number_differs` or `pages_as_text` or one of
+  `translations`, `plain_versions` or `verifier`; required): What found the
+  problem: a check, a hint or another source. `step` says whose, since two steps
+  can have checks and hints of the same name.
 - `details` (map of string to any value; required): The values the problem is
   about. A survey hint gives values such as `{"measured": 90, "profile": 0}`,
   and a check gives its failure's `details`, such as `{"item_ref": "t3"}` on a
@@ -179,10 +183,10 @@ A problem a person should review.
   it, other than those left out (`places`, `pages`).
 - `item_id` (string or null; required): The item the problem is about, or `None`
   when no single item applies.
-- `left_because` (one of `model_kept`, `retries_ran_out` or null; required): Why
-  the kept answer still has the check failure this issue comes from, as the
-  failure's `left_because` gives it. `None` for an issue that does not come from
-  a check failure on a kept answer.
+- `left_because` (one of `model_kept`, `rechecked`, `retries_ran_out` or null;
+  required): Why the kept answer still has the check failure this issue comes
+  from, as the failure's `left_because` gives it. `None` for an issue that does
+  not come from a check failure on a kept answer.
 - `message` (string; required): What is wrong.
 - `page_index` (integer or null; required): The page the problem is on, or
   `None` when no single page applies. For page-break verification, it is the
@@ -221,8 +225,9 @@ Words or symbols on a page that say content continues from the page before.
 - `row` (integer or null; required): When a table cell carries the marker, the
   row's position in its table, from 0; `None` otherwise.
 - `text` (string; required): The marker, as printed.
-- `unit` (string or null; required): The ID of the unit that holds the marker's
-  item, or `None` when the item is left out.
+- `unit` (string or null; required): The ID of the unit holding the marker. For
+  a split item, the marker's cell identifies that unit. `None` when no single
+  unit can be identified.
 
 ## `outline`
 
@@ -242,20 +247,27 @@ How the document's translations were made.
 
 - `answers` (list of objects ([`assembly.answers[]`](#assemblyanswers));
   required): The model answers the translations and their plain versions were
-  taken from, batches of translations first, each in the order of its first
-  text; empty while the translations are held from an earlier run, or when no
-  model answer was needed.
+  taken from, including answers for retained wording. Translation batches come
+  first, each in the order of its first text. Local copies need no answer.
 - `fingerprint` (string or null; required): `sha256:` fingerprint of `inputs`;
   `None` while the translations are held from an earlier run.
-- `inputs` (object ([`translation.inputs`](#translationinputs)) or null;
-  required): What the translations depend on; `None` while they are held from an
-  earlier run.
+- `inputs` (object ([`translation.inputs`](#translationinputs)); required): The
+  inputs that produced the translations, including held translations.
 - `language` (string; required): The language of the translations, as a BCP-47
   tag.
 - `translated_at` (date and time (ISO 8601); required): When the translations
   were made (UTC).
 - `verified` (boolean; required): Whether translation's verifier was on and
   reviewed every model answer used.
+
+## `unresolved_figures[]`
+
+A picture whose original cell has no proven destination after assembly.
+
+- `figure` (string; required): The ID of the independent picture unit.
+- `source` (object ([`unresolved_figures[].source`](#unresolved_figuressource));
+  required): The original page cell, even when its text was left out as a
+  repeat.
 
 ## `assembly.answers[]`
 
@@ -288,9 +300,10 @@ A model answer that an output file was built from.
   page: a chain's unit ID, a window's ID, or `None`, as for a batch of plain
   versions.
 - `verification` (object
-  ([`assembly.answers[].verification`](#assemblyanswersverification)) or null;
-  required): What the step's verifier made of the answer, or `None` when no
-  verifier reviewed it.
+  ([`assembly.answers[].verification`](#assemblyanswersverification)) or object
+  ([`assembly.answers[].verification` (VerifierOutcome)](#assemblyanswersverification-verifieroutcome))
+  or null; required): What the step's verifier made of the answer, or `None`
+  when no verifier reviewed it.
 
 ## `assembly.inputs`
 
@@ -330,7 +343,13 @@ One page's part of a document container.
   points on the displayed page.
 - `container` (string; required): The container's ID in the page file, such as
   `p0003-c01`.
+- `fill` (string or null; required): The background recorded on this page when
+  styles are enabled.
 - `page_index` (integer; required): The page (0-based).
+- `parent` (string or null; required): The enclosing box's ID on this page, when
+  identified.
+- `status` (one of `root`, `linked`, `broken`; required): The status of this
+  page's parent link.
 
 ## `decisions[].checks[]`
 
@@ -388,8 +407,8 @@ One entry of a list unit.
 - `marker` (string or null; required): The entry's bullet or number as printed,
   from its first source, or `None`.
 - `sources` (list of objects
-  ([`furniture[].entries[].sources[]`](#furnitureentriessources)); required):
-  The page entries or text items its text was copied from, in order.
+  ([`unresolved_figures[].source`](#unresolved_figuressource)); required): The
+  page entries or text items its text was copied from, in order.
 - `text` (object ([`furniture[].text`](#furnituretext)); required): The entry's
   text.
 
@@ -436,6 +455,8 @@ One page item a unit was made from.
   entries the unit holds; `None` for other kinds.
 - `item` (string; required): The item's ID in the page file.
 - `page_index` (integer; required): The page (0-based).
+- `status` (one of `root`, `linked`, `broken`; required): The status of the
+  item's link to its enclosing box on this page.
 
 ## `furniture[].table`
 
@@ -459,6 +480,9 @@ A string of the document's words, with its plain version and translation.
 - `plain_styles` (list of objects
   ([`furniture[].text.plain_styles[]`](#furnituretextplain_styles)); required):
   The runs of `plain`; empty when it is `None` or has no style.
+- `source_languages` (list of (string or null); required): The BCP-47 tag of
+  each source that contributed nonblank text, in order, including repeated tags
+  and `None` for each unknown language.
 - `styles` (list of objects
   ([`furniture[].text.plain_styles[]`](#furnituretextplain_styles)); required):
   The runs of `text`; empty when it has no style.
@@ -518,6 +542,19 @@ What the translations depend on, which their fingerprint covers.
 - `translate_to` (string; required): The language translated into, as a BCP-47
   tag.
 
+## `unresolved_figures[].source`
+
+The page content a list entry or table cell was copied from.
+
+- `cell` (integer or null; required): For a table cell, its position in its row,
+  from 0; `None` otherwise.
+- `entry` (string or null; required): For a list entry, its ID in the page file,
+  such as `p0003-007.2`; `None` otherwise.
+- `item` (string; required): The item's ID in the page file.
+- `page_index` (integer; required): The page (0-based).
+- `row` (integer or null; required): For a table cell, the row's position in its
+  table, from 0; `None` otherwise.
+
 ## `assembly.answers[].checks[]`
 
 The result of one of assembly's checks on a model answer.
@@ -571,6 +608,34 @@ The result of one of projection's checks on a model answer.
 
 ## `assembly.answers[].verification`
 
+A failed window review whose correction could not be decoded safely.
+
+- `attempts` (integer; required): How many verdicts the verifier gave: 1 plus
+  the retries its correction used.
+- `correction_applied` (boolean; required): Whether the verifier's correction is
+  used in place of the answer.
+- `correction_failures` (list of (objects
+  ([`assembly.answers[].checks[]`](#assemblyanswerschecks)) or object
+  ([`decisions[].checks[]`](#decisionschecks)) or object
+  ([`assembly.answers[].checks[]` (SchemaCheckResult)](#assemblyanswerschecks-schemacheckresult))
+  or object
+  ([`assembly.answers[].checks[]` (TranslationCheckResult)](#assemblyanswerschecks-translationcheckresult))
+  or object
+  ([`assembly.answers[].checks[]` (ProjectionCheckResult)](#assemblyanswerschecks-projectioncheckresult)));
+  required): The checks a correction that is not used still failed; empty when
+  it is used or there is none.
+- `passed` (boolean; required): Whether the verifier passed the answer.
+- `problems` (list of objects
+  ([`assembly.answers[].verification.problems[]`](#assemblyanswersverificationproblems));
+  required): The problems the verifier found. A partial batch lists only
+  problems relevant to the texts in use. The answer file keeps the full verdict.
+- `rejected_correction` (object
+  ([`assembly.answers[].verification.rejected_correction`](#assemblyanswersverificationrejected_correction));
+  required): The reason and location of the first error in the proposed
+  correction.
+
+## `assembly.answers[].verification` (VerifierOutcome)
+
 What the verifier made of a model answer that an output file was built from.
 
 - `attempts` (integer; required): How many verdicts the verifier gave: 1 plus
@@ -590,8 +655,8 @@ What the verifier made of a model answer that an output file was built from.
 - `passed` (boolean; required): Whether the verifier passed the answer.
 - `problems` (list of objects
   ([`assembly.answers[].verification.problems[]`](#assemblyanswersverificationproblems));
-  required): The problems the verifier found; empty when it passed the answer.
-  Those its correction did not fix are review issues.
+  required): The problems the verifier found. A partial batch lists only
+  problems relevant to the texts in use. The answer file keeps the full verdict.
 
 ## `assembly.inputs.bookmarks[]`
 
@@ -685,12 +750,11 @@ A problem a check found in a model's answer, or a difference from a hint.
   the value in the answer as `pointer` and, where it applies, the places it is
   about as `places`, such as
   `{"places": ["u-p0003-007.2"], "pointer": "/grades/0", "window": "section:u-p0002-001"}`.
-- `left_because` (one of `model_kept`, `retries_ran_out` or null; required): Why
-  the kept answer still has this failure. `model_kept` means the model gave this
-  failure again after being told about it, so its answer was kept.
-  `retries_ran_out` means the answer was kept because no retries were left.
-  `None` for a hint difference, a difference between two verdicts, and a failure
-  on an answer that was sent back.
+- `left_because` (one of `model_kept`, `rechecked`, `retries_ran_out` or null;
+  required): Why this failure remains. `model_kept` records a repeated
+  non-strict failure. `retries_ran_out` records a failure kept at the retry
+  limit. `rechecked` identifies a finding from a local check on retained work.
+  Hints, verdict differences and failures sent back to the model use `None`.
 - `message` (string; required): What is wrong or differs, starting with the name
   of the check, hint or comparison.
 - `page_index` (integer or null; required): The page the problem is on, or
@@ -778,19 +842,6 @@ A piece of content that carries on from the earlier page to the later page.
   of text join: `space`, `no_space` or `dehyphenate`, or `newline` between code
   items. Null for every other join.
 
-## `furniture[].entries[].sources[]`
-
-The page content a list entry or table cell was copied from.
-
-- `cell` (integer or null; required): For a table cell, its position in its row,
-  from 0; `None` otherwise.
-- `entry` (string or null; required): For a list entry, its ID in the page file,
-  such as `p0003-007.2`; `None` otherwise.
-- `item` (string; required): The item's ID in the page file.
-- `page_index` (integer; required): The page (0-based).
-- `row` (integer or null; required): For a table cell, the row's position in its
-  table, from 0; `None` otherwise.
-
 ## `furniture[].table.readings[]`
 
 One ordered sequence of ranges, numbered from zero within its table.
@@ -807,16 +858,15 @@ One cell of a table unit. A cell covered by another cell's span is left out.
 
 - `col_span` (integer; required): How many columns the cell spans: 1 for one
   column.
-- `figures` (list of strings; required): The IDs of the figure units shown in
-  the cell: those the chain's answer gives, then those page extraction placed in
-  the page cells it holds, in reading order.
+- `figures` (list of strings; required): The figure unit IDs in reading order,
+  including pictures on repeated labels that a break links to this cell.
 - `fill` (string or null; required): The color printed behind its first source
   cell as `#rrggbb`, or `None` when it is the page's background or its first
   source is not a table cell.
 - `row_span` (integer; required): How many rows the cell spans: 1 for one row.
 - `sources` (list of objects
-  ([`furniture[].entries[].sources[]`](#furnitureentriessources)); required):
-  The page cells its text was copied from, in order.
+  ([`unresolved_figures[].source`](#unresolved_figuressource)); required): The
+  page cells its text was copied from, in order.
 - `text` (object ([`furniture[].text`](#furnituretext)) or null; required): The
   cell's text; `None` when the cell is empty.
 
@@ -856,6 +906,16 @@ A problem the verifier found in a model answer.
   names it: an item, list entry, row, cell, unit, box or text ID,
   `before_first_heading`, a JSON Pointer into the answer, or a place; null when
   it is about none in particular.
+
+## `assembly.answers[].verification.rejected_correction`
+
+Describe an unreadable correction without retaining its keys or values.
+
+- `location` (string; required):
+- `reason` (one of `a field name is repeated`, `a fraction loses precision`,
+  `a number exceeds the finite range`, `a number is not finite`,
+  `an integer exceeds the supported size`,
+  `the correction cannot be saved and read unchanged`; required):
 
 ## `assembly.inputs.profile.labels[]`
 
@@ -945,8 +1005,8 @@ A page source and the retained range in an assembled cell.
 - `end` (integer; required):
 - `row` (integer; required):
 - `separator` (string; required):
-- `source` (object
-  ([`furniture[].entries[].sources[]`](#furnitureentriessources)); required):
+- `source` (object ([`unresolved_figures[].source`](#unresolved_figuressource));
+  required):
 - `start` (integer; required):
 - `styles` (list of objects
   ([`furniture[].text.plain_styles[]`](#furnituretextplain_styles)); required):

@@ -218,11 +218,13 @@ Its failures are not strict.
 ## Reading a schema file
 
 The file the `schema` setting names, or an edited `schema_proposed.json`, is
-read before the checks, without being changed. The file is decoded as UTF-8 and
-parsed as JSON. `NaN`, `Infinity` and `-Infinity`, which Python's parser
-accepts, are not JSON. A file that is not valid JSON gives one problem with the
-line and column where the JSON breaks. Valid JSON reads cleanly when no name is
-repeated in an object and the top level is an object.
+read before the checks, without being changed.
+
+Read the schema as a UTF-8 JSON object.
+
+Each name must occur only once within its object. JSON syntax errors and invalid
+UTF-8 bytes are reported with their line and column. Numbers must retain their
+precision. JSON excludes `NaN`, `Infinity` and `-Infinity`.
 
 ## Other review issues
 

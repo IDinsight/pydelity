@@ -40,6 +40,8 @@ The contents of `pages/<NNNN>.json`: one page's items, checks and hints.
   list keeps them either way.
 - `items` (list of objects ([`items[]`](#items)); required): The page's items,
   in reading order.
+- `original` (object ([`original`](#original)); required): The extractor's
+  answer, even when a correction supplied the page's items.
 - `page_index` (integer; required): The page (0-based).
 - `page_number` (integer; required): The page's number from 1, as a PDF viewer
   shows it.
@@ -60,17 +62,16 @@ The contents of `pages/<NNNN>.json`: one page's items, checks and hints.
 
 ## `checks[]`
 
-The result of one check on the page's kept answer.
+The result of one check on a page answer.
 
 - `attempts` (integer; required): How many answers were checked: 1 plus the
   retries used.
 - `failures` (list of objects ([`checks[].failures[]`](#checksfailures));
-  required): The problems the check found in the kept answer. A review issue
-  made from a failure names its item by ID in `item_id`.
+  required): The problems the check found in the answer. A review issue made
+  from a failure names its item by ID in `item_id`.
 - `name` (one of `labels`, `content`, `languages`, `boxes`, `containers`,
   `captions`; required): The check.
-- `passed` (boolean; required): Whether the kept answer passed: `failures` is
-  empty.
+- `passed` (boolean; required): Whether the check found no failures.
 
 ## `containers[]`
 
@@ -82,6 +83,8 @@ A bordered or shaded box on the page that holds items.
   the displayed page.
 - `container` (string or null; required): The ID of the container this box sits
   inside, or `None`.
+- `container_status` (one of `root`, `linked`, `broken`; required): Whether the
+  parent is absent, identified or unresolved on this page.
 - `fill` (string or null; required): The color printed behind the box as
   `#rrggbb`, or `None` when it is white or the page's background.
 - `id` (string; required): The container's ID, such as `p0003-c01`: the page
@@ -109,7 +112,7 @@ The size of the page image the models were sent.
 
 ## `inputs`
 
-What a page's extraction depends on, which its fingerprint covers.
+Keep the inputs used to produce the page and its original figures.
 
 - `context` (object ([`inputs.context`](#inputscontext)); required): The page's
   context.
@@ -123,7 +126,8 @@ What a page's extraction depends on, which its fingerprint covers.
 - `prompt_version` (integer; required): The version of the extraction and
   verifier prompts.
 - `rendering` (object ([`inputs.rendering`](#inputsrendering)); required): How
-  the page image and the figure crops were made.
+  the page and figures were first rendered. The page fingerprint excludes crop
+  settings. Rebuilt figures have their own current records.
 - `settings` (object ([`inputs.settings`](#inputssettings)); required): The page
   extraction settings used.
 
@@ -133,22 +137,23 @@ A problem a person should review.
 
 - `check` (one of `references`, `kinds`, `coverage`, `verdict_joins`, `tree`,
   `order`, `headings`, `navigation`, `plain_versions` or one of `chain_split`,
-  `contents_unmatched`, `heading_left_out`, `verdict_not_applied` or one of
-  `ids`, `continues`, `duplicates`, `joins`, `caption_links`, `furniture`,
-  `header_rows`, `repeats`, `markers` or `verdicts_differ` or `start_markers` or
-  `box_forms_differ` or one of `labels`, `content`, `languages`, `boxes`,
-  `containers`, `captions` or one of `reading_order`, `artifacts`,
-  `form_fields`, `text_dropped`, `text_added`, `text_outside_box`,
-  `images_dropped`, `styles_differ`, `fills_differ` or `no_matching_label` or
-  one of `shape`, `places`, `citations`, `verbatim` or one of `values_differ`,
-  `domain_invalid`, `window_uncited`, `section_uncited` or one of `keywords`,
-  `keys`, `printed_keys`, `verbatim`, `enums`, `other_text`, `sections`,
-  `parts`, `paths`, `reach` or `section_left_out` or one of `labels`, `regions`,
-  `rotation`, `page_numbering`, `artifacts`, `writing_direction`, `languages`,
-  `artifact_label` or one of `rotation_differs`, `page_number_differs` or
-  `pages_as_text` or one of `translations`, `plain_versions` or `verifier`;
-  required): What found the problem: a check, a hint or another source. `step`
-  says whose, since two steps can have checks and hints of the same name.
+  `container_ancestry`, `contents_unmatched`, `heading_left_out`,
+  `verdict_not_applied` or one of `ids`, `continues`, `duplicates`, `joins`,
+  `caption_links`, `furniture`, `header_rows`, `repeats`, `markers` or
+  `verdicts_differ` or `start_markers` or `box_forms_differ` or one of `labels`,
+  `content`, `languages`, `boxes`, `containers`, `captions` or one of
+  `reading_order`, `artifacts`, `form_fields`, `text_dropped`, `text_added`,
+  `text_outside_box`, `images_dropped`, `styles_differ`, `fills_differ` or
+  `no_matching_label` or one of `shape`, `places`, `citations`, `verbatim` or
+  one of `values_differ`, `domain_invalid`, `window_uncited`, `section_uncited`
+  or one of `keywords`, `keys`, `printed_keys`, `verbatim`, `enums`,
+  `other_text`, `sections`, `parts`, `paths`, `reach` or `section_left_out` or
+  one of `labels`, `regions`, `rotation`, `page_numbering`, `artifacts`,
+  `writing_direction`, `languages`, `artifact_label` or one of
+  `rotation_differs`, `page_number_differs` or `pages_as_text` or one of
+  `translations`, `plain_versions` or `verifier`; required): What found the
+  problem: a check, a hint or another source. `step` says whose, since two steps
+  can have checks and hints of the same name.
 - `details` (map of string to any value; required): The values the problem is
   about. A survey hint gives values such as `{"measured": 90, "profile": 0}`,
   and a check gives its failure's `details`, such as `{"item_ref": "t3"}` on a
@@ -173,10 +178,10 @@ A problem a person should review.
   it, other than those left out (`places`, `pages`).
 - `item_id` (string or null; required): The item the problem is about, or `None`
   when no single item applies.
-- `left_because` (one of `model_kept`, `retries_ran_out` or null; required): Why
-  the kept answer still has the check failure this issue comes from, as the
-  failure's `left_because` gives it. `None` for an issue that does not come from
-  a check failure on a kept answer.
+- `left_because` (one of `model_kept`, `rechecked`, `retries_ran_out` or null;
+  required): Why the kept answer still has the check failure this issue comes
+  from, as the failure's `left_because` gives it. `None` for an issue that does
+  not come from a check failure on a kept answer.
 - `message` (string; required): What is wrong.
 - `page_index` (integer or null; required): The page the problem is on, or
   `None` when no single page applies. For page-break verification, it is the
@@ -201,6 +206,8 @@ One item on the page, in the page file.
   is on: `"before"` or `"after"`; `None` for other captions and other items.
 - `container` (string or null; required): The ID of the container the item sits
   inside, or `None`.
+- `container_status` (one of `root`, `linked`, `broken`; required): Whether the
+  enclosing box is absent, identified or unresolved.
 - `entries` (list of objects ([`items[].entries[]`](#itemsentries)) or null;
   required): A list's entries in reading order; `None` for other kinds.
 - `field` (object ([`items[].field`](#itemsfield)) or null; required): A field's
@@ -225,6 +232,17 @@ One item on the page, in the page file.
   content; `None` for other kinds.
 - `text` (string or null; required): The text of a text, code or formula item,
   as printed; `None` for other kinds.
+
+## `original`
+
+The extractor's accepted answer before review and page ID assignment.
+
+- `answer` (ForwardRef('PageAnswer | TextOnlyPageAnswer'); required): The
+  unmodified proposal with the extractor's refs and grid coordinates.
+- `attempts` (integer; at least 1; required): The number of extractor answers,
+  including format retries.
+- `checks` (list of objects ([`checks[]`](#checks)); required): All checks on
+  that proposal with their original retry decisions.
 
 ## `verification`
 
@@ -273,12 +291,11 @@ A problem a check found in a model's answer, or a difference from a hint.
   the value in the answer as `pointer` and, where it applies, the places it is
   about as `places`, such as
   `{"places": ["u-p0003-007.2"], "pointer": "/grades/0", "window": "section:u-p0002-001"}`.
-- `left_because` (one of `model_kept`, `retries_ran_out` or null; required): Why
-  the kept answer still has this failure. `model_kept` means the model gave this
-  failure again after being told about it, so its answer was kept.
-  `retries_ran_out` means the answer was kept because no retries were left.
-  `None` for a hint difference, a difference between two verdicts, and a failure
-  on an answer that was sent back.
+- `left_because` (one of `model_kept`, `rechecked`, `retries_ran_out` or null;
+  required): Why this failure remains. `model_kept` records a repeated
+  non-strict failure. `retries_ran_out` records a failure kept at the retry
+  limit. `rechecked` identifies a finding from a local check on retained work.
+  Hints, verdict differences and failures sent back to the model use `None`.
 - `message` (string; required): What is wrong or differs, starting with the name
   of the check, hint or comparison.
 - `page_index` (integer or null; required): The page the problem is on, or
@@ -412,10 +429,8 @@ A form field: a place on a form for a value, a mark or a signature.
 A picture, chart, diagram, photo or other image.
 
 - `cell` (object ([`items[].figure.cell`](#itemsfigurecell)) or null; required):
-  The table cell the figure is shown inside, or `None` when no table cell shows
-  it or the extractor's answer named a table that is not an item. Its row and
-  cell are as the answer gave them, so a page file whose answer failed the
-  `content` check can name a cell its table does not have.
+  The table cell the figure is shown inside, or `None` when the answer gives no
+  cell or the link failed the content check.
 - `crop` (string or null; required): The figure's image, cut from the page: its
   path relative to the output folder, such as `figures/p0003-004.png`.
 - `description` (string; required): What the figure shows.
@@ -689,6 +704,8 @@ A picture, chart, diagram, photo or other image on the page.
 
 - `cell` (object
   ([`verification.verdict.corrected.items[].figure.cell`](#verificationverdictcorrecteditemsfigurecell))
+  or object
+  ([`verification.verdict.corrected.items[].figure.cell` (_MistypedFigureCell)](#verificationverdictcorrecteditemsfigurecell-_mistypedfigurecell))
   or null; required): The table cell the figure is shown inside, or null when no
   table cell shows it.
 - `description` (string; required): What the figure shows, in the language of
@@ -736,6 +753,14 @@ The table cell a figure is shown inside.
   the cells the row lists.
 - `row` (integer; required): The row's position in the table, from 0.
 - `table` (string; required): The ref of the table item.
+
+## `verification.verdict.corrected.items[].figure.cell` (_MistypedFigureCell)
+
+Retain Boolean coordinates for the content check on a proposed link.
+
+- `cell` (integer or boolean; required):
+- `row` (integer or boolean; required):
+- `table` (string; required):
 
 ## `verification.verdict.corrected.items[].table.readings[]`
 

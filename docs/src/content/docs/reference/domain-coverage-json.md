@@ -99,7 +99,8 @@ One of the values that answers gave for a field.
   The places the value came from, in reading order.
 - `value` (any JSON value; required): The value, with each verbatim string as
   its text.
-- `window` (string; required): The window whose answer gave the value.
+- `window` (string; required): The first window to give this alternative. A kept
+  array or record can include items or fields from later windows.
 
 ## `sections[].places[]`
 
@@ -116,6 +117,9 @@ A place of the reading flow that `domain.json` cites only in part, or not.
   `figure`, `figure_link`; required):
 - `end` (integer or null; default `null`):
 - `start` (integer or null; default `null`):
+- `destinations` (list of objects
+  ([`sections[].places[].destinations[]`](#sectionsplacesdestinations));
+  required): Each piece's route when placement failed or the pieces disagree.
 - `entry_reason` (string or null; required): For a place left out, the reason
   its entry in the notes gives; else `None`.
 - `path` (string or null; required):
@@ -157,12 +161,11 @@ A problem a check found in a model's answer, or a difference from a hint.
   the value in the answer as `pointer` and, where it applies, the places it is
   about as `places`, such as
   `{"places": ["u-p0003-007.2"], "pointer": "/grades/0", "window": "section:u-p0002-001"}`.
-- `left_because` (one of `model_kept`, `retries_ran_out` or null; required): Why
-  the kept answer still has this failure. `model_kept` means the model gave this
-  failure again after being told about it, so its answer was kept.
-  `retries_ran_out` means the answer was kept because no retries were left.
-  `None` for a hint difference, a difference between two verdicts, and a failure
-  on an answer that was sent back.
+- `left_because` (one of `model_kept`, `rechecked`, `retries_ran_out` or null;
+  required): Why this failure remains. `model_kept` records a repeated
+  non-strict failure. `retries_ran_out` records a failure kept at the retry
+  limit. `rechecked` identifies a finding from a local check on retained work.
+  Hints, verdict differences and failures sent back to the model use `None`.
 - `message` (string; required): What is wrong or differs, starting with the name
   of the check, hint or comparison.
 - `page_index` (integer or null; required): The page the problem is on, or
@@ -181,3 +184,13 @@ A place in `document.json` that a value came from, with its pages.
   list entry's ID, such as `u-p0003-007.2`, a table row, such as
   `u-p0003-007/r2`, or a table cell, such as `u-p0003-007/r2/c1`. Rows and cells
   count from 0.
+
+## `sections[].places[].destinations[]`
+
+The mapping decision for one piece of an unplaced unit.
+
+- `page_index` (integer; required):
+- `path` (string or null; required):
+- `reason` (string or null; required):
+- `status` (one of `placed`, `left_out`, `not_placed`, `unknown_path`;
+  required):
