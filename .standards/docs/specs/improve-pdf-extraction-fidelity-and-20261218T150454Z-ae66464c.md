@@ -53,6 +53,11 @@ restore and a single file restored between calls. The user chose the selected
 output folder as the trust boundary. A manual mix-up can be indistinguishable
 from an intentional edit.
 
+The current recovery revises the file checks at `d478016`. Checking every
+previously read file before each send and write repeats work as the run grows.
+The user has ruled out external changes during a call. This supersedes earlier
+requirements to detect or tolerate those changes, including in callbacks.
+
 ## Decision
 
 Keep the seven steps. Make each step build one description of the evidence it
@@ -91,11 +96,12 @@ Compare a numeric answer to a complete printed occurrence before assigning
 positions. This lets a verifier correct 30 to 3 for `3,0` without erasing
 evidence of a missing decimal mark when 30 survives.
 
-Between calls, identify a generated file by its relative path and SHA-256 in the
-selected folder's `current.json`. During each call, also check live filesystem
-identity to catch substitutions. Restoring an identical `report.html` before the
-next run permits normal replacement. A swap during the run after the file has
-been checked blocks the write.
+Assume one writer per output root. The PDF, settings, schema and saved files
+stay unchanged by others throughout a call. On each new call, resolve inputs
+afresh. Check the managed results it needs against the selected folder's
+`current.json` by relative path and SHA-256. Reuse those decisions until
+pydelity changes the relevant data. Keep durable evidence of its own writes so
+the next call can recover after an interruption.
 
 ### From source to request
 
@@ -158,9 +164,9 @@ verifier would respond.
 
 - `AC-001`, `AC-002` — The nine evidence paths above, the contracts below and
   the tradeoffs under Alternatives.
-- `AC-003` — Permission resolution against one immutable PDF snapshot.
+- `AC-003` — Resolve permission from the digest of the selected PDF bytes.
 - `AC-004` — One disclosure in the log and report, safe diagnostics.
-- `AC-005` — Attributable visible paint, separate results and guarded reads.
+- `AC-005` — Attributable visible paint, separate results and confined reads.
 - `AC-006`, `AC-007` — Paired page views and bounded replay of actual paint
   operations.
 - `AC-008`, `AC-009` — Upright verifier overlays with an unambiguous legend.
@@ -183,9 +189,8 @@ verifier would respond.
   comparison.
 - `AC-027` — Price pending producers and reviewers separately after local work.
   Preserve conditional counts, scope of consent and reservations.
-- `AC-028` — Relative paths and file hashes between calls, live identity checks
-  during a call, independent request and evidence matching, dependency
-  publication and interruption recovery.
+- `AC-028` — File hashes and schema selection on each new call, independent
+  request and evidence matching, atomic publication and interruption recovery.
 - `AC-029` — Check originals, verdicts and corrections independently. Use actual
   terminal failures to distinguish a new strict failure from exhaustion before
   requesting a replacement.
@@ -214,11 +219,11 @@ Paths here are relative to `src/pydelity/`.
   `utils/visibility.py`, the adapters and `projecting/decoding.py` establish
   evidence only while they can observe it.
 - `pipeline/current.py` owns binding, integrity, dependencies and publication.
-  It checks ownership, supplies private candidates to step planners and admits
-  their checked results. `utils/files.py` enforces the live checks around each
-  atomic write. Keep content rules in the owning step. A file read must never
-  recursively invoke the planner that requested it. `utils/answers.py` still
-  checks the answer kind, name and full identity.
+  It checks paths and ownership, supplies private candidates to step planners
+  and admits their checked results. `utils/files.py` owns atomic file writes.
+  Keep content rules in the owning step. A file read must never recursively
+  invoke the planner that requested it. `utils/answers.py` still checks the
+  answer kind, name and full identity.
 - `surveying/` and `extracting/text_layer.py` limit measured evidence.
   `extracting/rendering.py` owns images on `PdfWorker`. `extracting/` owns the
   page answer, boxes and readings.
@@ -259,15 +264,16 @@ representations remain implementation choices.
   requesting anything. A mismatch is a configuration error. Default off. Record
   the effective decision and PDF hash. Never take a grant from output,
   environment, filename, approval to spend, `--yes`, overwrite or verification.
-- Acquire one immutable snapshot per call before output changes. Derive size,
-  page count, digest, facts, worker inputs, renders, crops, report images,
-  uploads, inline bytes, ranges, break and chain views from it. Give workers
-  separate handles over the same bytes. Keep MuPDF work on `PdfWorker`. A path
-  reopened for any consumer must yield a buffer verified against the snapshot
-  before use, even on equal page counts. Never check a path and then reopen it
-  unchecked. Fail closed on mismatch and exclude unproven uploads and artifacts.
-  Release the snapshot on every exit. Measurement, survey, estimate and load
-  never make a concealed view.
+- Read the selected PDF once before changing output. Derive its size and SHA-256
+  from the bytes used to count pages. Share that one immutable buffer across
+  facts, renders, crops, reports, uploads, inline requests, ranges, break and
+  chain views. This gives `PdfWorker` independent handles without repeated file
+  reads. Use a fresh reader for each range because copying form fields can
+  change a MuPDF document. Release handles and bytes on exit. Add no defensive
+  copy. Remove path and handle comparisons around acquisition and repeated
+  source hashes at worker, range and report boundaries. Check actual attachments
+  and upload references under the transport contract below. Measurement, survey,
+  estimate and load never make a concealed view.
 - Log the effective choice at normal verbosity before reuse or requests, even on
   a fully cached run. Show it in every generated HTML report. The default notice
   says “Recovery of intentionally concealed content is off. Some steps still
@@ -297,12 +303,13 @@ representations remain implementation choices.
   recovered proposal supplied as a schema to an off run. Overwrite affects only
   the selected results and never erases spend. Changing mode leaves the other
   mode's edits intact.
-- Before any cleanup, write or spend, compare PDF, schema and configuration
-  inputs against all intended destinations and replacement directories,
-  including root files and temporary paths. Check resolved paths, existing file
-  identity, hard links, symlinks and platform aliases. Reject colliding inputs
-  without touching them. Protect the editable proposal in place under the
-  selection rules below. Recheck before replacement or deletion. A name pattern,
+- Before cleanup, writes or spend, check the PDF, supplied schema and settings
+  paths against known destinations, including root files and directories subject
+  to replacement. Check a newly determined destination before its job and a
+  temporary name before creation. Include path components, resolved paths,
+  existing file identity, hard links, symlinks and platform aliases. Reject
+  collisions without touching inputs. Require independent regular output files.
+  Protect the editable proposal under the selection rules below. A name pattern,
   directory, extension or temporary suffix grants no authority.
 - `RunResult.output_dir` names the selected result directory. For inspection,
   sync-only `load` defaults to ordinary results. Select saved authorized results
@@ -330,12 +337,13 @@ Preserve the explicit sharing rules and independent root accounting.
   and image fingerprints. Provider upload IDs retain their existing meaning. A
   copy, remount, rename or restore requires no detection, metadata refresh or
   separate file.
-- Check each path against its allowed role and hash the bytes actually read.
-  Require agreement with the relevant output, candidate or replacement record.
-  Matching bytes establish integrity. Publication still requires current
-  dependencies, requests, checks and any asset recipe. Withhold a damaged member
-  and its dependents. Preserve unrelated results. Never search another path to
-  fill a gap.
+- On first use in each call, check a saved file's role and hash the bytes read
+  against the relevant output, candidate or replacement record. Check files
+  needed for safe replacement or cleanup even if their results are no longer
+  current. Matching bytes establish integrity. Publication still requires
+  current dependencies, requests, checks and any asset recipe. Withhold a
+  damaged member and its dependents. Preserve unrelated results. Never search
+  another path to fill a gap.
 - A missing index grants no ownership of existing files. A malformed or
   conflicting binding cannot authorize reuse or replacement. On a PDF change
   check the old binding first. Retain only the evidence needed to manage proven
@@ -460,14 +468,15 @@ promise and its consumers beside the constant. When version changes are
 permitted, change only the affected one if old results cannot establish a
 required guarantee. No version per check or release.
 
-- In `utils/pdf.py` use `SNAPSHOT_VERSION` with the actual PDF digest for
-  `_snapshot_sha256`. Apply `PDF_TRANSPORT_VERSION` to `_transport_sha256` only
-  for PDF attachments and uploads. Include `PDF_RANGE_VERSION`, source digest,
-  bounds, cutter settings and renderer versions only for cuts. Bind the actual
-  cut bytes on send, including retries. On reuse compare the verified source and
-  cut inputs against the recorded range and its byte digest. Do not require a
-  fresh PDF serialization to reproduce incidental file identifiers. A text
-  fallback needs no attachment proof.
+- In `utils/pdf.py` keep `SNAPSHOT_VERSION` and the PDF digest in
+  `_snapshot_sha256` as evidence of the shared source buffer. Apply
+  `PDF_TRANSPORT_VERSION` to `_transport_sha256` only for PDF attachments and
+  uploads. Include `PDF_RANGE_VERSION`, source digest, bounds, cutter settings
+  and renderer versions only for cuts. Bind the actual cut bytes on send,
+  including retries. On reuse compare the verified source and cut inputs against
+  the recorded range and its byte digest. Do not require a fresh PDF
+  serialization to reproduce incidental file identifiers. A text fallback needs
+  no attachment proof.
 - In `utils/visibility.py` replace the prose in `VISIBILITY_SHA256` with
   `VISIBILITY_VERSION` and the actual control margin, state count, size and mask
   limits, coverage and contrast thresholds, text flags and sampling DPI. Keep
@@ -1151,12 +1160,16 @@ write succeeded.
    Preserve contradictory evidence before refreshing it. Never inspect another
    result tree for proof. A fresh root with no evidence of activity is clean. An
    unreadable checkpoint cannot authorize writes.
-5. Reconcile identically on startup, after failures, in `load`, estimates and
-   before dispatch. Read-only calls derive the same result without repairs. Only
-   proof of the matching response, a definitive no-response outcome or
-   restoration of the affected history clears the corresponding uncertainty.
-   Preserve gaps across later appends, binding changes, restarts and grants. No
-   inference from a later higher total or the passage of time.
+5. Reconcile the durable history once at entry to each operation that needs it,
+   including estimates and `load`. Read-only calls derive the same result
+   without repairs. For each dispatch and settlement use the reconciled state
+   under the lock, including this call's own intents, rows, receipts and holds.
+   Do not reread the checkpoint or hash the ledger prefix to detect other
+   writers. Reconcile from disk after uncertain I/O as above. Only proof of the
+   matching response, a definitive no-response outcome or restoration of the
+   affected history clears the corresponding uncertainty. Preserve gaps across
+   later appends, binding changes, restarts and grants. No inference from a
+   higher total or the passage of time.
 
 Count dispatches against request allowances even without a response. For
 `StepRecord.requests` and totals count only complete, unique ledger rows by
@@ -1545,31 +1558,41 @@ inputs suffice and no measured rebuild cost justifies another invalidation rule.
   incomplete or reconstruction differs. Keep existing safe errors and root
   accounting available. Inspection and estimates never publish repairs.
 
-#### File checks during a call
+#### File checks and call boundaries
 
-1. On first resolving the folder, index, inputs, saved files and destinations,
-   keep their identities or expected absence in memory. Require independent
-   regular output files. Compare open handles, resolved paths and bytes. Check
-   known destinations before spending and new ones before their jobs. Recheck
-   after callbacks, before use, dispatch, unlink and rename, and at publication.
-   An unexpected change, even a byte-identical swap, stops the affected
-   operation. Update the expected state only for this call's own verified
-   writes, appends or deletions. Discard it at exit.
-2. Allow normal replacement and cleanup of an indexed generated file whose path
+One CLI invocation or public Python operation is one call. A confirmation
+prompt, callback, provider retry or step in a full run stays inside it. A pause
+that returns control ends it. Each subsequent call, including a resume,
+standalone step, estimate or `load`, checks its own inputs and saved work.
+Recompute permission and spending decisions where applicable.
+
+1. Read the applicable configuration once. Use the effective settings after
+   overrides for planning and reuse. Check the binding and needed files as
+   described above. Rely on the selected values, plans, index and accounting
+   state for the call. Remove `_check_call` and the watches on inputs, schemas,
+   folders and saved files. Do not track identities, attributes or vacancies
+   over time or compare the state before and after a read, callback, send or
+   write. No final scan or cache of filesystem observations.
+2. Account for pydelity's own changes. Update the affected selection and
+   ownership on successful creation, replacement or removal. Use the bytes
+   written for the new hash. A corrected answer, new schema or changed plan can
+   still invalidate dependents and change the remaining work. Check the actual
+   outgoing request, permission, consent and budget at dispatch. None of these
+   decisions requires another walk of the files.
+3. Allow normal replacement and cleanup of an indexed generated file whose path
    and hash match. Apply this equally to a complete copy and one restored file.
    A missing file can be recreated at a safe vacant path. Preserve untracked
    files and backups. Check HTML and linked assets together before changing
    either. Protect an unrecognized report and its images. A missing or
    inconsistent manifest cannot authorize asset deletion. Overwrite never
    bypasses these checks.
-3. A hash mismatch forbids reuse and cleanup. Allow the existing damage repair
+4. A hash mismatch forbids reuse and cleanup. Allow the existing damage repair
    only for a recorded noneditable JSON result or upload cache at its exact
-   destination. Require consistent records of the prior write. Warn, rebuild
-   from valid inputs under normal spending controls and recheck the observed
-   file before atomic replacement. This exception excludes the index,
+   destination. Require consistent records of the prior write. Warn and rebuild
+   from valid inputs under normal spending controls. Exclude the index,
    accounting, editable schemas, private answers, HTML, images and manifests.
    Refuse unsafe replacements before paying for affected jobs.
-4. For an interrupted write, validate the exact temporary name, destination and
+5. For an interrupted write, validate the exact temporary name, destination and
    digest against the pending entry. Clean up only a matching remnant. Recognize
    a completed rename only if the temporary path is absent and the final bytes
    match the recorded write. Preserve the previous destination on its own proof.
@@ -1590,13 +1613,18 @@ inputs suffice and no measured rebuild cost justifies another invalidation rule.
   implicit use in estimates and execution. Require explicit safe selection or
   deliberate overwrite reaching schema. Only that overwrite may replace an edit.
   Never replace a supplied input.
-- Apply the same strict UTF-8 parser rejecting duplicate decoded names and the
-  same schema validation and canonical comparison at selection, estimate, before
-  dependent spend, on publication and on read. Harmless formatting and key order
-  do not affect selection between calls. If the editable source changes during a
-  call, preserve the edit, stop dependent dispatch, withhold stale results and
-  replan from the current source. Check again before presenting a result or
-  report.
+- At selection parse strict UTF-8, reject duplicate decoded names, validate and
+  compare canonical content. Keep the chosen value, origin and dependency
+  through planning, dispatch and publication. A new generated result updates
+  that selection directly. On the next call a formatting or key order change
+  alone costs nothing. A real edit invalidates affected notes, mappings,
+  projections, coverage and report references. Preserve an invalid edit and stop
+  before dependent spend on it.
+- `load` checks the current local dependency, including an explicitly supplied
+  alias of the editable proposal. Withhold stale or invalid dependents. For an
+  independent supplied schema, inspect the recorded selection in the proven
+  notes without following an external path. A new estimate or execution resolves
+  the supplied input afresh, including whether it is local.
 - Publish a small atomic `current.json` per result directory with the PDF
   digest, permission, request evidence and hashes of current outputs. Record
   dependencies including the actual kept answers or their hashes, schema content
@@ -1609,15 +1637,20 @@ inputs suffice and no measured rebuild cost justifies another invalidation rule.
   discard. A failed start, declined spend or change back to earlier settings can
   reuse intact paid inputs after full revalidation. Estimates never change
   visibility or cleanup state.
-- Persist old and intended new hashes, dependencies and review identities before
-  replacing a file. After interruption compare actual bytes against both. For
-  equal bytes prefer a fully evidenced intended result after rename, then the
-  previous result. Validate each side separately. Never mix attempts,
-  dependencies or members of a domain pair across sides. A matching candidate
-  must still pass selection before publication. If neither matches, withhold the
-  result. Commit each completed page or answer independently and domain and
-  coverage as a pair after both atomic writes. Rebuild a stale pair locally when
-  answers still match.
+- Create a temporary file exclusively beside its destination, write, flush and
+  sync it, then replace atomically. For managed outputs record the pending write
+  and, for replacements, the old and intended hashes, dependencies and review
+  identities before the rename. Keep the last committed binding distinct from
+  work in progress. Successful writes need no verification read. If a write is
+  uncertain, stop affected work and recover from durable evidence.
+- After interruption compare actual bytes against both sides. For equal bytes
+  prefer a fully evidenced intended result after rename, then the previous
+  result. Validate each side separately. Never mix attempts, dependencies or
+  members of a domain pair across sides. A matching candidate must still pass
+  selection before publication. If neither matches, withhold the result. Commit
+  each completed page or answer independently and domain and coverage as a pair
+  after both atomic writes. Rebuild a stale pair locally when answers still
+  match.
 - Use the same currentness checks in step APIs, full runs, `load`, review and
   reports. Never promote a file by path or PDF hash alone. Load matching
   unselected pages too. Hide stale dependent results, including old review or
@@ -1625,6 +1658,9 @@ inputs suffice and no measured rebuild cost justifies another invalidation rule.
   damaged or mixed bindings cannot authorize reads. Standalone steps must update
   currentness even when they write no `run.json`. Keep the normal running,
   paused, stopped, interrupted, failed and completed outcomes.
+- Keep normal handling of read, write and cleanup errors. Retain the proof
+  needed to retry a failed withdrawal. Close admission on cancellation and wait
+  for workers and writers, including the report writer, before returning.
 
 ### Decisions and corrections
 
@@ -1684,10 +1720,10 @@ language, direction, page pattern or provider determines meaning.
 - `AC-003`, `AC-004`, `AC-005` — A reused configuration with a different PDF
   cannot grant recovery. Direct denial, ordinary startup, partial reruns and
   load cannot surface a prior authorized answer, issue, schema edit or image.
-  Permission, spend and the disclosure agree across entry points. All PDF
-  consumers use one verified snapshot. Covered true and false states cannot be
-  distinguished through hints, comparisons, retry output or stale inputs.
-  Supported visible controls keep their evidence.
+  Permission, spend and the disclosure agree across entry points. Page counts,
+  views and attachments derive from the selected PDF bytes. Covered true and
+  false states cannot be distinguished through hints, comparisons, retry output
+  or stale inputs. Supported visible controls keep their evidence.
 - `AC-006`, `AC-007` — Both authorized requests for `handwritten` index 0 can
   inspect the covered portions of all six numbers and the email at their
   displayed locations. Accepted characters survive assembly and domain
@@ -1737,9 +1773,13 @@ language, direction, page pattern or provider determines meaning.
 - `AC-027`, `AC-028` — Expected charges reflect pending work and added evidence.
   Conditional estimates disclose possible growth before consent. Replanning,
   limit decisions and concurrent reservations precede added requests. An
-  unchanged resume incurs no paid requests. A changed or interrupted run exposes
-  only valid results, protects all inputs and edits and can restore intact paid
-  candidates on return to matching inputs.
+  unchanged resume incurs no paid requests. Changes between calls and
+  interruptions leave only valid results visible. Protect active inputs and
+  edits and restore intact paid candidates on return to matching inputs.
+- `AC-025`, `AC-027`, `AC-028` — A confirmation, send, response, output write or
+  return does not trigger another integrity pass over previously checked files
+  or the ledger. New work still meets the destination, request and spending
+  checks. Concurrent completions preserve each other's results and charges.
 - `AC-029`, `AC-030`, `AC-031` — A hint alone cannot displace an answer. Invalid
   corrections leave usable originals intact. The decision and correction
   invariants hold in styled and unstyled paths with unchanged version values and
@@ -1806,18 +1846,33 @@ verification off unless specified. Keep a neighboring unit unchanged.
   accounting history.
 - `AC-021`, `AC-027`, `AC-028` — Deleting `report.html` and restoring an
   identical copy between calls permits normal regeneration and publication. The
-  same holds for an identical answer or image at its recorded path. Swapping a
-  checked file during the call blocks the affected write even with identical
-  bytes. Changed HTML and its linked images stay protected. An unrelated
+  same holds for an identical answer or image at its recorded path, regardless
+  of timestamps. Protect changed HTML and its linked images. An unrelated
   temporary file survives cleanup. Only the recorded matching remnant is
   eligible.
-- `AC-003`, `AC-005`, `AC-017`, `AC-028` — A valid edit in a matching folder
-  survives resume and changes dependent selection. A valid schema copied over
-  the proposal in that same folder has the same effect. A missing index,
-  conflicting generation evidence or another PDF's binding cannot authorize
-  implicit use of a changed proposal. A linked output, active input alias or
-  unexpected destination change stops affected work before replacement and any
-  pending spend.
+- `AC-003`, `AC-005`, `AC-023`, `AC-028` — Use distinct PDFs of equal page count
+  at one path in successive calls. A digest grant for the first fails on the
+  second before saved schema selection, upload or spend. With appropriate
+  options each call uses only its own source for facts, ranges, attachments,
+  views and report. Returning to the first PDF requires the same checks.
+- `AC-023`, `AC-027`, `AC-028` — Change a settings file between estimate and CLI
+  execution. Use the new effective options, recompute pending jobs and ask for
+  consent on that basis. Changing only the price cannot invalidate an answer or
+  reprice earlier responses.
+- `AC-003`, `AC-005`, `AC-017`, `AC-028` — Edit the proposal after a pause,
+  failure or completed call. A valid edit or copied-in schema in a matching
+  folder survives resume and changes dependent selection. Reformatting alone
+  keeps reuse. Invalid UTF-8 or duplicate names cannot authorize reuse or spend.
+  A missing index, conflicting generation evidence or another PDF's binding
+  cannot authorize implicit use of a changed proposal. An unsafe link or active
+  input alias at an intended output blocks the affected job before replacement
+  or spend.
+- `AC-021`, `AC-025`, `AC-028` — After a failed write or process death on either
+  side of a rename, resume keeps proven completed work, including when old and
+  new outputs have identical bytes. No mixed domain pair or stale report becomes
+  current. A failed report removal remains retryable. No writer outlives a
+  returned call. A synced response with an outstanding intent counts once, and
+  an uncertain attempt remains visible.
 - `AC-027`, `AC-028` — A damaged indexed document rebuilds from intact answers
   without new requests. A damaged survey needing a fresh answer enters the
   normal cost and consent checks. An unrecognized file at a pending answer
@@ -1854,13 +1909,12 @@ verification off unless specified. Keep a neighboring unit unchanged.
 
 ## Build Plan
 
-Reconcile the 82 completed steps with T-1 and the user's revised T-4 rule.
-Resume the assignment in
-[Suspended Assignment 4](../development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#suspended-assignment-4).
-Preserve the earlier assignments, all 18 batches and 77 primary mappings,
-exclusions, controls and unaffected evidence. Full testing resumes after
-Developer re-establishes both corrections. The outer implementation review
-recovery stays open.
+Reconcile the completed 82-step plan at `d478016` with the revised call
+boundary. The current implementation and full assessment depend on the old rule.
+Re-establish both before resuming implementation review. Preserve the
+[primary assignments](../development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#primary-assignments),
+all 18 batches and 77 mappings, prior controls, exclusions and unaffected
+decisions, including numeric support (T-1).
 
 Present the material revision with ordering, affected steps, alternatives,
 names, costs, risks, self-checks and independent scenarios as `PROPOSED` with a
@@ -1870,54 +1924,57 @@ locked Developer `tony`, `AFTER_IMPLEMENTATION`, no increment and
 
 ### Dependency order after approval
 
-Source paths are relative to `src/pydelity/`. The two changes meet at saved
-projection selection. Establish the file checks before relying on copied runs.
+Source paths are relative to `src/pydelity/`. Change each shared interface with
+its callers. Leave helper names and the order of local edits to Developer.
 
-1. Reconcile DEV-070 with DEV-004 and DEV-021 through DEV-025. In MODIFY
-   `pipeline/current.py` and MODIFY `utils/files.py` change the index writer and
-   readers together. Keep filesystem checks local to one call. Remove separate
-   inspection rules for moved folders and backdated images. Check schema
-   selection, assets, uploads, cleanup, interrupted writes and spend planning in
-   CANDIDATE `proposing/domain_schema.py`, CANDIDATE `report/images.py`,
-   CANDIDATE `providers/uploads.py` and CANDIDATE `pipeline/runner.py`. Preserve
-   independent accounting.
-2. Reconcile DEV-017 in MODIFY `projecting/support.py`. Share the comparison
-   across attribution and coverage. Check both sides of fresh and saved
-   decisions through CANDIDATE `projecting/projection.py` and CANDIDATE
-   `projecting/merging.py`. Preserve decoding, retry and request identity.
-3. Re-establish the affected integrated comparisons, including a saved numeric
-   correction in a restored folder. Compare planned and dispatched jobs, kept
-   values, positions and charges before and after interruption. Preserve
-   independent full verification and implementation review.
+1. Separate first-use checks and durable publication from observation of later
+   filesystem changes (DEV-003, DEV-021–024, DEV-029, DEV-070). In MODIFY
+   `pipeline/current.py` and MODIFY `utils/files.py` keep confinement, input
+   protection, ownership, pending writes and recovery. Remove the observation
+   loop and its callers together. Carry the decision through MODIFY
+   `pipeline/runner.py`, CANDIDATE `utils/answers.py` and MODIFY
+   `report/images.py`, including withdrawal, cleanup and cancellation.
+2. Use the selected inputs throughout (DEV-002, DEV-004, DEV-020, DEV-025,
+   DEV-063, DEV-067–068, DEV-079). Simplify acquisition in MODIFY `api.py`,
+   MODIFY `config/loading.py` and MODIFY `utils/pdf.py`. Preserve source and
+   transport evidence in CANDIDATE `extracting/rendering.py` and MODIFY
+   `providers/uploads.py`. Replace schema watches and edit-triggered aborts with
+   the selected schema and its origin in MODIFY `proposing/domain_schema.py`,
+   MODIFY `proposing/validators.py` and MODIFY `projecting/projection.py`.
+3. With the same call boundary, reconcile root spend and update it on each
+   durable change (DEV-005, DEV-006, DEV-026–028). In MODIFY `costs/ledger.py`,
+   MODIFY `costs/accounting.py`, CANDIDATE `costs/budget.py` and MODIFY
+   `providers/ledger_model.py` remove filesystem checks for intervening edits.
+   Keep actual request checks, grant and reservation decisions, serialization
+   and recovery from ambiguous writes together.
+4. Reconcile selection through all seven steps and entry points (DEV-071–082 and
+   DEV-018). Re-establish affected evidence through delivery, interruption and
+   restart. Preserve the existing provider, pricing, dependency and version
+   choices. No new setting, output, file format or compatibility path.
 
 ### Evidence to reassess
 
-- Cover batches 3, 9, 13, 16 and 18 and affected controls, including batch 4
-  schema selection, batch 2 interruptions and the split survey. Use real file
-  checks. Replace earlier expectations that a changed file number between calls
-  blocks replacement or that a consistent folder can reveal a manual mix-up.
-  Retain the same-byte swap control during a call, missing-index and
-  different-PDF controls, and protection of inputs and unrelated files. Preserve
-  Tester's scenario limits and outstanding verification dependencies. Repeat the
-  following comparisons where the revised paths affect them.
-- Recheck the new strict-failure decision at each live answer boundary,
-  including survey ranges, held and shared batches, both break judgments, split
-  chains and projection. Compare the same exhausted failure against a different
-  failure at the same location. Include unchanged requests over both sides of
-  interrupted replacement.
-- Re-establish Groups 1–3 evidence affected by new bindings, interruption, edit
-  safety, asset ownership, consent, counts and charges. Keep the existing
-  dependency floors, lock, pricing basis and independent root accounting
-  contract. Recheck their integration. The lookup change supplies no reason to
-  change rates, spend history or provider capabilities.
-- Re-establish Groups 4–6 decisions, split windows, joins, geometry, links,
-  language, held variants, original versus corrected wording and objections on
-  both initial publication and read. Re-establish Group 7 decoding, review and
-  position evidence through the new match and merge paths. Retain the
-  [fourth Group 7 limits](../development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#fourth-group-7-check).
-  Earlier checks and formal records cannot establish the revised behavior. No
-  intervening role must rerun before Developer reconciles these inputs. The
-  outer implementation recovery and independent gates remain open.
+- Reconcile the
+  [verification scenarios](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md)
+  with the revised boundary. In batch 3 retain the mapping of
+  [F-013](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-013)
+  to I-02, I-04, I-64, I-65 and I-77. Assess source consistency on stable inputs
+  and PDF changes between calls. Retire the requirement to handle swaps during
+  counting, measurement, confirmation, upload, range, break, chain or report
+  work. Keep independent readers for repeated cuts of PDFs with form fields
+  (T-2). Reviewer owns the finding's disposition.
+- In batch 13 the mid-call edit requirement of I-14 is superseded. Keep I-45 and
+  selection, edit and alias cases between calls. Across batches drop
+  expectations about in-call changes to metadata or bytes, transient reads, link
+  retargeting and identical swaps, including those in earlier T-4 and T-5
+  scenarios. Preserve restores, observable conflicts, input protection, actual
+  I/O faults, cancellations and killed runs.
+- Compare work with multiple completed pages and concurrent requests. Extra
+  sends and successful writes must not trigger file checks over the growing set
+  of previous results. Distinguish integrity work from request hashing, local
+  reconstruction and durable recording. Include planned versus actual requests,
+  exhausted failures, consent, spend gaps and interruptions before and after
+  replacement. Preserve Tester's limits and independent full gate.
 - Compare unchanged, locally changed and request-changing cases on prompted
   Anthropic and Gemini, native OpenAI Responses including Astra and supported
   prompted fallback. Include whole and streamed output, duplicated escaped keys,
@@ -1927,7 +1984,7 @@ projection selection. Establish the file checks before relying on copied runs.
   both style modes and conditional splits.
 - Exercise full and standalone runs, CLI, configuration, sync and async entry
   points, selection changes, neutral snapshots, simulated permission switches,
-  changed bytes, rotated neighbors, edited schema and retained wording.
+  changed inputs between calls, rotated neighbors, edits and retained wording.
   Interrupt before and after replacement, after saving a review and between
   domain writes. Compare estimate, decline, failure, return to the prior
   selection, sync `load`, review, report and a disconnected restart. Check
@@ -1941,6 +1998,11 @@ recovery of concealed content.
 
 ## Risks and Follow-up
 
+- External changes during a call are unsupported, including while the CLI waits
+  for a spending decision. A concurrent editor, sync client or second writer can
+  lose an edit, produce inconsistent results or incur charges using the earlier
+  selection. There is no guaranteed detection, refusal or rescue. Make changes
+  between calls, including after a returned pause.
 - Replace the old `current.json` ownership records outright. Indexes storing
   filesystem `file_id` values cannot establish the new contract. No migration or
   fallback reader. Such folders may require a fresh run at full cost.
@@ -2000,8 +2062,10 @@ recovery of concealed content.
   never reported to the application cannot be reconstructed.
 - Conditional work can cost more than first shown. A new invocation is required
   outside the approved scope. More metadata can change windows and cache hits.
-  Local revalidation or re-merge alone incurs no model request. A stable input
-  snapshot can retain a PDF's worth of storage during a call.
+  Local revalidation or re-merge alone incurs no model request. Sharing the PDF
+  bytes retains one PDF in memory for the call. Initial file hashing, local
+  revalidation and durable index and receipt writes still scale with the work
+  retained.
 - Permission cannot recall previous transmissions or remove local files. A
   filtered guide can lose useful spelling or style hints. Complex clipping or
   several overlapping layers can leave an authorized page unreadable. Recovery
@@ -2024,8 +2088,10 @@ recovery of concealed content.
 - **Folder trust.** Persistent filesystem checks reject ordinary restores. A
   second directory record adds a failure point and cannot distinguish an
   intentional schema edit from a file copied over it. The existing index
-  supplies the expected paths and hashes. Live checks protect the interval
-  between reading and acting on them.
+  supplies the expected paths and hashes. Checking metadata instead of bytes can
+  miss a changed file between calls. Rechecking either after callbacks or around
+  every write adds repeated work for an unsupported use case. Relying only on
+  the last successful run would lose interruption recovery.
 - **Reuse.** Descriptive strings, source hashes and a single package version can
   invalidate valid requests on an edit and miss indirect changes. A single
   producer and verifier key makes a review-only change cost both calls. Keeping
