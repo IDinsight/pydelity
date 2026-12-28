@@ -7,9 +7,36 @@ ReviewKind: IMPLEMENTATION
 # Review Report
 
 `Cycle`: `improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c` `ReviewKind`: `IMPLEMENTATION`
-`Status`: `COMPLETE` `User Style`: `tony`
+`Status`: `BLOCKED` `User Style`: `tony`
 
 ## Assessed Inputs and Scope
+
+### Maintenance after the passing review
+
+- Frame 1 from `DOCUMENTING` stops for implementation review after full
+  verification. `STANDARD`, `FULL_DELIVERABLE`, AC-001 through AC-035.
+  The user requested three behavior-preserving changes before AC-035.
+  No outstanding obligations or user question. Style `tony`. Project
+  references loaded — `NONE`. I see no upstream authoring conversation.
+  Other sessions and author models cannot be verified here. Where known,
+  a different model of equal or higher capability is recommended.
+- On `tz6/evals`, compare the last passing source `64167c2` with
+  `481c79e` and test commit `484b6fd77d700e8104d5f02819ed17a481ed2aa8`.
+  The index and worktree were clean on entry, with no deleted or untracked
+  paths. The 15 changed source files and one added test give Git trees
+  `556adc2b` (src), `6a265c00` (tests). Scripts `cf1b26ea`, README,
+  pyproject and lock are unchanged. Separate reference edits in
+  `d2ba7d6` (docs tree `0191b22d`) and the coverage badge are outside
+  the refactors. No final review or Documenter record yet.
+- SHA-256 prefixes for this cycle's development plan `358abc5c04462167`,
+  verification `e61a367f33579b89`, incoming review `0723894ce1a65afa`,
+  incoming state `511de173c84cb31a` and
+  `artifacts/post_testing_refactors.md` `2064b9490eb38745`.
+  The scope, spec, context and decisions match the identities below.
+  Issue reports `artifacts/issues_to_fix.md` and `issues_validation.md`
+  are `33af226c65e87237` and `2a5630af3517b70b`. The implementation and
+  test diffs match Tester's `d99e79162d1e236b` and `168b202ba692bee0`.
+  The test described as uncommitted at verification is now committed.
 
 ### Resumption at `64167c2`
 
@@ -202,6 +229,53 @@ ReviewKind: IMPLEMENTATION
 
 ## Contract and Evidence Assessment
 
+### Decision at `484b6fd`
+
+**Blocked on F-044.** When a saved survey needs a new answer and the
+provider asks for smaller ranges, the spending check can count reviews
+that have been replaced. I reproduced the same failure at `64167c2`.
+The comparison supports preservation of behavior in this case. It also
+shows why matching the baseline alone cannot clear the spending criterion.
+
+I checked the approval and results for all three new steps, dependencies,
+the 85 completed entries and the full Tester return against this checkout.
+Developer's plan is COMPLETE, STEPWISE, locked to `tony`,
+AFTER_IMPLEMENTATION with no increment. Tester returned COMPLETE, REVERIFY,
+FULL, target NONE. The later test changes no implementation or dependency.
+The existing 18-batch reconciliation and its 77 primary assignments still
+apply, including the duplicate and resolved controls and the exclusions
+for changes during a call. I used the catalogue and its independent
+validation as history. The later stable-file decisions and the current
+scope and design govern.
+
+The rows below update the detailed assessment at `64167c2`. Keep its
+separate technical criteria and supporting examples where the same
+contract, evidence paths and dependency versions still apply. No
+acceptance ID was added or retired. Risk numbers refer to Tester's
+**Three regression-risk areas**. Checks here are my own unless attributed.
+
+| Criterion | Evidence and reason | Current disposition |
+| --- | --- | --- |
+| AC-001, AC-002 | From source to request, Alternatives, Risks and Follow-up. The nine traces and choices still apply. The changes move pricing, grouping and proof checks without changing interpretation or adding a Postponed dependency. | Supported |
+| AC-003, AC-004, AC-005 | Permission and saved results. The CLI, API, mode selection, visibility filters, diagnostic and report boundaries are unchanged. Reviewed the planner and dispatch paths for any new way to authorize or expose evidence. Suite, Tester batches 1 and 4 and the prior AB controls apply. | Supported |
+| AC-006, AC-007 | What reaches a page request. Supplement generation, delivery and failure handling are unchanged. Retain the earlier approved comparison and Tester's ten separately authorized fixture cases. | Supported within that evidence |
+| AC-008, AC-009 | Page verifier views, context and image cost. Existing overlay and request tests still exercise separate roles. Extraction attaches the actual page to its price. The guard still sizes the actual images. | Supported |
+| AC-010, AC-011 | A reading that crosses cells. No change to grid, joined readings, source references or quote placement. Suite, batches 7 and 8 and the replay of `handwritten` at index 1 still apply. | Supported |
+| AC-012, AC-013, AC-014, AC-015, AC-016 | Shared evidence, ancestry and window ownership. Traced outline selection into the same packs, omissions, figure edges, parents and field evidence. Suite, risk 3 and prior IMNCI and signature replays use the same payloads and validators. | Supported |
+| AC-017 | Protect edits and publish atomically. Proposal and mapping retain separate typed sources, local checks and publication. Risk 3, schema reruns, fresh and saved reviews and F-001, F-005, F-006 and F-014 cover edits, interruptions and ownership. | Supported |
+| AC-017, AC-018, AC-019, AC-020, AC-021 | Lossless projection input, record identity, numeric citations and final support. Projection adds pricing identity. Decoding, merge, source ranges, exclusion, gaps and conflict links are unchanged. Suite and prior removal controls remain applicable. | Supported |
+| AC-022, AC-023, AC-024 | Providers and prices. Unchanged dependency lock, model choice, pricing tables and request builders. Compared request size and dispatch identities across seven steps, fallbacks and reviewers with the provider rotations and risk 1. | Supported offline |
+| AC-025, AC-026 | Root accounting and interrupted requests. Receipts and prior history remain separate from forecast updates. Survey controls, suite, Tester stops and unchanged pricing support the earlier 14-row USD 2.189201 recalculation. | Supported within O-9 |
+| AC-027 | Planning and spending, What confirmation covers. Distinct known prices, conditional counts, retries, reservations and ordinary review reuse are supported by risk 1, the new page test and inspection. | Supported for those paths |
+| AC-027, AC-028 | Plan a fresh invocation before use, Measure and survey. Both revisions inflated the revised plan after the original and its clipped reviews were replaced. A second call under the same limit failed again. | **F-044 open** |
+| AC-028 | Reuse and publication, folder boundary and file checks. Traced changed evidence, prior decisions, revalidation and binding before use. Risks 2 and 3, the restart tests and Tester's 239 interruptions support the remaining selection and publication paths. | Supported |
+| AC-029, AC-030 | Decisions and corrections. Checked strict exclusions, whole corrections, omitted values, null copies, mixed languages, style and warning retention, review form and origin. Suite, risks 2 and 3, selection check below and earlier join controls. | Supported with Q-1 |
+| AC-031 | Public interfaces, stored formats, versions, language choices, existing folder contract and dependencies. No migration or legacy reader added. The three paths retain their stage-specific inputs. | Supported |
+| AC-032 | Tester's eight estimates with and without review on the four named documents match the baseline. These cover the same starting forecasts and leave the new mid-run case to F-044. | Supported offline |
+| AC-033 | Suite, CLI and API, Tester's lint, types, doctests, package and wheel checks. See G-3 for Windows. | Supported on the exercised platforms |
+| AC-034 | The five approved Opus 5.5 runs and E remain evidence of their recorded results, settings, costs and unresolved issues. No new model observations. | Historical evidence only |
+| AC-035 | Guides, examples and reference require checked documentation after this gate. | Pending Documenter |
+
 ### Current assessment at `64167c2`
 
 **No material findings remain.** The changed implementation satisfies
@@ -393,6 +467,397 @@ criterion and evidence, subject to the limits below.
 | AC-035 | Acceptance coverage, no architecture change | **Pending Documenter**. See later dependency below. |
 
 ## Checks and Results
+
+### Independent review at `484b6fd`
+
+On 2026-12-28 from `/Users/tzz/Projects/private/idi/pydelity` on
+Darwin 27.2.0 arm64, I used Python 3.13.9 in `.venv`, pytest 9.2.0,
+PyMuPDF 2.1, pydantic-ai-slim 2.82.0, genai-prices 0.4.0 and OpenAI
+3.73.0. I compared the 15 modules and the added test against the earlier
+pass, including how unchanged code prepares prompts, checks the original
+and any correction, records the actual request and loads the chosen files.
+I checked both issue reports and the decisions against the later scope,
+spec and recovery notes. Source paths below are under `src/pydelity/`.
+
+**Who checked what**
+
+- Developer recorded the individual step comparisons, the combined
+  seven-stage provider rotations and 702 guarded tests before the new
+  scenario. The source diff matches the final Developer checks.
+- Tester reports 703 plus ten separately authorized recovery cases on
+  each of Python 3.13.9 and 3.14.10, 124 doctests and one skip each,
+  static checks, offline build and 19 wheel checks on each. I assessed
+  the role and output checks in the suite, the paired source comparisons,
+  eight estimates, restart evidence and fault probes. Two planted faults
+  had no observed effect. I checked deferred admission and saved inputs
+  directly below. Comparisons test agreement. A shared error can survive.
+- My four-worker guarded run passed 703 tests with 47 warnings in
+  151.74 seconds, exit 0. The six replay and four individual grant
+  cases were excluded. Checked discovery, the strict editable source,
+  loopback fixtures, scope of the exclusions, request and ledger
+  assertions and reload behavior. The new test is included. My additional
+  probes are diagnostics only. Amounts below are simulated USD.
+
+#### DEV-083 and F-044
+
+- `costs/schemas.py:25–48,108` and `costs/budget.py:216–231,482–570,960–987`
+  carry the job on its price through execution. Unknown and deferred
+  work stays in the total without authorizing a send. A new plan installs
+  the new jobs even when its public totals compare equal. Traced the
+  seven planners, including independent break judgments, assembly after
+  arbitration, corrected translations, separate projection prefixes,
+  saved reviewers and PDF or text fallbacks. Retry counts stay with the
+  invocation. Admission consumes the named job under the reservation
+  lock. Unsent work, holds and receipts are counted separately.
+- In `tests/pydelity/costs/test_budget.py:123–190`, one worker, three
+  versus two image prices, a narrow warning interval and no further
+  sends distinguish a swap even if the initial total agrees. In
+  `tests/pydelity/test_context_window.py:472,615` the tests observe a
+  clipped review and a refused range separately. Risk 1 compares 24
+  cases across providers and concurrency settings. I combined a changed
+  producer with *previously split reviews* and a new range split.
+- When a producer covers several existing review ranges, replacing the
+  producer also replaces those reviews. The survey creates both halves
+  and checks the revised plan in `surveying/survey.py:227–270` before
+  writing the replacement units. The budget drops an exact review
+  target. That works for one review, including a reviewer-only cut.
+  Chain updates explicitly clear the affected unit, and full revisions
+  replace all current prices. Neither mechanism runs for this survey
+  split. F-039 concerned a conditional request count. F-017 concerned
+  losing reusable work after refusal. F-042 concerned identical facts.
+  None accounts for the obsolete prices here.
+
+All six public cases gave the same results at `64167c2` and on this
+checkout, exit 0. “Initial” excludes prior spend. A pause is the normal
+successful return after the new survey. The stand-in refused the whole
+producer with HTTP 400 in all cases except `no_cut`. Each refusal at the
+budget check occurred before the first new child request.
+
+| Case | Previous review pages per call | New page limit | Prior | Initial | Cap | Result |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| same | 2 | 2 | 0.072 | 0.492470 | 0.75 | Stopped twice at 0.921510. Expected 0.641740. |
+| finer | 1 | 2 | 0.120 | 0.616460 | 0.86 | Stopped twice at 1.093500. The old and new review ranges have no equal keys. |
+| whole | 4 | 2 | 0.048 | 0.440080 | 0.75 | Paused after two producers and two reviews. |
+| no_cut | 2 | 4 | 0.072 | 0.492470 | 0.75 | Paused after one producer and two reviews. |
+| small | 4 | 2 | 0.048 | 0.440080 | 0.60 | Correctly stopped at 0.617740. |
+| large | 2 | 2 | 0.072 | 0.492470 | 0.95 | Paused after two producers and two reviews. |
+
+- On `same` and `finer`, removing the cap in the disposable control
+  allowed four successful requests in producer, review, producer, review
+  order. The ledger then totaled 0.168 and 0.216 respectively. Repeating
+  with the original cap sent nothing.
+- In the separate current-source trace, exit 0, the two pairs at
+  0.135095 and 0.149775 each totaled 0.569740. The remaining cost just
+  after splitting was 0.849510. It still included two old reviews at
+  0.139885 each. After each admission it fell to 0.714415, 0.424755,
+  0.289660 and zero. Matching review keys consumed two prices on each
+  review admission. The trace changed servers and also saw a stale
+  upload rejection. The public controls used one server per case and
+  reproduced the bad forecast without that extra rejection.
+- To isolate prior spend, I increased the simulated usage of each
+  earlier whole response to 4,500 input and 900 output tokens. Two
+  receipts now cost the same 0.072 as three ordinary ones. With one
+  earlier whole review the same four new jobs stopped at 0.641739
+  with a projected 0.641740. At exactly 0.641740 and at 0.75 they
+  reached the normal pause, ledger 0.216. Exit 0. This also checks
+  the per-request holds on the successful path.
+
+#### DEV-084 and DEV-085
+
+- `assembling/wording.py:493–574` indexes eligible members after
+  checking the whole submitted batch. Both planners choose the first
+  usable value in reviewed, newest and fingerprint order. An omitted
+  answer stays reviewable. Null in a plain answer copies the source.
+  Missing keys and reviews each retain first-use order. The original
+  review keeps all submitted IDs, its number and total.
+  `assembling/assembly.py:2584–2632` and
+  `translating/translation.py:1194–1340,1599–1660,2319–2357` keep
+  language checks, source and styled target identities, request inputs
+  and rebuilding after new translations or corrections local.
+  The translation, assembly and rerun tests exercise reuse, blanks,
+  styles and warnings. Tester risk 2 includes 48 compared values and
+  12 stops. F-007 through F-009, F-020 and F-037 through F-038 hold.
+- `utils/answers.py:300–326,663–716,908–984` requires matching inputs
+  and producer proof, prioritizes the original key, checks the proposal
+  digest and reproduces the ordered findings in the reviewer's own
+  form. The selected source follows the review through publication.
+  `assembling/llm.py:212–283` and `proposing/llm.py:82–150` bind PDF,
+  settings, evidence, answer form and permissions to the request.
+  `assembling/assembly.py:3522–3620` and
+  `proposing/domain_schema.py:1147–1298` still validate their own
+  corrections, including the mapping's selected schema. A local schema
+  can be current without a model answer. Tester risk 3 covers all four
+  independent producer and reviewer forms, changed findings, edits
+  and reviewer-only recovery. The fallback and schema tests exercise
+  actual request construction with stand-ins.
+- My in-memory selection check exited 0. With repeated keys, two tied
+  reviewed sources, a blank, an omitted member and a blocked member,
+  both indexes scheduled only X then B and the original batches 6 then
+  2 for review when enabled. Regional French was eligible for copying,
+  a French and English join was not. The matcher preferred the original,
+  skipped absent proof, rejected changed findings or a wrong proposal
+  and selected another matching form. Synthetic records isolate the
+  selection decisions. They do not test stored-file parsing or transport.
+
+#### Commands for the maintenance review
+
+**Guarded suite**
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B - <<'PY'
+import os, tempfile, subprocess, shlex
+from pathlib import Path
+with tempfile.TemporaryDirectory() as tmp:
+    Path(tmp, "review_guard.py").write_text("""import sys
+from pathlib import Path
+def limit(event, args):
+    if event == "socket.connect":
+        addr = args[1]
+        if not isinstance(addr, tuple) or addr[0] not in ("127.0.0.1", "::1"):
+            raise RuntimeError("Only loopback stand-ins allowed")
+sys.addaudithook(limit)
+import pydelity
+import pydelity.extracting.rendering as r
+def forbidden(*args, **kwargs):
+    raise AssertionError("Recovery disabled for this assessment")
+r.replay = r._supplement = forbidden
+for p in Path("src/pydelity").rglob("*.py"):
+    assert (Path(pydelity.__file__).parent / p.relative_to("src/pydelity")).samefile(p)
+""")
+    raise SystemExit(subprocess.call(shlex.split(""".venv/bin/python -B -m pytest -q -n 4 -p review_guard --show-capture=no --randomly-seed=484 -p no:cacheprovider -m 'not costs-money' --tb=short --disable-warnings --ignore=tests/pydelity/extracting/test_replay.py --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant --deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest tests"""), env=dict(os.environ, PYTHONPATH=tmp)))
+PY
+```
+
+**Public comparison for F-044**
+
+The child `-c` argument is shown as a multiline Python string for
+readability. The command encoded that same argument as one JSON string
+with escaped line breaks. Each import was checked against its source.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u - <<'PY'
+import io, subprocess, sys, tarfile, tempfile
+from pathlib import Path
+script = """import sys
+from pathlib import Path
+root=Path(sys.argv[1])
+if sys.argv[2]!="worktree": sys.path.insert(0,str(root.parent))
+print(sys.argv[2], flush=True)
+import sys
+from pathlib import Path
+def limit(event, args):
+    if event == "socket.connect":
+        addr = args[1]
+        if not isinstance(addr, tuple) or addr[0] not in ("127.0.0.1", "::1"):
+            raise RuntimeError("Only loopback stand-ins allowed")
+sys.addaudithook(limit)
+import pydelity
+import pydelity.extracting.rendering as r
+def forbidden(*args, **kwargs):
+    raise AssertionError("Recovery disabled for this assessment")
+r.replay = r._supplement = forbidden
+for p in root.rglob("*.py"):
+    assert (Path(pydelity.__file__).parent / p.relative_to(root)).samefile(p)
+import os, tempfile, warnings
+from contextlib import ExitStack, contextmanager
+from decimal import Decimal
+import pytest
+from loguru import logger
+from tests import conftest as fixtures
+from pydelity.costs import budget as b
+warnings.simplefilter("ignore")
+with ExitStack() as stack:
+    tmp = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+    patch = stack.enter_context(pytest.MonkeyPatch.context())
+    stack.enter_context(contextmanager(fixtures._no_provider_access.__wrapped__)(patch, tmp))
+    start = stack.enter_context(contextmanager(fixtures.mock_providers.__wrapped__)(patch))
+    logger.disable("pydelity")
+    blank = fixtures.blank_pdf.__wrapped__()
+    answer = fixtures.survey_answer.__wrapped__()
+    verdict = fixtures.survey_verdict.__wrapped__()
+    def calls(mock):
+        return [(r.agent, r.status) for r in mock.requests if r.route == "model"]
+    pdf = blank(4)
+    opts = dict(check_retries=0, max_output_tokens=2000, effort="low", verify=True)
+    for label, old_limit, new_limit, cap in [
+        ("same",2,2,"0.75"), ("finer",1,2,"0.86"), ("whole",4,2,"0.75"),
+        ("no_cut",2,4,"0.75"), ("small",4,2,"0.60"), ("large",2,2,"0.95")
+    ]:
+        changed = False
+        def reject(s):
+            return s.pdf_pages > new_limit if changed else s.agent == "verifier" and s.pdf_pages > old_limit
+        mock = start(answers=[answer()], survey_verdicts=[verdict()], too_long=reject)
+        pydelity.survey(pdf, output_dir=label, advanced={"survey": opts})
+        ledger = pydelity.load(label).ledger
+        prior = sum(row.cost_usd for row in ledger)
+        changed = True
+        now = {"survey": dict(opts, instructions="Use the new guidelines.")}
+        start_at = len(calls(mock))
+        est = pydelity.estimate(pdf,output_dir=label,advanced=now)
+        charge = est.steps[0].expected_usd
+        def run_once():
+            i = len(calls(mock))
+            try:
+                result = pydelity.run(pdf,output_dir=label,advanced=now,max_cost=cap)
+                status = result.record.status
+            except pydelity.BudgetExceededError:
+                status = "blocked"
+            record = pydelity.load(label).record
+            details = [w.details for w in record.warnings if w.code=="max_cost_exceeded"]
+            return status, calls(mock)[i:], details
+        print(label, prior, "first plan", charge, "cap",cap, run_once())
+        if label in ("same","finer"):
+            print(label, "repeat",run_once())
+            i = len(calls(mock))
+            result = pydelity.survey(pdf, output_dir=label,advanced=now)
+            print("uncapped", calls(mock)[i:], "spent",sum(row.cost_usd for row in pydelity.load(label).ledger))
+            i = len(calls(mock))
+            pydelity.survey(pdf,output_dir=label,advanced=now,max_cost=cap)
+            print("repeat complete", calls(mock)[i:])"""
+with tempfile.TemporaryDirectory() as tmp:
+    code = subprocess.check_output(["/Library/Developer/CommandLineTools/usr/bin/git","archive","64167c2","src/pydelity"])
+    with tarfile.open(fileobj=io.BytesIO(code)) as archive:
+        archive.extractall(tmp, filter="data")
+    for root, version in [(Path.cwd(), "worktree"),(Path(tmp), "64167c2")]:
+        subprocess.run([sys.executable, "-B", "-u", "-c",script,str(root/"src/pydelity"), version],check=True)
+PY
+```
+
+**Two current-source checks for F-044**
+
+Both used the same opening `env` line with `-B -u -` and closing `PY`
+as the public comparison. The bodies each start with the contents of
+`review_guard.py` in the suite command, followed by the lines from
+`import os, tempfile, warnings` through the return inside `calls` in
+the public comparison. Append the following body for the trace.
+
+```python
+    pdf = blank(4)
+    opts = dict(check_retries=0, max_output_tokens=2000, effort="low", verify=True)
+    first = start(answers=[answer()], survey_verdicts=[verdict()],
+                  too_long=lambda s: s.agent=="verifier" and s.pdf_pages>2)
+    pydelity.survey(pdf, output_dir="out", advanced={"survey":opts})
+    print("original", calls(first))
+    second = start(answers=[answer()], survey_verdicts=[verdict()],
+                   too_long=lambda s: s.pdf_pages>2)
+    opts["instructions"]="Use the new guidelines."
+    def inspect(g, label):
+        print(label, "remaining", g._expected(), "pending", list(g._pending.items()), "split", list(g._parts.items()))
+    split, admit = b._Grant._split, b._Grant._admit
+    def show_split(g,*a,**kw):
+        e = split(g,*a,**kw)
+        print("new split group", e.expected_usd)
+        inspect(g, "after split")
+        return e
+    def show_admit(g, request):
+        admit(g,request)
+        inspect(g,"reserved " + str(request.job))
+    patch.setattr(b._Grant,"_split",show_split)
+    patch.setattr(b._Grant,"_admit",show_admit)
+    pydelity.survey(pdf,output_dir="out",advanced={"survey":opts})
+    print("new",calls(second))
+    print("total",sum(x.cost_usd for x in pydelity.load("out").ledger))
+```
+
+For the equal-spend check append this body to the same prefix.
+
+```python
+    pdf = blank(4)
+    opts = dict(check_retries=0, max_output_tokens=2000, effort="low", verify=True)
+    for label, cap in [("below","0.641739"),("equal","0.641740"),("above","0.75")]:
+        changed = False
+        mock = start(answers=[answer()],survey_verdicts=[verdict()],input_tokens=4500,output_tokens=900,
+                     too_long=lambda s: changed and s.pdf_pages>2)
+        pydelity.survey(pdf,output_dir=label,advanced={"survey":opts})
+        prior = sum(x.cost_usd for x in pydelity.load(label).ledger)
+        assert prior==Decimal("0.072")
+        changed = True
+        i = len(calls(mock))
+        try:
+            status = pydelity.run(pdf,output_dir=label,max_cost=cap,
+                advanced={"survey":dict(opts,instructions="Use the new guidelines.")}).record.status
+        except pydelity.BudgetExceededError:
+            status = "blocked"
+        result = pydelity.load(label)
+        print(label, cap, status, prior, calls(mock)[i:], sum(x.cost_usd for x in result.ledger),
+              [w.details for w in result.record.warnings if w.code=="max_cost_exceeded"])
+```
+
+**Wording and review selection**
+
+My first attempt exited 1 at the D assertion. I had put an invalid
+null into the translation stand-in. `TranslatedText.translation`
+requires a string. That attempt used `translation=v` and
+`assert found["D"].given == (index is w.plain_index)` in place of
+the two corresponding expressions below. I kept null in the plain
+answer and supplied a string for translation. Both checks passed.
+
+```sh
+env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -c 'import sys
+def stop(event, args):
+    if event == "socket.connect":
+        raise AssertionError("offline")
+sys.addaudithook(stop)
+from types import SimpleNamespace as N
+from pydelity.assembling import wording as w
+from pydelity.translating import translation as t
+from pydelity.utils.answers import _PdfSubmission, _matching_pdf_review, prompt_hash
+def text(s, tags=("en",)):
+    return w.Text(text=s, language=tags[0], source_languages=list(tags), styles=[],
+        plain=None, plain_styles=[], translation=None, translation_styles=[],
+        translation_plain=None, translation_plain_styles=[])
+def saved(keys, vals, n, reviewed=False, blocked=()):
+    sent = w.plain_batches(styles=False, texts=[(k, text(k)) for k in keys])[0].texts
+    batch = w.PlainBatch(number=n, total=7, styles=False, texts=sent)
+    kept = [N(id=s.id, plain=v, plain_styles=None, translation="word" if v is None else v, translation_styles=None)
+            for s,v in zip(sent,vals)]
+    file = N(inputs=N(texts=sent), kept=N(texts=kept), answered_at=n,
+             verification=True if reviewed else None)
+    return w.CheckedBatch(batch=batch, file=file, original=file, checks=[], shown="",
+                          blocked=frozenset(blocked))
+a = dict(old=saved("ACD",["ok","kept",None],2), new=saved("ABE",["  ","bad"],6,False,["t2"]),
+         z=saved("CF",["verified"],1,True), y=saved("C",["tie"],1,True))
+for index in [w.plain_index,t._translation_index]:
+    found = index(a)
+    assert {k:v.fingerprint for k,v in found.items()} == dict(A="old",C="z",D="old",E="new",F="z")
+    assert found["C"].value=="verified" and found["A"].value=="ok" and not found["E"].given
+    assert found["D"].given and found["D"].value == (None if index is w.plain_index else "word")
+    for verify in [False,True]:
+        seq = [(k,text(k)) for k in "EXABDXCFBA"]
+        batches,reviews = w.plan_batches(answers=a,found=found,styles=False,texts=seq,verify=verify)
+        assert [[s.key for s in b.texts] for b in batches]==[["X","B"]]
+        assert list(reviews)==(["new","old"] if verify else [])
+        if verify:
+            assert reviews["new"] is a["new"] and (reviews["new"].batch.number,reviews["new"].batch.total)==(6,7)
+            assert [s.id for s in reviews["new"].batch.texts]==["t1","t2","t3"]
+assert t._in_language(text("x",("fr","fr-CA")),translate_to="fr")
+assert not t._in_language(text("x",("fr","en")),translate_to="fr")
+print("wording OK")
+orig=N(fingerprint="own",answer=dict(x=1),checks=[N(name="check",failures=["a","b"])])
+def render(answer,*,failures):
+    return prompt_hash(answer, failures)
+def prompt(*,as_text,review):
+    return prompt_hash(as_text,review)
+def source(form, shown=None):
+    review=N(pdf_sha256=None if form else "pdf")
+    p=prompt_hash(orig.answer)
+    q=prompt(as_text=form,review=shown or render(orig.answer,failures={"check":["a","b"]}))
+    return _PdfSubmission(file=N(verification=review),records=[None,N(proposal_sha256=p,prompt_sha256=q)])
+def pick():
+    return _matching_pdf_review(original=orig,render=render,request=N(_prompt=prompt),sources=sources)[0]
+sources=dict(other=source(False), stale=source(True,"old"), own=source(True))
+assert pick()=="own"
+sources["own"].records[1]=None
+assert pick()=="other"
+orig.checks[0].failures.reverse()
+assert pick() is None
+orig.checks[0].failures.reverse()
+sources["other"].records[1].proposal_sha256=prompt_hash(dict(x=2))
+assert pick() is None
+sources["after"]=source(True)
+assert pick()=="after"
+print("review OK")'
+```
 
 ### Reassessment at `64167c2`
 
@@ -3745,7 +4210,71 @@ assert not out.exists()'
   on identity change even if the step produces no replacement. Check
   both standalone measurement and interrupted report generation.
 
+### F-044 — A resumed survey can count replaced reviews twice and stop below the limit
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **AC-027, AC-028.** Planning and spending, What confirmation covers,
+  Plan a fresh invocation before use, DEV-083. Source `481c79e`, unchanged
+  at `484b6fd`. A fresh survey can replace a saved producer whose reviews
+  covered smaller ranges. If the new producer must itself split, the old
+  review jobs no longer describe pending work.
+- **Failure.** Save a four-page survey with verification on. Let the survey
+  fit but limit each review to two pages. Change the survey instructions
+  between calls and have the provider reject all requests over two pages.
+  Repeating the run at a USD 0.75 limit raises `BudgetExceededError` on
+  both attempts after just the rejected whole survey. The new plan needs
+  two producers and two reviews. Prior spend of USD 0.072 plus USD 0.569740
+  for those four jobs gives USD 0.641740. The warning says USD 0.921510.
+  This can prevent completion or ask a user to waive a sufficient cap.
+  The ledger showed no duplicate charge.
+- **Cause.** In `src/pydelity/surveying/survey.py:753–775,828–860` the
+  replacement producer and both clipped reviews start in the forecast.
+  At `1966–2004` the new ranges replace the entire producer unit.
+  `src/pydelity/costs/budget.py:572–595` drops only a review with the
+  parent's own target (`418–423`). For a whole producer that target is
+  null. Both old range prices of USD 0.139885 remain in `_pending` while
+  the new prices enter `_parts`. Lines 433–443 sum both and 1301–1317
+  check that inflated amount before dispatch. The trace shows both prices on
+  the current source. The public API controls under Checks and Results
+  reproduce the refusal on the passing baseline too.
+- **Smallest correction.** When replacing a survey producer, retire all
+  pending reviews belonging to that producer before checking the revised
+  total, under the same lock as admission of the replacement forecast.
+  Use the actual ownership of the ranges. Removing identical child keys
+  alone misses earlier one-page reviews replaced by two-page reviews.
+  Preserve unaffected siblings, review-only cuts, later steps, holds,
+  receipts, retries and separate dispatch authorization. Recheck the
+  reported totals and actual sends at limits on both sides of the
+  corrected amount, including on restart. Keep the earlier F-039 count
+  control and O-9 interruption boundary unchanged.
+
 ## Questions, Limitations, and Later Dependencies
+
+### Limits at `484b6fd`
+
+No user decision or separate material evidence gap. F-044 is the blocker.
+The stand-ins establish how the program handles these responses. They
+cannot show how often a provider changes the required split or predict
+a real bill. The test uses the default pause after new survey work.
+This review used no live service, spend or obscured-content recovery.
+I preserved the source PDFs, saved runs, issue reports and earlier
+findings. I did not extend Tester's scenario allocation.
+
+The limits recorded at `64167c2` still apply, including Q-1 on alignment,
+O-4 on ambiguous numbers, O-9 on interrupted requests and G-3 on Windows
+and hosted CI. O-9 and wider changes to `pipeline/current.py` are outside
+this assignment. A pair of distinct sources with identical translations
+still has two plain-text keys by design. Actual cache hits and current
+model accuracy remain unmeasured. The formal macOS results below are
+superseded by Tester's 713 cases on each supported Python version.
+
+**AC-035 stays with Documenter.** The detailed requirements below still
+apply. In particular, `docs/src/content/docs/guides/costs.md:75` still
+calls the displayed count a maximum. Cover conditional counts, changed
+estimates, limits and safe restarts alongside the permission and edit
+guidance. Final review needs the saved guides, examples and reference
+with their clean-install and interface checks.
 
 ### Current limits and dependency at `64167c2`
 
@@ -3892,6 +4421,29 @@ omitted observations.
   Generated reference changes alone do not establish this later outcome.
 
 ## Progress and Conclusion
+
+**Blocked at `484b6fd`. Developer owns F-044 (P1).** Do not start
+AC-035 yet. A run can stop below its spending limit because the
+estimate still includes reviews that the new survey has replaced.
+With the same prior spend and new work, the limit check used USD
+0.921510 in place of USD 0.641740. I reproduced it before and after
+the refactors without a live request. The ledger showed no duplicate
+charge. The earlier passing review remains the comparison point.
+
+I reviewed all three changes and the additional test. All 703 permitted
+tests passed. No other material finding or evidence gap emerged.
+F-001 through F-043 remain resolved. See the maintenance assessment
+and limits above, including the excluded recovery tests, historical
+live evidence and lack of a current Windows run.
+
+Developer should correct the remaining survey forecast and assess
+which verification must run again. On return, compare the original
+failure, equal-spend boundary and disjoint ranges with a review-only
+cut and unaffected sibling work. Reconcile the full evidence before
+resuming documentation. The outer recovery stays in place. No user
+question, implementation or test changes, staging or commit.
+
+### Previous conclusion at `64167c2`
 
 **Implementation review passed at `64167c2`. Documentation can proceed.**
 No material findings or evidence gaps remain at this gate. F-012 through
