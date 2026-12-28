@@ -9,9 +9,8 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 `REVERIFY` `Status`: `COMPLETE` `User Style`: `tony` `Assessment Purpose`:
 `FULL` `Assessment Target`: `NONE`
 
-**Current pass, 2026-12-28,** for recovery frame 1. The design now assumes files stay
-unchanged during a call, and the checks between calls stay. Every required check has
-passed on commit `64167c2`.
+Full reverification of the three maintenance steps DEV-083 to DEV-085 for recovery
+frame 1. They should change no behavior. The pass on `64167c2` is the baseline.
 
 ## Assessed Inputs
 
@@ -20,64 +19,66 @@ passed on commit `64167c2`.
   (`aa5ba83f3892c6d4`). Context `.standards/CONTEXT.md` (`3ca8d32462a98cf7`).
   Tester style `tony.md` (`f30ccc199ae713e5`).
 - Development plan `.standards/docs/development/<cycle>.md`
-  (`d06eac4e6dd62e1b`), `COMPLETE`, all 82 steps `DONE`, `AFTER_IMPLEMENTATION`.
-  Implementation review `1efaaa02ad1a5b42`, [F-012](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-012) to [F-043](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-043) open, [F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-001) to [F-011](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-011)
-  resolved.
-- Source: commit `64167c2` on `tz6/evals`. The pass began on `98405ac` plus uncommitted
-  changes, and the user committed exactly those changes while it ran
-  (`git diff 98405ac 64167c2 -- scripts src` hashes to `e654a3296d74b27f` before and
-  after). They change 21 source files, mostly `pipeline/current.py`,
-  `pipeline/runner.py`, `costs/` and the schema and file readers.
-- Tests: unchanged since the previous pass and now committed.
-  `git diff 5500f10 -- tests` hashes to `acd942e6763ff8c3`.
+  (`358abc5c04462167`), `COMPLETE`, all 85 steps `DONE`, `AFTER_IMPLEMENTATION`.
+  Implementation review `0723894ce1a65afa`, passed on `64167c2` with
+  [F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-001) to [F-043](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-043) resolved.
+  `artifacts/post_testing_refactors.md` (`2064b9490eb38745`).
+- Source: commit `481c79e` on `tz6/evals`. `git diff 64167c2 481c79e -- scripts src`
+  hashes to `d99e79162d1e236b` and changes 15 source files, mostly `costs/budget.py`,
+  `assembling/`, `translating/translation.py`, `proposing/domain_schema.py`,
+  `surveying/survey.py` and `utils/answers.py`. `api.py`, `cli.py`, `config/`,
+  `costs/pricing.py`, `pyproject.toml`, `uv.lock` and every version constant are
+  unchanged.
+- Tests: `git diff 5500f10 -- tests` hashes to `acd942e6763ff8c3` at entry, as in the
+  previous pass, and to `168b202ba692bee0` with the one test added now (uncommitted).
 - Environment: macOS Darwin 27.2.0, Python 3.13.9 in `.venv`, Python 3.14.10 in
   a scratch environment, PyMuPDF 2.1, pydantic-ai-slim 2.82.0, genai-prices 0.4.0.
 - Limits kept: no live calls, spending or commits. Recovery ran only in the 10 fixture
-  tests the user allowed on 2026-12-28. Source PDFs, saved runs and reports are
-  unchanged. The replays read copies of the PDFs and the saved answers, and this report
-  holds counts and IDs only.
+  tests the user allowed for this pass. Source PDFs, saved runs and reports are
+  unchanged. The checks read copies, and this report holds counts and IDs only.
 - Session freshness: this chat holds no Developer implementation history.
   Client session metadata is not visible, so no freshness is certified.
 - Project references loaded: `NONE`.
 
 ## Acceptance Evidence
 
-"Suite" means the 712 tests under Execution Evidence. "Batch N" refers to the
-catalogue table below.
+"Suite" means the 713 tests under Execution Evidence. "Same as the baseline" means that
+the source before and after the three steps gave the same requests, files and results.
+"Batch N" refers to the catalogue table below.
 
 | AC / technical criterion | Tests or checks | Disposition and evidence |
 | --- | --- | --- |
 | AC-001, AC-002 | Inspection | Design evidence owned by Architect. Not tested again. |
-| AC-003 | Suite, including the four cases that grant recovery; batch 4; digest check on three PDFs | VERIFIED. Off by default, another PDF's digest is refused with nothing sent or changed, and a denial overrides a grant. |
+| AC-003 | Suite; batch 4; four tests that grant recovery | VERIFIED. Off by default, another PDF's digest is refused with nothing sent or changed, and a denial overrides a grant. |
 | AC-004 | Suite | VERIFIED. Off notice in log and report. |
 | AC-005 | `test_visibility.py`; batches 1 and 14 | VERIFIED. Concealed text and checkbox states reach neither the extractor nor its verifier. |
 | AC-006 | `test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models`; recovery check on `handwritten` index 0 | VERIFIED. The extractor and its verifier get the same supplement. The `handwritten` check of 2026-12-27 still holds, because the code that finds, draws and sends recovered content has not changed. |
 | AC-007 | `test_replay.py` (6) | VERIFIED. |
 | AC-008, AC-009 | Suite; batch 15 | VERIFIED offline. |
 | AC-010, AC-011 | Suite; batches 7 and 8 | VERIFIED, also on `handwritten` index 1: the crossing answer reaches the domain once, from its two cells, without an option mark and beside both states. |
-| AC-012, AC-013, AC-014, AC-015, AC-016, AC-017 | Suite; batches 7, 10, 14, 15 and 17 | VERIFIED, also on `imnci` indexes 55, 56 and 59 and `get_photo` index 6. See the replays under Execution Evidence. |
+| AC-012, AC-013, AC-014, AC-015, AC-016, AC-017 | Suite; batches 7, 10, 14, 15 and 17 | VERIFIED, also on `imnci` indexes 55, 56 and 59 and `get_photo` index 6 in the replays of the previous pass, which stay valid. |
 | AC-018, AC-020 | Suite; `test_a_correction_to_a_number_printed_with_decimals_is_kept_and_cites_the_cell`; number comparison; `handwritten` replay | VERIFIED. The 17 states in three `handwritten` rows give no false gap, and dropping one exposes that one. |
 | AC-019, AC-021 | Suite; batches 9 and 18 | VERIFIED, also on `imnci`: all 60 description-only pictures count as represented, and dropping two exposes those two. |
 | AC-022 | `uv lock --check --offline` | VERIFIED. |
 | AC-023, AC-024 | Suite; wheel smoke check with all three providers | VERIFIED. |
-| AC-025 | Batches 5 and 12; risk area 1; fault, cancellation and ledger checks | VERIFIED. Every response has its ledger row, also after faults and stops. See O-9 for answers charged again after a stop at the limit. |
-| AC-026 | Repricing by hand and through both pricing paths | VERIFIED. 14 rows agree, total USD 2.189201. |
-| AC-027 | `test_budget.py`; risk area 1; batch 12; folder checks | VERIFIED. |
-| AC-028 | Suite, including the two `test_run_continues_*` tests; batches 5, 12 and 13; risk areas 2 and 3; folder, crash and between-call checks | VERIFIED. Unchanged resumes send nothing, in place and after a copy, rename or restore. A killed run loses only answers in flight. |
+| AC-025 | Suite; risk area 1; stopped and killed runs | VERIFIED. Every response has its ledger row, also after stops. See O-9 for answers charged again after a stop at the limit. |
+| AC-026 | Repricing by hand and through both pricing paths, in the previous pass | VERIFIED. 14 rows agree, total USD 2.189201. `costs/pricing.py` is unchanged. |
+| AC-027 | `test_budget.py`, with one new test; risk area 1 | VERIFIED. |
+| AC-028 | Suite, including the two `test_run_continues_*` tests; risk areas 2 and 3; 239 killed runs; folder and between-call checks of the previous pass | VERIFIED. Unchanged resumes send nothing, in place and from a copy. A killed run loses only answers in flight. |
 | AC-029 | Suite; batch 6 | VERIFIED. A correct answer is accepted the first time and a correct verifier correction is kept. |
 | AC-030 | Suite; batches 7, 8, 11 and 16 | VERIFIED. A cited `3,0` keeps its support. |
-| AC-031 | Suite; `git diff` of version constants | VERIFIED. Point, comma, fullwidth and Arabic decimal marks give the same result. No existing version value changed. |
-| AC-032 | Replays of three local documents; estimates of all four with verification on and off | VERIFIED. Estimates equal those of the previous pass, whose table against the code before the cycle still applies. |
+| AC-031 | Suite; `git diff` of version constants | VERIFIED. No version value changed. Point, comma, fullwidth and Arabic decimal marks give the same result. |
+| AC-032 | Estimates of the four local documents with verification on and off; old and new source compared | VERIFIED. All estimates are the same as the baseline, so the table of 2026-12-27 against the code before the cycle still applies. |
 | AC-033 | Suite, doctests, lint, types, build, wheel smoke check on 3.13 and 3.14 | VERIFIED on macOS for this source, on both Python versions. Windows and CI not run (G-3). |
 | AC-034 | Earlier approved live runs | Historical evidence for older source and prompts. Reviewer to weigh. |
-| AC-035 | None | PENDING Documenter: guides, examples and reference, including `docs/src/content/docs/guides/costs.md`, which still calls "Up to N requests" the most a step can send. |
+| AC-035 | None | PENDING Documenter: guides, examples and reference, including `docs/src/content/docs/guides/costs.md`, which calls "Up to N requests" the most a step can send. |
 
 ### Corrective batches and catalogue entries
 
 Each entry's original failure was attempted again on `7f91f11`, with nearby
 variations. None reproduces. Later passes rechecked the batches whose files changed.
-This pass rechecked batches 3, 5, 9, 12, 13, 16 and 18 with the suite, the replays and
-the probes below, not entry by entry. The design no longer covers files changed during
+In this pass the suite covers all batches, and the comparisons below cover the ones the
+three steps touch (5, 6, 11, 12 and 16). The design no longer covers files changed during
 a call, so that part of I-14 no longer applies.
 
 | Batch | Entries | Result |
@@ -105,34 +106,26 @@ Controls [F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z
 
 ### Three regression-risk areas
 
-1. **Cost estimation and execution planning: no defect found.** The spending code
-   changed, so this was checked again on ten pages of very different lengths. After
-   each send the forecast fell by exactly that job's price and ended at zero, in 25
-   requests without verification and 50 with it. The ledger matched the billed usage at
-   list prices. A limit USD 0.01 below the plan sent nothing. Answers that cost more
-   than forecast stopped the run after 19 of 25 requests with 19 ledger rows. Turning
-   verification on afterwards planned and sent only the work the design lists. An
-   unknown price with a limit sent nothing. The earlier size check still applies:
-   forecasts matched their own requests to within 2%. **Gaps:** steps that attach the
-   PDF (survey, outline, schema) were checked by job but not by size. Real provider
-   cache behavior is not covered.
-2. **Assembly and translation batching: no defect found.** Plain text,
-   translation and plain versions of translations each sent a repeated text
-   once, in order of first use. Missing batches were asked for and reviewed
-   while saved batches got one review each. New text on one page sent only that
-   text. Unchanged repeats sent nothing, also after turning reviews off and on.
-   **Gap:** two different source texts with the same translation each get their
-   own plain version. The key includes the source on purpose, so the cost is
-   small.
-3. **Outline and schema review matching: no defect found.** All four
-   combinations of PDF and text for producer and reviewer completed, and
-   repeats sent nothing whether or not the whole PDF was accepted again. The
-   saved review matched only the same proposal with the same findings, in the
-   form the reviewer saw. A changed proposal or finding matched nothing. After
-   an unusable review, the resume asked only the reviewer. The path with a
-   supplied schema gave the same results. **Gap:** changed proposals and
-   findings were tested on the matching functions directly, since no public
-   setting changes them alone.
+These are the areas the three steps changed. All checks ran on the source before and
+after them, with the same results.
+
+1. **Cost estimation and execution planning: no defect found.** 24 cases of 15 calls
+   each on three providers, one request at a time and in parallel. Each send lowered the
+   remaining cost by its own price. A limit just under the plan sent nothing. Answers
+   that cost more than forecast stopped the run, and it resumed later. An unknown price
+   with a limit sent nothing. A swap of two jobs' prices passed the existing tests, so
+   one test was added for it. **Gap:** real provider cache behavior is not covered.
+2. **Assembly and translation batching: no defect found.** New text on one page asked
+   for two plain batches and one translation batch only. Turning reviews, plain text or
+   translation off and on, and undoing an instruction change, reused saved answers.
+   Failed corrections, corrections that changed the wording, left-out texts, 12 stopped
+   runs, lost files and a copied folder resumed as designed. With the text of 30 `imnci`
+   and 9 `get_photo` pages, all 48 compared values are equal. **Gap, as before:** two
+   source texts with the same translation each get their own plain version.
+3. **Outline and schema review matching: no defect found.** All four combinations of
+   PDF and text for producer and reviewer, with proposed, supplied and edited schemas.
+   Repeats, switched forms, reviews off and restored effort sent nothing. Corrections,
+   kept findings and unusable reviews asked only the reviewer on resume.
 
 ## Scenario Budget
 
@@ -151,6 +144,7 @@ Controls [F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z
 | `assembling/assembly.py` | Existing assembly and translation tests | 2: a new language chosen at the assembly pause keeps no earlier translation ([F-007](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-007)); a page-break review keeps the saved variants ([F-008](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-008)) | NONE |
 | `translating/translation.py` | Existing translation tests | 4: new translation instructions at the assembly pause ([F-009](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-009)); the same instructions keep the held translation (control); a withheld translation regains its plain version with the same wording; new wording gets no plain version | NONE |
 | `extracting/overlays.py` | Marked-copy checks in `test_extraction.py` | 4: wide-page alignment; malformed or shared refs; separate sheets; turned target page | NONE |
+| `costs/budget.py` | Existing budget tests | 1: pages with very different prices sent one at a time, where the forecast keeps the price of the page still to come | NONE |
 | `costs/pricing.py` | Existing pricing cases | 3: short tier; long tier; Astra run | NONE |
 | `extracting/replay.py` | None before | 6: text under a separate box; scan under later text; text in a turned clip over a scan (F-5 reproducer); turned page; annotations kept and off-crop content left out; content no longer held gives none | +1 for the F-5 reproducer, approved by the user on 2026-12-18 (limit 6) |
 | `extracting/extraction.py` | Existing extraction tests | 3: authorized supplement to both requests; same PDF without permission; turned target page | NONE |
@@ -166,15 +160,75 @@ Controls [F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z
 | `projecting/places.py` | Window cut tests | 1: a table and the picture in its row-spanning cell share one window under a tight limit | NONE |
 | Other changed files, including `projecting/projection.py` | Existing suite; scripted old-output resume | 0 | NONE |
 
-**This pass.** No scenario added. The changed code is covered by existing tests, and no
-gap needs a new one. `pipeline/current.py` stays at its limit of 14 and
-`pipeline/runner.py` at 9. The T-5 test stays: its second run still checks new times and
-permissions between calls. **Previous pass:** the T-4 and T-5 tests in
-`tests/pydelity/test_api.py`, both charged to `pipeline/current.py`.
+**This pass.** One scenario added:
+`test_a_page_about_to_be_sent_leaves_only_the_other_page_in_the_forecast` in
+`tests/pydelity/costs/test_budget.py`. It passes on the source before and after the three
+steps and fails when two jobs' prices are swapped. `pipeline/current.py` stays at its
+limit of 14 and `pipeline/runner.py` at 9.
 
 ## Execution Evidence
 
-### This pass (source `64167c2`, tests `acd942e6763ff8c3`), 2026-12-28
+### This pass (source `481c79e`, tests `168b202ba692bee0`), 2026-12-28
+
+All runs were offline with loopback stand-ins. Recovery ran only in the 10 tests listed
+below. Probes ran in a scratch copy of the tests against the source of `64167c2` and of `481c79e`.
+
+- **Entry.** `node .standards/bin/check.mjs` passed, and again after the test was added.
+- **Suite.**
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --disable-warnings`
+  without the 10 tests that grant recovery: 703 passed on 3.13.9 and on 3.14.10.
+- **Recovery tests.** The user allowed the 10 fixture tests for this pass on 2026-12-28.
+  All pass on both versions, which makes 713. They use made-up PDFs, stand-in models and
+  loopback only: `tests/pydelity/extracting/test_replay.py` (6),
+  `test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models`,
+  `test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant`,
+  `test_a_run_without_permission_never_reuses_recovered_results` and
+  `test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest`.
+- **Doctests:** 124 passed, 1 skipped, on both versions.
+- **Lint and types** on `examples scripts src tests`: `ruff check`,
+  `ruff format --check`, `ty check` and `interrogate` pass.
+- **Package,** in a scratch copy: `uv lock --check --offline`, `uv build --offline` and
+  `twine check --strict` pass. The wheel holds the source at `481c79e` and no tests or
+  local files. The smoke check passed 19 of 19 on both versions with all three
+  providers, with dependencies from the offline cache and `.venv`, not PyPI. The
+  reference generator writes the 21 committed pages, apart from line layout.
+- **Old and new source compared.** The first 33 probes gave the same requests, prices,
+  questions and outcomes. With a fixed clock and fixed IDs, 55 probes also gave the same
+  saved files and `load` results. The one difference is the digest of
+  `schema_notes.json`, which records the path of a supplied schema file.
+- **Functions compared directly** on 10,000 random inputs for answer indexing and
+  review matching: same results.
+- **Estimates (AC-032),** sockets blocked, nothing written, equal on both sources:
+
+  | Document | Verification off (USD) | Verification on (USD) |
+  | --- | --- | --- |
+  | `handwritten` | 6.64 | 13.95 |
+  | `handwritten_indic` (Astra) | 7.29 | 15.51 |
+  | `imnci` | 68.12 | 141.86 |
+  | `get_photo` | 5.92 | 12.43 |
+
+  These cover the whole pipeline with a translation to French, so they are higher than
+  the table of 2026-12-27.
+- **Killed runs.** The process was killed after each of 239 file replacements and
+  resumed from a copy. All 239 end with the same document and domain, and another repeat
+  sends nothing. 214 resumes sent at most three extra requests. The other 25 were
+  repeated on both sources: up to 7 before and 8 now, with 8 requests in flight.
+- **Planted faults.** Eight faults, one at a time. The related tests caught two, and the
+  new test catches a third (swapped prices). The probes or the direct comparison catch
+  three more: the first saved answer kept instead of the last, any review prompt
+  accepted, and a missing proof accepted. The last two had no visible effect in any
+  run: a deferred job treated as ready, and review inputs not compared. The logic
+  behind both was checked by reading.
+- **Reused from the previous pass,** since behavior is the same as the baseline: the
+  replays, number checks, repricing, folder checks, changes between calls, ledger
+  damage, faults and file reads.
+- **Setup notes.** `uv` and the Python 3.14 environment ran outside the command
+  sandbox, which blocks the uv cache.
+
+### Previous pass (source `64167c2`, tests `acd942e6763ff8c3`), 2026-12-28
+
+The suite, package, killed-run and estimate results are superseded. The rest stays
+valid, as noted above.
 
 All runs were offline with loopback stand-ins. Probes ran in a scratch copy of the
 tests, many of them on `98405ac` too for comparison.
@@ -246,7 +300,7 @@ tests, many of them on `98405ac` too for comparison.
 - **Setup notes.** `uv` and the Python 3.14 environment ran outside the command
   sandbox, which blocks the uv cache lock.
 
-### Previous pass (source diff `d76ae0043ed9795e`, committed as `d478016`), 2026-12-27
+### Earlier pass (source diff `d76ae0043ed9795e`, committed as `d478016`), 2026-12-27
 
 The suite, package, folder, crash and timing results are superseded, and so are the
 checks of files changed during a call. All 712 tests passed on both Python versions.
@@ -450,10 +504,9 @@ No major defect is open.
   can cost again"), and `docs/src/content/docs/guides/models-and-providers.md` warns about requests in
   flight when a run stops. `docs/src/content/docs/guides/reruns.md` says "you never pay twice", which
   Documenter could qualify. Developer could let charged answers finish saving first.
-- **O-10.** The generated reference page `page-json.md` will show
+- **O-10.** The generated reference page `page-json.md` (line 240) now shows
   `ForwardRef('PageAnswer | TextOnlyPageAnswer')` as the type of `answer`, from
-  `_type_name` in `scripts/generate_reference_docs.py`. It appears when the page is next
-  generated. Cosmetic, owned by Developer.
+  `_type_name` in `scripts/generate_reference_docs.py`. Cosmetic, owned by Developer.
 
 ### Question for the Reviewer
 
@@ -469,28 +522,21 @@ No major defect is open.
 - **G-3. No Windows or CI run on this source.** CI runs on pull requests to
   `main`.
 
-### Maintenance follow-ups for Developer after testing
+### Maintenance follow-ups
 
-These are not defects. `artifacts/post_testing_refactors.md`
-(`2064b9490eb38745`) holds the detail. Consider them after the full gate passes.
-
-1. Carry each known job and its price together through `_Grant._plan` in
-   `costs/budget.py`.
-2. Share the grouping of missing texts and the scheduling of saved reviews in
-   `assembling/wording.py`.
-3. Share review matching between `_matching_review` in `assembling/assembly.py`
-   and in `proposing/domain_schema.py`.
+The three follow-ups of the previous pass are done as DEV-083 to DEV-085.
 
 ## Resume or Handoff
 
-The full Tester gate passes. Frame 1 closes and the workflow returns to the independent
-Reviewer, review kind `IMPLEMENTATION`, to reassess [F-012](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-012) to [F-043](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-043) and the 27
-additional cases.
+The full Tester gate passes. No defect was found in DEV-083 to DEV-085. Frame 1 stays
+active, and the workflow goes to the independent Reviewer, review kind `IMPLEMENTATION`.
+After a passing review it resumes `DOCUMENTING` for AC-035.
 
 For the Reviewer:
 
+- Review the changes of DEV-083 to DEV-085 since `64167c2`, and the one added test.
 - Q-1 (column alignment in joined rows), O-9 (answers charged again after a stop) and
-  AC-034 (live runs on older source and prompts) need a judgment.
+  AC-034 (live runs on older source and prompts) stay as the last review left them.
 - G-3 stays open until CI runs on a pull request.
 - AC-035 is pending. Documenter owns the guides, examples and reference, including the
   "Up to N requests" line in `docs/src/content/docs/guides/costs.md` and the limit in O-4.

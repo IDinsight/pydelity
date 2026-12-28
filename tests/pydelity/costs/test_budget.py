@@ -120,6 +120,76 @@ def test_a_cache_price_of_zero_is_priced_as_zero() -> None:
     assert priced["unset"] == (Decimal(6), "config")
 
 
+def test_a_page_about_to_be_sent_leaves_only_the_other_page_in_the_forecast(
+    blank_pdf: Callable[..., Path],
+    mock_providers: Callable[..., MockProviders],
+    monkeypatch: pytest.MonkeyPatch,
+    survey_answer: Callable[..., dict],
+) -> None:
+    """The check before a page is sent adds the price of the page still to come.
+
+    At the prices set, an image costs $1 of input. The middle page of three sends
+    three images and the last page two. Before the middle page is sent, its highest
+    possible cost takes the place of its own $3 in the forecast, which adds about the
+    $0.13 of a full output limit. That is over a ``max_cost`` set $0.05 above the
+    forecast, so nothing is sent. Taking the last page's $2 out instead would put the
+    projected spend $1 higher.
+    """
+
+    pdf = blank_pdf(3)
+    mock = mock_providers(answers=[survey_answer()])
+    monkeypatch.setitem(
+        PROFILES,
+        "anthropic",
+        dataclasses.replace(PROFILES["anthropic"], image_tokens=1_000_000),
+    )
+    settings: dict[str, object] = {
+        "advanced": {
+            "extraction": {"concurrent_pages": 1},
+            "models": {
+                "anthropic:claude-opus-5-5": {
+                    "input_usd_per_mtok": "1",
+                    "output_usd_per_mtok": "1",
+                }
+            },
+        },
+        "output_dir": "out",
+        "pages": "2-3",
+        "pause": False,
+    }
+    pydelity.survey(pdf, config=settings)
+    requests_before = len(mock.requests)
+    estimate = pydelity.estimate(pdf, config=settings)
+    assert estimate.expected_usd is not None
+    forecast = estimate.spent_usd + estimate.expected_usd
+    asked: list[MaxCostWarning] = []
+
+    def decide(warning: MaxCostWarning) -> bool:
+        """Record the question and answer no."""
+
+        asked.append(warning)
+        return False
+
+    with (
+        pytest.raises(BudgetExceededError),
+        pytest.warns(PydelityWarning, match="could go over max_cost"),
+    ):
+        asyncio.run(
+            arun_with_questions(
+                pdf,
+                config=settings,
+                confirm=lambda _: True,
+                decide_over_max_cost=decide,
+                max_cost=forecast + Decimal("0.05"),
+            )
+        )
+
+    assert len(mock.requests) == requests_before
+    (warning,) = asked
+    assert warning.projected_usd is not None
+    assert Decimal("0.05") < warning.projected_usd - forecast < Decimal("0.2")
+
+
 def test_a_possible_chain_counts_at_a_quarter_expected_and_in_full_in_requests(
     pdf_path: Callable[[str], Path],
 ) -> None:
