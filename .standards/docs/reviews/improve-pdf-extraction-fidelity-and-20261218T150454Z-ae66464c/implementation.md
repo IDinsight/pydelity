@@ -7,9 +7,39 @@ ReviewKind: IMPLEMENTATION
 # Review Report
 
 `Cycle`: `improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c` `ReviewKind`: `IMPLEMENTATION`
-`Status`: `BLOCKED` `User Style`: `tony`
+`Status`: `COMPLETE` `User Style`: `tony`
 
 ## Assessed Inputs and Scope
+
+### Resumption at `64167c2`
+
+- `STANDARD`, `FULL_DELIVERABLE`, unchanged scope AC-001 through AC-035.
+  Tester returned from the stable-files revision through full verification.
+  No recovery frame, pending decision or outstanding obligation at entry.
+  Project references loaded — `NONE`. No upstream authoring history visible.
+  I cannot certify other sessions or identify the author models. A different
+  model of equal or higher capability is advisable when known.
+- Compared installed baseline `66d4bf6` and previous review at `3bf3db2`
+  with `64167c2b8977640358114d69b4f8e97a75d693d3` on `tz6/evals`. I
+  reassessed the 102 source and test files changed since prior review.
+  Generated reference and script changes are included. No deleted or
+  untracked paths. The index holds Tester’s report and state. Only state
+  wrapping differs further in the working tree (incoming blob `f957ca84`).
+  The incoming staged changes remain in place.
+- SHA-256 prefixes of current cycle scope `3b46a2b06efc5746`, design
+  `aa5ba83f3892c6d4`, plan `d06eac4e6dd62e1b`, verification
+  `f84ed0ebab5c9c10`, incoming implementation review `1efaaa02ad1a5b42`
+  and Auditor context `3ca8d32462a98cf7`. The source and script diff
+  from `98405ac` and test diff from `5500f10` match `e654a3296d74b27f`
+  and `acd942e6763ff8c3`. Git trees for src, tests and docs are
+  `2407a4fb`, `afb24f1a` and `9a6fbc1a`. README, pyproject and lock
+  blobs are `31801ac2`, `237e21f6` and `e5d42a16`. The decisions file
+  (`3ad365ffa85105a0`) and both issue reports match the prior inputs.
+- The plan records approval of the revision at `98405ac`, 82 distinct
+  steps marked done and no increment. The full Tester report covers
+  the same implementation and acceptance set. I assessed stable
+  files during each call, hash checks between calls and the selected
+  output folder. The current assessment supersedes earlier conclusions.
 
 ### Resumption at `3bf3db2`
 
@@ -172,6 +202,111 @@ ReviewKind: IMPLEMENTATION
 
 ## Contract and Evidence Assessment
 
+### Current assessment at `64167c2`
+
+**No material findings remain.** The changed implementation satisfies
+the implementation gate. The current documentation dependency is AC-035.
+The findings retain the original triggers below their current dispositions.
+Earlier assessments and counts describe the versions named there.
+
+I checked the active request against the scope, the design's Acceptance
+Coverage, Technical Acceptance Criteria and Evidence to reassess, the
+Auditor traces, Developer's approved revision and Tester's full return.
+The eleven reopened steps ended with DEV-018. The plan is COMPLETE,
+STEPWISE, locked to `tony`, AFTER_IMPLEMENTATION, increment NONE. Tester
+reports COMPLETE, REVERIFY, FULL, target NONE. Both concern this source.
+There are no new or retired acceptance IDs. The reviewed boundary includes
+the changes since the prior assessment and the earlier work on all nine
+Open issues. The scope and design still agree under the later decisions
+about strict failures and stable files.
+
+The matrix uses the design section names, code under `src/pydelity/`
+and the corresponding AC and batch rows in the current verification
+report. DEV numbers refer to Developer self-checks. Lettered checks,
+Numbers, Selection and Merge refer to my diagnostics below. Supported
+means sufficient for this stage within the stated limits.
+
+| Condition | Evidence and independent assessment | Disposition |
+| --- | --- | --- |
+| AC-001 | From source to request, context and E. Traced all nine losses to page evidence, geometry, reading order, relationship or field serialization, final support or price lookup. The saved figures already had cell IDs. The earlier schema choice and the later omission of links are distinct. | Supported |
+| AC-002 | Alternatives and Risks and Follow-up. Compared paired and marked views, grid plus fragments, shared context, link ownership, source positions, upstream pricing and separate request records with their disclosure, token, cache, storage and refresh costs. No necessary Postponed dependency. | Supported |
+| AC-003 | Permission and saved results, config resolution, API, CLI and Tester batches 3–4. Default off, explicit PDF grant, short options, direct veto and digest rejection agree across sync and async calls. Consent to spend cannot grant disclosure. T-2 cuts open independent readers on the selected bytes. | Supported |
+| AC-004 | CLI and HTML tests, AE and retry logging. Startup and report state intentional recovery is off. The warning promises no redaction detection. Retry decisions no longer echo evidence. | Supported |
+| AC-005 | What reaches a page request, visibility tests, AB and F-004. Checked attributable paint, crop, absent appearance, both page prompts and explicit denial on repeat. Unknown is preserved for an obscured state. | Supported |
+| AC-005 | Permission and saved results and folder boundary. Binding, dependencies, schema selection and image checks separate ordinary and authorized results and edits. Tester checked the opposing-mode repeat. Root spend still counts both modes. The original PDF can still be uploaded. | Supported |
+| AC-006 | Authorized view and paired request tests. Tester's authorized comparison on 2026-12-27 matched index 0 supplement `babe28c7ff81` to the approved run. Verification at `24617c7` records legibility of all six numbers and email characters and 14 whole-cell strings. E confirms the historical identities. | Supported by bounded authorized evidence |
+| AC-007 | Replay, worker, page planning, six fixture cases and DEV-008. Placement, turns, clip, annotations, missing paint, failed isolation and changed evidence have distinct outcomes. See F-019 on repeated failure. | Supported |
+| AC-008 | Page verifier overlays, extraction tests and prior saved comparison at indexes 2 and 7. Checked clean image, item and container sheets and proposal legend. The observed heading and table errors were visible and corrected. | Supported |
+| AC-009 | Overlay and extraction tests, malformed and shared references, quarter turns, overlaps, sheet dimensions, disabled verifier and image estimates. Invalid geometry is diagnosable. No sheet cost with review off. | Supported |
+| AC-010 | A reading that crosses cells, readings tests, grid validation and AG. Recurring cells are legal. Missing text, overlap, one-cell readings, interior holes and invalid spans cannot replace the source grid. | Supported |
+| AC-011 | Joined readings, quote test, E and Tester replay. Row 12 identifies the earlier example. The approved output's row 13 maps to the same page 1 item `p0001-002`, row 7, cells 1,2,1,2,2. One ordered answer excludes the option and keeps both states. | Supported by source identity |
+| AC-012 | Shared evidence, proposal, mapping, projection and reviews. E and replay agree on 2,3,3,2,2 figures at index 59 and 12 independent associations. AG restores a new edge on a repeated label. | Supported |
+| AC-013 | Window ownership and citations, placement and chain validators, tight window and exclusion tests. Checked coordinate types, physical overlap, covered pages, spans, conflict, unseen endpoints and explicit exclusion. Merge distinguishes blank reasons. | Supported |
+| AC-014 | Shared evidence, omission and section placement, replay of `u-p0056-001`. Its reason survives. Printed heading text can still title a block. Its role alone cannot create a section. | Supported |
+| AC-015 | Physical ancestry after a join, AO and replay at indexes 55–56. Table `u-p0056-002` has box `c-p0055-c01` and section via `u-p0055-017` in `c-p0055-c03`. Conflicting local parents retain their paths through reload. | Supported |
+| AC-016 | Shared evidence, identical printed checkbox and radio test, AK, option and signature checks. Five types, values, states and options survive the relevant requests. Both signatures on index 6 survive without widgets. | Supported |
+| AC-017 | Protect edits and publish atomically, AC, AA, F-001, F-005, F-006 and batch 13. Explicit choice wins. Selection and inspection share strict UTF-8, unique names and canonical comparison. Ownership is needed to treat a different file as an edit. | Supported |
+| AC-017 | Lossless projection input and Record identity and publication, AI, AM, Numbers and Merge. Printed values, context and metadata stay separate. Checked verbatim inheritance, branch fills, direct headings, key order, nested records and unique IDs. | Supported |
+| AC-018 | Support and coverage, AE, Numbers, T-1 and state-removal replay. All 17 states on the three specified rows have direct support. Removing one exposes it. Blank values and unrelated booleans cannot claim printed numbers. | Supported |
+| AC-019 | Component inventory, state and picture replay. The 60 description-only figures among 76 cited pictures have independent support. Removing two exposes both. A missing field state or edge has its own obligation. Empty cells have none. | Supported |
+| AC-020 | Numeric citations, positions, AE, Numbers and Merge. Parent overlap cannot reorder a quote. Partial marks, signs, changed scale, cuts of 1010, distinct amounts, exclusions and missing placement stay visible. | Supported |
+| AC-021 | Final support, coverage sections, conflict sources, AK, Merge, load and HTML tests. A discarded alternative keeps its own explanation and earns no final credit. Coverage diagnostics never initiate retries. | Supported |
+| AC-022 | Providers and prices, dependency declarations, lock, installed distributions and Tester's offline lock check. Both requested floors resolve exactly. Profiles and default prices remain upstream. | Supported |
+| AC-023 | Provider factory, uploads, ledger model, projection decoder, all-step Astra test, DEV-018 rotations and Tester wheel checks. Examined step overrides, review evidence, upload and inline transport, output strictness, prompted fallback, streaming, effort and cache boundaries for Anthropic, OpenAI and Gemini. | Supported offline |
+| AC-024 | Pricing tests and E. The whole-request tier changes at 272,001 input tokens. Count reads and writes once. Estimates use the requested model. Spend uses the returned model. Priced Astra rows carry the source without an unknown-price warning. | Supported |
+| AC-025 | Root accounting and interrupted requests, AC, stream, retry, CLI and report tests. Checked explicit zero, unknown price, cumulative partial usage, intent, confirmation and incomplete history through budget and reload. | Supported |
+| AC-026 | E and independent Tester calculation. All 14 historical rows agree by response, step and total under the short tier. Original unpriced ledger unchanged. | Supported |
+| AC-027 | Planning and spending and What confirmation covers. AL3, AC, budget and context tests, DEV-031 and Tester's risk area 1. Conditional work is disclosed. Added jobs require scope and cap checks. Reservations include concurrent work. The CLI asks and Python requires explicit authority. | Supported |
+| AC-028 | What a saved answer proves, Reuse and publication, Selection, Z, AA, AF and F-001 through F-011. Checked evidence before use, off/on changes, local rebuilding, failed saves, pause, refusal, cancellation, restoration, and the paired domain and coverage publication. | Supported |
+| AC-028 | Output folder as the trust boundary and File checks and call boundaries. T-3 through T-5, AK and Tester crash and folder checks. Copies and identical restorations resume. Observable conflicts block unsafe use. Reads and receipts are shared within the call. Interrupted writes require proof of the intended or previous bytes. | Supported |
+| AC-029 | Decisions and corrections, Selection, AE, Numbers and retry tests. Advisory hints, fresh strict failures, repeated decisions, exhausted checks, unusable replies and rejected corrections have distinct outcomes. Passing corrections and eligible originals survive independently. | Supported |
+| AC-030 | Chain, caption, preceding heading, title, field, fill, language and wording paths. AF, AG, AJ, AK, AO, AI, AM and the variant controls. Retained content keeps sources, order, offsets, eligible whole-text variants and objections. | Supported with Q-1 below |
+| AC-031 | Version declarations, dependency diff, provider and language cases. PDF-only input remains sufficient. Found no new legacy reader, migration or alias. Existing version values and comments stand. Superseded folders can require a fresh root. | Supported |
+| AC-032 | E and Tester's four-document comparison with review off and on. Separate real saved usage from replayed choices and the eight estimates. Changes in cache-write pricing explain most of the increase. | Supported offline |
+| AC-033 | Suite, API and CLI assertions, packaging and platform inspection. Tester ran both supported Python versions, lint, types, build and wheel checks. See G-3. | Supported with platform limit |
+| AC-034 | Approved Opus 5.5 records at `24617c7`, E, report code, CLI and HTML tests and AK. Five approved runs across three folders support comparison of source, review settings, unresolved issues and spend on the approved versions. | Supported for those runs only |
+| AC-035 | Guides, examples and reference. The present guidance needs the changes below. | Pending Documenter |
+
+#### Reconciliation of the 18 batches
+
+I compared each entry in the plan's Primary assignments with the Entries
+column of Tester's Corrective batches table. They agree. Excluding I-12
+as a control leaves 77 distinct entries, 50 covered by the 32 findings
+and 27 additional cases. The two parts of F-034 have one disposition.
+The previous eleven resolutions still hold. In particular Z, AA and AF
+exercise cancellation, failed preparation and partial work, while Numbers
+and the projection suite exercise the earlier F-003 over-credit case.
+
+- Batches 1–11 and the findings in 12–16 are assessed individually below.
+  I traced each common decision through its use on fresh, corrected and
+  retained work. A passing validator alone would miss a bad retained
+  answer. A successful resume alone would miss obsolete public data.
+- Batch 12 also covers I-08, I-44, I-59 and I-72. Checked private
+  producer and verifier evidence, pending writes, settlement, plan
+  revision and actual chain and mapped window counts against DEV-029,
+  DEV-031 and the current fault checks. A lost row and a lost answer
+  have different remedies. A missing receipt cannot authorize further spending under a cap.
+- Batch 13 includes I-14, I-45 and I-55. Checked canonical schema reads
+  and aliases between calls, exact temporary names, destinations and
+  digests, and preservation of unrelated files. The in-call part of I-14
+  was superseded. The same boundary applies to F-013.
+- Batches 14–15 include I-41, I-57, I-83, I-86, I-16, I-81 and I-61.
+  Checked non-strict structured repeats, distinct state and picture
+  furniture, option-only language, explicit cell separators, integer
+  coordinates, disjoint boxes and page ownership including spanning
+  sources. These checks preserve model discretion on uncertain joins.
+- Batches 16–18 include I-47, I-48, I-68, I-27, I-29, I-53, I-58, I-78,
+  I-85, I-34, I-35, I-67 and I-80. Checked raw and rejected output,
+  required branches, key resolution, array sorting before identity,
+  shared heading locality versus local order, source exclusions, malformed
+  copies, repeated cuts and conflict pages. See Numbers and Merge.
+- I-11 and I-51 remain duplicate controls. Preserve the agreed boundaries
+  for I-24, I-46, I-49 and I-50. I-06 lacks a supported total-only final
+  response, I-54 uses conflicting unsupported input, and L-01 through L-19
+  and unrelated Postponed items do not establish new material defects.
+
+### Historical assessment at `3bf3db2`
+
 **Blocked at `3bf3db2`.** All 18 approved steps are DONE, and Developer
 records COMPLETE, AFTER_IMPLEMENTATION and no active increment. DEV-003
 was reopened and completed for F-011. Tester records COMPLETE, REVERIFY,
@@ -258,6 +393,407 @@ criterion and evidence, subject to the limits below.
 | AC-035 | Acceptance coverage, no architecture change | **Pending Documenter**. See later dependency below. |
 
 ## Checks and Results
+
+### Reassessment at `64167c2`
+
+On 2026-12-28 I worked from `/Users/tzz/Projects/private/idi/pydelity`
+on Darwin 27.2.0 arm64. Python 3.13.9 in `.venv`, pytest 9.2.0, PyMuPDF
+2.1, pydantic-ai-slim 2.82.0, genai-prices 0.4.0, OpenAI 3.73.0.
+The strict editable install matched 106 Python source files by file
+identity. The entry workflow check passed. These are Reviewer checks.
+Tester owns the independent formal evidence.
+
+#### Current suite and inspection
+
+```sh
+.venv/bin/python -B -m pytest -q -n 4 -p no:cacheprovider -m 'not costs-money' --tb=short --disable-warnings --ignore=tests/pydelity/extracting/test_replay.py --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant --deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest tests
+```
+
+Exit 0, 702 passed, 47 warnings, 148.48 s. The six replay cases and four
+individual grants were excluded. I checked the test fixture limits,
+loopback routing, discovery and the assertions on actual requests,
+response rows, outputs and reload. No new test allocation. The counted
+authorized fixture results come only from Tester's 2026-12-28 execution
+on 3.13 and 3.14. The earlier accidental fixture runs supply no evidence.
+
+- Inspected the source and test changes since `3bf3db2` against the full
+  cycle and current staged verification. Checked the exact scope, design,
+  plan, context, approval, cycle and issue identities above. Compared
+  `git diff 98405ac 64167c2 -- scripts src | shasum -a 256` and
+  `git diff 5500f10 -- tests | shasum -a 256`. Both match the return.
+  The catalogue count uses the Entries column only. Counting the Result
+  column as well initially double-counted Q-1's mention of I-60. Joining
+  wrapped assignment lines retained the final I-78. The corrected
+  comparison passed for all batches and all 35 IDs in the four inputs.
+- I compared the changed fixtures with the claims they observe. In
+  particular a drawn radio border, valid table geometry, actual upload
+  provenance and conditional counts make those inputs meaningful.
+  The concurrent limit assertion still tests refusal. A canceled request
+  can independently produce an incomplete-history warning. Tester's
+  earlier seven injected faults support sensitivity in these areas.
+  The current suite supersedes previous pass counts.
+- Checked the distinction between acquisition proof, actual model input,
+  terminal decision and published file. `utils/answers.py` matches
+  evidence and request separately from `_select_answer`. Traced this
+  through survey ranges, extraction, the independent judgments and
+  arbiter, chain replay, outline, wording members, schema and windows.
+  Checked that revalidation precedes selection and reconstruction precedes
+  merge. A surviving review must still match what was shown. A saved
+  receipt alone cannot prove a usable answer. Checked pending renames
+  and paired writes in `pipeline/current.py`, temporary writes in
+  `utils/files.py`, worker snapshots and ledger admission and settlement.
+- Developer's DEV-018 mixed rotations and Tester's three risk comparisons
+  complement the suite. The first covers each provider at each of the
+  seven steps with optional review. The second compares 25 and 50
+  planned first attempts to dispatch, changed wording batches and
+  proposal and review matching across PDF and text. On this revision
+  Tester recorded 184 successful resumes around 92 replacements, 68
+  folder checks and 35 between-call checks. On 96 blank pages, a free
+  repeat opened 300 files in 8.8 seconds against 66,966 opens
+  in 22.6 seconds on the old path.
+
+#### Reviewer observations
+
+- **AB, AF, AG, AJ, AK, AO and AL3.** The first AB and the combined
+  run each exited 0. No caught case errors. The initial empty unoutlined
+  control had no visible negative evidence. Adding a border supplied the
+  visible negative control. Under a cover the two states produced identical
+  samples at 72, 144, 200 and 300 dpi, no state in either prompt, identical
+  saved and repeated pages per case and zero new requests. The visible
+  pair differed. AF retained the unchanged first break when restoring
+  page three and hid it on changed instructions or verification. AG and
+  AJ compared valid joins against lost sources. AK and AO reached the
+  diagnostic and reload paths. AL3 recorded the conditional extra work.
+  Individual results are in the finding reassessments.
+- **AC, Z and AA.** The combined process exited 0 with one caught
+  `FileExistsError` in AC. The first `valid` folder already held the
+  ledger control. The incomplete append, budget, input protection,
+  invalid UTF-16 and duplicate-name cases had run. Both invalid edits
+  withheld schema notes and domain. Execution stopped with no sends.
+  Restoring the bytes cost nothing. AC did **not** reach its formatting
+  or missing-index cases. Automatic approval review rejected a retry
+  because the script creates relative folders and would delete a test
+  index. I left those two cases to source inspection and Tester's
+  independent folder and between-call evidence. Generation proof is
+  required before implicit selection. Formatting alone leaves the
+  canonical dependency unchanged. This is sufficient to assess both
+  cases without another destructive diagnostic.
+- Z and AA ran to completion separately within that process. All four
+  cancellations and five failures after survey reuse had no sends and
+  withheld unchecked work. A fresh survey sent once before failure.
+  Repeating unchanged settings after either failure path sent nothing.
+  Changing neighbors required both pages. Changing language required
+  only translator and simplifier. A supplied schema needed only the
+  mapper. Styles also refreshed dependent work. Completed resumes matched
+  reload and the cancellation estimates left the index unchanged.
+- **AE, AI and AM.** First combined run exited 1 because my local retry
+  stand-in omitted `max_retries`. Adding the current field gave exit 0.
+  The optional SKU example does not establish equality of a required
+  key. I used Numbers to exercise the supported required form. Both
+  list quotes carried two supports. Matching adjacent styles coalesced
+  without printed markers. All six ambiguous contributor orders agreed.
+- **Numbers, Merge and Selection.** Each exited 0. Duplicate escaped
+  names, overflow and a fraction losing precision failed decoding and
+  gave safe rejected corrections. Both spellings of 9007199254740993
+  retained the exact integer. Two failed copies stayed separate. User
+  `$n` values 1,1,2 yielded three unique IDs. Both citation modes
+  matched decimal comma, Arabic and fullwidth examples and scientific
+  notation. They left unsupported signs, percentages and grouping
+  marks for review. A bare malformed copy gave no support.
+  Missing or blank exclusion reasons gave `not_placed`. A real reason
+  gave `left_out`. The possible required arrays filled together, an
+  impossible branch stayed invalid. Both array key orders resolved to
+  distinct AB and BA records. The two conflicting values cited pages
+  2 and 4 separately. Only the retained value credited page 2.
+  A new strict cause or extra occurrence required a producer. An early
+  or missing record could not prove exhaustion. An exhausted occurrence
+  survived changed prose. A passing correction supplied the
+  result. A bad correction left an eligible original and a failed verdict.
+  A stale required review needed only the reviewer on that original.
+- **E.** Reran the historical E command unchanged, exit 0. Checked output
+  digests and non-disclosing counts only. The four source hashes still
+  start `3ccebc38365d`, `a518eea1cb7e`, `5e02f4480c74`, `f1ec425e569a`
+  in E order. All 14 original Astra rows remain unpriced (ledger
+  `7ecec2d0e234e915`). Independently subtract reads and writes from
+  input, then use USD 8, 0.40, 10 and 40 per million ordinary input,
+  read, write and output tokens respectively. All fit the short tier with
+  the design's 30-minute cache write assumption.
+  Both price paths agreed per response. Survey, extraction, page breaks,
+  assembly, schema and projection give USD 0.183210, 0.758501,
+  0.422102, 0.403858, 0.232280 and 0.189250. Total USD 2.189201.
+  This is a recalculation. It establishes no invoice amount.
+
+| Earlier approved Opus folder | Index / root ledger prefixes | Rows | Last run review setting / issues | USD last run / folder |
+| --- | --- | ---: | --- | --- |
+| `handwritten_ro` | `a3795df7bd419eeb` / `cf288e2df1bb5d71` | 59 | on / 23 | 10.902039 / 10.902039 |
+| `imnci_p60` | `6bff5525d1f08e3a` / `c3164c53bf6adf07` | 237 | off / 374 | 37.618836 / 40.795791 |
+| `get_photo_p7` | `a330a7820a17df51` / `1dfcbe93bee3397c` | 57 | on / 5 | 6.622497 / 7.368099 |
+
+#### Diagnostic command record
+
+I used `.venv/bin/python -B -c '<body>'` from the same root, each body
+a single shell argument. To avoid copying earlier commands, the references
+below identify their literal source lines in the historical Checks and
+Results section beginning at `3bf3db2`. Use original line endings, count
+from zero and exclude the upper endpoint. Each replacement in the same
+block refers to the original line numbers. The bodies describe the
+executions, including the incomplete one.
+
+- E uses the earlier E shell block verbatim. The temporary checks used
+  A's Python prefix through `canned=...` plus the following five lines.
+
+```python
+    from pydelity.extracting import rendering
+    def no_supplement(*args,**kwargs):
+        raise AssertionError("No supplementary views")
+    p.setattr(rendering,"replay",no_supplement)
+    p.setattr(rendering,"_supplement",no_supplement)
+```
+
+- First body after the prefix was `ab0`. Second was `ab af ag aj ak ao al`
+  in that order. Third was `ac z aa`. For each name in the second and third
+  bodies I used the following wrapper, substituting the name in double
+  quotes and indenting each original body four more spaces. Each case
+  stayed inside the fixture's temporary directory.
+
+```python
+    print("name")
+    (temp/"name").mkdir()
+    p.chdir(temp/"name")
+    try:
+        # body
+    except Exception as error:
+        import traceback
+        traceback.print_exc(limit=3)
+```
+
+- `ab0` and `ab` start from AB. `af`, `ag`, `al`, `ac`, `z` and `aa`
+  start from AF, AG, AL3, AC, Z and AA. `aj` and `ak` each start with
+  AG[:4] followed by AJ or AK respectively. `ao` starts with AG[:4],
+  AK[:4], the first line of the AO2 amendment, then AO. `proj` is a
+  separate body without the temporary prefix, concatenating AE, AI and
+  AM in that order. Its initial failed run omitted `max_retries=2,`.
+  The remaining lines are unchanged from the named blocks.
+
+```text
+@@ ab0[2:3]
+    for cover in (False,True,'clipped'):
+@@ ab0[15:16]
+                if cover=='clipped':
+                    page.set_cropbox(m.Rect(65,0,200,150))
+                elif cover:
+@@ ab[2:3]
+    for cover in (False,True,'clipped'):
+@@ ab[13:13]
+                w.border_width=1
+                w.border_color=(0,0,0)
+@@ ab[15:16]
+                if cover=='clipped':
+                    page.set_cropbox(m.Rect(65,0,200,150))
+                elif cover:
+@@ ab[35:35]
+            saved=pydelity.load(label)
+            n=len(mock.requests)
+            again=pydelity.extract(path,output_dir=label,recover_obscured=False,advanced={"extraction":{"verify":True}})
+            print("reuse",len(mock.requests)-n,pages==again==saved.pages)
+@@ ag[8:9]
+    for key in ("base","swap","within","span","headers","repeat","negative"):
+@@ ag[14:14]
+        if split:
+            pages[1]["items"][0]["box"]=[10,10,990,990]
+@@ ag[23:24]
+        if key=="within":
+            rows[0]["cells"].reverse()
+        chain=ch._chain(ch._table_unit(rows,header_rows=9 if key=="headers" else 0))
+@@ aj[7:8]
+    for k in ("ordered","squash","omit","keep","lang","same"):
+@@ ao[4:4]
+    from pydelity.assembling.evidence import Evidence
+@@ ao[42:43]
+                print(Evidence(doc).box_lines(["c-p0000-c02"]),doc.units[-1].pieces[-1])
+@@ al[9:10]
+        print(verify,[[(s.name,s.planned_requests,s.requests_max,s.conditions) for s in a.steps if s.planned_requests] for a in asked],[(x.agent,x.reviews) for x in mock.requests[before:] if x.route=="model"],tr._red(r.document),[(e.agent,e.cost_usd) for e in r.ledger if e.run_id==r.record.run_id])
+@@ ac[2:3]
+    from pydelity.costs import accounting as ledger_model
+@@ ac[8:9]
+        a=z.accounting
+        return (a.cost_usd,a.missing_cost_usd,a.unresolved_attempts,a.history_incomplete,len(z.ledger))
+@@ ac[28:29]
+        try:
+            complete(mode,translate_to="es",max_cost="100")
+        except Exception as e:
+            print(mode,type(e).__name__)
+@@ ac[33:34]
+        def fail(*,entry,path,**kwargs):
+@@ ac[36:37]
+                append(entry=entry,path=path,**kwargs)
+@@ ac[50:51]
+    with pytest.raises(Exception) as e:
+@@ ac[52:53]
+    print("user schema intact",type(e.value).__name__,source.read_bytes()==data,len(mock.requests)-sent)
+@@ ac[57:58]
+    try:
+        print("overwrite",pydelity.run(sample,output_dir=folder,pause=False,overwrite=True).record.status)
+    except Exception as e:
+        print("overwrite",type(e).__name__)
+    print("kept",sample.read_bytes()==scan.read_bytes())
+    import json,hashlib
+    for bad in ("utf16","dup","valid"):
+        copytree("out",bad)
+        f=Path(bad,"schema_proposed.json")
+        orig=f.read_bytes()
+        edit=orig.decode()
+        key=next(iter(json.loads(edit)))
+        edit=edit.replace("{","{"+json.dumps(key)+":null,",1) if bad=="dup" else " "+edit
+        f.write_bytes(edit.encode("utf-16" if bad=="utf16" else "utf-8"))
+        n=len(mock.requests)
+        loaded=pydelity.load(bad)
+        print(bad,loaded.domain is not None,loaded.schema_notes is not None)
+        try:
+            complete(bad,translate_to="fr")
+        except Exception as e:
+            print(type(e).__name__)
+        print(bad,len(mock.requests)-n)
+        f.write_bytes(orig)
+        complete(bad,translate_to="fr")
+        print("restore",len(mock.requests)-n)
+@@ ac[62:64]
+    with pytest.raises(Exception) as e:
+        result=pydelity.run(second,output_dir="out",pause=False,schema_only=True)
+    print("missing index",type(e.value).__name__,len(new.requests))
+@@ proj[0:1]
+from pydelity.projecting.places import Place,Window,_Printed
+@@ proj[14:16]
+    t=Text(source_languages=["en"],language="en",text=text,styles=[],plain=None,plain_styles=[],translation="FULL",translation_styles=[],translation_plain=None,translation_plain_styles=[])
+    return Place(furniture=False,holders=(),id=f"u/r0/c{i}",parts=(_Printed(leaf=f"u/r0/c{i}",text=t),),pages=(0,),position=(0,1,0,i),within=("u","u/r0"))
+@@ proj[29:30]
+            row=replace(p,id="u/r0",within=("u",),position=(0,1,0),parts=p.parts+other.parts)
+@@ proj[34:35]
+    kw=dict(places=places,schema=schema)
+@@ proj[39:40]
+            r=RetryRule().decide(checks,run=SimpleNamespace(run_id="z",retry=0,max_retries=2,last_attempt=last),subject="demo",kept="kept")
+@@ proj[59:60]
+        places[ref]=replace(p,within=(),id=ref,parts=(replace(p.parts[0],leaf=ref),),position=(0,i))
+@@ proj[61:62]
+    kw=dict(schema=schema,places=places)
+@@ proj[77:78]
+from itertools import permutations
+for order in permutations(range(3)):
+@@ proj[98:100]
+p=replace(p,parts=(replace(p.parts[0],leaf="u.1",prefix="- "),),id="u.1",within=("u",))
+q=replace(q,parts=(replace(q.parts[0],leaf="u.2",prefix="- "),),id="u.2",within=("u",))
+@@ proj[101:102]
+    kw=dict(places={p.id:p,q.id:q},schema=obj({"v":{"type":"string","x-verbatim":True}}))
+```
+
+- For Numbers and Merge I used the completed `proj` body up to but
+  excluding `for text,q,kind`, followed by its lines from
+  `from tests.pydelity.projecting.test_projection` up to but excluding
+  `for key in ("position"`. Numbers replaces
+  `[(s.whole,len(s.styles)) for s in m.strings]` in that prefix with
+  `[(o.id,o.pointer) for o in m.objects]`. The three separate bodies
+  finish as follows. Selection uses no prefix.
+
+**Numbers**
+
+```python
+from pydelity.projecting.decoding import _decode
+for token in ('1,"\\u0078":2','1e400','19.99999999999999999999','9007199254740993.0','9007199254740993','1.25'):
+    reply='{"value":{"x":'+token+'}}'
+    verdict='{"passed":false,"problems":[{"description":"check","ref":null}],"corrected":'+reply+'}'
+    for raw,review in ((reply,False),(verdict,True)):
+        try:
+            ans=_decode(raw,verifier=review)
+            print(token,review,str(ans)[:130])
+        except ValueError as err:
+            print(token,review,type(err).__name__)
+for field,kind,numbers in (("sku",{"type":"integer"},(1,1.0)),("sku",copied,({"copy":"unknown1"},{"copy":"unknown2"}))):
+    schema=obj({"items":arr(obj({field:kind})|{"required":[field]},[field])})
+    go(schema,[{"items":[{"$cites":[f"u{i}"],field:n}]} for i,n in enumerate(numbers)],("1","1"))
+schema=obj({"items":arr(obj({"$n":{"type":"integer"}})|{"required":["$n"]},["$n"])})
+go(schema,[{"items":[{"$cites":["u0"],"$n":n} for n in (1,1,2)]}],("1 1 2",))
+for t,n in [("3,0",3),("١٢٫٥٠",12.5),("− 3.0",-3),("− 3.0",3),("१२，０ %",12),("2.500",2.5),("1.250,00",1250),("1.25e+4",12500),("1.25e+4",4),("10 100",100),("1010",10),("☑",True),("Source","Never Source")]:
+    p=leaf(0,t)
+    kw=dict(schema=obj({"v":copied if isinstance(n,str) else {"type":"boolean" if isinstance(n,bool) else "number"}}),places={p.id:p})
+    for mode in ("record","value"):
+        v={"v":n,"$cites":[p.id]}
+        if mode=="value":
+            v["$supports"]=[dict(place=p.id,pointer="/v",**f) for f in ([dict(text="10",occurrence=i) for i in range(2)] if t=="1010" else [{}])]
+        checks=run_projection_checks(v,window=w,**kw)
+        m=merge_answers([(w,v)],styles=False,**kw)
+        print(t,n,mode,[k for k,x in checks.items() if x],[(s.start,s.end) for s in m.support],[(g.start,g.end) for g in unsupported(p,support=m.support)])
+```
+
+**Merge**
+
+```python
+from pydelity.projecting.places import _outcome,_Entry
+import inspect
+for reason in [None,"   ","not in scope"]:
+    print("outcome",repr(reason),_outcome(_Entry(path=None,reason=reason),nodes={}))
+for branch in ("tags","required"):
+    fields={"notes":arr({"type":"string"}),"tags":arr({"type":"string"}),"required":{"type":"string"}}
+    choice={"type":"object","properties":{branch:fields[branch]},"required":[branch]}
+    details=obj(fields)|{"required":["notes"],"anyOf":[choice]}
+    schema=obj({"details":details})|{"required":["details"]}
+    go(schema,[{"$cites":["u0"]}],("A",))
+def trial(schema,words,values,units):
+    places={}
+    pairs=[]
+    for i,word in enumerate(words):
+        ref=f"u{i}"
+        p=leaf(i,word)
+        places[ref]=replace(p,within=(),id=ref,parts=(replace(p.parts[0],leaf=ref),),position=(i,1),pages=(i,))
+    for i,v in enumerate(values):
+        pairs.append((replace(w,id=f"w{i}",units=units[i]),v))
+    kw=dict(schema=schema,places=places)
+    m=merge_answers(pairs,styles=False,**kw)
+    print([[k for k,x in run_projection_checks(v,window=z,**kw).items() if x] for z,v in pairs],m.value,[(o.id,o.pointer) for o in m.objects],[(s.pointer,s.place,s.pages) for s in m.support],[(x.check,x.details.get("values")) for x in m.issues])
+trial(obj({"v":{"type":"integer"}}),["heading","10","heading","12"],[{"$cites":["u"+str(2*i)],"v":10+2*i,"$supports":[{"pointer":"/v","place":"u"+str(2*i+1)}]} for i in range(2)],[("u0","u1"),("u2","u3")])
+schema=obj({"items":arr(obj({"keys":arr(copied)})|{"required":["keys"]},["keys"])})
+for reverse in (True,False):
+    trial(schema,["A","B","B","A"],[{"items":[{"$cites":[f"u{j}"],"keys":[{"copy":f"u{k}"} for k in indexes]}]} for j,indexes in [(0,(0,1)),(2,((3,2) if reverse else (2,3)))]],[("u0","u1"),("u2","u3")])
+```
+
+**Selection**
+
+```python
+from types import SimpleNamespace as State
+from pydelity.review import CheckFailure
+from pydelity.utils.check_retries import _strict_digests
+from pydelity.utils.answers import _select_answer
+from pydelity.projecting.validators import check_results
+def occurrence(key="a",strict=True,message="A"):
+    return CheckFailure(details={"pointer":"/a"},left_because=None,message=message,page_index=0,strict=strict)._with_condition(key)
+a=occurrence()
+def run(label,now,*,before=(),attempts=1,limit=0,fix=None,require=False,matches=True):
+    def check(*,answer,attempts,correction):
+        return check_results({"places":fix if correction else now},attempts=attempts)
+    review=None
+    if fix is not None:
+        class Review(State):
+            def model_copy(self,*,update):
+                return Review(**(vars(self)|update))
+        review=Review(verdict=State(corrected="edit"),attempts=1,correction_failures=[])
+    selected=_select_answer(check=check,check_retries=limit,original=State(answer="base",attempts=attempts,checks=[]),
+        review=review,review_matches=matches,require_review=require,
+        exhausted_strict=None if before is None else _strict_digests({"places":before}))
+    print(label,selected.answer,selected.jobs,[f.left_because for c in selected.checks for f in c.failures],getattr(selected.verification,"correction_applied",None))
+run("fresh",[a])
+run("needed",[a],require=True)
+run("limit",[a],before=[a])
+run("reword",[occurrence(message="B")],before=[a])
+run("cause",[occurrence("b")],before=[a])
+run("extra",[a,a],before=[a])
+run("advisory",[occurrence(strict=False)])
+run("early",[a],before=[a],limit=2)
+run("final",[a],before=[a],limit=2,attempts=3)
+run("missing",[],before=None)
+run("ok",[a],fix=[],require=True)
+run("bad",[],fix=[a],require=True)
+run("stale",[],fix=[],matches=False,require=True)
+run("both",[a],fix=[a])
+```
 
 ### Reassessment at `3bf3db2`
 
@@ -2472,7 +3008,15 @@ assert not out.exists()'
 
 ### F-012 — A covered checkbox discloses its state with recovery off
 
-`Severity`: `P0` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P0` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** AB compared pixels, facts, both requests
+  and explicit denial on repeat. The opaque widget leaves either state
+  unknown. Outlined visible controls give false and true. The clipped pair
+  is absent. `utils/visibility.py` now isolates the control and compares
+  distinguishable appearances. `surveying/probe.py` and
+  `extracting/prompts.py` carry only the supported result. See also the
+  radio and missing-appearance checks and F-004.
 
 - AC-005, design § What reaches a page request, visible evidence.
   At `3bf3db2`, `surveying/probe.py:591–629` checks ordinary annotations
@@ -2497,7 +3041,14 @@ assert not out.exists()'
 
 ### F-013 — Different PDFs can supply the identity, request and report for one run
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** `utils/pdf.py` takes one byte snapshot for
+  counting, digest and PDF evidence. Traced it through ranges, `PdfWorker`,
+  uploads and inline use to `report/images.py`. The source for AD's mixed
+  reads is gone. T-2 and Tester's between-call changes support the current
+  guarantee. The user explicitly withdrew the in-call substitution
+  requirement. I did not repeat AD or require mutation guards.
 
 - AC-003, AC-005, AC-023, AC-028 and AC-034. At `3bf3db2`,
   `utils/pdf.py:250–256` counts and hashes separate reads. Later
@@ -2520,7 +3071,14 @@ assert not out.exists()'
 
 ### F-014 — Losing the index turns another PDF’s proposal into a user edit
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** `proposing/domain_schema.py` requires
+  `_proposal_generated` or `_owns_schema_edit` before implicit selection. An
+  empty index establishes neither. `pipeline/current.py` binds the original
+  write, canonical hash, issuing PDF and permission. Tester's missing-index
+  control stopped without a request. See the AC diagnostic limit and the
+  intact F-001 and edited-schema controls.
 
 - AC-017 and AC-028. At `3bf3db2`, `pipeline/current.py:117–128,667–673,
   839–851` withholds unbound files on inspection but starts an empty index
@@ -2538,7 +3096,13 @@ assert not out.exists()'
 
 ### F-015 — A run can replace its supplied schema or delete its source PDF
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** `_check_destination` compares active inputs
+  and aliases before replacement. Answer cleanup requires ownership. AC
+  returned `ConfigError` for both the supplied schema at `run.json` and the
+  PDF under `schema/` with overwrite. Both retained their exact bytes. The
+  first sent nothing. See also batch 13.
 
 - AC-017 and AC-028. At `3bf3db2`, `pipeline/runner.py:4738–4759`
   reads a supplied schema before writing the run record to the same
@@ -2557,7 +3121,14 @@ assert not out.exists()'
 
 ### F-016 — A failed or incomplete ledger write understates spend on resume
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** AC's pre-append failure left one unresolved
+  attempt. The post-append failure left one confirmed USD 0.024 response. A
+  torn or lost row left USD 0.216 confirmed and USD 0.024 missing. Both
+  refused further spending under a cap. A complete unterminated row
+  survived. Checked `costs/accounting.py`, ledger, budget and Tester's fault
+  and cancellation results together.
 
 - AC-025 and AC-027. At `3bf3db2`, `providers/ledger_model.py:514–541`
   has a priced response before appending. `costs/ledger.py:61–68,90–120,
@@ -2579,7 +3150,12 @@ assert not out.exists()'
 
 ### F-017 — Refusing a new budget destroys reuse of valid paid answers
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** AC's two USD 0.01 refusals sent nothing.
+  Returning to either original configuration took zero requests and agreed
+  with reload. The published selection can be withdrawn without losing the
+  intact producer and review evidence used by the next plan.
 
 - AC-027 and AC-028. At `3bf3db2`, `pipeline/runner.py:1749–1752,1822,
   3991,4029` invalidates work before the spending decision.
@@ -2597,7 +3173,12 @@ assert not out.exists()'
 
 ### F-018 — Verbose retry logs expose source text and rejected values
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** AE sent the synthetic quote back and then
+  exhausted retries. Neither marker reached the DEBUG sink in either ruling.
+  `utils/check_retries.py` restricts names and locations and counts failures
+  separately from the detailed corrective prompt.
 
 - AC-004 and AC-005, design § Permission and saved results. At
   `3bf3db2`, `projecting/validators.py:1098–1117` includes both the
@@ -2614,7 +3195,15 @@ assert not out.exists()'
 
 ### F-019 — A tiled page makes paused runs pay for extraction indefinitely
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** Traced AH2's failure through `rendering.py`
+  and `extraction.py` at `_producer_record`, page planning and evidence
+  preparation. Authorized execution locally rechecks failed evidence. Equal
+  failure can reuse the visible answer with a warning. Changed metadata
+  misses. An estimate cannot establish the recheck. DEV-008's sentinel
+  reached completion on the third call and Tester rechecked I-07. No
+  supplementary view was generated here.
 
 - AC-007 and AC-028. At `3bf3db2`, AH2 takes the incomplete replay
   path in `extracting/replay.py:167–184,282–307`. The ordinary image
@@ -2633,7 +3222,13 @@ assert not out.exists()'
 
 ### F-020 — Retained translations and plain wording lose their verifier warnings
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** AF retained the translation objection with
+  all nine translations after reassembly and while translation was off. Both
+  simplifier objections survived with all three sets of nine variants.
+  Reload agreed. `assembling/wording.py` reselects the evidence used for
+  retained members. Changed instructions still withhold incompatible work.
 
 - AC-028 through AC-030. At `3bf3db2`, `assembling/assembly.py:426–440,
   1397–1425` retains text without its answer records or issues.
@@ -2653,7 +3248,12 @@ assert not out.exists()'
 
 ### F-021 — A repeated label discards its new picture association
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** AG's repeated B now carries `u-p0001-002`
+  on the retained cell. The picture also survives as a distinct unit. Traced
+  the repeated source in `assembling/chains.py` into the independent place
+  and link evidence. Broken and competing claims remain distinguishable.
 
 - AC-012, AC-013 and AC-019. At `3bf3db2`, `assembling/chains.py:
   2102–2106` drops the repeated cell. Lines 839–843 and 3481–3487
@@ -2672,7 +3272,12 @@ assert not out.exists()'
 
 ### F-022 — A malformed break decision stops assembly with an indexing error
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** AG's negative header count now yields
+  `joins` and `verdict_not_applied` while preserving the original tables.
+  Positive overflow splits the chain. Checked the application bounds
+  independently of the initial verdict checks.
 
 - AC-028 and AC-029. At `3bf3db2`, AG gave one later row, a split-row
   join and −2 repeated headers. `assembling/chains.py:2025–2039,2068–2070`
@@ -2685,7 +3290,13 @@ assert not out.exists()'
 
 ### F-023 — Table checks accept missing cells, zero spans and reassigned amounts
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** AG found the interior hole even with the
+  last column occupied. The complete grid passed. A zero span or cross-row
+  reassignment split the chain with its sources intact. The straight append
+  preserved the three pairs. See Q-1 for the distinct within-row model
+  decision.
 
 - AC-010, AC-013, AC-029 and AC-030. At `3bf3db2`,
   `extracting/validators.py:1585–1609,2068–2075` compares the furthest
@@ -2705,7 +3316,13 @@ assert not out.exists()'
 
 ### F-024 — Citing a row and one of its cells can reverse a quote
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** AE rejected South North on the overlapping
+  North cell and North/South row. It gave no support.
+  `projecting/positions.py` matches the shared printed sequence by leaf
+  before projecting ranges back. Legal ordered multi-source quotes still
+  resolve.
 
 - AC-017, AC-018 and AC-020. At `3bf3db2`, `projecting/validators.py:
   1103–1113` deduplicates identifiers and joins lines.
@@ -2719,7 +3336,13 @@ assert not out.exists()'
 
 ### F-025 — Added markers pass as printed and incomplete quotes inherit whole translations
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** AE rejected an invented sign, checkbox and
+  quantity. A partial negative amount lost whole-value variants and left the
+  minus uncovered. The whole negative retained them. AM matched the real
+  list with or without its markers. The current resolver uses the cited
+  sources' own prefixes.
 
 - AC-017, AC-020, AC-028 and AC-030. At `3bf3db2`,
   `projecting/validators.py:1111–1113,1897–1919` uses all entry markers
@@ -2742,7 +3365,12 @@ assert not out.exists()'
 
 ### F-026 — Validated quotes can lose the strike over an entire amount
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** AI preserved a whole styled run for
+  original and NFC Hangul, Bengali and accented Latin text through the
+  trailing digits. AM retained styles and two supports in both marker forms.
+  Matching and style placement share the original character positions.
 
 - AC-017, AC-030 and AC-031. At `3bf3db2`,
   `projecting/merging.py:1374–1405,1590` builds marked lines for
@@ -2758,7 +3386,12 @@ assert not out.exists()'
 
 ### F-027 — Partial marks and changed numeric scale can leave no coverage gap
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** AE left the unquoted slash at [1,2), with
+  no gap on the full mark. It exposed attached and spaced signs and percent
+  marks as well as the displaced decimal for 125 or 12.5 against 1.25. The
+  numeric controls below also exercise inferred and explicit credit.
 
 - AC-018 and AC-020. At `3bf3db2`, `projecting/support.py:279–289,
   299–308` credits an entire combining group to a partial match.
@@ -2776,7 +3409,12 @@ assert not out.exists()'
 
 ### F-028 — An empty answer or one boolean can cover missing cell content
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** AE's blank answer raised `shape`.
+  Attributing true to both amounts raised `places` and left the entire text
+  missing. A real unchecked mark supported false. Checked the separate mark,
+  checked-state and scalar routes in `projecting/support.py`.
 
 - AC-018 through AC-020. At `3bf3db2`,
   `projecting/support.py:159–178,193–208,227–236,476–484,610–619`
@@ -2792,7 +3430,12 @@ assert not out.exists()'
 
 ### F-029 — A retained table with additional field content crashes coverage
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** AK retained the malformed combination with
+  a `content` issue. The public path reached coverage and reload with
+  uncited window and section diagnostics. `Place.parts` associates each
+  printed contribution with its own leaf, including the extra field.
 
 - AC-021, AC-028 and AC-029. At `3bf3db2`, AJ retained the content
   discrepancy and four texts from a two-cell table and a field.
@@ -2806,7 +3449,12 @@ assert not out.exists()'
 
 ### F-030 — A repeated field in a retained schema key crashes the merge
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** AI and AM reproduced the repeated key
+  warning. The invalid rule no longer drives destructive key extraction. The
+  two records stayed separate and the single required key merged them
+  normally. Checked the retained-rule path as well as supplied validation.
 
 - AC-028 and AC-029. At `3bf3db2`, `proposing/validators.py:679,1710`
   screens supplied schemas. A generated proposal can remain with the
@@ -2822,7 +3470,13 @@ assert not out.exists()'
 
 ### F-031 — Record identity changes with nesting, numeric spelling and window order
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** AI retained two records and distinct
+  pointers in both flat and nested arrays. All six window orders kept three
+  separate steps. Required keys 1 and 1.0 gave one record with both
+  contributors. Checked `_groups`, `_prepare_keys`, numbering and final
+  order, including unresolved, array-valued and user `$n` keys.
 
 - AC-017, AC-018, AC-020 and AC-030. At `3bf3db2`, AI and AN used
   accepted schemas and window answers. `projecting/merging.py:887–901,
@@ -2843,7 +3497,12 @@ assert not out.exists()'
 
 ### F-032 — A valid verbatim correction fails under a schema choice
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** AI's flat enum and equivalent `anyOf` both
+  accepted the copy of Rejected and emitted it with support. The choice walk
+  applies the inherited form. Resolved value validation is still separate.
+  Checked required branch fills independently.
 
 - AC-017 and AC-029. At `3bf3db2`,
   `projecting/validators.py:443–449,636–650` trials the choices
@@ -2858,7 +3517,12 @@ assert not out.exists()'
 
 ### F-033 — A continued box hides the enclosing box on its later page
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** AO's continued inner box now exposes both
+  page paths and a conflict with no invented common parent. Continuing both
+  outer boxes gives the correct shared parent on both pages. Checked
+  serialized evidence and reload.
 
 - AC-015 and AC-017. At `3bf3db2`, AO2 continued an inner box
   across two distinct parents. A unit wholly on page 1 was inside
@@ -2877,7 +3541,12 @@ assert not out.exists()'
 
 ### F-034 — A caption can lose its target without a review issue
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** Reassessed batches 7 and 15 together. AO's
+  joined caption kept both figures. AK retained the valid local target and
+  flagged each impossible neighboring-page reference with `captions`.
+  `chains.link_captions` and break application also check kept endpoints.
 
 - AC-029 and AC-030. At `3bf3db2`, AO joined two caption fragments,
   each with its own local figure. Both figures survived but only the
@@ -2895,7 +3564,12 @@ assert not out.exists()'
 
 ### F-035 — A continued list loses a numbered entry and its depth
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** AJ's valid join retained four entries at
+  depths 0, 1, 1, 0. Combining the last two now splits with `chain_split`
+  and preserves all four. Checked application against the explicit entry
+  decision.
 
 - AC-029 and AC-030. At `3bf3db2`, AJ kept four entries in the
   control. Combining the later subentry and following numbered item
@@ -2909,7 +3583,12 @@ assert not out.exists()'
 
 ### F-036 — A repeat verdict can silently remove an amount after a continuation
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** AJ kept both occurrences of 125 and the
+  joined sentence. The late omission produced `repeats` and
+  `verdict_not_applied`. The keep control stayed clear. Break checks and
+  application use the actual continuation start.
 
 - AC-029 and AC-030. At `3bf3db2`, AJ listed a second 125 after B
   as a repeated item. The document kept A, 125, the joined sentence
@@ -2924,7 +3603,12 @@ assert not out.exists()'
 
 ### F-037 — A mixed-language join skips the requested translation
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** AJ requested one translation for the mixed
+  French and English continuation and none for the all-French control. The
+  joined text retains its contributing languages for the translation
+  decision.
 
 - AC-030 and AC-031. At `3bf3db2`, AJ joined a French start and a
   separately tagged English continuation. The French translation was
@@ -2939,7 +3623,12 @@ assert not out.exists()'
 
 ### F-038 — A blank verifier correction can replace a usable text
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** AO's space-only corrections left the usable
+  translation and original plain wording intact with `verifier` issues
+  through reload. The complete batch is checked before selection. See O-3
+  for the narrower zero-width case.
 
 - AC-029 and AC-030. At `3bf3db2`, AO used a complete batch with
   a single space as the correction for a substantive sentence.
@@ -2955,7 +3644,13 @@ assert not out.exists()'
 
 ### F-039 — The confirmed maximum can be lower than the charged request count
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** AL3's reviewed translation now plans two
+  requests with an open maximum and states why the plan can grow. The
+  changed wording led to four USD 0.024 receipts and the next run needed
+  neither confirmation nor requests. Checked dispatch limits separately from
+  estimates.
 
 - AC-027. At `3bf3db2`, AL3 kept translation retries at zero and
   enabled review of saved answers. The sole confirmation offered two
@@ -2975,7 +3670,12 @@ assert not out.exists()'
 
 ### F-040 — A free resume deletes unrelated images with overwrite off
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** AK preserved the untracked photo when the
+  manifest was missing and the resume was free. `report/images.py` checks
+  the image recipe and `pipeline/current.py` checks file ownership and
+  report inputs. Tester's folder checks include untracked files and backups.
 
 - AC-028. At `3bf3db2`, AK removed the report manifest from a
   disposable copy and added `report/pages/photo.jpg`. A normal resume
@@ -2988,7 +3688,12 @@ assert not out.exists()'
 
 ### F-041 — A signature can acquire an invalid checked state
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** AK recorded `content` and the assembled
+  signature carried no checked state. Checked type-specific state and option
+  rules against the normal checkbox and radio cases and the saved signature
+  comparison.
 
 - AC-016 and AC-029. At `3bf3db2`, AK provided a signature with
   checked set to true and the appropriate survey label. The document
@@ -3003,7 +3708,12 @@ assert not out.exists()'
 
 ### F-042 — Refreshing identical measurements buys another survey
 
-`Severity`: `P2` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P2` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** AK changed only `measured_at`. The ordinary
+  run then made zero requests and agreed with reload. The request comparison
+  uses the evidence actually sent. Substantive changes still require
+  selection again.
 
 - AC-027 and AC-028. At `3bf3db2`, AK requested standalone measurement
   overwrite, then an ordinary run. Only `measured_at` changed. One
@@ -3017,7 +3727,12 @@ assert not out.exists()'
 
 ### F-043 — Measuring another PDF leaves the previous report in place
 
-`Severity`: `P2` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P2` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **Reassessment at `64167c2`.** AK's standalone measurement of another PDF
+  removed the prior report. Traced withdrawal through the output session.
+  Tester's blocked deletion stopped the call and a later run rebuilt the
+  report. See O-2 for the effect on standalone work.
 
 - AC-028 and AC-034. At `3bf3db2`, AK reused an ordinary folder for
   standalone measurement of a different PDF. The call warned about
@@ -3031,6 +3746,78 @@ assert not out.exists()'
   both standalone measurement and interrupted report generation.
 
 ## Questions, Limitations, and Later Dependencies
+
+### Current limits and dependency at `64167c2`
+
+**No blocking question or material evidence gap.** Recovery of obscured
+content was off throughout this review. I generated no supplementary
+image, contacted no live model and changed no test, private source, prior
+run or issue report. One local diagnostic stopped early as recorded in AC.
+The matching source checks and Tester's independent results cover the
+omitted observations.
+
+- **Q-1, I-60.** I reproduced a swap within one row without a warning.
+  The design's Decisions and corrections requires source row membership
+  and relative row order for simple appends. The plan explicitly leaves
+  column alignment to the model, as does `guides/assembly.md` at the
+  table continuation discussion. AG's cross-row swap split safely.
+  A wrong column within a valid row remains possible. Tightening that
+  rule would change the approved treatment of alignment and expansion.
+- **O-9.** Tester's cap stops could leave one or two charged responses
+  without a durable answer. Their charges remain in the ledger and
+  those jobs can cost again. This is permitted by Plan a fresh invocation
+  before use. The implementation must account for both charges and
+  preserve completed usable work. Refusal without sending is a different
+  case and preserved reuse in AC.
+- **O-4 and T-1.** The ambiguity of grouping versus a decimal with three
+  places can leave an otherwise plausible amount such as `2.500` for
+  2.5 unsupported. A proposed correction can fail on this basis. Numbers
+  confirmed the deliberate rule. A supported amount still requires human
+  judgment about meaning.
+- **G-3.** No current Windows execution or hosted CI result. I inspected
+  the installation matrix, binary ledger flags, Windows directory sync
+  branch, target checks and closing temporary files before replacement.
+  The current Python 3.13.9 and 3.14.10 macOS results include Tester's
+  712 tests each, 124 doctests passed and one skipped each, lint, types,
+  offline build, package checks and 19 wheel checks each. No platform
+  regression emerged. The contract requires continued Windows support.
+  CI on the pull request remains the runtime check for that platform.
+  Earlier CI and wheel results cannot establish it on this source.
+- **AC-032 and AC-034.** The earlier runs show actual provider behavior
+  for those inputs only. The completed `imnci` run reused verified survey
+  and page work with review then off. Local replays use scripted schema
+  and projection choices and add the crossing reading missing from the
+  old format. They establish transmission and preservation. They cannot
+  estimate the frequency of correct readings or cache hits. Tester's eight
+  fresh estimates agree with the prior comparison. Input tokens rose
+  2.4–8.9%, estimated cost roughly 14–19%, or 2–6% with writes at ordinary
+  input rates. No new live comparison was authorized or needed to assess
+  the approved records. The earlier supplement hash and original cited
+  strings remain pertinent because their evidence and view generation
+  match. They do not demonstrate new model behavior.
+- **Other limits.** Filtering can drop uncertain visible hints. Ordinary
+  images remain available and whole-PDF disclosure is separate. A standalone
+  operation can withdraw a report before a free full run restores it.
+  O-3's wording, zero-width input and warning observations, load time,
+  reference type display and the three maintenance suggestions in
+  `artifacts/post_testing_refactors.md` do not establish a further major
+  failure. Fresh folders may be necessary for incompatible files. The
+  chosen folder is trusted, files must be stable within a call and an
+  indistinguishable manual replacement cannot be detected.
+- **AC-035 belongs to Documenter.** Provide checked clean-install guides,
+  examples and reference for CLI, JSON/YAML and sync and async Python.
+  Cover the default-off notice, whole-PDF transmission, separate
+  permission, downstream disclosures and storage, citations and gaps,
+  numeric ambiguity, estimates, conditional counts, spend uncertainty,
+  verification choices, restoration, reruns, compatibility and overwrite
+  of edited proposals. Check the current `guides/costs.md` line 75
+  maximum claim and `guides/reruns.md` lines 11 and 222 on repeated costs
+  and cleanup. State the interruption and newly strict cases explicitly.
+  Change files between calls, including after a returned pause. Include
+  Q-1 and the limits of authorizing recovery. Final review needs the
+  saved documentation and Documenter's checks under this same ID.
+
+### Historical limitations at `3bf3db2`
 
 - No blocking user decision or separate obligation. Tester owns formal
   verification of affected behavior after corrections. Local stand-ins
@@ -3105,6 +3892,31 @@ assert not out.exists()'
   Generated reference changes alone do not establish this later outcome.
 
 ## Progress and Conclusion
+
+**Implementation review passed at `64167c2`. Documentation can proceed.**
+No material findings or evidence gaps remain at this gate. F-012 through
+F-043 are resolved and F-001 through F-011 remain resolved. I reconciled
+all 35 acceptance conditions and all 18 batches. The covered checkbox
+no longer discloses its state in either page prompt. The checked restarts
+preserved valid paid answers, surfaced uncertain spend and withheld
+obsolete results. All 702 tests I selected passed.
+
+I checked the branch, source and test diffs, current artifact hashes,
+index and working tree again before completion. They still matched the
+assessed inputs. `node .standards/bin/check.mjs`, `git diff --check` and
+`git diff --cached --check` passed. Only this report and workflow handoff
+are Reviewer changes. No implementation change, live call, recovery of
+obscured content or commit. The evidence limits above include current
+Windows and CI execution, the interrupted AC diagnostic and the use of
+earlier approved runs for their recorded observations only.
+
+**Next owner is Documenter for AC-035.** Explain the disclosure choices,
+what the results and estimates mean, and when a restart can cost money
+or overwrite an edit. See Current limits and dependency for the checks.
+No open recovery frame, outstanding obligation or user decision. Final
+review, synchronization and sign-off remain ahead.
+
+### Previous conclusion at `3bf3db2`
 
 **Blocked before documentation at `3bf3db2`.** F-001 through F-011
 are resolved. F-012 through F-043 remain open, all owned by Developer

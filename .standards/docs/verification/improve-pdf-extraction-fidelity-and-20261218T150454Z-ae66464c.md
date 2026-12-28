@@ -9,36 +9,33 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 `REVERIFY` `Status`: `COMPLETE` `User Style`: `tony` `Assessment Purpose`:
 `FULL` `Assessment Target`: `NONE`
 
-**Result.** The full gate passes. T-1 to T-5 are corrected and no major defect is open.
-Every acceptance condition has evidence except AC-035, which waits for Documenter.
-Windows and CI have not run on this source (G-3).
+**Current pass, 2026-12-28,** for recovery frame 1. The design now assumes files stay
+unchanged during a call, and the checks between calls stay. Every required check has
+passed on commit `64167c2`.
 
 ## Assessed Inputs
 
 - Scope `.standards/docs/scope/<cycle>.md` (SHA-256 prefix `3b46a2b06efc5746`),
   AC-001 to AC-035. Spec `.standards/docs/specs/<cycle>.md`
-  (`619bbb2b32cbe9d2`). Context `.standards/CONTEXT.md` (`3ca8d32462a98cf7`).
+  (`aa5ba83f3892c6d4`). Context `.standards/CONTEXT.md` (`3ca8d32462a98cf7`).
   Tester style `tony.md` (`f30ccc199ae713e5`).
 - Development plan `.standards/docs/development/<cycle>.md`
-  (`2639336fc9c02554`), `COMPLETE`, all 82 steps `DONE`, `AFTER_IMPLEMENTATION`.
+  (`d06eac4e6dd62e1b`), `COMPLETE`, all 82 steps `DONE`, `AFTER_IMPLEMENTATION`.
   Implementation review `1efaaa02ad1a5b42`, [F-012](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-012) to [F-043](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-043) open, [F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-001) to [F-011](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-011)
   resolved.
-- Source: `tz6/evals` at `a32baeb` plus uncommitted changes under `src/pydelity/`.
-  `git diff HEAD -- src` hashes to `d76ae0043ed9795e`, as Developer recorded. Since
-  the previous pass only `api.py`, `config/loading.py`, `costs/accounting.py`,
-  `costs/ledger.py`, `pipeline/current.py`, `pipeline/runner.py` and `utils/files.py`
-  changed.
-- Tests: committed at `5500f10`, plus uncommitted cases in
-  `tests/pydelity/projecting/test_projection.py` and two new tests in
-  `tests/pydelity/test_api.py`. `git diff HEAD -- tests` hashes to
-  `acd942e6763ff8c3`.
+- Source: commit `64167c2` on `tz6/evals`. The pass began on `98405ac` plus uncommitted
+  changes, and the user committed exactly those changes while it ran
+  (`git diff 98405ac 64167c2 -- scripts src` hashes to `e654a3296d74b27f` before and
+  after). They change 21 source files, mostly `pipeline/current.py`,
+  `pipeline/runner.py`, `costs/` and the schema and file readers.
+- Tests: unchanged since the previous pass and now committed.
+  `git diff 5500f10 -- tests` hashes to `acd942e6763ff8c3`.
 - Environment: macOS Darwin 27.2.0, Python 3.13.9 in `.venv`, Python 3.14.10 in
-  a scratch copy synced offline from `uv.lock`, PyMuPDF 2.1,
-  pydantic-ai-slim 2.82.0, genai-prices 0.4.0.
-- Limits kept: no live calls, spending or commits. Recovery ran only on page 1 of
-  `data/handwritten.pdf`, as the user allowed on 2026-12-27.
-  Source PDFs, saved runs and reports are unchanged. The replays read copies of
-  the PDFs and the saved answers, and this report holds counts and IDs only.
+  a scratch environment, PyMuPDF 2.1, pydantic-ai-slim 2.82.0, genai-prices 0.4.0.
+- Limits kept: no live calls, spending or commits. Recovery ran only in the 10 fixture
+  tests the user allowed on 2026-12-28. Source PDFs, saved runs and reports are
+  unchanged. The replays read copies of the PDFs and the saved answers, and this report
+  holds counts and IDs only.
 - Session freshness: this chat holds no Developer implementation history.
   Client session metadata is not visible, so no freshness is certified.
 - Project references loaded: `NONE`.
@@ -51,10 +48,10 @@ catalogue table below.
 | AC / technical criterion | Tests or checks | Disposition and evidence |
 | --- | --- | --- |
 | AC-001, AC-002 | Inspection | Design evidence owned by Architect. Not tested again. |
-| AC-003 | Suite, including the four cases that grant recovery; batch 4 | VERIFIED. Off by default, another PDF's digest is refused before any request, and a denial overrides a grant. |
+| AC-003 | Suite, including the four cases that grant recovery; batch 4; digest check on three PDFs | VERIFIED. Off by default, another PDF's digest is refused with nothing sent or changed, and a denial overrides a grant. |
 | AC-004 | Suite | VERIFIED. Off notice in log and report. |
 | AC-005 | `test_visibility.py`; batches 1 and 14 | VERIFIED. Concealed text and checkbox states reach neither the extractor nor its verifier. |
-| AC-006 | `test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models`; recovery check on `handwritten` index 0 | VERIFIED. The extractor and its verifier get the same supplement, byte for byte the one from the approved live run, where all six numbers and the emails were legible. In that run's saved results all six numbers reach the domain as read. |
+| AC-006 | `test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models`; recovery check on `handwritten` index 0 | VERIFIED. The extractor and its verifier get the same supplement. The `handwritten` check of 2026-12-27 still holds, because the code that finds, draws and sends recovered content has not changed. |
 | AC-007 | `test_replay.py` (6) | VERIFIED. |
 | AC-008, AC-009 | Suite; batch 15 | VERIFIED offline. |
 | AC-010, AC-011 | Suite; batches 7 and 8 | VERIFIED, also on `handwritten` index 1: the crossing answer reaches the domain once, from its two cells, without an option mark and beside both states. |
@@ -63,14 +60,14 @@ catalogue table below.
 | AC-019, AC-021 | Suite; batches 9 and 18 | VERIFIED, also on `imnci`: all 60 description-only pictures count as represented, and dropping two exposes those two. |
 | AC-022 | `uv lock --check --offline` | VERIFIED. |
 | AC-023, AC-024 | Suite; wheel smoke check with all three providers | VERIFIED. |
-| AC-025 | Batches 5 and 12; risk area 1; T-5 checks | VERIFIED. Harmless file changes no longer add paid requests, and every response has its ledger row. |
+| AC-025 | Batches 5 and 12; risk area 1; fault, cancellation and ledger checks | VERIFIED. Every response has its ledger row, also after faults and stops. See O-9 for answers charged again after a stop at the limit. |
 | AC-026 | Repricing by hand and through both pricing paths | VERIFIED. 14 rows agree, total USD 2.189201. |
-| AC-027 | `test_budget.py`; risk area 1; batch 12; folder checks | VERIFIED. O-1 is corrected. |
-| AC-028 | Suite, including the two new `test_run_continues_*` tests; batches 5, 12 and 13; risk areas 2 and 3; folder, crash and file-change checks | VERIFIED. T-4 and T-5 are corrected. Unchanged resumes send nothing, in place and after a copy, rename or restore. A killed run loses only answers in flight. |
+| AC-027 | `test_budget.py`; risk area 1; batch 12; folder checks | VERIFIED. |
+| AC-028 | Suite, including the two `test_run_continues_*` tests; batches 5, 12 and 13; risk areas 2 and 3; folder, crash and between-call checks | VERIFIED. Unchanged resumes send nothing, in place and after a copy, rename or restore. A killed run loses only answers in flight. |
 | AC-029 | Suite; batch 6 | VERIFIED. A correct answer is accepted the first time and a correct verifier correction is kept. |
 | AC-030 | Suite; batches 7, 8, 11 and 16 | VERIFIED. A cited `3,0` keeps its support. |
 | AC-031 | Suite; `git diff` of version constants | VERIFIED. Point, comma, fullwidth and Arabic decimal marks give the same result. No existing version value changed. |
-| AC-032 | Replays of the four local documents and estimates against the code before the cycle, with verification on and off | VERIFIED. See the replays and the token and spend table under Execution Evidence. |
+| AC-032 | Replays of three local documents; estimates of all four with verification on and off | VERIFIED. Estimates equal those of the previous pass, whose table against the code before the cycle still applies. |
 | AC-033 | Suite, doctests, lint, types, build, wheel smoke check on 3.13 and 3.14 | VERIFIED on macOS for this source, on both Python versions. Windows and CI not run (G-3). |
 | AC-034 | Earlier approved live runs | Historical evidence for older source and prompts. Reviewer to weigh. |
 | AC-035 | None | PENDING Documenter: guides, examples and reference, including `docs/src/content/docs/guides/costs.md`, which still calls "Up to N requests" the most a step can send. |
@@ -78,9 +75,10 @@ catalogue table below.
 ### Corrective batches and catalogue entries
 
 Each entry's original failure was attempted again on `7f91f11`, with nearby
-variations. None reproduces. The previous pass rechecked batches 3, 9, 13, 16 and
-18. This pass rechecked batches 5, 12 and 13, whose files changed, with the suite and
-the folder, crash, cancellation and ledger checks, not entry by entry.
+variations. None reproduces. Later passes rechecked the batches whose files changed.
+This pass rechecked batches 3, 5, 9, 12, 13, 16 and 18 with the suite, the replays and
+the probes below, not entry by entry. The design no longer covers files changed during
+a call, so that part of I-14 no longer applies.
 
 | Batch | Entries | Result |
 | --- | --- | --- |
@@ -96,7 +94,7 @@ the folder, crash, cancellation and ledger checks, not entry by entry.
 | 10 Record identity and schema choices | I-30, I-75, I-39, I-66 | Corrected |
 | 11 Translation and retained warnings | I-70, I-71, I-42 | Corrected |
 | 12 Estimates, ledger and reuse | I-10, I-69, I-59, I-08, I-44, I-72 | Corrected |
-| 13 Cleanup, reports and freshness | I-63, I-13, I-55, I-14, I-45 | Corrected; T-3, T-4 and T-5 are corrected |
+| 13 Cleanup, reports and freshness | I-63, I-13, I-55, I-14, I-45 | Corrected between calls; T-3, T-4 and T-5 are corrected |
 | 14 Fields, repeats and joins | I-15, I-41, I-57, I-83, I-86 | Corrected |
 | 15 Pictures, captions and groups | I-21, I-16, I-81, I-61 | Corrected |
 | 16 Wording and numeric safety | I-25, I-38, I-47, I-68, I-48 | Corrected; the T-1 regression is corrected too |
@@ -107,18 +105,16 @@ Controls [F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z
 
 ### Three regression-risk areas
 
-1. **Cost estimation and execution planning: no defect found.** With inputs
-   priced and outputs free, each job's forecast was compared with the size of
-   the request actually sent, on a six-page PDF with pages of very different
-   lengths. Producer forecasts matched their own text and image requests to
-   within 2% for extraction, breaks, wording and projection. This held on a
-   fresh run and on resumes mixing fresh work with review-only wording batches
-   and projection windows, one at a time and six at once. After each send the
-   forecast fell by exactly that job's price and ended at zero. A cap USD 1
-   below the plan sent nothing. Answers that cost more than forecast stopped the
-   run after four of six requests. The ledger matched the billed usage, and the
-   resume sent only the remaining two. **Gaps:** steps that attach the PDF
-   (survey, outline, schema) were checked by job but not by size. Real provider
+1. **Cost estimation and execution planning: no defect found.** The spending code
+   changed, so this was checked again on ten pages of very different lengths. After
+   each send the forecast fell by exactly that job's price and ended at zero, in 25
+   requests without verification and 50 with it. The ledger matched the billed usage at
+   list prices. A limit USD 0.01 below the plan sent nothing. Answers that cost more
+   than forecast stopped the run after 19 of 25 requests with 19 ledger rows. Turning
+   verification on afterwards planned and sent only the work the design lists. An
+   unknown price with a limit sent nothing. The earlier size check still applies:
+   forecasts matched their own requests to within 2%. **Gaps:** steps that attach the
+   PDF (survey, outline, schema) were checked by job but not by size. Real provider
    cache behavior is not covered.
 2. **Assembly and translation batching: no defect found.** Plain text,
    translation and plain versions of translations each sent a repeated text
@@ -170,74 +166,103 @@ Controls [F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z
 | `projecting/places.py` | Window cut tests | 1: a table and the picture in its row-spanning cell share one window under a tight limit | NONE |
 | Other changed files, including `projecting/projection.py` | Existing suite; scripted old-output resume | 0 | NONE |
 
-**This pass.** Two scenarios added in `tests/pydelity/test_api.py`, both charged to
-`pipeline/current.py`, now at its limit of 14:
-`test_run_continues_from_a_copied_folder_without_new_requests` (T-4) and
-`test_run_continues_when_only_the_times_and_permissions_of_its_files_change` (T-5). Both
-fail on committed source `a32baeb`. The T-5 test also fails with "The configuration
-changed during the call" when a scratch plugin brings back the comparison of times and
-permissions. Each passed five times in a row on both Python versions.
+**This pass.** No scenario added. The changed code is covered by existing tests, and no
+gap needs a new one. `pipeline/current.py` stays at its limit of 14 and
+`pipeline/runner.py` at 9. The T-5 test stays: its second run still checks new times and
+permissions between calls. **Previous pass:** the T-4 and T-5 tests in
+`tests/pydelity/test_api.py`, both charged to `pipeline/current.py`.
 
 ## Execution Evidence
 
-### This pass (source diff `d76ae0043ed9795e`, tests `acd942e6763ff8c3`), 2026-12-27
+### This pass (source `64167c2`, tests `acd942e6763ff8c3`), 2026-12-28
 
 All runs were offline with loopback stand-ins. Probes ran in a scratch copy of the
-tests.
+tests, many of them on `98405ac` too for comparison.
 
 - **Entry.** `node .standards/bin/check.mjs` passed.
 - **Suite.**
-  `.venv/bin/python -B -m pytest -q -n 5 -p no:cacheprovider -m 'not costs-money' --disable-warnings`
-  with nothing excluded: 712 passed on 3.13.9 and on 3.14.10, with the two new tests.
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --disable-warnings`
+  without the 10 tests that grant recovery: 702 passed on 3.13.9 and on 3.14.10.
+- **Recovery tests.** The user allowed the 10 fixture tests on 2026-12-28. All pass on
+  both versions, which makes 712. They use made-up PDFs, stand-in models and loopback
+  only: `tests/pydelity/extracting/test_replay.py` (6),
+  `test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant`,
+  `test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models`,
+  `test_a_run_without_permission_never_reuses_recovered_results` and
+  `test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest`.
 - **Doctests:** 124 passed, 1 skipped, on both versions.
-- **Lint and types:** `ruff check`, `ruff format --check`, `ty check` and
-  `interrogate` (100%) pass, with the new tests.
-- **Package,** in a scratch copy: `uv lock --check --offline`, `uv build --offline`
-  and `twine check --strict` pass. The wheel smoke check passed 19 of 19 on both
-  versions, with dependencies from PyPI.
-- **T-5, harmless changes.** The macOS "last used" attribute, `chmod`, `touch` and a
-  rewrite with the same bytes, each on 13 targets (PDF, settings, folders and saved
-  files): 50 runs complete with the normal 8 requests and a repeat sends none. Two
-  combinations do not apply to folders. The same holds on Anthropic, OpenAI and Google
-  (9 runs).
-- **T-5, many requests in flight.** On 24 pages with 8 in flight, an undisturbed run, a
-  marked PDF, a simulated sync client that marks each new file after about 50 ms, and
-  constant touching and reading of every file all send 25 requests and record 25 ledger
-  rows.
-- **Real changes still stop the run.** An appended byte, an edit and a byte-identical
-  swap of 11 files: 33 of 33 stop at once. Edits, swaps and retargeted links behind a
-  symbolic link stop too (15 checks with the harmless ones). An edit through a memory
-  map while the CLI waits for the spending answer stops with exit code 2 and no request.
-  Bytes that differ only during one read stop the run safely, and the next run gives the
-  same domain.
-- **Reports.** The PDF, a page image, the manifest, the domain, the schema or the HTML
-  edited before or after the rename, or during the index save (18 cases): no stale
-  report is published. Cancellation waits for the report writer, and nothing is written
-  after the call returns. A rejected report whose deletion is blocked is gone after the
-  next call.
-- **T-4 controls.** Four kinds of copy or move, each of 17 files deleted and restored,
-  and each missing or damaged: restored files cost nothing. A lost or damaged page,
-  break or survey costs one request and any other file none. Edited schemas and reports
-  and unknown files stay. A damaged `current.json` or `cost_state.json`, or a missing
-  index, stops with an error and no request.
+- **Lint and types** on `examples scripts src tests`: `ruff check`,
+  `ruff format --check`, `ty check` and `interrogate` (100%) pass.
+- **Package,** in a scratch copy: `uv lock --check --offline`, `uv build --offline` and
+  `twine check --strict` pass. The wheel smoke check passed 19 of 19 on both versions
+  with all three providers. Its dependencies came from the previous pass's
+  environments, not PyPI. The reference generator writes its 21 pages.
 - **Killed runs.** The process was killed before and after each of 92 file
   replacements, then resumed in place and from a copy. All 184 resumes complete with
-  the same domain and buy again only the answers in flight, at most two.
-- **Ledger.** After a cut or missing `cost.jsonl`, `load` and `run` warn that the spend
-  history is incomplete.
-- **Recovery on `handwritten` index 0 (AC-006).** `pydelity.extract` on that page with
-  verification, against loopback stand-ins. With recovery off, neither request holds a
-  supplement and the page file says `off`. With it on, both requests hold the same clean
-  page and the same supplement, SHA-256 prefix `babe28c7ff81`, equal to the hash saved by
-  the approved live run. 18,051 pixels differ from the clean page, in the contacts table
-  and the text item with the emails. In the live run's saved results the six numbers
-  appear unchanged in `document.json` and `domain.json`. No text was shown or recorded,
-  and the scratch output is deleted. The step from reading to domain was not rerun on
-  this PDF. It rests on that run, the suite and the replays.
-- **Tokens, caching and spend (AC-032).** `pydelity.estimate` on the four local PDFs in
-  new folders, with sockets blocked, pauses off and recovery off, on the code before
-  the cycle (`66d4bf6`) and on this source. `handwritten_indic` used
-  `openai:gpt-6.3-astra` and the others `anthropic:claude-opus-5-5`. Nothing was written.
+  the same domain and buy again at most two answers, those in flight.
+- **Folders (68 checks).** Copies, renames, restores and missing or damaged files. A
+  lost or damaged page, break or survey costs one request and any other file none.
+  Damaged `current.json` or `cost_state.json`, or a missing index, stops with an error
+  and no request. User edits and unknown files stay.
+- **Changes between calls (35 checks).** Edited, reformatted, invalid and supplied
+  schemas, links, three PDFs with equal page counts in one folder, another PDF's digest,
+  new prices, a moved PDF and a linked output folder. Only affected work runs again, and
+  invalid input stops before any request.
+- **Ledger.** With `cost.jsonl` or `cost_state.json` cut or missing, new work under
+  `max_cost` sends nothing, reuse is free, and without a limit the run warns and
+  continues. Swapped or duplicate rows stop with `OutputError`.
+- **Faults.** Bursts of 429, 503 and 529 complete with one ledger row per reply. After
+  cancellation at six points nothing is written later. After full-disk errors at 16
+  file operations the next call completes with at most one extra request. Three folders
+  in one event loop stay apart.
+- **Reports.** Cancellation waits for the report writer. If the old report cannot be
+  deleted, the call stops and the next run replaces it.
+- **File reads.** Each call opens the PDF, the settings and each saved file once. On 96
+  blank pages, against `98405ac`:
+
+  | Call | This source | `98405ac` |
+  | --- | --- | --- |
+  | Run | 45.5 s, 390 opens, 0.2 MB | 110.6 s, 579,861 opens, 9.2 GB |
+  | Run again, nothing to do | 8.8 s, 300 opens | 22.6 s, 66,966 opens |
+  | Estimate | 8.3 s, 202 opens | 9.7 s, 9,659 opens |
+  | Load | 1.7 s, 200 opens | 7.0 s, 23,908 opens |
+
+- **Numbers (T-1).** 41 claims and 21 verifier corrections on three providers give the
+  same results as `98405ac`. Correct ones are accepted and wrong ones refused.
+- **Replays of the local documents,** recovery off, with verification off and on:
+  - `imnci` (94 pages): index 59 shows 2, 3, 3, 2 and 2 pictures with 12 separate
+    citations. 76 of 76 pictures are cited, 60 of them without text. Dropping
+    `u-p0000-001` and `u-p0059-004` lists those two.
+  - `get_photo` and `handwritten`: both signatures keep their type, the crossing answer
+    reaches the domain once from two cells, and the 17 states give no false gap.
+    Dropping a signature or a state lists it.
+  - Unchanged repeats send nothing.
+  - `handwritten_indic_astra` was not replayed again. No extraction, assembly,
+    translation or merging rule changed, and the other replays cover the same path.
+- **Pricing (AC-026).** 14 `handwritten_indic_astra` rows repriced by hand and through
+  the code agree, total USD 2.189201.
+- **Estimates (AC-032).** With sockets blocked, all eight estimates of the four local
+  PDFs equal the "after" figures in the previous pass's table.
+- **Setup notes.** `uv` and the Python 3.14 environment ran outside the command
+  sandbox, which blocks the uv cache lock.
+
+### Previous pass (source diff `d76ae0043ed9795e`, committed as `d478016`), 2026-12-27
+
+The suite, package, folder, crash and timing results are superseded, and so are the
+checks of files changed during a call. All 712 tests passed on both Python versions.
+These results stay valid:
+
+- **Recovery on `handwritten` index 0 (AC-006),** which the user allowed on 2026-12-27.
+  With recovery off, neither request holds a supplement and the page file says `off`.
+  With it on, both requests hold the same clean page and the same supplement, SHA-256
+  prefix `babe28c7ff81`, equal to the hash saved by the approved live run. In that run's
+  saved results the six numbers appear unchanged in `document.json` and `domain.json`.
+  No text was shown or recorded, and the scratch output is deleted. `replay.py`,
+  `overlays.py` and `llm.py` in `extracting/` have not changed since. `rendering.py`
+  changed only in how it keeps the opened PDF.
+- **Tokens, caching and spend (AC-032).** `pydelity.estimate` on the four local PDFs, on
+  the code before the cycle (`66d4bf6`) and on that source. `handwritten_indic` used
+  `openai:gpt-6.3-astra` and the others `anthropic:claude-opus-5-5`.
 
   | Document | Verification | Estimate (USD) | Input tokens | Planned requests |
   | --- | --- | --- | --- | --- |
@@ -255,12 +280,8 @@ tests.
   writes at the plain input rate the rise is 2% to 6%. Reads are assumed only for
   projection windows that share a prefix. Planned requests include check retries, and
   the old count was a maximum. Actual provider caching is not covered.
-- **Time.** See O-7.
-- **Setup notes.** The Python 3.14 environment, `uv` and the wheel check ran outside the
-  command sandbox, which blocks the uv cache lock and certificate checks. The first
-  wheel attempt inside it failed on certificates only.
 
-### Previous pass (source diff `37aada993431e29a`, tests `986109133e77b04e`), 2026-12-27
+### Earlier pass (source diff `37aada993431e29a`, tests `986109133e77b04e`), 2026-12-27
 
 The suite, package and T-4 results are superseded. T-1 and the replays stay valid,
 since no extraction, assembly, translation, proposing or projection file changed since.
@@ -330,7 +351,7 @@ Reproducers and probes ran in a scratch copy of the tests.
   and mounting the disk image ran outside the command sandbox. The images are
   detached and deleted.
 
-### Previous pass (source `7f91f11`, tests `dc9d443b0ce84caa`), 2026-12-26
+### Earlier pass (source `7f91f11`, tests `dc9d443b0ce84caa`), 2026-12-26
 
 The suite, lint and recovery-exclusion results are superseded. The diagnosis of the
 111 failures, the fault injection and the package results stay as evidence for
@@ -396,48 +417,43 @@ No major defect is open.
 
 - **T-1.** Numbers printed with a decimal comma or another script's decimal mark.
 - **T-4.** Copied, restored and moved folders resume.
-- **T-5.** New times, permissions or attributes on a run's files no longer stop it.
-  The previous reproducer passes, and the drafted test covers the same change.
+- **T-5.** New times, permissions or attributes on a run's files neither stop it nor
+  cost a request.
 - **O-1.** `estimate` works when `pdf_facts.json` is missing or damaged.
+- **O-7.** The time and disk reads of long documents. Files are read once per call, and
+  time grows in line with the page count.
+- **O-8.** No longer applies. The check it described is gone.
 
 ### Observations below the major threshold
 
 - **O-2.** Running one step alone on a finished folder removes `report.html` and
   hides the run record until the next full run, which is free.
   `measure(overwrite=True)` does the same. Nothing stale is shown.
-- **O-3.** A damaged survey is warned about twice in `run.json`. The I-76 message
-  is misleading. An output folder that is a symlink is refused. A correction made
-  only of a zero-width character still replaces a translation.
-
+- **O-3.** The I-76 message is misleading. An output folder that is a symlink is
+  refused. A correction made only of a zero-width character still replaces a
+  translation. The second warning about a damaged survey is gone.
 - **O-4.** Amounts with three decimals ending in zero lose support by design, such as
   `2.500` for 2.5. A correct verifier correction is then refused and the wrong value
   stays. The user approved this limit in the design. Documenter should state it.
 - **O-5.** A folder written before this change stops `load`, `run` and overwrite with
   "Cannot validate .../current.json", without suggesting a new folder. No
   compatibility is wanted.
-- **O-6.** An unchanged repeat of the 94-page `imnci` takes about 85 seconds and `load`
-  about 20. `99e9e9b` took 80 and 18. `3bf3db2` took 27 and 0.5. Timed once, with
-  three runs at the same time. The design names slower inspection of large documents
-  as a risk to measure, without a limit.
-- **O-7.** The file checks during a call make long documents slower, and the cost grows
-  with the square of the page count, because every request and write hashes every file
-  again. Results, requests and saved answers are unaffected. Same load, stand-in
-  provider without delay, against committed source `a32baeb`:
-
-  | Document | This source (s) | `a32baeb` (s) |
-  | --- | --- | --- |
-  | 30 pages, detailed images | 44.7 | 34.3 |
-  | 60 pages, detailed images | 103.5 | 69.3 |
-  | 100 pages, detailed images | 251.3 | 141.8 |
-  | 100 pages again, nothing to do | 37.1 | 28.4 |
-  | 100 blank pages | 91.4 | 57.6 |
-  | 50 blank pages, 52 MB PDF | 78.1 | 29.8 |
-
-  At 100 detailed pages the checks take 124 s and hash 70.8 GB. 120 pages did not finish
-  in 280 s, against 144 s. Each figure was timed once. The design sets no limit. Reviewer
-  may weigh it.
-- **O-8.** A hard link added to an input during a call changes its link count and stops
-  the run. Seen in the code, not tried.
+- **O-6.** `load` on the 94-page `imnci` takes 6 seconds, against 32 on `98405ac`. An
+  unchanged repeat takes about a minute, against about 85 seconds before, timed with
+  another replay running. The design sets no limit.
+- **O-9.** When answers cost more than forecast and the run stops at `max_cost`, it can
+  cancel a request whose answer is charged but not yet saved. The next run pays for
+  that answer again. With answers arriving together this happened in 12 of 12 stops,
+  one page break each. With answers spread out it cost up to two requests. `98405ac`
+  lost none in the first case and up to three in the last, so only the timing changed.
+  The ledger records every charge. The design allows it ("the job remains pending and
+  can cost again"), and `docs/src/content/docs/guides/models-and-providers.md` warns about requests in
+  flight when a run stops. `docs/src/content/docs/guides/reruns.md` says "you never pay twice", which
+  Documenter could qualify. Developer could let charged answers finish saving first.
+- **O-10.** The generated reference page `page-json.md` will show
+  `ForwardRef('PageAnswer | TextOnlyPageAnswer')` as the type of `answer`, from
+  `_type_name` in `scripts/generate_reference_docs.py`. It appears when the page is next
+  generated. Cosmetic, owned by Developer.
 
 ### Question for the Reviewer
 
@@ -448,8 +464,8 @@ No major defect is open.
 
 ### Evidence gaps
 
-- **G-1.** Closed by the recovery check above, which the user allowed on 2026-12-27.
-- **G-2.** Closed by the token and spend table above.
+- **G-1, G-2.** Closed on 2026-12-27 by the recovery check and the token and spend
+  table.
 - **G-3. No Windows or CI run on this source.** CI runs on pull requests to
   `main`.
 
@@ -473,8 +489,8 @@ additional cases.
 
 For the Reviewer:
 
-- Q-1 (column alignment in joined rows), O-7 (slower long documents) and AC-034 (live
-  runs on older source and prompts) need a judgment.
+- Q-1 (column alignment in joined rows), O-9 (answers charged again after a stop) and
+  AC-034 (live runs on older source and prompts) need a judgment.
 - G-3 stays open until CI runs on a pull request.
 - AC-035 is pending. Documenter owns the guides, examples and reference, including the
   "Up to N requests" line in `docs/src/content/docs/guides/costs.md` and the limit in O-4.
