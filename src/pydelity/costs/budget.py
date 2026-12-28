@@ -14,10 +14,10 @@ import asyncio
 import math
 
 from collections import Counter
-from collections.abc import AsyncGenerator, Callable, Generator, Sequence
+from collections.abc import AsyncGenerator, Callable, Generator, Iterable, Sequence
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from pathlib import Path
 from typing import Literal
@@ -39,6 +39,8 @@ from pydelity.costs.schemas import (
     MaxCostCheck,
     MaxCostWarning,
     StepEstimate,
+    _Job,
+    _RequestCost,
 )
 from pydelity.errors import (
     BudgetExceededError,
@@ -181,25 +183,6 @@ type OverMaxCostDecision = Callable[[MaxCostWarning], bool]
 
 
 @dataclass(frozen=True)
-class _Job:
-    """One producer or reviewer invocation within a step."""
-
-    agent: str
-    page_index: int | None = None
-    target: str | None = None
-
-    def _pending(self, *, answered: bool = False, verify: bool) -> list["_Job"]:
-        """Match the estimator's order, including a saved answer's review alone."""
-
-        jobs: list[_Job] = [] if answered else [self]
-        if verify:
-            jobs.append(
-                _Job(agent="verifier", page_index=self.page_index, target=self.target)
-            )
-        return jobs
-
-
-@dataclass(frozen=True)
 class _Replacement:
     """One additional invocation after a disclosed transport or context change."""
 
@@ -224,6 +207,39 @@ class _Request:
     step: str
 
 
+@dataclass(frozen=True, kw_only=True)
+class _RequestSize:
+    """A measured request or a rough estimate made before its job is known."""
+
+    _job: _Job | None = field(compare=False, default=None, repr=False)
+
+    def _cost(
+        self,
+        expected_usd: Decimal | None,
+        *,
+        deferred: bool = False,
+        reason: str = "",
+        review: bool = False,
+    ) -> _RequestCost:
+        """Keep a review on the same page and target as its producer."""
+
+        job = self._job
+        if review and job is not None:
+            job = replace(job, agent="verifier")
+        return _RequestCost(
+            deferred=deferred, expected_usd=expected_usd, job=job, reason=reason
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class _SurveyRequestSize(_RequestSize):
+    """Prompt lengths for one whole survey or range, omitting saved roles."""
+
+    page_count: int
+    prompt_chars: int | None
+    verifier_chars: int | None
+
+
 class _Grant:
     """Keep one decision separate from subsequent forecasts and budget overrides."""
 
@@ -240,7 +256,7 @@ class _Grant:
         self._pending: dict[_Job, Decimal | None] = {}
         # Forecasting a split does not authorize its replacement requests.
         self._parts: dict[_Job, Decimal | None] = {}
-        self._later: tuple[Decimal | None, ...] = ()
+        self._later: tuple[_RequestCost, ...] = ()
         self._attempts: dict[object, tuple[_Job, str, int]] = {}
         self._completed: set[tuple[str, _Job, str]] = set()
         self._started: set[tuple[_Job, str]] = set()
@@ -321,8 +337,8 @@ class _Grant:
 
         # A saved review can replace a producer. Spare calls for one kind of
         # work cannot authorize a different kind, even at the same total.
-        before = Counter(reason for reason, _ in original._work)
-        after = Counter(reason for reason, _ in estimate._work)
+        before = Counter(cost.reason for cost in original._work)
+        after = Counter(cost.reason for cost in estimate._work)
         if any(reason not in original.conditions for reason in after - before):
             raise _outside_plan()
 
@@ -369,7 +385,7 @@ class _Grant:
         if self._scope() != (self._config, self._pdf, self._selected, self._run_id):
             raise _outside_plan()
 
-    def _check_targets(self, jobs: Sequence[_Job]) -> None:
+    def _check_targets(self, jobs: Iterable[_Job]) -> None:
         """Respect page selection and the enabled roles for each concrete plan."""
 
         step = self._steps[self._step]
@@ -421,7 +437,7 @@ class _Grant:
             [
                 *self._pending.values(),
                 *self._parts.values(),
-                *self._later,
+                *(cost.expected_usd for cost in self._later),
                 *(s.expected_usd for s in self._remaining.values()),
             ]
         )
@@ -466,10 +482,9 @@ class _Grant:
         self,
         *,
         chains: dict[str, tuple[int, ...]] | None,
-        jobs: Sequence[_Job],
         step: str,
     ) -> None:
-        """Bind the approved count to the targets the execution planner selected."""
+        """Admit only the priced jobs ready at this point in the step."""
 
         self._check_scope()
         if step not in self._remaining:
@@ -483,18 +498,27 @@ class _Grant:
         self._started.clear()
         if chains is not None:
             self._chains = chains
-        self._check_targets(jobs)
-        if (
-            len(set(jobs)) != len(jobs)
-            or len(jobs) * self._limit() > forecast.planned_requests
-        ):
-            raise _outside_plan()
-        prices = tuple(price for _, price in forecast._work)
-        if len(jobs) > len(prices):
-            raise _outside_plan()
-        self._pending = dict(zip(jobs, prices[: len(jobs)], strict=True))
+        self._pending, self._later = self._prices(forecast)
         self._parts.clear()
-        self._later = prices[len(jobs) :]
+
+    def _prices(
+        self, estimate: StepEstimate
+    ) -> tuple[dict[_Job, Decimal | None], tuple[_RequestCost, ...]]:
+        """Separate dependent forecasts without relying on the order of requests."""
+
+        if len(estimate._work) * self._limit() != estimate.planned_requests:
+            raise _outside_plan()
+        ready: dict[_Job, Decimal | None] = {}
+        later = []
+        for cost in estimate._work:
+            if cost.job is None or cost.deferred:
+                later.append(cost)
+            elif cost.job in ready:
+                raise _outside_plan()
+            else:
+                ready[cost.job] = cost.expected_usd
+        self._check_targets(ready)
+        return ready, tuple(later)
 
     def _refresh(
         self, estimate: StepEstimate, *, following: Sequence[StepEstimate]
@@ -545,28 +569,25 @@ class _Grant:
         self._remaining[name] = estimate.model_copy(deep=True)
         return previous != estimate
 
-    def _split(
-        self, parent: _Job, *, children: dict[_Job, StepEstimate]
-    ) -> StepEstimate:
+    def _split(self, parent: _Job, *, children: StepEstimate) -> StepEstimate:
         """Add newly planned ranges or windows and retire any replaced review."""
 
         self._check_scope()
         step = self._steps[self._step]
         condition = _SURVEY_RANGES if self._step == "survey" else _CHAIN_WINDOWS
         if (
-            condition not in step.conditions
+            children.name != self._step
+            or children.model != step.model
+            or condition not in step.conditions
             or step.requests_max is not None
             or not any(job == parent for job, _ in self._started)
         ):
             raise _outside_plan()
 
+        prices, later = self._prices(children)
+        if later:
+            raise _outside_plan()
         self._drop_review(page_index=parent.page_index, target=parent.target)
-        prices: dict[_Job, Decimal | None] = {}
-        for child, estimate in children.items():
-            jobs = child._pending(
-                answered=child.agent == "verifier", verify=estimate.verifier
-            )
-            prices.update(zip(jobs, (cost for _, cost in estimate._work), strict=True))
         if condition == _CHAIN_WINDOWS and parent.target is not None:
             # A chain supplies its entire remaining forecast after each
             # change. Replace it under the same lock as the new prices.
@@ -575,10 +596,10 @@ class _Grant:
         return _step_estimate(
             check_retries=self._limit() - 1,
             conditions=[condition],
-            expected=list(prices.values()),
             model=step.model,
             name=self._step,
             verify=step.verifier,
+            work=children._work,
         )
 
 
@@ -938,23 +959,22 @@ def _share_of(cost: Decimal | None, share: Decimal) -> Decimal | None:
 
 def _step_estimate(  # noqa: PLR0913 - the step, its pending work and its settings
     *,
-    branches: Sequence[str] = (),
     breaks: int | None = None,
     check_retries: int,
     conditions: list[str],
-    expected: Sequence[Decimal | None],
     model: str,
     name: str,
     pages: int | None = None,
     verify: bool,
+    work: Sequence[_RequestCost],
 ) -> StepEstimate:
     """Count each priced or unpriced first attempt with its own check retries."""
 
-    planned = len(expected) * (1 + check_retries)
+    planned = len(work) * (1 + check_retries)
     estimate = StepEstimate(
         breaks=breaks,
         conditions=[],
-        expected_usd=_sum_or_none(expected),
+        expected_usd=_sum_or_none([cost.expected_usd for cost in work]),
         model=model,
         name=name,
         pages=pages,
@@ -963,16 +983,8 @@ def _step_estimate(  # noqa: PLR0913 - the step, its pending work and its settin
         reused=planned == 0,
         verifier=verify and planned > 0,
     )._conditional(reasons=conditions, verify=verify)
-    if not _EXECUTING.get():
-        return estimate
-    if not branches:
-        reason = {
-            "page_breaks": _CHANGED_BREAKS,
-            "projection": _PROJECTION_WINDOWS,
-            "schema": _CHANGED_SCHEMA,
-        }.get(name, "")
-        branches = [reason] * len(expected)
-    estimate._work = tuple(zip(branches, expected, strict=True))
+    if _EXECUTING.get():
+        estimate._work = tuple(work)
     return estimate
 
 
@@ -1019,80 +1031,55 @@ def _sum_or_none(costs: Sequence[Decimal | None]) -> Decimal | None:
 def _survey_estimate(
     *,
     config: Config,
-    requests: Sequence[tuple[int, int | None, int | None]],
+    requests: Sequence[_SurveyRequestSize],
     split: bool,
 ) -> StepEstimate:
-    """Price just the outstanding producers and reviews in dispatch order.
-
-    Each entry gives the page count and the two rendered prompt lengths.
-    A missing length skips that role. A review alone includes the actual
-    proposal in its length.
-    """
-
-    expected: list[Decimal | None] = []
-    conditions = [_PDF_TRANSPORT] if requests else []
-    if any(count > 1 for count, _, _ in requests):
-        conditions.append(_SURVEY_RANGES)
-    if requests and split:
-        conditions.append(_SURVEY_PREFIX)
-    for count, producer, review in requests:
-        expected.extend(
-            _survey_prices(
-                config=config,
-                page_count=count,
-                prompt_chars=producer,
-                verifier_chars=review,
-            )
-        )
-    return _step_estimate(
-        branches=[_SURVEY_PREFIX] * len(expected) if split else (),
-        check_retries=config.advanced.survey.check_retries,
-        conditions=conditions,
-        expected=expected,
-        model=config.survey_model.setting,
-        name="survey",
-        verify=config.verify_survey,
-    )
-
-
-def _survey_prices(
-    *,
-    config: Config,
-    page_count: int,
-    prompt_chars: int | None,
-    verifier_chars: int | None,
-) -> list[Decimal | None]:
-    """Estimate the first attempts for one whole survey or range."""
+    """Price each pending range, including the proposal in a review alone."""
 
     model = config.survey_model.setting
     settings = config.advanced.survey
     longest = settings.max_output_tokens
-    pdf_tokens = page_count * config.survey_model.profile.pdf_tokens_per_page
-    expected: list[Decimal | None] = []
-    answer_tokens = 0
-    if prompt_chars is not None:
-        survey_input = pdf_tokens + math.ceil(prompt_chars / PROMPT_CHARS_PER_TOKEN)
-        answer_tokens = min(longest, TYPICAL_OUTPUT_TOKENS)
-        expected.append(
-            _price(
+    conditions = [_PDF_TRANSPORT] if requests else []
+    if any(size.page_count > 1 for size in requests):
+        conditions.append(_SURVEY_RANGES)
+    if requests and split:
+        conditions.append(_SURVEY_PREFIX)
+
+    work = []
+    reason = _SURVEY_PREFIX if split else ""
+    for size in requests:
+        pdf_tokens = size.page_count * config.survey_model.profile.pdf_tokens_per_page
+        answer = 0
+        if size.prompt_chars is not None:
+            answer = min(longest, TYPICAL_OUTPUT_TOKENS)
+            price = _price(
                 config=config,
-                input_tokens=survey_input,
+                input_tokens=pdf_tokens
+                + math.ceil(size.prompt_chars / PROMPT_CHARS_PER_TOKEN),
                 model=model,
-                output_tokens=answer_tokens,
+                output_tokens=answer,
             )
-        )
-    if verifier_chars is not None:
-        verifier_input = pdf_tokens + math.ceil(verifier_chars / PROMPT_CHARS_PER_TOKEN)
-        expected.append(
-            _price(
+            work.append(size._cost(expected_usd=price, reason=reason))
+        if size.verifier_chars is not None:
+            chars = size.verifier_chars
+            price = _price(
                 config=config,
-                input_tokens=verifier_input + answer_tokens,
+                input_tokens=pdf_tokens
+                + math.ceil(chars / PROMPT_CHARS_PER_TOKEN)
+                + answer,
                 model=model,
                 output_tokens=min(longest, TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS),
             )
-        )
+            work.append(size._cost(expected_usd=price, reason=reason, review=True))
 
-    return expected
+    return _step_estimate(
+        check_retries=settings.check_retries,
+        conditions=conditions,
+        model=model,
+        name="survey",
+        verify=config.verify_survey,
+        work=work,
+    )
 
 
 def _unpriced_message(model: str) -> str:
@@ -1116,7 +1103,7 @@ def _unpriced_message(model: str) -> str:
 
 
 @dataclass(frozen=True)
-class AssemblyRequestSize:
+class AssemblyRequestSize(_RequestSize):
     """How large a request of assembly, translation or the domain schema is.
 
     It is for their estimates.
@@ -1145,6 +1132,42 @@ class AssemblyRequestSize:
     pdf_pages: int
     review_chars: int | None = None
 
+    def _costs(  # noqa: PLR0913 - the request's usage and cache assumptions
+        self,
+        *,
+        answer: int,
+        cold: bool = True,
+        config: Config,
+        deferred: bool = False,
+        input_tokens: int,
+        model: str,
+        reason: str,
+        share: Decimal | None = None,
+        verify: bool,
+    ) -> list[_RequestCost]:
+        """Price a producer and its review, or just the review of a saved answer."""
+
+        work = []
+        for review in (False, True):
+            if (review and not verify) or (not review and self.answered):
+                continue
+            extra = self.review_tokens(answer) if review else 0
+            price = _price(
+                cold=cold,
+                config=config,
+                input_tokens=input_tokens + extra,
+                model=model,
+                output_tokens=answer,
+            )
+            if share is not None:
+                price = _share_of(cost=price, share=share)
+            work.append(
+                self._cost(
+                    deferred=deferred, expected_usd=price, reason=reason, review=review
+                )
+            )
+        return work
+
     def review_tokens(self, typical: int) -> int:
         """Use the saved review text when available."""
         if self.review_chars is None:
@@ -1153,7 +1176,7 @@ class AssemblyRequestSize:
 
 
 @dataclass(frozen=True)
-class BreakRequestSize:
+class BreakRequestSize(_RequestSize):
     """How large one break's request is, for the page-break verification estimate.
 
     Attributes
@@ -1174,7 +1197,7 @@ class BreakRequestSize:
 
 
 @dataclass(frozen=True)
-class PageRequestSize:
+class PageRequestSize(_RequestSize):
     """How large one page's requests are, for the page extraction estimate.
 
     Attributes
@@ -1441,7 +1464,6 @@ class SpendGuard:
         *,
         chains: dict[str, tuple[int, ...]] | None = None,
         estimate: StepEstimate | None = None,
-        jobs: Sequence[_Job],
         reason: str = "",
         step: str,
     ) -> None:
@@ -1450,7 +1472,7 @@ class SpendGuard:
         async with self._lock:
             grant = self._approved()
             changed = estimate is not None and grant._revise(estimate)
-            grant._plan(chains=chains, jobs=jobs, step=step)
+            grant._plan(chains=chains, step=step)
             if changed and estimate is not None:
                 await self._check_change([estimate], reason=reason)
 
@@ -1475,11 +1497,11 @@ class SpendGuard:
             changed = self._approved()._refresh(estimate, following=following)
             await self._check_change(changed, reason=reason)
 
-    async def _split(self, parent: _Job, *, children: dict[_Job, StepEstimate]) -> None:
+    async def _split(self, parent: _Job, *, children: StepEstimate) -> None:
         """Check the forecast before sending any new range or window."""
 
         async with self._lock:
-            estimate = self._approved()._split(parent, children=children)
+            estimate = self._approved()._split(children=children, parent=parent)
             if estimate.name == "survey":
                 reason = "Splitting the survey into two page ranges"
             elif parent.agent == "verifier":
@@ -1584,7 +1606,7 @@ class SpendGuard:
 
 
 @dataclass(frozen=True)
-class WindowRequestSize:
+class WindowRequestSize(_RequestSize):
     """How large one projection window's requests are, for projection's estimate.
 
     Attributes
@@ -1702,49 +1724,36 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
 
     outlines = [] if outline is None else [outline]
 
+    # Decisions can change the chains. Both can change the outline and wording.
+    defer_text = bool(decisions or chains)
     whole = Decimal(1)
-    expected: list[Decimal | None] = []
-    branches: list[str] = []
-    for sizes, typical, share, reason in (
-        (decisions, TYPICAL_DECISION_OUTPUT_TOKENS, whole, _BREAK_DISAGREEMENT),
-        (chains, TYPICAL_CHAIN_OUTPUT_TOKENS, whole, _CHAIN_COUNT),
+    work = []
+    for sizes, typical, share, reason, deferred in (
+        (decisions, TYPICAL_DECISION_OUTPUT_TOKENS, whole, _BREAK_DISAGREEMENT, False),
+        (chains, TYPICAL_CHAIN_OUTPUT_TOKENS, whole, _CHAIN_COUNT, bool(decisions)),
         (
             possible_chains,
             TYPICAL_CHAIN_OUTPUT_TOKENS,
             TYPICAL_CHAIN_BREAK_SHARE,
             _CHAIN_COUNT,
+            True,
         ),
-        (outlines, TYPICAL_OUTLINE_OUTPUT_TOKENS, whole, _JOINED_OUTLINE),
-        (plain, TYPICAL_PLAIN_OUTPUT_TOKENS, whole, _JOINED_PLAIN),
+        (outlines, TYPICAL_OUTLINE_OUTPUT_TOKENS, whole, _JOINED_OUTLINE, defer_text),
+        (plain, TYPICAL_PLAIN_OUTPUT_TOKENS, whole, _JOINED_PLAIN, defer_text),
     ):
-        answer = min(longest, typical)
         for size in sizes:
-            request = input_tokens(size)
-            if not size.answered:
-                expected.append(
-                    _share_of(
-                        _price(
-                            config=config,
-                            input_tokens=request,
-                            model=model,
-                            output_tokens=answer,
-                        ),
-                        share,
-                    )
+            work.extend(
+                size._costs(
+                    answer=min(longest, typical),
+                    config=config,
+                    deferred=deferred,
+                    input_tokens=input_tokens(size),
+                    model=model,
+                    reason=reason,
+                    share=share,
+                    verify=verify,
                 )
-            if verify:
-                expected.append(
-                    _share_of(
-                        _price(
-                            config=config,
-                            input_tokens=request + size.review_tokens(answer),
-                            model=model,
-                            output_tokens=answer,
-                        ),
-                        share,
-                    )
-                )
-        branches.extend([reason] * (len(expected) - len(branches)))
+            )
     conditions = _assembly_conditions(
         chains=chains,
         changing_links=bool(decisions or possible_decisions or possible_chains),
@@ -1754,13 +1763,12 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
     if possible_decisions:
         conditions.append(_BREAK_DISAGREEMENT)
     return _step_estimate(
-        branches=branches,
         check_retries=settings.check_retries,
         conditions=conditions,
-        expected=expected,
         model=model,
         name="assembly",
         verify=verify,
+        work=work,
     )
 
 
@@ -1800,7 +1808,7 @@ def estimate_extraction(
     image_tokens = config.extraction_model.profile.image_tokens
     verify = config.verify_extraction
 
-    expected: list[Decimal | None] = []
+    work = []
     for page in pages:
         extractor_input = (
             math.ceil(page.extractor_chars / PROMPT_CHARS_PER_TOKEN)
@@ -1812,14 +1820,13 @@ def estimate_extraction(
             + math.ceil(page.text_chars / TEXT_CHARS_PER_OUTPUT_TOKEN),
         )
         if not page.review_only:
-            expected.append(
-                _price(
-                    config=config,
-                    input_tokens=extractor_input,
-                    model=model,
-                    output_tokens=answer,
-                )
+            price = _price(
+                config=config,
+                input_tokens=extractor_input,
+                model=model,
+                output_tokens=answer,
             )
+            work.append(page._cost(price))
         if not verify:
             continue
 
@@ -1829,26 +1836,25 @@ def estimate_extraction(
             + page.images * image_tokens
             + marked
         )
-        expected.append(
-            _price(
-                config=config,
-                input_tokens=verifier_input
-                if page.review_only
-                else verifier_input + answer,
-                model=model,
-                output_tokens=min(longest, TYPICAL_VERDICT_OUTPUT_TOKENS),
-                uncached_tokens=marked,
-            )
+        price = _price(
+            config=config,
+            input_tokens=verifier_input
+            if page.review_only
+            else verifier_input + answer,
+            model=model,
+            output_tokens=min(longest, TYPICAL_VERDICT_OUTPUT_TOKENS),
+            uncached_tokens=marked,
         )
+        work.append(page._cost(expected_usd=price, review=True))
 
     return _step_estimate(
         check_retries=settings.check_retries,
         conditions=[],
-        expected=expected,
         model=model,
         name="extraction",
         pages=len(pages),
         verify=verify,
+        work=work,
     )
 
 
@@ -1887,27 +1893,29 @@ def estimate_page_breaks(
     image_tokens = 2 * choice.profile.image_tokens
     verify = any(size.verifier for size in breaks)
 
-    expected: list[Decimal | None] = []
+    work = []
     for size in breaks:
-        input_tokens = math.ceil(size.chars / PROMPT_CHARS_PER_TOKEN) + image_tokens
-        agents = int(size.judge) + int(size.verifier)
-        expected += agents * [
-            _price(
-                config=config,
-                input_tokens=input_tokens,
-                model=model,
-                output_tokens=min(longest, TYPICAL_BREAK_OUTPUT_TOKENS),
+        price = _price(
+            config=config,
+            input_tokens=math.ceil(size.chars / PROMPT_CHARS_PER_TOKEN) + image_tokens,
+            model=model,
+            output_tokens=min(longest, TYPICAL_BREAK_OUTPUT_TOKENS),
+        )
+        if size.judge:
+            work.append(size._cost(expected_usd=price, reason=_CHANGED_BREAKS))
+        if size.verifier:
+            work.append(
+                size._cost(expected_usd=price, reason=_CHANGED_BREAKS, review=True)
             )
-        ]
 
     return _step_estimate(
         breaks=len(breaks),
         check_retries=settings.check_retries,
         conditions=[],
-        expected=expected,
         model=model,
         name="page_breaks",
         verify=verify,
+        work=work,
     )
 
 
@@ -1945,7 +1953,7 @@ def estimate_projection(
     model = config.projection_model.setting
     settings = config.advanced.projection
     verify = config.verify_projection
-    expected: list[Decimal | None] = []
+    work = []
     prefixes: Counter[tuple[bool, str | None, int]] = Counter()
     for window in windows:
         own = math.ceil(window.own_chars / PROMPT_CHARS_PER_TOKEN)
@@ -1974,23 +1982,26 @@ def estimate_projection(
             shared = math.ceil(chars / PROMPT_CHARS_PER_TOKEN)
             warm = prefixes[key] >= settings.concurrent_requests
             prefixes[key] += 1
-            expected.append(
-                _price(
-                    cache_read_tokens=shared if warm else 0,
-                    config=config,
-                    input_tokens=shared + own + extra,
-                    model=model,
-                    output_tokens=answer,
+            price = _price(
+                cache_read_tokens=shared if warm else 0,
+                config=config,
+                input_tokens=shared + own + extra,
+                model=model,
+                output_tokens=answer,
+            )
+            work.append(
+                window._cost(
+                    expected_usd=price, reason=_PROJECTION_WINDOWS, review=review
                 )
             )
 
     return _step_estimate(
         check_retries=settings.check_retries,
         conditions=[],
-        expected=expected,
         model=model,
         name="projection",
         verify=verify,
+        work=work,
     )
 
 
@@ -2094,9 +2105,7 @@ def estimate_schema(
     model = choice.setting
     settings = config.advanced.schema
     verify = config.verify_schema
-    asked = size is not None and not size.answered
-    reviewed = size is not None and verify
-    expected: list[Decimal | None] = []
+    work = []
     if size is not None:
         typical = (
             TYPICAL_PROPOSAL_OUTPUT_TOKENS
@@ -2112,34 +2121,23 @@ def estimate_schema(
             + size.images * choice.profile.image_tokens
             + size.pdf_pages * typical_pdf
         )
-        if asked:
-            expected.append(
-                _price(
-                    cold=False,
-                    config=config,
-                    input_tokens=request,
-                    model=model,
-                    output_tokens=answer,
-                )
-            )
-        if reviewed:
-            expected.append(
-                _price(
-                    cold=False,
-                    config=config,
-                    input_tokens=request + size.review_tokens(answer),
-                    model=model,
-                    output_tokens=answer,
-                )
-            )
+        work = size._costs(
+            answer=answer,
+            cold=False,
+            config=config,
+            input_tokens=request,
+            model=model,
+            reason=_CHANGED_SCHEMA,
+            verify=verify,
+        )
 
     return _step_estimate(
         check_retries=settings.check_retries,
-        conditions=[_PDF_TRANSPORT, _TEXT_FALLBACK] if expected else [],
-        expected=expected,
+        conditions=[_PDF_TRANSPORT, _TEXT_FALLBACK] if work else [],
         model=model,
         name="schema",
         verify=verify,
+        work=work,
     )
 
 
@@ -2187,7 +2185,12 @@ def estimate_survey(
         requests=[]
         if reused
         else [
-            (page_count, prompt_chars, verifier_chars if config.verify_survey else None)
+            _SurveyRequestSize(
+                _job=_Job(agent="surveyor"),
+                page_count=page_count,
+                prompt_chars=prompt_chars,
+                verifier_chars=verifier_chars if config.verify_survey else None,
+            )
         ],
         split=False,
     )
@@ -2235,45 +2238,33 @@ def estimate_translation(
     longest = settings.max_output_tokens
     verify = config.verify_translation
 
-    expected: list[Decimal | None] = []
-    branches: list[str] = []
-    for sizes, typical, reason in (
-        (translations, TYPICAL_TRANSLATION_OUTPUT_TOKENS, _TRANSLATION_BATCHES),
-        (plain, TYPICAL_PLAIN_OUTPUT_TOKENS, _TRANSLATED_PLAIN),
+    work = []
+    for sizes, typical, reason, deferred in (
+        (translations, TYPICAL_TRANSLATION_OUTPUT_TOKENS, _TRANSLATION_BATCHES, False),
+        (plain, TYPICAL_PLAIN_OUTPUT_TOKENS, _TRANSLATED_PLAIN, bool(translations)),
     ):
-        answer = min(longest, typical)
         for size in sizes:
-            tokens = math.ceil(size.chars / PROMPT_CHARS_PER_TOKEN)
-            if not size.answered:
-                expected.append(
-                    _price(
-                        config=config,
-                        input_tokens=tokens,
-                        model=model,
-                        output_tokens=answer,
-                    )
+            work.extend(
+                size._costs(
+                    answer=min(longest, typical),
+                    config=config,
+                    deferred=deferred,
+                    input_tokens=math.ceil(size.chars / PROMPT_CHARS_PER_TOKEN),
+                    model=model,
+                    reason=reason,
+                    verify=verify,
                 )
-            if verify:
-                expected.append(
-                    _price(
-                        config=config,
-                        input_tokens=tokens + size.review_tokens(answer),
-                        model=model,
-                        output_tokens=answer,
-                    )
-                )
-        branches.extend([reason] * (len(expected) - len(branches)))
+            )
     conditions = []
     if translations and config.plain_text:
         conditions.append(_TRANSLATED_PLAIN)
     return _step_estimate(
-        branches=branches,
         check_retries=settings.check_retries,
         conditions=conditions,
-        expected=expected,
         model=model,
         name="translation",
         verify=verify,
+        work=work,
     )
 
 

@@ -107,7 +107,6 @@ from pydelity.costs.budget import (
     _dependent_estimates,
     _format_accounting,
     _Grant,
-    _Job,
     _Scope,
     estimate_assembly,
     estimate_extraction,
@@ -120,7 +119,7 @@ from pydelity.costs.budget import (
     format_usd,
 )
 from pydelity.costs.ledger import LEDGER_FILE_NAME, Ledger
-from pydelity.costs.schemas import Accounting, CostEstimate, StepEstimate
+from pydelity.costs.schemas import Accounting, CostEstimate, StepEstimate, _Job
 from pydelity.errors import (
     BudgetExceededError,
     ConfigError,
@@ -1211,16 +1210,7 @@ async def _ask_projection_model(
         step=_PROJECTION_STEP,
         step_settings=settings,
     ) as model:
-        await run.guard._plan(
-            jobs=[
-                job
-                for planned in plan.pending
-                for job in _Job(
-                    agent="projector", target=planned.request.window.id
-                )._pending(answered=planned.saved is not None, verify=plan.verify)
-            ],
-            step=_PROJECTION_STEP,
-        )
+        await run.guard._plan(step=_PROJECTION_STEP)
         return await make_projection(
             plan,
             config=config,
@@ -1286,13 +1276,7 @@ async def _ask_schema_model(
         step=_SCHEMA_STEP,
         step_settings=settings,
     ) as model:
-        agent = "proposer" if plan.source.schema is None else "mapper"
-        await run.guard._plan(
-            jobs=_Job(agent=agent)._pending(
-                answered=not plan.asks_answer, verify=plan.verify
-            ),
-            step=_SCHEMA_STEP,
-        )
+        await run.guard._plan(step=_SCHEMA_STEP)
         return await make_schema(
             plan,
             config=config,
@@ -2008,19 +1992,7 @@ async def _extraction(
             step=_EXTRACTION_STEP,
             step_settings=settings,
         ) as model:
-            await run.guard._plan(
-                jobs=[
-                    job
-                    for page in to_extract
-                    for job in _Job(
-                        agent="extractor", page_index=page.page_index
-                    )._pending(
-                        answered=page.producer is not None,
-                        verify=config.verify_extraction,
-                    )
-                ],
-                step=_EXTRACTION_STEP,
-            )
+            await run.guard._plan(step=_EXTRACTION_STEP)
             await extract_pages(
                 model=StepModel(
                     choice=config.extraction_model,
@@ -2200,12 +2172,7 @@ async def _judge_breaks(
         step=_BREAKS_STEP,
         step_settings=settings,
     ) as model:
-        jobs = [
-            _Job(agent=agent, page_index=one.earlier_page_index)
-            for one in to_judge
-            for agent in one._jobs
-        ]
-        await run.guard._plan(jobs=jobs, step=_BREAKS_STEP)
+        await run.guard._plan(step=_BREAKS_STEP)
         await verify_breaks(
             breaks=to_judge,
             model=BreakStepModel(
@@ -3177,6 +3144,7 @@ def _planned_schema_estimate(
         prompts = mapping_request(plan.pack, instructions=instructions, schema=schema)
         answer_format = MappingAnswer.model_json_schema()
     size = AssemblyRequestSize(
+        _job=_Job(agent="proposer" if schema is None else "mapper"),
         answered=not plan.asks_answer,
         chars=len(prompts.system_message)
         + len(prompts.user_message)
@@ -4250,14 +4218,7 @@ async def _survey(
             step=_SURVEY_STEP,
             step_settings=config.advanced.survey,
         ) as model:
-            await run.guard._plan(
-                jobs=(
-                    _Job(agent="surveyor")._pending(verify=config.verify_survey)
-                    if plan is None
-                    else plan.jobs()
-                ),
-                step=_SURVEY_STEP,
-            )
+            await run.guard._plan(step=_SURVEY_STEP)
             run.survey, step.transport = await run_survey(
                 config=config,
                 facts=run.facts,

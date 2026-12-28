@@ -37,6 +37,7 @@ from pydantic import TypeAdapter
 # Package Library
 from pydelity.config.schemas import Config, is_language_tag, standard_language_tag
 from pydelity.costs.budget import PageRequestSize, _progress_cost
+from pydelity.costs.schemas import _Job
 from pydelity.errors import PdfError
 from pydelity.extracting import llm, rendering, validators
 from pydelity.extracting.llm import (
@@ -2228,14 +2229,15 @@ def request_sizes(
             added += len(VISIBLE_TARGET) + len(SUPPLEMENT) + 1
         sizes.append(
             PageRequestSize(
+                _job=_Job(agent=llm.EXTRACTOR, page_index=page.page_index),
                 extractor_chars=len(extractor.system_message)
                 + len(extractor.user_message)
                 + added
                 + answer_format,
                 images=1 + len(page.neighbors) + int(extra),
                 marked_chars=_MARKED_CHARS,
-                text_chars=text.chars,
                 review_only=page.producer is not None,
+                text_chars=text.chars,
                 verifier_chars=verifier_chars + added + verdict_format,
             )
         )

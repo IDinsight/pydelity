@@ -124,6 +124,8 @@ from pydelity.schema_versions import (
     SCHEMA_NOTES_SCHEMA_VERSION,
 )
 from pydelity.utils.answers import (
+    _matching_pdf_review,
+    _PdfSubmission,
     _select_answer,
     answer_file_name,
     clear_answers,
@@ -132,7 +134,7 @@ from pydelity.utils.answers import (
 from pydelity.utils.check_retries import mark_kept
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import load_model, write_model_atomic
-from pydelity.utils.fingerprints import _Producer, _Review, fingerprint, prompt_hash
+from pydelity.utils.fingerprints import fingerprint, prompt_hash
 from pydelity.utils.pdf import PdfInfo
 from pydelity.utils.text import page_span
 
@@ -162,14 +164,6 @@ SCHEMA_NOTES_FILE_NAME = "schema_notes.json"
 
 # The proposed schema's file name in the output folder.
 SCHEMA_PROPOSED_FILE_NAME = "schema_proposed.json"
-
-
-@dataclass(frozen=True)
-class _Submission:
-    """The intact answer file and the proof available for each request."""
-
-    file: _SchemaFile
-    records: list[_Review | None]
 
 
 async def _ask(
@@ -999,7 +993,9 @@ def _settings(config: Config) -> SchemaSettings:
     )
 
 
-def _submissions(folder: Path, *, mapping: bool, quiet: bool) -> dict[str, _Submission]:
+def _submissions(
+    folder: Path, *, mapping: bool, quiet: bool
+) -> dict[str, _PdfSubmission[_SchemaFile]]:
     """Open owned schema answers with independent producer and review records."""
 
     sources = {}
@@ -1023,7 +1019,7 @@ def _submissions(folder: Path, *, mapping: bool, quiet: bool) -> dict[str, _Subm
             file.inputs.prompt_version == PROMPT_VERSION
             and file.schema_version == SCHEMA_ANSWER_SCHEMA_VERSION
         ):
-            sources[file.fingerprint] = _Submission(file=file, records=records)
+            sources[file.fingerprint] = _PdfSubmission(file=file, records=records)
     return sources
 
 
@@ -1140,7 +1136,7 @@ class SchemaPlan:
     """
 
     _request: _SchemaRequest
-    _sources: Mapping[str, _Submission]
+    _sources: Mapping[str, _PdfSubmission[_SchemaFile]]
     document: DocumentFile
     notes: SchemaNotesFile | None
     saved: _SchemaFile | None
@@ -1163,44 +1159,14 @@ class SchemaPlan:
 
     @property
     def _current(self) -> bool:
-        """Require the selected result and its complete history in the same file."""
+        """Check whether publication can reuse the selected file."""
 
         if self.saved is None:
             return not self.asks_answer
-        key = self.saved.fingerprint
-        source = self._sources.get(key)
-        return (
-            source is not None
-            and source.file == self.saved
-            and all(source.records)
-            and self._review_key in (None, key)
+        source = self._sources.get(self.saved.fingerprint)
+        return source is not None and source.holds(
+            file=self.saved, review_key=self._review_key
         )
-
-    def _matching_review(
-        self, original: _SchemaFile
-    ) -> tuple[str | None, _SchemaReview | None]:
-        """Compare the submitted answer and the reviewer's own rendered request."""
-
-        proposal = prompt_hash(original.answer)
-        prompts: dict[bool, str] = {}
-        for key in sorted(self._sources, key=lambda key: key != original.fingerprint):
-            source = self._sources[key]
-            review = source.file.verification
-            if review is None:
-                continue
-            record = source.records[1]
-            if record is None or record.proposal_sha256 != proposal:
-                continue
-            as_text = review.pdf_sha256 is None
-            if as_text not in prompts:
-                shown = review_text(
-                    original.answer,
-                    failures={c.name: c.failures for c in original.checks},
-                )
-                prompts[as_text] = self._request._prompt(as_text=as_text, review=shown)
-            if record.prompt_sha256 == prompts[as_text]:
-                return key, review
-        return None, None
 
     def _notes(self) -> SchemaNotesFile:
         """Build the kept destinations once for each checked set of inputs."""
@@ -1263,7 +1229,12 @@ class SchemaPlan:
                 attempts=attempts, failures=self._check(answer, correction=True)
             )
 
-        key, review = self._matching_review(original)
+        key, review = _matching_pdf_review(
+            original=original,
+            render=review_text,
+            request=self._request,
+            sources=self._sources,
+        )
         selected = _select_answer(
             check=check,
             check_retries=self.inputs.settings.check_retries,
@@ -1298,12 +1269,12 @@ class SchemaPlan:
         for as_text in (False, True):
             key = self._request._prompt(as_text=as_text, review=None)
             source = self._sources.get(key)
-            if source is None or source.file.inputs != (
-                self.text_inputs if as_text else self.inputs
-            ):
+            if source is None:
                 continue
-            producer = source.records[0]
-            if not isinstance(producer, _Producer) or producer.prompt_sha256 != key:
+            producer = source.producer(
+                inputs=self.text_inputs if as_text else self.inputs, key=key
+            )
+            if producer is None:
                 continue
             file = source.file
             checks = check_results(

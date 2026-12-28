@@ -4,6 +4,7 @@ Money is a `decimal.Decimal` in US dollars. In JSON files it is written as a num
 """
 
 # Standard Library
+from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal, Self
@@ -20,10 +21,31 @@ type Money = Annotated[
 ]
 
 
+@dataclass(frozen=True)
+class _Job:
+    """One producer or reviewer invocation within a step."""
+
+    agent: str
+    page_index: int | None = None
+    target: str | None = None
+
+
 class _Record(BaseModel):
     """Base for the cost records."""
 
     model_config = ConfigDict(use_attribute_docstrings=True)
+
+
+@dataclass(frozen=True, kw_only=True)
+class _RequestCost:
+    """A first attempt, possibly forecast before its target is known."""
+
+    # A revised estimate can change targets without changing the disclosed
+    # amounts or conditions. Admission always uses the job itself as the key.
+    expected_usd: Decimal | None
+    job: _Job | None = field(compare=False)
+    reason: str = ""
+    deferred: bool = field(compare=False, default=False)
 
 
 class AccountingSummary(_Record):
@@ -81,9 +103,9 @@ class Accounting(_RunAccounting):
 class StepEstimate(_Record):
     """The cost estimate for one step."""
 
-    # Growth condition and first-attempt price in execution order. The runner
-    # keeps these details only until it snapshots the spending decision.
-    _work: tuple[tuple[str, Decimal | None], ...] = PrivateAttr(default=())
+    # Execution keeps the priced jobs in the spending grant. Public estimates
+    # and the confirmation callback receive only the summary.
+    _work: tuple[_RequestCost, ...] = PrivateAttr(default=())
 
     breaks: int | None
     """How many page breaks the step would judge, for page-break verification;

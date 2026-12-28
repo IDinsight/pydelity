@@ -16,9 +16,33 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 - `Architecture`:
   `.standards/docs/specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 - `Request`:
-  `Preserve PDF evidence across the nine issues, 32 open review findings and 27 additional cases. Keep recovery specific to an authorized PDF. Preserve coverage, actual requests and mixed-provider spend. Resume unchanged results in the selected folder by content. Match numeric citations at printed positions. Assume stable files during a call. Check inputs and saved work on each new call and recover safely after interruption. Require approval of this revision before implementation.`
+  `Preserve PDF evidence across the nine issues, the 32 resolved findings from recovery and the 27 additional cases. Keep recovery specific to an authorized PDF. Preserve coverage, actual requests and mixed-provider spend. Resume unchanged results in the selected folder by content. Match numeric citations at printed positions. Assume stable files during a call. Check inputs and saved work on each new call and recover safely after interruption. Before documentation, simplify job pricing, wording batches and review matching without changing behavior. Require approval of this revision before implementation.`
 
-**Approved revision for stable files during a call**
+**Approved maintenance before documentation**
+
+The [three proposals](../../../artifacts/post_testing_refactors.md) fit the
+current design. The [verification results](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#three-regression-risk-areas)
+and [completed review](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#progress-and-conclusion)
+establish a passing baseline at `64167c2`. No new defect was established.
+Keep all 82 completed steps and their evidence. These three new steps change
+how existing decisions are made internally. None changes their public result.
+
+| Priority | Step | Boundary |
+| --- | --- | --- |
+| High | [DEV-083](#dev-083--carry-each-job-with-its-estimated-price) | Price known jobs directly. Keep later forecasts separate from permission to dispatch. |
+| Medium | [DEV-084](#dev-084--group-missing-texts-and-saved-reviews-once) | Share grouping and eligible saved-answer lookup. Keep language, keys and request construction local. |
+| Medium | [DEV-085](#dev-085--match-saved-outline-and-schema-reviews-to-the-submitted-answer) | Share review identity and proof checks. Keep outline, proposal and mapping validation local. |
+
+Use this order with `STEPWISE` and locked `tony`. The [recovery notes](#maintenance-after-implementation-review)
+govern this assignment. The user approved this revision (plan SHA-256 prefix
+`b7ca7116750ea253`) with locked `tony` and authorized DEV-083 only, then a
+pause. After DEV-083 the user authorized DEV-084 only, then another pause.
+After DEV-084 the user authorized DEV-085 only, followed by a pause.
+The three maintenance steps are done. See the [combined checks](#dev-085--match-saved-outline-and-schema-reviews-to-the-submitted-answer)
+for the independent verification handoff.
+The approvals and sequencing below record earlier work.
+
+**Earlier approved revision for stable files during a call**
 
 Use the [revised design](../specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#file-checks-and-call-boundaries).
 Read the settings and PDF once when needed. Check saved bytes against their
@@ -30,9 +54,8 @@ inside the call. Returning a pause ends it.
 The user explicitly approved this revision at `98405ac` (plan SHA-256 prefix
 `7f839ee931ad0145`) with locked `tony`. The user authorized DEV-021,
 DEV-022, DEV-070, DEV-002, DEV-020, DEV-025, DEV-079, DEV-005, DEV-028,
-DEV-082 and DEV-018 separately. All 82 steps are done. The order below
-records the eleven reopened steps. Developer work stops at the handoff
-for independent full verification.
+DEV-082 and DEV-018 separately. All 82 steps were done at that handoff for
+independent full verification. The table records the eleven reopened steps.
 
 | Order | Step | Observable result |
 | --- | --- | --- |
@@ -27868,7 +27891,709 @@ for offset, first in enumerate(models):
 # End offline Group 10 check
 ```
 
+### DEV-083 — Carry each job with its estimated price
+
+`Status`: `DONE` `Depends On`: `DEV-082, DEV-018`
+`Acceptance`:
+`AC-023, AC-024, AC-025, AC-027, AC-028, AC-029, AC-031, AC-032, AC-033`
+
+**Goal**
+
+Keep the price of each first attempt with its job from sizing to dispatch.
+`_Grant._plan` assigns a prefix of a price list to separately enumerated jobs.
+`_Grant._split` reconstructs child jobs and pairs them with prices again.
+Swapping two unequal prices preserves both count and total. Sending one job or
+reusing its review could then leave the wrong amount against the limit. Sorting
+both lists would retain the dependency and could change cache estimates.
+
+**Affected Area**
+
+- Move the existing frozen `_Job` to `costs/schemas.py`. Preserve the agent,
+  page index and target as its identity. Add `_RequestCost` with the job when
+  known, its first-attempt `expected_usd` and the reason its count can grow.
+  In `costs/budget.py` build one such entry as each role is priced. Derive
+  `_step_estimate` totals, retry counts and private `StepEstimate._work` from
+  those entries. Separate ready entries from later forecasts at planning time.
+  A known later job retains its price. A proxy for an unknown invocation
+  carries no job. Neither permits a send. A whole-document job can have a
+  null target label. An unknown price on a real job differs from zero.
+- Carry identity with the measured request, keeping existing public signatures.
+  In `surveying/survey.py` pair a pending survey and its single review by unit,
+  role and bounds. Remove `skip_review`. Keep the queue order for replay and
+  prefix changes. Price split reviews alone with the actual saved proposal.
+  In `extracting/extraction.py` use the selected page, in
+  `verifying/verification.py` the earlier page and each required role, and in
+  `projecting/projection.py` the window ID. In `pipeline/runner.py` distinguish
+  a schema proposer from a mapper. Preserve all verifier-only cases.
+- In `assembling/assembly.py` and `assembling/replay.py` retain the job already
+  paired with a chain size. Size arbitration by earlier page, outlines by role
+  and wording by `batch._target`. Replan after decisions and joins, including
+  the path with no joins. In `translating/translation.py` replan plain versions
+  after translation. Keep early proxies, possible chains at their current
+  share and hypothetical translated batches out of ready work. Replace the
+  second job lists in the runner, `_assembly_jobs` and `_plain_jobs`.
+  Carry the ready entries forward when the planner revises the estimate.
+- Have `_Grant._plan` and `_split` use the priced identities directly through
+  `SpendGuard` and `providers/ledger_model.py`. Check scope, selected targets,
+  uniqueness, roles, branch growth and ceilings before admission. Under the
+  same lock retire the superseded review, add survey ranges or replace only
+  that chain's remaining windows. Keep split prices distinct from ordinary
+  permission. Price each fallback for its actual job in `_estimate_fallback`.
+  Keep the existing checks for replacement transport and context.
+
+**Expected Outcome**
+
+A first send removes only that job from remaining cost as its reservation
+takes over. A saved review removes only the corresponding verifier. Retries
+stay with their invocation and fingerprint. Keep later work, holds, prior
+spend and actual settlements counted once. Refresh identities even at equal
+totals. Preserve revision notices by comparing the existing public values and
+ordered reasons and amounts, independent of the new private identity fields.
+Keep the first concurrent projection requests cold for each role and prefix
+in planned order. Preserve rough PDF estimates, conditional zero counts,
+retry allowances, initial spending approval and the separate limit decision.
+Keep private entries out of callbacks, public estimates and saved files.
+
+**Self-Check**
+
+Run from the repository root with the [offline controls](#maintenance-after-implementation-review).
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  tests/pydelity/costs/test_budget.py tests/pydelity/costs/test_pricing.py \
+  tests/pydelity/providers/test_ledger_model.py tests/pydelity/pipeline/test_runner.py \
+  tests/pydelity/test_context_window.py
+```
+
+Expect passing concurrent limit, prefix, retry, resume and split checks.
+Trace differently priced producers and review-only jobs in reverse dispatch
+order with local doubles. Independently subtract each send or reused review
+from the original amounts and compare `_expected`, holds, warnings and ledger
+rows after each event. Change identities at equal cost, split both kinds of
+request, end one chain early and retry once. Reject duplicate or stale work
+before sending. Check zero and unknown prices, unchanged confirmations and
+the separate limit decision. Keep [F-016](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-016), [F-017](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-017) and [F-039](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-039) as controls.
+
+**Developer results**
+
+- From `/Users/tzz/Projects/private/idi/pydelity` on `tz6/evals`, macOS,
+  Python 3.13.9, HEAD `869f1ce970c930c24fc756a0f0cf718d511fdacf`.
+  Source and tests started at the reviewed contents. The plan and state
+  already had local changes. Left the index intact. SHA-256 of
+  `git diff HEAD -- src` after the changes was
+  `420d8edb978beae961efce26fa8b6f5544583211a7a0be6b3450fb4e17102cf3`.
+- The two lists could agree in length and total while assigning a price
+  to the wrong send. Each measured request now carries its job through
+  pricing. The grant admits ready jobs by identity and keeps dependent
+  costs in the forecast. Split requests still require separate admission.
+  A change of identity at the same price replaces the job without a new
+  notice. Preserved planned cache order and the survey replay order.
+  Changed the eleven modules in Affected Area and `assembling/llm.py`
+  under `src/pydelity/`. Its private `_chain_size` builds the measured
+  request, so it now accepts the job from replay. Prompts stayed intact.
+
+**Commands and observations**
+
+Used `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -c`
+with inline checks and the [offline setup](#controls-on-each-affected-step).
+Verified the imported budget module against the source path. Allowed
+`socket.connect` only to `127.0.0.1` and `::1`. Stubbed `rendering.replay`
+and `rendering._supplement` to fail on use. Used `tests/conftest.py`
+isolation and local stand-ins in temporary folders. The pytest wrapper
+called `pytest.main(sys.argv[1:])` with
+`-q -p no:cacheprovider -m 'not costs-money' --tb=short --disable-warnings`
+and the following selections.
+
+- The five files in Self-Check passed 71 tests before and after the change,
+  then 71 again on the final keyword edits. Five warnings on each run.
+- Before the final keyword edits, under `tests/pydelity/`, ran
+  `assembling/test_reruns.py`, `assembling/test_chains.py`,
+  `translating/test_translation.py`, `proposing/test_domain_schema.py`,
+  `verifying/test_verification.py`, `projecting/test_projection.py`,
+  `surveying/test_survey.py` and `test_cli.py`. Passed 272 with nine warnings.
+  Used `--deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results`
+  and `--deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest`.
+  Rechecked the survey and translation files and
+  `assembling/test_chains.py::test_a_sentence_across_a_break_joins_into_one_unit_with_both_pieces`
+  on the final source. Passed 46 with one warning.
+- Ran `.venv/bin/ruff check --no-cache --output-format concise`,
+  `.venv/bin/ruff format --check --no-cache` and
+  `.venv/bin/interrogate -c /dev/null -f 100` on all twelve changed modules.
+  Passed, including 100% docstring coverage. Ran
+  `.venv/bin/ty check src --output-format concise` successfully.
+
+**Focused comparisons on the final source**
+
+- Loaded `git show 64167c2:src/pydelity/costs/budget.py` in memory. Compared
+  all eight estimate signatures after accounting for the temporary module
+  name. Compared 20 cases across the seven stages with verification and
+  execution each off and on for Claude Opus 5.5, Gemini 4 Neon and GPT-6.2
+  Astra. All 240 matched on public fields and ordered growth reasons and
+  prices, including empty, partial, saved, conditional and shared-prefix
+  estimates. Six survey jobs in original, interleaved and reverse order
+  retained their prices by target. Covered one paired review, one saved
+  answer and two clipped reviews of a range needing a producer.
+- With one concurrent projection request per prefix, one retry, 4,000
+  shared characters and USD 10/1/10/20 per million input, read, write and
+  output tokens, priced A, B and C with 400/1,600/800 own and 50/350/850
+  printed characters. B needed only a review of 800 characters. First
+  attempts cost USD 0.035, 0.047, 0.037, 0.043 and 0.063. Reversed the
+  entries before planning. Sent C, reused its review, sent B's review,
+  retried it and sent both A jobs through the local dispatch check.
+  Remaining cost matched manual subtraction at every event, from USD 0.225
+  to 0.182, 0.119, 0.082, 0.082, 0.047 and zero. Overlapping holds of
+  0.05 and 0.11 produced one warning at 0.242 against 0.237. Five distinct
+  USD 0.001 rows matched their receipts. No open attempts or holds.
+  Replacing C with D at equal cost retired C. Rejected duplicate, stale,
+  unselected and exhausted work. Unknown and zero prices stayed distinct.
+- Interleaved odd and even entries. Two arbitration jobs left eight later,
+  then four chain jobs left four later. Splitting A added three prices.
+  Ending A left B and later work at USD 0.63972. Ordinary and retired
+  split sends were rejected. Two one-page survey ranges left USD 0.76102
+  after reusing one review, or 0.19934 when splitting the reviewer alone.
+  Two known later plain jobs and two proxies counted during translation.
+  Only the two actual plain jobs remained after replanning.
+- Repeated [AC and AL3 controls](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#diagnostic-command-record)
+  with the public `irs_form_1040a_1965_scan.pdf` fixture and a two-page
+  blank PDF. Injected failures before and after ledger append left one
+  unresolved attempt or one USD 0.024 row respectively. A torn or lost
+  last row left nine confirmed rows at 0.216 and 0.024 missing. Both
+  blocked further sends at a USD 100 cap. An intact unterminated row
+  preserved all ten. Changed survey instructions or extraction review at
+  USD 0.01 stopped without sends. Restoring the settings sent nothing.
+  With zero translation retries, verification off, on and on again planned
+  23, 2 and 0 attempts and sent 8, 4 and 0. The correction used the
+  disclosed extra plain requests. The simulated totals were USD 0.192,
+  0.096 and zero. No private entries reached confirmation or JSON.
+
+All charges above were simulated. No live calls, spending, recovery,
+formal test edits or commits. Actual provider cache hits remain unmeasured.
+The combined gate and independent verification and review remain due.
+
+**Independent verification scenarios**
+
+Repeat the ten unequal pages from risk area 1. Expect 25 sends or 50 with
+verification, remaining cost down to zero, no send at USD 0.01 below plan
+or with a capped unknown price, and 19 sends and rows for the expensive
+25-request case. Contrast concurrent dispatch with planned cache order. Check
+a correction growing two translation calls to four with no retries, refusal
+before the additional work, and resume. Compare actual request sizes for
+PDF and text where available. Reconcile the CLI, Python, receipts and totals.
+
+### DEV-084 — Group missing texts and saved reviews once
+
+`Status`: `DONE` `Depends On`: `DEV-077, DEV-078, DEV-083`
+`Acceptance`: `AC-023, AC-027, AC-028, AC-029, AC-030, AC-031, AC-033`
+
+**Goal**
+
+Use one rule for first use and review scheduling across assembly plain text,
+translation and plain versions of translations. The three loops repeat the
+same choice between a missing key and a used batch. Regrouping by visible
+text could merge different sources. Repacking saved members could change the
+request a verifier sees even when the displayed words stay the same.
+
+**Affected Area**
+
+- In `assembling/wording.py` add `plan_batches`. Accept eligible `(key, Text)`
+  pairs in reading order, the saved lookup and checked batches, style settings
+  and the verification choice. Keep the first text for each missing key and
+  first use of each selected fingerprint. Return fresh batches from the
+  existing `assembling/prompts.py` function `plain_batches`, then the used
+  saved batches still awaiting review when enabled. Keep the whole original
+  batch, number, total, IDs, inputs and fingerprint even for one used member.
+- Share `FoundWording`, `index_answers` and `plain_index` there. Reuse
+  `checked_batches`, `CheckedBatch.members`, `preferred_batches` and the
+  existing plain value and style extraction. Index eligible members only.
+  Prefer usable values. Break ties by review, recency and descending
+  fingerprint as `preferred_batches` does. Keep the first usable value per
+  ID. Distinguish a null plain copy, a known submission with `given=False`
+  and a blocked member eligible for a new request. Keep the full-batch
+  checks before selection.
+- Keep `_plan_plain` in `assembling/assembly.py` responsible for unit order,
+  `_plain_key` and `PlannedBatch` construction. In `translating/translation.py`
+  retain `_plan_translations` and `_plan_plain`, flow and furniture order,
+  `_in_language`, `_key`, `_translated_key`, source and styled target identity,
+  translation-specific blank checks and request construction. Share the
+  translation index within one selection. Rebuild it after new answers or
+  corrections. Leave prompts, batch limits, fingerprints, issue attribution
+  and publication with their existing owners.
+
+**Expected Outcome**
+
+Each missing key appears once in first-use order. Each eligible used batch
+gets at most one saved review after fresh batches. Disabled paths, withheld
+variants, objections, styles and retry exhaustion behave as before. A second
+unchanged run sends nothing. Distinct sources with equal translations retain
+separate plain versions and their current costs.
+
+**Self-Check**
+
+Run from the repository root with the [offline controls](#maintenance-after-implementation-review).
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  tests/pydelity/assembling/test_assembly.py tests/pydelity/assembling/test_reruns.py \
+  tests/pydelity/translating/test_translation.py
+```
+
+Expect the existing review, language and variant checks to pass. Compare
+ordered keys, original batch targets, request hashes, quoted prices and saved
+outcomes against the baseline across a count or character cut and an oversized
+text. Interleave repeats, partially eligible saved batches, missing values
+and a newer unusable answer. Check [F-008](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-008), [F-009](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-009), [F-020](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-020), [F-037](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-037) and [F-038](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-038).
+
+**Developer results**
+
+- From `/Users/tzz/Projects/private/idi/pydelity` on macOS, Python 3.13.9,
+  `tz6/evals`, HEAD `869f1ce970c930c24fc756a0f0cf718d511fdacf`. The
+  working tree included DEV-083 and the two edited workflow records.
+  SHA-256 of `git diff HEAD -- src` went from
+  `420d8edb978beae961efce26fa8b6f5544583211a7a0be6b3450fb4e17102cf3`
+  through `3b650df686a30d2f5214fcf3b1813a9ba3cfe213021664aad4a6ac89f21469af`
+  after sharing the selection to
+  `24ed1dfbe016f6d26a59ebd7bbe90c2b9463cac475674abe946480a2f2fb7750`
+  after reusing the existing plan when translations need no requests.
+  Changed only `assembling/wording.py`, `assembling/assembly.py` and
+  `translating/translation.py` under `src/pydelity/`, this plan and
+  `.standards/STATE.md`. Left staged changes intact.
+- Three loops separately decided which submitted texts still needed an
+  answer or a review. `index_answers` now selects eligible members in
+  `preferred_batches` order. A usable value can replace an omission.
+  `FoundWording` distinguishes a null copy from a missing value.
+  `plain_index` serves both simplifiers. Translation retains its own
+  blank checks. `plan_batches` groups misses in first-use order and
+  selects each original batch due for review once by fingerprint.
+  The callers still determine eligibility, keys, inputs and prompts.
+  Translation and translated plain planning share one translation lookup.
+  New translations and reviews rebuild it before pricing plain versions.
+
+**Commands and comparisons**
+
+Used `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -c`
+with inline checks and `pytest.main(sys.argv[1:])` for the three files above
+with `-q -p no:cacheprovider -m 'not costs-money' --tb=short --disable-warnings`.
+Checked the loaded paths, limited connections to loopback, blocked supplemental
+rendering and used disposable folders and dummy credentials under the
+[offline controls](#controls-on-each-affected-step). Repeated the following
+comparisons at entry and after each selection change.
+
+- Passed 67 tests with six warnings at each revision. Included the
+  page-break review, instruction change at the assembly pause and withheld
+  translation cases. On the final modules `.venv/bin/ruff check --no-cache --output-format concise`,
+  `.venv/bin/ruff format --check --no-cache` and
+  `.venv/bin/interrogate -c /dev/null -f 100` passed with 100% docstring
+  coverage. `.venv/bin/ty check src --output-format concise` passed.
+- Combined the three planners, styles and verification off and on, and
+  Claude Opus 5.5, Gemini 4 Neon and GPT-6.3 Astra. All 108 ordered plans
+  and 36 saved selections matched on keys, targets, input fingerprints,
+  message hashes, estimates and selected values and runs. Digest prefix
+  `aacd7810984f2718`. Exercised 201 distinct texts with repeats, lengths
+  11,999, 1, 1, 12,001 and 4, and interleaved misses with saved batches
+  numbered 2 of 3. Checked a blocked member, an omission, a null copy,
+  duplicate and unknown IDs, a newer blank answer, review preference and
+  ties. Only the five missing keys were grouped. Both used unreviewed
+  batches followed in first-use order with their original three members.
+- On all three local providers, seven occurrences with one French text,
+  two repeats and two sources translated alike gave three source plain,
+  two translation and three translated plain batches at a limit of two.
+  Reviews off, on, off and on again sent 0, 8, 0 and 0. Both equal target
+  texts kept their own plain keys. Repeated
+  [AF, AJ and AO](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#reassessment-at-3bf3db2).
+  One translator objection and both simplifier objections survived with
+  all nine relevant variants and reload. Mixed French and English needed
+  one translation, all French needed none. Both blank corrections left
+  the original and a verifier issue. Combined digest prefix `9e277eb466fe1608`.
+- The [Z and AA](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#reassessment-at-0550db9)
+  and AF restart checks matched in 17 cases. Used six cancellations from
+  running, eight failures at `prepare_prompts` and three partial page
+  runs. The public scan fixture covered unchanged settings, language,
+  neighbors, styles, extraction instructions, a subset, supplied schema
+  and a repeated survey. Estimates left the index unchanged. Resume sent
+  0, 2, 2, 7, 2, 0, 1 and 0 respectively and repeats sent zero. A missing
+  third page cost one extractor. Only unchanged break settings exposed the
+  first break. Digest prefix `1fc7cf70992127c6`.
+
+**Additional checks of the changed paths**
+
+- With six texts on two synthetic pages, changed one text on the second
+  page and reduced the batch limit from two to one. All three paths sent
+  the changed member in batch 1 of 1 and reviewed it. Nine saved reviews
+  kept the original pairs and numbers, including the unused member of
+  batch 2 of 3. A new strict failure on the second member alone sent one
+  text in each separate trial. Reload matched and all repeats sent zero.
+- Counted calls to `_plan_plain` from `translate_document`. Toggling plain
+  versions off, on, off, on and on removed four redundant planning passes.
+  [AL3](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#reassessment-at-3bf3db2) still
+  replanned after the translation and its later correction. At zero
+  translation retries, 23, 2 and 0 planned attempts led to 8, 4 and 0
+  sends. The simplifier received the eight corrected translations.
+  Compared both implementations in memory on the same PDF. All eight
+  runs matched on requests, prices and saved texts. A different arrival
+  order of the concurrent saved review and new simplifier request alone
+  reproduced the two observed trace hashes. Planned order stayed fixed.
+
+No live requests, spending, obscured-content recovery, formal test edits or
+commits. Live provider behavior remains unmeasured. The combined gate,
+independent verification and implementation review remain due.
+
+**Independent verification scenarios**
+
+Repeat risk area 2 in all three paths with local providers. Use a subset of
+a saved batch, a mixed-language join and two sources with one target. Change
+one page and expect only the new key plus any due reviews. Toggle reviews
+on, off and back on. Expect no sends on unchanged repeats. Check a correction
+that changes translated wording and one that fails. Compare retained styles,
+issues, counts, estimate, reload and resume after a pause.
+
+### DEV-085 — Match saved outline and schema reviews to the submitted answer
+
+`Status`: `DONE` `Depends On`: `DEV-066, DEV-076, DEV-079, DEV-083`
+`Acceptance`:
+`AC-014, AC-017, AC-023, AC-027, AC-028, AC-029, AC-030, AC-031, AC-033`
+
+**Goal**
+
+Share the proof that a saved review applies to an outline, a schema proposal
+or a mapping. Both `_matching_review` methods check the submitted answer
+and the reviewer's actual request. A producer fingerprint alone misses a
+changed finding. Requiring the producer's transport would also discard a
+valid review after independent fallback.
+
+**Affected Area**
+
+- In `utils/answers.py` put `_matching_pdf_review` beside `_records` and
+  `_select_answer`. Keep the existing `_matching_review` for retry and verdict
+  selection. Search the original fingerprint first, then other sources in
+  their existing order. Require the saved verdict and its checked record,
+  with `proposal_sha256` equal to `prompt_hash(original.answer)`. Compare
+  `prompt_sha256` with the request rebuilt for the reviewer's own PDF or
+  text form from `review.pdf_sha256`. Use `review_text` with the current
+  ordered findings and the stage's `_request._prompt`. Compute each needed
+  form once per selection. Return the source key with the typed verdict.
+- Replace the identical file and proof holders `_OutlineSource` and
+  `_Submission` with `_PdfSubmission` there. Share the checks for matching
+  inputs, the producer record and its prompt key. Also share the check that
+  the selected file holds its complete proofs. Keep the original record of
+  exhausted retries and the existing ownership, evidence and version checks.
+- Keep `PlannedOutline` in `assembling/assembly.py` and `SchemaPlan` in
+  `proposing/domain_schema.py` responsible for constructing requests, checking
+  originals and corrections and deciding whether another call is needed.
+  Retain PDF-first selection, a complete candidate ahead of the first pending
+  one, and each stage's no-answer rule, including an empty mapping. Preserve
+  `_review_key` through publication and the matching verifier cost release.
+  These differences make a shared selection loop unnecessary.
+
+**Expected Outcome**
+
+Reuse only a review for the exact submitted proposal and rendered findings
+in the matching reviewer request. Keep the verifier's own provenance even
+when its producer used a different form. Preserve eligible originals after
+failed corrections and keep the existing strict retry and exhaustion rules.
+A missing review alone requires only the reviewer when verification is on.
+
+**Self-Check**
+
+Run from the repository root with the [offline controls](#maintenance-after-implementation-review).
+
+```sh
+.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' \
+  tests/pydelity/test_context_window.py tests/pydelity/assembling/test_assembly.py \
+  tests/pydelity/assembling/test_reruns.py tests/pydelity/proposing/test_domain_schema.py
+```
+
+Expect the fallback, reuse and schema-edit checks to pass. Compare selections
+and request hashes before and after the change. Hold the producer fixed and
+vary one displayed failure, reviewer request or proof. Change the original
+while keeping the correction equal. Confirm the selected source, kept value,
+diagnostic, pending role and price, including competing complete and pending
+sources. Keep [F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-001), [F-005](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-005), [F-006](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-006) and [F-014](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-014) as controls.
+
+**Developer results**
+
+- Worked in `/Users/tzz/Projects/private/idi/pydelity` on macOS with
+  Python 3.13.9, branch `tz6/evals`, HEAD
+  `869f1ce970c930c24fc756a0f0cf718d511fdacf`. Entry state and plan
+  SHA-256 prefixes were `ca6a713a35f71942` and `da3d20426568d9df`.
+  DEV-083 and DEV-084 were already present. SHA-256 of
+  `git diff HEAD -- src` went from
+  `24ed1dfbe016f6d26a59ebd7bbe90c2b9463cac475674abe946480a2f2fb7750`
+  to `d99e79162d1e236bac373395ced5f70ea9bc31518fae6ceb280b69fa54fd9805`.
+  Changed only `utils/answers.py`, `assembling/assembly.py` and
+  `proposing/domain_schema.py` under `src/pydelity/`, this plan and
+  `.standards/STATE.md`. Kept the previously staged changes intact.
+- Two copies of the matcher had to agree about which submission the
+  reviewer saw and which request carried it. A producer can repeat a
+  submission in a different form. A new finding can change the review
+  request even when the submission is unchanged. Both planners now use
+  `_matching_pdf_review`. It prefers the original key, keeps the order of
+  other sources, requires the proposal digest and checked verdict record,
+  renders the findings once and rebuilds each needed reviewer form once.
+  It returns the source key with the typed review.
+- Importing the renderer in `utils/answers.py` led back through assembly
+  and break validation to the same module. The planners pass `review_text`
+  and their existing request objects. A read-only file reference on
+  `_PdfSubmission` keeps the specific verdict types through selection.
+  Shared checks cover producer inputs, prompt, exhaustion record and the
+  selected file's proofs. Each planner still checks originals and
+  corrections, chooses between PDF and text, handles absent answers and
+  binds the review for publication. No public interface, storage format,
+  version, retry or pricing rule changed.
+
+**Self-check evidence**
+
+Used the four paths in Self-Check and the
+[offline controls](#controls-on-each-affected-step). From the repository
+root used `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1`
+with `.venv/bin/python -B -u -c` for inline comparisons and
+`pytest.main` with the listed options plus `--tb=short --disable-warnings`.
+Verified loaded paths, blocked connections outside loopback, disabled
+supplemental rendering and used dummy credentials and disposable folders.
+
+- 93 passed with seven warnings before and after. Included a different PDF
+  in the original folder ([F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-001)), interrupted schema correction ([F-005](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-005)),
+  pause with replaced or matching schema ([F-006](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-006)), empty mapping and
+  schema edits. On a separate copy without the index, another PDF stopped
+  with `ConfigError` before any request ([F-014](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-014)).
+- Across a synthetic heading and text, three providers and all four PDF
+  and text combinations, compared 36 runs with proposed, supplied and
+  edited schemas. Rebuilt and checked 48 reviews, including outline
+  requests. Producer and reviewer hashes, proposal hashes, kept values,
+  checks, fallback counts, issues and zero-request repeats matched.
+  Changed fallback availability on each repeat. Comparison digest prefix
+  `7b536236810b054a`.
+- 78 in-memory selections matched on chosen source, review origin,
+  current file, retained value, verdict, correction failures and pending
+  role. Covered reordered findings, an added finding, new strict failure,
+  changed submission with the same correction, invalid corrections,
+  retry limits, incomplete or wrong proof, stale inputs, competing
+  sources and verification off. A complete text answer preceded a
+  pending PDF answer. Two pending answers preferred PDF. Repeated
+  candidates required one prompt per reviewer form. Digest prefix
+  `cd1d7436abe66fd7`.
+- For each of the three jobs on Claude Opus 5.5, Gemini 4 Neon and
+  GPT-6.3 Astra, stopped before review. With verification off, no
+  requests. With it on, one priced review and no producer. Withheld
+  just the old producer proof and forced the fresh producer to fall back
+  to text. The repeated submission kept the PDF review with its original
+  request hash. Reopening and restoring the earlier proof needed no
+  sends. All nine comparisons matched, digest prefix `6ac72993b5880a68`.
+  On the final code checked the grant before and after reuse. It dropped
+  only the verifier's forecast, leaving zero. Each replacement added one
+  response at 3,000 input and 600 output tokens, zero cache tokens and
+  simulated USD 0.024, 0.018 or 0.048 respectively.
+- In nine additional cases changed one digit of the saved reviewer
+  prompt hash in a temporary index, then failed the review with HTTP
+  400. Inspection withheld the stale result. With verification on,
+  estimates before and after the error priced the reviewer alone.
+  With it off, no planned sends. Resumption ran just the verifier
+  and restored the original proof. Repeats sent nothing. Matched the
+  reviewed source at `64167c2`, digest prefix `6f0a2357fba16242`.
+- The 17 Z, AA and AF restart controls gave the same counts and visibility
+  as [DEV-084](#dev-084--group-missing-texts-and-saved-reviews-once),
+  including cancellation, failed preparation, partial pages and changed
+  break settings. Estimates preserved the index. Digest prefix
+  `1fc7cf70992127c6`.
+
+**Combined Developer checks and handoff**
+
+- Compared the three maintenance changes with the reviewed implementation
+  at `64167c2`. The SHA-256 of `git diff 64167c2 -- scripts src` is the
+  final source diff above. Fifteen modules changed. Tests and scripts
+  match that revision. Scope, design, context, verification and review
+  still have prefixes `3b46a2b06efc5746`, `aa5ba83f3892c6d4`,
+  `3ca8d32462a98cf7`, `f84ed0ebab5c9c10` and `0723894ce1a65afa`.
+  Used `git show 64167c2:<path>` for the fifteen modules in a temporary
+  source copy and verified imports from it before comparing.
+- Ran the [DEV-018](#dev-018--reconcile-the-full-run-with-its-estimate-and-saved-work)
+  provider rotations with the public two-page scan, French translations,
+  full verification and forced text fallback for the outline, proposal
+  and their reviewers. Rotated the three providers across all seven
+  stages. Each estimated 66 attempts and sent 24 requests, including
+  four context rejections. Stopping before proposal review took 20
+  sends. Resume estimated nine attempts and sent four. The combined
+  requests matched uninterrupted execution. Checked prices, counts,
+  provider and role, schema, units, projected value, citations, review
+  checks, publication and reload. Unchanged and copied repeats used zero
+  sends. The reviewed revision, DEV-085 entry and final code all gave
+  digest prefix `8c2dca1b68d36670`.
+- From the same root ran the [restricted suite command](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#current-suite-and-inspection)
+  with `-p guarded_runs_85 --show-capture=no` and the temporary offline
+  guard in all four workers. The first run also put `src` on
+  `PYTHONPATH`, which failed the installed-tree check alone. Reran with
+  only the guard directory on `PYTHONPATH` and the project's strict
+  editable install. Passed 702 with 47 warnings in 153.59 s. Kept the
+  six replay and four grant cases excluded throughout.
+- Passed `.venv/bin/ruff check --no-cache --output-format concise` and
+  `.venv/bin/ruff format --no-cache --check` on `examples scripts src tests`
+  (172 files), `.venv/bin/ty check --output-format concise` and
+  `.venv/bin/interrogate --generate-badge <temporary-directory> examples scripts src tests`
+  (100%). Used `.venv/bin/python -B -c` to check all 106 installed
+  module paths against this checkout with sockets blocked. A separate
+  unscoped Ruff format check also visits code examples in 19 Markdown
+  files. The examples predate this change and were left alone. Use
+  `markdownlint-cli2 --no-globs` on this plan and state, `git diff --check HEAD`,
+  `git diff --cached --check` and `node .standards/bin/check.mjs`
+  before and after the handoff.
+- All 85 approved steps are done and their dependencies accounted for.
+  No material deviation, open Developer question or outstanding
+  obligation. Keep locked `tony`, `STEPWISE`, `AFTER_IMPLEMENTATION`,
+  `FULL_DELIVERABLE` and no increment. The three changed paths affect
+  previously tested selection and spending behavior. Keep frame 1
+  through independent full `TESTING` and a fresh
+  `REVIEWING_IMPLEMENTATION` assessment before returning to
+  `DOCUMENTING` for AC-035. Reconcile the prior full assessment with
+  this checkout, including all three regression-risk areas and the
+  retained resolutions [F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-001) through [F-043](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-043). Preserve scenario limits
+  and the major-only review bar. No concurrent Developer work.
+- These are Developer checks only. No live traffic, spending, obscured
+  content recovery, test edits, changes to saved runs or reports,
+  staging or commits. No new Python 3.14, Windows, CI or live billing
+  evidence. Prior permissions for the excluded tests do not carry over.
+  Suggested commit
+  `refactor(answers): share outline and schema review matching`.
+
+**Independent verification scenarios**
+
+Repeat risk area 3 with all four producer and reviewer PDF/text combinations
+for outlines, proposals and mappings, including supplied and edited schemas.
+Check the request and proof independently, including a fresh producer that
+repeats a proposal. Isolate proposal and finding changes directly where the
+public API cannot. Interrupt after the producer or return an unusable review.
+Check reviewer-only resume, verification off, invalid corrections, inspection,
+reload and zero sends on an unchanged repeat.
+
 ## Plan Notes
+
+### Major-issue recheck of DEV-083 through DEV-085
+
+Frame 2 from `TESTING` recorded the user request
+`Recheck DEV-083 through DEV-085 under locked tony and correct any major issues before independent testing.`
+No Tester work intervened. Project references loaded — `NONE`.
+
+**Result.** No major correctness issue, consequential redundancy or
+contradiction found. All 85 steps remain done. No code or test change.
+Resume independent full verification with frame 1 still active.
+
+**Common cause considered.** Earlier findings involved underpricing changed
+translations, losing work after a budget stop and relying on stale answers.
+The shared risk is assuming that a batch number, a producer's file or a
+prior price still identifies the work after a correction, split or restart.
+Traced the job and price through estimation, revision and dispatch, the
+source and target keys through grouping and reuse, and the submission,
+findings and actual reviewer request through publication and reload.
+The remaining separate paths check different inputs, including source
+language, target wording, outline structure and schema paths. They do
+not compete to schedule the same work.
+
+**New evidence.** The individual step checks already cover ordinary reuse,
+retry limits and fallback combinations. Compared the following interactions
+on the working tree and the reviewed source at `64167c2`. Counts, estimates
+and review decisions agreed.
+
+- Changed a translation to the same wording as a different source in
+  the batch. Stopped after the correction and before simplifying. A low
+  spending limit stopped the next call without sending a request. Resume
+  reused the correction and dispatched one simplifier and two distinct
+  reviews with the same batch number. The combined requests matched
+  uninterrupted execution. Comparing the documents isolated differences
+  to the assembly and translation timestamps.
+- Enabled review on a saved four-page run with two survey ranges and
+  overlapping chain windows. Smaller reviewer limits yielded four
+  single-page survey reviews. In a copy, invalidated just the last
+  chain review and the outline, translated plain text and proposal
+  review fingerprints together. Only these four reviews ran again,
+  including two PDF rejections followed by text retries. All four
+  restored the original request fingerprints. Budget stops sent nothing.
+- With a text producer and a PDF review, invalidated only the producer
+  record. Replaced it using the PDF. For outline, proposal and supplied
+  schema mapping, an identical submission reused the review. A changed
+  submission required a fresh review, which retried as text. Checked
+  the kept value, proposal hash, prompt with findings, saved origin,
+  reload and zero sends on an unchanged repeat in all six cases.
+
+**Reproduction and limits.** From the repository root on `tz6/evals` at
+`869f1ce`, SHA-256 prefixes for `git diff HEAD -- src` and the incoming
+plan were `d99e79162d1e236b` and `6d2037dad894d47d`. Same inputs and limits
+as [maintenance](#maintenance-after-implementation-review) and DEV-085.
+Ran temporary inline checks with
+`env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -c`
+and `.venv/bin/python -B -` for the temporary comparison tree restored
+with `git show`. Used Python 3.13.9, synthetic PDFs, loopback stand-ins
+and a simulated interruption. External connections and supplementary
+rendering were blocked. No live spending, recovery of obscured content
+or changes to existing runs or reports. Rechecked the scoped Ruff and
+ty commands and the workflow and diff checks recorded in DEV-085.
+The restricted suite result belongs to DEV-085. Independent verification
+and fresh implementation review remain due.
+
+### Maintenance after implementation review
+
+**Recovery and inputs**
+
+Frame 1 returns from `DOCUMENTING` for user-requested maintenance. No earlier
+Developer assignment was interrupted. Project references loaded — `NONE`.
+The plan already exceeded the 2 MiB invocation discovery limit. Read the
+saved mode and style lock directly from its header when resuming.
+At `869f1ce` the implementation and tests still match
+`64167c2`. SHA-256 prefixes for the incoming plan, verification and completed
+review are `d06eac4e6dd62e1b`, `f84ed0ebab5c9c10` and `0723894ce1a65afa`.
+The open findings listed in Tester's inputs predate the completed review.
+Preserve all resolutions from [F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-001) through [F-043](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-043), the
+[review limits](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#current-limits-and-dependency-at-64167c2)
+and the existing scenario allocations.
+
+The design already defines [spending](../specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#planning-and-spending),
+[reuse](../specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#what-a-saved-answer-proves) and
+[corrections](../specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#decisions-and-corrections).
+The three risks involve different identities. A job affects remaining spend,
+a wording key selects a member of a checked batch, and a review needs the
+submitted answer and its own request. Keep separate helpers at these existing
+boundaries. DEV-083 changes the shared cost path in one runnable step. The
+other two steps depend on that path for planning and releasing reviews. They
+can be checked separately.
+
+Preserve public APIs, saved formats, compatibility, versions, request
+fingerprints, evidence provenance, spending behavior and checks between calls.
+Keep the stable-file assumption during a call. Exclude broader changes to
+`pipeline/current.py` and O-9. A charged response lost before its answer is
+durable can still cost again. No change to source PDFs, saved runs, reports,
+formal tests or documentation. No live calls, spending, obscured-content
+recovery or automatic commits.
+
+**Checks and continuation**
+
+- Use the [existing controls](#controls-on-each-affected-step) and the
+  [check instructions](#reading-the-checks) for each step. Use temporary
+  outputs, synthetic inputs or approved public fixtures, loopback stand-ins
+  and dummy credentials. Block external connections and supplemental
+  rendering. All commands are prospective, from the repository root at USD 0.
+  Compare with the passing baseline before and after each affected selection
+  change. Record commands, assessed source, observed differences and remaining
+  uncertainty. Repeat a focused investigation for a changed path, a distinct
+  failure mechanism or a gap. Keep the required independent checks.
+- Preserve the [three risk comparisons](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#three-regression-risk-areas).
+  The 2% sizing observation excludes PDF attachments. Real cache hits remain
+  unmeasured. Equal translated wording from different sources remains separate.
+  Isolated finding and proposal changes previously used direct matcher checks.
+  Prior live evidence, Windows and hosted CI limits remain as recorded.
+- Recorded `APPROVED` on explicit approval, cleared the matching question
+  and set the plan to `IN_PROGRESS` for DEV-083. Pause after each completed
+  step if another remains. Keep `STANDARD`, `FULL_DELIVERABLE` and
+  `AFTER_IMPLEMENTATION`. Leave `Current Increment` at `NONE`.
+- Across the finished changes compare DEV-018's offline provider rotations,
+  estimates, requests, publication, interrupted resume and unchanged reruns.
+  Check Ruff lint and format, ty, interrogate with a temporary badge, package
+  imports, the [restricted suite command](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#current-suite-and-inspection),
+  `git diff --check` and `node .standards/bin/check.mjs`. The suite passed
+  702 tests at review. Exclude the six replay and four grant cases. The
+  authorization for Tester's earlier 712 passes on each supported Python
+  version applied only to those runs.
+- Only after the full Developer gate, mark the plan `COMPLETE` and set
+  `RerunThrough` to `REVIEWING_IMPLEMENTATION`. Route through `TESTING` for
+  independent full reverification, then a fresh independent implementation
+  review of the changes. Both must pass before resuming `DOCUMENTING` for
+  AC-035. Keep the frame in place through the remaining work.
 
 ### Recheck before independent testing at 98405ac
 

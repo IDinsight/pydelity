@@ -8,10 +8,10 @@ and any review, followed by current checks on the saved answers.
 """
 
 # Standard Library
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import InitVar, dataclass, field, replace
 from pathlib import Path
-from typing import Any, Literal, Protocol, Self
+from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, Self
 
 # Third Party Library
 from loguru import logger
@@ -19,6 +19,7 @@ from pydantic import BaseModel, TypeAdapter
 
 # Package Library
 from pydelity.assembling.schemas import (
+    PdfAnswerVerification,
     PlainAnswer,
     PlainVerifierVerdict,
     RejectedCorrection,
@@ -27,6 +28,7 @@ from pydelity.extracting.schemas import PageOriginal, VerifierVerdict
 from pydelity.pipeline import current as publication
 from pydelity.projecting import decoding
 from pydelity.projecting.schemas import WindowAnswer, WindowVerifierVerdict
+from pydelity.review import CheckFailure
 from pydelity.surveying.schemas import SurveyOriginal
 from pydelity.translating.schemas import TranslationAnswer, TranslationVerifierVerdict
 from pydelity.utils.check_retries import (
@@ -49,6 +51,11 @@ from pydelity.utils.fingerprints import (
     prompt_hash,
 )
 from pydelity.utils.pdf import PdfRange, _pdf_evidence, _snapshot_sha256
+
+if TYPE_CHECKING:
+    # Package Library
+    from pydelity.assembling.llm import _OutlineRequest
+    from pydelity.proposing.llm import _SchemaRequest
 
 # How many hex digits of an answer's fingerprint its file name carries.
 _NAME_DIGITS = 16
@@ -271,6 +278,60 @@ class _Outcome:
             proposal=None if independent else fingerprint(self.answer),
             step=self.step,
         )
+
+
+class _PdfFile[ReviewT](_Original[BaseModel], Protocol):
+    """An outline, proposal or mapping with an independently recorded review."""
+
+    @property
+    def fingerprint(self) -> str:
+        """The producer's request in its actual form."""
+
+    @property
+    def inputs(self) -> BaseModel:
+        """The inputs for that request."""
+
+    @property
+    def verification(self) -> ReviewT | None:
+        """The review saved with this submission, if present."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class _PdfSubmission[FileT: _PdfFile]:
+    """An owned answer with checked records for its producer and any review."""
+
+    file: Final[FileT]
+    records: list[_Review | None]
+
+    def holds(self, *, file: _PdfFile, review_key: str | None) -> bool:
+        """Check that this file holds the selected answer and all its proofs."""
+
+        return (
+            self.file == file
+            and all(self.records)
+            and review_key in (None, file.fingerprint)
+        )
+
+    def producer(self, *, inputs: BaseModel, key: str) -> _Producer | None:
+        """Return the producer's retry record for matching inputs and request."""
+
+        record = self.records[0]
+        if (
+            self.file.inputs != inputs
+            or not isinstance(record, _Producer)
+            or record.prompt_sha256 != key
+        ):
+            return None
+        return record
+
+
+class _ReviewText(Protocol):
+    """Render the submission and its ordered findings for a reviewer."""
+
+    def __call__(
+        self, answer: BaseModel, *, failures: Mapping[str, Sequence[CheckFailure]]
+    ) -> str:
+        """Return the part of the request that describes the submitted answer."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -597,6 +658,43 @@ def _marked_checks(
                 failure.left_because = "rechecked"
         results.append(check.model_copy(update={"failures": listed}))
     return results
+
+
+def _matching_pdf_review[ReviewT: PdfAnswerVerification](
+    *,
+    original: _PdfFile[ReviewT],
+    render: _ReviewText,
+    request: "_OutlineRequest | _SchemaRequest",
+    sources: Mapping[str, _PdfSubmission[_PdfFile[ReviewT]]],
+) -> tuple[str | None, ReviewT | None]:
+    """Match the submitted answer and findings in the form the reviewer saw.
+
+    Prefer the review saved with this answer. A producer that falls back to
+    text can repeat a submission whose reviewer saw the PDF, or vice versa.
+    """
+
+    proposal = prompt_hash(original.answer)
+    prompts: dict[bool, str] = {}
+    shown = None
+    for key in sorted(sources, key=lambda key: key != original.fingerprint):
+        source = sources[key]
+        review = source.file.verification
+        if review is None:
+            continue
+        record = source.records[1]
+        if record is None or record.proposal_sha256 != proposal:
+            continue
+
+        as_text = review.pdf_sha256 is None
+        if shown is None:
+            shown = render(
+                original.answer, failures={c.name: c.failures for c in original.checks}
+            )
+        if as_text not in prompts:
+            prompts[as_text] = request._prompt(as_text=as_text, review=shown)
+        if record.prompt_sha256 == prompts[as_text]:
+            return key, review
+    return None, None
 
 
 def _matching_review[AnswerT](

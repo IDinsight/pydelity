@@ -53,9 +53,9 @@ from pydelity.costs.budget import (
     _CHAIN_WINDOWS,
     TYPICAL_CHAIN_OUTPUT_TOKENS,
     AssemblyRequestSize,
-    _Job,
     estimate_assembly,
 )
+from pydelity.costs.schemas import _Job
 from pydelity.errors import ProviderError
 from pydelity.extracting.rendering import UprightImage
 from pydelity.pipeline import current as publication
@@ -193,8 +193,9 @@ class _Call:
         """Price only a missing producer or review."""
 
         return _chain_size(
-            self.request.prompts,
             answer_format=len(json.dumps(ChainAnswer.model_json_schema())),
+            job=self._job(),
+            prompts=self.request.prompts,
             review=None if self.saved is None else len(_shown(self.saved.original)),
         )
 
@@ -245,7 +246,7 @@ class _Forecast:
     """The pending jobs and the completed windows if all producers are known."""
 
     windows: _InWindows | None
-    work: list[tuple[_Job, AssemblyRequestSize]]
+    work: list[AssemblyRequestSize]
 
 
 @dataclass
@@ -349,7 +350,7 @@ class _InWindows:
         windows = self._copy()
         work = []
         while call.saved is not None:
-            work.append((call._job(), call._size()))
+            work.append(call._size())
             windows._keep(call.saved, window=windows._window(windows.pending[0]))
             following = windows._advance()
             if following is None:
@@ -393,11 +394,10 @@ class _InWindows:
         """Replace this chain's forecast after a cut or changed carried answer."""
 
         await model.model._split(
-            parent,
-            children={
-                job: estimate_assembly(chains=[size], config=model.model._config)
-                for job, size in self._estimate(call).work
-            },
+            children=estimate_assembly(
+                chains=self._estimate(call).work, config=model.model._config
+            ),
+            parent=parent,
         )
 
     def _keep(self, part: _Part, *, window: WindowContext) -> None:
@@ -434,10 +434,10 @@ class _InWindows:
                 seen.add(end)
                 yield source.cuts[index:]
 
-    def _unresolved(self, call: _Call) -> list[tuple[_Job, AssemblyRequestSize]]:
+    def _unresolved(self, call: _Call) -> list[AssemblyRequestSize]:
         """Price a missing producer and estimate gaps beyond its unknown output."""
 
-        work = [(call._job(), call._size())]
+        work = [call._size()]
         # A previously stopped join has no known work past its last
         # window until a replacement lets the chain continue.
         limit = (
@@ -460,11 +460,12 @@ class _InWindows:
                 target=request.target,
             )
             size = _chain_size(
-                request.prompts,
                 answer_format=len(json.dumps(ChainAnswer.model_json_schema())),
+                job=job,
+                prompts=request.prompts,
                 review=len(_shown(part.original)) if part is not None else None,
             )
-            work.append((job, size))
+            work.append(size)
         return work
 
     def _views[T](self, images: Sequence[T]) -> tuple[T, ...]:
@@ -843,7 +844,7 @@ class PlannedChain:
         if call is None:
             return _Forecast(windows=None, work=[])
         if self._windows is None:
-            return _Forecast(windows=None, work=[(call._job(), call._size())])
+            return _Forecast(windows=None, work=[call._size()])
         return self._windows._estimate(call)
 
     def _prefer(self, other: PlannedChain) -> PlannedChain:
@@ -888,7 +889,7 @@ class PlannedChain:
         return windows._aggregate(fingerprint=self.fingerprint, fresh=False)
 
     @property
-    def _work(self) -> list[tuple[_Job, AssemblyRequestSize]]:
+    def _work(self) -> list[AssemblyRequestSize]:
         """Pair the known work with its current sizes in dispatch order."""
 
         return self._estimate.work

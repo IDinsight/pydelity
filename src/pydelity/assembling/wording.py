@@ -1,7 +1,7 @@
 """Validate each wording request in its original context before sharing texts."""
 
 # Standard Library
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
@@ -16,6 +16,7 @@ from pydelity.assembling.prompts import (
 )
 from pydelity.assembling.prompts import (
     PlainBatch,
+    plain_batches,
     plain_request,
     review_text,
     verifier_instructions,
@@ -27,16 +28,18 @@ from pydelity.assembling.schemas import (
     PlainAnswerFile,
     PlainSent,
     PlainVerifierVerdict,
+    Text,
     TextOnlyPlainAnswer,
     TextOnlyPlainVerifierVerdict,
     TranslationCheckResult,
 )
+from pydelity.assembling.validators import _blank_replacement, run_plain_checks
 from pydelity.assembling.validators import check_results as plain_results
-from pydelity.assembling.validators import run_plain_checks
 from pydelity.pipeline import current as publication
 from pydelity.providers.ledger_model import _plan_request
 from pydelity.providers.profiles import _AnswerFormat, parse_model
 from pydelity.review import CheckFailure, IssueName, ReviewIssue, StepName
+from pydelity.styles import StyledText, StylePiece, StyleRun, runs_from_pieces
 from pydelity.translating.prompts import PROMPT_VERSION, translation_request
 from pydelity.translating.schemas import (
     TextOnlyTranslationAnswer,
@@ -60,6 +63,7 @@ from pydelity.utils.fingerprints import _Producer, _RequestInputs, _Review, prom
 type _Answer = PlainAnswer | TranslationAnswer
 type _Check = AssemblyCheckResult | TranslationCheckResult
 type _File = PlainAnswerFile | TranslationAnswerFile
+type _Value = tuple[str | None, list[StylePiece] | None]
 
 
 def _blocked(
@@ -166,6 +170,19 @@ def _matches(
         planned.fingerprint,
         planned.prompt_sha256,
     )
+
+
+def _plain_values(file: PlainAnswerFile) -> dict[str, _Value]:
+    """Keep the first usable plain version of each submitted ID, including null."""
+
+    sent = {text.id: text.text for text in file.inputs.texts}
+    given: dict[str, _Value] = {}
+    for text in file.kept.texts:
+        if text.id in sent and not _blank_replacement(
+            plain=True, source=sent[text.id], value=text.plain
+        ):
+            given.setdefault(text.id, (text.plain, text.plain_styles))
+    return given
 
 
 def _read[FileT: (PlainAnswerFile, TranslationAnswerFile)](
@@ -336,6 +353,39 @@ class CheckedBatch[FileT: _File]:
         )
 
 
+@dataclass(frozen=True, kw_only=True)
+class FoundWording:
+    """A submitted text and the wording selected from its checked batch.
+
+    Attributes
+    ----------
+    fingerprint
+        The batch used for review and issue reporting.
+    given
+        Whether the answer gave a usable value. An omitted value still counts
+        as a submission while the batch remains eligible.
+    runs
+        The style runs of the selected value.
+    value
+        The translation or plain version. A null plain version with
+        ``given=True`` copies the input and its styles.
+    """
+
+    fingerprint: str
+    given: bool
+    runs: list[StyleRun]
+    value: str | None
+
+    def plain(self, source: StyledText) -> StyledText | None:
+        """Use the input itself when the plain answer gives null."""
+
+        if not self.given:
+            return None
+        if self.value is None:
+            return source
+        return StyledText(runs=tuple(self.runs), text=self.value)
+
+
 def batch_issue(
     *, check: IssueName, failure: CheckFailure, file: str, kind: str, step: StepName
 ) -> ReviewIssue:
@@ -437,6 +487,69 @@ def completed_batch[FileT: (PlainAnswerFile, TranslationAnswerFile)](
     if checked is None:
         raise ValueError("The completed wording request could not be verified.")
     return checked
+
+
+def index_answers[FileT: _File](
+    *,
+    answers: Mapping[str, CheckedBatch[FileT]],
+    values: Callable[[FileT], Mapping[str, _Value]],
+) -> dict[str, FoundWording]:
+    """Select a usable answer for each eligible text, keeping its batch identity.
+
+    An unanswered submission can still need review. A member blocked by a new
+    strict failure is absent from ``members`` and can be requested again.
+    """
+
+    found: dict[str, FoundWording] = {}
+    for name, checked in preferred_batches(answers):
+        given = values(checked.file)
+        for sent in checked.members:
+            held = found.get(sent.key)
+            if held is None or (not held.given and sent.id in given):
+                value, pieces = given.get(sent.id, (None, None))
+                found[sent.key] = FoundWording(
+                    fingerprint=name,
+                    given=sent.id in given,
+                    runs=runs_from_pieces(pieces=pieces, text=value),
+                    value=value,
+                )
+    return found
+
+
+def plain_index(
+    answers: Mapping[str, CheckedBatch[PlainAnswerFile]],
+) -> dict[str, FoundWording]:
+    """Look up plain versions of source texts or translations by their full keys."""
+
+    return index_answers(answers=answers, values=_plain_values)
+
+
+def plan_batches[FileT: _File](
+    *,
+    answers: Mapping[str, CheckedBatch[FileT]],
+    found: Mapping[str, FoundWording],
+    styles: bool,
+    texts: Iterable[tuple[str, Text]],
+    verify: bool,
+) -> tuple[list[PlainBatch], dict[str, CheckedBatch[FileT]]]:
+    """Group missing texts and select whole saved batches for review.
+
+    Both groups follow first use. A review keeps the original texts, IDs
+    and batch numbers even when only one member is used.
+    """
+
+    missing: dict[str, Text] = {}
+    reviews: dict[str, CheckedBatch[FileT]] = {}
+    for key, text in texts:
+        held = found.get(key)
+        if held is None:
+            missing.setdefault(key, text)
+        elif verify:
+            saved = answers[held.fingerprint]
+            if saved.file.verification is None:
+                reviews.setdefault(held.fingerprint, saved)
+
+    return plain_batches(styles=styles, texts=list(missing.items())), reviews
 
 
 def preferred_batches[FileT: _File](

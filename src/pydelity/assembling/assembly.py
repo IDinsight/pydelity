@@ -134,7 +134,6 @@ from pydelity.assembling.prompts import (
     joiner_instructions,
     outline_request,
     outliner_instructions,
-    plain_batches,
     plain_request,
     review_chars,
     review_text,
@@ -176,7 +175,6 @@ from pydelity.assembling.schemas import (
     PlainAnswer,
     PlainAnswerFile,
     PlainInputs,
-    PlainText,
     PlainVerifierVerdict,
     Text,
     TextOnlyPlainAnswer,
@@ -185,23 +183,25 @@ from pydelity.assembling.schemas import (
     VerifierOutcome,
 )
 from pydelity.assembling.validators import (
-    _blank_replacement,
     check_results,
     run_outline_checks,
 )
 from pydelity.assembling.wording import (
     CheckedBatch,
+    FoundWording,
     batch_issue,
     batches_current,
     checked_batches,
     completed_batch,
-    preferred_batches,
+    plain_index,
+    plan_batches,
     prepare_review,
     publish_batches,
     shown_answer,
 )
 from pydelity.config.schemas import Config
-from pydelity.costs.budget import AssemblyRequestSize, _Job, estimate_assembly
+from pydelity.costs.budget import AssemblyRequestSize, estimate_assembly
+from pydelity.costs.schemas import _Job
 from pydelity.errors import AssemblyError
 from pydelity.extracting.extraction import page_file_path
 from pydelity.extracting.rendering import RENDERING_SETTINGS, PdfWorker
@@ -216,9 +216,10 @@ from pydelity.schema_versions import (
     ASSEMBLY_ANSWER_SCHEMA_VERSION,
     DOCUMENT_SCHEMA_VERSION,
 )
-from pydelity.styles import StyleRun, runs_from_pieces
 from pydelity.surveying.schemas import Facts, ItemRole, PdfSurvey
 from pydelity.utils.answers import (
+    _matching_pdf_review,
+    _PdfSubmission,
     _select_answer,
     answer_file_name,
     clear_answers,
@@ -438,30 +439,6 @@ class _DecisionRequest:
 
 
 @dataclass(frozen=True)
-class _FoundPlain:
-    """A text's plain version from a saved answer, found by the text's key.
-
-    Attributes
-    ----------
-    fingerprint
-        The fingerprint of the batch whose answer holds it.
-    given
-        Whether the answer gives a usable version, including a null copy.
-        Missing or rejected versions stay absent while the answer file is kept.
-    plain
-        The plain version, or ``None`` when it is the text itself or not given.
-    plain_styles
-        The plain version's runs, none when the plain version is null or its pieces
-        do not join to it.
-    """
-
-    fingerprint: str
-    given: bool
-    plain: str | None
-    plain_styles: list[StyleRun]
-
-
-@dataclass(frozen=True)
 class _Joined:
     """Every unit, built from the page files and the chains' answers.
 
@@ -498,18 +475,10 @@ class _Layout:
 
 
 @dataclass(frozen=True)
-class _OutlineSource:
-    """An owned outline with independent evidence for the outliner and reviewer."""
-
-    file: OutlineAnswerFile
-    records: list[_Review | None]
-
-
-@dataclass(frozen=True)
 class _PlainSelection:
     """Bind each source to its selected plain answer under the producing settings."""
 
-    found: dict[str, _FoundPlain]
+    found: dict[str, FoundWording]
     keys: dict[str, str]
 
 
@@ -672,7 +641,6 @@ async def _ask_breaks_and_chains(
                             outline=outline_request_size(remaining),
                             plain=plain_request_sizes(remaining),
                         ),
-                        jobs=_assembly_jobs(remaining),
                         reason="Assembly after resolving the break disagreements",
                     )
             for planned in plan.chains:
@@ -911,34 +879,6 @@ def _assembly_inputs(
         settings=_settings(config),
         styles=config.styles,
     )
-
-
-def _assembly_jobs(plan: "AssemblyPlan") -> list[_Job]:
-    """Select the jobs ready before the next dependent planning decision."""
-
-    if plan.decisions_to_send:
-        return [
-            job
-            for item in plan.decisions_to_send
-            for job in _Job(agent=ARBITER, page_index=item.earlier_page_index)._pending(
-                answered=item.saved is not None, verify=plan.verify
-            )
-        ]
-    if plan.chains_to_send:
-        return [
-            job
-            for item in plan.chains_to_send
-            for target, size in item._work
-            for job in target._pending(answered=size.answered, verify=plan.verify)
-        ]
-    jobs = []
-    if outline := plan.outline_to_send:
-        jobs.extend(
-            _Job(agent=OUTLINER)._pending(
-                answered=outline.saved is not None, verify=plan.verify
-            )
-        )
-    return jobs + _plain_jobs(plan.plain_batches, verify=plan.verify)
 
 
 def _batch_rules(inputs: PlainInputs) -> str:
@@ -1501,7 +1441,7 @@ def _held_key(text: Text) -> str:
 def _held_plain(
     *,
     answers: Mapping[str, CheckedBatch[PlainAnswerFile]],
-    found: Mapping[str, _FoundPlain],
+    found: Mapping[str, FoundWording],
     previous: DocumentFile | None,
 ) -> dict[str, str]:
     """Find the producing key for each previously displayed source variant."""
@@ -1524,8 +1464,8 @@ def _held_plain(
                 answer = found.get(key)
                 if answer is None or not answer.given:
                     continue
-                value = text.text if answer.plain is None else answer.plain
-                runs = text.styles if answer.plain is None else answer.plain_styles
+                value = text.text if answer.value is None else answer.value
+                runs = text.styles if answer.value is None else answer.runs
                 if value == text.plain and text.plain_styles == (
                     runs if inputs.styles else []
                 ):
@@ -2144,7 +2084,9 @@ def _outline_result(
     return found, records, issues
 
 
-def _outline_sources(folder: Path, *, quiet: bool) -> dict[str, _OutlineSource]:
+def _outline_sources(
+    folder: Path, *, quiet: bool
+) -> dict[str, _PdfSubmission[OutlineAnswerFile]]:
     """Collect intact submissions, including those awaiting a required review."""
 
     sources = {}
@@ -2164,7 +2106,7 @@ def _outline_sources(folder: Path, *, quiet: bool) -> dict[str, _OutlineSource]:
             and file.schema_version.partition(".")[0]
             == ASSEMBLY_ANSWER_SCHEMA_VERSION.partition(".")[0]
         ):
-            sources[file.fingerprint] = _OutlineSource(file=file, records=records)
+            sources[file.fingerprint] = _PdfSubmission(file=file, records=records)
     return sources
 
 
@@ -2211,42 +2153,6 @@ def _plain_base(inputs: AssemblyInputs) -> PlainInputs:
         styles=inputs.styles,
         texts=[],
     )
-
-
-def _plain_index(
-    answers: Mapping[str, CheckedBatch[PlainAnswerFile]],
-) -> dict[str, _FoundPlain]:
-    """Find each text's plain version in the saved answers, by the text's key.
-
-    Parameters
-    ----------
-    answers
-        The plain-version answer files, by fingerprint. Each answer is the
-        verifier's correction when it is used.
-
-    Returns
-    -------
-    dict[str, _FoundPlain]
-        Each text sent, by its key. When more than one answer holds the same key,
-        prefer a usable version to a missing or rejected one.
-    """
-
-    found: dict[str, _FoundPlain] = {}
-    for name, checked in preferred_batches(answers):
-        given = _plain_texts(checked.file)
-        for sent in checked.members:
-            held = found.get(sent.key)
-            answered = given.get(sent.id)
-            if held is None or (not held.given and answered is not None):
-                found[sent.key] = _FoundPlain(
-                    fingerprint=name,
-                    given=answered is not None,
-                    plain=None if answered is None else answered.plain,
-                    plain_styles=[]
-                    if answered is None
-                    else runs_from_pieces(answered.plain_styles, text=answered.plain),
-                )
-    return found
 
 
 def _plain_issues(
@@ -2356,7 +2262,7 @@ def _plain_key(text: Text, *, base: PlainInputs) -> str:
 def _plain_selection(plan: "AssemblyPlan", *, units: Sequence[Unit]) -> _PlainSelection:
     """Select only wording that contributes to the reconstructed units."""
 
-    found = _plain_index(plan.plain_answers)
+    found = plain_index(plan.plain_answers)
     base = _plain_base(plan.inputs)
     held = (
         {}
@@ -2379,19 +2285,6 @@ def _plain_selection(plan: "AssemblyPlan", *, units: Sequence[Unit]) -> _PlainSe
     return _PlainSelection(found={key: found[key] for key in keys.values()}, keys=keys)
 
 
-def _plain_texts(file: PlainAnswerFile) -> dict[str, PlainText]:
-    """Keep the first usable plain version per ID, including a null copy."""
-
-    sent = {text.id: text.text for text in file.inputs.texts}
-    given: dict[str, PlainText] = {}
-    for text in file.kept.texts:
-        if text.id in sent and not _blank_replacement(
-            plain=True, source=sent[text.id], value=text.plain
-        ):
-            given.setdefault(text.id, text)
-    return given
-
-
 def _plain_unit(
     unit: Unit,
     *,
@@ -2411,8 +2304,8 @@ def _plain_unit(
         answer = plain.found[key]
         if not answer.given:
             return text
-        value = text.text if answer.plain is None else answer.plain
-        runs = text.styles if answer.plain is None else answer.plain_styles
+        value = text.text if answer.value is None else answer.value
+        runs = text.styles if answer.value is None else answer.runs
         return text.model_copy(
             update={"plain": value, "plain_styles": runs if styles else []}
         )
@@ -2539,18 +2432,6 @@ def _plan_decisions(
     return planned
 
 
-def _plain_jobs(batches: Sequence["PlannedBatch"], *, verify: bool) -> list[_Job]:
-    """Count only the pending producers and reviewers of plain text."""
-
-    return [
-        job
-        for item in batches
-        for job in _Job(agent=SIMPLIFIER, target=item.batch._target)._pending(
-            answered=item.saved is not None, verify=verify
-        )
-    ]
-
-
 def _plan_document(  # noqa: PLR0913 - recorded or requested selection
     *,
     breaks: Sequence[_CurrentBreak],
@@ -2661,7 +2542,7 @@ def _plan_document(  # noqa: PLR0913 - recorded or requested selection
 def _plan_outline(
     units: Sequence[Unit],
     *,
-    answers: Mapping[str, _OutlineSource],
+    answers: Mapping[str, _PdfSubmission[OutlineAnswerFile]],
     inputs: AssemblyInputs,
     pages: Sequence[PageFile],
     verify: bool,
@@ -2712,18 +2593,18 @@ def _plan_plain(
     if not assembly.plain_text:
         return []
     base = _plain_base(assembly)
-    found = _plain_index(answers)
-    texts: dict[str, Text] = {}
-    used: dict[str, None] = {}
-    for unit in units:
-        for text in unit_texts(unit):
-            key = _plain_key(text, base=base)
-            held = found.get(key)
-            if held is None:
-                texts.setdefault(key, text)
-            else:
-                used.setdefault(held.fingerprint)
-    batches = plain_batches(list(texts.items()), styles=assembly.styles)
+    texts = (
+        (_plain_key(base=base, text=text), text)
+        for unit in units
+        for text in unit_texts(unit)
+    )
+    batches, reviews = plan_batches(
+        answers=answers,
+        found=plain_index(answers),
+        styles=assembly.styles,
+        texts=texts,
+        verify=verify,
+    )
     planned = []
     for batch in batches:
         inputs = base.model_copy(update={"texts": batch.texts})
@@ -2735,17 +2616,15 @@ def _plan_plain(
                 saved=None,
             )
         )
-    for name in used:
-        saved = answers[name]
-        if verify and saved.file.verification is None:
-            planned.append(
-                PlannedBatch(
-                    batch=saved.batch,
-                    fingerprint=name,
-                    inputs=saved.file.inputs,
-                    saved=saved,
-                )
+    for name, saved in reviews.items():
+        planned.append(
+            PlannedBatch(
+                batch=saved.batch,
+                fingerprint=name,
+                inputs=saved.file.inputs,
+                saved=saved,
             )
+        )
     return planned
 
 
@@ -3389,7 +3268,7 @@ class AssemblyPlan:
     inputs: AssemblyInputs
     links: list[BreakLinks]
     outline: "PlannedOutline | None"
-    outline_answers: dict[str, _OutlineSource]
+    outline_answers: dict[str, _PdfSubmission[OutlineAnswerFile]]
     pages: list[PageFile]
     plain_answers: dict[str, CheckedBatch[PlainAnswerFile]]
     plain_batches: list["PlannedBatch"]
@@ -3458,9 +3337,9 @@ class AssemblyPlan:
                 verify=self.verify,
             ),
             plain_batches=_plan_plain(
-                joined.units,
                 answers=self.plain_answers,
                 assembly=self.inputs,
+                units=joined.units,
                 verify=self.verify,
             ),
         )
@@ -3640,7 +3519,7 @@ class PlannedOutline:
 
     _keys: tuple[str, str]
     _request: _OutlineRequest
-    _sources: Mapping[str, _OutlineSource]
+    _sources: Mapping[str, _PdfSubmission[OutlineAnswerFile]]
     saved: OutlineAnswerFile | None
     _review_key: str | None = None
 
@@ -3654,47 +3533,14 @@ class PlannedOutline:
 
     @property
     def _current(self) -> bool:
-        """Check that the chosen file already holds every selected outcome."""
+        """Check whether publication can reuse the selected file."""
 
-        file = self.saved
-        if file is None:
+        if self.saved is None:
             return False
-        source = self._sources.get(file.fingerprint)
-        return (
-            source is not None
-            and source.file == file
-            and all(source.records)
-            and self._review_key in (None, file.fingerprint)
+        source = self._sources.get(self.saved.fingerprint)
+        return source is not None and source.holds(
+            file=self.saved, review_key=self._review_key
         )
-
-    def _matching_review(
-        self, original: OutlineAnswerFile
-    ) -> tuple[str | None, PdfAnswerVerification[OutlineVerifierVerdict] | None]:
-        """Match the exact proposal, findings and document form the reviewer saw."""
-
-        proposal = prompt_hash(original.answer)
-        prompts: dict[bool, str] = {}
-        # Prefer the review stored alongside this submission. A new outliner
-        # can also return the same proposal after changing its own transport.
-        keys = sorted(self._sources, key=lambda key: key != original.fingerprint)
-        for key in keys:
-            source = self._sources[key]
-            review = source.file.verification
-            if review is None:
-                continue
-            record = source.records[1]
-            if record is None or record.proposal_sha256 != proposal:
-                continue
-            as_text = review.pdf_sha256 is None
-            if as_text not in prompts:
-                shown = review_text(
-                    original.answer,
-                    failures={c.name: c.failures for c in original.checks},
-                )
-                prompts[as_text] = self._request._prompt(as_text=as_text, review=shown)
-            if prompts[as_text] == record.prompt_sha256:
-                return key, review
-        return None, None
 
     def _select(
         self, *, exhausted: list[str], original: OutlineAnswerFile
@@ -3713,7 +3559,12 @@ class PlannedOutline:
                 failures=run_outline_checks(answer=answer, context=self.context),
             )
 
-        key, review = self._matching_review(original)
+        key, review = _matching_pdf_review(
+            original=original,
+            render=review_text,
+            request=self._request,
+            sources=self._sources,
+        )
         selected = _select_answer(
             check=check,
             check_retries=self._request.assembly.settings.check_retries,
@@ -3746,12 +3597,12 @@ class PlannedOutline:
         pending = None
         for as_text, key in zip((False, True), self._keys, strict=True):
             source = self._sources.get(key)
-            if source is None or source.file.inputs != self._request._inputs(
-                as_text=as_text
-            ):
+            if source is None:
                 continue
-            producer = source.records[0]
-            if not isinstance(producer, _Producer) or producer.prompt_sha256 != key:
+            producer = source.producer(
+                inputs=self._request._inputs(as_text=as_text), key=key
+            )
+            if producer is None:
                 continue
             file = source.file
             checks = check_results(
@@ -3842,7 +3693,7 @@ async def assemble_document(
             reviewed=0,
         )
     if model is not None and plan.asks_model:
-        await model.model._plan(chains=_chain_pages(plan), jobs=_assembly_jobs(plan))
+        await model.model._plan(chains=_chain_pages(plan))
     if config.overwrite and plan.asks_model:
         for path in clear_answers(config.output_folder / ASSEMBLY_FOLDER_NAME):
             logger.debug("Removed {path}, for overwrite", path=path)
@@ -3879,7 +3730,6 @@ async def assemble_document(
                 outline=outline_request_size(remaining),
                 plain=plain_request_sizes(remaining),
             ),
-            jobs=_assembly_jobs(remaining),
             reason="Outline and plain text after joining the pages",
         )
     outline_asked = outline is not None and outline.saved is None
@@ -3937,7 +3787,7 @@ def chain_request_sizes(plan: AssemblyPlan) -> list[AssemblyRequestSize]:
         One size per pending chain or saved window to review, in reading order.
     """
 
-    return [size for planned in plan.chains_to_send for _, size in planned._work]
+    return [size for planned in plan.chains_to_send for size in planned._work]
 
 
 def chain_request_sizes_before_verdicts(
@@ -3990,6 +3840,7 @@ def decision_request_sizes(plan: AssemblyPlan) -> list[AssemblyRequestSize]:
         prompts = planned._request.prompts
         sizes.append(
             AssemblyRequestSize(
+                _job=_Job(agent=ARBITER, page_index=planned.earlier_page_index),
                 answered=planned.saved is not None,
                 chars=len(prompts.system_message)
                 + len(prompts.earlier_text)
@@ -4034,6 +3885,7 @@ def outline_request_size(plan: AssemblyPlan) -> AssemblyRequestSize | None:
         return None
     prompts = planned._request.pdf
     return AssemblyRequestSize(
+        _job=_Job(agent=OUTLINER),
         answered=answered,
         chars=len(prompts.system_message)
         + len(prompts.user_message)
@@ -4107,6 +3959,7 @@ def plain_request_sizes(plan: AssemblyPlan) -> list[AssemblyRequestSize]:
         )
         sizes.append(
             AssemblyRequestSize(
+                _job=_Job(agent=SIMPLIFIER, target=planned.batch._target),
                 answered=planned.saved is not None,
                 chars=len(prompts.system_message)
                 + len(prompts.user_message)

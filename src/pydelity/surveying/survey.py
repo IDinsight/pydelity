@@ -33,13 +33,8 @@ from loguru import logger
 
 # Package Library
 from pydelity.config.schemas import Config, is_language_tag, standard_language_tag
-from pydelity.costs.budget import (
-    _Job,
-    _progress_cost,
-    _survey_estimate,
-    estimate_survey,
-)
-from pydelity.costs.schemas import StepEstimate
+from pydelity.costs.budget import _progress_cost, _survey_estimate, _SurveyRequestSize
+from pydelity.costs.schemas import StepEstimate, _Job
 from pydelity.errors import ProviderError
 from pydelity.extracting.rendering import PdfWorker
 from pydelity.pipeline import current as publication
@@ -240,7 +235,7 @@ class _InRanges:
             target = PdfRange._label(first=first, last=last)
         parent = _Job(agent=SURVEYOR if reviewed is None else VERIFIER, target=target)
         halves = _halves(first, last)
-        children = {}
+        children = []
         for start, end in halves:
             _, prompts = _range_prompts(
                 _Context._from_step(step),
@@ -258,14 +253,20 @@ class _InRanges:
             job = _Job(
                 agent=parent.agent, target=PdfRange._label(first=start, last=end)
             )
-            children[job] = estimate_survey(
-                config=step.config,
-                page_count=end - start + 1,
-                prompt_chars=survey if answer is None else None,
-                reused=False,
-                verifier_chars=review,
+            children.append(
+                _SurveyRequestSize(
+                    _job=job,
+                    page_count=end - start + 1,
+                    prompt_chars=survey if answer is None else None,
+                    verifier_chars=review if step.config.verify_survey else None,
+                )
             )
-        await step.model._split(parent, children=children)
+        await step.model._split(
+            children=_survey_estimate(
+                config=step.config, requests=children, split=True
+            ),
+            parent=parent,
+        )
         return halves
 
     async def each(
@@ -614,17 +615,24 @@ class _Pending:
             target=PdfRange._label(first=first, last=last) if bounds else None,
         )
 
-    def size(self, inputs: SurveyInputs) -> tuple[int, int | None, int | None]:
-        """Price the rendered prompt, including a known review proposal."""
+    def size(self, inputs: SurveyInputs) -> _SurveyRequestSize:
+        """Measure one producer or a review with its known proposal."""
 
         first, last = self._pages()
-        count = last - first + 1
+        producer = verifier = None
         if self.proposal is None:
-            return count, _length(self.request.prompts, schema=SurveyAnswer), None
-        review = self.request._review(
-            answer=self.proposal, instructions=inputs.instructions
+            producer = _length(prompts=self.request.prompts, schema=SurveyAnswer)
+        else:
+            review = self.request._review(
+                answer=self.proposal, instructions=inputs.instructions
+            )
+            verifier = _length(prompts=review, schema=SurveyVerdict)
+        return _SurveyRequestSize(
+            _job=self.job(inputs),
+            page_count=last - first + 1,
+            prompt_chars=producer,
+            verifier_chars=verifier,
         )
-        return count, None, _length(review, schema=SurveyVerdict)
 
 
 @dataclass(frozen=True)
@@ -818,21 +826,37 @@ class _SurveyPlan:
     pages: PdfRange | None = field(default=None, repr=False)
 
     def estimate(self, config: Config) -> StepEstimate:
-        """Keep the same order when the budget assigns prices to invocations."""
+        """Use a typical answer when a pending survey and review cover one range."""
 
+        # Split reviews use their own clipped proposals even when the producer
+        # needs to run again. Pair only a single review of the entire unit.
+        reviews = {
+            job._pages(): job.unit
+            for job in self.pending
+            if job.part is not None and len(job.unit.parts) == 1
+        }
+        paired = {
+            job._pages(): job.unit
+            for job in self.pending
+            if job.part is None and reviews.get(job._pages()) is job.unit
+        }
         requests = []
-        skip_review = False
         for job in self.pending:
-            if skip_review:
-                skip_review = False
-                continue
-            if job.part is None and self.verify and len(job.unit.parts) == 1:
-                first, last = job._pages()
-                producer, review = _prompt_lengths(job.request.prompts, config=config)
-                requests.append((last - first + 1, producer, review))
-                skip_review = True
-            else:
+            first, last = job._pages()
+            if paired.get((first, last)) is not job.unit:
                 requests.append(job.size(self.context.inputs))
+            elif job.part is None:
+                producer, review = _prompt_lengths(
+                    config=config, prompts=job.request.prompts
+                )
+                requests.append(
+                    _SurveyRequestSize(
+                        _job=job.job(self.context.inputs),
+                        page_count=last - first + 1,
+                        prompt_chars=producer,
+                        verifier_chars=review,
+                    )
+                )
         return _survey_estimate(config=config, requests=requests, split=True)
 
     def jobs(self) -> list[_Job]:
@@ -1269,7 +1293,6 @@ async def _finish_survey(
             ):
                 await step.model._plan(
                     estimate=plan.estimate(step.config),
-                    jobs=current,
                     reason="Rechecking the remaining survey requests after an answer",
                 )
     if plan.result is None or transport is None:

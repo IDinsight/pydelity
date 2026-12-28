@@ -114,6 +114,7 @@ from pydelity.costs.budget import (
     TYPICAL_OUTLINE_OUTPUT_TOKENS,
     AssemblyRequestSize,
 )
+from pydelity.costs.schemas import _Job
 from pydelity.errors import (
     AssemblyError,
     ProjectionError,
@@ -460,11 +461,12 @@ def _chain_review_instructions(instructions: str | None) -> str:
 
 
 def _chain_size(
-    prompts: ChainPrompts, *, answer_format: int, review: int | None
+    prompts: ChainPrompts, *, answer_format: int, job: _Job, review: int | None
 ) -> AssemblyRequestSize:
     """Measure one join request, including units carried from an earlier window."""
 
     return AssemblyRequestSize(
+        _job=job,
         answered=review is not None,
         chars=len(prompts.system_message)
         + sum(map(len, prompts.page_texts))

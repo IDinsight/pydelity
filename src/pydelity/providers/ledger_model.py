@@ -67,7 +67,6 @@ from pydelity.costs.budget import (
     TYPICAL_OUTPUT_TOKENS,
     TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS,
     SpendGuard,
-    _Job,
     _outside_plan,
     _price,
     _Replacement,
@@ -76,7 +75,7 @@ from pydelity.costs.budget import (
     format_usd,
 )
 from pydelity.costs.pricing import price_response, price_usage
-from pydelity.costs.schemas import LedgerEntry, StepEstimate
+from pydelity.costs.schemas import LedgerEntry, StepEstimate, _Job, _RequestCost
 from pydelity.errors import ProviderError, _http_status
 from pydelity.pipeline import current as publication
 from pydelity.providers.profiles import ModelChoice, _AnswerFormat, _RequestModel
@@ -1122,16 +1121,17 @@ class LedgerModel(WrapperModel):
             parameters=parameters,
         )
         retry = send._retry()
+        job = self._job()
         request = _Request(
             fingerprint=invocation.fingerprint,
             invocation=invocation.token,
-            job=self._job(),
+            job=job,
             model=self._choice.setting,
             pages=context.pdf_range,
             pdf=context.pdf,
             replacement=None
             if retry
-            else self._estimate_fallback(input_tokens=input_tokens),
+            else self._estimate_fallback(input_tokens=input_tokens, job=job),
             retry=retry,
             run_id=context.run_id,
             step=context.step,
@@ -1151,7 +1151,9 @@ class LedgerModel(WrapperModel):
 
         await self._context.guard._end_windows(unit)
 
-    def _estimate_fallback(self, *, input_tokens: int) -> _Replacement | None:
+    def _estimate_fallback(
+        self, *, input_tokens: int, job: _Job
+    ) -> _Replacement | None:
         """Count each new window, range or replacement with its own retry allowance."""
 
         change = _FALLBACK.get()
@@ -1190,10 +1192,10 @@ class LedgerModel(WrapperModel):
             estimate=_step_estimate(
                 check_retries=settings.check_retries,
                 conditions=[],
-                expected=[price],
                 model=self._choice.setting,
                 name=step,
                 verify=review,
+                work=[_RequestCost(expected_usd=price, job=job, reason=condition)],
             ),
             reason=reason,
         )
@@ -1341,7 +1343,6 @@ class LedgerModel(WrapperModel):
         *,
         chains: dict[str, tuple[int, ...]] | None = None,
         estimate: StepEstimate | None = None,
-        jobs: Sequence[_Job],
         reason: str = "",
     ) -> None:
         """Recheck dependent batches before starting their producers or reviewers."""
@@ -1349,7 +1350,6 @@ class LedgerModel(WrapperModel):
         await self._context.guard._plan(
             chains=chains,
             estimate=estimate,
-            jobs=jobs,
             reason=reason,
             step=self._context.step,
         )
@@ -1461,10 +1461,10 @@ class LedgerModel(WrapperModel):
 
         return self._context.guard._approved()._reviews(self._context.step)
 
-    async def _split(self, parent: _Job, *, children: dict[_Job, StepEstimate]) -> None:
+    async def _split(self, parent: _Job, *, children: StepEstimate) -> None:
         """Check newly planned ranges or windows before preparing the requests."""
 
-        await self._context.guard._split(parent, children=children)
+        await self._context.guard._split(children=children, parent=parent)
 
     def _upper_bound(
         self,

@@ -61,8 +61,10 @@ from pydelity.assembling.schemas import (
 )
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import WindowRequestSize
+from pydelity.costs.schemas import _Job
 from pydelity.errors import ProjectionError
 from pydelity.pipeline import current as publication
+from pydelity.projecting.agents import PROJECTOR
 from pydelity.projecting.decoding import (
     _correction_matches,
     _window_decoder,
@@ -1613,6 +1615,7 @@ def window_request_sizes(plan: ProjectionPlan) -> list[WindowRequestSize]:
             review_chars = len(_shown(planned.saved))
         sizes.append(
             WindowRequestSize(
+                _job=_Job(agent=PROJECTOR, target=request.window.id),
                 answered=planned.saved is not None,
                 own_chars=len(request.prompts.user_message),
                 printed_chars=request.window.chars,

@@ -54,17 +54,14 @@ from pydelity.assembling.assembly import (
     DOCUMENT_FILE_NAME,
     PlannedBatch,
     _held_key,
-    _plain_jobs,
-    _plain_texts,
     _simplify,
     _source_document,
 )
 from pydelity.assembling.chains import map_texts, unit_texts
-from pydelity.assembling.llm import StepModel
+from pydelity.assembling.llm import SIMPLIFIER, StepModel
 from pydelity.assembling.prompts import (
     PLAIN_BATCH_CHARS,
     PlainBatch,
-    plain_batches,
     plain_request,
     simplifier_instructions,
     verifier_instructions,
@@ -91,28 +88,28 @@ from pydelity.assembling.schemas import (
 from pydelity.assembling.validators import _blank_replacement
 from pydelity.assembling.wording import (
     CheckedBatch,
+    FoundWording,
     batch_issue,
     batches_current,
     checked_batches,
     completed_batch,
-    preferred_batches,
+    index_answers,
+    plain_index,
+    plan_batches,
     prepare_review,
     publish_batches,
     shown_answer,
 )
 from pydelity.config.schemas import Config, is_language_tag
-from pydelity.costs.budget import (
-    AssemblyRequestSize,
-    _Job,
-    estimate_translation,
-)
+from pydelity.costs.budget import AssemblyRequestSize, estimate_translation
+from pydelity.costs.schemas import _Job
 from pydelity.pipeline import current as publication
 from pydelity.review import ReviewIssue
 from pydelity.schema_versions import (
     DOCUMENT_SCHEMA_VERSION,
     TRANSLATION_ANSWER_SCHEMA_VERSION,
 )
-from pydelity.styles import StyledText, StyleRun, runs_from_pieces
+from pydelity.styles import StyledText, StylePiece
 from pydelity.surveying.schemas import Facts
 from pydelity.translating.llm import TRANSLATOR, ask_translator, verify_translations
 from pydelity.translating.prompts import (
@@ -153,39 +150,6 @@ _TRANSLATION_KIND = "translation"
 TRANSLATION_FOLDER_NAME = "translation"
 
 
-@dataclass(frozen=True)
-class _Found:
-    """A text's answer in a saved answer file, found by the text's key.
-
-    Attributes
-    ----------
-    fingerprint
-        The fingerprint of the batch whose answer holds it.
-    given
-        Whether the answer gives a usable version, including a null copy.
-        Missing or rejected versions stay absent while the answer file is kept.
-    runs
-        The runs of ``value``, from `pydelity.styles.runs_from_pieces`.
-    value
-        The translation or plain version, or ``None`` when it is not given, or when a
-        plain version is the text itself.
-    """
-
-    fingerprint: str
-    given: bool
-    runs: list[StyleRun]
-    value: str | None
-
-    def plain(self, translation: StyledText) -> StyledText | None:
-        """Use the translation itself when the plain answer gives null."""
-
-        if not self.given:
-            return None
-        if self.value is None:
-            return translation
-        return StyledText(runs=tuple(self.runs), text=self.value)
-
-
 class _Translator:
     """Gives texts their translations and plain versions, and notes who holds them.
 
@@ -211,10 +175,10 @@ class _Translator:
         self,
         *,
         base: TranslationBatchInputs,
-        found: dict[str, _Found],
+        found: dict[str, FoundWording],
         held: Mapping[str, str],
         plain_base: PlainInputs,
-        plain_found: dict[str, _Found],
+        plain_found: dict[str, FoundWording],
         plain_text: bool,
         styles: bool,
         translate_to: str,
@@ -826,7 +790,7 @@ def _held_answers(
     answers: Mapping[str, CheckedBatch[PlainAnswerFile]],
     document: DocumentFile,
     translate_to: str,
-) -> dict[tuple[str, str], tuple[str, _Found]]:
+) -> dict[tuple[str, str], tuple[str, FoundWording]]:
     """Index saved answers by the full simplifier input and evidence of use."""
 
     record = document.translation
@@ -839,13 +803,13 @@ def _held_answers(
         files = {answer.file for answer in record.answers if answer.kind == _PLAIN_KIND}
 
     styled = document.assembly.inputs.styles
-    held: dict[tuple[str, str], tuple[str, _Found]] = {}
+    held: dict[tuple[str, str], tuple[str, FoundWording]] = {}
     for name, checked in answers.items():
         answer = checked.file
         if answer.inputs.pdf_sha256 != document.pdf_sha256:
             continue
         linked = _answer_file(fingerprint=name, kind=_PLAIN_KIND) in files
-        found = _plain_index({name: checked})
+        found = plain_index({name: checked})
         for sent in checked.members:
             entry = found.get(sent.key)
             if (
@@ -882,9 +846,9 @@ def _held_plain(
     answers: Mapping[str, CheckedBatch[PlainAnswerFile]],
     base: TranslationBatchInputs,
     document: DocumentFile,
-    found: Mapping[str, _Found],
+    found: Mapping[str, FoundWording],
     retained: Mapping[str, str],
-) -> dict[str, tuple[str, _Found]]:
+) -> dict[str, tuple[str, FoundWording]]:
     """Match each source to its own plain answer before stripping any runs."""
 
     if not answers:
@@ -961,7 +925,7 @@ def _held_proof(*, original: bool, saved: str | None, text: Text) -> str | None:
 
 
 def _held_texts(
-    previous: DocumentFile, *, found: Mapping[str, _Found]
+    previous: DocumentFile, *, found: Mapping[str, FoundWording]
 ) -> dict[str, Text]:
     """Prove the prior translation before matching it to a new source."""
 
@@ -1041,38 +1005,6 @@ def _in_language(text: Text, *, translate_to: str) -> bool:
         if (found.language, found.script) != (target.language, target.script):
             return False
     return True
-
-
-def _index(
-    answers: Iterable[
-        tuple[str, Sequence[PlainSent], Mapping[str, tuple[str | None, list[StyleRun]]]]
-    ],
-) -> dict[str, _Found]:
-    """Find each text's answer in the saved answers, by the text's key.
-
-    Parameters
-    ----------
-    answers
-        Each answer file's fingerprint, the texts it was sent, and what its answer
-        gives each ID with its runs, the first when an ID is given more than once.
-
-    Returns
-    -------
-    dict[str, _Found]
-        Each text sent, by its key. When more than one answer holds the same key,
-        prefer a usable version to a missing or rejected one.
-    """
-
-    found: dict[str, _Found] = {}
-    for name, sent_texts, given in answers:
-        for sent in sent_texts:
-            held = found.get(sent.key)
-            if held is None or (not held.given and sent.id in given):
-                value, runs = given.get(sent.id, (None, []))
-                found[sent.key] = _Found(
-                    fingerprint=name, given=sent.id in given, runs=runs, value=value
-                )
-    return found
 
 
 def _issues(
@@ -1253,37 +1185,10 @@ def _plain_base(base: TranslationBatchInputs) -> PlainInputs:
     )
 
 
-def _plain_hash(*, entry: _Found, key: str) -> str:
+def _plain_hash(*, entry: FoundWording, key: str) -> str:
     """Bind the answer file, original simplifier input and retained result."""
 
     return prompt_hash(entry.fingerprint, key, entry.value, entry.runs)
-
-
-def _plain_index(
-    answers: Mapping[str, CheckedBatch[PlainAnswerFile]],
-) -> dict[str, _Found]:
-    """Find each translation's plain version in the saved answers, by its key.
-
-    Parameters
-    ----------
-    answers
-        The plain-version answer files, by fingerprint.
-
-    Returns
-    -------
-    dict[str, _Found]
-        Each translation sent, by its key.
-    """
-
-    entries = []
-    for name, checked in preferred_batches(answers):
-        answer_file = checked.file
-        given = {
-            text.id: (text.plain, runs_from_pieces(text.plain_styles, text=text.plain))
-            for text in _plain_texts(answer_file).values()
-        }
-        entries.append((name, checked.members, given))
-    return _index(entries)
 
 
 def _plan_plain(
@@ -1291,7 +1196,7 @@ def _plan_plain(
     *,
     answers: Mapping[str, CheckedBatch[PlainAnswerFile]],
     config: Config,
-    found: Mapping[str, _Found],
+    found: Mapping[str, FoundWording],
 ) -> list[PlannedBatch]:
     """Find the translations with no plain version in the saved answers, in batches.
 
@@ -1320,23 +1225,27 @@ def _plan_plain(
     translate_to = _language(config)
     base = _base(config, pdf_sha256=document.pdf_sha256)
     plain_base = _plain_base(base)
-    plain_found = _plain_index(answers)
-    texts: dict[str, Text] = {}
-    used: dict[str, None] = {}
-    for text in _texts(document):
-        translation = _translation(
-            text, base=base, found=found, translate_to=translate_to
-        )
-        if translation is None:
-            continue
-        target = _target_text(translation, translate_to=translate_to)
-        key = _translated_key(base=plain_base, source=text, target=target)
-        held = plain_found.get(key)
-        if held is None:
-            texts.setdefault(key, target)
-        else:
-            used.setdefault(held.fingerprint)
-    batches = plain_batches(list(texts.items()), styles=config.styles)
+
+    def targets() -> Iterable[tuple[str, Text]]:
+        """Pair each available translation with the key for its source and target."""
+
+        for text in _texts(document):
+            translation = _translation(
+                base=base, found=found, text=text, translate_to=translate_to
+            )
+            if translation is None:
+                continue
+            target = _target_text(translate_to=translate_to, translation=translation)
+            key = _translated_key(base=plain_base, source=text, target=target)
+            yield key, target
+
+    batches, reviews = plan_batches(
+        answers=answers,
+        found=plain_index(answers),
+        styles=config.styles,
+        texts=targets(),
+        verify=config.verify_translation,
+    )
     planned = []
     for batch in batches:
         inputs = plain_base.model_copy(update={"texts": batch.texts})
@@ -1348,17 +1257,15 @@ def _plan_plain(
                 saved=None,
             )
         )
-    for name in used:
-        saved = answers[name]
-        if config.verify_translation and saved.file.verification is None:
-            planned.append(
-                PlannedBatch(
-                    batch=saved.batch,
-                    fingerprint=name,
-                    inputs=saved.file.inputs,
-                    saved=saved,
-                )
+    for name, saved in reviews.items():
+        planned.append(
+            PlannedBatch(
+                batch=saved.batch,
+                fingerprint=name,
+                inputs=saved.file.inputs,
+                saved=saved,
             )
+        )
     return planned
 
 
@@ -1367,6 +1274,7 @@ def _plan_translations(
     *,
     answers: Mapping[str, CheckedBatch[TranslationAnswerFile]],
     config: Config,
+    found: Mapping[str, FoundWording],
 ) -> list["PlannedTranslation"]:
     """Find the texts with no translation in the saved answers, in batches.
 
@@ -1378,6 +1286,8 @@ def _plan_translations(
         The saved translation answer files, by fingerprint.
     config
         The run's settings.
+    found
+        The translations selected for planning both kinds of request.
 
     Returns
     -------
@@ -1390,19 +1300,18 @@ def _plan_translations(
 
     translate_to = _language(config)
     base = _base(config, pdf_sha256=document.pdf_sha256)
-    found = _translation_index(answers)
-    texts: dict[str, Text] = {}
-    used: dict[str, None] = {}
-    for text in _texts(document):
-        if _in_language(text, translate_to=translate_to):
-            continue
-        key = _key(text, base=base)
-        held = found.get(key)
-        if held is None:
-            texts.setdefault(key, text)
-        else:
-            used.setdefault(held.fingerprint)
-    batches = plain_batches(list(texts.items()), styles=config.styles)
+    texts = (
+        (_key(base=base, text=text), text)
+        for text in _texts(document)
+        if not _in_language(text=text, translate_to=translate_to)
+    )
+    batches, reviews = plan_batches(
+        answers=answers,
+        found=found,
+        styles=config.styles,
+        texts=texts,
+        verify=config.verify_translation,
+    )
     planned = []
     for batch in batches:
         inputs = base.model_copy(update={"texts": batch.texts})
@@ -1414,17 +1323,15 @@ def _plan_translations(
                 saved=None,
             )
         )
-    for name in used:
-        saved = answers[name]
-        if config.verify_translation and saved.file.verification is None:
-            planned.append(
-                PlannedTranslation(
-                    batch=saved.batch,
-                    fingerprint=name,
-                    inputs=saved.file.inputs,
-                    saved=saved,
-                )
+    for name, saved in reviews.items():
+        planned.append(
+            PlannedTranslation(
+                batch=saved.batch,
+                fingerprint=name,
+                inputs=saved.file.inputs,
+                saved=saved,
             )
+        )
     return planned
 
 
@@ -1638,13 +1545,17 @@ def _target_text(translation: StyledText, *, translate_to: str) -> Text:
     )
 
 
-def _text_size(chars: int, *, review: int | None) -> AssemblyRequestSize:
+def _text_size(
+    chars: int, *, job: _Job | None = None, review: int | None
+) -> AssemblyRequestSize:
     """Size a request that carries text only, with no image or PDF.
 
     Parameters
     ----------
     chars
         The request's instructions, text and answer format, in characters.
+    job
+        The batch to send, omitted for a forecast of text that does not exist yet.
     review
         The saved answer and checks in characters when only a review is pending.
 
@@ -1655,6 +1566,7 @@ def _text_size(chars: int, *, review: int | None) -> AssemblyRequestSize:
     """
 
     return AssemblyRequestSize(
+        _job=job,
         answered=review is not None,
         chars=chars,
         images=0,
@@ -1698,7 +1610,7 @@ def _translation(
     text: Text,
     *,
     base: TranslationBatchInputs,
-    found: Mapping[str, _Found],
+    found: Mapping[str, FoundWording],
     translate_to: str,
 ) -> StyledText | None:
     """Return a text's translation: itself if already in the language, else its answer.
@@ -1731,7 +1643,7 @@ def _translation(
 
 def _translation_index(
     answers: Mapping[str, CheckedBatch[TranslationAnswerFile]],
-) -> dict[str, _Found]:
+) -> dict[str, FoundWording]:
     """Find each text's translation in the saved answers, by the text's key.
 
     Parameters
@@ -1741,24 +1653,11 @@ def _translation_index(
 
     Returns
     -------
-    dict[str, _Found]
+    dict[str, FoundWording]
         Each text sent, by its key.
     """
 
-    entries = []
-    for name, checked in preferred_batches(answers):
-        answer_file = checked.file
-        given: dict[str, tuple[str | None, list[StyleRun]]] = {}
-        sent = {text.id: text.text for text in answer_file.inputs.texts}
-        for text in answer_file.kept.texts:
-            if text.id not in sent or _blank_replacement(
-                plain=False, source=sent[text.id], value=text.translation
-            ):
-                continue
-            runs = runs_from_pieces(text.translation_styles, text=text.translation)
-            given.setdefault(text.id, (text.translation, runs))
-        entries.append((name, checked.members, given))
-    return _index(entries)
+    return index_answers(answers=answers, values=_translation_values)
 
 
 def _translation_inputs(document: DocumentFile, *, config: Config) -> TranslationInputs:
@@ -1789,6 +1688,21 @@ def _translation_inputs(document: DocumentFile, *, config: Config) -> Translatio
     )
 
 
+def _translation_values(
+    file: TranslationAnswerFile,
+) -> dict[str, tuple[str, list[StylePiece] | None]]:
+    """Keep the first usable translation of each submitted ID."""
+
+    sent = {text.id: text.text for text in file.inputs.texts}
+    given: dict[str, tuple[str, list[StylePiece] | None]] = {}
+    for text in file.kept.texts:
+        if text.id in sent and not _blank_replacement(
+            plain=False, source=sent[text.id], value=text.translation
+        ):
+            given.setdefault(text.id, (text.translation, text.translation_styles))
+    return given
+
+
 def _translator(  # noqa: PLR0913 - selected translation and plain answers
     *,
     base: TranslationBatchInputs,
@@ -1804,7 +1718,7 @@ def _translator(  # noqa: PLR0913 - selected translation and plain answers
     found = _translation_index(translation_answers)
     held = {}
     if plain_text:
-        plain_found = _plain_index(plain_answers)
+        plain_found = plain_index(plain_answers)
     else:
         held = _held_plain(
             answers=plain_answers,
@@ -1831,7 +1745,7 @@ def _used_batches(
     answers: Mapping[
         str, CheckedBatch[TranslationAnswerFile] | CheckedBatch[PlainAnswerFile]
     ],
-    found: Mapping[str, _Found],
+    found: Mapping[str, FoundWording],
     holders: Mapping[str, Unit],
 ) -> Iterable[
     tuple[
@@ -2244,7 +2158,9 @@ def plan_translation(
         active=True, config=config, document=document, quiet=quiet
     )
     found = _translation_index(translation_answers)
-    batches = _plan_translations(document, answers=translation_answers, config=config)
+    batches = _plan_translations(
+        answers=translation_answers, config=config, document=document, found=found
+    )
     if not quiet:
         if all(planned.saved is not None for planned in batches):
             logger.info("Translation: every text has its translation; answers reused")
@@ -2258,7 +2174,7 @@ def plan_translation(
         inputs=inputs,
         plain_answers=plain_answers,
         plain_batches=_plan_plain(
-            document, answers=plain_answers, config=config, found=found
+            answers=plain_answers, config=config, document=document, found=found
         ),
         reused=False,
         translation_answers=translation_answers,
@@ -2395,51 +2311,45 @@ async def translate_document(
             translations_asked=0,
         )
     if model is not None and plan.asks_model:
-        verify = config.verify_translation
-        jobs = [
-            job
-            for item in plan.translation_batches
-            for job in _Job(agent=TRANSLATOR, target=item.batch._target)._pending(
-                answered=item.saved is not None, verify=verify
-            )
-        ]
-        await model.model._plan(
-            jobs=jobs or _plain_jobs(plan.plain_batches, verify=verify)
-        )
+        await model.model._plan()
     if config.overwrite and plan.asks_model:
         for path in clear_answers(config.output_folder / TRANSLATION_FOLDER_NAME):
             logger.debug("Removed {path}, for overwrite", path=path)
     translation_answers = dict(plan.translation_answers)
+    batches = plan.plain_batches
     if plan.translation_batches:
         if model is None:
             raise RuntimeError("translation needs a model to translate texts")
         translation_answers |= await _ask_translations(
-            plan.translation_batches,
+            batches=plan.translation_batches,
             config=config,
             model=model,
             translate_to=plan.inputs.translate_to,
         )
-    batches = _plan_plain(
-        plan.document,
-        answers=plan.plain_answers,
-        config=config,
-        found=_translation_index(translation_answers),
-    )
-    plain_answers = dict(plan.plain_answers)
-    if model is not None and plan.translation_batches and config.plain_text:
-        remaining = dataclasses.replace(
-            plan, plain_batches=batches, translation_batches=[]
-        )
-        remaining._plan_writes(config.output_folder)
-        await model.model._plan(
-            estimate=estimate_translation(
+        if config.plain_text:
+            # A new answer or a correction can change the texts to simplify.
+            batches = _plan_plain(
+                answers=plan.plain_answers,
                 config=config,
-                plain=translation_plain_request_sizes(remaining, config=config),
-                translations=[],
-            ),
-            jobs=_plain_jobs(batches, verify=config.verify_translation),
-            reason="Plain text after translation and any corrections",
-        )
+                document=plan.document,
+                found=_translation_index(translation_answers),
+            )
+            remaining = dataclasses.replace(
+                plan, plain_batches=batches, translation_batches=[]
+            )
+            remaining._plan_writes(config.output_folder)
+            await model.model._plan(
+                estimate=estimate_translation(
+                    config=config,
+                    plain=translation_plain_request_sizes(
+                        config=config, plan=remaining
+                    ),
+                    translations=[],
+                ),
+                reason="Plain text after translation and any corrections",
+            )
+
+    plain_answers = dict(plan.plain_answers)
     if batches:
         _log_requests(batches, missing="with no plain version", noun="translation")
         if model is None:
@@ -2506,13 +2416,16 @@ def translation_plain_request_sizes(
         return []
     answer = PlainAnswer if config.styles else TextOnlyPlainAnswer
     answer_format = len(json.dumps(answer.model_json_schema()))
-    batches = [(planned.batch, planned.saved) for planned in plan.plain_batches] + [
-        (planned.batch, None)
+    batches = [
+        (item.batch, item.saved, _Job(agent=SIMPLIFIER, target=item.batch._target))
+        for item in plan.plain_batches
+    ] + [
+        (planned.batch, None, None)
         for planned in plan.translation_batches
         if planned.saved is None
     ]
     sizes = []
-    for batch, saved in batches:
+    for batch, saved, job in batches:
         prompts = plain_request(
             batch,
             instructions=config.advanced.translation.instructions,
@@ -2520,7 +2433,10 @@ def translation_plain_request_sizes(
         )
         sizes.append(
             _text_size(
-                len(prompts.system_message) + len(prompts.user_message) + answer_format,
+                chars=len(prompts.system_message)
+                + len(prompts.user_message)
+                + answer_format,
+                job=job,
                 review=None if saved is None else len(saved.shown),
             )
         )
@@ -2594,9 +2510,10 @@ def translation_request_sizes(plan: TranslationPlan) -> list[AssemblyRequestSize
         )
         sizes.append(
             _text_size(
-                len(prompts.system_message)
+                chars=len(prompts.system_message)
                 + len(prompts.user_message)
                 + answer_formats[planned.batch.styles],
+                job=_Job(agent=TRANSLATOR, target=planned.batch._target),
                 review=None if planned.saved is None else len(planned.saved.shown),
             )
         )
