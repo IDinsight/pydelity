@@ -21,7 +21,13 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 # Package Library
-from pydelity.costs.ledger import Ledger, _distinct, _sync_rows, read_ledger
+from pydelity.costs.ledger import (
+    Ledger,
+    _distinct,
+    _sync_rows,
+    append_entry,
+    read_ledger,
+)
 from pydelity.costs.schemas import (
     Accounting,
     AccountingSummary,
@@ -174,28 +180,17 @@ class _State(BaseModel):
     receipts: list[_Receipt]
     history_gaps: list[_Gap | _Shortfall]
 
-    def _accounting(
-        self, ledger: Ledger, *, live: frozenset[str] = frozenset()
-    ) -> Accounting:
-        """Count confirmed rows once and report contrary evidence separately.
-
-        A live request already has a reservation. Only the spend guard excludes
-        those IDs while pricing another request under the same lock.
-        """
+    def _accounting(self, ledger: Ledger) -> Accounting:
+        """Count confirmed rows once and report contrary evidence separately."""
 
         result = Accounting(**_empty().model_dump(), by_run={}, by_step={})
         present = set()
         for row in ledger.entries:
             present.add(row.attempt_id)
-            for group in _groups(result, run_id=row.run_id, step=row.step):
-                group.requests += 1
-                if row.cost_usd is None:
-                    group.unpriced_requests += 1
-                else:
-                    group.cost_usd += row.cost_usd
+            _add_response(result=result, row=row)
 
         for attempt in self.open_attempts:
-            if attempt.attempt_id not in live and attempt.attempt_id not in present:
+            if attempt.attempt_id not in present:
                 for group in _groups(result, run_id=attempt.run_id, step=attempt.step):
                     group.unresolved_attempts += 1
         self._history(result, present=present)
@@ -548,81 +543,127 @@ class _State(BaseModel):
 
 
 class _Journal:
-    """Share the spend guard's lock across admission and response settlement."""
+    """Share the checked history and the admission lock across one operation."""
 
-    def __init__(self, *, ledger_path: Path, lock: asyncio.Lock) -> None:
-        """Use one journal for all models and steps of this run."""
+    def __init__(
+        self,
+        *,
+        ledger_path: Path,
+        record: "RunRecord | None" = None,
+        repair: bool = True,
+    ) -> None:
+        """Check the root before replacing any prior record or sending a request."""
 
         self._blocked = False
-        self._last = _State(history_gaps=[], open_attempts=[], receipts=[])
+        # Progress messages cover only this call's responses for the survey,
+        # a page or a break. Earlier charges still count toward the limit.
+        self._charges: defaultdict[tuple[str, int | None], list[Decimal | None]] = (
+            defaultdict(list)
+        )
+        self._last, self._ledger = _reconcile(
+            ledger_path=ledger_path, record=record, repair=repair
+        )
+        self._history = self._last._accounting(self._ledger)
+        self._ids = {item.attempt_id for item in self._last.receipts}
+        self._ids.update(item.attempt_id for item in self._last.open_attempts)
+        self._ids.update(
+            gap.proof for gap in self._last.history_gaps if isinstance(gap, _Gap)
+        )
         self._ledger_path = ledger_path
         self._live: set[str] = set()
-        self._lock = lock
+        self._lock = asyncio.Lock()
+        self._needs_repair = False
+
+    def _admission(self) -> Accounting:
+        """Exclude live attempts already covered by their reservations."""
+
+        if self._blocked:
+            raise _uncertain()
+        # The entry totals include unresolved prior charges. New attempts
+        # count as holds until their rows are committed.
+        return self._history
+
+    def _append(self, *, attempt: _Attempt, entry: LedgerEntry) -> _Receipt:
+        """Remember a synced row even if its checkpoint replacement later fails."""
+
+        if (
+            entry.attempt_id != attempt.attempt_id
+            or entry.run_id != attempt.run_id
+            or entry.step != attempt.step
+        ):
+            raise _uncertain()
+        digest = append_entry(_ledger=self._ledger, entry=entry, path=self._ledger_path)
+        self._ledger.entries.append(entry)
+        self._ledger._hashes[attempt.attempt_id] = digest
+        return _Receipt(
+            attempt_id=attempt.attempt_id,
+            cost_usd=entry.cost_usd,
+            row_sha256=digest,
+            run_id=attempt.run_id,
+            step=attempt.step,
+        )
 
     def _change(
         self,
-        change: Callable[[_State], None],
-        *,
-        live: frozenset[str] | None = None,
-        run_id: str | None = None,
-    ) -> None:
-        """Serialize the checked read, any append, and checkpoint replacement."""
-
-        with publication._ledger_lock():
-            if self._blocked:
-                raise _uncertain()
-            try:
-                state, _ = _reconcile(ledger_path=self._ledger_path, repair=True)
-                # A request abandoned during this run still stops new sends.
-                # Other live requests can finish against their own IDs.
-                if live is not None and live != {
-                    item.attempt_id
-                    for item in state.open_attempts
-                    if item.run_id == run_id
-                }:
-                    raise _uncertain()
-
-                # Once a write begins, an error can leave either file changed.
-                self._blocked = True
-                change(state)
-                _write(ledger_path=self._ledger_path, state=state)
-                self._last = state
-            except OSError:
-                raise _uncertain() from None
-            self._blocked = False
-
-    async def _finish(
-        self,
         attempt: _Attempt,
         *,
-        append: Callable[[], str] | None = None,
-        cost_usd: Decimal | None = None,
+        entry: LedgerEntry | None = None,
+        register: bool = False,
     ) -> None:
-        """Finish a response or a definitive rejection even during cancellation."""
+        """Publish a new checkpoint only after the write and directory sync."""
 
-        def settle(state: _State) -> None:
-            """Append before removing the on-disk intent."""
-
-            if attempt not in state.open_attempts:
-                raise _uncertain()
-            if append is not None:
-                digest = append()
-                state.receipts.append(
-                    _Receipt(
-                        attempt_id=attempt.attempt_id,
-                        cost_usd=cost_usd,
-                        row_sha256=digest,
-                        run_id=attempt.run_id,
-                        step=attempt.step,
-                    )
+        with publication._ledger_lock():
+            if self._needs_repair:
+                # Other requests may already have been sent. Establish the
+                # append boundary before settling any of their responses.
+                self._last, self._ledger = _reconcile(
+                    ledger_path=self._ledger_path, repair=True
                 )
-            state.open_attempts.remove(attempt)
+                self._needs_repair = False
+
+            pending = self._last.open_attempts.copy()
+            if register:
+                pending.append(attempt)
+            elif attempt in pending:
+                pending.remove(attempt)
+            else:
+                raise _uncertain()
+
+            proposed = self._last.model_copy(update={"open_attempts": pending})
+            try:
+                if entry is not None:
+                    receipt = self._append(attempt=attempt, entry=entry)
+                    proposed.receipts = [*self._last.receipts, receipt]
+                _write(ledger_path=self._ledger_path, state=proposed)
+            except BaseException as error:
+                self._blocked = True
+                self._needs_repair = True
+                if isinstance(error, OSError):
+                    raise _uncertain() from None
+                raise
+            self._last = proposed
+            if entry is not None:
+                self._charges[entry.step, entry.page_index].append(entry.cost_usd)
+                if not self._blocked:
+                    _add_response(result=self._history, row=entry)
+
+    async def _finish(
+        self, attempt: _Attempt, *, entry: LedgerEntry | None = None
+    ) -> None:
+        """Settle a response or a definitive rejection even during cancellation."""
 
         # A canceled task still owns its hold and any reported usage. Wait for
         # both the writer and its worker before letting another task enter.
         canceled = await _wait(self._lock.acquire())
         try:
-            interrupted = await _wait(asyncio.to_thread(self._change, settle))
+            # Each dispatch can settle once. After a failed write only the
+            # durable files can establish whether this response was recorded.
+            if attempt.attempt_id not in self._live:
+                raise _uncertain()
+            self._live.remove(attempt.attempt_id)
+            interrupted = await _wait(
+                asyncio.to_thread(self._change, attempt, entry=entry)
+            )
         finally:
             self._lock.release()
         if canceled is not None:
@@ -630,78 +671,77 @@ class _Journal:
         if interrupted is not None:
             raise interrupted
 
-    def _inspect(self, *, failed: bool) -> Accounting:
-        """Use the last verified rows and intents if storage failed during a run."""
+    def _inspect(self, *, failed: bool) -> tuple[_State, Accounting]:
+        """Return the evidence and amounts together, including after a failed write."""
 
+        if not self._blocked:
+            return self._last, self._history
+        if not self._needs_repair:
+            return self._last, self._last._accounting(self._ledger)
         try:
             state, ledger = _reconcile(ledger_path=self._ledger_path, repair=False)
         except OutputError:
-            saved = publication._ledger_entries()
-            if not failed or saved is None:
+            if not failed:
                 raise
-            # The failed writer may have lost access to either destination.
-            # Never adopt a replacement or authorize spending from this view.
-            result = self._last._accounting(Ledger(damage=None, entries=saved))
+            # A failed writer can lose access to either destination. Report
+            # only the confirmed rows and keep new sends blocked.
+            result = self._last._accounting(self._ledger)
             result.history_incomplete = True
-            return result
-        self._last = state
-        return state._accounting(ledger)
+            return self._last, result
+        return state, state._accounting(ledger)
 
     async def _register(
-        self, *, check: Callable[[], None], run_id: str, step: str
+        self,
+        *,
+        check: Callable[[], Coroutine[Any, Any, None]],
+        run_id: str,
+        step: str,
     ) -> _Attempt:
         """Persist a unique intent while the guard still holds the admission lock."""
 
+        if self._blocked:
+            raise _uncertain()
+        await check()
         attempt = _Attempt(attempt_id=secrets.token_hex(16), run_id=run_id, step=step)
-
-        def register(state: _State) -> None:
-            """Reserve an ID that has never been used at this root."""
-
-            if any(
-                item.attempt_id == attempt.attempt_id
-                for item in (*state.open_attempts, *state.receipts)
-            ) or any(gap.proof == attempt.attempt_id for gap in state.history_gaps):
-                raise _uncertain()
-            state.open_attempts.append(attempt)
-
-        await asyncio.to_thread(check)
-        live = frozenset(self._live)
-        canceled = await _wait(
-            asyncio.to_thread(self._change, register, live=live, run_id=run_id)
-        )
+        if attempt.attempt_id in self._ids or self._blocked:
+            raise _uncertain()
+        canceled = await _wait(asyncio.to_thread(self._change, attempt, register=True))
+        self._ids.add(attempt.attempt_id)
         try:
             if canceled is not None:
                 raise canceled
-            # The schema or destination may have changed during the sync.
-            await asyncio.to_thread(check)
-            if self._live != live:
+            # Recheck the actual request and consent after waiting for storage.
+            await check()
+            if self._blocked:
                 raise _uncertain()
         except BaseException:
-            await _wait(asyncio.to_thread(self._retire, attempt))
+            await _wait(asyncio.to_thread(self._change, attempt))
             raise
         self._live.add(attempt.attempt_id)
         return attempt
 
-    def _retire(self, attempt: _Attempt) -> None:
-        """Close an unsent request while still holding the admission lock."""
+    def _release(self, attempt: _Attempt) -> bool:
+        """Stop admission when a request ends without a row or rejection."""
 
-        def remove(state: _State) -> None:
-            """Remove only this request."""
+        self._live.discard(attempt.attempt_id)
+        if (
+            attempt in self._last.open_attempts
+            and attempt.attempt_id not in self._ledger._hashes
+        ):
+            self._blocked = True
+            return True
+        return False
 
-            state.open_attempts.remove(attempt)
 
-        self._change(remove)
+def _add_response(*, result: Accounting, row: LedgerEntry) -> None:
+    """Apply a confirmed response to the folder, run and step totals."""
 
-    def _unresolved(self, attempt: _Attempt) -> bool:
-        """Check for a newly abandoned request, including after an append error."""
-
-        if attempt not in self._last.open_attempts:
-            return False
-        # A writer can fail after confirming the row and before retiring its ID.
-        return not any(
-            row.attempt_id == attempt.attempt_id
-            for row in publication._ledger_entries() or ()
-        )
+    for group in _groups(result, run_id=row.run_id, step=row.step):
+        group.requests += 1
+        if row.cost_usd is None:
+            group.unpriced_requests += 1
+        else:
+            group.cost_usd += row.cost_usd
 
 
 def _attempt_bound(result: Accounting, *, proof: _RunProof) -> None:
@@ -714,6 +754,15 @@ def _attempt_bound(result: Accounting, *, proof: _RunProof) -> None:
     for group in groups:
         group.history_incomplete = True
         group.unresolved_attempts += lost
+
+
+def _current() -> _Journal:
+    """Use the journal prepared before the operation changed any outputs."""
+
+    journal = publication._journal()
+    if journal is None:
+        raise RuntimeError("Missing accounting journal")
+    return journal
 
 
 def _empty() -> AccountingSummary:
@@ -781,12 +830,10 @@ def _read(ledger_path: Path) -> _State:
     """Read an independent checkpoint without adopting a changed destination."""
 
     path = ledger_path.with_name(publication._CHECKPOINT)
-    stat = publication._check_ledger(path=path, reading=True)
-    if stat is None:
+    if publication._check_ledger(path=path, reading=True) is None:
         return _State(history_gaps=[], open_attempts=[], receipts=[])
     try:
-        data = files._checked_bytes(expected=stat, path=path)
-        publication._check_ledger(path=path, reading=True)
+        data = files._checked_bytes(path)
         state = _State.model_validate(
             json.loads(
                 data.decode("utf-8"),
@@ -836,6 +883,8 @@ def _reconcile(
                     _write(ledger_path=ledger_path, state=state)
             except OSError:
                 raise _uncertain() from None
+            # The synced file now ends at a complete line boundary.
+            ledger = Ledger(_hashes=ledger._hashes, damage=None, entries=ledger.entries)
         return state, ledger
 
 
@@ -891,6 +940,3 @@ def _write(*, ledger_path: Path, state: _State) -> None:
     publication._check_ledger(path)
     files.replace_bytes(data=data, path=path)
     _sync_directory(path.parent)
-    if _read(ledger_path) != state or not path.exists():
-        raise _uncertain()
-    publication._check_ledger(ledger_path)

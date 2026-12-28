@@ -7,12 +7,12 @@ problem is collected and reported in one `ConfigError`, before any work starts.
 """
 
 # Standard Library
-import hashlib
 import json
 import os
 
 from collections.abc import Mapping
 from pathlib import Path
+from stat import S_ISREG
 
 # Third Party Library
 import yaml
@@ -22,7 +22,6 @@ from pydantic import SecretStr, ValidationError
 # Package Library
 from pydelity.config.schemas import Config, ProviderEnv
 from pydelity.errors import ConfigError, MissingApiKeyError
-from pydelity.pipeline import current as publication
 from pydelity.providers.profiles import (
     DEFAULT_SURVEY_MODEL,
     PROFILES,
@@ -159,17 +158,9 @@ def _load_file(path: Path) -> dict[str, object]:
             f"not {path.suffix or 'a file with no extension'}"
         )._for_display()
     try:
-        selected = path.stat()
-        with path.open("rb") as handle:
-            if not os.path.samestat(s1=selected, s2=os.fstat(handle.fileno())):
-                raise OSError
-            raw = handle.read()
-            if not os.path.samestat(s1=selected, s2=path.stat()):
-                raise OSError
-        publication._check_read(
-            path=path.absolute(), sha256=hashlib.sha256(raw).hexdigest(), stat=selected
-        )
-        text = raw.decode("utf-8")
+        if not S_ISREG(path.stat().st_mode):
+            raise OSError
+        text = path.read_bytes().decode("utf-8")
     except FileNotFoundError as error:
         raise ConfigError(f"config file {path}: no such file")._for_display() from error
     except (OSError, UnicodeDecodeError):
@@ -178,11 +169,10 @@ def _load_file(path: Path) -> dict[str, object]:
         )._for_display() from None
 
     data = _parse_file_text(path=path, text=text)
-    folder = path.expanduser().absolute().parent
     for key in _PATH_SETTINGS:
         value = data.get(key)
         if isinstance(value, str) and value:
-            data[key] = str(folder / Path(value).expanduser())
+            data[key] = str(path.parent / Path(value).expanduser())
     return data
 
 
@@ -361,8 +351,8 @@ def _source_settings(
         return config.model_dump(exclude_unset=True), config._config_path
     if isinstance(config, Mapping):
         return dict(config), None
-    path = Path(config)
-    return _load_file(path), path.absolute()
+    path = Path(config).expanduser().absolute()
+    return _load_file(path), path
 
 
 def read_api_key(provider: ProviderName) -> SecretStr:

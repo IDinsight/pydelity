@@ -42,6 +42,8 @@ any model is asked, since pydelity's agents are its own.
 # Standard Library
 import os
 
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 
 # Third Party Library
@@ -100,19 +102,23 @@ def _fixed_decision(allowed: bool) -> OverMaxCostDecision:
     return decide
 
 
-def _resolve(
+@contextmanager
+def _operation(
     *,
     config: ConfigSource | None,
+    neutral: bool = False,
     pdf: str | os.PathLike[str] | None,
-    recover_obscured: bool | None,
+    recover_obscured: bool | None = None,
     settings: dict[str, object],
-) -> Config:
-    """Turn PydanticAI's banner off, then combine and check the settings.
+) -> Generator[Config]:
+    """Resolve the settings and apply the direct decision to this call alone.
 
     Parameters
     ----------
     config
         A config file, a `pydelity.config.schemas.Config`, or a mapping of settings.
+    neutral
+        Whether the call only measures or surveys the visible PDF.
     pdf
         The PDF, which overrides a ``pdf`` in ``config``.
     recover_obscured
@@ -120,10 +126,10 @@ def _resolve(
     settings
         Settings by name, which override ``config``.
 
-    Returns
-    -------
+    Yields
+    ------
     Config
-        The checked settings.
+        The checked settings for this operation.
 
     Raises
     ------
@@ -141,13 +147,9 @@ def _resolve(
             )._for_display()
         # A direct decision supersedes even a malformed reusable grant.
         settings["recover_obscured"] = False
-    if isinstance(config, (str, os.PathLike)):
-        current._protect_input(label="configuration", path=Path(config).absolute())
     resolved = resolve_config(config=config, pdf=pdf, settings=settings)
-    current._protect_input(label="configuration", path=resolved._config_path)
-    current._protect_input(label="PDF", path=resolved.pdf)
-    current._protect_input(label="schema", path=resolved.schema)
-    return resolved
+    with current.session(direct=recover_obscured, neutral=neutral):
+        yield resolved
 
 
 async def aassemble(
@@ -223,10 +225,9 @@ async def aassemble(
         answer that matches the survey's answer format.
     """
 
-    with current.session(direct=recover_obscured, neutral=False):
-        resolved = _resolve(
-            config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
-        )
+    with _operation(
+        config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
+    ) as resolved:
         return await run_assembly_step(
             config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
         )
@@ -285,10 +286,9 @@ async def aestimate(
         If the PDF is empty, password-protected or cannot be opened.
     """
 
-    with current.session(direct=recover_obscured, neutral=False):
-        resolved = _resolve(
-            config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
-        )
+    with _operation(
+        config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
+    ) as resolved:
         return await run_estimate(config=resolved)
 
 
@@ -355,10 +355,9 @@ async def aextract(
         answer that matches the survey's answer format.
     """
 
-    with current.session(direct=recover_obscured, neutral=False):
-        resolved = _resolve(
-            config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
-        )
+    with _operation(
+        config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
+    ) as resolved:
         return await run_extraction_step(
             config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
         )
@@ -398,10 +397,9 @@ async def ameasure(
         If the PDF is empty, password-protected or cannot be opened.
     """
 
-    with current.session(direct=None, neutral=True):
-        resolved = _resolve(
-            config=config, pdf=pdf, recover_obscured=None, settings=settings
-        )
+    with _operation(
+        config=config, neutral=True, pdf=pdf, settings=settings
+    ) as resolved:
         return await run_measure(config=resolved)
 
 
@@ -493,10 +491,9 @@ async def aproject(
         or never gives a usable answer for a batch of texts or translations.
     """
 
-    with current.session(direct=recover_obscured, neutral=False):
-        resolved = _resolve(
-            config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
-        )
+    with _operation(
+        config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
+    ) as resolved:
         return await run_projection_step(
             config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
         )
@@ -592,10 +589,9 @@ async def apropose_schema(
         or never gives a usable answer for a batch of texts or translations.
     """
 
-    with current.session(direct=recover_obscured, neutral=False):
-        resolved = _resolve(
-            config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
-        )
+    with _operation(
+        config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
+    ) as resolved:
         return await run_schema_step(
             config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
         )
@@ -797,10 +793,9 @@ async def arun_with_questions(
         answer for a batch of texts or translations.
     """
 
-    with current.session(direct=recover_obscured, neutral=False):
-        resolved = _resolve(
-            config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
-        )
+    with _operation(
+        config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
+    ) as resolved:
         return await run_pipeline(
             config=resolved, confirm=confirm, decide_over_max_cost=decide_over_max_cost
         )
@@ -858,10 +853,9 @@ async def asurvey(
         matches the survey's answer format.
     """
 
-    with current.session(direct=None, neutral=True):
-        resolved = _resolve(
-            config=config, pdf=pdf, recover_obscured=None, settings=settings
-        )
+    with _operation(
+        config=config, neutral=True, pdf=pdf, settings=settings
+    ) as resolved:
         return await run_survey_step(
             config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
         )
@@ -947,10 +941,9 @@ async def atranslate(
         answer for a batch of texts or translations.
     """
 
-    with current.session(direct=recover_obscured, neutral=False):
-        resolved = _resolve(
-            config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
-        )
+    with _operation(
+        config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
+    ) as resolved:
         return await run_translation_step(
             config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
         )
@@ -1028,10 +1021,9 @@ async def averify_breaks(
         answer that matches the survey's answer format.
     """
 
-    with current.session(direct=recover_obscured, neutral=False):
-        resolved = _resolve(
-            config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
-        )
+    with _operation(
+        config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
+    ) as resolved:
         return await run_page_breaks_step(
             config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
         )

@@ -29,7 +29,8 @@ from pydantic_ai.profiles.openai import openai_model_profile
 # Package Library
 from pydelity.config.loading import read_api_key
 from pydelity.config.schemas import Config
-from pydelity.costs.accounting import _Attempt, _Journal, _reconcile
+from pydelity.costs import accounting as _accounting
+from pydelity.costs.accounting import _Attempt, _Journal
 from pydelity.costs.pricing import price_usage
 from pydelity.costs.schemas import (
     Accounting,
@@ -298,6 +299,17 @@ class _Grant:
         ):
             raise _outside_plan()
 
+    def _check_attempt(self, request: _Request) -> None:
+        """Reject an invocation retired between reservation and dispatch."""
+
+        admitted = self._attempts.get(request.invocation)
+        if (
+            admitted is None
+            or admitted[:2] != (request.job, request.fingerprint)
+            or request.retry != (admitted[2] > 1)
+        ):
+            raise _outside_plan()
+
     def _check_growth(self, estimate: StepEstimate) -> None:
         """Compare each kind of invocation with the decision for this step."""
 
@@ -339,6 +351,9 @@ class _Grant:
         if condition in (_PDF_TRANSPORT, _TEXT_FALLBACK):
             if not any(previous == job for previous, _ in self._started):
                 raise _outside_plan()
+        elif job not in self._pending and job not in self._parts:
+            # The original bounds alone cannot authorize a retired split.
+            raise _outside_plan()
         elif condition == _SURVEY_RANGES:
             if request.pages is None or job.agent not in ("surveyor", "verifier"):
                 raise _outside_plan()
@@ -480,6 +495,23 @@ class _Grant:
         self._pending = dict(zip(jobs, prices[: len(jobs)], strict=True))
         self._parts.clear()
         self._later = prices[len(jobs) :]
+
+    def _refresh(
+        self, estimate: StepEstimate, *, following: Sequence[StepEstimate]
+    ) -> list[StepEstimate]:
+        """Replace the forecast through the next pause before testing the limit."""
+
+        steps = (estimate, *following)
+        changed = [step for step in steps if self._revise(step)]
+        if estimate.planned_requests:
+            # A new answer can bring the next pause forward. Later work
+            # outside this call can no longer contribute to the forecast.
+            self._remaining = {
+                step.name: self._remaining[step.name]
+                for step in steps
+                if step.name in self._remaining
+            }
+        return changed
 
     def _reviews(self, step: str) -> int:
         """Count each completed review once across retries and fallbacks."""
@@ -738,7 +770,8 @@ def _log_revision(estimate: StepEstimate, *, reason: str) -> None:
     amount = estimate.expected_usd
     count = estimate.planned_requests
     logger.bind(**{SUMMARY_LOG_KEY: True}).info(
-        "{reason}. Now planning {count} {noun} to {model}{review}{status}. "
+        "{reason}. Now planning {count} {noun} for {step} "
+        "with {model}{review}{status}. "
         "Expected cost {cost}.",
         cost="unknown" if amount is None else f"about {format_usd(amount)}",
         count=count,
@@ -747,6 +780,7 @@ def _log_revision(estimate: StepEstimate, *, reason: str) -> None:
         reason=reason,
         review=" including review" if estimate.verifier else "",
         status=", conditional" if estimate.conditions else "",
+        step=estimate.name.replace("_", " "),
     )
 
 
@@ -852,6 +886,18 @@ def _price(  # noqa: PLR0913 - expected usage and cache policy
         output_tokens=output_tokens,
         overrides=config.advanced.models,
     )
+
+
+def _progress_cost(*, page_index: int | None = None, step: str) -> str:
+    """Describe the settled requests for a survey, page or page break."""
+
+    costs = _accounting._current()._charges.get((step, page_index), [])
+    count = len(costs)
+    total = sum((cost for cost in costs if cost is not None), start=Decimal(0))
+    unpriced = costs.count(None)
+    if unpriced:
+        return format_usd(total, requests=count, unpriced=unpriced)
+    return f"{format_usd(total)} for {count} request{'' if count == 1 else 's'}"
 
 
 def _projection(
@@ -1202,9 +1248,10 @@ class SpendGuard:
         self._declined = False
         self._grant: _Grant | None = None
         self._stopped = False
-        self._ledger_path = ledger_path
-        self._lock = asyncio.Lock()
-        self._journal = _Journal(ledger_path=ledger_path, lock=self._lock)
+        self._journal = publication._journal() or _Journal(ledger_path=ledger_path)
+        self._ledger_path = self._journal._ledger_path
+        self._check_admission(ledger_path)
+        self._lock = self._journal._lock
         self._max_cost = max_cost
         self._reserved = Decimal(0)
         self._unpriced: set[str] = set()
@@ -1228,12 +1275,15 @@ class SpendGuard:
                 "The request and guard require the same ledger."
             )._for_display()
 
-    async def _check_change(self, estimate: StepEstimate, *, reason: str) -> None:
-        """Show the revised work and check it while holding the admission lock."""
+    async def _check_change(
+        self, estimates: Sequence[StepEstimate], *, reason: str
+    ) -> None:
+        """Disclose changed steps and check the revised total once under the lock."""
 
-        self._disclose(estimate, reason=reason)
+        for estimate in estimates:
+            self._disclose(estimate, reason=reason)
         if (
-            estimate.planned_requests
+            any(step.planned_requests for step in estimates)
             and self._max_cost is not None
             and not self.allowed
         ):
@@ -1265,6 +1315,13 @@ class SpendGuard:
     ) -> AsyncGenerator[_Attempt]:
         """Recheck any settlement between the initial reservation and dispatch."""
 
+        async def check_request() -> None:
+            """Check consent on the event loop after checking the payload."""
+
+            await asyncio.to_thread(check)
+            # Canceling a queued task can close admission while the worker runs.
+            self._approved()
+
         async with self.reserve(upper_bound_usd, _request=request):
             # Give queued requests a chance to reserve before any of them
             # sends. A denial can then stop the whole group without a charge.
@@ -1282,13 +1339,12 @@ class SpendGuard:
                         upper_bound_usd=Decimal(0),
                     )
                 attempt = await self._journal._register(
-                    check=check, run_id=request.run_id, step=request.step
+                    check=check_request, run_id=request.run_id, step=request.step
                 )
             try:
                 yield attempt
             finally:
-                self._journal._live.discard(attempt.attempt_id)
-                if self._journal._unresolved(attempt):
+                if self._journal._release(attempt):
                     warn(
                         "Spend history is incomplete. A request ended without a "
                         "confirmed response or rejection.",
@@ -1339,10 +1395,7 @@ class SpendGuard:
 
         if self._declined:
             raise _stopped_error(max_cost)
-        state, ledger = await asyncio.to_thread(
-            _reconcile, ledger_path=self._ledger_path, repair=False
-        )
-        history = state._accounting(ledger, live=frozenset(self._journal._live))
+        history = self._journal._admission()
         spent = history.cost_usd
         projected = _projection(
             history, pending=upper_bound_usd, reserved=self._reserved
@@ -1376,12 +1429,11 @@ class SpendGuard:
             allowed = await run_in_daemon_thread(lambda: self._decide(warning))
             issued.details["allowed"] = allowed
             self.warnings.append(warning.model_copy(update={"allowed": allowed}))
-            await asyncio.to_thread(publication._preflight)
             if not allowed:
                 raise _stopped_error(max_cost)
             self.allowed = True
         finally:
-            # Cancellation or a failed destination check also closes admission.
+            # Cancellation or an error in the callback also closes admission.
             self._declined = not self.allowed
 
     async def _plan(
@@ -1400,7 +1452,7 @@ class SpendGuard:
             changed = estimate is not None and grant._revise(estimate)
             grant._plan(chains=chains, jobs=jobs, step=step)
             if changed and estimate is not None:
-                await self._check_change(estimate, reason=reason)
+                await self._check_change([estimate], reason=reason)
 
     async def _reuse_review(
         self, *, page_index: int | None, target: str | None
@@ -1410,12 +1462,18 @@ class SpendGuard:
         async with self._lock:
             self._approved()._drop_review(page_index=page_index, target=target)
 
-    async def _revise(self, estimate: StepEstimate, *, reason: str) -> None:
-        """Check the remaining plan after a dependency changes."""
+    async def _revise(
+        self,
+        estimate: StepEstimate,
+        *,
+        following: Sequence[StepEstimate] = (),
+        reason: str,
+    ) -> None:
+        """Refresh the current step and its dependents before any new spend."""
 
         async with self._lock:
-            if self._approved()._revise(estimate):
-                await self._check_change(estimate, reason=reason)
+            changed = self._approved()._refresh(estimate, following=following)
+            await self._check_change(changed, reason=reason)
 
     async def _split(self, parent: _Job, *, children: dict[_Job, StepEstimate]) -> None:
         """Check the forecast before sending any new range or window."""
@@ -1428,7 +1486,7 @@ class SpendGuard:
                 reason = "Continuing the chain after a window correction"
             else:
                 reason = "Updating the remaining chain windows"
-            await self._check_change(estimate, reason=reason)
+            await self._check_change([estimate], reason=reason)
 
     async def check(
         self, *, check: MaxCostCheck, upper_bound_usd: Decimal | None
@@ -1977,8 +2035,10 @@ def estimate_run(
         and bool(sending)
         and (projected is None or projected > config.max_cost)
     )
+    # The confirmation callback can keep or edit its estimate. The guard
+    # continues to use the journal as responses settle.
     return CostEstimate(
-        accounting=accounting,
+        accounting=accounting.model_copy(deep=True),
         cache_assumptions=_cache_assumptions(
             [step for step in steps if not step.reused]
         ),

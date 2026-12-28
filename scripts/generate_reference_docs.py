@@ -1793,10 +1793,9 @@ def schema_checks_page() -> _Page:
             _prose(
                 "The file the ``schema`` setting names, or an edited "
                 "``schema_proposed.json``, is read before the checks, without "
-                "being changed. "
-                # The summary line is left out, since the reading rules follow it.
-                + _check_text(schema_checks.read_schema_file.__doc__).split("\n\n")[1]
+                "being changed."
             ),
+            _prose(_check_text(schema_checks._schema_object.__doc__)),
             "## Other review issues",
             "### `section_left_out`",
             _prose(

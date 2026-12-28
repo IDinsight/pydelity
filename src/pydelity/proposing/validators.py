@@ -23,14 +23,13 @@ heading) and the ``path`` (a JSON Pointer) it is about.
 # Standard Library
 import json
 import math
-import os
 import re
 import unicodedata
 
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from functools import partial
-from pathlib import Path
 from typing import Any
 
 # Third Party Library
@@ -45,7 +44,6 @@ from pydelity.proposing.schemas import (
     SectionNote,
 )
 from pydelity.review import CheckFailure, SchemaCheckName, _Reason
-from pydelity.utils import files
 from pydelity.utils.check_retries import failure_groups
 from pydelity.utils.fingerprints import comparison_value, fingerprint, json_decimal
 
@@ -115,6 +113,15 @@ OTHER_TEXT_SCHEMA: dict[str, JsonValue] = {
 # The "x-key" of an array whose items are told apart by where they sit in the
 # document, such as the lines of a list or the rows of a table whose columns repeat.
 POSITION_KEY = "position"
+
+
+@dataclass(frozen=True, kw_only=True)
+class _SchemaFile:
+    """Keep the decoded object and its canonical digest together for one call."""
+
+    problems: list[str]
+    schema: dict[str, JsonValue] | None = None
+    sha256: str | None = None
 
 
 def _additional_properties_problems(value: JsonValue) -> list[_Reason]:
@@ -1180,24 +1187,43 @@ def _required_problems(value: JsonValue, *, node: _Node) -> list[_Reason]:
     return problems
 
 
-def _schema_object(data: bytes) -> tuple[dict[str, JsonValue] | None, list[str]]:
-    """Decode one unambiguous schema object for validation and comparison."""
+def _schema_object(data: bytes) -> _SchemaFile:
+    """Read the schema as a UTF-8 JSON object.
+
+    Each name must occur only once within its object. JSON syntax errors and
+    invalid UTF-8 bytes are reported with their line and column. Numbers must
+    retain their precision. JSON excludes ``NaN``, ``Infinity`` and ``-Infinity``.
+
+    Parameters
+    ----------
+    data
+        The bytes of a supplied schema or a saved proposal.
+
+    Returns
+    -------
+    _SchemaFile
+        The decoded object, its canonical digest and any problems found. If the
+        object cannot be read or represented as finite UTF-8 JSON, only the
+        problems are returned.
+    """
 
     value, problems = _parse(data)
-    # Only JSON that is not valid gives a problem with no value, since a name can be
-    # repeated only in an object.
     if value is None and problems:
-        return None, problems
-    if isinstance(value, dict) and not problems:
-        # JSON escapes can denote unpaired surrogates.
-        try:
-            canonical_sha256(value)
-        except (RecursionError, ValueError):
-            return None, ["the schema cannot be represented as finite UTF-8 JSON"]
-        return value, []
+        return _SchemaFile(problems=problems)
     if not isinstance(value, dict):
         problems.append(f"the top level is {_json_type(value)}, not an object")
-    return None, problems
+        return _SchemaFile(problems=problems)
+    if problems:
+        return _SchemaFile(problems=problems)
+
+    # JSON escapes can denote unpaired surrogates.
+    try:
+        digest = canonical_sha256(value)
+    except (RecursionError, ValueError):
+        return _SchemaFile(
+            problems=["the schema cannot be represented as finite UTF-8 JSON"]
+        )
+    return _SchemaFile(problems=_schema_problems(value), schema=value, sha256=digest)
 
 
 def _schema_problems(schema: _Node) -> list[str]:
@@ -1921,36 +1947,6 @@ def check_sections(answer: _Answer, *, document: DocumentFile) -> list[CheckFail
     return failures
 
 
-def check_user_schema(
-    path: Path, *, expected: os.stat_result | None = None
-) -> tuple[dict[str, JsonValue] | None, list[str]]:
-    """Read a schema the user gave or edited, and check it with no model request.
-
-    The file must read cleanly (`read_schema_file`). Then the schema gets the
-    ``keywords``, ``keys`` and ``verbatim`` checks, with either form of ``x-key``.
-    Its enum values and key fields need not be printed in the document, it needs no
-    ``other_text``, and its record types need not be reached by an entry.
-
-    Parameters
-    ----------
-    path
-        The resolved schema file.
-    expected
-        The original file identity for an explicitly supplied schema.
-
-    Returns
-    -------
-    tuple[dict[str, JsonValue] | None, list[str]]
-        The schema, or ``None`` when the file does not read cleanly, and every
-        problem found, empty when the schema can be used.
-    """
-
-    schema, problems = read_schema_file(expected=expected, path=path)
-    if schema is None:
-        return None, problems
-    return schema, _schema_problems(schema)
-
-
 def check_verbatim(schema: _Node) -> list[CheckFailure]:
     """Check that ``x-verbatim`` is ``true``, and only on strings.
 
@@ -2081,40 +2077,6 @@ def node_types(node: _Node) -> list[str]:
     if isinstance(value, list):
         return [name for name in value if isinstance(name, str)]
     return []
-
-
-def read_schema_file(
-    path: Path, *, expected: os.stat_result | None = None
-) -> tuple[dict[str, JsonValue] | None, list[str]]:
-    """Read a schema file strictly, without changing it.
-
-    The file is decoded as UTF-8 and parsed as JSON. ``NaN``, ``Infinity`` and
-    ``-Infinity``, which Python's parser accepts, are not JSON. A file that is not
-    valid JSON gives one problem with the line and column where the JSON breaks.
-    Valid JSON reads cleanly when no name is repeated in an object and the top
-    level is an object.
-
-    Parameters
-    ----------
-    path
-        The resolved schema file.
-    expected
-        The original file identity for an explicitly supplied schema.
-
-    Returns
-    -------
-    tuple[dict[str, JsonValue] | None, list[str]]
-        The schema and no problem, or ``None`` and every problem found: one when
-        the file cannot be read or is not valid JSON, else one for each name
-        repeated in an object, with the object's JSON Pointer, and one when the top
-        level is not an object.
-    """
-
-    try:
-        data = files._checked_bytes(expected=expected, path=path)
-    except OSError as error:
-        return None, [f"the file cannot be read: {error.strerror or error}"]
-    return _schema_object(data)
 
 
 def ref_pointer(ref: str) -> str:

@@ -494,7 +494,7 @@ def _check_decoding(
 def _current_projection(
     *,
     coverage: bytes,
-    document: bytes,
+    document: publication._Content,
     domain: bytes,
     folder: Path,
     notes: SchemaNotesFile,
@@ -505,14 +505,14 @@ def _current_projection(
     DomainCoverageFile.model_validate_json(coverage, strict=True)
     inputs = saved.inputs
     mapped = _mapped(
-        document=DocumentFile.model_validate_json(document),
+        document=DocumentFile.model_validate_json(document.data),
         instructions=inputs.instructions,
         model=inputs.model,
         notes=notes,
         settings=inputs.settings,
     )
     plan = mapped._plan(
-        document_sha256=f"sha256:{hashlib.sha256(document).hexdigest()}",
+        document_sha256=document.sha256,
         folder=folder,
         overwrite=False,
         quiet=True,
@@ -759,7 +759,7 @@ def _retain(plan: "ProjectionPlan", *, folder: Path) -> dict[str, WindowAnswerFi
         else:
             if not planned._intact(file=file, folder=folder.parent):
                 raise ProjectionError(
-                    "A saved projection answer changed."
+                    "Cannot verify the selected projection answer."
                 )._for_display()
             expected[f"{PROJECTION_FOLDER_NAME}/{planned._name}"] = planned.fingerprint
         found[planned.request.window.id] = file
@@ -792,8 +792,8 @@ def _saved_answers(folder: Path, *, quiet: bool) -> dict[str, list[_Submission]]
     """Group owned proposals and independent reviews by their proven window ID."""
 
     sources: dict[str, list[_Submission]] = {}
-    for path in sorted(
-        (folder / PROJECTION_FOLDER_NAME).glob(f"{_WINDOW_KIND}-*.json")
+    for path in publication._answer_paths(
+        folder=folder / PROJECTION_FOLDER_NAME, kind=_WINDOW_KIND
     ):
         saved = publication._page_result(model_type=WindowAnswerFile, path=path)
         if saved is None:
@@ -1209,12 +1209,8 @@ class PlannedWindow:
     def _intact(self, *, file: WindowAnswerFile, folder: Path) -> bool:
         """Admit only the exact window file selected by the current checks."""
 
-        loaded = load_model(
-            model_type=WindowAnswerFile,
-            path=folder / PROJECTION_FOLDER_NAME / self._name,
-        )
-        return loaded.model is not None and prompt_hash(loaded.model) == prompt_hash(
-            file
+        return publication._admit_answer(
+            file=file, path=folder / PROJECTION_FOLDER_NAME / self._name
         )
 
     def _matching_review(self, original: WindowAnswerFile) -> _Submission | None:
@@ -1481,7 +1477,6 @@ async def make_projection(
         If the plan asks the model and ``model`` is ``None``.
     """
 
-    publication._check_schema()
     if plan.domain is not None and plan.coverage is not None:
         return ProjectionResult(
             asked=False, coverage=plan.coverage, domain=plan.domain, reviewed=0
@@ -1503,7 +1498,6 @@ async def make_projection(
             """Ask for or review a window's answer once fewer than the limit run."""
 
             async with limit:
-                await asyncio.to_thread(publication._check_schema)
                 file, asked = await _answer_window(
                     planned, folder=folder, model=model, verify=plan.verify
                 )
@@ -1513,7 +1507,6 @@ async def make_projection(
 
         await _run_all([answer(planned) for planned in pending])
 
-    publication._check_schema()
     domain, coverage = _write_outputs(
         plan,
         files=[found[planned.request.window.id] for planned in plan.windows],
@@ -1566,13 +1559,15 @@ def plan_projection(
 
     # A preview can precede publication or replace a withdrawn document.
     # Execution always checks the actual bytes in the selected directory.
-    data = (
-        (document.model_dump_json(indent=2) + "\n").encode("utf-8")
+    content = (
+        publication._Content._from_bytes(
+            (document.model_dump_json(indent=2) + "\n").encode("utf-8")
+        )
         if quiet
-        else publication.read(output_folder / DOCUMENT_FILE_NAME)
+        else publication._read_result(output_folder / DOCUMENT_FILE_NAME)
     )
     plan = mapped._plan(
-        document_sha256=f"sha256:{hashlib.sha256(data).hexdigest()}",
+        document_sha256=content.sha256,
         folder=output_folder,
         overwrite=config.overwrite,
         quiet=quiet,

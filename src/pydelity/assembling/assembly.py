@@ -69,7 +69,6 @@ place in the document.
 # Standard Library
 import asyncio
 import dataclasses
-import hashlib
 import json
 import math
 import textwrap
@@ -1089,10 +1088,10 @@ def _current_decision(
 
     inputs = result.inputs
     index = inputs.earlier.page_index
-    data = publication.read(
+    content = publication._read_result(
         break_file_path(earlier_page_index=index, output_folder=folder)
     )
-    pair = BreakFile.model_validate_json(data, strict=True)
+    pair = BreakFile.model_validate_json(content.data, strict=True)
     if (
         pair.verification is None
         or not pair.verification.differences
@@ -1100,7 +1099,7 @@ def _current_decision(
         or pair.inputs.earlier != inputs.earlier
         or pair.inputs.later != inputs.later
         or inputs.prompt_version != PROMPT_VERSION
-        or inputs.break_file_sha256 != f"sha256:{hashlib.sha256(data).hexdigest()}"
+        or inputs.break_file_sha256 != content.sha256
     ):
         return False
     pages = [
@@ -2813,12 +2812,12 @@ def _read_breaks(
         path = break_file_path(earlier_page_index=earlier, output_folder=output_folder)
         name = path.relative_to(output_folder).as_posix()
         try:
-            data = (
-                _model_bytes(preview[earlier])
+            content = (
+                publication._Content._from_bytes(_model_bytes(preview[earlier]))
                 if earlier in preview
-                else publication.read(path)
+                else publication._read_result(path)
             )
-            break_file = BreakFile.model_validate_json(data)
+            break_file = BreakFile.model_validate_json(content.data)
         except (FileNotFoundError, ValidationError):
             raise AssemblyError(
                 f"Assembly needs a valid {name}, which is missing or damaged. Run "
@@ -2838,7 +2837,7 @@ def _read_breaks(
             _CurrentBreak(
                 break_file=break_file,
                 name=name,
-                sha256=f"sha256:{hashlib.sha256(data).hexdigest()}",
+                sha256=content.sha256,
             )
         )
     return breaks

@@ -7,13 +7,11 @@ new links while leaving both judgments usable. An empty page needs no request.
 
 # Standard Library
 import asyncio
-import hashlib
 import json
 
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from decimal import Decimal
 from importlib.metadata import version
 from itertools import pairwise
 from pathlib import Path
@@ -24,8 +22,7 @@ from pydantic import ValidationError
 
 # Package Library
 from pydelity.config.schemas import Config
-from pydelity.costs.budget import BreakRequestSize, format_usd
-from pydelity.costs.ledger import LEDGER_FILE_NAME, read_ledger
+from pydelity.costs.budget import BreakRequestSize, _progress_cost
 from pydelity.errors import OutputError
 from pydelity.extracting.extraction import page_file_path, plan_pages
 from pydelity.extracting.llm import _target_image
@@ -127,9 +124,6 @@ class _StepRun:
 
     Attributes
     ----------
-    entries_before
-        How many entries ``cost.jsonl`` held when the step started, so a break's
-        cost counts only this step's requests.
     model
         The step's model and settings.
     output_folder
@@ -138,7 +132,6 @@ class _StepRun:
         The PyMuPDF worker, with the PDF open.
     """
 
-    entries_before: int
     model: StepModel
     output_folder: Path
     worker: PdfWorker
@@ -364,38 +357,6 @@ def _can_disagree(*, config: Config, index: int, pdf: PdfIdentity) -> bool:
     )
 
 
-def _cost_of_break(*, page_index: int, run: _StepRun) -> str:
-    """Describe what this step's requests for one break cost.
-
-    Parameters
-    ----------
-    page_index
-        The page before the break (0-based), which the break's ledger lines carry.
-    run
-        The step's shared state, for the output folder and where this step's
-        entries in ``cost.jsonl`` start.
-
-    Returns
-    -------
-    str
-        Such as ``$0.06 for 2 requests``, or ``unknown`` when a request's price is
-        not known.
-    """
-
-    ledger = read_ledger(publication.root(run.output_folder) / LEDGER_FILE_NAME)
-    entries = [
-        entry
-        for entry in ledger.entries[run.entries_before :]
-        if entry.step == "page_breaks" and entry.page_index == page_index
-    ]
-    count = f"{len(entries)} request{'' if len(entries) == 1 else 's'}"
-    costs = [entry.cost_usd for entry in entries]
-    if any(cost is None for cost in costs):
-        return f"unknown for {count}"
-    total = sum((cost for cost in costs if cost is not None), start=Decimal(0))
-    return f"{format_usd(total)} for {count}"
-
-
 def _current_break(
     *, folder: Path, records: Sequence[_Review], result: BreakFile
 ) -> bool:
@@ -489,7 +450,7 @@ async def _judge_break(planned: "PlannedBreak", *, run: _StepRun) -> BreakFile:
         break_file=break_file,
         outcome=f"{len(break_file.issues)} review issues, "
         f"{_verifier_outcome(break_file.verification)}, "
-        f"{_cost_of_break(page_index=planned.earlier_page_index, run=run)}",
+        f"{_progress_cost(page_index=planned.earlier_page_index, step='page_breaks')}",
     )
     return break_file
 
@@ -705,16 +666,14 @@ def _read_current(path: Path) -> "CurrentPage | None":
     """
 
     try:
-        data = publication.read(path)
+        content = publication._read_result(path)
     except FileNotFoundError:
         return None
     try:
-        page_file = PageFile.model_validate_json(data)
+        page_file = PageFile.model_validate_json(content.data)
     except ValidationError:
         return None
-    return CurrentPage(
-        page_file=page_file, sha256=f"sha256:{hashlib.sha256(data).hexdigest()}"
-    )
+    return CurrentPage(page_file=page_file, sha256=content.sha256)
 
 
 def _replay(*, planned: "PlannedBreak", source: _Source | None) -> "PlannedBreak":
@@ -1200,9 +1159,6 @@ async def verify_breaks(
     limit = asyncio.Semaphore(model.settings.concurrent_breaks)
     async with PdfWorker(digest=breaks[0].inputs.pdf_sha256, path=pdf_path) as worker:
         run = _StepRun(
-            entries_before=len(
-                read_ledger(publication.root(output_folder) / LEDGER_FILE_NAME).entries
-            ),
             model=model,
             output_folder=output_folder,
             worker=worker,

@@ -21,7 +21,7 @@ import os
 import threading
 import warnings
 
-from collections.abc import Callable, Coroutine, Generator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -114,6 +114,33 @@ def _settle[ResultT](
         future.set_exception(error)
     else:
         future.set_result(cast("ResultT", result))
+
+
+async def _wait_for_worker[ResultT](operation: Awaitable[ResultT]) -> ResultT:
+    """Let the worker finish before returning or propagating cancellation.
+
+    Parameters
+    ----------
+    operation
+        A worker operation that can outlive a canceled wait.
+
+    Returns
+    -------
+    ResultT
+        The worker's result if the caller was not canceled.
+    """
+
+    task = asyncio.ensure_future(operation)
+    canceled = None
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError as error:
+            canceled = error
+    result = task.result()
+    if canceled is not None:
+        raise canceled
+    return result
 
 
 @dataclass(frozen=True)

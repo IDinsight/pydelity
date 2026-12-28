@@ -26,7 +26,6 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from decimal import Decimal
-from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -76,7 +75,6 @@ from pydelity.costs.budget import (
     _step_estimate,
     format_usd,
 )
-from pydelity.costs.ledger import append_entry
 from pydelity.costs.pricing import price_response, price_usage
 from pydelity.costs.schemas import LedgerEntry, StepEstimate
 from pydelity.errors import ProviderError, _http_status
@@ -962,7 +960,7 @@ class LedgerModel(WrapperModel):
     def _check_dispatch(
         self, request: _Request | None = None, *, send: _Send | None = None
     ) -> None:
-        """Recheck the selected schema and ledger before contacting a provider."""
+        """Check the request and spending grant before contacting a provider."""
 
         context = self._context
         grant = context.guard._approved()
@@ -986,18 +984,13 @@ class LedgerModel(WrapperModel):
                 or request.invocation is not self._invocation.token
             ):
                 raise _outside_plan()
+            grant._check_attempt(request)
             self._check_send(send)
             if self._invocation.attachment is None:
                 publication._plan_text_answer(
                     inputs=self._inputs(), prompt_sha256=self._invocation.prompt_sha256
                 )
-        publication._check_call()
-        if self._context.step in ("schema", "projection"):
-            publication._check_schema()
-        path = self._context.ledger_path
-        self._context.guard._check_admission(path)
-        publication._check_ledger(path)
-        publication._check_ledger(path.with_name(publication._CHECKPOINT))
+        context.guard._check_admission(context.ledger_path)
 
     def _check_send(
         self, send: _Send
@@ -1428,11 +1421,7 @@ class LedgerModel(WrapperModel):
             target=self._context.target,
             timestamp=datetime.now(UTC),
         )
-        await self._context.guard._journal._finish(
-            attempt,
-            append=partial(append_entry, entry=entry, path=self._context.ledger_path),
-            cost_usd=entry.cost_usd,
-        )
+        await self._context.guard._journal._finish(attempt, entry=entry)
         if cost is None:
             returned = f"{choice.provider}:{response.model_name or choice.model_id}"
             self._context.guard.warn_unpriced(

@@ -6,7 +6,7 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 # Development Plan
 
 `Cycle`: `improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c` `Mode`:
-`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `PROPOSED`
+`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `COMPLETE`
 `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`: `NONE`
 
 ## Implementation Contract
@@ -18,7 +18,7 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 - `Request`:
   `Preserve PDF evidence across the nine issues, 32 open review findings and 27 additional cases. Keep recovery specific to an authorized PDF. Preserve coverage, actual requests and mixed-provider spend. Resume unchanged results in the selected folder by content. Match numeric citations at printed positions. Assume stable files during a call. Check inputs and saved work on each new call and recover safely after interruption. Require approval of this revision before implementation.`
 
-**Proposed revision for stable files during a call**
+**Approved revision for stable files during a call**
 
 Use the [revised design](../specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#file-checks-and-call-boundaries).
 Read the settings and PDF once when needed. Check saved bytes against their
@@ -27,9 +27,12 @@ results. Keep safe destinations, durable writes and fresh checks on restart.
 Edits belong between calls. A callback, confirmation prompt or retry stays
 inside the call. Returning a pause ends it.
 
-Reopen 11 of 82 steps. Keep the other 71 done. This is the execution order
-after explicit approval of this revision with locked `tony`. Start with DEV-021
-alone. Pause after each step while work remains.
+The user explicitly approved this revision at `98405ac` (plan SHA-256 prefix
+`7f839ee931ad0145`) with locked `tony`. The user authorized DEV-021,
+DEV-022, DEV-070, DEV-002, DEV-020, DEV-025, DEV-079, DEV-005, DEV-028,
+DEV-082 and DEV-018 separately. All 82 steps are done. The order below
+records the eleven reopened steps. Developer work stops at the handoff
+for independent full verification.
 
 | Order | Step | Observable result |
 | --- | --- | --- |
@@ -476,7 +479,7 @@ and a [follow-up on newly discovered strict failures](#suspended-assignment-3)
 before DEV-053. The user approved the resulting revision.
 
 This table records the earlier build order. Use the
-[proposed recovery order](#implementation-contract) and each step's current
+[approved recovery order](#implementation-contract) and each step's current
 `Depends On` field for this revision. Batches grant no grouped execution.
 
 | Order                                 | Approved order of corrections                                                                                       |
@@ -2977,7 +2980,7 @@ reaches only the intended stand-in.
 
 ### DEV-002 — Bind the call and permission to one immutable PDF
 
-`Status`: `PENDING` `Depends On`: `DEV-019, DEV-070` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-019, DEV-070` `Acceptance`:
 `AC-003, AC-004, AC-005, AC-007, AC-009, AC-023, AC-027, AC-028, AC-031, AC-033, AC-034`
 
 Batch 3 · I-65, I-64
@@ -3010,6 +3013,97 @@ paths. Between calls change settings, then the PDF with the same and different
 page counts. Compare digest, facts, selected pages and remaining work. Try
 missing files, an invalid grant, a direct veto and failure during acquisition.
 Expect no affected write or send on rejection. Simulate permissions only.
+
+**Developer results for one input per call**
+
+- **Revision.** The user authorized DEV-002 only. Worked from
+  `/Users/tzz/Projects/private/idi/pydelity` on macOS with Python 3.13.9,
+  branch `tz6/evals`, HEAD `98405acd99f3f3e7b16aba8e1a00c3e1c7835564`.
+  DEV-021, DEV-022 and DEV-070 left 16 source files and the two workflow
+  records modified. The SHA-256 of `git diff HEAD -- src` changed from
+  `ecc49ddfdf9b03ba0293b9853a3de0f3e3d22fdcc38f4bc6b6ae6cd678b4bab6`
+  to `0413e15296a64458586a12bd601cb7b908589380cf26a6a69ef5f4a2a7f42100`.
+  This step touched this plan, `.standards/STATE.md` and seven files under
+  `src/pydelity/` including `api.py`, `config/loading.py`, `utils/pdf.py`,
+  `pipeline/current.py`, `pipeline/runner.py`, `utils/coroutines.py` and
+  `extracting/rendering.py`.
+- **Cause and correction.** The readers already opened each file once.
+  Both still compared filesystem identities twice around that read. Keep
+  the regular-file checks and input collision protection. Resolve the
+  configuration path once, including home expansion, and base relative
+  file settings on its parent. The API now applies the direct decision
+  and resolved settings in one place for each operation. The PDF buffer
+  supplies the size, hash, page count and neutral facts. Keep the same
+  digest grant, snapshot proof, notices and separate result directories.
+- **Rejection.** With the last newline removed from a temporary ledger,
+  requesting page three of two repaired `cost.jsonl` before raising.
+  Select extraction pages before preparing outputs or reconciling costs.
+  The same rejection changed no file and sent nothing. A valid rerun
+  still repaired the newline and reused the result. Measurement and
+  survey continue to cover the whole PDF.
+- **Cancellation.** Canceling a blocked PDF read previously returned while
+  the read was still pending. Share the worker's cancellation wait across
+  acquisition, binding, accounting preparation and close. Repeated
+  cancellation with a file open, during page counting, while binding or
+  during ledger preparation waited for the operation. An injected count
+  error also closed the handle. Each case released the session source,
+  restored the PDF message settings and left no output or request. A
+  subsequent measurement succeeded.
+- **Reads.** Traced read-only opens and bytes for all ten sync and ten
+  async operations, the CLI and a prompted run with one HTTP 429 retry.
+  Each opened the 61-byte YAML file and the 85,909-byte
+  `irs_form_1040a_1965_scan.pdf` once. The worker handles used the same
+  bytes object and all closed. Mapping and Config estimates needed only
+  the PDF. The first run used one upload, one retry and ten responses.
+  Reuse sent nothing. Default log and HTML notices said recovery was off.
+  After removing both input copies, `load` returned matching facts and
+  domain results without opening either input.
+- **Fresh calls.** Used four selections at a single path. Two different
+  two-page inputs, a one-page input and the first input again matched
+  their own sizes, digests, widths, facts and selected page. The planned
+  extraction maxima were six, six, three and six. Each selected page then
+  needed zero requests on repeat. Changing the settings between estimate
+  and CLI selected the second page. Direct page overrides and an earlier
+  Config retained their own choices. An invalid page on the shorter PDF
+  stopped without changing outputs.
+- **Permission and failures.** Tested file, mapping and Config decisions.
+  A grant for a different two-page PDF stopped all ten operations before
+  index access, schema selection, ledger preparation or dispatch. Five
+  invalid reusable values failed. Direct vetoes and simulated grants
+  overrode reusable values. Checked authorization by observing the selected
+  folder during estimates. Measurement remained neutral. Missing,
+  non-file, empty, invalid and unreadable inputs preserved prior results.
+  The 46 destination collision cases and occupied temporary path remained
+  protected. The 16 Z, AA and AF controls matched before and after.
+- **Reuse and prices.** With verification enabled, Anthropic, Google,
+  OpenAI GPT-6.3 Astra and mixed stand-ins each supplied 20 responses.
+  Single-provider runs used one upload each and the mixed run used three.
+  Two successive copies, the second with changed prices, preserved prior
+  ledger entries, domain and coverage without more uploads or sends.
+- **Commands and limits.** Used
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  for temporary probes and `pytest.main` with
+  `-q -p no:cacheprovider -m "not costs-money" --tb=line --show-capture=no --disable-warnings`.
+  Under `tests/pydelity/`, `config/test_loading.py`, `utils/test_pdf.py`,
+  the page bounds, partial page and direct setting cases in `test_api.py`,
+  three CLI permission cases and the worker thread case passed 39 tests
+  in 7.27 s with one warning. These are included in the broader checks.
+  Repeated the
+  [DEV-021 selection and exclusions](#dev-021--protect-inputs-before-any-output-operation)
+  with `.venv/bin/python -B -u -` and grouped `-B -u -c` workers. Passed
+  311 tests with four deselected and 20 warnings. Ran
+  `extracting/test_rendering.py`, `surveying/test_probe.py` and
+  `surveying/test_survey.py` with 50 more passes and one warning.
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/interrogate -c /dev/null -f 100` on the seven files and
+  `git diff --check HEAD` passed. Used disposable outputs, approved
+  fixtures under 500 KB, synthetic pages, dummy credentials and loopback
+  stand-ins at USD 0. No live requests, recovery of obscured material or
+  Windows run. Files are assumed stable within a call. Repeated source
+  hashes at transport and image boundaries remain for DEV-020. Keep the
+  full independent verification and review. Pause before DEV-020.
 
 > The results below predate the revised call boundary.
 
@@ -3309,7 +3403,7 @@ Expect no affected write or send on rejection. Simulate permissions only.
 
 ### DEV-020 — Use the verified bytes for every transport and image
 
-`Status`: `PENDING` `Depends On`: `DEV-002` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-002` `Acceptance`:
 `AC-003, AC-005, AC-007, AC-009, AC-023, AC-028, AC-034`
 
 Batch 3 · I-02, I-04, I-77
@@ -3342,6 +3436,109 @@ retry and fallback. Compare break, chain, crop and JPEG evidence against the
 same source. Count source reads and hashes separately from actual request
 hashes. Vary bounds, only a serializer ID, then the next call's PDF. Repeat
 DEV-067 and DEV-068 controls including a proven missing crop.
+
+**Developer results for the shared PDF buffer**
+
+- **Revision.** The user authorized DEV-020 only. Worked from
+  `/Users/tzz/Projects/private/idi/pydelity` on macOS with Python 3.13.9,
+  branch `tz6/evals`, HEAD `98405acd99f3f3e7b16aba8e1a00c3e1c7835564`.
+  DEV-021, DEV-022, DEV-070 and DEV-002 left 19 source files and two
+  workflow records modified. SHA-256 of `git diff HEAD -- src` changed from
+  `0413e15296a64458586a12bd601cb7b908589380cf26a6a69ef5f4a2a7f42100`
+  to `c2e05134f824347b18a8a22810a15a797e254f8ae2191ad46ae8c66bfead5047`.
+  This step changed this plan, `.standards/STATE.md` and six modules under
+  `src/pydelity/` including `utils/pdf.py`, `extracting/rendering.py`,
+  `pipeline/current.py`, `pipeline/runner.py`, `surveying/survey.py` and
+  `report/images.py`.
+- **Cause and correction.** Selecting retained bytes repeated the full
+  attachment hash even for a remote reference. The cutter and report knew
+  only the digest and hashed the document stream to check it. Keep the
+  immutable snapshot on the worker until close. Check buffer identity and
+  whether the handle changed. Select the original or cut by digest, size
+  and proof. Hash the payload at upload and check actual inline bytes and
+  upload receipts on dispatch. Retain the range proof and independent
+  readers for form fields. No change to versions, saved formats or grants.
+- **Counts.** Traced read opens, byte buffers, worker handles and PDF
+  SHA-256 calls separately. The reviewed scan used one read and six handles
+  for 20 model requests. Whole PDF hashes fell from 26 to two, one on
+  acquisition and one for the upload. A cached repeat fell from two to one
+  and sent nothing. Two reviewed ranges on the six-page form dropped six
+  extra source hashes and 26 extra cut hashes. The original and each cut
+  still had a hash at creation and one at upload. For inline delivery the
+  five failed upload checks and 24 payload checks during preparation and
+  dispatch stayed intact. All three repeats read and hashed the source
+  once. Four workers shared one buffer with independent handles. Failure
+  and single or repeated cancellation released each on its opening thread.
+- **Transport.** Compared SHA-256 of multipart, resumable and inline bytes
+  with the selected source and each cut on Anthropic, Google and OpenAI
+  GPT-6.3 Astra doubles. Split survey and review independently. Losing a
+  reference caused one replacement with identical bytes after 403 or 404.
+  A failed replacement used the original inline. Only whole PDFs entered
+  the upload cache. Outline and proposal text retries and their reviews
+  carried no PDF or attachment proof. Ten changes to actual upload or
+  inline bytes, including cut and retry cases, or to a reference, receipt,
+  provider or expiry blocked the affected send. No survey was published.
+- **Ranges and expiry.** Four cuts on one form used four fresh readers.
+  Two serializations of the same selection differed only in `/ID`.
+  Cached ranges needed no new cut. Changed bounds, a different source,
+  changed recorded bytes, a dirty document and incorrect counts failed
+  their checks. Each save setting, runtime and range version affected cuts
+  alone. On each adapter nine receipt and handle changes were rejected.
+  Exactly one hour remaining allowed reuse. Less time ruled it out.
+  Expiry alone cost no upload or request. Changed survey instructions
+  required one upload and two calls. Expiry before review refreshed once.
+- **Images.** Replaced a two-page PDF between calls. On each adapter the
+  break, join and both reviews carried the ordered original views for that
+  call. The report matched independently rendered JPEGs, manifest order,
+  source and image hashes. A missing JPEG rendered once. Changing width
+  and then quality rendered both pages each time. Clean reruns rendered
+  neither. Checked four turns and changes to view inputs and byte hashes.
+  The 12 synthetic checkbox and radio cases retained visible states and
+  withheld uncertain ones. Compared ordinary pixels at four resolutions
+  and both page requests. Used explicit frames and identical appearances
+  for the relevant controls since an absent appearance can be synthesized.
+  Changing the contrast threshold refreshed survey, extraction and review
+  once. Supplementary rendering remained disabled.
+- **Crops and restart.** On each double, removing a proven PNG, changing
+  its margin and changing DPI each rendered one crop with zero requests.
+  Symbolic links, hard links and damaged bytes stayed untouched. In a
+  two-figure run inspection withheld the incomplete document. Estimate
+  wrote nothing and predicted zero requests. Resume restored the missing
+  crop without changing the other crop, page files, report images, assembly
+  or four ledger entries. The 16 Z, AA and AF controls matched before and
+  after, including cancellation, preparation failure and partial resume.
+- **Accounting.** With verification on, the three adapters and a mixed run
+  each planned 66 requests including check retries and recorded 20 responses
+  without retries. The request checks saw both 1632 by 2268 and 1652 by
+  2236 views. All had grants and released their reservations. Each run
+  recorded 60,000 input and 12,000 output tokens with zero cache reads or
+  writes. Simulated costs were USD 0.480, 0.360, 0.960 and 0.588 in that
+  order. Two copies per run, including a price change, estimated zero new
+  requests and retained spend, results and coverage without sends.
+- **Commands and limits.** Used
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  for in-memory probes and `pytest.main` with
+  `-q -p no:cacheprovider -m "not costs-money" --tb=line --show-capture=no --disable-warnings`.
+  From `tests/pydelity/`, `providers/test_uploads.py`, the fillable range
+  case in `test_context_window.py`, `utils/test_pdf.py`,
+  `utils/test_visibility.py`, `surveying/test_probe.py` and
+  `extracting/test_rendering.py` passed 51 cases before and after.
+  The full `test_context_window.py`, `assembling/test_chains.py` and
+  `extracting/test_overlays.py` passed 78. `surveying/test_survey.py`
+  passed 20. Repeated the
+  [DEV-021 selection and exclusions](#dev-021--protect-inputs-before-any-output-operation)
+  with `.venv/bin/python -B -u -` and grouped `-B -u -c` workers. Passed
+  311 with four deselections. Combined `--collect-only` confirmed 443
+  distinct passing cases across 21 modules after accounting for overlap.
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/interrogate -c /dev/null -f 100` on the six modules and
+  `git diff --check HEAD` passed. Used disposable outputs, synthetic inputs,
+  approved fixtures under 500 KB, dummy credentials and loopback only.
+  No live charges, recovery of obscured material or Windows run. Files
+  are assumed stable within a call. Independent verification and review
+  remain pending. Pause before DEV-025.
 
 > The results below predate the revised call boundary.
 
@@ -3507,7 +3704,7 @@ DEV-067 and DEV-068 controls including a proven missing crop.
 
 ### DEV-021 — Protect inputs before any output operation
 
-`Status`: `PENDING` `Depends On`: `DEV-019` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-019` `Acceptance`:
 `AC-003, AC-005, AC-017, AC-025, AC-027, AC-028`
 
 Batch 4 · I-37, I-40
@@ -3527,8 +3724,9 @@ and read checks in `api.py`, `config/loading.py`, `pipeline/runner.py`,
 Remove `_check_call`, the exit scan, `_Session.observed`, `_FileObservation`
 and their consumers together. Remove the ledger's file identity and repeated
 prefix comparisons. Preserve per-row hashes. Keep the session, lock and input
-paths for collision checks. Remove before/after stat, time, link and digest comparisons from shared
-reads. Keep normal read errors, file type checks and hashes for saved content.
+paths for collision checks. Remove before/after stat, time, link and digest
+comparisons from shared reads. Keep normal read errors, file type checks
+and hashes for saved content.
 
 Before cleanup, writes or spend, check known destinations against the PDF,
 settings, supplied schema and protected proposal. Include root files and
@@ -3547,6 +3745,97 @@ standalone, full, overwrite and refusal. Check zero affected sends, intact
 inputs and no cleanup on collision. Count file checks around confirmation,
 retry and concurrent completions. Repeat with a new conflict on the next call.
 Separate writer, schema and accounting reads still due in later steps.
+
+**Developer results for stable files during a call**
+
+- **Cause and correction.** Prompts, sends, writes and exit compared an
+  expanding list of files under the session lock. The ledger also hashed
+  its entire prefix around writes. Removed the observations, exit scan,
+  repeated destination walks and prefix comparisons. Keep the input names
+  and targets. Check known destinations at binding, later names before
+  the affected job and temporary names before exclusive creation. Check
+  independent files and saved content when used. Serialize ledger writes,
+  sync complete rows and keep the receipt hash of each row.
+- **Changes under `src/pydelity/`.** `api.py`, `config/loading.py`,
+  `pipeline/current.py`, `pipeline/runner.py`, `utils/files.py`,
+  `costs/accounting.py`, `costs/budget.py`, `costs/ledger.py`,
+  `proposing/domain_schema.py`, `proposing/validators.py`,
+  `providers/ledger_model.py` and `providers/uploads.py`. No test edits.
+- **Measurement.** At `98405ac`, the two-page `irs_form_1040a_1965_scan.pdf`
+  run with French translation and ten local responses entered `_check_call`
+  312 times. It accounted for 4,450 file opens. That scan is gone. With
+  two concurrent pages, one confirmation and a simulated 429, counted
+  one destination walk, 17 job path checks, 11 attempts and ten rows.
+  Across 21 dispatch checks, zero opens of prior pages, images or assembled
+  results and zero ledger path checks. The remaining six opens in dispatch
+  were four of `current.json` and two of `schema_proposed.json`. Estimate,
+  unchanged rerun and each refusal took one walk apiece and sent nothing.
+- **Destinations.** For [F-015](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-015),
+  I-37 and I-40, 46 run and measurement cases rejected collisions before
+  requests or changes to files, links or directories. Covered settings at
+  `run.json`, PDF and schema aliases, links to accounting files, parent
+  paths, case aliases, linked directories, overwrite and temporary names.
+  An occupied temporary file survived. Safe settings, schema and backup
+  survived refusal, overwrite and free reuse. A new ledger hard link
+  blocked the next run and load. A foreign projection answer discovered
+  after seven earlier requests stayed intact with zero projector sends.
+  Separate checks on simulated root and child paths refused 16 conflicts
+  and four special files. A separate input passed.
+- **Read-only correction.** An initial directory check rejected unrelated
+  regular files under unused step names during `load`. Left directory
+  availability to the writer. Matched the original behavior for five
+  occupied names. Four loads succeeded. A file at `report` blocked access
+  to `report/pages`. All five runs stopped unchanged, and three directory
+  links stopped both operations.
+- **Restart.** Compared the original and revised source on four cancellations,
+  seven preparation failures, three missing-page cases and two retained
+  wording cases. No unvalidated downstream results appeared. Estimates
+  left the files intact. Unchanged resumes needed no new requests.
+  One extractor call restored each missing page. Only unchanged settings
+  kept the first break. All nine texts in each wording case and the
+  respective one and two verifier objections survived reload.
+- **Accounting.** Eight row hashes and attempt IDs matched the receipts.
+  After two restarts a missing newline kept all eight rows. A torn or
+  lost last row kept seven and reported incomplete history both times.
+  A conflicting hash, duplicate ID or damaged interior stopped load and
+  run unchanged before a send. A short write failed. The tail writer
+  needed no prefix read. Interrupting before append left one open attempt.
+  Interrupting after append yielded one matching row and receipt across
+  two reconciliations. Neither reconciliation sent requests.
+- **Checks.** From `/Users/tzz/Projects/private/idi/pydelity` at `98405ac`
+  with those 12 files changed, `git diff HEAD -- src | shasum -a 256`
+  began `258188f3457b7bca`. Used
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  for temporary probes, the two planned tests and the folder comparison
+  with `git archive 98405ac src/pydelity`. Used `.venv/bin/python -B -u -`
+  to run four groups under that environment with `-B -u -c` and
+  `pytest.main` using
+  `-q -p no:cacheprovider -m 'not costs-money' --tb=line --show-capture=no --disable-warnings`
+  and `-k` excluding the four recovery cases below. The final selection
+  included both planned tests. 311 passed, four deselected, 20 warnings.
+  External connections and supplementary renders were blocked.
+  - Under `tests/pydelity/` ran `utils/test_files.py`, `utils/test_pdf.py`,
+    `pipeline/test_runner.py`, `config/test_loading.py`,
+    `proposing/test_validators.py`, `report/test_html.py`,
+    `providers/test_ledger_model.py`, `providers/test_uploads.py`,
+    `costs/test_budget.py`, `proposing/test_domain_schema.py`, `test_api.py`,
+    `extracting/test_extraction.py`, `verifying/test_verification.py`
+    and `test_cli.py`.
+  - Excluded
+    `test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant`,
+    `test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models`,
+    `test_a_run_without_permission_never_reuses_recovered_results` and
+    `test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest`.
+  - With tools from `.venv/bin/`, `ruff check --no-cache --output-format concise src`,
+    `ruff format --no-cache --check src`, `ty check src --output-format concise`
+    and `interrogate -c /dev/null -f 100` on the 12 changed files passed.
+- **Limits.** Developer self-checks on macOS with Python 3.13.9 and local
+  stand-ins at USD 0. No live calls or recovery of obscured content.
+  Windows, Python 3.14 and independent verification remain unassessed here.
+  Counts cover the named operations only. Successful writers still read
+  back files. Index, report, schema, PDF, settings and accounting checks
+  remain for their approved steps. Files must remain stable during a call.
+  Paused before DEV-022.
 
 > The results below predate the revised call boundary.
 
@@ -5070,7 +5359,7 @@ identity, damaged-pair withdrawal and a free rebuild from matching answers.
 
 ### DEV-022 — Identify owned writes before cleaning up
 
-`Status`: `PENDING` `Depends On`: `DEV-021, DEV-004` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-021, DEV-004` `Acceptance`:
 `AC-003, AC-005, AC-017, AC-021, AC-027, AC-028, AC-031, AC-034`
 
 Batch 13 · I-55
@@ -5109,6 +5398,96 @@ rename and index failures on new and existing outputs. Interrupt on either
 side of rename. Restart twice with matching, missing and altered remnants,
 a lookalike backup and a PDF switch. Check hashes, ownership and completion
 of an unrelated concurrent page.
+
+**Developer results for writes under the stable-file assumption**
+
+- **Cause and correction.** Writers read a flushed temporary file twice,
+  checked the destination again, read back the installed file and repeatedly
+  reopened the index. Publication then read the result again. Use exclusive
+  creation, check the full write count, flush, sync and close before staging
+  the exact temporary path, target and hash. Keep both replacement records
+  in the journal. Advance the committed index bytes only on successful
+  rename. Use the recorded hash for files installed by this call. Discard
+  that decision on removal or an uncertain rename. Retain ownership after
+  withdrawal. A new call still checks saved bytes.
+- **Failure handling.** A failed write before staging can remove its own
+  exclusive temporary file. After staging, leave the evidence for restart.
+  An uncertain file blocks another replacement of that path. An uncertain
+  index blocks changes that depend on that index, including a later run
+  status write. Keep accounting separate. A failed checkpoint still stops
+  admission. Keep the directory sync and compare the durable records on
+  restart.
+- **Source.** At `98405ac` in `/Users/tzz/Projects/private/idi/pydelity`
+  on `tz6/evals`, the SHA-256 prefix of `git diff HEAD -- src` changed
+  from `258188f3457b7bca` after DEV-021 to `3f78c74bd444b3ba`.
+  This step changed `utils/files.py`, `pipeline/current.py`,
+  `pipeline/runner.py`, `costs/accounting.py` and
+  `proposing/domain_schema.py` under `src/pydelity/`, plus the plan and
+  state. Reviewed the answer, image, extraction and upload callers. They
+  use the shared writer. No public or saved format change.
+- **Trace.** On a fresh two-page `irs_form_1040a_1965_scan.pdf` run with
+  two concurrent pages and eight local responses, counted read opens
+  using the Python audit hook around `replace_bytes` and `_publish`.
+  Temporary reads fell from 184 to zero and reads of the writer's own
+  destination from 217 to zero. During the run, reads of `current.json`
+  fell from 255 to zero across 55 index writes. This counts the fresh
+  run before inspection. Verified all 20 ownership hashes, 19 published
+  outputs, 16 checkpoint writes, exact reload and a free repeat. The
+  initial correction still read the running status twice to authorize
+  replacement. Using the hash of our own installation removed those reads.
+- **Faults.** For new and existing facts, injected short writes and sync
+  failures in both the file and the index, plus errors before and after
+  the file rename and each of three index renames. All 24 cases retained
+  the correct bytes through two restarts. Also ran disposable
+  `.venv/bin/python -B -c` children with connections disabled and
+  `os._exit(67)` immediately before and after the facts rename. Both
+  restarts in each case kept the proven version.
+- **Concurrent pages.** In six runs failed the second page to finish, its
+  pending index or its final index on either side of rename. Kept the
+  first page and its request evidence in every case. No status write
+  replaced an uncertain index. Only the three interruptions before page
+  installation repeated extraction, once each. All second runs were free.
+- **Recovery.** Captured 20 copies immediately before and after the real
+  survey, page, document, proposal, projection answer, domain, coverage,
+  JPEG, manifest and HTML renames. Checked the staged path, hash, request
+  records and both paired entries. Estimates changed nothing. Each resume
+  matched inspection, kept the backup and reproduced the filled values,
+  citations and issues. Compared rebuilt outputs independently of their
+  new timestamps. The projection answer needed one projector before
+  rename and none after. Both sides of each domain and report write
+  required zero requests. No repeat sent a request.
+- **Remnants and isolation.** Fourteen cases covered matching, identically
+  restored, missing, changed, untracked and linked temporary files,
+  conflicting records, escapes, both names present, completed renames
+  and PDF changes. Preserved unrelated files and changed remnants. With
+  identical final bytes in four synthetic cases, only an absent temporary
+  path established rename. Both files present could not confer ownership
+  of a foreign destination. A simulated child with a different binding
+  updated only shared upload ownership at the root.
+- **Controls.** The 16 cancellation, preparation and partial resume cases
+  from [DEV-021](#dev-021--protect-inputs-before-any-output-operation)
+  matched at both source revisions. All 46 collision cases stopped
+  unchanged without requests. Guarded checkpoint writes against reads.
+  A failure before or after checkpoint rename or during directory sync
+  stopped before model dispatch. Each case had one prior local upload.
+  The latter two retained one open attempt each.
+- **Commands and limits.** Used
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  for temporary probes and `pytest.main`. The planned `utils/test_files.py`
+  and two copied-folder tests in `test_api.py` passed. Repeated the
+  [DEV-021 selection and exclusions](#dev-021--protect-inputs-before-any-output-operation)
+  via `.venv/bin/python -B -u -` with four groups of `-B -u -c` workers.
+  Final result was 311 passed, four deselected and 20 warnings.
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/interrogate -c /dev/null -f 100` on the five source files
+  and `git diff --check HEAD` passed. Used macOS and Python 3.13.9,
+  disposable files and local stand-ins at USD 0. No live calls, recovery
+  of obscured content, Windows run or physical power-loss simulation.
+  These are Developer checks. Later use of inputs, report links, schema
+  selection and journal reconciliation can still cause reads. Keep the
+  remaining steps and full independent verification. Pause before DEV-070.
 
 > The results below predate the revised call boundary.
 
@@ -6331,7 +6710,7 @@ with TemporaryDirectory() as root, MockProviders(**answers) as mock:
 
 ### DEV-025 — Carry one schema selection through publication
 
-`Status`: `PENDING` `Depends On`: `DEV-004, DEV-024, DEV-020` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-004, DEV-024, DEV-020` `Acceptance`:
 `AC-017, AC-021, AC-028, AC-034`
 
 Batch 13 · I-14 (in-call edit requirement superseded), I-45
@@ -6369,6 +6748,104 @@ reordered keys, a copied-in edit, UTF-16, invalid UTF-8, duplicate escaped
 names, a supplied alias and conflicting generation proof. Check unchanged
 reuse, preserved bytes on error, refusal, overwrite and a pause before schema.
 Compare predicted and sent jobs, returned notes and report links.
+
+**Developer results for one schema selection per call**
+
+- **Revision.** The user authorized DEV-025 only. Worked from
+  `/Users/tzz/Projects/private/idi/pydelity` on macOS with Python 3.13.9,
+  branch `tz6/evals`, HEAD `98405acd99f3f3e7b16aba8e1a00c3e1c7835564`.
+  The preceding five steps left 20 source files and two workflow records
+  modified. SHA-256 of `git diff HEAD -- src` changed from
+  `c2e05134f824347b18a8a22810a15a797e254f8ae2191ad46ae8c66bfead5047`
+  to `3ddb81655d212b446e58e81843c43de372d0ca633decbd203504a9de40c11862`.
+  This step changed this plan, `.standards/STATE.md` and six modules under
+  `src/pydelity/` including `proposing/validators.py`,
+  `proposing/domain_schema.py`, `pipeline/current.py`, `pipeline/runner.py`,
+  `providers/ledger_model.py` and `projecting/projection.py`.
+- **Cause and correction.** Selection settled the source early, but the
+  pipeline reopened and parsed it through requests, retries and publication.
+  Selection now keeps the resolved input, decoded value, canonical digest
+  and origin. Record a local dependency even through a supplied link.
+  Use newly written proposals directly. Removed the schema watches and
+  edit-triggered aborts. A new call checks saved content again. Dispatch
+  still checks the actual request and spending grant.
+- **Reads.** Counted read opens, strict parses and source selections in
+  two windows with one retry. Each run sent one mapper and three projector
+  requests. For an independent file, 39 opens and 39 parses fell to one
+  each. For a supplied link to the proposal, 40 opens and 43 parses fell
+  to one each. Both selected once. Estimate, reuse and nested key reorder
+  each read and parsed the input once and sent nothing. Inspection parsed
+  local content once and never opened the independent source. A fresh
+  proposal needed no read or parse of the file it wrote.
+- **Ownership.** A saved answer could be mistaken for a completed write.
+  Keep the last proven generation through withdrawal. The existing
+  `proposal_sha256` array in `current.json` now retains three hashes for
+  that case, the canonical schema, issuing PDF and fingerprint binding both
+  to the permission, name and exact write. This distinguishes a changed
+  owner record from a genuine PDF change. Old incomplete proof cannot
+  authorize implicit use. No new field, version or migration. Only a
+  completed rename establishes the pending generation. An interruption
+  before the rename, after it or at index publication resumed with the
+  kept correction without sending. Copying the pending file into place
+  while the temporary file still existed counted as an edit, as did the
+  next restart. The first call mapped and reviewed it. The repeat was free.
+- **Conflicts.** Seven missing or inconsistent generation records blocked
+  estimate, run, propose and project without requests or writes. Inspection
+  withheld their dependents. Five damaged retained records blocked both PDFs.
+  After measurement on a different PDF the reordered original required a
+  new proposal. A copied edit required its issuing PDF and used the mapper
+  on return. Both permission mismatches failed in metadata alone. A reserved
+  path and its link were refused. Hard links could not authorize overwrite.
+- **Edits and pauses.** A copied description change hid the previous
+  results. Estimate allowed three schema and three projection requests
+  with retries at USD 0.229807 simulated. Execution used one mapper and
+  one projector. The original write proof stayed intact. Notes, dependency,
+  HTML and reload reflected the edit. Reordering was free. Overwrite
+  paused after survey without touching the file. On reaching schema,
+  explicit selection preserved it and deliberate replacement without a
+  supplied input proposed afresh. Budget denial with and without overwrite
+  preserved the edit and sent nothing. Each resume mapped and projected
+  once. Switching a link three times between equal independent and local
+  content updated the dependency without a request. Removing an independent
+  source left its recorded results inspectable and blocked fresh use.
+- **Validation.** Repeated 11 invalid inputs as both edits and supplied
+  aliases. Covered UTF-16 with and without a byte order mark, UTF-32,
+  invalid UTF-8, duplicate escaped names, malformed JSON, overflow, an
+  unpaired surrogate, an oversized integer and an unsupported schema.
+  Inspection withheld the affected results. Estimate wrote nothing.
+  Execution retired proven stale HTML. All 22 preserved bytes and raised
+  `ConfigError` before dispatch. The 16 Z, AA and AF cancellation,
+  preparation failure, partial resume and wording controls matched before
+  and after the changes.
+- **Accounting.** With review on, Anthropic, Google, OpenAI GPT-6.3 Astra
+  and a mixed run each planned 66 requests including retries and recorded
+  20 responses without retries. Each used 60,000 input and 12,000 output
+  tokens with zero cache reads or writes. The two image sizes were 1632 by
+  2268 and 1652 by 2236. All requests had grants and released reservations.
+  Simulated costs were USD 0.480, 0.360, 0.960 and 0.588 respectively.
+  Two copies each, including a price change, estimated zero new requests,
+  sent nothing and retained spend and paired results.
+- **Commands and limits.** Used
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  for disposable probes and `pytest.main` with
+  `-q -p no:cacheprovider -m "not costs-money" --tb=line --show-capture=no --disable-warnings`.
+  Under `tests/pydelity/`, `proposing/test_validators.py` and
+  `proposing/test_domain_schema.py` passed 51 cases before and after,
+  including provider failure, refusal, overwrite, pause and resumption.
+  The [DEV-021 selection and exclusions](#dev-021--protect-inputs-before-any-output-operation)
+  with `.venv/bin/python -B -u -` and grouped `-B -u -c` workers passed
+  311 including those 51, with four deselections. Adding 53 from
+  `projecting/test_projection.py` gave 364 distinct tests. The six modules
+  passed 10 more with `--doctest-modules`.
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/interrogate -c /dev/null -f 100` on the six modules and
+  `git diff --check HEAD` passed. Used temporary directories, synthetic
+  inputs, approved fixtures under 500 KB, dummy credentials and loopback
+  only. No live calls, charges, supplementary rendering or Windows run.
+  Files are assumed stable during each call. Independent verification and
+  review remain pending. Pause before DEV-079.
 
 > The results below predate the revised call boundary.
 
@@ -6703,7 +7180,7 @@ Compare predicted and sent jobs, returned notes and report links.
 
 ### DEV-005 — Record each dispatch and returned response durably
 
-`Status`: `PENDING` `Depends On`: `DEV-001, DEV-025, DEV-079` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-001, DEV-025, DEV-079` `Acceptance`:
 `AC-024, AC-025, AC-026, AC-027, AC-028, AC-032, AC-034`
 
 Batch 5 · I-74
@@ -6743,6 +7220,108 @@ Fault intent, zero-byte, torn and complete appends, sync and receipt. Recover
 twice. Check unique IDs, unchanged prefix, exact receipt hashes, known zero
 versus unpriced cost, unresolved attempts and holds. Check that a complete row
 without newline settles once and conflicting proof blocks storage.
+
+**Developer results for dispatch and settlement within one call**
+
+- **Revision.** The user authorized DEV-005 only. Worked from
+  `/Users/tzz/Projects/private/idi/pydelity` on macOS with Python 3.13.9,
+  branch `tz6/evals`, HEAD `98405acd99f3f3e7b16aba8e1a00c3e1c7835564`.
+  Seven prior steps left 20 source files and two workflow records modified.
+  SHA-256 of `git diff HEAD -- src` changed from
+  `788601593353b665322e72d43bae374d6a1efb9a6d2455a09138819baecd3f05`
+  to `fb6a2d7a057aacd72a25c7016900e00d32875207e21b327a0ac17a0f1cd88911`.
+  This step changed this plan, `.standards/STATE.md` and six modules under
+  `src/pydelity/` including `costs/accounting.py`, `costs/budget.py`,
+  `costs/ledger.py`, `providers/ledger_model.py`, `pipeline/current.py`
+  and `pipeline/runner.py`.
+- **Cause and correction.** Registration, settlement and capped admission
+  each reconstructed the root history. A failed append blocked settlement
+  of another response already in flight. The guard now shares the journal
+  prepared before any output changes. Under the admission lock, check the
+  grant, actual request and holds, sync the intent, then release the lock
+  for transport. Keep the committed checkpoint separate until replacement
+  and directory sync succeed. Serialize a returned response once, sync it
+  and bind its receipt to the exact row bytes excluding the terminator.
+  Advance totals on commit. After failure, block new sends and reconcile
+  before settling other live IDs. Only the files can resolve the failed
+  attempt. A repeated settlement after a zero-byte write now fails before
+  another append. No public or persisted names, formats or prices changed.
+- **Reads.** In an eight-response run dispatch and settlement went from
+  16 reconciliations to zero after entry. A USD 100 cap formerly added
+  16 more. With and without the cap the journal now reads history at entry
+  and uses its committed changes. Both runs cost a simulated USD 0.192.
+  In a separate 1,500-row history, 32 limit checks went from 48,000 row
+  visits in memory to zero. The initial estimate comparison and seven
+  ledger opens by other readers in the eight-response run remain for
+  DEV-028. Unchanged reuse sent nothing.
+- **Admission.** Eight concurrent holds totaled USD 0.24. All eight
+  returned in reverse order, each with one serialization, a distinct ID
+  and matching receipt. USD 0.192 settled and all holds cleared. Reusing
+  an ID failed before sending. A USD 0.024 settlement between reservation
+  and dispatch took the projection to USD 0.054 against USD 0.05 and
+  stopped the waiting request. Canceling a queued task during the final
+  worker check previously let one send through. Rechecking consent on
+  the event loop retired that unsent intent with no dispatch. Repeated
+  cancellation during registration, settlement wait, receipt write and
+  transport left respectively no attempt, one receipt, one receipt and
+  one open attempt. No hold remained.
+- **Storage failures.** Injected 16 failures after a settled survey.
+  Tested before writing, file sync, replacement, directory sync and after
+  writing for both intent and receipt. Also tested zero bytes, two cuts,
+  a complete row without LF, ledger sync and failure after append.
+  Five intent failures sent nothing. Two after replacement conservatively
+  retained an open ID. The other eleven cases sent one extractor request
+  each. Load and estimate preserved bytes. Two restarts preserved the
+  prefix, amounts and IDs and sent nothing. Complete rows settled once.
+  Absent and partial responses stayed open. A cut before the ID also
+  retained a gap. With two live requests the second response now settles
+  after each of four first-write failures. A third request never sent.
+- **History.** Nine conflicting or damaged histories each stopped load,
+  estimate and overwrite with no writes or sends. Covered changed bytes,
+  step, amount and order, duplicate rows and receipts, interior damage,
+  a conflicting open ID and an unreadable checkpoint. Missing rows,
+  ledger, checkpoint or both retained the surviving evidence on reuse.
+  Later distinct sends preserved unresolved history. Direct appends
+  rejected duplicate IDs and unfinished boundaries. A short first cut
+  without an identifiable attempt failed closed. A matching first row
+  without LF settled once before the next append.
+- **Responses.** Twenty whole and streamed cases covered acceptance,
+  refusal, definitive rejection, ambiguous failure, cancellation, zero
+  and unknown prices. A closed partial stream recorded 201 input and 23
+  output tokens once, USD 0.001264, after an earlier 118 and 11. An empty
+  interrupted stream stayed open. Two HTTP 429 retries followed by success
+  gave one receipt. A survey, three extractor attempts and a reviewer gave
+  five distinct receipts and USD 0.120. Unchanged resume sent nothing.
+- **Provider controls.** With review, Anthropic, Google, OpenAI GPT-6.3
+  Astra and mixed runs each planned 66 requests including retries and
+  returned 20 responses across seven stages. All 80 receipts matched the
+  row hashes, IDs, steps, runs and amounts. Each run used 60,000 input
+  and 12,000 output tokens with zero cache reads or writes. Counted 18
+  views at 1632 by 2268 and 18 at 1652 by 2236 across dispatch checks.
+  All requests had grants and released holds. Simulated costs were
+  USD 0.480, 0.360, 0.960 and 0.588 respectively. Two copies each,
+  including a price change, retained the ledger and paired results with
+  no new requests. The 16 Z, AA and AF controls matched before and after.
+- **Commands and limits.** Used
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  for temporary probes and `pytest.main` with
+  `-q -p no:cacheprovider -m "not costs-money" --tb=line --show-capture=no --disable-warnings`.
+  Under `tests/pydelity/`, `providers/test_ledger_model.py` and
+  `costs/test_pricing.py` passed 12 before and after. The
+  [DEV-021 selection and exclusions](#dev-021--protect-inputs-before-any-output-operation)
+  plus `costs/test_pricing.py`, `projecting/test_projection.py` and
+  `test_context_window.py` with `.venv/bin/python -B -u -` and grouped
+  `-B -u -c` workers passed 379 including the 12, with four deselections.
+  The six modules passed three examples with `--doctest-modules`.
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/interrogate -c /dev/null -f 100` on those modules and
+  `git diff --check HEAD` passed. Temporary roots, synthetic inputs,
+  approved fixtures under 500 KB, dummy credentials and loopback only.
+  No live calls, charges, supplementary rendering or Windows run. Assumed
+  stable files and one writer per root. Independent verification and
+  review remain pending. Pause before DEV-028.
 
 > The results below predate the revised call boundary.
 
@@ -7740,7 +8319,7 @@ matching proof clears the corresponding uncertainty.
 
 ### DEV-028 — Expose incomplete accounting and enforce it at admission
 
-`Status`: `PENDING` `Depends On`: `DEV-005, DEV-026, DEV-027` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-005, DEV-026, DEV-027` `Acceptance`:
 `AC-024, AC-025, AC-026, AC-027, AC-028, AC-032, AC-033, AC-034`
 
 Batches 5 and 12 · Accounting integration
@@ -7778,6 +8357,105 @@ Restore partial ledgers, receipts and run records. Exercise a later grant,
 priced zero, unknown price, free reuse and overlapping holds. Compare estimates,
 rows, API, CLI, warnings, HTML and disconnected load. A higher total or a grant
 leaves a gap open.
+
+**Developer results for shared accounting across readers**
+
+- **Revision.** The user authorized DEV-028 only. Worked from
+  `/Users/tzz/Projects/private/idi/pydelity` on macOS with Python 3.13.9,
+  branch `tz6/evals`, HEAD `98405acd99f3f3e7b16aba8e1a00c3e1c7835564`.
+  Eight prior steps left 20 source files and two workflow records modified.
+  SHA-256 of `git diff HEAD -- src` changed from
+  `fb6a2d7a057aacd72a25c7016900e00d32875207e21b327a0ac17a0f1cd88911`
+  to `405f57c40dbcdb6c4aa76076bf93254062abb3500189bec8692aaa3c3cedc7da`.
+  This step changed this plan, `.standards/STATE.md` and six modules under
+  `src/pydelity/` including `pipeline/runner.py`, `costs/accounting.py`,
+  `costs/budget.py`, `surveying/survey.py`, `extracting/extraction.py`
+  and `verifying/verification.py`.
+- **Cause and correction.** Estimates reconstructed history after entry.
+  Progress messages and returned results reopened the ledger. Use the
+  journal prepared at entry for estimates, admission, saved costs and
+  returned rows. Compare the selected run's bound before replacing it
+  or its binding. Keep estimate and load read-only. Isolate the estimate
+  given to a callback from later charges and callback edits. Track this
+  call's settled costs by step and page for progress. Existing CLI and
+  HTML readers use the resulting accounting and warnings. No changes to
+  public names, persisted formats, prices or permission.
+- **Reads.** Traced checkpoint reads, file opens and row hashes through
+  measurement, all seven standalone steps, estimate, load, reuse,
+  overwrite and async repeat. One reconciliation per successful call.
+  With ten existing rows, estimate went from two ledger reads and 20
+  row hashes to one and ten. Overwrite with ten more responses went
+  from ten reads and 134 hashes of 61,301 bytes to one read and 20
+  hashes of 9,160 bytes. A fresh eight-response run went from seven
+  reads and 30 hashes to no reads and eight hashes. No prior charges
+  leaked into survey, page or break progress on overwrite. With four
+  unpriced reviews and eight priced responses, each affected message
+  showed USD 0.02 known and one unpriced request. The total was
+  USD 0.192 plus four unpriced requests. Free reuse needed no decision.
+- **Consent and summaries.** Removed the final projection row from a
+  ten-response run. API, estimate, CLI, saved record, HTML and load
+  agreed on nine confirmed responses at USD 0.216 and one missing
+  USD 0.024 response excluded from that subtotal. The gap remained
+  attributed to its run and step. Capped new translation work needed
+  one question with a null projection even at USD 100. Declining gave
+  exit 3 with no sends. Approval added two responses, bringing the
+  known amount to USD 0.264. The gap remained. Free reuse warned with
+  no question or send. Another language needed a new decision.
+  Uncapped work warned and asked only for ordinary consent. Restoring
+  the original row cleared the gap at USD 0.288. Keeping a confirmation
+  estimate preserved its USD 0.024 subtotal. Changing it to USD 1,000
+  and clearing its run details left admission and the final USD 0.048
+  unchanged.
+- **Recovery.** Nine conflicts stopped load, estimate and overwrite
+  without writes or sends. Repeated an older matched pair, a missing
+  pair and an older checkpoint twice across free reruns. Surviving
+  run evidence preserved the shortfall. Restoring the pair cleared
+  the gap. Load rejected truncated `run.json` as designed. Estimate
+  retained intact ledger costs and a free rerun rebuilt the record.
+  Changing PDFs after loss of both files kept the prior USD 0.024
+  outside the confirmed amount and blocked a declined send. The intact
+  root and an empty second-mode binding shared the ledger without
+  sharing outputs. Standalone load and estimate distinguished priced
+  zero, an unpriced response and an open attempt without `run.json`.
+  Only the last two needed a decision for capped new work. Removing
+  either the zero or unpriced row required a decision until restored.
+- **Holds and failures.** Eight overlapping holds settled once each
+  in reverse order. An intervening USD 0.024 response stopped a waiting
+  send at USD 0.054 against USD 0.05. An unpriced response stopped it
+  with a null projection. Repeated the DEV-005 cancellation, blocked
+  writer, four overlapping write failures and 16 storage failures with
+  two restarts apiece. No failed writer authorized another send.
+  The 16 Z, AA and AF controls matched before and after.
+- **Provider controls.** With review, Anthropic, Google, OpenAI GPT-6.3
+  Astra and mixed runs each planned 66 requests including retries and
+  returned 20 across seven stages. All 80 receipts matched hashes, IDs,
+  steps, runs and amounts. Each run used 60,000 input and 12,000 output
+  tokens with zero cache reads or writes and released all holds.
+  Simulated costs were USD 0.480, 0.360, 0.960 and 0.588 respectively.
+  Two copies per configuration, including a price change, kept the
+  ledger and paired results with no new requests.
+- **Commands and limits.** Used
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  for temporary probes and `pytest.main` with
+  `-q -p no:cacheprovider -m "not costs-money" --tb=line --show-capture=no --disable-warnings`.
+  Under `tests/pydelity/`, `costs/test_budget.py`, `test_cli.py` and
+  `test_api.py` with
+  `-k "test_budget or max_cost or test_load_reads_back_what_run_returned_and_costs_add_up"`
+  passed 33 before and after. The DEV-005 selection of 17 modules with
+  the same exclusions, `.venv/bin/python -B -u -` and grouped
+  `-B -u -c` workers passed 379 including the 33, with four deselections
+  and 22 warnings. The six modules passed nine doctest examples with
+  `--doctest-modules`. Also passed
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/interrogate -c /dev/null -f 100` on the six modules and
+  `git diff --check HEAD`. Temporary outputs, synthetic inputs,
+  approved fixtures, dummy credentials and loopback only. No live
+  calls, charges, supplementary rendering, Windows run or commit.
+  Used stable files and one writer per root. Independent verification
+  and review remain pending. Pause before DEV-082. Suggested commit
+  `fix(costs): share reconciled spend across estimates and results`.
 
 > The results below predate the revised call boundary.
 
@@ -18115,7 +18793,7 @@ env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 PYTHONPATH=src \
 
 ### DEV-070 — Publish independent request records and recover interrupted writes
 
-`Status`: `PENDING` `Depends On`: `DEV-022, DEV-023, DEV-024`
+`Status`: `DONE` `Depends On`: `DEV-022, DEV-023, DEV-024`
 `Acceptance`:
 `AC-003, AC-005, AC-017, AC-021, AC-025, AC-027, AC-028, AC-029, AC-031, AC-033, AC-034`
 
@@ -18156,6 +18834,105 @@ and foreign HTML. Interrupt after review and between pair writes, including
 equal bytes with different evidence. Fail unlink, retry and cancel a slow
 report. Check visibility, no late writes, retained pages and zero sends for
 a fully matching copy. An unsafe destination blocks its job.
+
+**Developer results for reuse within a call**
+
+- **Cause and correction.** Consumers reopened results for every dependency,
+  reconstructed the same ordered requests and hashed the same bytes. Writing
+  HTML repeated the dependency checks. Keep JSON bytes with their digest for
+  this call and retain only the digest for images, HTML and remnants. Apply
+  the current role, ownership and dependency checks separately. Use the
+  selected survey, page records and reviews when checking a judgment. A new
+  target, entry or ordered request list requires its own proof. Update the
+  selected bytes on installation and discard them on removal or uncertain
+  replacement. Publish HTML from the committed run and the manifest checked
+  with its images. No public or persisted format changed.
+- **Revision.** The user authorized DEV-070 only. Worked in
+  `/Users/tzz/Projects/private/idi/pydelity` on macOS with Python 3.13.9,
+  branch `tz6/evals`, HEAD `98405acd99f3f3e7b16aba8e1a00c3e1c7835564`.
+  DEV-021 and DEV-022 left 12 source files, this plan and
+  `.standards/STATE.md` modified. The SHA-256 of `git diff HEAD -- src`
+  changed from
+  `3f78c74bd444b3ba4866ab7b09a6eb73458d4abc39bb690e139486cab9a3ba1e`
+  to `ecc49ddfdf9b03ba0293b9853a3de0f3e3d22fdcc38f4bc6b6ae6cd678b4bab6`.
+  This step changed the two workflow records and seven files under
+  `src/pydelity/` including `pipeline/current.py`, `pipeline/runner.py`,
+  `utils/files.py`, `report/images.py`, `assembling/assembly.py`,
+  `verifying/verification.py` and `projecting/projection.py`.
+- **Reads.** Compared the two source diffs with the same two-page scan,
+  concurrent extraction, translation and ten stand-in responses. Counted
+  result opens including the index, excluding the editable schema and
+  accounting. Fresh execution went from 262 to zero reads, inspection from
+  255 to 17, estimation from 173 to 17 and unchanged execution from 382 to
+  21. Each result opened at most once. Page reads on the repeat fell from
+  112 to two. The repeat processed 907,678 bytes in `current._digest`, down
+  from 9,856,473, including local calculations and writes. It took 0.404 s
+  and required no upload or request. Separate schema and accounting reads
+  remain in their assigned steps.
+- **Scale.** Compared `git archive --format=tar 98405ac src/pydelity` in a
+  disposable directory with the revised tree using `verify_breaks`. Counted
+  read-only opens of regular result files, excluding temporary files and
+  accounting. Three sequential pages took 1,074, 901 and 504 opens on
+  fresh execution, one missing page and repeat. The revised counts were
+  zero, seven and eight. With eight pages and three workers they went from
+  3,750, 2,321 and 1,254 to zero, 17 and 18. Repeat page bytes read through
+  `_checked_bytes` went from 570,072 to 44,668. Repeat time went from
+  0.843 to 0.675 s on that run. Each fresh run retried one HTTP 429.
+  The missing page needed one extractor. Repeating needed none.
+- **Interruption.** Saved eight copies on either side of real renames of the
+  projection answer, its review, domain and coverage. Before the first
+  rename both requests remained, after it only review, and after review
+  neither. Inspection showed neither paired result before commit. Estimates
+  changed no files. All eight resumes agreed with inspection and repeated
+  without requests. In 11 equal-byte cases, preferred full intended proof
+  after rename, then complete prior proof. Two invalid sides or reversed
+  records left both requests pending. A missing valid review left just
+  review. A valid member on each of two different sides supplied no pair.
+  All five pair cases finished locally. Six interruptions around concurrent
+  page and index writes retained the other page and required at most one
+  new extraction.
+- **Repair and withdrawal.** Checked a full copy and identical individual
+  restorations of an answer, HTML and a JPEG. Malformed recorded document
+  JSON failed inspection and rebuilt locally. A foreign private answer
+  blocked execution before any request. A missing manifest, a missing
+  image link and a mismatched link rebuilt locally. Changed HTML protected
+  both occupied and vacant image paths. A changed JPEG survived. Denying
+  HTML deletion preserved the previous PDF binding and ownership. Retrying
+  withdrew it. Twice canceling a held report writer waited for completion.
+  No later writes occurred and resuming was free. Four equal-byte remnant
+  cases recognized only the completed rename. A simulated child binding
+  updated just the shared root upload proof.
+- **Controls.** The 16 Z, AA and AF cancellation, preparation, partial
+  selection and wording cases matched before and after. Tested confirmation,
+  refusal, a budget stop and a retry. Supplied the missing stand-in survey
+  verdict after an initial mock HTTP 400. With review on throughout,
+  Anthropic, Google, OpenAI GPT-6.3 Astra and mixed runs each used 20
+  responses. Each single-provider run had one upload and the mixed run
+  three. Two successive copies of each preserved the ledger and both
+  results with no further uploads or sends.
+- **Commands.** Used
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  with temporary probes and `pytest.main`. Ran
+  `-q -p no:cacheprovider -m "not costs-money" --tb=line --show-capture=no --disable-warnings`
+  on `tests/pydelity/` paths `report/test_html.py`, `pipeline/test_runner.py`
+  and the two copy and two damaged-file cases in `test_api.py`. All 39
+  passed in 54.23 s with five warnings. They are included in the
+  [DEV-021 selection and exclusions](#dev-021--protect-inputs-before-any-output-operation)
+  run via `.venv/bin/python -B -u -` and grouped `-B -u -c` workers. That
+  run passed 311 tests with four deselected and 20 warnings. Added
+  `assembling/test_assembly.py`, `assembling/test_reruns.py` and
+  `projecting/test_projection.py` with 95 more passes and seven warnings.
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/interrogate -c /dev/null -f 100` on the seven files and
+  `git diff --check HEAD` passed.
+- **Limits.** Used disposable outputs, synthetic inputs, approved public
+  fixtures under 500 KB including `irs_form_1040a_1965_scan.pdf`, dummy
+  credentials and loopback stand-ins at USD 0. No live calls, obscured
+  content recovery, Windows or physical power-loss test. Files must remain
+  stable within a call. These Developer checks leave independent testing
+  and review in place. Pause before DEV-002.
 
 > The results below predate the revised call boundary.
 
@@ -19745,7 +20522,7 @@ printed pack, pending work, file times, load, review and report.
 
 ### DEV-079 — Select proposal and mapping answers against the current schema
 
-`Status`: `PENDING` `Depends On`: `DEV-004, DEV-025`
+`Status`: `DONE` `Depends On`: `DEV-004, DEV-025`
 `Acceptance`:
 `AC-012, AC-014, AC-015, AC-016, AC-017, AC-027, AC-028, AC-029, AC-030`
 
@@ -19783,6 +20560,97 @@ Compare a local alias with an independent source removed between calls.
 Check disconnected load, fresh estimate, decline, resume and another restart.
 Compare canonical hashes, notes, actual mapper and projector calls, pair
 visibility and HTML. A formatting change alone needs no request.
+
+**Developer results for the selected proposal and mapping**
+
+- **Revision.** The user authorized DEV-079 only. Worked from
+  `/Users/tzz/Projects/private/idi/pydelity` on macOS with Python 3.13.9,
+  branch `tz6/evals`, HEAD `98405acd99f3f3e7b16aba8e1a00c3e1c7835564`.
+  The preceding six steps left 20 source files and two workflow records
+  modified. SHA-256 of `git diff HEAD -- src` changed from
+  `3ddb81655d212b446e58e81843c43de372d0ca633decbd203504a9de40c11862`
+  to `788601593353b665322e72d43bae374d6a1efb9a6d2455a09138819baecd3f05`.
+  This step changed this plan, `.standards/STATE.md` and four modules under
+  `src/pydelity/` including `pipeline/current.py`, `pipeline/runner.py`,
+  `proposing/domain_schema.py` and `projecting/projection.py`.
+- **Cause and change.** Restoring a valid earlier generation record for
+  the same PDF could make inspection call a schema proposed while the next
+  run treated it as edited, or vice versa. Both cases exposed stale notes,
+  domain, coverage and a run record. Check the recorded origin as well as
+  the canonical value. Use the kept answer for the editable proposal,
+  destinations, exclusions and issues. Share the checked notes with
+  projection and readers for the same document, answer, request records
+  and local dependencies. Validate originals and corrections separately.
+  A saved decode cannot establish that the actual request still matches.
+  No change to public names, persisted formats or dependencies.
+- **Origin and sources.** Both mismatches now hide all four results.
+  Estimates wrote nothing. Switching to edited allowed three attempts
+  each for mapping and projection and sent one each. Switching back to
+  proposed reused both locally. A changed local proposal selected through
+  a link gave the same invalidation and two sends. Reordering nested
+  keys sent nothing. After removing an independent supplied file, `load`
+  opened only the two linked answers, skipping three others and the input.
+  Estimate and execution raised `ConfigError` before any change or send.
+- **Work per call.** On unchanged proposal and mapping runs, strict
+  decoding of the respective answer fell from 11 times to once. A fresh
+  run went from six to one and review from 15 to two for distinct saved
+  versions. Inspection went from six to one. On unchanged use, counted
+  one selection, one printed evidence pack, one notes reconstruction,
+  one projection merge and no directory glob. Planning can still select
+  other indexed answers. Inspection follows published dependencies only.
+- **Interruption.** Stopped after saving a reviewed correction and before
+  writing the proposal. Both request records and the prior generation
+  survived. Only the interrupted record was visible. Estimate allowed
+  three projection attempts. Declining sent nothing, retained corrected
+  notes and a stopped record and showed the proposal in HTML without old
+  domain or coverage. Resume sent one projector request. Both results
+  linked to the new notes. Reload agreed and another run sent nothing.
+- **Mapping.** With two windows, enabling review planned three attempts
+  and sent one verifier request. A correction excluded one section,
+  kept the other window's bytes and timestamp, recorded `section_left_out`
+  and showed the reason in HTML. A stricter check rejected the correction,
+  hid stale results and restored both windows from the original. The
+  report dropped the exclusion. Reverting the check restored the corrected
+  notes and one window. Both changes and restart needed no request.
+- **Requests.** Damaged the producer or reviewer prompt hash separately
+  for a proposal and a mapping. Inspection withheld stale results. The
+  four estimates allowed six attempts with a missing producer or three
+  with only the review missing. Only the affected role ran once. The
+  other request record and projected values survived. For new strict
+  failures, decline sent nothing. Each producer then exhausted three
+  attempts and recorded the strict finding. The unchanged window survived.
+  Rechecking on restart and after reverting the rule was local.
+- **Controls.** The 16 Z, AA and AF cancellation, preparation failure,
+  partial resume and wording controls matched before and after changes.
+  Under review, Anthropic, Google, OpenAI GPT-6.3 Astra and mixed runs
+  each planned 66 requests with retries, recorded 20 responses without
+  retries and used 60,000 input and 12,000 output tokens with zero cache
+  reads or writes. Counted 18 views each at 1632 by 2268 and 1652 by 2236
+  per run across dispatch checks. Grants held and reservations cleared.
+  Simulated costs were USD 0.480, 0.360, 0.960 and 0.588 respectively.
+  Two copies of each, including a price change, planned and sent nothing
+  new and retained the ledger and paired results.
+- **Commands and limits.** Used
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  for disposable probes and `pytest.main` with
+  `-q -p no:cacheprovider -m "not costs-money" --tb=line --show-capture=no --disable-warnings`.
+  Under `tests/pydelity/`, ten cases in `proposing/test_domain_schema.py`
+  and `projecting/test_projection.py` passed before and after, including
+  saved corrections, edited proposals, translation pause, empty mapping
+  and refused windows. The [DEV-021 selection and exclusions](#dev-021--protect-inputs-before-any-output-operation)
+  plus `projecting/test_projection.py` with grouped `-B -u -c` workers
+  passed 364 including those ten, with four deselections. Another 12 in
+  `test_context_window.py` covered PDF and text requests. All 376 passed.
+  The four changed modules passed one example with `--doctest-modules`.
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/interrogate -c /dev/null -f 100` on the four modules and
+  `git diff --check HEAD` passed. Used temporary directories, synthetic
+  inputs, approved fixtures under 500 KB, dummy credentials and loopback
+  only. No live calls, charges, supplementary rendering or Windows run.
+  Files are assumed stable during each call. Independent verification and
+  review remain pending. Pause before DEV-005.
 
 > The results below predate the revised call boundary.
 
@@ -20118,7 +20986,7 @@ clean merge, then check an unchanged rerun preserves bytes and times.
 
 ### DEV-082 — Reconcile pending work across every entry point
 
-`Status`: `PENDING` `Depends On`:
+`Status`: `DONE` `Depends On`:
 `DEV-081, DEV-005, DEV-026, DEV-027, DEV-028, DEV-031, DEV-032, DEV-033, DEV-066, DEV-068, DEV-069, DEV-078`
 `Acceptance`:
 `AC-003, AC-004, AC-005, AC-021, AC-023, AC-024, AC-025, AC-026, AC-027, AC-028, AC-029, AC-030, AC-031, AC-032, AC-033, AC-034`
@@ -20153,6 +21021,116 @@ concurrency. Change verification, styles, selection, rotated neighbors and
 retained wording. Check local-only, reviewer-only, newly strict and exhausted
 failures, a declined revised plan and a mismatched outgoing request. Compare
 counts, conditional limits, holds, receipts, tokens, cache and saved work.
+
+**Developer results for the revised forecast and dispatch checks**
+
+- **Revision.** The user authorized DEV-082 only. Worked from
+  `/Users/tzz/Projects/private/idi/pydelity` on macOS with Python 3.13.9,
+  branch `tz6/evals`, HEAD `98405acd99f3f3e7b16aba8e1a00c3e1c7835564`.
+  Nine prior steps left 21 source files and two workflow records modified.
+  SHA-256 of `git diff HEAD -- src` changed from
+  `405f57c40dbcdb6c4aa76076bf93254062abb3500189bec8692aaa3c3cedc7da`
+  to `b6983b48cf39f3d8626f10e8e3fd13c176fd0fb5eb1f248089cc792102afa2ff`.
+  Changed this plan, `.standards/STATE.md` and three existing modules
+  under `src/pydelity/` including `pipeline/runner.py`, `costs/budget.py`
+  and `providers/ledger_model.py`. No public API, version, file format,
+  provider, price or permission change.
+- **Cause and correction.** Only the first spending decision estimated
+  all reachable steps. Later checks replaced the current step's cost
+  while carrying earlier estimates for jobs whose inputs had become
+  known. Plan the current and following work together before opening
+  the step's model. Under the admission lock, check revisions against
+  the original grant, remove work beyond the next pause, disclose the
+  changed counts and prices by step and check the new total once. Check
+  keys for positive planned counts. Free steps can retire their estimates
+  without opening clients. Preserve the single initial question.
+- **Budget reproduction.** From ten simulated responses at USD 0.240,
+  change the survey instructions and French translation to Spanish,
+  keeping the same survey answer. Set the survey output limit to 8,000.
+  At the translator the old forecast still included USD 0.475558 for
+  reusable schema and projection work. USD 3.343033 stopped the run at
+  a USD 3.20 cap. Now USD 0.264 settled, USD 2.566735 held and USD 0.03674
+  for pending plain text give USD 2.867475. The run completed under
+  USD 3.20. USD 2.86 stopped after the survey. Resume needed only the
+  translator and simplifier. USD 0.01 stopped before any send. Traced
+  eight changes to survey, extraction, page selection, break review,
+  assembly, language, plain text and schema work. Later forecasts lost
+  the obsolete requests before the next send.
+- **Dispatch.** Range and chain bounds could still admit a job removed
+  from both forecasts. The wrapper also accepted an invocation after
+  its reservation record was removed. Simulated both removals separately
+  at the checks on a four-page split. Now require membership in the
+  current plan or its split and match the invocation, job, fingerprint
+  and retry state again before sending. Four displaced survey jobs,
+  four chain jobs and 56 checks with a retired invocation changed from
+  accepted to rejected. The real plans on the stand-in still completed
+  with 22 responses after range, chain and text fallbacks. On three
+  rotated pages, swapping images at the final check stopped before any
+  extra model call or receipt. The ordered middle page carried three
+  views and just one with neighbors off. Selecting the other two pages
+  required two extractors and two break judgments. Restoring the
+  selection and repeating needed no further work. Ten changed attachment
+  and upload controls allowed no successful mismatched send.
+- **Conditional work.** A review of a saved proposal turned a disclosed
+  zero with an open ceiling into two Astra projection requests. The
+  revised USD 0.761320 total exceeded USD 0.60. Missing credentials
+  and a declined limit each preserved the correction and stopped before
+  projection. Standalone resume sent just the pair. Approval used one
+  limit decision. A free repeat required no keys. With a JSON config,
+  the CLI named the revision before asking. Initial refusal sent zero,
+  later refusal sent only the schema reviewer, both exit 3. Approval
+  and `--yes` each sent three and exited 0. Reuse sent nothing.
+- **Answers and restart.** Simulated a new strict quote check on saved
+  `−100` for printed `100`. At zero retries a declined limit retained
+  one pending projector. A pass or persistent failure used one request
+  and yielded `100` or null respectively. With two retries fixed across
+  calls, three planned attempts used two or three. The neighboring
+  answer stayed intact. Changing the retry setting itself also changed
+  the neighbor's request, so each comparison used a matching seed.
+  With review on, declining sent neither job. Canceling after the
+  producer save left one reviewer. After review only local work remained.
+  Unchanged reruns were free. New proposal and mapping failures exhausted
+  once. An interrupted kept correction needed only projection on resume.
+  The nine saved checks below covered destinations, a pending decision,
+  split joins, wording and multiple reviews. Planned, confirmed and sent
+  counts for the combined review were four assembly, two translation,
+  one mapping and two projection reviews. Zero on repeat. The 16 Z, AA
+  and AF controls matched before and after.
+- **Usage and concurrency.** With review, Anthropic, Google, OpenAI
+  GPT-6.3 Astra and mixed stand-ins planned 66 attempts and returned 20
+  responses per run across seven stages. Each had 60,000 input, 12,000
+  output and 12,000 cache read tokens. Injected cache writes were 6,000,
+  zero, 6,000 and 4,200 respectively. Simulated totals were USD 0.440400,
+  0.325800, 0.880800 and 0.538140. All 80 receipts matched the row hashes,
+  attempts, runs, steps and amounts. Every send held a reservation. All
+  holds cleared. Two copies per run, including changed prices, sent zero.
+  No prior output reads in dispatch checks. Once per operation the root
+  was reconciled for measurement, each standalone step, estimate, load,
+  full runs and async reuse. Eight overlapping holds settled once each.
+  Repeated provider retries, check retries, cancellation and the four
+  overlapping write failures from DEV-005.
+- **Commands and limits.** Used
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  for temporary probes and `pytest.main` with
+  `-q -p no:cacheprovider -m "not costs-money" --tb=line --show-capture=no --disable-warnings`.
+  Under `tests/pydelity/`, `pipeline/test_runner.py`, `costs/test_budget.py`,
+  `test_context_window.py` and `providers/test_ledger_model.py` passed 68
+  before and after. The DEV-028 selection with the same exclusions plus
+  `translating/test_translation.py`, `assembling/test_assembly.py` and
+  `utils/test_check_retries.py` with `.venv/bin/python -B -u -` and grouped
+  `-B -u -c` workers passed 442 including the 68, with four deselections
+  and 23 warnings. The three modules passed three doctests with
+  `--doctest-modules`. Also passed
+  `.venv/bin/ruff check --no-cache --output-format concise src`,
+  `.venv/bin/ruff format --no-cache --check src`,
+  `.venv/bin/ty check src --output-format concise`,
+  `.venv/bin/interrogate -c /dev/null -f 100` on those modules and
+  `git diff --check HEAD`. Temporary roots, synthetic PDFs, approved
+  fixtures, dummy keys and loopback only. Earlier estimates still use
+  proxies until inputs exist. No full suite, Windows run, live calls,
+  charges, supplementary renders or commit. Keep frame 1 and independent
+  testing and review pending. Pause before DEV-018. Suggested commit
+  `fix(pipeline): refresh pending costs and reject retired requests`.
 
 > The results below predate the revised call boundary.
 
@@ -25969,7 +26947,7 @@ with (
 
 ### DEV-018 — Reconcile the full run with its estimate and saved work
 
-`Status`: `PENDING` `Depends On`:
+`Status`: `DONE` `Depends On`:
 `DEV-001, DEV-010, DEV-033, DEV-047, DEV-048, DEV-050, DEV-061, DEV-062, DEV-082`
 `Acceptance`:
 `AC-003, AC-004, AC-005, AC-006, AC-007, AC-008, AC-009, AC-010, AC-011, AC-012, AC-013, AC-014, AC-015, AC-016, AC-017, AC-018, AC-019, AC-020, AC-021, AC-022, AC-023, AC-024, AC-025, AC-026, AC-027, AC-028, AC-029, AC-030, AC-031, AC-032, AC-033, AC-034`
@@ -26012,6 +26990,239 @@ resume with sockets blocked. Repeat the repository engineering checks in the
 integrated scenarios, with the existing offline and replay restrictions.
 Record assessed inputs, commands and limitations. Apply the full Developer
 gate before independent testing.
+
+**Developer results for the revised integration checks**
+
+The user authorized DEV-018 only. This finishes the eleven separately
+authorized steps in the approved revision. No later role ran here.
+
+**Inputs and correction**
+
+- Worked in `/Users/tzz/Projects/private/idi/pydelity` on macOS,
+  `tz6/evals`, HEAD `98405acd99f3f3e7b16aba8e1a00c3e1c7835564`.
+  Entry plan and state SHA-256 prefixes were `bbaad400de89ddb7` and
+  `73aeca9d0451fd78`. The ten preceding steps had changed 21 modules,
+  this plan and `.standards/STATE.md`. The scope, design, context, review,
+  verification, decisions and both issue reports still match the
+  [recovery inputs](#recovery-at-b7dd305). No project references loaded.
+- The repository-wide `ty check` reported a missing attribute at
+  `scripts/generate_reference_docs.py:1798`. Reproduced the exception
+  with `.venv/bin/python -B -c 'from scripts import generate_reference_docs as g; g.schema_checks_page()'`.
+  The generator still read a paragraph from the removed `read_schema_file`.
+  Both supplied schemas and edited proposals now go through
+  `proposing.validators._schema_object`. Put the shared reading rules on
+  that function and let the generator use its summary and explanatory
+  text without indexing a paragraph. Searched all Python callers for
+  `read_schema_file` and `check_user_schema`. None remain. Ten invalid
+  byte, number, name, object and syntax cases failed locally. Two key
+  orders gave the same schema and digest.
+- Changed only the generator, the docstring in
+  `src/pydelity/proposing/validators.py`, this plan and the workflow state.
+  No change to validation, runtime behavior, contracts, dependencies or
+  versions. SHA-256 of `git diff HEAD -- src` went from
+  `b6983b48cf39f3d8626f10e8e3fd13c176fd0fb5eb1f248089cc792102afa2ff`
+  to `4b3a5df3ac96d0ccc722becb3ad5d65de4ebe3880f844d36309922ed72a57385`.
+  For the full implementation use `git diff HEAD -- scripts src`,
+  `e654a3296d74b27f7739f72b642332e52f83a9199e0f9ddb918298059d1e259b`.
+  Tests have no diff from HEAD. Their diff from `5500f10` still has
+  prefix `acd942e6763ff8c3`.
+
+**Continuity, consent and accounting**
+
+- Used the repository root and
+  `env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  for temporary probes. Used `.venv/bin/python -B -c` for local comparisons.
+  Checked import paths, used dummy keys and the loopback stand-ins in
+  `tests/fixtures/mock_providers.py`, blocked external connections and
+  disabled replay and supplemental rendering. Used synthetic PDFs and
+  approved public fixtures under 500 KB, including the 1965 scan and W-9.
+  No live calls, provider charges, obscured views or new formal tests.
+- On `irs_form_1040a_1965_scan.pdf` with French translation and Astra,
+  compared a clean run, alternating sync and async standalone calls without
+  a run record, and a copy after selecting page one. Ten responses each,
+  USD 0.480000 simulated. Page one completed with two sends. The next
+  estimate needed only the second extraction and subsequent work. The
+  first page hash held. Compared values, objects, strings, issues, coverage
+  positions, conflicts, three review items, warnings, tokens and charges.
+  Each load matched the returned result. Compared run IDs within their
+  own histories. A second move cost zero. A verified Gemini run paused
+  through the seven stages with 2, 4, 2, 4, 4, 2 and 2 sends, then zero.
+- Six individual restorations, a simulated device change, permission changes
+  and exact copies required no sends. A damaged document rebuilt with one
+  `damaged_output` warning, absent on the next run. Missing report metadata
+  rebuilt locally. A changed JPEG survived with owned HTML withdrawn.
+  A changed HTML file protected its images. Restored bytes allowed free
+  publication. Declining a new survey sent nothing. Consent allowed just
+  that survey. Repeated Z, AA and AF for cancellation, preparation errors,
+  changed settings, retained wording and partial selection. Checked
+  rotated neighbors, unselected pages, restored proposals and foreign
+  answer protection. Twenty copies around ten renames and eleven equal-byte
+  comparisons preserved ownership and limited repeat sends to pending work.
+- At one PDF path switched between two distinct two-page documents, back,
+  then three pages and back. Checked actual digests, counts and denied
+  mismatches before reuse. A new stand-in rejected two earlier upload
+  handles with 404 on the returns. Each refreshed once. A matching
+  restored result needed zero sends. Repeated the fresh fillable range,
+  upload and inline controls, direct veto and configuration controls.
+  Permission selection used metadata only.
+- Across Opus 5.5, Gemini 4 Neon and GPT-6.3 Astra tested each stage with
+  a newly strict failure and zero check retries. Only its producer ran.
+  The same exhausted cause needed no sends. Changed the cause at the
+  same location across all seven on Opus and for the survey on the other
+  two. All nine qualified again. Removing the finding rebuilt locally.
+  Positive retry controls exercised second and third attempts, refusal,
+  review-only resumption and a saved proposal correction interrupted before
+  publication. The latter resumed with one projector and then zero.
+- Each fully reviewed provider and a mixed run estimated 66 possible
+  attempts with two retries and used 20 responses. Checked the confirmation,
+  ordered evidence, dimensions, positive holds, usage, receipts and
+  release. With 600 cache reads and 300 writes per response (zero writes
+  on Google), simulated totals for Anthropic, Google, OpenAI and mixed
+  settings were USD 0.440400, 0.325800, 0.880800 and 0.538140. Repeated
+  without cache use and with changed future prices. Prior charges held.
+  Four further rotations covered both styles, verification off and on,
+  native and prompted output and simulated lack of native schema support.
+  Each forced PDF-to-text fallback run had four definitive rejections
+  and 20 receipts. Copied reruns used zero sends.
+- Repeated CLI and API spending decisions, conditional projection growth,
+  retired split jobs, simultaneous holds settled in reverse, cancellation,
+  two 429 responses followed by success, 16 accounting write interruptions,
+  nine damaged history cases and older checkpoints. A truncated run record
+  raised `OutputError` on inspection and rebuilt without a send. Estimates
+  and loads made no changes. One history reconciliation per operation,
+  including overwrite, which charged ten new simulated responses.
+  Recalculated all 14 historical Astra rows with the four token counts
+  using both pricing paths and an independent tier calculation. The
+  reference total was USD 2.189201. The 272,000 and 272,001 controls
+  gave USD 1.050440 and 2.078676. The ledger retained its hash, timestamp
+  and unpriced rows. The comparison cannot establish actual billing.
+
+**Corrections and evidence**
+
+- For each provider used a one-cell table with `3,0`, two retries and
+  explicit support. A fresh 3 took one projector. Correcting 30 took one
+  projector and one verifier and covered `[0, 3)`. Three failed reviews
+  retained 30 and the gap `[1, 2)`. Simulated an earlier rule by withholding
+  support for the correction to 3, then restored the current check.
+  Inspection hid the stale pair. Both estimates planned zero. Local
+  reconstruction applied the saved correction without changing a receipt.
+  An unsupported 3 against `3.000` exhausted three producer attempts once.
+- Fixed the projection clock and copied the folder after the reviewed
+  answer and after each member of the pair, before the index committed.
+  Compared 39 incomplete snapshots and 15 completed copies. No single
+  member appeared alone. With all socket connections blocked, both
+  estimates, async completion, a rename, sync repeat and reload agreed
+  with the corresponding uninterrupted result in all 54 folders. Checked
+  exact domain and coverage bytes, reciprocal file hashes, decisions,
+  review items, warnings, report disclosure, ledger rows and zero new
+  charges. Also forced a write error between the two files in the
+  two-window grades example. The conflict returned locally with both
+  citations. A neighboring window retained its bytes in retry controls.
+- Checked 820 numeric spans and cuts for direct and record support,
+  including decimal commas, both grouping conventions, non-ASCII digits,
+  signs, exponents, incomplete digits, repeated amounts and separators.
+  A whole `300` does not support 3. An explicit cut of its first digit can.
+  The documented three-place ambiguity remains. In memory, 12 valid
+  whole or streamed response controls passed, 66 malformed bodies or
+  verdicts were withheld, 42 unsafe corrections kept the readable
+  findings, and six stream disagreements failed. Covered escaped duplicate
+  names, lossy numbers, deep nesting and incomplete or conflicting events.
+- Checked 19 saved JSON files across the four named runs by structure
+  only. PDF and domain pair bindings agreed. Confirmed row 12 sources,
+  5/6/6 cited cells, 9 and 29 proposed boxes, two signature fields,
+  90 nested containers among 182, the omission reason and separate
+  parents, 2/3/3/2/2 linked figures and 60 cited description-only figures.
+  Hashes and modification times held. In synthetic merges removed each of
+  17 mark and 60 figure attributions in both style modes. All 154 gaps
+  identified the right component and page with a section issue. These
+  comparisons establish structure and attribution only.
+
+**Cumulative file reads**
+
+Compared `git archive --format=tar 98405ac src/pydelity` with the
+working tree using separate interpreters and identical synthetic PDFs.
+Called `verify_breaks` with one worker on three pages and three workers
+on eight. Added two 429 responses on each fresh call. Damaged page two
+between calls. Load reported the damage without writing, repair sent one
+extractor and repeat sent nothing. Used an audit hook for read-only
+opens by path and call site, including paths outside the old helpers.
+Counted result files including the index, separately from accounting.
+Instrumented both file readers and SHA-256 inputs by purpose. Each cell
+gives starting and revised counts from one run.
+
+| Pages | Call | Result opens | Opens in dispatch checks | Page bytes hashed from reads | Seconds |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 3 | Fresh | 1,076 / 0 | 565 / 0 | 261,370 / 0 | 1.368 / 1.143 |
+| 3 | Repair | 996 / 8 | 477 / 0 | 416,186 / 11,058 | 0.719 / 0.552 |
+| 3 | Repeat | 504 / 8 | 135 / 0 | 472,618 / 16,658 | 0.363 / 0.272 |
+| 8 | Fresh | 3,788 / 0 | 2,497 / 0 | 849,580 / 0 | 4.084 / 3.270 |
+| 8 | Repair | 2,574 / 18 | 1,064 / 0 | 2,123,964 / 39,068 | 1.531 / 1.052 |
+| 8 | Repeat | 1,254 / 18 | 285 / 0 | 1,508,988 / 44,668 | 0.986 / 0.789 |
+
+On the eight-page repeat the checked page readers returned 570,072 and
+44,668 bytes respectively. One buffer can be hashed more than once.
+Across result paths the revised code read each at most once. No successful
+write needed a verification read. Request and in-memory calculations
+remain. On that repeat the revised probe attributed 1,054,581 bytes to
+request hashing and zero to writes. The fresh run hashed 1,199,774 bytes
+on write paths. The timings include instrumentation and variable scheduling.
+
+**Engineering and handoff**
+
+- Used `git ls-files` and disposable copies of 199 working files, comparing
+  bytes before use. Checked 106 module paths for strict editable installs.
+  Ran `uv lock --check --offline --python 3.14.10` and
+  `uv sync --offline --locked --python 3.14.10`. Used the repository
+  environment for 3.13.9. In each ran
+  `python -B -m pytest -p guarded_runs -q -p no:cacheprovider -m "not costs-money" --disable-warnings --show-capture=no --tb=line --randomly-seed=82018`.
+  The temporary plugin restricted connections to loopback and disabled
+  supplemental rendering. For `-n 4 tests` ignored the replay module
+  and excluded the four recovery cases listed in the earlier commands
+  below using `-k`. Included all four named selections. Final results on
+  each version were 702 passed with 47 warnings. Separate
+  `--doctest-modules src` gave 124 passed, one skipped and five warnings
+  per version. Used the corresponding source path for each interpreter.
+- In scratch passed `ruff check --no-cache`, `ruff format --no-cache --check`,
+  `ty check` and `interrogate` on `examples scripts src tests`. All 172
+  files formatted and 100% docstring coverage. Ran
+  `python -B scripts/generate_reference_docs.py` in the copies. Both
+  versions produced 21 pages with the same schema reference. Only
+  `page-json.md` differed. Python 3.14 includes `is_class=True` in a
+  forward reference. Confirmed the difference on archived HEAD too.
+- Passed `uv build --offline --quiet --python 3.14.10` and
+  `twine check --strict` on the wheel and source archive. All 108 package
+  files matched the source in both. Ran `scripts/smoke_installed_wheel.py`
+  with only the installer replaced in memory using `uv venv --offline` and
+  `uv pip install --offline`. Both versions passed 19 of 19 CLI and API
+  checks. Clean 3.14 install. The 3.13 cache lacked required dependencies
+  including pydantic-core. Installed that wheel with `--no-deps` in a
+  fresh environment with access to the existing 3.13 dependencies.
+  Confirmed imports came from the wheel.
+- All 82 approved steps are done. Reconciled provenance, dependencies,
+  acceptance mappings, four suspended assignments, 18 batches and 77
+  distinct primary cases. Retain locked `tony`, `STEPWISE`,
+  `AFTER_IMPLEMENTATION`, `FULL_DELIVERABLE` and no increment. No open
+  Developer question, obligation or material plan change. Gate commands
+  are `git diff --check HEAD`, `markdownlint-cli2 --no-globs` on the plan
+  and state, and `node .standards/bin/check.mjs` with the plan complete
+  before and after the handoff. No physical
+  remount, power cut, Windows or CI run. Retain the platform gap G-3
+  for CI and independent assessment. No change to tests, documentation
+  pages, fixtures, reports, inputs or saved runs. Nothing staged or
+  committed.
+- Keep recovery frame 1 through independent full testing. Reconcile the
+  [prior assessment](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md)
+  against the final inputs, including T-1 through T-5 under the revised
+  boundary, the replacements for in-call edits, batches 3, 9, 13, 16 and
+  18, selection, range, restore and read controls, the generator and both
+  packages. Preserve scenario limits. The prior report is resume context.
+  Expect `REVERIFY` for `FULL`, target `NONE`. No concurrent Developer work.
+  Only Tester can establish the full verification boundary. No prior live
+  or recovery permission carries over. Reviewer owns the 35 dispositions
+  and the major-only decision on return. Retain AC-035 and the
+  [remaining gates](#completion-and-return).
+- Suggested commit
+  `fix(docs): read schema rules from the active validator`.
 
 > The results below predate the revised call boundary.
 
@@ -26659,11 +27870,91 @@ for offset, first in enumerate(models):
 
 ## Plan Notes
 
+### Recheck before independent testing at 98405ac
+
+The user requested a major-only review under locked `tony`. Frame 2 records
+`Recheck this session’s implementation and correct any major defects before independent testing.`
+No Tester work intervened. Project references loaded — NONE.
+
+**Result.** No new major defect, consequential duplication or contradiction
+established in DEV-021, DEV-022, DEV-070, DEV-002, DEV-020, DEV-025,
+DEV-079, DEV-005, DEV-028, DEV-082 or DEV-018. All 82 steps remain done.
+No implementation change or revised approval needed.
+
+**What this pass added.** The earlier checks covered individual write cuts,
+damaged accounting, cancellations, schema switches and separate fallback
+paths. The common risk was using evidence for the wrong decision after
+several changes. A saved file can be owned without being current. A receipt
+can prove loss without supplying a ledger row. An authorized retry still
+needs its own reservation. Traced those distinctions from PDF acquisition
+and destination checks through request selection, dispatch, settlement,
+publication, inspection and reopening. Retained the stable inputs and one
+writer per root assumption. Checked combinations that could expose stale
+results, erase spend or charge twice.
+
+- **Lost history through later writes.** Started with two responses. Kept
+  only the first row and receipt, emptied the ledger, removed both files,
+  or removed only the checkpoint. Estimated and measured a different PDF,
+  ran a standalone survey and full run, then returned to the first PDF.
+  All four cases kept the gap and flagged pending work even with a simulated
+  USD 100 limit. The known and missing counts stayed separate. Restoring
+  the original proof alongside the four new responses cleared the gap
+  with six rows in each case.
+- **Repeated cancellation during settlement.** Held the first append while
+  two replies settled and another dispatch waited. Canceled the group three
+  times before releasing the writer. A clean append and a full append
+  followed by an error each left two receipts. Zero bytes and a torn append
+  each left one receipt and one unresolved attempt. No third send, late
+  write, duplicate charge or outstanding hold.
+- **Expired upload followed by context limits.** After standalone extraction,
+  dropped the stand-in uploads. Rejected PDF requests for outline, proposal
+  and their reviews. Each of Opus 5.5, GPT-6.3 Astra and Gemini 4 Neon
+  completed with one confirmation, five definitive rejections, 20 receipts
+  across the two calls, no open attempt and zero requests on repeat.
+  Comparing whole estimate objects initially failed. Confirmation omitted
+  only the already reused survey and extraction. All remaining public step
+  fields, prices and accounting matched.
+- **Successive interruptions.** Enabled verification and changed retries
+  on a saved translated run. Resumed each time from a copy taken after a
+  page rename, before document replacement, after proposal and projection
+  answer renames, after the domain rename, before coverage replacement and
+  after HTML replacement, in sequence. The partial pair stayed hidden.
+  Recovery reached the same domain value and 30 receipts as uninterrupted
+  execution. The last three restarts needed no requests.
+- **Schema selection across calls.** Combined a local edit, single-page
+  document work, supplied aliases, overwrite, an invalid local edit and
+  restoration. Overwrite preserved the supplied file. Inspection withheld
+  local dependents while the independent selection stayed usable. The bad
+  local selection stopped before spending. Returning to the implicit
+  edit reused the mapping and projection.
+
+**Inputs and limits.** On `tz6/evals` at `98405ac`, SHA-256 prefixes from
+`git diff HEAD -- src scripts` and `git diff HEAD -- src` were
+`e654a3296d74b27f` and `4b3a5df3ac96d0cc`. Incoming plan
+`8ee0f786189aee58`, spec `aa5ba83f3892c6d4`, scope `3b46a2b06efc5746`,
+context `3ca8d32462a98cf7`, verification `a1cc01a04204b41d` and review
+`1efaaa02ad1a5b42`. Ran
+`.venv/bin/python -B -u -` with `PYTHONPATH=src`, `PYTHONDONTWRITEBYTECODE=1`
+and `PYDANTIC_AI_NO_BANNER=1`. The temporary inline checks on Python 3.13.9
+used the 1965 scan fixture, blank PDFs, loopback stand-ins and simulated
+writes. No external calls or obscured-content recovery. The copies
+simulate process interruption. Physical power loss, Windows and CI remain
+outside this pass. Retain
+[the earlier checks and limits](#dev-018--reconcile-the-full-run-with-its-estimate-and-saved-work).
+Gate commands are `git diff --check HEAD`, `markdownlint-cli2 --no-globs`
+on state and plan, and `node .standards/bin/check.mjs`.
+
+**Resume.** Return directly to independent full testing. The implementation
+and assessment inputs are unchanged by this recheck apart from Developer
+notes and coordination. No intervening rerun. Retain frame 1 through
+testing and the full reassessment described in DEV-018. No live or
+recovery authorization carries over.
+
 ### Recovery at b7dd305
 
 Frame 1 belongs to Architect. The [build plan](../specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#build-plan)
 requires a full rerun through Tester before implementation review resumes.
-This is a material change to approved behavior. Wait for explicit approval.
+The user approved the material revision with locked `tony` at `98405ac`.
 Keep the frame and the forward handoff intact. Older suspended assignments
 and instructions to resume testing describe earlier recoveries. Project
 references loaded — NONE.

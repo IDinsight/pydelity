@@ -25,7 +25,6 @@ import json
 from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
-from decimal import Decimal
 from functools import partial
 from pathlib import Path
 
@@ -34,8 +33,12 @@ from loguru import logger
 
 # Package Library
 from pydelity.config.schemas import Config, is_language_tag, standard_language_tag
-from pydelity.costs.budget import _Job, _survey_estimate, estimate_survey, format_usd
-from pydelity.costs.ledger import LEDGER_FILE_NAME, read_ledger
+from pydelity.costs.budget import (
+    _Job,
+    _progress_cost,
+    _survey_estimate,
+    estimate_survey,
+)
 from pydelity.costs.schemas import StepEstimate
 from pydelity.errors import ProviderError
 from pydelity.extracting.rendering import PdfWorker
@@ -1539,7 +1542,13 @@ async def _page_cutter(
             """Cut pages ``first`` to ``last`` into a PDF of their own."""
 
             return await worker.call(
-                partial(cut_pages, first=first, last=last, source=pdf)
+                partial(
+                    cut_pages,
+                    first=first,
+                    last=last,
+                    snapshot=worker._snapshot,
+                    source=pdf,
+                )
             )
 
         yield cut
@@ -1929,32 +1938,6 @@ def _review_list(
         if review is not None and not review.correction_applied:
             issues += [_verifier_issue(problem) for problem in review.verdict.problems]
     return issues
-
-
-def _spent_since(*, entries_before: int, ledger_path: Path) -> str:
-    """Describe what the requests recorded after a point in ``cost.jsonl`` cost.
-
-    Parameters
-    ----------
-    entries_before
-        How many entries ``cost.jsonl`` held before the requests.
-    ledger_path
-        The output folder's ``cost.jsonl``.
-
-    Returns
-    -------
-    str
-        Such as ``$0.31 for 2 requests``, or ``unknown`` when a request's price is not
-        known.
-    """
-
-    entries = read_ledger(ledger_path).entries[entries_before:]
-    count = f"{len(entries)} request{'' if len(entries) == 1 else 's'}"
-    costs = [entry.cost_usd for entry in entries]
-    if any(cost is None for cost in costs):
-        return f"unknown for {count}"
-    total = sum((cost for cost in costs if cost is not None), start=Decimal(0))
-    return f"{format_usd(total)} for {count}"
 
 
 async def _split_pending(job: _Pending, *, plan: _SurveyPlan, step: SurveyStep) -> None:
@@ -2467,8 +2450,6 @@ async def run_survey(  # noqa: PLR0913 - selected inputs and live request resour
         gives an answer that matches its answer format.
     """
 
-    ledger_path = publication.root(config.output_folder) / LEDGER_FILE_NAME
-    entries_before = len(read_ledger(ledger_path).entries)
     step = SurveyStep(
         config=config, facts=facts, model=model, on_attached=on_attached, pdf=pdf
     )
@@ -2506,7 +2487,7 @@ async def run_survey(  # noqa: PLR0913 - selected inputs and live request resour
     write_model_atomic(model=survey, path=path)
     logger.info(
         "Survey finished: {description}; {outcome}; cost {cost}. Saved to {path}",
-        cost=_spent_since(entries_before=entries_before, ledger_path=ledger_path),
+        cost=_progress_cost(step="survey"),
         description=_describe(survey),
         outcome=_survey_outcome(survey),
         path=path,

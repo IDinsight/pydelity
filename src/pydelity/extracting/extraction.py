@@ -25,7 +25,6 @@ import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from decimal import Decimal
 from functools import partial
 from importlib.metadata import version
 from pathlib import Path
@@ -37,8 +36,7 @@ from pydantic import TypeAdapter
 
 # Package Library
 from pydelity.config.schemas import Config, is_language_tag, standard_language_tag
-from pydelity.costs.budget import PageRequestSize, format_usd
-from pydelity.costs.ledger import LEDGER_FILE_NAME, read_ledger
+from pydelity.costs.budget import PageRequestSize, _progress_cost
 from pydelity.errors import PdfError
 from pydelity.extracting import llm, rendering, validators
 from pydelity.extracting.llm import (
@@ -274,9 +272,6 @@ class _StepRun:
 
     Attributes
     ----------
-    entries_before
-        How many entries ``cost.jsonl`` held when the step started, so a page's cost
-        counts only this step's requests.
     model
         The step's model and settings.
     output_folder
@@ -285,7 +280,6 @@ class _StepRun:
         The PyMuPDF worker, with the PDF open.
     """
 
-    entries_before: int
     model: StepModel
     output_folder: Path
     worker: PdfWorker
@@ -359,38 +353,6 @@ def _container_status(
     if ref is None:
         return "root"
     return "linked" if ref in containers and ref != own else "broken"
-
-
-def _cost_of_page(*, page_index: int, run: _StepRun) -> str:
-    """Describe what this step's requests for one page cost.
-
-    Parameters
-    ----------
-    page_index
-        The page (0-based).
-    run
-        The step's shared state, for the output folder and where this step's
-        entries in ``cost.jsonl`` start.
-
-    Returns
-    -------
-    str
-        Such as ``$0.31 for 2 requests``, or ``unknown`` when a request's price is not
-        known.
-    """
-
-    ledger = read_ledger(publication.root(run.output_folder) / LEDGER_FILE_NAME)
-    entries = [
-        entry
-        for entry in ledger.entries[run.entries_before :]
-        if entry.step == "extraction" and entry.page_index == page_index
-    ]
-    count = f"{len(entries)} request{'' if len(entries) == 1 else 's'}"
-    costs = [entry.cost_usd for entry in entries]
-    if any(cost is None for cost in costs):
-        return f"unknown for {count}"
-    total = sum((cost for cost in costs if cost is not None), start=Decimal(0))
-    return f"{format_usd(total)} for {count}"
 
 
 def _crop_box(bbox: Sequence[float], *, context: PageContext) -> list[float]:
@@ -619,7 +581,7 @@ async def _extract_page(page: "PlannedPage", *, run: _StepRun) -> PageFile:
     logger.info(
         "Page {number} (index {index}): {items} items, {issues} review issues, "
         "{outcome}; {cost}",
-        cost=_cost_of_page(page_index=page_index, run=run),
+        cost=_progress_cost(page_index=page_index, step="extraction"),
         index=page_index,
         issues=len(page_file.issues),
         items=len(page_file.items),
@@ -1866,11 +1828,6 @@ async def extract_pages(
         digest = to_extract[0].inputs.pdf_sha256
         async with PdfWorker(pdf_path, digest=digest) as worker:
             run = _StepRun(
-                entries_before=len(
-                    read_ledger(
-                        publication.root(output_folder) / LEDGER_FILE_NAME
-                    ).entries
-                ),
                 model=model,
                 output_folder=output_folder,
                 worker=worker,

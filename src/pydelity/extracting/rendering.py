@@ -39,6 +39,7 @@ from pydelity.extracting.schemas import RenderingSettings, Supplement
 from pydelity.pipeline import current as publication
 from pydelity.providers.profiles import PROFILES
 from pydelity.surveying.schemas import Angle
+from pydelity.utils.coroutines import _wait_for_worker
 from pydelity.utils.fingerprints import fingerprint
 from pydelity.utils.pdf import (
     _quiet_pdf_messages,
@@ -511,6 +512,7 @@ class PdfWorker:
         )
         self._path = path
         self._digest = digest
+        self._source: _Snapshot | None = None
 
     async def __aenter__(self) -> Self:
         """Open the PDF on the worker's thread.
@@ -557,6 +559,7 @@ class PdfWorker:
         """Release the handle on the thread that opened it."""
 
         document, self._document = self._document, None
+        self._source = None
         if document is not None:
             document.close()
 
@@ -566,15 +569,7 @@ class PdfWorker:
         try:
             loop = asyncio.get_running_loop()
             closing = loop.run_in_executor(executor=self._executor, func=self._close)
-            canceled = None
-            while not closing.done():
-                try:
-                    await asyncio.shield(closing)
-                except asyncio.CancelledError as error:
-                    canceled = error
-            closing.result()
-            if canceled is not None:
-                raise canceled
+            await _wait_for_worker(closing)
         finally:
             self._executor.shutdown(wait=False)
 
@@ -591,7 +586,15 @@ class PdfWorker:
         if source is None:
             source = _read_snapshot(self._path)
         self._document = source._open(digest=self._digest)
-        self._source_sha256 = source.sha256
+        self._source = source
+
+    @property
+    def _snapshot(self) -> _Snapshot:
+        """Return the immutable bytes and identity while the worker is open."""
+
+        if self._source is None:
+            raise RuntimeError("PdfWorker is used outside its async with block")
+        return self._source
 
     async def call[ResultT](
         self, function: Callable[[pymupdf.Document], ResultT]
@@ -677,7 +680,7 @@ class PdfWorker:
             )._bound(
                 kind="visible",
                 page_index=page_index,
-                pdf_sha256=self._source_sha256,
+                pdf_sha256=self._snapshot.sha256,
                 rotation=rotation,
             )
         )
@@ -699,7 +702,7 @@ class PdfWorker:
             return image._bound(
                 kind="supplement",
                 page_index=page_index,
-                pdf_sha256=self._source_sha256,
+                pdf_sha256=self._snapshot.sha256,
                 rotation=rotation,
             )
 

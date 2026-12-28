@@ -515,7 +515,6 @@ async def _upload(  # noqa: PLR0913 - the provider, the PDF and the timeout
 
     if not await asyncio.to_thread(pdf._matches_bytes, data):
         raise PdfError("The upload differs from the verified PDF.")._for_display()
-    await asyncio.to_thread(publication._check_call)
     if isinstance(client, Client):
         return await _upload_to_google(
             client=client, data=data, pdf=pdf, wait_seconds=request_timeout_seconds

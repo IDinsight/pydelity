@@ -23,7 +23,7 @@ from pydelity.utils.files import (
     load_model,
     write_model_atomic,
 )
-from pydelity.utils.pdf import _check_document, _snapshot_sha256
+from pydelity.utils.pdf import _Snapshot, _snapshot_sha256
 
 # The JPEG quality of the page images, from 0 to 100.
 _JPEG_QUALITY = 80
@@ -90,7 +90,6 @@ def _known_images(
     saved = load_model(model_type=ReportManifest, path=manifest_path).model
     if (
         saved is None
-        or not publication._owns_file(path=manifest_path)
         or saved.schema_version != MANIFEST_SCHEMA_VERSION
         or saved.pdf_sha256 != pdf_sha256
         or saved.snapshot_sha256 != _snapshot_sha256(pdf_sha256)
@@ -144,7 +143,7 @@ def _render_page(
 
 
 def render_pages(
-    document: pymupdf.Document, *, output_folder: Path, pdf_sha256: str
+    document: pymupdf.Document, *, output_folder: Path, snapshot: _Snapshot
 ) -> ReportManifest:
     """Write page images and their manifest on the PDF worker.
 
@@ -154,8 +153,8 @@ def render_pages(
         The worker's verified, open PDF.
     output_folder
         The selected output folder.
-    pdf_sha256
-        The digest checked when opening the worker.
+    snapshot
+        The immutable PDF checked when opening the worker.
 
     Returns
     -------
@@ -163,7 +162,8 @@ def render_pages(
         The manifest published after all its images are ready.
     """
 
-    _check_document(document=document, pdf_sha256=pdf_sha256)
+    snapshot._check_document(document)
+    pdf_sha256 = snapshot.sha256
     folder = output_folder / REPORT_FOLDER_NAME
     publication._check_destination(folder / "pages")
     manifest_path = folder / MANIFEST_FILE_NAME
@@ -199,7 +199,7 @@ def render_pages(
         pages=images,
         pdf_sha256=pdf_sha256,
         schema_version=MANIFEST_SCHEMA_VERSION,
-        snapshot_sha256=_snapshot_sha256(pdf_sha256),
+        snapshot_sha256=snapshot.snapshot_sha256,
     )
     if not pending and known:
         return manifest

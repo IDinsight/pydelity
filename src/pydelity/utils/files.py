@@ -6,16 +6,13 @@ file.
 """
 
 # Standard Library
-import hashlib
 import os
 import re
 import secrets
 
-from collections.abc import Callable, Generator
+from collections.abc import Generator
 from dataclasses import dataclass
-from io import BufferedReader
 from pathlib import Path
-from stat import S_ISREG
 
 # Third Party Library
 from pydantic import BaseModel, ValidationError
@@ -39,106 +36,15 @@ class _DamagedFile(ValueError):
     """The file differs from the write recorded for this path."""
 
 
-def _checked_bytes(path: Path, *, expected: os.stat_result | None = None) -> bytes:
-    """Read the approved target through one handle without following a new link.
+def _checked_bytes(path: Path) -> bytes:
+    """Read an independent regular file at its resolved path."""
 
-    Parameters
-    ----------
-    path
-        The resolved input or output for this call.
-    expected
-        The file selected earlier, when known. Otherwise use the file
-        found immediately before opening.
-
-    Returns
-    -------
-    bytes
-        The contents of the checked regular file.
-
-    Raises
-    ------
-    OSError
-        If the path, link count or open file changes during the read.
-    """
-
-    stat = expected if expected is not None else path.lstat()
-    data = _checked_read(
-        expected=stat,
-        independent=True,
-        path=path,
-        read=lambda handle: handle.read(),
-    )
-    publication._check_read(
-        path=path, sha256=hashlib.sha256(data).hexdigest(), stat=stat
-    )
-    return data
-
-
-def _checked_file(
-    *, descriptor: int, expected: os.stat_result, independent: bool, path: Path
-) -> os.stat_result:
-    """Require the opened file and its name to still identify the same file."""
-
-    opened = os.fstat(descriptor)
     if (
-        not S_ISREG(opened.st_mode)
-        or not opened.st_ino
-        or (independent and opened.st_nlink != 1)
-        or opened.st_nlink != expected.st_nlink
-        or not os.path.samestat(s1=expected, s2=opened)
-        or opened.st_size != expected.st_size
+        not publication._single_file(path.lstat())
         or path.resolve(strict=True) != path.absolute()
-        or not os.path.samestat(s1=opened, s2=path.lstat())
     ):
-        raise OSError("The selected file changed or is not independent.")
-    return opened
-
-
-def _checked_read[Value](
-    *,
-    expected: os.stat_result,
-    independent: bool,
-    path: Path,
-    read: Callable[[BufferedReader], Value],
-) -> Value:
-    """Repeat a read on the same handle if file times change during it."""
-
-    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
-    flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-    descriptor = os.open(flags=flags, path=path)
-    with os.fdopen(fd=descriptor, mode="rb") as handle:
-
-        def check() -> os.stat_result:
-            """Confirm the path still names the open file."""
-
-            return _checked_file(
-                descriptor=descriptor,
-                expected=expected,
-                independent=independent,
-                path=path,
-            )
-
-        opened = check()
-        value = read(handle)
-        if _times_changed(before=opened, now=check()):
-            handle.seek(0)
-            if read(handle) != value:
-                raise OSError("The file changed while reading.")
-            check()
-        return value
-
-
-def _checked_sha256(
-    *, expected: os.stat_result, independent: bool = True, path: Path
-) -> str:
-    """Hash the checked file in blocks without keeping a second copy in memory."""
-
-    return _checked_read(
-        expected=expected,
-        independent=independent,
-        path=path,
-        read=lambda handle: hashlib.file_digest(handle, "sha256").hexdigest(),
-    )
+        raise OSError("The selected path requires an independent regular file.")
+    return path.read_bytes()
 
 
 def _describe(error: ValidationError) -> str:
@@ -180,37 +86,6 @@ def _temporary_paths(folder: Path) -> Generator[Path]:
         for path in folder.iterdir():
             if _TEMP_NAME.search(path.name):
                 yield path
-
-
-def _times_changed(*, before: os.stat_result, now: os.stat_result) -> bool:
-    """Use file times only to decide when to check the bytes again."""
-
-    return (
-        before.st_mtime_ns != now.st_mtime_ns or before.st_ctime_ns != now.st_ctime_ns
-    )
-
-
-def _written(
-    *, data: bytes, opened: os.stat_result, path: Path
-) -> os.stat_result | None:
-    """Identify the file whose open handle, path and bytes match this write."""
-
-    try:
-        stat = path.lstat()
-        if not os.path.samestat(s1=opened, s2=stat):
-            return None
-        # The call still remembers the old destination until we verify this write.
-        installed = _checked_read(
-            expected=stat,
-            independent=True,
-            path=path,
-            read=lambda handle: handle.read(),
-        )
-        if installed == data:
-            return stat
-    except OSError:
-        return None
-    return None
 
 
 @dataclass(frozen=True)
@@ -256,10 +131,10 @@ def load_model[ModelT: BaseModel](
     """
 
     try:
-        data = publication.read(path, validate=True)
-        text = data.decode("utf-8")
+        content = publication._read_result(path=path, validate=True)
+        text = content.data.decode("utf-8")
         model = model_type.model_validate_json(text)
-        if not publication.matches(data=data, model=model, path=path):
+        if not publication.matches(content=content, model=model, path=path):
             return LoadResult()
     except FileNotFoundError:
         return LoadResult()
@@ -294,69 +169,37 @@ def remove_stale_temp_files(folder: Path) -> list[Path]:
 
 
 def replace_bytes(*, data: bytes, path: Path) -> None:
-    """Write bytes to a file atomically.
-
-    The bytes go to a temporary file in the same folder, which is flushed, synced to
-    disk and then moved over the target with `os.replace`. Before the rename,
-    an interrupted write leaves the target intact. Leave a recorded temporary
-    file for recovery when the previous bytes match the new ones. Otherwise
-    remove it only if it still has its original identity and contents.
+    """Flush a complete file beside the target before replacing it atomically.
 
     Parameters
     ----------
     data
         The bytes to write.
     path
-        The file to write; its folder must exist.
+        The destination in an existing folder.
     """
 
-    temp_path = path.with_name(f"{path.name}{_TEMP_INFIX}{secrets.token_hex(8)}")
-    # O_EXCL never reuses an existing file; O_BINARY (Windows only) stops the C runtime
-    # from turning "\n" into "\r\n". Mode 0o666 lets the umask set the permissions, as
-    # for any newly created file.
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
-    publication._check_write(path)
     previous = publication._check_replacement(path=path)
-    publication._check_destination(path=temp_path, temporary=True)
-    descriptor = os.open(temp_path, flags, 0o666)
-    opened = None
+    temporary = path.with_name(f"{path.name}{_TEMP_INFIX}{secrets.token_hex(8)}")
+    publication._check_destination(temporary)
+    handle = temporary.open("xb")
     try:
-        with os.fdopen(descriptor, "wb") as handle:
-            opened = os.fstat(handle.fileno())
-            handle.write(data)
+        with handle:
+            if handle.write(data) != len(data):
+                raise OutputError("Incomplete output write.")._for_display()
             handle.flush()
             os.fsync(handle.fileno())
-        publication._check_destination(path=temp_path, temporary=True)
-        if _written(data=data, opened=opened, path=temp_path) is None:
-            raise OutputError("Cannot verify the temporary file.")._for_display()
-        publication._begin_write(
-            data=data, path=path, previous=previous, temporary=temp_path
-        )
-        if publication._check_replacement(path=path) != previous:
-            raise OutputError("The output changed before replacement.")._for_display()
-        publication._check_destination(path=temp_path, temporary=True)
-        publication._check_write(path)
-        if _written(data=data, opened=opened, path=temp_path) is None:
-            raise OutputError(
-                "The temporary output changed before replacement."
-            )._for_display()
-        os.replace(temp_path, path)
-        publication._finish_write(
-            data=data, opened=opened, path=path, temporary=temp_path
-        )
     except BaseException:
-        if (
-            opened is not None
-            and temp_path.exists()
-            and _written(data=data, opened=opened, path=temp_path) is not None
-            and not publication._keep_temporary(
-                path=path, previous=previous, temporary=temp_path
-            )
-        ):
-            publication._check_destination(path=temp_path, temporary=True)
-            if _written(data=data, opened=opened, path=temp_path) is not None:
-                temp_path.unlink(missing_ok=True)
+        # Exclusive creation succeeded and no pending write refers to this file.
+        temporary.unlink(missing_ok=True)
         raise
+
+    # Once recorded, the temporary file can distinguish an interrupted
+    # rename from a completed one even when both versions have equal bytes.
+    with publication._commit_write(
+        data=data, path=path, previous=previous, temporary=temporary
+    ):
+        os.replace(dst=path, src=temporary)
 
 
 def write_bytes_atomic(*, data: bytes, path: Path) -> None:

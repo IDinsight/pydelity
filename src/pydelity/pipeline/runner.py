@@ -38,14 +38,13 @@ summary of how it ended, what it cost and the review issues.
 
 # Standard Library
 import asyncio
-import hashlib
 import json
 import re
 import secrets
 
 from collections import Counter
-from collections.abc import AsyncGenerator, Callable, Collection, Generator, Sequence
-from contextlib import asynccontextmanager, contextmanager
+from collections.abc import AsyncGenerator, Callable, Collection, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -105,6 +104,7 @@ from pydelity.costs.budget import (
     SpendGuard,
     _conditional_batches,
     _conditional_schema,
+    _dependent_estimates,
     _format_accounting,
     _Grant,
     _Job,
@@ -119,7 +119,7 @@ from pydelity.costs.budget import (
     estimate_translation,
     format_usd,
 )
-from pydelity.costs.ledger import LEDGER_FILE_NAME, Ledger, read_ledger
+from pydelity.costs.ledger import LEDGER_FILE_NAME, Ledger
 from pydelity.costs.schemas import Accounting, CostEstimate, StepEstimate
 from pydelity.errors import (
     BudgetExceededError,
@@ -238,6 +238,7 @@ from pydelity.translating.translation import (
 )
 from pydelity.utils.coroutines import (
     IssuedWarning,
+    _wait_for_worker,
     collect_warnings,
     run_in_daemon_thread,
     running_step,
@@ -552,14 +553,14 @@ def _accounting_warnings(history: Accounting) -> list[WarningItem]:
 
 
 def _admit_pages(*, folder: Path, pages: Collection[PageFile]) -> None:
-    """Recheck the bytes and crops before restoring each selected page."""
+    """Check each selected page and its crops before restoring it."""
 
     for page_file in pages:
         publication.page_prompts()[page_file.page_index].published = page_file
         path = page_file_path(output_folder=folder, page_index=page_file.page_index)
         if load_model(model_type=PageFile, path=path).model != page_file:
             raise OutputError(
-                "The saved page changed before publication."
+                "Cannot verify the selected page for publication."
             )._for_display()
 
 
@@ -740,9 +741,13 @@ def _amount_text(step: StepEstimate) -> str:
 
 
 async def _ask_before_spending(
-    *, confirm: SpendConfirmation | None, estimate: CostEstimate, run: _Run
+    *,
+    confirm: SpendConfirmation | None,
+    reason: str,
+    run: _Run,
+    steps: list[StepEstimate],
 ) -> None:
-    """Check the estimate against ``max_cost`` and ask whether to continue.
+    """Check all remaining work against the spending decision and ``max_cost``.
 
     If the expected cost would take the folder over ``max_cost``, only the guard's
     over-``max_cost`` question is asked. Otherwise ``confirm`` is called, if given.
@@ -752,10 +757,12 @@ async def _ask_before_spending(
     ----------
     confirm
         Returns whether to continue. ``None`` continues without asking.
-    estimate
-        The cost estimate, already logged.
+    reason
+        Why this step can change the forecast.
     run
         The run, for its ``max_cost`` guard.
+    steps
+        Current estimates through the next pause or the selected endpoint.
 
     Raises
     ------
@@ -767,14 +774,19 @@ async def _ask_before_spending(
         If ``confirm`` declines or the work falls outside the selected plan.
     """
 
+    if run.guard._grant is not None:
+        current, *following = _dependent_estimates(config=run.config, steps=steps)
+        await run.guard._revise(current, following=following, reason=reason)
+        return
+
+    estimate = _estimate_cost(config=run.config, guard=run.guard, steps=steps)
     # Check the actual spending plan without delaying validation of a
     # reusable survey when an interrupted run is inspected.
     await asyncio.to_thread(
         _check_outputs, follows={step.name for step in estimate.steps}, run=run
     )
-    # The current model is already open. A later model with only conditional
-    # work needs a key only if replanning adds a request.
-    for step in estimate.steps[1:]:
+    # Conditional work needs a key only if replanning adds a request.
+    for step in estimate.steps:
         if step.planned_requests:
             read_api_key(parse_model(step.model).provider)
     grant = _Grant(estimate=estimate, scope=run._scope)
@@ -792,7 +804,6 @@ async def _ask_before_spending(
     await run.guard.check(check="plan", upper_bound_usd=estimate.expected_usd)
     if not run.guard.allowed and confirm is not None:
         accepted = await run_in_daemon_thread(lambda: confirm(estimate))
-        await asyncio.to_thread(publication._preflight)
         if not accepted:
             raise SpendDeclinedError(
                 "Stopped before any model request, so nothing was spent. The measured "
@@ -853,7 +864,7 @@ async def _assembly(
             _select_chains(plan, folder=config.output_folder)
             if not plan.chains_to_send:
                 _select_outline(plan, folder=config.output_folder)
-        if run.guard._grant is not None:
+        if run.guard._grant is not None and not plan.asks_model:
             await run.guard._revise(
                 _planned_estimate(plan, config=config),
                 reason="Assembly after the break judgments",
@@ -1119,6 +1130,21 @@ async def _ask_assembly_model(  # noqa: PLR0913 - the run and pause boundary
         raise RuntimeError("assembly needs the facts")
     plan._plan_writes(config.output_folder)
     settings = config.advanced.assembly
+    steps = [_planned_estimate(plan, config=config)]
+    if follows:
+        later = _after_assembly(
+            plan,
+            config=run._estimate_config(pause=pause),
+            facts=facts,
+            source=run.schema_source,
+        )
+        steps.extend(step for step in later if step.name in follows)
+    await _ask_before_spending(
+        confirm=confirm,
+        reason="Assembly after the break judgments",
+        run=run,
+        steps=steps,
+    )
     # The outline's request carries the PDF. Decision and chain requests carry page
     # images. Plain-version requests carry text only.
     async with _step_model(
@@ -1128,18 +1154,6 @@ async def _ask_assembly_model(  # noqa: PLR0913 - the run and pause boundary
         step=_ASSEMBLY_STEP,
         step_settings=settings,
     ) as model:
-        if run.guard._grant is None:
-            steps = [_planned_estimate(plan, config=config)]
-            if follows:
-                later = _after_assembly(
-                    plan,
-                    config=run._estimate_config(pause=pause),
-                    facts=facts,
-                    source=run.schema_source,
-                )
-                steps.extend(step for step in later if step.name in follows)
-            cost = _estimate_cost(config=config, guard=run.guard, steps=steps)
-            await _ask_before_spending(confirm=confirm, estimate=cost, run=run)
         return await assemble_document(
             plan,
             config=config,
@@ -1181,6 +1195,14 @@ async def _ask_projection_model(
     for window in plan.pending:
         publication._plan_write(folder / window._name)
     settings = config.advanced.projection
+    estimate = estimate_projection(config=config, windows=window_request_sizes(plan))
+    steps = [estimate]
+    await _ask_before_spending(
+        confirm=confirm,
+        reason="Projection after schema mapping and window placement",
+        run=run,
+        steps=steps,
+    )
     # Projection's requests carry text only.
     async with _step_model(
         choice=config.projection_model,
@@ -1189,12 +1211,6 @@ async def _ask_projection_model(
         step=_PROJECTION_STEP,
         step_settings=settings,
     ) as model:
-        if run.guard._grant is None:
-            estimate = estimate_projection(
-                config=config, windows=window_request_sizes(plan)
-            )
-            cost = _estimate_cost(config=config, guard=run.guard, steps=[estimate])
-            await _ask_before_spending(confirm=confirm, estimate=cost, run=run)
         await run.guard._plan(
             jobs=[
                 job
@@ -1251,6 +1267,17 @@ async def _ask_schema_model(
     config = run.config
     plan._plan_writes(config.output_folder)
     settings = config.advanced.schema
+    steps = [_planned_schema_estimate(plan, config=config, pages=run.pdf.page_count)]
+    if projects and run.facts is not None:
+        steps += _projection_after_schema(
+            plan, config=config, facts=run.facts, source=plan.source
+        )
+    await _ask_before_spending(
+        confirm=confirm,
+        reason="Domain schema with the assembled document",
+        run=run,
+        steps=steps,
+    )
     # The initial request carries the PDF.
     async with _step_model(
         choice=config.schema_model,
@@ -1259,16 +1286,6 @@ async def _ask_schema_model(
         step=_SCHEMA_STEP,
         step_settings=settings,
     ) as model:
-        if run.guard._grant is None:
-            steps = [
-                _planned_schema_estimate(plan, config=config, pages=run.pdf.page_count)
-            ]
-            if projects and run.facts is not None:
-                steps += _projection_after_schema(
-                    plan, config=config, facts=run.facts, source=plan.source
-                )
-            cost = _estimate_cost(config=config, guard=run.guard, steps=steps)
-            await _ask_before_spending(confirm=confirm, estimate=cost, run=run)
         agent = "proposer" if plan.source.schema is None else "mapper"
         await run.guard._plan(
             jobs=_Job(agent=agent)._pending(
@@ -1328,6 +1345,25 @@ async def _ask_translation_model(
     config = run.config
     plan._plan_writes(config.output_folder)
     settings = config.advanced.translation
+    source = run.schema_source
+    steps = [_planned_translation_estimate(plan, config=config)]
+    if _SCHEMA_STEP in follows and run.facts is not None and source is not None:
+        # The evidence pack leaves out translations, so the document as
+        # assembled sizes the domain schema's request and projection's.
+        steps += _schema_estimate(
+            config=config,
+            document=plan.document,
+            facts=run.facts,
+            pause=pause,
+            projects=_PROJECTION_STEP in follows,
+            source=source,
+        )
+    await _ask_before_spending(
+        confirm=confirm,
+        reason="Translation with the assembled text",
+        run=run,
+        steps=steps,
+    )
     # Translation's requests carry text only.
     async with _step_model(
         choice=config.translation_model,
@@ -1336,22 +1372,6 @@ async def _ask_translation_model(
         step=_TRANSLATION_STEP,
         step_settings=settings,
     ) as model:
-        source = run.schema_source
-        if run.guard._grant is None:
-            steps = [_planned_translation_estimate(plan, config=config)]
-            if _SCHEMA_STEP in follows and run.facts is not None and source is not None:
-                # The evidence pack leaves out translations, so the document as
-                # assembled sizes the domain schema's request and projection's.
-                steps += _schema_estimate(
-                    config=config,
-                    document=plan.document,
-                    facts=run.facts,
-                    pause=pause,
-                    projects=_PROJECTION_STEP in follows,
-                    source=source,
-                )
-            cost = _estimate_cost(config=config, guard=run.guard, steps=steps)
-            await _ask_before_spending(confirm=confirm, estimate=cost, run=run)
         return await translate_document(
             plan,
             config=config,
@@ -1832,12 +1852,8 @@ def _estimate_cost(
         The estimate, also logged with any warnings.
     """
 
-    state, ledger = _inspect_ledger(
-        publication.root(config.output_folder) / LEDGER_FILE_NAME
-    )
-
     estimate = estimate_run(
-        accounting=state._accounting(ledger),
+        accounting=accounting._current()._admission(),
         config=config,
         steps=steps,
     )
@@ -1945,7 +1961,7 @@ async def _extraction(
             extracted=0, reused=len(plan) - len(to_extract), selected=len(plan)
         )
         step.pages = counts
-        if run.guard._grant is not None:
+        if run.guard._grant is not None and not to_extract:
             await run.guard._revise(
                 estimate_extraction(
                     config=config, pages=request_sizes(to_extract, survey=survey)
@@ -1964,6 +1980,26 @@ async def _extraction(
             counts.extracted += 1
 
         settings = config.advanced.extraction
+        steps = [
+            estimate_extraction(
+                config=config, pages=request_sizes(to_extract, survey=survey)
+            )
+        ]
+        if _BREAKS_STEP in follows:
+            steps += _after_pages(
+                config=run._estimate_config(pause=False),
+                facts=facts,
+                follows=follows,
+                source=run.schema_source,
+                survey=survey,
+                to_extract={page.page_index for page in to_extract},
+            )
+        await _ask_before_spending(
+            confirm=confirm,
+            reason="Extraction with the surveyed pages",
+            run=run,
+            steps=steps,
+        )
         # Page requests carry an image of the page, never the PDF.
         async with _step_model(
             choice=config.extraction_model,
@@ -1972,23 +2008,6 @@ async def _extraction(
             step=_EXTRACTION_STEP,
             step_settings=settings,
         ) as model:
-            if run.guard._grant is None:
-                steps = [
-                    estimate_extraction(
-                        config=config, pages=request_sizes(to_extract, survey=survey)
-                    )
-                ]
-                if _BREAKS_STEP in follows:
-                    steps += _after_pages(
-                        config=run._estimate_config(pause=False),
-                        facts=facts,
-                        follows=follows,
-                        source=run.schema_source,
-                        survey=survey,
-                        to_extract={page.page_index for page in to_extract},
-                    )
-                cost = _estimate_cost(config=config, guard=run.guard, steps=steps)
-                await _ask_before_spending(confirm=confirm, estimate=cost, run=run)
             await run.guard._plan(
                 jobs=[
                     job
@@ -2050,7 +2069,7 @@ def _file_sha256(path: Path) -> str:
         ``sha256:`` and the hex digest.
     """
 
-    return f"sha256:{hashlib.sha256(publication.read(path)).hexdigest()}"
+    return publication._read_result(path).sha256
 
 
 async def _finish(
@@ -2079,61 +2098,11 @@ async def _finish(
     for step in run.steps:
         if step.status is None:
             step.end("failed" if status == "failed" else "stopped", error=error)
-    try:
-        publication._check_schema()
-        record = _record(run, error=error, status=status)
-        write_model_atomic(model=record, path=run.config.output_folder / RUN_FILE_NAME)
-        publication._check_schema()
-        report = await _write_report(record, run=run)
-        publication._check_schema()
-    except publication._SchemaChanged:
-        if error is None:
-            raise
-        # Preserve cancellation, budget stops and the original failure.
-        return _finish_without_schema(run, error=error, status=status)
-    _log_summary(record, report=report, run=run)
-    return record
-
-
-def _finish_without_schema(
-    run: _Run, *, error: BaseException, status: RunStatus
-) -> RunRecord:
-    """Record the spend and unaffected work without presenting stale outputs."""
-
-    publication._retire_schema()
-    publication.invalidate(
-        SCHEMA_NOTES_FILE_NAME, DOMAIN_FILE_NAME, DOMAIN_COVERAGE_FILE_NAME
-    )
-    run.schema_notes = None
-    run.domain = None
-    run.domain_coverage = None
-    for step in run.steps:
-        if step.name in (_SCHEMA_STEP, _PROJECTION_STEP) and step.status != "skipped":
-            step.outputs.clear()
-            step.end("failed" if status == "failed" else "stopped", error=error)
     record = _record(run, error=error, status=status)
     write_model_atomic(model=record, path=run.config.output_folder / RUN_FILE_NAME)
-    _log_summary(record, report=None, run=run)
+    report = await _write_report(record, run=run)
+    _log_summary(record, report=report, run=run)
     return record
-
-
-@contextmanager
-def _guard_schema(run: _Run, *, record: bool) -> Generator[None]:
-    """Check again after constructing the result, including on standalone calls."""
-
-    try:
-        yield
-        publication._check_schema()
-    except publication._SchemaChanged as conflict:
-        error = ConfigError(str(conflict))._for_display()
-        if record:
-            _finish_without_schema(run, error=error, status="failed")
-        else:
-            publication._retire_schema()
-            publication.invalidate(
-                SCHEMA_NOTES_FILE_NAME, DOMAIN_FILE_NAME, DOMAIN_COVERAGE_FILE_NAME
-            )
-        raise error from None
 
 
 def _has_page_file(*, output_folder: Path, page_index: int, sha256: str) -> bool:
@@ -2159,17 +2128,6 @@ def _has_page_file(*, output_folder: Path, page_index: int, sha256: str) -> bool
         path=page_file_path(output_folder=output_folder, page_index=page_index),
     ).model
     return page_file is not None and page_file.inputs.pdf_sha256 == sha256
-
-
-def _inspect_ledger(path: Path) -> tuple[accounting._State, Ledger]:
-    """Check prior attempts without modifying the inspected output folder."""
-
-    state, ledger = accounting._reconcile(
-        ledger_path=path, record=_previous_record(), repair=False
-    )
-    if ledger.damage is not None:
-        warn(ledger.damage, code="damaged_output", details={"file": LEDGER_FILE_NAME})
-    return state, ledger
 
 
 async def _judge_breaks(
@@ -2217,6 +2175,23 @@ async def _judge_breaks(
     if not to_judge:
         return
     settings = config.advanced.page_breaks
+    sizes = break_request_sizes(to_judge)
+    steps = [estimate_page_breaks(breaks=sizes, config=config)]
+    if _ASSEMBLY_STEP in follows:
+        later = _assembly_estimate(
+            breaks=_BreakEstimate(planned=planned),
+            config=run._estimate_config(pause=False),
+            facts=facts,
+            source=run.schema_source,
+            survey=run.survey,
+        )
+        steps.extend(step for step in later if step.name in follows)
+    await _ask_before_spending(
+        confirm=confirm,
+        reason="Break judgments with the extracted pages",
+        run=run,
+        steps=steps,
+    )
     # Page-break requests carry images of two pages, never the PDF.
     async with _step_model(
         choice=config.page_breaks_model,
@@ -2225,20 +2200,6 @@ async def _judge_breaks(
         step=_BREAKS_STEP,
         step_settings=settings,
     ) as model:
-        sizes = [] if run.guard._grant is not None else break_request_sizes(to_judge)
-        if sizes:
-            steps = [estimate_page_breaks(breaks=sizes, config=config)]
-            if _ASSEMBLY_STEP in follows:
-                later = _assembly_estimate(
-                    breaks=_BreakEstimate(planned=planned),
-                    config=run._estimate_config(pause=False),
-                    facts=facts,
-                    source=run.schema_source,
-                    survey=run.survey,
-                )
-                steps.extend(step for step in later if step.name in follows)
-            cost = _estimate_cost(config=config, guard=run.guard, steps=steps)
-            await _ask_before_spending(confirm=confirm, estimate=cost, run=run)
         jobs = [
             _Job(agent=agent, page_index=one.earlier_page_index)
             for one in to_judge
@@ -2548,8 +2509,7 @@ def _load_result(folder: Path) -> RunResult:
         if not _same_survey_source(facts=facts, survey=survey):
             raise OutputError("Survey the PDF again to refresh its page measurements.")
     ledger_path = publication.root(folder) / LEDGER_FILE_NAME
-    state, ledger = _inspect_ledger(ledger_path)
-    history = state._accounting(ledger)
+    state, history, ledger = _prepare_ledger(path=ledger_path, repair=False)
     if (
         record is None
         and facts is None
@@ -2561,7 +2521,6 @@ def _load_result(folder: Path) -> RunResult:
             f"{folder} holds none of {RUN_FILE_NAME}, {FACTS_FILE_NAME}, "
             f"{SURVEY_FILE_NAME} and {LEDGER_FILE_NAME}"
         )
-    _warn_accounting(history)
     if record is not None:
         _reconcile(record, history=history, state=state)
     sha256 = None if facts is None else facts.pdf.sha256
@@ -2570,10 +2529,10 @@ def _load_result(folder: Path) -> RunResult:
     document = _load_document(folder, breaks=breaks, pages=pages, sha256=sha256)
     notes = _load_schema_notes(folder, document=document)
     domain, coverage = _load_domain(folder, document=document, notes=notes)
-    if (
-        domain is None
-        and record is not None
-        and any(DOMAIN_FILE_NAME in step.outputs for step in record.steps)
+    if record is not None and any(
+        (notes is None and SCHEMA_NOTES_FILE_NAME in step.outputs)
+        or (domain is None and DOMAIN_FILE_NAME in step.outputs)
+        for step in record.steps
     ):
         record = None
     return RunResult(
@@ -2907,8 +2866,10 @@ def _new_translations_planned(plan: TranslationPlan) -> bool:
     return any(batch.saved is None for batch in plan.translation_batches)
 
 
-async def _open(config: Config, *, read_only: bool = False) -> PdfInfo:
-    """Open the PDF off the event loop and log its size, pages and SHA-256.
+async def _open(
+    config: Config, *, read_only: bool = False, select_pages: bool = True
+) -> tuple[PdfInfo, list[int]]:
+    """Check the PDF and page bounds before preparing any output.
 
     Parameters
     ----------
@@ -2916,14 +2877,19 @@ async def _open(config: Config, *, read_only: bool = False) -> PdfInfo:
         The run's settings, for the PDF's path.
     read_only
         Inspect the accounting files without completing interrupted writes.
+    select_pages
+        Whether the operation selects pages for extraction. Measurement and
+        survey always cover the whole PDF.
 
     Returns
     -------
-    PdfInfo
-        The opened PDF.
+    tuple[PdfInfo, list[int]]
+        The opened PDF and the page indexes selected for extraction.
 
     Raises
     ------
+    ConfigError
+        If a selected page is missing or the grant belongs to another PDF.
     PdfError
         If the PDF is empty, password-protected or cannot be opened.
     """
@@ -2934,23 +2900,24 @@ async def _open(config: Config, *, read_only: bool = False) -> PdfInfo:
     async with PdfWorker(config.pdf) as worker:
         pdf = await worker.call(source._identity)
     del source
-    config.output_dir = await asyncio.to_thread(
-        publication.bind,
-        digest=pdf.sha256,
-        grant=config.recover_obscured,
-        overwrite=config.overwrite,
-        root=config.output_folder,
-        schema=config.schema,
+    # Even ledger repair can change a file. Reject invalid pages first.
+    selected = _selected_pages(config=config, pdf=pdf) if select_pages else []
+    config.output_dir = await _wait_for_worker(
+        asyncio.to_thread(
+            publication.bind,
+            digest=pdf.sha256,
+            grant=config.recover_obscured,
+            overwrite=config.overwrite,
+            root=config.output_folder,
+            schema=config.schema,
+        )
     )
-    # A log handler can touch an input. Wait until we can compare its bytes.
     logger.info("Settings OK")
     # Validate the ledger before any folder preparation, cleanup or spend.
     ledger_path = publication.root(config.output_folder) / LEDGER_FILE_NAME
-    canceled = await accounting._wait(
+    await _wait_for_worker(
         asyncio.to_thread(_prepare_ledger, path=ledger_path, repair=not read_only)
     )
-    if canceled is not None:
-        raise canceled
     logger.bind(**{SUMMARY_LOG_KEY: True}).info(publication.notice())
     logger.info(
         "Opened {name}: {pages}, {size:,} bytes, SHA-256 {sha256}",
@@ -2959,7 +2926,7 @@ async def _open(config: Config, *, read_only: bool = False) -> PdfInfo:
         sha256=pdf.sha256,
         size=pdf.bytes,
     )
-    return pdf
+    return pdf, selected
 
 
 async def _open_run(
@@ -2993,8 +2960,7 @@ async def _open_run(
         If the PDF is empty, password-protected or cannot be opened.
     """
 
-    pdf = await _open(config)
-    selected = _selected_pages(config=config, pdf=pdf)
+    pdf, selected = await _open(config)
     source = _schema_selection(config) if with_schema else None
     _prepare_folder(config.output_folder)
     _warn_other_pdf(folder=config.output_folder, sha256=pdf.sha256)
@@ -3064,7 +3030,7 @@ async def _page_breaks(
             survey=survey,
         )
         _select_breaks(folder=config.output_folder, planned=planned)
-        if run.guard._grant is not None:
+        if run.guard._grant is not None and not any(one._jobs for one in planned):
             pending = [one for one in planned if one.saved is None]
             await run.guard._revise(
                 estimate_page_breaks(
@@ -3269,15 +3235,20 @@ def _prepare_folder(folder: Path) -> None:
             logger.debug("Removed {path}, left by an interrupted write", path=leftover)
 
 
-def _prepare_ledger(*, path: Path, repair: bool) -> None:
-    """Keep the validated prefix for failure reporting if the file changes."""
+def _prepare_ledger(
+    *, path: Path, repair: bool
+) -> tuple[accounting._State, Accounting, Ledger]:
+    """Reconcile the root once before changing the selected run or its outputs."""
 
-    publication._check_call()
-    state, ledger = accounting._reconcile(
+    journal = accounting._Journal(
         ledger_path=path, record=_previous_record(), repair=repair
     )
-    publication._remember_ledger(entries=ledger.entries, path=path)
-    _warn_accounting(state._accounting(ledger))
+    publication._remember_journal(journal)
+    if damage := journal._ledger.damage:
+        warn(damage, code="damaged_output", details={"file": LEDGER_FILE_NAME})
+    state, history = journal._inspect(failed=False)
+    _warn_accounting(history)
+    return state, history, journal._ledger
 
 
 def _previous_record() -> RunRecord | None:
@@ -3331,9 +3302,8 @@ async def _projection(run: _Run, *, confirm: SpendConfirmation | None) -> None:
         ):
             step.end("skipped")
             return
-        publication._check_schema()
         plan = plan_projection(document, config=config, notes=notes)
-        if run.guard._grant is not None:
+        if run.guard._grant is not None and not plan.asks_model:
             await run.guard._revise(
                 estimate_projection(config=config, windows=window_request_sizes(plan)),
                 reason="Projection after schema mapping and window placement",
@@ -3548,7 +3518,7 @@ def _record(run: _Run, *, error: BaseException | None, status: RunStatus) -> Run
     """
 
     ended_at = None if status == "running" else datetime.now(UTC)
-    history = run.guard._journal._inspect(failed=error is not None)
+    state, history = run.guard._journal._inspect(failed=error is not None)
     cost, requests, unknown = _cost(history=history, run_id=run.run_id)
     steps = [
         StepRecord(
@@ -3596,9 +3566,7 @@ def _record(run: _Run, *, error: BaseException | None, status: RunStatus) -> Run
         started_at=run.started_at,
         status=status,
         steps=steps,
-        warnings=_record_warnings(
-            history, previous=warnings, state=run.guard._journal._last
-        ),
+        warnings=_record_warnings(history, previous=warnings, state=state),
     )
 
 
@@ -3739,7 +3707,7 @@ async def _schema(
             step.end("skipped")
             return
         plan = plan_schema(document, config=config, source=source)
-        if run.guard._grant is not None:
+        if run.guard._grant is not None and not plan.asks_model:
             await run.guard._revise(
                 _planned_schema_estimate(plan, config=config, pages=run.pdf.page_count),
                 reason="Domain schema with the assembled document",
@@ -3855,17 +3823,13 @@ def _schema_selection(config: Config) -> SchemaSource:
 
     folder = config.output_folder
     proposal = folder / SCHEMA_PROPOSED_FILE_NAME
-    local = (
-        config.schema is None
-        or publication._schema_input(config.schema).resolved == proposal
-    )
     try:
         return resolve_schema_source(config)
     except ConfigError:
         # Explicit selection can produce notes and a report without ever
         # writing the proposal. Each report still needs its own file proof.
         if (
-            local
+            publication._local_schema()
             and publication._independent_schema(proposal)
             and publication._owns_schema_result(folder)
             and publication._stale_schema(folder)
@@ -3946,7 +3910,6 @@ def _select_document(*, config: Config, document: DocumentFile) -> None:
 def _select_notes(*, config: Config, plan: SchemaPlan) -> None:
     """Check the chosen schema even when the document's text is unchanged."""
 
-    publication._check_schema()
     if plan.notes is None:
         publication.invalidate(SCHEMA_NOTES_FILE_NAME)
     else:
@@ -4010,7 +3973,7 @@ def _skip_steps(run: _Run, names: Sequence[str]) -> None:
         _SCHEMA_STEP in names
         and run.document is not None
         and run.schema_source is not None
-        and (run.config.output_folder / SCHEMA_NOTES_FILE_NAME).is_file()
+        and publication._schema_indexed()
     ):
         plan = plan_schema(
             run.document, config=run.config, quiet=True, source=run.schema_source
@@ -4254,6 +4217,32 @@ async def _survey(
             step.end("reused")
             return run.survey
 
+        steps = [
+            _survey_estimate(config=config, facts=run.facts, reused=False)
+            if plan is None
+            else plan.estimate(config)
+        ]
+        if _EXTRACTION_STEP in follows:
+            steps.append(
+                _extraction_before_survey(
+                    config=config, facts=run.facts, selected=run.selected
+                )
+            )
+        if _BREAKS_STEP in follows:
+            steps += _after_pages(
+                config=run._estimate_config(pause=False),
+                facts=run.facts,
+                follows=follows,
+                source=run.schema_source,
+                survey=None,
+                to_extract=run.selected,
+            )
+        await _ask_before_spending(
+            confirm=confirm,
+            reason="Survey of the selected PDF",
+            run=run,
+            steps=steps,
+        )
         async with _step_model(
             choice=config.survey_model,
             pdf=run.pdf,
@@ -4261,28 +4250,6 @@ async def _survey(
             step=_SURVEY_STEP,
             step_settings=config.advanced.survey,
         ) as model:
-            steps = [
-                _survey_estimate(config=config, facts=run.facts, reused=False)
-                if plan is None
-                else plan.estimate(config)
-            ]
-            if _EXTRACTION_STEP in follows:
-                steps.append(
-                    _extraction_before_survey(
-                        config=config, facts=run.facts, selected=run.selected
-                    )
-                )
-            if _BREAKS_STEP in follows:
-                steps += _after_pages(
-                    config=run._estimate_config(pause=False),
-                    facts=run.facts,
-                    follows=follows,
-                    source=run.schema_source,
-                    survey=None,
-                    to_extract=run.selected,
-                )
-            estimate = _estimate_cost(config=config, guard=run.guard, steps=steps)
-            await _ask_before_spending(confirm=confirm, estimate=estimate, run=run)
             await run.guard._plan(
                 jobs=(
                     _Job(agent="surveyor")._pending(verify=config.verify_survey)
@@ -4376,7 +4343,7 @@ async def _translation(
         # of the review and report if planning itself fails.
         run.document = None
         plan = plan_translation(document, config=config)
-        if run.guard._grant is not None:
+        if run.guard._grant is not None and not plan.asks_model:
             await run.guard._revise(
                 _planned_translation_estimate(plan, config=config),
                 reason="Translation with the assembled text",
@@ -4576,7 +4543,7 @@ async def _write_report(record: RunRecord, *, run: _Run) -> Path | None:
                 partial(
                     render_pages,
                     output_folder=run.config.output_folder,
-                    pdf_sha256=run.pdf.sha256,
+                    snapshot=worker._snapshot,
                 )
             )
             # The worker waits for pending writes on exit, even on cancellation.
@@ -4587,7 +4554,6 @@ async def _write_report(record: RunRecord, *, run: _Run) -> Path | None:
     except (OSError, OutputError, PdfError, RuntimeError, ValueError):
         logger.error("The report could not be written.")
         return None
-    publication._check_report(run.config.output_folder)
     logger.info("Report written: {path}", path=path)
     return path
 
@@ -4630,16 +4596,7 @@ def load_run(output_dir: Path, *, recover_obscured: str | None = None) -> RunRes
     """
 
     with publication.inspection(output_dir, digest=recover_obscured) as folder:
-        result = _load_result(folder)
-        if publication._stale_schema(folder):
-            result.schema_notes = None
-            result.domain = None
-            result.domain_coverage = None
-            if result.record is not None and any(
-                SCHEMA_NOTES_FILE_NAME in step.outputs for step in result.record.steps
-            ):
-                result.record = None
-        return result
+        return _load_result(folder)
 
 
 async def run_assembly_step(
@@ -4729,8 +4686,7 @@ async def run_estimate(*, config: Config) -> CostEstimate:
         If the PDF is empty, password-protected or cannot be opened.
     """
 
-    pdf = await _open(config=config, read_only=True)
-    selected = _selected_pages(config=config, pdf=pdf)
+    pdf, selected = await _open(config=config, read_only=True)
     source = None if config.document_only else resolve_schema_source(config)
     facts = await measure_facts(
         output_folder=config.output_folder,
@@ -4787,9 +4743,7 @@ async def run_estimate(*, config: Config) -> CostEstimate:
         steps += _after_pages(
             config=config, facts=facts, source=source, survey=None, to_extract=selected
         )
-    estimate = _estimate_cost(config=config, steps=steps)
-    publication._check_schema()
-    return estimate
+    return _estimate_cost(config=config, steps=steps)
 
 
 async def run_extraction_step(
@@ -4860,7 +4814,7 @@ async def run_measure(*, config: Config) -> PdfFacts:
         If the PDF is empty, password-protected or cannot be opened.
     """
 
-    pdf = await _open(config)
+    pdf, _ = await _open(config=config, select_pages=False)
     _prepare_folder(config.output_folder)
     _warn_other_pdf(folder=config.output_folder, sha256=pdf.sha256)
     return await measure_facts(
@@ -5003,8 +4957,7 @@ async def run_pipeline(
         answer for a batch of texts or translations.
     """
 
-    pdf = await _open(config)
-    selected = _selected_pages(config=config, pdf=pdf)
+    pdf, selected = await _open(config)
     folder = config.output_folder
     source = None if config.document_only else _schema_selection(config)
     publication._plan_write(folder / RUN_FILE_NAME)
@@ -5020,7 +4973,7 @@ async def run_pipeline(
     )
     run.projects = not (config.document_only or config.schema_only)
     run.schema_source = source
-    with collect_warnings() as collected, _guard_schema(run, record=True):
+    with collect_warnings() as collected:
         run.warnings = collected
         _warn_other_pdf(folder=folder, sha256=pdf.sha256)
         write_model_atomic(
@@ -5034,8 +4987,6 @@ async def run_pipeline(
                     _ASSEMBLY_STEP if config.translate_to is None else _TRANSLATION_STEP
                 )
             status = await _steps(run, confirm=confirm, last=last, pause=config.pause)
-        except publication._SchemaChanged:
-            raise
         except (BudgetExceededError, SpendDeclinedError) as error:
             await _finish(run, error=error, status="stopped")
             raise
@@ -5054,7 +5005,7 @@ async def run_pipeline(
             domain=run.domain,
             domain_coverage=run.domain_coverage,
             facts=run.facts,
-            ledger=read_ledger(publication.root(folder) / LEDGER_FILE_NAME).entries,
+            ledger=run.guard._journal._ledger.entries,
             output_dir=folder.resolve(),
             pages=[run.pages[index] for index in sorted(run.pages)],
             record=record,
@@ -5130,9 +5081,8 @@ async def run_projection_step(
         config=config, decide_over_max_cost=decide_over_max_cost, with_schema=True
     )
     run.projects = True
-    with _guard_schema(run, record=False):
-        await _steps(run, confirm=None, last=_PROJECTION_STEP, pause=False)
-        return run.domain
+    await _steps(run, confirm=None, last=_PROJECTION_STEP, pause=False)
+    return run.domain
 
 
 async def run_schema_step(
@@ -5201,9 +5151,8 @@ async def run_schema_step(
     run = await _open_run(
         config=config, decide_over_max_cost=decide_over_max_cost, with_schema=True
     )
-    with _guard_schema(run, record=False):
-        await _steps(run, confirm=None, last=_SCHEMA_STEP, pause=False)
-        return run.schema_notes
+    await _steps(run, confirm=None, last=_SCHEMA_STEP, pause=False)
+    return run.schema_notes
 
 
 async def run_survey_step(
@@ -5243,7 +5192,7 @@ async def run_survey_step(
         matches the survey's answer format.
     """
 
-    pdf = await _open(config)
+    pdf, _ = await _open(config=config, select_pages=False)
     _prepare_folder(config.output_folder)
     _warn_other_pdf(folder=config.output_folder, sha256=pdf.sha256)
     run = _new_run(
