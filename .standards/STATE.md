@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
-`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `TESTING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
+`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -27,9 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FAILURE` `From`: `REVIEWING_IMPLEMENTATION` `FailureType`:
-`IMPLEMENTATION` `Reason`:
-`F-044. Replacing a survey answer can leave its old range reviews in the forecast and stop a run below its spending limit.`
+`Kind`: `RESUME` `From`: `DEVELOPING` `FailureType`: `NONE` `Reason`:
+`DEV-083 recheck found no further major issues. Resume full independent reverification before implementation review.`
 
 ## Recovery
 
@@ -47,7 +46,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 `From`: `REVIEWING_IMPLEMENTATION` `Owner`: `DEVELOPING` `FailureType`:
 `IMPLEMENTATION` `Reason`:
 `F-044. Replacing a survey answer can leave its old range reviews in the forecast and stop a run below its spending limit.`
-`ResumeAt`: `REVIEWING_IMPLEMENTATION` `RerunThrough`: `NONE`
+`ResumeAt`: `REVIEWING_IMPLEMENTATION` `RerunThrough`: `TESTING`
 
 ## Outstanding Obligations
 

@@ -23,7 +23,7 @@ reviews in order, and the answer is not asked for again.
 import json
 
 from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
-from contextlib import asynccontextmanager
+from contextlib import AbstractContextManager, asynccontextmanager
 from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
@@ -33,12 +33,19 @@ from loguru import logger
 
 # Package Library
 from pydelity.config.schemas import Config, is_language_tag, standard_language_tag
-from pydelity.costs.budget import _progress_cost, _survey_estimate, _SurveyRequestSize
+from pydelity.costs.budget import (
+    _SURVEY_RANGES,
+    TYPICAL_OUTPUT_TOKENS,
+    TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS,
+    _progress_cost,
+    _survey_estimate,
+    _SurveyRequestSize,
+)
 from pydelity.costs.schemas import StepEstimate, _Job
 from pydelity.errors import ProviderError
 from pydelity.extracting.rendering import PdfWorker
 from pydelity.pipeline import current as publication
-from pydelity.providers.ledger_model import LedgerModel
+from pydelity.providers.ledger_model import LedgerModel, _fallback
 from pydelity.providers.profiles import PdfTransport
 from pydelity.providers.uploads import PdfAttachment
 from pydelity.review import CheckFailure, ReviewIssue, SurveyCheckName, SurveyHintName
@@ -123,6 +130,9 @@ _PAGE_TIED_CHECKS: tuple[SurveyCheckName, ...] = (
     "writing_direction",
 )
 
+# First and last page indexes, with the accepted original for a review only.
+type _Cut = tuple[int, int, SurveyOriginal | None]
+
 # The survey's file name in the output folder.
 SURVEY_FILE_NAME = "pdf_survey.json"
 
@@ -172,6 +182,52 @@ class _InRanges:
         self.step = step
         self.surveyor_attempts = 0
         self.transport: PdfTransport | None = None
+
+    def _estimate(
+        self,
+        *,
+        earlier: SurveyAnswer | None,
+        pending: Sequence[_Cut],
+        first_review: _SurveyRequestSize | None = None,
+    ) -> StepEstimate:
+        """Price the outstanding cuts using the latest available answer."""
+
+        step = self.step
+        context = _Context._from_step(step)
+        requests = [] if first_review is None else [first_review]
+        for start, end, reviewed in pending:
+            request = _range_text(
+                context,
+                cut_through=None if reviewed is None else reviewed.last_page_index,
+                earlier=earlier,
+                first=start,
+                last=end,
+            )
+            target = PdfRange._label(first=start, last=end)
+            if reviewed is not None:
+                answer = _clipped_proposal(
+                    reviewed, earlier=earlier, first=start, last=end
+                )
+                size = _review_size(
+                    answer=answer,
+                    config=step.config,
+                    job=_Job(agent=VERIFIER, target=target),
+                    page_count=end - start + 1,
+                    request=request,
+                )
+                # Until a correction arrives, carry this clipped proposal
+                # into the next review and any later producer prompts.
+                earlier = _joined(earlier=earlier, answer=answer, first=start)
+            else:
+                size = _producer_size(
+                    config=step.config,
+                    job=_Job(agent=SURVEYOR, target=target),
+                    page_count=end - start + 1,
+                    request=request,
+                    verify=step.config.verify_survey,
+                )
+            requests.append(size)
+        return _survey_estimate(config=step.config, requests=requests, split=True)
 
     def _keep(
         self,
@@ -225,8 +281,13 @@ class _InRanges:
         return _clipped_proposal(reviewed, earlier=self.so_far, first=first, last=last)
 
     async def _split(
-        self, *, first: int, last: int, reviewed: SurveyOriginal | None
-    ) -> list[tuple[int, int]]:
+        self,
+        *,
+        first: int,
+        last: int,
+        reviewed: SurveyOriginal | None,
+        review_targets: Sequence[str | None] = (),
+    ) -> list[_Cut]:
         """Price both ranges with the context available before the first answer."""
 
         step = self.step
@@ -234,38 +295,11 @@ class _InRanges:
         if first or last != step.pdf.page_count - 1:
             target = PdfRange._label(first=first, last=last)
         parent = _Job(agent=SURVEYOR if reviewed is None else VERIFIER, target=target)
-        halves = _halves(first, last)
-        children = []
-        for start, end in halves:
-            _, prompts = _range_prompts(
-                _Context._from_step(step),
-                cut_through=None if reviewed is None else reviewed.last_page_index,
-                earlier=self.so_far,
-                first=start,
-                last=end,
-            )
-            answer = (
-                None
-                if reviewed is None
-                else self._review_answer(reviewed, first=start, last=end)
-            )
-            survey, review = _prompt_lengths(prompts, answer=answer, config=step.config)
-            job = _Job(
-                agent=parent.agent, target=PdfRange._label(first=start, last=end)
-            )
-            children.append(
-                _SurveyRequestSize(
-                    _job=job,
-                    page_count=end - start + 1,
-                    prompt_chars=survey if answer is None else None,
-                    verifier_chars=review if step.config.verify_survey else None,
-                )
-            )
+        halves = [(start, end, reviewed) for start, end in _halves(first, last)]
         await step.model._split(
-            children=_survey_estimate(
-                config=step.config, requests=children, split=True
-            ),
+            children=self._estimate(earlier=self.so_far, pending=halves),
             parent=parent,
+            review_targets=review_targets,
         )
         return halves
 
@@ -275,6 +309,7 @@ class _InRanges:
         first: int,
         last: int,
         reviewed: SurveyOriginal | None = None,
+        review_targets: Sequence[str | None] = (),
     ) -> None:
         """Ask about pages ``first`` to ``last`` in two ranges, cutting any too long.
 
@@ -291,6 +326,8 @@ class _InRanges:
             The last page, inclusive, after ``first``.
         reviewed
             An accepted answer when only the verifier needs smaller ranges.
+        review_targets
+            Pending reviews of the producer replaced by the first cut.
 
         Raises
         ------
@@ -299,16 +336,22 @@ class _InRanges:
         """
 
         step = self.step
-        pending = await self._split(first=first, last=last, reviewed=reviewed)
+        pending = await self._split(
+            first=first, last=last, review_targets=review_targets, reviewed=reviewed
+        )
         while pending:
-            start, end = pending.pop(0)
+            start, end, original = pending.pop(0)
             pages = await self.cut(start, end)
             error = (
-                await self.survey(pages)
-                if reviewed is None
-                else await self.review(pages, reviewed=reviewed)
+                await self.survey(pages=pages, pending=pending)
+                if original is None
+                else await self.review(pages=pages, reviewed=original)
             )
             if error is None:
+                if pending:
+                    await step.model._reprice_ranges(
+                        self._estimate(earlier=self.so_far, pending=pending)
+                    )
                 continue
             if start == end:
                 raise _cannot_cut(error) from error
@@ -319,7 +362,7 @@ class _InRanges:
                 pages=pages.label,
                 setting=step.config.survey_model.setting,
             )
-            pending[:0] = await self._split(first=start, last=end, reviewed=reviewed)
+            pending[:0] = await self._split(first=start, last=end, reviewed=original)
 
     def outcome(self, *, attempts: int) -> "_Outcome":
         """Return the survey so far as the survey's kept answer.
@@ -393,9 +436,10 @@ class _InRanges:
         )
         attachment = await attach(pdf=pages, step=step)
         try:
-            verified = await ask_verifier(
-                step, answer=answer, attachment=attachment, request=request
-            )
+            with _range_fallback(pages=pages, review=True):
+                verified = await ask_verifier(
+                    answer=answer, attachment=attachment, request=request, step=step
+                )
         except ProviderError as error:
             if not error.context_window_exceeded:
                 raise
@@ -409,7 +453,9 @@ class _InRanges:
         )
         return None
 
-    async def survey(self, pages: PdfRange) -> ProviderError | None:
+    async def survey(
+        self, pages: PdfRange, *, pending: list[_Cut]
+    ) -> ProviderError | None:
         """Survey the range, and have the verifier review it when it is on.
 
         When the verifier's request about the range is too long, the verifier
@@ -419,12 +465,15 @@ class _InRanges:
         ----------
         pages
             The range's pages, cut from the PDF.
+        pending
+            Later ranges whose prices depend on this answer. If the verifier
+            needs smaller ranges, its reviews go first.
 
         Returns
         -------
         ProviderError | None
-            The provider's error when the survey's request was too long, or ``None``
-            when the range's answer was kept.
+            The error for a survey request that was too long, or ``None`` when
+            the answer was kept or queued for review.
 
         Raises
         ------
@@ -441,7 +490,8 @@ class _InRanges:
             step, cut_through=None, earlier=self.so_far, pages=pages
         )
         try:
-            surveyed = await ask_model(step, request=request)
+            with _range_fallback(pages=pages, review=False):
+                surveyed = await ask_model(request=request, step=step)
         except ProviderError as error:
             if not error.context_window_exceeded:
                 raise
@@ -451,24 +501,48 @@ class _InRanges:
         )
         self.originals.append(original)
         self.surveyor_attempts += surveyed.attempts
+        proposed = _kept_answer(
+            answer=surveyed.answer, attempts=surveyed.attempts, verified=None
+        )
         if not step.config.verify_survey:
             self._keep(
-                _kept_answer(
-                    answer=surveyed.answer, attempts=surveyed.attempts, verified=None
-                ),
+                proposed,
                 original=original.record,
                 pages=pages,
                 request=request,
                 transport=surveyed.attachment.transport,
             )
             return None
-        try:
-            verified = await ask_verifier(
-                step,
-                answer=surveyed.answer,
-                attachment=surveyed.attachment,
-                request=request,
+
+        # Price the submitted proposal and the ranges it can affect before
+        # review. A kept correction can change the later prices again.
+        review = _review_size(
+            answer=surveyed.answer,
+            config=step.config,
+            job=_Job(agent=VERIFIER, target=pages.label),
+            page_count=pages.last - pages.first + 1,
+            request=request,
+        )
+        await step.model._reprice_ranges(
+            self._estimate(
+                earlier=_join_part(
+                    earlier=self.so_far,
+                    first=pages.first,
+                    kept=proposed,
+                    last=pages.last,
+                ),
+                first_review=review,
+                pending=pending,
             )
+        )
+        try:
+            with _range_fallback(pages=pages, review=True):
+                verified = await ask_verifier(
+                    answer=surveyed.answer,
+                    attachment=surveyed.attachment,
+                    request=request,
+                    step=step,
+                )
         except ProviderError as error:
             _raise_unless_cut(error, first=pages.first, last=pages.last)
             logger.info(
@@ -479,7 +553,7 @@ class _InRanges:
                 pages=pages.label,
                 setting=step.config.survey_model.setting,
             )
-            await self.each(
+            pending[:0] = await self._split(
                 first=pages.first, last=pages.last, reviewed=original.record
             )
             return None
@@ -613,25 +687,6 @@ class _Pending:
         return _Job(
             agent=SURVEYOR if self.part is None else VERIFIER,
             target=PdfRange._label(first=first, last=last) if bounds else None,
-        )
-
-    def size(self, inputs: SurveyInputs) -> _SurveyRequestSize:
-        """Measure one producer or a review with its known proposal."""
-
-        first, last = self._pages()
-        producer = verifier = None
-        if self.proposal is None:
-            producer = _length(prompts=self.request.prompts, schema=SurveyAnswer)
-        else:
-            review = self.request._review(
-                answer=self.proposal, instructions=inputs.instructions
-            )
-            verifier = _length(prompts=review, schema=SurveyVerdict)
-        return _SurveyRequestSize(
-            _job=self.job(inputs),
-            page_count=last - first + 1,
-            prompt_chars=producer,
-            verifier_chars=verifier,
         )
 
 
@@ -825,6 +880,18 @@ class _SurveyPlan:
     transport: PdfTransport | None = None
     pages: PdfRange | None = field(default=None, repr=False)
 
+    def _can_split_later(self) -> bool:
+        """Check saved ranges that a new answer or correction can invalidate."""
+
+        if not self.pending:
+            return False
+        job = self.pending[0]
+        _, last = job._pages()
+        return any(last < part.first < part.last for part in job.unit.parts) or any(
+            last < unit.original.first_page_index < unit.original.last_page_index
+            for unit in self.units
+        )
+
     def estimate(self, config: Config) -> StepEstimate:
         """Use a typical answer when a pending survey and review cover one range."""
 
@@ -843,26 +910,35 @@ class _SurveyPlan:
         requests = []
         for job in self.pending:
             first, last = job._pages()
-            if paired.get((first, last)) is not job.unit:
-                requests.append(job.size(self.context.inputs))
-            elif job.part is None:
-                producer, review = _prompt_lengths(
-                    config=config, prompts=job.request.prompts
+            together = paired.get((first, last)) is job.unit
+            if job.proposal is None:
+                size = _producer_size(
+                    config=config,
+                    job=job.job(self.context.inputs),
+                    page_count=last - first + 1,
+                    request=job.request,
+                    verify=together,
                 )
-                requests.append(
-                    _SurveyRequestSize(
-                        _job=job.job(self.context.inputs),
-                        page_count=last - first + 1,
-                        prompt_chars=producer,
-                        verifier_chars=review,
-                    )
+            elif together:
+                continue
+            else:
+                size = _review_size(
+                    answer=job.proposal,
+                    config=config,
+                    job=job.job(self.context.inputs),
+                    page_count=last - first + 1,
+                    request=job.request,
                 )
-        return _survey_estimate(config=config, requests=requests, split=True)
+            requests.append(size)
+        estimate = _survey_estimate(config=config, requests=requests, split=True)
+        if self._can_split_later():
+            return estimate._conditional(reasons=[_SURVEY_RANGES], verify=self.verify)
+        return estimate
 
-    def jobs(self) -> list[_Job]:
-        """List each producer and reviewer once, with its own page bounds."""
+    def forecast_inputs(self) -> list[tuple[_Job, SurveyAnswer | None]]:
+        """Keep each job with the earlier answer used to price its request."""
 
-        return [job.job(self.context.inputs) for job in self.pending]
+        return [(job.job(self.context.inputs), job.earlier) for job in self.pending]
 
     def replay(self) -> None:
         """Only an entirely settled selection can supply the saved profile."""
@@ -1279,22 +1355,20 @@ async def _finish_survey(
     attachment = None
     transport: PdfTransport | None = None
     while plan.pending:
-        previous = plan.jobs()
+        previous = plan.forecast_inputs()
         job = plan.pending[0]
         attachment = await _dispatch(job, attachment=attachment, plan=plan, step=step)
         transport = attachment.transport if attachment is not None else plan.transport
         plan.replay()
-        if plan.pending:
-            current = plan.jobs()
-            if (
-                current != previous[1:]
-                or job.part is None
-                or plan.pending[0].earlier != job.earlier
-            ):
-                await step.model._plan(
-                    estimate=plan.estimate(step.config),
-                    reason="Rechecking the remaining survey requests after an answer",
-                )
+        # A new producer supplies the review proposal. A correction can
+        # change a later prompt even when its page bounds stay the same.
+        if plan.pending and (
+            job.part is None or plan.forecast_inputs() != previous[1:]
+        ):
+            await step.model._plan(
+                estimate=plan.estimate(step.config),
+                reason="Rechecking the remaining survey requests after an answer",
+            )
     if plan.result is None or transport is None:
         raise RuntimeError("No completed survey.")
     return plan.result, transport
@@ -1577,12 +1651,25 @@ async def _page_cutter(
         yield cut
 
 
-def _prompt_lengths(
-    prompts: PromptPair, *, answer: SurveyAnswer | None = None, config: Config
-) -> tuple[int, int]:
-    """Size the survey and its review, including a known answer when available."""
+def _producer_size(
+    *, config: Config, job: _Job, page_count: int, request: SurveyRequest, verify: bool
+) -> _SurveyRequestSize:
+    """Use a typical answer for a review paired with its pending producer."""
 
-    shown = answer or SurveyAnswer(
+    if verify:
+        producer, reviewer = _prompt_lengths(config=config, prompts=request.prompts)
+    else:
+        producer = _length(prompts=request.prompts, schema=SurveyAnswer)
+        reviewer = None
+    return _SurveyRequestSize(
+        _job=job, page_count=page_count, prompt_chars=producer, verifier_chars=reviewer
+    )
+
+
+def _prompt_lengths(prompts: PromptPair, *, config: Config) -> tuple[int, int]:
+    """Measure both prompts before the surveyor has supplied an answer."""
+
+    shown = SurveyAnswer(
         artifacts=[],
         continuation_notes=[],
         labels=[],
@@ -1683,6 +1770,18 @@ def _range_answer(
                 ranges=sorted(ranges, key=lambda found: found.first_page_index),
             ),
         }
+    )
+
+
+def _range_fallback(*, pages: PdfRange, review: bool) -> AbstractContextManager[None]:
+    """Price only new cuts. Saved ranges already have jobs in the survey plan."""
+
+    return _fallback(
+        condition=_SURVEY_RANGES,
+        reason=f"Survey of {pages.label}",
+        typical=(
+            TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS if review else TYPICAL_OUTPUT_TOKENS
+        ),
     )
 
 
@@ -1963,15 +2062,47 @@ def _review_list(
     return issues
 
 
+def _review_size(
+    *,
+    answer: SurveyAnswer,
+    config: Config,
+    job: _Job,
+    page_count: int,
+    request: SurveyRequest,
+) -> _SurveyRequestSize:
+    """Measure a known proposal with the checks included in the review."""
+
+    prompts = request._review(
+        answer=answer, instructions=config.advanced.survey.instructions
+    )
+    return _SurveyRequestSize(
+        _job=job,
+        page_count=page_count,
+        prompt_chars=None,
+        verifier_chars=_length(prompts=prompts, schema=SurveyVerdict),
+    )
+
+
 async def _split_pending(job: _Pending, *, plan: _SurveyPlan, step: SurveyStep) -> None:
     """Retain unaffected neighbors when the provider needs a narrower cut."""
 
     first, last = job._pages()
     reviewed = None if job.part is None else job.unit.original
+    # Replacing the producer also replaces every review of its answer.
+    # A cut of one review leaves the other parts of the unit in place.
+    review_targets = []
+    if job.part is None:
+        review_targets = [
+            pending.job(plan.context.inputs).target
+            for pending in plan.pending
+            if pending.unit is job.unit and pending.part is not None
+        ]
     async with _page_cutter(step.pdf) as cut:
         ranges = _InRanges(step, cut=cut)
         ranges.so_far = job.earlier
-        await ranges.each(first=first, last=last, reviewed=reviewed)
+        await ranges.each(
+            first=first, last=last, review_targets=review_targets, reviewed=reviewed
+        )
     plan.transport = ranges.transport
     parts = [
         _Part(

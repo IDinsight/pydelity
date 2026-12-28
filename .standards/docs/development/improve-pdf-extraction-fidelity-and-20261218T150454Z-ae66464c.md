@@ -39,7 +39,9 @@ govern this assignment. The user approved this revision (plan SHA-256 prefix
 pause. After DEV-083 the user authorized DEV-084 only, then another pause.
 After DEV-084 the user authorized DEV-085 only, followed by a pause.
 The three maintenance steps are done. See the [combined checks](#dev-085--match-saved-outline-and-schema-reviews-to-the-submitted-answer)
-for the independent verification handoff.
+for the independent verification handoff. The later
+[survey budget correction](#survey-budget-correction) restored DEV-083
+and requires full reverification before implementation review resumes.
 The approvals and sequencing below record earlier work.
 
 **Earlier approved revision for stable files during a call**
@@ -28079,6 +28081,448 @@ or with a capped unknown price, and 19 sends and rows for the expensive
 a correction growing two translation calls to four with no retries, refusal
 before the additional work, and resume. Compare actual request sizes for
 PDF and text where available. Reconcile the CLI, Python, receipts and totals.
+
+#### Survey budget correction
+
+[F-044](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-044) affects AC-027 and AC-028.
+Frame 2 from `REVIEWING_IMPLEMENTATION` reopened only DEV-083 under its
+existing approval. A single surveyor request can have several reviews of
+smaller page ranges. When the surveyor request failed, the grant removed
+only a review with the same target. Matching the new labels would still
+miss four one-page reviews replaced by two two-page reviews.
+
+In `surveying/survey.py`, `_split_pending` selects pending reviews by
+identity of the producer unit being replaced. Only the first cut receives
+those targets. `providers/ledger_model.py` forwards them to the spending
+guard. In `costs/budget.py`, the grant removes their prices from both
+forecasts before installing the replacements and checking the cap under
+the existing lock. A cut of one review or a further cut uses its own
+target. Chains still replace only their own windows. Full replanning and
+ordinary saved-review reuse already replace their respective forecasts.
+Request identity, holds, retries, receipts, persistence and permission to
+dispatch are unchanged.
+
+**Developer checks on the correction**
+
+From `/Users/tzz/Projects/private/idi/pydelity` on `tz6/evals`, Python
+3.13.9 on macOS. Clean entry at `b47e77242995f0c1d95ee72e868eee365a85cf93`.
+Source and tests matched the last assessment at `484b6fd` (Git trees
+`556adc2b` and `6a265c00`). SHA-256 prefixes for the incoming plan,
+verification, review and state were `358abc5c04462167`, `e61a367f33579b89`,
+`cc86aa559cada76c` and `ef035b89817ff767`. Scope, design and context still
+match `3b46a2b06efc5746`, `aa5ba83f3892c6d4` and `3ca8d32462a98cf7`.
+SHA-256 of `git diff HEAD -- src` on the checked worktree was
+`1edddfd7b599c178319c45e3deee538980809301b66dd19f1d251afc57f4af4c`.
+Project references loaded — `NONE`.
+
+Ran `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -c`
+with inline checks using the [review setup](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#commands-for-the-maintenance-review).
+Used temporary blank PDFs, dummy credentials and loopback stand-ins with
+external sockets and supplementary rendering blocked. All amounts below
+are simulated USD.
+
+- Before and after, ran the six public cases from the review and three
+  caps around 0.641740. Traced `_Grant._split`. With two earlier reviews,
+  the incorrect total was 0.921510. With four it was 1.093500. Both
+  stopped twice. Now both leave four replacement jobs totaling 0.569740,
+  plus prior spend of 0.072 or 0.120. At 0.75 and 0.86, respectively,
+  each reached the usual pause. Each recorded four new responses.
+  Ledger totals were 0.168 and 0.216. Repeats sent nothing.
+- A cap of 0.641739 stopped twice before either child, with a warning
+  of 0.641740. At 0.641740 and 0.641741 both ranges and their reviews
+  ran. Restarting the stopped case at the exact cap worked. The single
+  earlier review with equal prior spend gave the same boundary. With
+  no producer split, both smaller reviews still ran.
+- The CLI asked once for ordinary consent. Only the lower cap required
+  the additional question. Declining gave exit 3. At equality it exited
+  0. With pauses off, the warning included 2.0224455 for later steps
+  and stopped at 2.6641855 against 2.6641845. The first combined
+  diagnostic kept a closed CLI log stream. Removed the temporary handler
+  after each CLI call and repeated cleanly.
+- Compared each pending job and price with the old and new page bounds
+  across five seven- and eight-page cases. The first split of two saved
+  producers retired two reviews and kept the other three jobs. With
+  narrower reviews it retired four and kept five. A review cut alone
+  kept three sibling reviews. Recursive cuts of seven pages retired all
+  seven old reviews, then only each affected child. Verification off
+  sent no reviews. Checked each admission, saved ranges, unique receipts,
+  reload and free repeats. A failing first child with one retry gave
+  producer attempt counts of two and one, with five new receipts.
+- In the two- and four-review cases, challenged admission before or after
+  each child. All 25 attempts without split authority, with an obsolete
+  target, as duplicates or beyond the retry limit were refused without
+  changing the forecast or attempts. On Claude Opus 5.5, GPT-6.3 Astra
+  and Gemini 4 Neon, refusing at 0.01 and reverting to the original
+  settings sent nothing. Replacing four reviews then sent four successful
+  requests per provider. All charges reconciled. The AL3 control for
+  [F-039](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-039)
+  still planned 23, 2 and 0 requests and sent 8, 4 and 0. The second
+  confirmation disclosed the possible increase.
+- Ran the [guarded suite](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#commands-for-the-maintenance-review)
+  with the temporary plugin named `survey_guard`, four workers and seed
+  484. All 703 permitted tests passed with 47 warnings in 153.43 s.
+  Checked all 106 installed source paths. Passed
+  `.venv/bin/ruff check --no-cache --output-format concise`,
+  `.venv/bin/ruff format --no-cache --check` and
+  `.venv/bin/ty check examples scripts src tests --output-format concise`
+  on `examples scripts src tests`, plus
+  `.venv/bin/interrogate -c /dev/null -f 100` on the three changed
+  modules (100%). Gate checks use `git diff --check HEAD`,
+  `git diff --cached --check`, `markdownlint-cli2 --no-globs` on this
+  plan and state, and `node .standards/bin/check.mjs`.
+
+**Run the offline example**
+
+Run from the repository root with the installed development environment.
+The columns show the cap, run status, over-limit projections, new successful
+requests and total simulated spend. Expect `0.641739 stopped [0.64174] 0 0.072`,
+`0.641740 paused [] 4 0.168` and `0.86 paused [] 4 0.216`.
+The next two rows compare planned and sent requests after an instruction
+change and an unchanged repeat. Expect `single pages 8 8` and
+`single pages 0 0`. The last case carries a longer answer into page two.
+At a cap of 0.443 expect `longer stopped [0.44456] 2`. All requests go to
+local stand-ins at no cost.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u - <<'PY'
+# Begin survey budget check
+import sys
+import tempfile
+import warnings
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
+
+def local(event, args):
+    if event == "socket.connect":
+        address = args[1]
+        if not isinstance(address, tuple) or address[0] not in ("127.0.0.1", "::1"):
+            raise RuntimeError("Local stand-ins only")
+
+sys.addaudithook(local)
+import pytest
+from loguru import logger
+import pydelity
+from pydelity.extracting import rendering
+from tests import conftest as fixtures
+
+def forbidden(*args, **kwargs):
+    raise AssertionError("Recovery disabled")
+
+rendering.replay = rendering._supplement = forbidden
+with ExitStack() as stack:
+    tmp = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+    patch = stack.enter_context(pytest.MonkeyPatch.context())
+    isolated = contextmanager(fixtures._no_provider_access.__wrapped__)
+    providers = contextmanager(fixtures.mock_providers.__wrapped__)
+    stack.enter_context(isolated(patch, tmp))
+    start = stack.enter_context(providers(patch))
+    logger.disable("pydelity")
+    warnings.filterwarnings("ignore", message=".*max_cost.*")
+    pdf = fixtures.blank_pdf.__wrapped__()(4)
+    opts = dict(check_retries=0, effort="low", max_output_tokens=2000, verify=True)
+    new = {"survey": dict(opts, instructions="Use the new guidelines.")}
+    for old_size, cap in [(2, "0.641739"), (2, "0.641740"), (1, "0.86")]:
+        folder = f"survey-{cap}"
+        changed = False
+        def reject(size):
+            if changed:
+                return size.pdf_pages > 2
+            return size.agent == "verifier" and size.pdf_pages > old_size
+
+        mock = start(answers=[fixtures.survey_answer.__wrapped__()()],
+                     survey_verdicts=[fixtures.survey_verdict.__wrapped__()()],
+                     too_long=reject)
+        pydelity.survey(pdf, advanced={"survey": opts}, output_dir=folder)
+        changed = True
+        before = len(mock.requests)
+        try:
+            pydelity.run(pdf, advanced=new, max_cost=cap, output_dir=folder)
+        except pydelity.BudgetExceededError:
+            pass
+        saved = pydelity.load(folder)
+        warnings_seen = [w.details["projected_usd"] for w in saved.record.warnings
+                         if w.code == "max_cost_exceeded"]
+        paid = sum(r.route == "model" and r.status == 200 for r in mock.requests[before:])
+        print(cap, saved.record.status, warnings_seen, paid, saved.accounting.cost_usd)
+
+    folder = "single-pages"
+    mock = start(answers=[fixtures.survey_answer.__wrapped__()()],
+                 survey_verdicts=[fixtures.survey_verdict.__wrapped__()()],
+                 too_long=lambda size: size.pdf_pages > 1)
+    pydelity.survey(pdf, advanced={"survey": opts}, output_dir=folder)
+    for _ in range(2):
+        before = len(mock.requests)
+        estimate = pydelity.estimate(pdf, advanced=new, output_dir=folder)
+        pydelity.survey(pdf, advanced=new, max_cost="30", output_dir=folder)
+        sent = sum(r.route == "model" for r in mock.requests[before:])
+        print("single pages", estimate.steps[0].planned_requests, sent)
+
+    pdf = fixtures.blank_pdf.__wrapped__()(2)
+    answer = fixtures.survey_answer.__wrapped__()
+    mock = start(answers=[answer(notes=["Long notes for the next page. " * 180]),
+                          answer()],
+                 survey_verdicts=[fixtures.survey_verdict.__wrapped__()()],
+                 input_tokens=18000, output_tokens=2000,
+                 too_long=lambda size: size.pdf_pages > 1)
+    try:
+        pydelity.run(pdf, advanced=new, max_cost="0.443", output_dir="longer")
+    except pydelity.BudgetExceededError:
+        pass
+    result = pydelity.load("longer")
+    projected = [w.details["projected_usd"] for w in result.record.warnings
+                 if w.code == "max_cost_exceeded"]
+    print("longer", result.record.status, projected, len(result.ledger))
+# End survey budget check
+PY
+```
+
+**Full Developer gate and independent verification**
+
+All 85 approved steps are done. The restored DEV-083 guarantee preserves
+DEV-084 and DEV-085. No new dependency, material plan change, user
+question or outstanding obligation. Keep locked `tony`, `STEPWISE`,
+`AFTER_IMPLEMENTATION` and no increment. The shared spending code changed
+after the [last assessment](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#three-regression-risk-areas).
+Frame 2 needs full independent Tester reverification through `TESTING`.
+Recheck both sides of the cap, disjoint reviews, siblings, later steps,
+retry and restart alongside the three risk areas. After the full Tester
+gate, resume `REVIEWING_IMPLEMENTATION` for independent reassessment of
+[F-044](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-044).
+Keep frame 1 through that review before returning to `DOCUMENTING` for
+AC-035. Preserve the earlier 43 resolutions, scenario limits and O-9.
+
+These are implementation checks. No new Python 3.14, Windows, CI or live
+billing evidence. Excluded the six replay and four permission cases.
+No live calls, spending, obscured-content recovery, formal test or report
+edits, changes to retained PDFs or runs, staging or commit.
+
+#### Major-issue recheck before independent testing
+
+Frame 3 from `TESTING` reopened DEV-083 under its existing approval.
+There was no intervening Tester work. The earlier
+[F-044](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-044)
+checks covered retirement, limits, retries and unchanged reuse. They left
+two questions open. Can a later instruction change dispatch the saved
+one-page ranges? Can a correction make a previously reusable range need
+a split? Both affected AC-027 and AC-028.
+
+**Cause and correction**
+
+The survey must distinguish priced jobs, dependent work and new cuts
+through estimation, replanning and dispatch. The provider wrapper inferred
+a new cut from the presence of PDF bounds. With only one-page jobs the
+estimate correctly omitted the split condition, so the grant refused the
+first priced request. Separately, the estimate considered only pending
+sizes. An earlier correction could invalidate a larger saved request.
+The grant then allowed that request but refused its necessary split.
+
+- `surveying/survey.py` now marks new survey and verifier cuts where they
+  happen. `providers/ledger_model.py` uses the existing explicit fallback
+  context. `costs/budget.py` requires a priced child for a survey split.
+  A planned range uses its pending job. Transport replacement still
+  requires an earlier attempt. Chain windows retain their own checks.
+- The survey estimate discloses potential cuts of later multi-page
+  reviews of the same producer and later multi-page producers. It adds
+  no speculative jobs or prices. Replanning and splitting still check
+  the updated forecast before sending. No change to public APIs, saved
+  formats, request fingerprints, retry allowances or reservations.
+
+**Developer evidence**
+
+Same checkout, interpreter, isolated inline command and restrictions as
+above. The prior source diff was `1edddfd7b599c178` by SHA-256 prefix.
+Incoming plan and state were `e9ed4f6c390d0345` and `772fb1088236926d`.
+Scope, design, context, verification and review hashes still match the
+previous check. Project references loaded — `NONE`. Final SHA-256 of
+`git diff HEAD -- src` at `b47e772` was
+`70de038703bd6bf7e8bf2b7335ea65064df59515de9ab578c8bdcfb0f3d48538`.
+
+- Four pages, whole producer and two reviews, then a change requiring
+  one-page cuts. A further change originally failed twice with eight
+  requests planned, zero sent and a simulated USD 30 cap. Also reproduced
+  with four one-page producers and verification off. Now the two cases
+  send eight and four respectively. Unchanged repeats send zero. Two-page
+  saved producers and reviews still send four when changed.
+- Changed only the verifier prompt for page index 1 in memory. Used two
+  two-page producers with one-page reviews. The estimate kept one job.
+  A pass sent only that review. A corrected note refreshed the later
+  producer. When it exceeded context, the earlier code stopped after
+  the correction and rejection. Now it completes with two child producers
+  and reviews. Under one producer with review sizes 1, 1 and 2 the same
+  correction split only the last review. A lone final one-page review
+  disclosed no split. Reloaded repeats sent nothing.
+- In the dependent producer case, prior spend of 0.144 plus the review
+  at 0.024 and new jobs at 0.415930 gave 0.583930. At 0.583929 neither
+  child ran. At equality both ran with reviews. Six attempts to mark
+  pending jobs as cuts were refused without changing the grant.
+- Expired the whole upload and then the first one-page upload separately
+  for each role during new cuts and planned refreshes on all three
+  provider stand-ins. Observed 404 or 403 then successful replacement.
+  Each refresh recorded eight responses, no unresolved attempts and no
+  requests on repeat. A 0.01 cap prevented all traffic.
+- Repeated the nine cap cases, five range layouts, CLI and later costs,
+  retry, translation growth, three-provider controls and 25 invalid
+  admissions above after changing the shared guard. All passed. Early
+  probes shared a patched function name or simulated stale reviews during
+  publication. Isolated the patches and confirmed the results with real
+  fingerprint comparison and publication. Ran the updated offline example
+  above from the repository root. All five rows matched.
+- Repeated the guarded suite with the same exclusions, four workers
+  and seed 484. 703 passed with 47 warnings in 150.12 s. All source paths
+  matched. The same Ruff, format, ty and interrogate commands passed.
+  No new evidence for the ten excluded cases, other platforms, Python
+  3.14, CI or live billing. No spending, obscured-content recovery,
+  edits to retained runs, PDFs, tests or reports, staging or commit.
+
+All 85 steps are done. No material plan revision, unresolved question or
+obligation. Resume full independent Tester reverification on frame 2.
+Include changed instructions after splitting, dependent producer and
+review cuts, disclosure, both sides of the revised cap and expired uploads
+alongside the earlier scenarios. Keep the independent implementation
+review before frame 1 returns to documentation.
+
+#### Repricing after a changed earlier answer
+
+The next user recheck returned from `TESTING` on a new frame 3. No
+independent work intervened. The preceding checks covered changed jobs
+and disclosures. They did not establish that an unchanged job label
+retained the right price when the text carried into it changed. DEV-083
+reopened under its existing approval for AC-027 and AC-028.
+
+**Cause and correction**
+
+- Saved replay compared the next request's input with the input of the
+  request just answered. When a correction restored an earlier answer,
+  the next request could keep the wrong price. Compare each remaining
+  job with its own previously priced input. Still refresh after a new
+  producer supplies the actual proposal.
+- A live cut priced both halves before receiving the first answer.
+  Updating the current reservation left later prices unchanged. Nested
+  reviews could also use a previous producer's text for a later part
+  of the new proposal. In `surveying/survey.py`, share producer and review
+  sizing with saved replay. Carry the clipped proposal forward until the
+  verdict is known. Put narrower reviews ahead of later producers in
+  the same queue so each correction updates all affected child prices.
+- `providers/ledger_model.py` forwards the revised estimate.
+  `costs/budget.py` updates only existing unsent split jobs under the
+  spending lock. It cannot add, drop or restart work. Recheck the
+  remaining forecast when other revised jobs follow. For a lone job
+  the impending reservation already checks the actual request and
+  remaining spend. Assembly replaces its chain forecast explicitly.
+  Translation rebuilds later plain requests after selecting its answers.
+  Neither uses the survey comparison. No public or file format changes.
+
+**Developer checks**
+
+Same root, branch, HEAD, Python, isolated inline command, fixture setup
+and restrictions as above. Incoming SHA-256 prefixes were `70de038703bd6bf7`
+for the source diff, `acf90f195f3d0c5d` for the plan and `04766b3032258a0a`
+for state. Project references loaded — `NONE`. SHA-256 of
+`git diff HEAD -- src` on the corrected tree was
+`0c4c938e187921cbe28612ead59678148040bf9d3e04ca0dd16eab2b1163c727`.
+All amounts below are simulated USD.
+
+- Saved three one-page producers and reviews. Changed instructions
+  and had the middle verifier restore the first answer, alternating
+  an empty note list and the long note in the offline example. Used
+  input and output counts of 16,000 and 2,000 for the first three
+  responses, 24,000 and 2,000 for the fourth, then 3,000 and 360.
+  After 0.592 in charges the shortened plan projected 0.800230.
+  Previously it stopped at 0.801 with a warning of 0.805805. The longer
+  plan projected 0.813740 but sent two requests at 0.810. The ledger
+  did not exceed either cap. Now the shorter case completes and the
+  longer stops before page three. Both stopped 0.000001 below their
+  revised forecasts and passed at equality. Compared every job and price
+  to a fresh estimate at admission. Repeat or return to the retained
+  selection sent nothing.
+- Matched a fresh two-page split to a saved one with the same available
+  budget after prior spend. With 0.443 available the fresh path formerly
+  continued at 0.437185 while the saved path stopped at 0.444560.
+  Both now stop after one response at 0.440 and after two at 0.443
+  and 0.444559. Both complete at 0.444560. This last boundary uses the
+  actual reservation after an unchanged verdict. The trace initially
+  assumed a grant existed before consent and the diagnostic originally
+  expected another plan check there. Corrected both probe assumptions.
+- With two two-page producers and one-page reviews, correcting the first
+  part updated the other review and both later prices together. At 0.680
+  the run stopped after two responses with a forecast of 0.687315. At
+  equality it completed. Shortening the second proposal passed at 0.724.
+  Lengthening it stopped at 0.730 and passed at 0.735390. Confirmed order,
+  charges, reload and unchanged repeats.
+- Forced context rejection on the retry after a paid invalid answer.
+  Checked both agents on planned and nested cuts. Counted each response
+  once. At 0.665739 the paid attempt remained in the ledger and no child
+  ran. At 0.665740 both children and reviews ran. Across 14 revisions
+  rejected 101 invalid changes to target, stage, model, readiness or
+  uniqueness without mutating the grant. Repeated the previous
+  boundary, nested, CLI, provider, transport, translation and invalid
+  admission checks. Ran the six-row example above. All matched.
+- The first guarded suite found one regression. A lone remaining request
+  after an unexpectedly expensive response reported a plan warning.
+  Preserved the reservation warning and confirmed the original stop
+  before dispatch. The five files in Self-Check passed with the temporary
+  guard, seed 484 and one process (72 tests, 9 warnings). The full
+  guarded suite on the final source used four workers and the same seed.
+  All 703 permitted tests passed with 47 warnings in 149.20 s.
+  Ruff, format, ty and 100% interrogate coverage passed with the commands
+  above.
+
+All 85 steps are done. No change to approval, obligations, exclusions or
+platform limits. No spending, live requests, obscured-content recovery,
+changes to retained PDFs or runs, formal tests or reports, staging or
+commit. Resume independent full Tester reverification on frame 2.
+Include prices with unchanged labels, restored answers, nested cuts,
+paid retries and the separate plan and reservation warnings. Keep the
+fresh implementation review before documentation.
+
+#### Survey results, interruption and spending consent
+
+The next requested Developer review used a new frame 3 before Tester
+began. The preceding checks established price and admission behavior.
+This pass checked whether the shared queue changed the saved evidence,
+leaked one run's split permission to another, or invalidated the wrong
+downstream work. Same checkout, interpreter, temporary blank PDFs,
+loopback providers and guards as above. Used
+`env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -c`
+from the repository root with the following inline fixture checks.
+The incoming plan and state SHA-256 prefixes were `6dee16fde1dbc6f4` and
+`5cb9a1626b0e09dd`. Project references loaded — `NONE`.
+
+- On seven pages, compare fresh execution with saved producer and
+  verifier limits of 7 and 2, 4 and 2, and 3 and 1 pages. Change
+  instructions and enforce 3 and 1 in all four runs. Keep corrections
+  at indexes 0 and 4 and reject the invalid one at 3. All four produced
+  the same ten successful requests in order and byte-identical
+  `pdf_survey.json` (SHA-256 prefix `a0de6a39d4d76d15`). Checked regions
+  on the proposal, numbering, rotation and direction on the profile,
+  reload and verification on, off and on without new requests.
+- Cancel `asurvey` between nested reviews while a separate folder runs
+  eight planned requests. Also reject a one-page review for exceeding
+  context. Both interrupted folders retained five confirmed responses
+  totaling 0.120 simulated USD, zero unresolved attempts and no partial
+  survey. Reverting to the prior settings was free. A 0.119 cap stopped
+  before any contact. Resuming to completion then repeating left 0.264.
+  No in-flight cancellation or new interrupted-charge guarantee assessed.
+- Run through assembly on four pages with one neighbor on either side.
+  A split with the same extraction inputs incurred only six survey
+  responses. Rotating page index 1 refreshed pages 0, 1 and 2 and two
+  breaks. Page 3 was reused. The ledger matched successful responses.
+  Each unchanged completed run made no additional requests.
+- With `arun_with_questions`, a nested correction at 0.280 raised the
+  projection to 0.687315 against 0.680. Acceptance and refusal each
+  asked once about the initial work and once about the limit. Refusal
+  retained two charges. Acceptance paused after six totaling 0.920.
+  A full run after a pause advances to extraction, so checked unchanged
+  survey reuse separately. Continuing to extraction and changing the
+  survey each required a new decision. Refusing sent no requests.
+
+No further major defect, redundant work or contradiction established.
+No implementation or formal test changes. The previous 703 passing
+tests and exclusions still apply to the identical source diff
+`0c4c938e187921cbe28612ead59678148040bf9d3e04ca0dd16eab2b1163c727`.
+All 85 steps remain done. No live calls, spending or recovery of obscured
+content. Resume independent full verification on frame 2, then the
+independent implementation review before documentation.
 
 ### DEV-084 — Group missing texts and saved reviews once
 

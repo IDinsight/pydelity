@@ -367,13 +367,16 @@ class _Grant:
         if condition in (_PDF_TRANSPORT, _TEXT_FALLBACK):
             if not any(previous == job for previous, _ in self._started):
                 raise _outside_plan()
-        elif job not in self._pending and job not in self._parts:
-            # The original bounds alone cannot authorize a retired split.
-            raise _outside_plan()
         elif condition == _SURVEY_RANGES:
-            if request.pages is None or job.agent not in ("surveyor", "verifier"):
+            if (
+                job not in self._parts
+                or request.pages is None
+                or job.agent not in ("surveyor", "verifier")
+            ):
                 raise _outside_plan()
         elif condition == _CHAIN_WINDOWS:
+            if job not in self._pending and job not in self._parts:
+                raise _outside_plan()
             self._check_window(job)
         else:
             raise _outside_plan()
@@ -537,6 +540,24 @@ class _Grant:
             }
         return changed
 
+    def _reprice_ranges(self, estimate: StepEstimate) -> bool:
+        """Update only unsent children of an already approved survey split."""
+
+        self._check_scope()
+        if (
+            self._step != "survey"
+            or estimate.name != self._step
+            or estimate.model != self._steps[self._step].model
+        ):
+            raise _outside_plan()
+        prices, later = self._prices(estimate)
+        if later or not prices.keys() <= self._parts.keys():
+            raise _outside_plan()
+        if all(self._parts[job] == price for job, price in prices.items()):
+            return False
+        self._parts.update(prices)
+        return True
+
     def _reviews(self, step: str) -> int:
         """Count each completed review once across retries and fallbacks."""
 
@@ -569,8 +590,14 @@ class _Grant:
         self._remaining[name] = estimate.model_copy(deep=True)
         return previous != estimate
 
-    def _split(self, parent: _Job, *, children: StepEstimate) -> StepEstimate:
-        """Add newly planned ranges or windows and retire any replaced review."""
+    def _split(
+        self,
+        parent: _Job,
+        *,
+        children: StepEstimate,
+        review_targets: Sequence[str | None] = (),
+    ) -> StepEstimate:
+        """Replace the affected reviews and price the new ranges or windows."""
 
         self._check_scope()
         step = self._steps[self._step]
@@ -587,7 +614,8 @@ class _Grant:
         prices, later = self._prices(children)
         if later:
             raise _outside_plan()
-        self._drop_review(page_index=parent.page_index, target=parent.target)
+        for target in review_targets or (parent.target,):
+            self._drop_review(page_index=parent.page_index, target=target)
         if condition == _CHAIN_WINDOWS and parent.target is not None:
             # A chain supplies its entire remaining forecast after each
             # change. Replace it under the same lock as the new prices.
@@ -1476,6 +1504,19 @@ class SpendGuard:
             if changed and estimate is not None:
                 await self._check_change([estimate], reason=reason)
 
+    async def _reprice_ranges(self, estimate: StepEstimate) -> None:
+        """Check revised split prices before reserving the next request."""
+
+        async with self._lock:
+            changed = self._approved()._reprice_ranges(estimate)
+            # The next reservation checks the actual request. A separate
+            # forecast matters when other changed prices will remain.
+            if changed and len(estimate._work) > 1:
+                await self._check_change(
+                    estimates=[estimate],
+                    reason="Rechecking survey ranges after an answer",
+                )
+
     async def _reuse_review(
         self, *, page_index: int | None, target: str | None
     ) -> None:
@@ -1497,11 +1538,19 @@ class SpendGuard:
             changed = self._approved()._refresh(estimate, following=following)
             await self._check_change(changed, reason=reason)
 
-    async def _split(self, parent: _Job, *, children: StepEstimate) -> None:
+    async def _split(
+        self,
+        parent: _Job,
+        *,
+        children: StepEstimate,
+        review_targets: Sequence[str | None] = (),
+    ) -> None:
         """Check the forecast before sending any new range or window."""
 
         async with self._lock:
-            estimate = self._approved()._split(children=children, parent=parent)
+            estimate = self._approved()._split(
+                children=children, parent=parent, review_targets=review_targets
+            )
             if estimate.name == "survey":
                 reason = "Splitting the survey into two page ranges"
             elif parent.agent == "verifier":

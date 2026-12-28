@@ -62,10 +62,7 @@ from pydantic_core import to_json
 from pydelity.config.schemas import Config
 from pydelity.costs.accounting import _Attempt
 from pydelity.costs.budget import (
-    _SURVEY_RANGES,
     PROMPT_CHARS_PER_TOKEN,
-    TYPICAL_OUTPUT_TOKENS,
-    TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS,
     SpendGuard,
     _outside_plan,
     _price,
@@ -1157,20 +1154,10 @@ class LedgerModel(WrapperModel):
         """Count each new window, range or replacement with its own retry allowance."""
 
         change = _FALLBACK.get()
-        pages = self._context.pdf_range
-        review = self._context.agent == "verifier"
-        if change is not None:
-            condition, reason, typical = change
-        elif pages is not None:
-            condition = _SURVEY_RANGES
-            reason = f"Survey of {pages.label}"
-            typical = (
-                TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS
-                if review
-                else TYPICAL_OUTPUT_TOKENS
-            )
-        else:
+        if change is None:
             return None
+
+        condition, reason, typical = change
         step = self._context.step
         if step not in ("assembly", "schema", "survey"):
             raise _outside_plan()
@@ -1194,7 +1181,7 @@ class LedgerModel(WrapperModel):
                 conditions=[],
                 model=self._choice.setting,
                 name=step,
-                verify=review,
+                verify=job.agent == "verifier",
                 work=[_RequestCost(expected_usd=price, job=job, reason=condition)],
             ),
             reason=reason,
@@ -1443,6 +1430,11 @@ class LedgerModel(WrapperModel):
             output=usage.output_tokens,
         )
 
+    async def _reprice_ranges(self, estimate: StepEstimate) -> None:
+        """Update the costs of pending survey ranges after an answer."""
+
+        await self._context.guard._reprice_ranges(estimate)
+
     async def _reuse_review(
         self, *, page_index: int | None = None, target: str | None = None
     ) -> None:
@@ -1461,10 +1453,18 @@ class LedgerModel(WrapperModel):
 
         return self._context.guard._approved()._reviews(self._context.step)
 
-    async def _split(self, parent: _Job, *, children: StepEstimate) -> None:
+    async def _split(
+        self,
+        parent: _Job,
+        *,
+        children: StepEstimate,
+        review_targets: Sequence[str | None] = (),
+    ) -> None:
         """Check newly planned ranges or windows before preparing the requests."""
 
-        await self._context.guard._split(children=children, parent=parent)
+        await self._context.guard._split(
+            children=children, parent=parent, review_targets=review_targets
+        )
 
     def _upper_bound(
         self,
