@@ -144,6 +144,7 @@ from pydelity.assembling.replay import (
     FinishedChain,
     PlannedChain,
     _kept_checks,
+    _saved_assembly_answers,
     chain_sources,
     plan_chain,
 )
@@ -2060,25 +2061,12 @@ def _outline_sources(
 ) -> dict[str, _PdfSubmission[OutlineAnswerFile]]:
     """Collect intact submissions, including those awaiting a required review."""
 
-    sources = {}
-    for path in sorted(folder.glob("outline-*.json")):
-        candidate = publication._page_result(model_type=OutlineAnswerFile, path=path)
-        if candidate is None:
-            if not quiet and publication.damaged(path):
-                warn(
-                    f"Cannot validate {path.name}. Asking for its answer again.",
-                    code="damaged_output",
-                    details={"file": f"{folder.name}/{path.name}"},
-                )
-            continue
-        file, records = candidate
-        if (
-            file.inputs.prompt_version == PROMPT_VERSION
-            and file.schema_version.partition(".")[0]
-            == ASSEMBLY_ANSWER_SCHEMA_VERSION.partition(".")[0]
-        ):
-            sources[file.fingerprint] = _PdfSubmission(file=file, records=records)
-    return sources
+    return {
+        file.fingerprint: _PdfSubmission(file=file, records=records)
+        for file, records in _saved_assembly_answers(
+            folder=folder, model_type=OutlineAnswerFile, quiet=quiet
+        )
+    }
 
 
 def _pages_as_text_issues(

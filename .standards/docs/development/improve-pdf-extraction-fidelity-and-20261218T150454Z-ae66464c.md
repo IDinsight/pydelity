@@ -28,7 +28,8 @@ and `STEPWISE`. The user authorized DEV-086 only. DEV-086 is done.
 The user then authorized DEV-087 only. DEV-087 is done.
 The user authorized DEV-088 only. DEV-088 is done.
 The user authorized DEV-089 only. DEV-089 is done.
-Await permission to start DEV-090.
+The user authorized DEV-090 only. DEV-090 is done.
+Await permission to start DEV-091.
 
 | Step | Approved change | What stays separate |
 | --- | --- | --- |
@@ -29423,7 +29424,7 @@ temporary outputs, dummy credentials and loopback stand-ins.
 
 ### DEV-090 — Discover saved chain and outline answers in the same order
 
-`Status`: `PENDING` `Depends On`: `DEV-075, DEV-076, DEV-085, DEV-088`
+`Status`: `DONE` `Depends On`: `DEV-075, DEV-076, DEV-085, DEV-088`
 `Acceptance`: `AC-010, AC-011, AC-012, AC-013, AC-014, AC-015, AC-023, AC-027, AC-028, AC-029, AC-030, AC-031, AC-033`
 
 **Goal**
@@ -29474,6 +29475,80 @@ change one heading or bookmark. Compare pending work, selected sources,
 joined units, omissions, estimate, resume and disconnected inspection.
 Repeat with no headings and with overwrite. Check warning order and that an
 unchanged ordinary repeat sends nothing.
+
+**Developer results**
+
+- The user authorized DEV-090 only after DEV-089 at `93b609c` on
+  `tz6/evals`. The source and test trees at entry were `e1cc5fb1` and
+  `00d5c254`. Only DEV-086 through DEV-089 differed from `dac60c2` in
+  those trees. SHA-256 of `git diff HEAD -- src` after this step starts
+  with `88ffc74a58a8eb3e`.
+- The chain and outline readers had identical path ordering, integrity,
+  warning and version checks. In `assembling/replay.py` the typed iterator
+  `_saved_assembly_answers` now reads one kind at a time in filename order.
+  It uses `publication._page_result` and keeps each gap in the request
+  history. Only a miss outside quiet mode calls `publication.damaged`.
+  An answer needs the same prompt version and schema major version.
+- `chain_sources` still validates cuts before assigning a fingerprint
+  and uses `_parts` to match each window to its requests. A later file
+  with invalid cuts cannot replace a usable chain. In `assembling/assembly.py`,
+  `_outline_sources` still indexes each eligible `_PdfSubmission`. The
+  two scans retain their order in `_plan_document`. No changes to request
+  selection, publication, schemas or other answer types.
+
+**Self-check evidence**
+
+From `/Users/tzz/Projects/private/idi/pydelity` on macOS with Python 3.13.9,
+ran the [guarded suite command](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#commands-for-the-maintenance-review)
+before and after with its final `tests` replaced by the four Self-Check
+paths under `tests/pydelity/`. Both runs passed 121 tests with 31 warnings.
+Used `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+with the same guards for comparisons. Used a temporary source copy for
+`dac60c2` and verified imports against each tree. The combined SHA-256
+prefixes for `replay.py` and `assembly.py` in that order were
+`4241410eed0b14fa` at `dac60c2`, `899be2b7806807f1` at `93b609c` and
+`608b34e49445d5a8` after the change.
+
+- All three revisions matched on 21 synthetic files in four combinations
+  of inspection and quiet mode (`f09a6aadf18e3c00`). Planning retained
+  three sources per kind and inspection retained two, excluding suspended
+  answers. Checked the paths, ordered keys and records, absent ownership,
+  malformed data, changed bytes, incompatible prompt and major versions,
+  compatible minor versions and invalid cuts. Ordinary scans reported
+  only the four damaged files in the same order with identical messages
+  and details. Quiet scans made no damage checks and issued no warnings.
+- Injected duplicate fingerprints at the reader boundary because normal
+  filenames depend on the fingerprint. The last eligible answer supplied
+  each value, including the missing final review (`69202efc6683750d`).
+  On the changed code, checked lazy reads, record identity and propagation
+  of `OutputError` from the second read for both types.
+- Used a four-page synthetic PDF with two overlapping windows, a text
+  outline request, a PDF review and one omitted heading. Nine runs each
+  matched on the Claude Opus 5.5 (`bcae4b166dfe38dd`), Gemini 4 Neon
+  (`272b3feb91de245a`) and GPT-6.3 Astra (`f369510e8c533c00`) stand-ins.
+  Removing only the last window's review hid the document on load and
+  required one reviewer. The first window stayed intact. Removing only
+  the outline review likewise needed one reviewer. Changing one bookmark
+  in the assembly inputs reran only the outliner and its review, including
+  the producer's PDF refusal and text fallback. Reverting sent no requests.
+- Five more runs with no headings on the Claude stand-in matched
+  (`f0e10ffac5b262be`). No outline request was made. Overwrite skipped both
+  scans when the folder was absent from the plan. Unchanged repeats sent
+  nothing. Compared estimates, selected files, request fingerprints,
+  joined units, omissions, review issues and assembly ledger costs. Load
+  with the PDF moved away and estimates left outputs unchanged.
+- Repeated the 17 restart checks before and after (`61513f2df4627d69`)
+  with the public scan and synthetic pages. Six cancellations and eight
+  preparation failures hid unchecked results. Three partial runs requested
+  only the missing page. Only unchanged break settings retained the first
+  break.
+- Passed `.venv/bin/ruff check --no-cache`,
+  `.venv/bin/ruff format --no-cache --check`, `.venv/bin/ty check` and
+  `.venv/bin/interrogate --generate-badge <tmp>` on both modules with
+  100% docstring coverage. Also passed `.venv/bin/ty check src`. Used
+  temporary outputs, dummy credentials and loopback providers only.
+  No spending or recovery of obscured content. Full Developer checks
+  and independent verification remain due after DEV-091.
 
 ### DEV-091 — Resolve forward references before discovering and describing models
 
@@ -29640,8 +29715,8 @@ assumed.
   Their applicability needs fresh assessment, especially for DEV-088.
   Earlier authorization does not cover this work.
 - The user approved this revision with locked `tony` and authorized
-  DEV-086, DEV-087, DEV-088 and DEV-089 separately. Pause after each
-  step while another remains.
+  DEV-086, DEV-087, DEV-088, DEV-089 and DEV-090 separately. Pause after
+  each step while another remains.
   DEV-090 uses the reader checked in DEV-088.
   The other steps have no new implementation dependency on each other.
   Pause after DEV-090 for permission to start DEV-091. Run the combined

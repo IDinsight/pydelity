@@ -774,6 +774,35 @@ async def _review(
     return part.model_copy(update={"verification": review})
 
 
+def _saved_assembly_answers[FileT: (ChainAnswerFile, OutlineAnswerFile)](
+    *, folder: Path, model_type: type[FileT], quiet: bool
+) -> Iterator[tuple[FileT, list[_Review | None]]]:
+    """Yield compatible chain or outline answers in filename order.
+
+    Keep gaps in each answer's request history. The caller checks the chain's
+    window boundaries or indexes the outline by fingerprint.
+    """
+
+    kind = "chain" if model_type is ChainAnswerFile else "outline"
+    for path in sorted(folder.glob(f"{kind}-*.json")):
+        candidate = publication._page_result(model_type=model_type, path=path)
+        if candidate is None:
+            if not quiet and publication.damaged(path):
+                warn(
+                    f"Cannot validate {path.name}. Asking for its answer again.",
+                    code="damaged_output",
+                    details={"file": f"{folder.name}/{path.name}"},
+                )
+            continue
+        file, records = candidate
+        if (
+            file.inputs.prompt_version == PROMPT_VERSION
+            and file.schema_version.partition(".")[0]
+            == ASSEMBLY_ANSWER_SCHEMA_VERSION.partition(".")[0]
+        ):
+            yield file, records
+
+
 def _shown(part: ChainWindow) -> str:
     """Render the original answer and its current findings for the reviewer."""
 
@@ -984,29 +1013,16 @@ def chain_sources(folder: Path, *, quiet: bool) -> dict[str, ChainSource]:
     """Read only owned, intact aggregates, including suspended candidates."""
 
     found = {}
-    for path in sorted(folder.glob("chain-*.json")):
-        candidate = publication._page_result(model_type=ChainAnswerFile, path=path)
-        if candidate is None:
-            if not quiet and publication.damaged(path):
-                warn(
-                    f"Cannot validate {path.name}. Asking for its answer again.",
-                    code="damaged_output",
-                    details={"file": f"{folder.name}/{path.name}"},
-                )
+    for file, records in _saved_assembly_answers(
+        folder=folder, model_type=ChainAnswerFile, quiet=quiet
+    ):
+        try:
+            cuts = _cuts(file)
+        except ValueError:
             continue
-        file, records = candidate
-        if (
-            file.inputs.prompt_version == PROMPT_VERSION
-            and file.schema_version.partition(".")[0]
-            == ASSEMBLY_ANSWER_SCHEMA_VERSION.partition(".")[0]
-        ):
-            try:
-                cuts = _cuts(file)
-            except ValueError:
-                continue
-            found[file.fingerprint] = ChainSource(
-                cuts=cuts, file=file, parts=_parts(file, records=records)
-            )
+        found[file.fingerprint] = ChainSource(
+            cuts=cuts, file=file, parts=_parts(file, records=records)
+        )
     return found
 
 
