@@ -6,7 +6,7 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 # Development Plan
 
 `Cycle`: `improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c` `Mode`:
-`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `COMPLETE`
+`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `PROPOSED`
 `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`: `NONE`
 
 ## Implementation Contract
@@ -16,9 +16,29 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 - `Architecture`:
   `.standards/docs/specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 - `Request`:
-  `Preserve PDF evidence across the nine issues, the 32 resolved findings from recovery and the 27 additional cases. Keep recovery specific to an authorized PDF. Preserve coverage, actual requests and mixed-provider spend. Resume unchanged results in the selected folder by content. Match numeric citations at printed positions. Assume stable files during a call. Check inputs and saved work on each new call and recover safely after interruption. Before documentation, simplify job pricing, wording batches and review matching without changing behavior. Require approval of this revision before implementation.`
+  `Preserve PDF evidence across the nine issues, all 44 resolved findings and the 27 additional cases. Keep recovery specific to an authorized PDF. Preserve coverage, actual requests and mixed-provider spend. Resume unchanged results in the selected folder by content. Match numeric citations at printed positions. Assume stable files during a call. Check inputs and saved work on each new call and recover safely after interruption. Keep the completed job pricing, wording batches, review matching and survey spending correction. Before documentation, share schema messages, verifier summaries, private result reads, wording check issues and saved chain and outline discovery without changing behavior. Address O-10 in DEV-091 by resolving forward references in the generator before it discovers or describes model fields. Obtain explicit approval of the second maintenance pass before coding.`
 
-**Approved maintenance before documentation**
+**Proposed second maintenance pass before documentation**
+
+DEV-086 through DEV-090 preserve the behavior reviewed at `dac60c2`.
+DEV-091 fixes how the reference generator documents model fields. All 85
+earlier steps remain done. This revision needs explicit approval with
+locked `tony` before implementation. Use `STEPWISE` in the order shown,
+starting with DEV-086 only.
+
+| Step | Proposed change | What stays separate |
+| --- | --- | --- |
+| [DEV-086](#dev-086--build-schema-messages-once-for-sending-and-saved-request-matching) | Schema messages for sending and reuse | Agent types, validation and PDF or text choice |
+| [DEV-087](#dev-087--use-one-verifier-summary-in-saved-results-and-html) | Conversion to `VerifierOutcome` | Correction decisions, problem filtering and report counts |
+| [DEV-088](#dev-088--read-saved-surveys-and-other-private-results-through-one-integrity-check) | Private reads and integrity checks | Survey range replay and publication |
+| [DEV-089](#dev-089--attribute-wording-check-failures-to-the-batch-or-first-unit) | Wording check issues | Holder selection and verifier issues |
+| [DEV-090](#dev-090--discover-saved-chain-and-outline-answers-in-the-same-order) | Assembly file discovery and version checks | Chain cuts and proofs, outline indexing |
+| [DEV-091](#dev-091--resolve-forward-references-before-discovering-and-describing-models) | Resolve forward references for model links and type labels (O-10) | Extraction schemas, saved JSON and Documenter's reference update |
+
+See [the baseline, checks and return to documentation](#second-maintenance-pass).
+The approvals below cover earlier revisions only.
+
+**First maintenance pass before documentation**
 
 The [three proposals](../../../artifacts/post_testing_refactors.md) fit the
 current design. The [verification results](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#three-regression-risk-areas)
@@ -41,7 +61,7 @@ After DEV-084 the user authorized DEV-085 only, followed by a pause.
 The three maintenance steps are done. See the [combined checks](#dev-085--match-saved-outline-and-schema-reviews-to-the-submitted-answer)
 for the independent verification handoff. The later
 [survey budget correction](#survey-budget-correction) restored DEV-083
-and requires full reverification before implementation review resumes.
+and passed full reverification and implementation review at `dac60c2`.
 The approvals and sequencing below record earlier work.
 
 **Earlier approved revision for stable files during a call**
@@ -28907,7 +28927,458 @@ public API cannot. Interrupt after the producer or return an unusable review.
 Check reviewer-only resume, verification off, invalid corrections, inspection,
 reload and zero sends on an unchanged repeat.
 
+### DEV-086 — Build schema messages once for sending and saved request matching
+
+`Status`: `PENDING` `Depends On`: `DEV-063, DEV-079, DEV-085`
+`Acceptance`: `AC-012, AC-014, AC-015, AC-016, AC-017, AC-023, AC-027, AC-028, AC-029, AC-031, AC-033`
+
+**Goal**
+
+Keep the message used to identify a saved proposal, mapping or review equal
+to the message the agent receives. A repeated instruction or a moved finding
+can change the fingerprint even when the submitted answer is identical.
+
+**Affected Area**
+
+In `proposing/llm.py` use one private function, `_schema_messages`, from
+`_SchemaRequest._prompt` and the request callbacks in `ask_proposer`,
+`ask_mapper`, `verify_proposal` and `verify_mapping`. Follow
+`assembling/llm.py`'s `_OutlineRequest._messages` return shape of system
+instructions and ordered text parts. Passing the pack, optional schema,
+instructions, `as_text` and rendered review keeps the live signatures and
+the saved inputs intact. No new request object is needed.
+
+- Only a missing schema selects `proposal_request`. Keep the existing
+  canonical schema text for `mapping_request`. With a review, build the
+  base rules without user instructions, apply `verifier_instructions` once
+  and append the submitted answer and ordered findings from `review_text`.
+  Keep the producer and reviewer free to fall back independently.
+- Leave the PDF attachment first when present and the final cache point
+  with the existing transport and fingerprint code. Preserve agent and
+  output types, settings, retries, proposal binding and provider preparation.
+  Keep the live and saved checks specific to proposals and mappings,
+  including the finite JSON check on proposal corrections.
+
+**Expected Outcome**
+
+For fixed inputs the ordered message parts and request fingerprints match
+the baseline byte for byte. A change only to the findings shown to the
+reviewer leaves the producer eligible. An empty local mapping still sends
+nothing.
+
+**Self-Check**
+
+Use the [guarded checks](#second-maintenance-pass) with
+`proposing/test_domain_schema.py`, `test_context_window.py` and
+`providers/test_ledger_model.py`. Compare ordered message parts, instructions,
+cache placement, output format, attachment identity and prompt hashes against
+the baseline on first send and retry. Check the matched proof, selected
+answer, estimate and free repeat. Compare captured sends independently of
+the new helper so that two identical construction mistakes cannot pass.
+
+**Independent verification scenarios**
+
+Cross PDF and text for each producer and reviewer in all four combinations.
+Use proposed, supplied and edited schemas, with and without user instructions.
+Hold the producer fixed while changing one finding, then change the proposal
+while keeping a correction equal. Check reviewer-only resume after a saved
+producer, a failed correction, disabled review and an unchanged repeat.
+Confirm the selected source and released review cost even across forms.
+
+### DEV-087 — Use one verifier summary in saved results and HTML
+
+`Status`: `PENDING` `Depends On`: `DEV-047, DEV-050, DEV-078, DEV-079, DEV-081`
+`Acceptance`: `AC-017, AC-021, AC-028, AC-029, AC-030, AC-031, AC-033`
+
+**Goal**
+
+Keep each review's outcome intact from the answer file to the displayed
+result. Flattening a rejected projection correction would lose its reason
+and location. Filtering early can hide a warning for wording still in use.
+
+**Affected Area**
+
+- Put `_verifier_outcome` beside the shared types in `assembling/schemas.py`.
+  Accept a typed `AnswerVerification`, including its PDF subtype, a
+  `RejectedCorrection` or `None`. Pass the latter two through unchanged.
+  For a regular review build `VerifierOutcome` from attempts, correction
+  status and failures, the verdict's pass flag and ordered problems.
+- Replace the local `_outcome` conversions in `assembling/assembly.py`,
+  `proposing/domain_schema.py` and `projecting/projection.py`, the inline
+  conversion in `translating/translation.py`'s `_record`, and both uses of
+  `_window_outcome` in `report/html.py`. Use each chain window's verification
+  for its row and the total. Keep the different page, survey and break
+  summaries local.
+
+**Expected Outcome**
+
+The same answer records, corrections, warnings, HTML rows and totals survive
+publication and reload. Keep the full verdict in the answer file.
+`AnswerRecord._without_texts` still filters unused members' checks, problems
+and correction failures after conversion. A failed review with all its
+problems filtered out remains distinguishable from a pass or an absent review.
+
+**Self-Check**
+
+Use the [guarded checks](#second-maintenance-pass) with
+`assembling/test_assembly.py`, `translating/test_translation.py`,
+`proposing/test_domain_schema.py`, `projecting/test_projection.py` and
+`report/test_html.py`. Compare serialized summaries and review rows before
+and after for absent, passing, disputed, applied and failed corrections.
+Check that a rejected window correction retains the typed rejection, safe
+details, original value and strict failure through reload and free reuse.
+
+**Independent verification scenarios**
+
+Mix reviewed and unreviewed chain windows. Compare per-window and aggregate
+counts. Remove just one member of a disputed batch, then all disputed
+members. Check held variants, an applied correction and an exhausted unsafe
+projection correction through the API, files, review and HTML. Check that
+no rejected body is exposed and no review is purchased twice.
+
+### DEV-088 — Read saved surveys and other private results through one integrity check
+
+`Status`: `PENDING` `Depends On`: `DEV-070, DEV-071, DEV-072, DEV-083`
+`Acceptance`: `AC-003, AC-005, AC-017, AC-023, AC-025, AC-027, AC-028, AC-029, AC-031, AC-033`
+
+**Goal**
+
+Keep intact candidates available for rechecking. A stricter reader could
+discard paid ranges when facts change. A looser one could admit a different
+PDF's answers or publish a result whose dependencies are stale.
+
+**Affected Area**
+
+Limit this change to `pipeline/current.py`. Extend the existing typed
+`_page_result` reader to include `PdfSurvey` and have `_survey_candidate`
+delegate with that type, as `_page_candidate` does for pages. Keep the
+existing name to avoid changes across unrelated callers.
+
+- Keep `_locate`, index lookup, exclusion of proposal ownership records,
+  `_owned_result`, `_read_output` and the byte hash check in order. Use
+  the located index, including for a neutral root survey. Preserve strict
+  decoding and the raw JSON for `_result_matches` and ordered `_history`,
+  including gaps. Keep `_answer_data` caching limited to schema and
+  projection answers. Preserve the existing misses and propagated errors.
+- Require the survey PDF digest. Keep the page permission check, the
+  `WindowInputs` exception and the text fallback exception for
+  outlines, proposals and mappings with no attachment digest. Retain the
+  separate request proofs.
+  Leave range checks and selection in `surveying/survey.py` and keep
+  `_matches_survey`, `_matches_outcomes` and publication separate.
+  `_recorded_outcomes` uses path-based decoding and different checks.
+  Folding it in would change how private candidates are read.
+
+**Expected Outcome**
+
+A matching saved file supplies the same typed result and per-request history.
+An intact producer can survive a missing review proof. Only current results
+appear on inspection. Damage, ownership conflicts and unsafe paths keep their
+existing outcomes. No additional reads, repairs on inspection or new charges.
+
+**Self-Check**
+
+Use the [guarded checks](#second-maintenance-pass) with `test_api.py`,
+`pipeline/test_runner.py`, `surveying/test_survey.py` and
+`test_context_window.py`. Compare returned candidates, history positions,
+warnings, errors and read counts. Include malformed but hash-matched data,
+changed bytes, a missing owner, wrong PDF or permission, text-only answers,
+a projection window and an interrupted replacement. Check estimates and
+`load` leave files untouched. In the [split survey control](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#spending-checks-at-dac60c2),
+expect refusal before either replacement range at USD 0.641739 and all
+four replacement jobs to finish at USD 0.641740, using stand-ins only.
+
+**Independent verification scenarios**
+
+Compare a complete survey and a saved survey with clipped reviews after
+a changed prefix or one missing proof. Check which jobs rerun and which
+remain private through refusal, pause, resume and a second unchanged call.
+Include a copied folder, identical restores, two PDFs of equal page count and
+synthetic neutral and permission records. Compare published pages, breaks,
+schema, report links and ledger separately from candidate availability.
+
+### DEV-089 — Attribute wording check failures to the batch or first unit
+
+`Status`: `PENDING` `Depends On`: `DEV-047, DEV-084`
+`Acceptance`: `AC-028, AC-029, AC-030, AC-031, AC-033`
+
+**Goal**
+
+Keep the same warning at the same location for assembly plain text,
+translation and translated plain text. A lookup in retained texts alone
+cannot distinguish an unknown ID from an unused member of the submission.
+
+**Affected Area**
+
+Add `batch_issues` beside `batch_issue` in `assembling/wording.py`. Use
+the answer file's submitted texts and kind, selected checks, relative
+filename, holders for this batch and explicit step. Call it from
+`_apply_plain` in `assembling/assembly.py` and `_records` in
+`translating/translation.py`. Replace `_plain_issues` and `_issues` and
+their two stale docstrings with one accurate description of all three cases.
+
+| Failure ID in the original batch | Issue |
+| --- | --- |
+| Missing or unknown | Keep `batch_issue`, including file and kind, without an item or page. |
+| Known, with no selected holder | Omit it from the current issue list. Keep the submitted answer intact. |
+| Known and in use | Use the first holder's ID, pages, first item and first page. Keep full text in details and the shortened text in the message. |
+
+**Expected Outcome**
+
+Preserve string lookup of the ID, check and failure order, repeated failures,
+detail merging, `left_because`, the 60-character shortening rule and one-based
+page label. Plain answers can belong to either step. Keep first-use selection,
+batch order, filtering of records and each step's separate verifier issues
+unchanged. Check issues still precede verifier issues for each batch.
+
+**Self-Check**
+
+Use the [guarded checks](#second-maintenance-pass) with
+`assembling/test_assembly.py`, `assembling/test_reruns.py`,
+`translating/test_translation.py` and `report/test_html.py`. Compare ordered
+issue objects with all three cases in one batch, repeated keys across units,
+a long snippet and distinct sources with identical translations. Check page
+zero, item links, stage, kind, message and details after reload.
+
+**Independent verification scenarios**
+
+Keep one member from a prior batch and take another from a newer answer.
+Mix flow and furniture, missing and unknown IDs and unresolved verifier
+problems. Disable and restore plain text and translation, pause after
+reassembly and replace a disputed version. Confirm only its obsolete issues
+disappear. Check the original batch numbering, displayed totals and free
+repeat in both style modes.
+
+### DEV-090 — Discover saved chain and outline answers in the same order
+
+`Status`: `PENDING` `Depends On`: `DEV-075, DEV-076, DEV-085, DEV-088`
+`Acceptance`: `AC-010, AC-011, AC-012, AC-013, AC-014, AC-015, AC-023, AC-027, AC-028, AC-029, AC-030, AC-031, AC-033`
+
+**Goal**
+
+Share discovery up to the point where a chain needs window checks and an
+outline needs a submission index. Combining the two scans or indexing too
+early could change warning order or hide a usable chain behind invalid cuts.
+
+**Affected Area**
+
+- Add `_saved_assembly_answers` in `assembling/replay.py` as a typed iterator
+  limited to `ChainAnswerFile` and `OutlineAnswerFile`. Derive the existing
+  filename pattern from the type. For each sorted path use
+  `publication._page_result`. On a miss, check `publication.damaged` only
+  when `quiet` is false and keep the `damaged_output` warning and file
+  details. Yield the file and ordered records only for an exact prompt
+  version and matching schema major version.
+- In `assembling/replay.py` keep `_cuts`, `_parts` and `ChainSource` in
+  `chain_sources`. Continue to skip a file when `_cuts` raises `ValueError`.
+  In `assembling/assembly.py` keep `_PdfSubmission` indexing in
+  `_outline_sources`. Both functions consume the iterator. For each
+  fingerprint the last eligible file in scan order supplies the value.
+  Keep `_plan_document` reading chains before outlines and skipping both
+  when no folder is available.
+
+**Expected Outcome**
+
+The same files, including suspended candidates and incomplete review proofs,
+reach the same selectors. Incompatible versions stay quiet. Chain prefix
+reuse, outline review fallback and actual requests stay unchanged. Wording,
+break decisions and schema files retain their different lookup rules.
+
+**Self-Check**
+
+Use the [guarded checks](#second-maintenance-pass) with
+`assembling/test_chains.py`, `assembling/test_assembly.py`,
+`assembling/test_reruns.py` and `test_context_window.py`. Compare ordered
+paths, source keys, proof gaps and warnings in quiet and ordinary runs.
+Include an unowned file, damaged bytes, mismatched prompt and major versions,
+a compatible minor version and invalid chain cuts alongside usable answers.
+Check that a later invalid candidate cannot displace an earlier valid one.
+
+**Independent verification scenarios**
+
+Use an overlapping chain with a saved prefix and an outline with a text
+producer and a PDF review. Invalidate only the last window's review, then
+change one heading or bookmark. Compare pending work, selected sources,
+joined units, omissions, estimate, resume and disconnected inspection.
+Repeat with no headings and with overwrite. Check warning order and that an
+unchanged ordinary repeat sends nothing.
+
+### DEV-091 — Resolve forward references before discovering and describing models
+
+`Status`: `PENDING` `Depends On`: `DEV-018, DEV-065`
+`Acceptance`: `AC-033, AC-035`
+
+**Goal**
+
+Fix [O-10](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#observations-below-the-major-threshold)
+in the reference generator. In `src/pydelity/extracting/schemas.py`,
+`PageOriginal.answer` names `TextOnlyPageAnswer` before its definition.
+The generator reads the unresolved union twice. `_nested_models` misses
+both alternatives at this path and `_type_name` falls through to a raw
+`ForwardRef(...)` at `docs/src/content/docs/reference/page-json.md` line 240.
+Formatting that string alone would still leave the model links missing.
+
+**Affected Area**
+
+- In `scripts/generate_reference_docs.py`, call Pydantic's `model_rebuild()`
+  with its defaults in `_models_page_body` as each model leaves the queue,
+  before reading `model_fields`. Imports are complete by then. Check each
+  nested model as well as the root. Already complete models need no rebuild.
+- Use those same fields for discovery and for `_field_items`, including
+  `_type_name` and `_bounds`. Keep the existing union, container and link
+  handling. Let an unresolved name fail generation before writing pages.
+  Avoid special cases for a field, class or Python version. Leave the
+  extraction models, saved JSON and tracked Markdown alone.
+
+**Expected Outcome**
+
+The generated `original.answer` entry remains required and links to both
+`PageAnswer` and `TextOnlyPageAnswer`. Readers can follow each to its own
+items and containers. Discovering `PageAnswer` earlier may move its section
+from `verification.verdict.corrected`. Keep one section per model, distinct
+anchors for alternatives at the same path and correct links from every
+use, including the nullable correction. Preserve descriptions, defaults,
+constraints and field order.
+
+**Self-Check**
+
+From a disposable repository copy with locked dependencies, run
+`python -B scripts/generate_reference_docs.py` offline in fresh processes
+on Python 3.13 and 3.14. Compare all 21 pages before and after the change
+and repeat generation. Expect stable output across runs and versions,
+no raw `ForwardRef(` anywhere and changes confined to `page-json.md`.
+Check both answer links, their nested sections and all incoming links to
+moved headings after formatting. Check that `original.attempts` still has
+a minimum of one. Run Ruff lint and format checks and ty on the script.
+No model requests or spending. Documenter regenerates the tracked pages
+with `just docs-reference` and checks the formatted site under AC-035.
+
+**Independent verification scenarios**
+
+Generate the page without first validating a page file. Compare each linked
+answer with its schema, including the text-only restrictions. Check a
+nested, late-defined union inside a list and a model reached by two paths.
+Confirm that a genuinely unknown name stops generation with the missing
+name visible and the previous pages intact.
+
 ## Plan Notes
+
+### Second maintenance pass
+
+**Recovery and evidence**
+
+Frame 1 is new user rework from `DOCUMENTING` before AC-035. Its reason is
+`User requested five behavior-preserving refactors before AC-035. Developer must present a revised plan for approval.`
+The previous recovery finished. No Developer assignment was interrupted.
+Keep the previous approvals, completed steps, evidence and suspended
+assignments as history. Project references loaded — `NONE`. Read the mode
+and style directly from the plan header. The plan exceeds the invocation
+helper's 2 MiB discovery limit.
+
+The user added [O-10](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#observations-below-the-major-threshold)
+to the unapproved five-step proposal (SHA-256 prefix `b5c07a93a3893f52`).
+DEV-091 covers the generator. This change stays with Developer in frame 1.
+Scope, design and the five refactors stand. The original observation stays
+in the verification report. AC-035 remains with Documenter.
+
+The generator currently misses both models at `original.answer`. On
+Python 3.13, inspecting the same field with `typing.get_type_hints`
+after import exposed both alternatives to `_nested_models`. The
+[DEV-018 checks](#dev-018--reconcile-the-full-run-with-its-estimate-and-saved-work)
+also found that Python 3.14 adds `is_class=True` to the displayed reference.
+Resolving the model before traversal lets Pydantic supply the field type
+and metadata together. The proposed fix still needs verification on both
+versions.
+
+At `3dc79e7` on `tz6/evals`, the source and test trees still match
+`dac60c2` (`e2553bbf` and `00d5c254`). Only the incoming state changed
+since the review commit. SHA-256 prefixes at entry were `8efd600a4109db2a`
+for the plan, `ac671fb5e7bb43f1` for the [full verification report](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md),
+and `ce117b58682f7259` for the [completed implementation review](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#progress-and-conclusion).
+Scope, design and context match the reviewed inputs. Preserve all resolutions
+from [F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-001) through [F-044](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-044).
+The decision at `dac60c2` supersedes earlier open statuses.
+
+The [three earlier risks](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#three-regression-risk-areas)
+remain regression controls. Use the later
+[survey spending results](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#spending-checks-at-dac60c2)
+for replaced reviews and repricing. Keep each job's own price and all
+consent, retry, reservation, cache and accounting rules from DEV-083.
+Keep DEV-084's eligibility, language checks, original batch numbers and
+distinct source and target keys. Keep DEV-085's exact proposal, ordered
+findings, independent request forms and review origin. The previous pass
+left the schema message builders and wording check attribution local.
+This revision shares just the repeated construction in those paths. It
+also permits the single reader change in DEV-088. Broader decomposition
+of `pipeline/current.py`, O-9 and unrelated cleanup stay out.
+
+**Assessment and limits**
+
+The [design for saved answers](../specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#what-a-saved-answer-proves)
+and [selection rules](../specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#reuse-and-publication) still apply.
+The risk in sharing each operation is losing context a caller supplies.
+Compared the current Python syntax trees and followed the callers. All five
+ordinary summary constructors use the same fields. Both readers use the
+same lookup, ownership, digest and exception handling. Both discovery loops
+have the same warning branch and version test. The live schema callbacks
+and saved builder use the same prompt functions. The two wording loops use
+the same submitted IDs and holder keys, with different step labels.
+These comparisons establish where to share code. They do not prove runtime
+equivalence. The individual checks target the distinctions above.
+
+Keep public APIs, compatibility with the reviewed outputs, file shapes and
+names, versions and their comments, request fingerprints, original evidence,
+costs, logs and errors unchanged. No new settings, dependencies, outputs or
+compatibility shims. Assume stable files during a call. Recheck hashes, PDF,
+permissions and edits between calls. Preserve the [review limitations](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#limits-at-dac60c2),
+including O-4, O-9, O-11, O-12, Q-1, G-3 and historical-only live evidence.
+Keep the major-only review bar and existing scenario allocations, including
+the 14 already used for `pipeline/current.py`. No new test allocation is
+assumed.
+
+**Checks and continuation**
+
+- Each step can run through its existing callers. Use
+  [Reading the checks](#reading-the-checks) and the
+  [existing controls](#controls-on-each-affected-step), including the
+  before and after checks on current results. DEV-091 uses the isolated
+  generator checks above. For DEV-086 through DEV-090, run the
+  [guarded suite command](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#commands-for-the-maintenance-review)
+  with its final `tests` argument replaced by the listed paths under
+  `tests/pydelity/` for focused runs. Keep the guard, replay exclusion
+  and four deselections. Use disposable outputs, approved fixtures or
+  synthetic inputs, dummy credentials and loopback stand-ins. No external
+  traffic, live requests, spending, obscured-content recovery or automatic
+  commits. Protect source PDFs, saved runs, reports, tests and guides.
+- Compare to `dac60c2` and the immediately preceding step where they overlap.
+  Record actual commands, identities, results and limits after approval.
+  Keep sensitive material out of the evidence. Compare hashes, counts and
+  ordered decisions using fixed inputs. Also check expected behavior
+  independently. Both `64167c2` and `481c79e` inflated the same survey
+  forecast. Repeat focused checks for a changed path or distinct failure
+  mechanism.
+- At completion compare all three providers offline across the pipeline,
+  including mixed settings, verification on and off, estimates, request
+  fingerprints, usage, ledger, interruption, reload and free resume.
+  Run the full guarded suite, Ruff lint and format checks, ty, interrogate
+  with a temporary badge, package import checks, Markdown lint,
+  `git diff --check` and `node .standards/bin/check.mjs`. The previous
+  formal baseline was 707 guarded passes on each supported Python version
+  on macOS. The ten earlier authorized recovery cases were reused then.
+  Their applicability needs fresh assessment, especially for DEV-088.
+  Earlier authorization does not cover this work.
+- On explicit approval retain locked `tony`, clear only the plan approval
+  question, record `APPROVED` and start DEV-086. Pause after each step
+  while another remains. DEV-090 uses the reader checked in DEV-088.
+  The other steps have no new implementation dependency on each other.
+  Pause after DEV-090 for permission to start DEV-091. Run the combined
+  Developer checks after DEV-091.
+  Retain `STANDARD`, `FULL_DELIVERABLE`, `AFTER_IMPLEMENTATION` and no
+  increment. Keep frame 1 with `RerunThrough` at `NONE` until the full
+  Developer gate passes. Then set it to `REVIEWING_IMPLEMENTATION` and
+  route through `TESTING` for independent full reverification, followed
+  by fresh independent implementation review of the changed work. Both
+  must pass before the frame returns to `DOCUMENTING` for AC-035.
 
 ### Major-issue recheck of DEV-083 through DEV-085
 
