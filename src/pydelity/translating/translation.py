@@ -83,7 +83,7 @@ from pydelity.assembling.schemas import (
     TranslationRecord,
     TranslationSettings,
     Unit,
-    VerifierOutcome,
+    _verifier_outcome,
 )
 from pydelity.assembling.validators import _blank_replacement
 from pydelity.assembling.wording import (
@@ -1360,24 +1360,13 @@ def _record(
 ) -> AnswerRecord:
     """Record the answer and the verdict for the texts in use."""
 
-    verification = answer.verification
-    outcome = None
-    if verification is not None:
-        verdict = verification.verdict
-        outcome = VerifierOutcome(
-            attempts=verification.attempts,
-            correction_applied=verification.correction_applied,
-            correction_failures=verification.correction_failures,
-            passed=verdict.passed,
-            problems=verdict.problems,
-        )
     return AnswerRecord(
         checks=[*checks],
         file=_answer_file(fingerprint=answer.fingerprint, kind=answer.kind),
         kind=answer.kind,
         page_index=None,
         target=None,
-        verification=outcome,
+        verification=_verifier_outcome(answer.verification),
     )._without_texts(
         {text.id for text in answer.inputs.texts if text.key not in holders}
     )

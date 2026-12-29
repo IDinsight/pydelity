@@ -25,7 +25,8 @@ DEV-091 fixes how the reference generator documents model fields. All 85
 earlier steps remain done. The user approved DEV-086 through DEV-091
 at `523403d` (plan SHA-256 prefix `58ee5d94145db67c`) with locked `tony`
 and `STEPWISE`. The user authorized DEV-086 only. DEV-086 is done.
-Await permission to start DEV-087.
+The user then authorized DEV-087 only. DEV-087 is done.
+Await permission to start DEV-088.
 
 | Step | Approved change | What stays separate |
 | --- | --- | --- |
@@ -29053,7 +29054,7 @@ temporary outputs, dummy credentials, the public scan and synthetic inputs.
 
 ### DEV-087 — Use one verifier summary in saved results and HTML
 
-`Status`: `PENDING` `Depends On`: `DEV-047, DEV-050, DEV-078, DEV-079, DEV-081`
+`Status`: `DONE` `Depends On`: `DEV-047, DEV-050, DEV-078, DEV-079, DEV-081`
 `Acceptance`: `AC-017, AC-021, AC-028, AC-029, AC-030, AC-031, AC-033`
 
 **Goal**
@@ -29101,6 +29102,73 @@ counts. Remove just one member of a disputed batch, then all disputed
 members. Check held variants, an applied correction and an exhausted unsafe
 projection correction through the API, files, review and HTML. Check that
 no rejected body is exposed and no review is purchased twice.
+
+**Developer results**
+
+- The user authorized DEV-087 only after DEV-086 at `25a93d3` on
+  `tz6/evals`. The source and test trees at entry were `f38d0cd4` and
+  `00d5c254`. Only DEV-086's `proposing/llm.py` differed from `dac60c2`
+  in those trees. SHA-256 of `git diff HEAD -- src` after DEV-087 starts
+  with `692296d8ff9b5d7b`.
+- Replaced five copies of the conversion with `_verifier_outcome` in
+  `assembling/schemas.py`. Its ten uses cover assembly, translation,
+  domain schema, projection and HTML. Each summary keeps the same attempts,
+  correction decision, failures, pass flag and ordered problems. A missing
+  review stays absent. A `RejectedCorrection` is already a summary and
+  passes through intact. Filtering and counts stay with their callers.
+- The initial generic signature required a single verdict type for each
+  call. The schema and translation callers can each supply two different
+  specializations of `AnswerVerification`. The helper accepts the common
+  review class and reads the verdict as `AnswerVerdict`. This keeps the
+  specific corrected answer in its original model. No changes to model
+  fields, validation, stored records or public interfaces.
+
+**Self-check evidence**
+
+From `/Users/tzz/Projects/private/idi/pydelity` on macOS with Python 3.13.9,
+ran the [guarded suite command](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#commands-for-the-maintenance-review)
+before and after with its final `tests` replaced by the five Self-Check paths
+under `tests/pydelity/`. Both runs passed 167 tests with 29 warnings.
+Used `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+with the same guards for the comparisons. The combined SHA-256 prefix for
+the six modules in Affected Area order changed from `9aa185e72d2990bc`
+to `4500b270f4017ec7`. Used the public scan and synthetic pages, disposable
+folders, dummy credentials and loopback stand-ins for Claude Opus 5.5,
+Gemini 4 Neon and GPT-6.3 Astra. Compared serialized records with the
+answer files, the report's tables and counts, reload and unchanged runs.
+
+- Projection matched before and after (`c0ae04e6a8bb2af8`). Each provider
+  exhausted one retry on an overflowing correction. The window and domain
+  kept the original value, typed rejection, strict `shape` failure, safe
+  reason and location. The reason and location appeared in review and
+  HTML. Neither the rejected key nor numeric token appeared in subsequent
+  verifier requests or saved JSON, ledger, logs or HTML. On the changed
+  code also checked that the helper returns the rejection itself.
+- Wording matched (`98d9b22d23f01a77`). Checked a dispute, an applied
+  correction and a failed correction. Omitted one of two disputed IDs,
+  then both, in the translation record. Problems and correction failures
+  followed the remaining IDs. A failed review with no remaining problems
+  stayed distinct from a pass and an absent review. The answer file kept
+  both problems. Turning wording options off and on retained all nine
+  texts' variants without new model requests.
+- Five synthetic chain windows produced identical rows and totals
+  (`29274994125e0ed7`). Four had reviews, one passed, one was corrected
+  and two needed review. The unreviewed window counted only in the total.
+  An unreviewed chain alone reported no verifier.
+- Outline, proposal and mapping comparisons matched (`7f9dd3603d12863b`),
+  including PDF reviews, text fallback, a kept correction and outstanding
+  problems. Repeat estimates left the index intact. Unchanged repeats
+  across the three sets of runs sent no requests.
+- Repeated the 17 restart controls before and after (`61513f2df4627d69`).
+  Six cancellations and eight preparation failures hid unchecked results.
+  Three partial page runs requested only the missing page. Only unchanged
+  break settings retained the first break.
+- Passed `.venv/bin/ruff check --no-cache`,
+  `.venv/bin/ruff format --no-cache --check`, `.venv/bin/ty check` and
+  `.venv/bin/interrogate --generate-badge <tmp>` on all six modules with
+  100% docstring coverage. Also passed `.venv/bin/ty check src`.
+  No live calls, spending or recovery of obscured content. The full
+  Developer checks and independent verification remain due after DEV-091.
 
 ### DEV-088 — Read saved surveys and other private results through one integrity check
 
@@ -29434,7 +29502,8 @@ assumed.
   Their applicability needs fresh assessment, especially for DEV-088.
   Earlier authorization does not cover this work.
 - The user approved this revision with locked `tony` and authorized
-  DEV-086 only. Pause after each step while another remains.
+  DEV-086 and then DEV-087 separately. Pause after each step while
+  another remains.
   DEV-090 uses the reader checked in DEV-088.
   The other steps have no new implementation dependency on each other.
   Pause after DEV-090 for permission to start DEV-091. Run the combined

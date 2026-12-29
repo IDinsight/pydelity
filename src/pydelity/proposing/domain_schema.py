@@ -61,11 +61,10 @@ from pydelity.assembling.llm import StepModel
 from pydelity.assembling.prompts import review_text
 from pydelity.assembling.schemas import (
     AnswerRecord,
-    AnswerVerification,
     DocumentFile,
     PdfAnswerVerification,
     SchemaCheckResult,
-    VerifierOutcome,
+    _verifier_outcome,
 )
 from pydelity.config.schemas import Config
 from pydelity.errors import ConfigError, SchemaError
@@ -600,7 +599,7 @@ def _notes(
             kind=answer_file.kind,
             page_index=None,
             target=None,
-            verification=_outcome(answer_file.verification),
+            verification=_verifier_outcome(answer_file.verification),
         )
     # The check failures come first, then the verifier's problems no correction
     # fixed, then the answer and review that saw the document as text, then the
@@ -670,37 +669,6 @@ def _notes_fingerprint(
             else answer.verification.model_dump(mode="json"),
             "schema_version": SCHEMA_NOTES_SCHEMA_VERSION,
         }
-    )
-
-
-def _outcome(
-    verification: AnswerVerification[MappingVerifierVerdict]
-    | AnswerVerification[ProposalVerifierVerdict]
-    | None,
-) -> VerifierOutcome | None:
-    """Summarize the verifier's review of an answer for ``schema_notes.json``.
-
-    Parameters
-    ----------
-    verification
-        The review in the answer file, or ``None`` when no verifier reviewed it.
-
-    Returns
-    -------
-    VerifierOutcome | None
-        Whether the verifier passed the answer, its problems, and whether its
-        correction is used, or ``None`` with no review.
-    """
-
-    if verification is None:
-        return None
-    verdict = verification.verdict
-    return VerifierOutcome(
-        attempts=verification.attempts,
-        correction_applied=verification.correction_applied,
-        correction_failures=verification.correction_failures,
-        passed=verdict.passed,
-        problems=verdict.problems,
     )
 
 

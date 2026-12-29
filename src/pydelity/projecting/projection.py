@@ -57,7 +57,7 @@ from pydelity.assembling.schemas import (
     DocumentFile,
     ProjectionCheckResult,
     RejectedCorrection,
-    VerifierOutcome,
+    _verifier_outcome,
 )
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import WindowRequestSize
@@ -684,35 +684,6 @@ def _mapped(
     return mapped[key]
 
 
-def _outcome(
-    verification: AnswerVerification[WindowVerifierVerdict] | RejectedCorrection | None,
-) -> VerifierOutcome | None:
-    """Summarize the verifier's review of a window's answer for ``domain.json``.
-
-    Parameters
-    ----------
-    verification
-        The review in the answer file, or ``None`` when no verifier reviewed it.
-
-    Returns
-    -------
-    VerifierOutcome | None
-        Whether the verifier passed the answer, its problems, and whether its
-        correction is used, or ``None`` with no review.
-    """
-
-    if verification is None or isinstance(verification, RejectedCorrection):
-        return verification
-    verdict = verification.verdict
-    return VerifierOutcome(
-        attempts=verification.attempts,
-        correction_applied=verification.correction_applied,
-        correction_failures=verification.correction_failures,
-        passed=verdict.passed,
-        problems=verdict.problems,
-    )
-
-
 def _preserve_stamps[OutputT: DomainFile | DomainCoverageFile](
     expected: OutputT, *, path: Path
 ) -> OutputT:
@@ -1258,7 +1229,7 @@ class PlannedWindow:
             kind=_WINDOW_KIND,
             page_index=None,
             target=self.request.window.id,
-            verification=_outcome(file.verification),
+            verification=_verifier_outcome(file.verification),
         )
 
     def _select(

@@ -160,7 +160,6 @@ from pydelity.assembling.schemas import (
     ChainAnswerFile,
     ChainInputs,
     ChainPage,
-    ChainVerifierVerdict,
     DecisionAnswerFile,
     DecisionInputs,
     DecisionVerifierVerdict,
@@ -175,12 +174,11 @@ from pydelity.assembling.schemas import (
     PlainAnswer,
     PlainAnswerFile,
     PlainInputs,
-    PlainVerifierVerdict,
     Text,
     TextOnlyPlainAnswer,
     Unit,
     UnresolvedFigure,
-    VerifierOutcome,
+    _verifier_outcome,
 )
 from pydelity.assembling.validators import (
     check_results,
@@ -549,7 +547,7 @@ def _apply_plain(
             kind=_PLAIN_KIND,
             page_index=None,
             target=None,
-            verification=_outcome(answer_file.verification),
+            verification=_verifier_outcome(answer_file.verification),
         )._without_texts(
             {sent.id for sent in answer_file.inputs.texts if sent.key not in used}
         )
@@ -1325,7 +1323,7 @@ def _decision_records(
             kind=_DECISION_KIND,
             page_index=index,
             target=None,
-            verification=_outcome(answer_file.verification),
+            verification=_verifier_outcome(answer_file.verification),
         )
         records.append(record)
         decision_issues[index] = _decision_issues(
@@ -1613,7 +1611,7 @@ def _join_units(
             kind=_CHAIN_KIND,
             page_index=chain.pages[0],
             target=chain.unit_id,
-            verification=_outcome(answer_file.verification),
+            verification=_verifier_outcome(answer_file.verification),
         )
         records.append(record)
         if kept.joined and all(check.passed for check in checks):
@@ -1628,7 +1626,7 @@ def _join_units(
             reviewed = record.model_copy(
                 update={
                     "page_index": window.first_page_index,
-                    "verification": _outcome(window.verification),
+                    "verification": _verifier_outcome(window.verification),
                 }
             )
             issues += _verifier_issues(reviewed, places=places)
@@ -1914,38 +1912,6 @@ def _on_page(page_index: int | None, message: str) -> str:
     return message if page_index is None else f"page {page_index + 1}: {message}"
 
 
-def _outcome[
-    VerdictT: ChainVerifierVerdict
-    | DecisionVerifierVerdict
-    | OutlineVerifierVerdict
-    | PlainVerifierVerdict
-](verification: AnswerVerification[VerdictT] | None) -> VerifierOutcome | None:
-    """Summarize the verifier's review of an answer for ``document.json``.
-
-    Parameters
-    ----------
-    verification
-        The review in the answer file, or ``None`` when no verifier reviewed it.
-
-    Returns
-    -------
-    VerifierOutcome | None
-        Whether the verifier passed the answer, its problems, and whether its
-        correction is used, or ``None`` with no review.
-    """
-
-    if verification is None:
-        return None
-    verdict = verification.verdict
-    return VerifierOutcome(
-        attempts=verification.attempts,
-        correction_applied=verification.correction_applied,
-        correction_failures=verification.correction_failures,
-        passed=verdict.passed,
-        problems=verdict.problems,
-    )
-
-
 def _outline_issues(
     answer: OutlineAnswer,
     *,
@@ -2063,7 +2029,7 @@ def _outline_result(
             kind=_OUTLINE_KIND,
             page_index=None,
             target=None,
-            verification=_outcome(answer_file.verification),
+            verification=_verifier_outcome(answer_file.verification),
         )
         records.append(record)
         issues += _outline_issues(

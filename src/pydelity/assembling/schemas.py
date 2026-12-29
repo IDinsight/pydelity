@@ -158,6 +158,35 @@ def _projection_results(data: dict[str, object], *, field: str) -> dict[str, obj
     }
 
 
+def _verifier_outcome(
+    verification: "AnswerVerification | RejectedCorrection | None",
+) -> "VerifierOutcome | None":
+    """Summarize a review for an output file or the HTML report.
+
+    Parameters
+    ----------
+    verification
+        The review from the answer file, or ``None`` if no verifier ran.
+
+    Returns
+    -------
+    VerifierOutcome | None
+        The review summary, or ``None`` for an unreviewed answer. A rejected
+        correction already contains the summary and its reason and location.
+    """
+
+    if verification is None or isinstance(verification, RejectedCorrection):
+        return verification
+    verdict: AnswerVerdict = verification.verdict
+    return VerifierOutcome(
+        attempts=verification.attempts,
+        correction_applied=verification.correction_applied,
+        correction_failures=verification.correction_failures,
+        passed=verdict.passed,
+        problems=verdict.problems,
+    )
+
+
 def _window_review(data: dict[str, object]) -> dict[str, object]:
     """Read the same projection review in the window file and its summary."""
 

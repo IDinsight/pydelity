@@ -53,6 +53,7 @@ from pydelity.assembling.schemas import (
     UnitTable,
     UnresolvedFigure,
     VerifierOutcome,
+    _verifier_outcome,
 )
 from pydelity.costs.budget import _format_accounting
 from pydelity.extracting.schemas import (
@@ -267,7 +268,7 @@ def _answers_table(
                     str(first + 1),
                     f"{answer.target}, {_page_span(first, last)}",
                     "failed: " + ", ".join(failed) if failed else "passed",
-                    _answer_verifier_text(_window_outcome(window)),
+                    _answer_verifier_text(_verifier_outcome(window.verification)),
                     answer.file,
                 ]
             )
@@ -306,7 +307,7 @@ def _answers_verifier(
     for answer in answers:
         joined = (windows or {}).get(answer.file)
         if joined:
-            every += [_window_outcome(window) for window in joined]
+            every += [_verifier_outcome(window.verification) for window in joined]
         else:
             every.append(answer.verification)
     outcomes = [outcome for outcome in every if outcome is not None]
@@ -3638,34 +3639,6 @@ def _warnings_section(record: RunRecord) -> str:
         "warnings",
         "Warnings",
         _list([f"{warning.code}: {warning.message}" for warning in record.warnings]),
-    )
-
-
-def _window_outcome(window: ChainWindow) -> VerifierOutcome | None:
-    """Summarize the verifier's review of one window of a chain's pages.
-
-    Parameters
-    ----------
-    window
-        The window, from its chain's answer file.
-
-    Returns
-    -------
-    VerifierOutcome | None
-        Whether the verifier passed the window's answer, its problems, and whether
-        its correction is used, or ``None`` when no verifier reviewed it.
-    """
-
-    verification = window.verification
-    if verification is None:
-        return None
-    verdict = verification.verdict
-    return VerifierOutcome(
-        attempts=verification.attempts,
-        correction_applied=verification.correction_applied,
-        correction_failures=verification.correction_failures,
-        passed=verdict.passed,
-        problems=verdict.problems,
     )
 
 
