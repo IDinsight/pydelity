@@ -7,9 +7,35 @@ ReviewKind: IMPLEMENTATION
 # Review Report
 
 `Cycle`: `improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c` `ReviewKind`: `IMPLEMENTATION`
-`Status`: `BLOCKED` `User Style`: `tony`
+`Status`: `COMPLETE` `User Style`: `tony`
 
 ## Assessed Inputs and Scope
+
+### Return after the survey correction at `dac60c2`
+
+- `STANDARD`, `FULL_DELIVERABLE`, AC-001 through AC-035. Tester returned
+  from the F-044 correction. On entry the remaining frame belonged to
+  Developer and required this review before Documenter could resume. No user
+  question or outstanding obligation. Project references loaded — `NONE`.
+  No upstream authoring history is visible here. Other sessions and
+  author models are unverifiable. A different model of equal or higher
+  capability is advisable where known.
+- On `tz6/evals`, the installed baseline is `66d4bf6` and the passing
+  maintenance baseline is `64167c2`. Since the review at `484b6fd`,
+  `1c5d945` changed only `costs/budget.py`, `providers/ledger_model.py`
+  and `surveying/survey.py` in the package. The new tests are committed
+  in `tests/pydelity/test_context_window.py` at
+  `dac60c2702e2adca082d2a1235479cf9f78eb899`. Git trees `e2553bbf`
+  (src) and `00d5c254` (tests). Clean index and worktree on entry,
+  no deletions or untracked files. Docs, scripts, README, dependencies,
+  configuration, fixtures and reference inputs match the assessment below.
+- SHA-256 prefixes for this cycle's plan `8efd600a4109db2a`, verification
+  `ac671fb5e7bb43f1`, incoming review `cc86aa559cada76c` and state
+  `f7705845dd0ccb5e`. Scope, design, context, decisions, issue reports and
+  refactor proposals retain the hashes below. The source and test diffs
+  match Tester's `0c4c938e187921cb` and `b823b5d657bf48ca`. All 85 current
+  steps are done under the approved plan. Earlier pending entries in Plan
+  Notes are history. Tester recorded a full assessment with no increment.
 
 ### Maintenance after the passing review
 
@@ -229,7 +255,57 @@ ReviewKind: IMPLEMENTATION
 
 ## Contract and Evidence Assessment
 
-### Decision at `484b6fd`
+### Decision at `dac60c2`
+
+**F-044 is resolved. No material findings remain.** The survey can
+finish at the corrected limit. It rejects the same work one millionth
+of a dollar below that limit without changing the ledger. Cutting a
+review alone keeps the other reviews. The next unchanged call is free.
+
+The plan records approval of the revision and of DEV-083, DEV-084 and
+DEV-085 in turn. All 85 steps are DONE. Developer returned COMPLETE,
+STEPWISE, locked `tony`, AFTER_IMPLEMENTATION, no increment. Tester
+returned COMPLETE, REVERIFY, FULL, target NONE. I checked their inputs,
+scenario boundaries and evidence separately. The new checks below
+supersede the survey result at `484b6fd`. The earlier decision tables
+are history, including the open status there. No acceptance ID or
+design criterion changed. I read the decisions, the issue catalogue
+and its validation in full. Both issue reports describe the same 86
+entries. The 18 batches account once each for the 50 cases
+under F-012 through F-043 and the 27 requested additions. F-034 keeps
+one disposition across batches 7 and 15. I-12 and F-001 through F-011
+remain controls. I-11 and I-51 remain duplicates. The exclusions and
+stable-file decisions in the earlier reconciliation still apply.
+
+The following table updates the detailed technical assessment at
+`64167c2` and the maintenance checks at `484b6fd`. I retained evidence
+where the contract, inputs, code path, dependencies and conditions of
+execution still match. The suite here means the 707 guarded tests.
+Risk numbers refer to Tester's **Three regression-risk areas**, with
+the survey part of risk 1 replaced by the current spending checks.
+
+| Criterion | Design and current evidence | Disposition |
+| --- | --- | --- |
+| AC-001, AC-002 | From source to request, Alternatives and Risks. The nine traces, rejected options and user decisions still agree with context and scope. No new interpretation or dependency on postponed work. | Supported |
+| AC-003, AC-004, AC-005 | Permission and saved results. No change to digest checks, refusal, default notice, hints, reports or protected paths. I checked that consent for a range cannot change permission to recover content. Suite and batches 1 and 4. | Supported |
+| AC-006, AC-007 | Page evidence and paint replay. The ten prior fixture cases and authorized index 0 observation remain applicable for the reasons under Limits. | Supported within that evidence |
+| AC-008, AC-009 | Verifier views and separate image pricing. Unchanged drawing and rotation, actual image counts at reservation, unequal page prices in the suite. | Supported |
+| AC-010, AC-011 | Crossing readings, joins and quote positions. Batches 7–8 and the earlier index 1 replay still exercise the same text, order, cell links and independent marks. | Supported |
+| AC-012, AC-013, AC-014, AC-015, AC-016 | Shared evidence, ancestry and window ownership. Risk 3, suite, earlier IMNCI and signature replays. The same packs carry independent picture citations, heading omissions, physical parents and typed fields. | Supported |
+| AC-017 | Edited schema authority and publication. Checked separate proposal and mapping decisions, exact reviewer inputs, saved proof and validation with risk 3 and rerun tests. | Supported |
+| AC-017, AC-018, AC-019, AC-020, AC-021 | Projection input, record identity and final support. Decoding, merge, residual numbers and links unchanged. The earlier removals expose the missing state and both pictures. Suite and batches 9, 10, 17 and 18. | Supported within O-4 |
+| AC-022, AC-023, AC-024 | Provider and price contracts. Same floors, lock, seven-step rotations, requested and returned model pricing and tier checks. Three-provider diagnostics and package checks exercise current survey dispatch. | Supported offline |
+| AC-025, AC-026 | Root accounting. Ledger, stop and reload checks, uncertain costs after interruption. Same 14 Astra rows and unchanged pricing support the independent USD 2.189201 comparison. | Supported within O-9 and O-12 |
+| AC-027 | Planning and spending, What confirmation covers. Verified job prices, conditional counts, scope, retries, holds, removal of displaced reviews, retained siblings and repricing. See spending checks and F-044. | Supported within O-11 |
+| AC-028 | Measure and survey, reuse and publication. Refusal preserves earlier work. Matching ranges are free, changed instructions refresh, corrections change dependent inputs, completion survives reload. Tester's 192 interruptions add to the earlier between-call and folder checks. | Supported within O-12 |
+| AC-029, AC-030 | Decisions and corrections. Risks 2 and 3, strict and advisory checks, saved-answer selection, wording and join cases. Original, correction, order, sources, styles, fills and variants keep their distinct roles. | Supported within Q-1 |
+| AC-031 | Same PDF-only input, public calls, formats, versions and version comments. The survey correction changes internal planning and dispatch. No new alias, migration or compatibility reader. | Supported |
+| AC-032 | Eight initial forecasts on the four named documents, review off and on, agree with the earlier comparison. Earlier replayed examples and saved usage remain distinct from new forecasts during execution. | Supported offline |
+| AC-033 | CLI and Python tests, both supported Python versions, lint, types, 124 passed doctests and one skip per version, offline lock, package and 19 wheel checks per version. See G-3. | Supported on macOS |
+| AC-034 | Approved Opus 5.5 comparisons at `24617c7` and unchanged inspection and report paths. All five earlier runs remain evidence for the settings, issues, pages and spend they recorded. | Supported for those runs only |
+| AC-035 | Guides, examples and reference. See the required checks under Limits. | Pending Documenter |
+
+### Previous decision at `484b6fd`
 
 **Blocked on F-044.** When a saved survey needs a new answer and the
 provider asks for smaller ranges, the spending check can count reviews
@@ -276,7 +352,7 @@ acceptance ID was added or retired. Risk numbers refer to Tester's
 | AC-034 | The five approved Opus 5.5 runs and E remain evidence of their recorded results, settings, costs and unresolved issues. No new model observations. | Historical evidence only |
 | AC-035 | Guides, examples and reference require checked documentation after this gate. | Pending Documenter |
 
-### Current assessment at `64167c2`
+### Previous assessment at `64167c2`
 
 **No material findings remain.** The changed implementation satisfies
 the implementation gate. The current documentation dependency is AC-035.
@@ -467,6 +543,351 @@ criterion and evidence, subject to the limits below.
 | AC-035 | Acceptance coverage, no architecture change | **Pending Documenter**. See later dependency below. |
 
 ## Checks and Results
+
+### Spending checks at `dac60c2`
+
+On 2026-12-28 I used the repository root, Python 3.13.9, Darwin 27.2.0
+arm64 and the same locked environment as at `484b6fd`. The guarded suite
+command under **Commands for the maintenance review** ran unchanged.
+Exit 0, 707 passed, 48 warnings in 147.47 s. All four new scenarios ran.
+The six replay tests and four permission tests stayed excluded. All
+amounts here are simulated USD. No private PDF, live provider or recovered
+content was used.
+
+**Replaced reviews and the limit**
+
+I ran the public entry points on temporary blank PDFs with the same
+guard and stand-ins. At each split I compared the unsent jobs in the
+two maps. At admission I checked what was left after removing the
+job actually sent. Each of the four-page replacements left only two
+survey requests and their two reviews at a combined 0.569740.
+
+| Earlier reviews | Prior spend | Cap and observed result | Spend after success |
+| --- | ---: | --- | ---: |
+| Two halves | 0.072 | 0.641739 stopped twice. 0.641740 paused normally. | 0.168 |
+| Four individual pages | 0.120 | 0.86 paused normally. Every old review had different bounds from the replacements. | 0.216 |
+| Whole | 0.048 | 0.617739 stopped twice. 0.617740 paused normally. | 0.144 |
+| Whole with higher usage | 0.072 | 0.641739 stopped twice. 0.641740 paused normally. | 0.216 |
+| Two halves, no new split | 0.072 | 0.75 ran one survey and both reviews. | 0.144 |
+
+The successful split cases each sent the refused whole request followed
+by survey, review, survey, review. At each lower limit only the rejected
+whole request went out. The warning gave the revised total and the ledger
+was unchanged. Each completed survey was then reusable without traffic.
+
+On eight pages the first replacement left all five jobs for the other
+half. Cutting only one review left three sibling reviews. Seven nested
+cuts finished in order. With eight previously saved single pages,
+a change of instructions sent eight producers and eight reviews without
+claiming any new cut. All four returned the same result without another
+request on repeat.
+
+**Exact diagnostic**
+
+Use the opening shell line and Python prefix described under **Two
+current-source checks for F-044** through the return in `calls`, followed
+by this body and the closing `PY`. Exit 0. My first attempt exited 1
+at `cuts[0]` in the four-review case. I had applied the lower-limit loop
+to that case too. Its initial plan plus prior spend was 0.736460, so a
+cap of 0.689739 stopped it before any split. The command below uses
+the original 0.86 control for that case.
+
+```python
+    D = Decimal
+    split, admit = b._Grant._split, b._Grant._admit
+    cuts = []
+    def on_split(g, parent, **options):
+        before = g._pending | g._parts
+        result = split(g, parent, **options)
+        assert not g._pending.keys() & g._parts.keys()
+        cuts.append((parent, before, dict(g._pending), dict(g._parts), g._expected()))
+        return result
+    def on_admit(g, request):
+        before = g._pending | g._parts
+        admit(g, request)
+        if request.step == "survey":
+            before.pop(request.job, None)
+            assert before == g._pending | g._parts
+    patch.setattr(b._Grant, "_split", on_split)
+    patch.setattr(b._Grant, "_admit", on_admit)
+    opts = dict(check_retries=0, max_output_tokens=2000, effort="low", verify=True)
+    new = dict(survey=dict(opts, instructions="Use the new guidelines."))
+    pdf = blank(4)
+    for name, old, limit, prior, boundary, cap in [
+        ("same",2,2,".072",".641740",".75"),
+        ("finer",1,2,".120",".689740",".86"),
+        ("whole",4,2,".048",".617740",".75"),
+        ("matched",4,2,".072",".641740",".75"),
+        ("nocut",2,4,".072",None,".75")
+    ]:
+        changed = False
+        extra = dict(input_tokens=4500, output_tokens=900) if name=="matched" else {}
+        m = start(answers=[answer()], survey_verdicts=[verdict()], **extra,
+                  too_long=lambda s: s.pdf_pages>limit if changed else s.agent=="verifier" and s.pdf_pages>old)
+        pydelity.survey(pdf, advanced={"survey":opts}, output_dir=name)
+        saved = pydelity.load(name)
+        assert saved.accounting.cost_usd == D(prior)
+        changed = True
+        def attempt(cost):
+            n = len(calls(m))
+            cuts.clear()
+            try:
+                status = pydelity.run(pdf, output_dir=name, advanced=new, max_cost=cost).record.status
+            except pydelity.BudgetExceededError:
+                status = "blocked"
+            view = pydelity.load(name)
+            sent = calls(m)[n:]
+            print(name, cost, status, len(sent), view.accounting.cost_usd)
+            if boundary:
+                _, before, pending, parts, total = cuts[0]
+                assert len(before)==4//old and not pending and len(parts)==4
+                assert total==D(".569740") and total+D(prior)==D(boundary)
+            if status=="blocked":
+                assert sent==[("surveyor",400)] and view.ledger==saved.ledger
+                warnings_=[w for w in view.record.warnings if w.code=="max_cost_exceeded"]
+                assert D(str(warnings_[-1].details["projected_usd"]))==D(boundary)
+            else:
+                assert sent == ([("surveyor",400)] + [("surveyor",200),("verifier",200)]*2 if boundary
+                                else [("surveyor",200),("verifier",200),("verifier",200)])
+            return status
+        if boundary and name!="finer":
+            for _ in range(2):
+                assert attempt(D(boundary)-D(".000001"))=="blocked"
+        assert attempt(D(cap if name=="finer" else boundary or cap))=="paused"
+        n = len(m.requests)
+        pydelity.survey(pdf, output_dir=name, advanced=new, max_cost=cap)
+        assert len(m.requests)==n
+    pdf = blank(8)
+    for name, oldlimits, newlimits, retained in [
+        ("other", (4,1),(2,2),5), ("review", (8,2),(8,1),3),
+        ("nested", (8,1),(2,1),0), ("planned", (1,1),(1,1),None)
+    ]:
+        limits = oldlimits
+        m=start(answers=[answer()], survey_verdicts=[verdict()],
+                too_long=lambda s:s.pdf_pages>limits[int(s.agent=="verifier")])
+        pydelity.survey(pdf, output_dir=name, advanced={"survey":opts})
+        limits=newlimits
+        cuts.clear()
+        n=len(calls(m))
+        result=pydelity.survey(pdf, output_dir=name, advanced=new)
+        sent=calls(m)[n:]
+        if retained is None:
+            assert not cuts
+        else:
+            assert len(cuts[0][2])==retained
+            if name=="review":
+                assert all(p.agent=="verifier" for p,*_ in cuts)
+        assert sum(status==200 for _,status in sent)==8//limits[0]+8//limits[1]
+        assert sum(r.last_page_index-r.first_page_index+1 for r in result.ranges)==8
+        n=len(m.requests)
+        assert pydelity.survey(pdf, output_dir=name, advanced=new)==result
+        assert len(m.requests)==n
+        print(name, len(cuts), "splits", len(sent), "attempts", len(result.ranges), "ranges")
+```
+
+**A correction that changes a later price**
+
+Using the same prefix and closing `PY` as the exact diagnostic, I ran
+the body below. Exit 0. I saved two ranges of two pages, changed the
+instructions, refused the cost, then restored the old instructions.
+The earlier survey still loaded without a request. Next I forced only
+the first range to split again and changed the second one-page answer
+at review. Adding or removing 4,000 characters at USD 4 per million
+estimated input tokens moved the next two-page price by USD 0.004
+each way. The actual prompt followed the correction. Each folder ended
+with ten ledger entries, four earlier and six new. Both load and repeat
+returned the same result without traffic.
+
+| Stand-in | Shorter prefix | Longer prefix |
+| --- | ---: | ---: |
+| Anthropic Opus 5.5 | 0.076568 | 0.080568 |
+| Google Gemini 4 Neon | 0.023256 | 0.027256 |
+| OpenAI GPT-6.3 Astra | 0.062296 | 0.066296 |
+
+I observed the earlier price while the first range was being replaced
+and the new price at admission of pages 3–4. This isolates O-11. The
+next job keeps its identity even though the text it will receive changes.
+
+```python
+    pdf = blank(4)
+    opts = dict(verify=True, check_retries=0, max_output_tokens=5000)
+    later = b._Job(agent="surveyor", target="pages 3 to 4 (indexes 2 to 3)")
+    seen = []
+    admit = b._Grant._admit
+    def trace(g, req):
+        seen.append((req.job, g._pending.get(later)))
+        admit(g, req)
+    patch.setattr(b._Grant, "_admit", trace)
+    for model in ("anthropic:claude-opus-5-5","google:gemini-4-neon","openai:gpt-6.3-astra"):
+        base = dict(models={model:dict(input_usd_per_mtok="4",output_usd_per_mtok="0")})
+        old = dict(base, survey=opts)
+        new = dict(base, survey=dict(opts,instructions="New survey."))
+        for grow in (True, False):
+            folder = model.split(":")[0]+str(grow)
+            args = dict(output_dir=folder, model=model)
+            cut = False
+            def reject(size):
+                global cut
+                if size.pdf_pages>2:
+                    return True
+                if cut and size.pdf_pages==2:
+                    cut=False
+                    return True
+                return False
+            short = answer(notes=["unit"])
+            long = answer(notes=["unit"+"ABCD"*1000])
+            before, after = (short,long) if grow else (long,short)
+            correction = verdict(("other","Change the note.",1), corrected=after)
+            m = start(answers=[before,answer(),answer(),before,answer()],
+                      survey_verdicts=[verdict()]*3+[correction,verdict()],too_long=reject)
+            original = pydelity.survey(pdf, advanced=old, **args)
+            n = len(m.requests)
+            with pytest.raises(pydelity.BudgetExceededError):
+                pydelity.survey(pdf, advanced=new, max_cost="0.001", **args)
+            assert pydelity.survey(pdf, advanced=old, **args)==original and len(m.requests)==n
+            seen.clear()
+            cut = True
+            survey = pydelity.survey(pdf, advanced=new, max_cost="5", **args)
+            good = [r for r in m.requests[n:] if r.route=="model" and r.status==200]
+            assert [r.agent for r in good]==["surveyor","verifier"]*3
+            assert any("ABCD"*3 in t for t in good[4].texts)==grow
+            prices = [v for _,v in seen if v is not None]
+            print(folder, prices, len(pydelity.load(folder).ledger))
+            assert prices[-1]-prices[0]==Decimal(".004")*(1 if grow else -1)
+            count=len(m.requests)
+            assert pydelity.load(folder).survey==survey
+            assert pydelity.survey(pdf, advanced=new, **args)==survey
+            assert len(m.requests)==count
+```
+
+**What changed in the forecast and the authority to send**
+
+Source references below are under `src/pydelity/` at `1c5d945`.
+
+- `surveying/survey.py:778–850,2086–2136` associates a producer with
+  all reviews of its answer. The first cut gets those pending targets
+  by unit identity. A cut of one review preserves its neighbors.
+  `_InRanges.each` at 283–365 gives subsequent cuts their own bounds.
+  In `costs/budget.py:421–446,593–631,1541–1561` the locked revision
+  removes the displaced prices from both maps, installs both child
+  forecasts and checks the total. The chain path still clears only its
+  own unit. Deferred costs stay in the forecast without enabling sends.
+- `providers/ledger_model.py:1110–1187,1430–1469` and
+  `surveying/survey.py:436,493,539,1306–1347,1776` distinguish a
+  planned range from a new fallback. The former consumes its named job.
+  A new survey cut must be disclosed and have an unsent child price.
+  A transport change requires a previous attempt. Model, pages, role,
+  request fingerprint, retry allowance and original consent still
+  constrain admission at `costs/budget.py:265–385`. The later split
+  condition at `surveying/survey.py:883–940` covers ranges that a new
+  answer could invalidate without charging them up front. I checked
+  this against the chain and survey conditions in `pipeline/runner.py`.
+- `surveying/survey.py:186–230,337–364,500–560` measures the submitted
+  proposal for its verifier and carries clipped or corrected answers
+  into the remaining cuts. Only pending children can be repriced
+  (`costs/budget.py:543–560,1507–1519`). With one left the next
+  reservation checks the actual request before dispatch. It also counts
+  the remaining forecast, holds and earlier spend (1423–1464,1596–1648).
+  After a saved unit settles, `_finish_survey` at 1350–1375 compares
+  later jobs **and** their earlier answers and revises the plan before
+  the next dependent request. This covers equal bounds and changed text.
+- I rechecked the other two maintenance changes against the earlier
+  **DEV-084 and DEV-085** inspection below. The ordering, eligibility,
+  omissions and review grouping in `assembling/wording.py:493–574`
+  still leave language and exact source and styled target keys to their
+  callers. `utils/fingerprints.py:242–245` distinguishes different
+  batches with the same number. The actual proposal, ordered findings
+  and independent producer and reviewer evidence in `utils/answers.py`
+  still reach the outline and schema checks in their own request forms.
+  Neither the selection code nor its inputs changed. The prior selection
+  diagnostic, provider comparisons and fresh suite support those paths.
+
+**Strength of the checks**
+
+Developer's 703 passing guarded tests preceded the new cases. Tester
+ran 707 on **each** of Python 3.13.9 and 3.14.10, the latter with the
+built wheel, on macOS. I checked the four new scenarios in
+`tests/pydelity/test_context_window.py:618–761`. The first pair prices
+each successful call at one dollar, asserts the rejected parent,
+the exact order of subsequent attempts and the spend on both sides
+of a cap. The refusal alone also passes on the broken version. The
+third compares planned calls, actual sends, page order and free reuse.
+The fourth observes successful requests with long and short notes.
+It suppresses the budget exception and filters failed requests, so I
+used the independent traces above to check refusal, warnings, receipts
+and the price change directly. The worker and unequal image prices in
+`tests/pydelity/costs/test_budget.py:123–190` still expose a swapped
+price even when the initial sum matches.
+
+Tester's current **Survey spending after the correction** and **Execution
+Evidence** add 18 provider and limit comparisons, 320 settings changes,
+360 lost-proof cases, 513 sends, a later cut, upload loss, CLI decisions,
+cancellation and 94 single-page ranges. These challenge lost sibling
+prices, unauthorized growth and failures in earlier controls F-016,
+F-017, F-039 and F-042. Of 192 interruptions, 54 left an uncertain charge
+and stopped new work under a cap. A planted omission of one intermediate
+check had no visible effect. I traced the separate reservation check
+above. The changed-prefix case that forced a later cut used an edited
+index. It is evidence about that branch only. No new formal tests or
+scenario allocations by Reviewer.
+
+**Inventory cross-check**
+
+Repository root and environment as above. I checked the scope list
+against design coverage, verification and the decision table, then
+checked the plan, both catalogues, the 18 assignments and the finding
+register. The first drafts of this read-only check stopped on two
+counting assumptions. AC-001 and AC-002 are design criteria. The
+implementation steps start at AC-003. The result column repeats I-60
+in a note on Q-1. I compared only the entries column. Corrected command
+below, exit 0. It returned 35 criteria, 85 completed steps, 18 batches,
+77 assignments, 27 additions, 43 resolved findings and one open on entry.
+After reassessment the same check found all 44 resolved.
+
+```sh
+.venv/bin/python -B -c '
+import collections, pathlib, re
+cycle="improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c"
+root=pathlib.Path(".standards/docs")
+s,a,d,t,r=[(root/name).read_text() for name in (
+    f"scope/{cycle}.md",f"specs/{cycle}.md",f"development/{cycle}.md",
+    f"verification/{cycle}.md",f"reviews/{cycle}/implementation.md")]
+ac=re.findall(r"^- \x60(AC-\d+)\x60:",s,re.M)
+assert ac==[f"AC-{i:03d}" for i in range(1,36)]
+for doc in [a.split("## Acceptance Coverage")[1].split("## Components")[0],
+            t.split("## Acceptance Evidence")[1].split("###")[0],
+            r.split("### Decision at ")[1].split("###")[0]]:
+    assert set(re.findall(r"\bAC-\d+\b",doc))==set(ac)
+assert set(re.findall(r"\bAC-\d+\b",d.split("## Plan Notes")[0]))==set(ac[2:])
+steps=re.findall(r"^### (DEV-\d+) .*?^\x60Status\x60: \x60(\w+)",d.split("## Plan Notes")[0],re.M|re.S)
+assert sorted(steps)==[(f"DEV-{n:03d}","DONE") for n in range(1,86)]
+catalogues=[pathlib.Path("artifacts",name).read_text() for name in
+            ("issues_to_fix.md","issues_validation.md")]
+for report in catalogues:
+    assert sorted(re.findall(r"^### (I-\d+)\b",report,re.M))==[f"I-{i:02d}" for i in range(1,87)]
+primary=d.split("### Primary assignments")[1].split("[The interruption controls]")[0]
+batches=re.split(r"^- \*\*Batch \d+ · ",primary,flags=re.M)[1:]
+table=t.split("### Corrective batches")[1].split("### Survey spending")[0]
+rows=re.findall(r"^\| (\d+) .*?$",table,re.M)
+assert rows==list(map(str,range(1,19))) and len(batches)==18
+def entries(x):
+    return sorted(re.findall(r"\bI-\d{2}\b",x))
+seen=[]
+for n,batch in enumerate(batches,1):
+    row=next(line for line in table.splitlines() if line.startswith(f"| {n} "))
+    assert entries(batch)==entries(row.split("|")[2])
+    seen+=entries(batch)
+assert len(seen)==len(set(seen))==78 and entries(batches[1])==["I-12"]
+extra=entries("\n".join(re.findall(r"  - User rework.*?(?=\n  - |\n- |\n\n)",primary,re.S)))
+state=pathlib.Path(".standards/STATE.md").read_text()
+assert extra==entries(state.split("user-requested cases")[1].split("Use the 18")[0])
+assert len(extra)==len(set(extra))==27
+assert set([f"I-{i:02d}" for i in range(1,87)])-set(seen)==set("I-06 I-11 I-24 I-46 I-49 I-50 I-51 I-54".split())
+findings=re.findall(r"^### (F-\d+) .*?^\x60Severity\x60: \x60P\d\x60 \x60Status\x60: \x60(\w+)",r,re.M|re.S)
+assert sorted(f for f,v in findings)==[f"F-{n:03d}" for n in range(1,45)]
+print(len(ac),len(steps),len(batches),len(seen)-1,len(extra),collections.Counter(v for f,v in findings))
+'
+```
 
 ### Independent review at `484b6fd`
 
@@ -4212,7 +4633,7 @@ assert not out.exists()'
 
 ### F-044 — A resumed survey can count replaced reviews twice and stop below the limit
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
 
 - **AC-027, AC-028.** Planning and spending, What confirmation covers,
   Plan a fresh invocation before use, DEV-083. Source `481c79e`, unchanged
@@ -4248,8 +4669,77 @@ assert not out.exists()'
   reported totals and actual sends at limits on both sides of the
   corrected amount, including on restart. Keep the earlier F-039 count
   control and O-9 interruption boundary unchanged.
+- **Reassessment at `dac60c2`.** In `surveying/survey.py:2086–2136`
+  and `costs/budget.py:593–631,1541–1561` the revised plan now retires
+  the pending reviews belonging to the displaced answer under the lock
+  used to check the new cost. I independently reproduced the original
+  layout. The two obsolete prices disappeared. Prior spend of 0.072
+  plus the four new jobs at 0.569740 gave 0.641740. Twice at 0.641739
+  the run stopped before any child and left spend unchanged. At 0.641740
+  all four succeeded and the next unchanged call sent nothing. Different
+  previous review bounds, nested cuts, another producer's reviews,
+  review-only cuts, ordinary saved ranges and changed earlier text also
+  passed. See **Spending checks** for the observations and limits.
 
 ## Questions, Limitations, and Later Dependencies
+
+### Limits at `dac60c2`
+
+**No material evidence gap or blocking question.** The recovery setting
+was off. I used no live services, spent nothing and generated no
+supplementary views. Tests and probes used isolated fixtures and local
+stand-ins. The current instructions exclude new live and obscured-content
+checks. No source, saved run, issue report or test was changed.
+
+- **AC-003, AC-006, AC-007.** I retained Tester's ten authorized fixture
+  results on both supported Python versions at `481c79e`. The six
+  cases in `tests/pydelity/extracting/test_replay.py` exercise local
+  rendering. I inspected the four excluded cases in `test_api.py:118`,
+  `test_cli.py:654,1121` and `extracting/test_extraction.py:1858` under
+  `tests/pydelity/`. Their ordinary whole surveys never exercise a
+  rejected request, saved range or replacement. The fixtures, permission
+  checks, rendering and delivery paths are unchanged. The authorized
+  `handwritten` index 0 comparison and the approved live observations
+  still support only their named evidence. Neither current model accuracy,
+  actual cache hits nor provider bills can be inferred from this rerun.
+- **O-11.** While a saved range is being split, a later saved range
+  can still use the previous estimate for the text it will receive.
+  The price can move in either direction. Tester measured up to 8%
+  above a fresh survey with 62,000 characters of notes. A tight cap
+  can therefore stop work early. This job is still needed and counted
+  once. Its input is unsettled. I saw the price change before its send
+  in all six cases. The design allows provisional estimates and
+  requires replanning before dependent work. In F-044 the forecast
+  included reviews that would never run.
+- **O-9 and O-12.** Interrupting work after a response but before its
+  save can require paying for it again. A survey in ranges is saved
+  as one result, so this can affect all its ranges. The charge record
+  and the completed answer serve different purposes. The existing
+  aggregate boundary is explicit in the design under **Plan a fresh
+  invocation before use** and **Follow the evidence through the seven
+  steps**. Tester observed the same behavior on both sources. O-9 and
+  wider restructuring of `pipeline/current.py` remain outside this work.
+- **Q-1, O-4 and G-3.** The accepted limits on column alignment within
+  one row and ambiguous decimal separators still apply. The checks
+  constrain row membership and ordering while leaving column alignment
+  to the model. Ambiguous `2.500` can lack support for 2.5. No current
+  Windows or hosted CI result. The changed logic uses the existing
+  platform-independent planning and provider interfaces, with no change
+  to installation, file handling or the Windows CI matrix. The two
+  macOS runs and package checks support this gate. Windows execution
+  remains unverified until CI runs.
+- **AC-035 belongs to Documenter.** The detailed requirements under
+  **Current limits and dependency at `64167c2`** still apply. Check the
+  saved guides, examples and reference from a clean install through
+  CLI, JSON/YAML and sync and async Python. Include the default-off
+  notice, whole-PDF transmission, separate permission, downstream
+  storage and disclosure, citations and gaps, editing, overwrite and
+  safe resume. Under `docs/src/content/docs/guides/`, revisit
+  `costs.md:75–90,133–148` on conditional counts, marked images and
+  cache assumptions, `verifiers.md` on writes, and `reruns.md:9–12,221–227`
+  on repeated charges and cleanup. Explain when changed inputs can
+  affect the estimate and when unsaved work can cost again. Final review
+  needs the revised files and Documenter's evidence under this same ID.
 
 ### Limits at `484b6fd`
 
@@ -4421,6 +4911,36 @@ omitted observations.
   Generated reference changes alone do not establish this later outcome.
 
 ## Progress and Conclusion
+
+**Implementation review passed at `dac60c2`. Documentation can resume.**
+No material finding, evidence gap, blocking question or outstanding
+obligation remains at this gate. F-044 is resolved and F-001 through
+F-043 stay resolved. When a survey is split, the spending check now
+counts the new work once and keeps the other pages in the estimate.
+In the original case the forecast fell from USD 0.921510 to USD
+0.641740. The survey finished at that limit and an unchanged repeat
+sent nothing. The original problem affected the estimate. No duplicate
+charge appeared in the ledger.
+
+I reviewed all three changes and reconciled all 35 acceptance conditions.
+All 707 tests I ran passed. I retained earlier authorized evidence for
+ten unchanged fixture cases. The limits above include the temporary
+estimate for later pages, possible charges for interrupted work,
+Windows and hosted CI, and the absence of new live results.
+
+At the repository root I rechecked HEAD, the index, working tree,
+untracked paths, source and test diffs and the input hashes above.
+They still matched. `git diff --check`, `git diff --cached --check`,
+`markdownlint-cli2 --no-globs` on this report and `.standards/STATE.md`,
+and `node .standards/bin/check.mjs` all exited 0. Reviewer changes are
+limited to this report and workflow coordination. No staging or commit.
+
+**Resume Documenter for AC-035.** This review completes the last
+required rerun. See **Limits at `dac60c2`** for the documentation and
+checks still needed. Final review, synchronization and user sign-off
+remain ahead.
+
+### Previous conclusion at `484b6fd`
 
 **Blocked at `484b6fd`. Developer owns F-044 (P1).** Do not start
 AC-035 yet. A run can stop below its spending limit because the
