@@ -2283,6 +2283,45 @@ def test_a_null_from_one_window_gives_way_to_a_value_from_the_other(
     assert coverage.conflicts == []
 
 
+def test_the_reason_a_correction_could_not_be_read_is_in_the_domain_record(
+    grades_pdf: Callable[..., MockProviders],
+) -> None:
+    """A review whose correction cannot be read keeps its problem and the reason.
+
+    The verifier fails the table's answer with a correction that holds ``NaN``. It
+    gives the same correction on every retry, so the projector's answer is used. The
+    window's record in ``domain.json`` holds the verifier's problem and says where
+    the correction could not be read and why.
+    """
+
+    problem = {"description": "Copy the whole cell.", "ref": None}
+    passing = {"corrected": None, "passed": True, "problems": []}
+    unreadable = {
+        "corrected": {"value": {"grades": float("nan")}},
+        "passed": False,
+        "problems": [problem],
+    }
+    grades_pdf(
+        answer_verdicts={"projector": [unreadable] * 3 + [passing]},
+        projection_answers={_FIRST: _FIRST_ANSWER, _SECOND: _SECOND_ANSWER},
+        run={"advanced": {"projection": {"concurrent_requests": 1, "verify": True}}},
+    )
+
+    domain, _ = _loaded()
+    first, second = (answer.verification for answer in domain.answers)
+    assert first is not None
+    assert (first.attempts, first.passed, first.correction_applied) == (3, False, False)
+    assert [each.model_dump() for each in first.problems] == [problem]
+    (check,) = first.correction_failures
+    (failure,) = check.failures
+    assert failure.details == {
+        "location": "corrected.value, field 1",
+        "reason": "a number is not finite",
+    }
+    assert second is not None
+    assert second.passed
+
+
 def test_the_verifier_s_correction_is_kept_only_when_it_passes_every_check(
     grades_pdf: Callable[..., MockProviders],
 ) -> None:

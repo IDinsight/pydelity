@@ -1918,6 +1918,35 @@ def test_the_proposer_s_text_form_holds_both_rules_and_the_mapper_s_holds_neithe
         assert not any(rule in instructions for rule in _PROPOSAL_RULES[1:-1])
 
 
+def test_the_proposal_s_reviewer_gets_the_instructions_once_and_the_answer_last(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """The user's instructions appear once per request, and the answer comes last.
+
+    The proposer and its verifier each get the step's instructions once. The
+    verifier's message holds the document's text before the answer to review.
+    """
+
+    mine = "Name each record type after a printed heading."
+    mock = mock_providers(**canned_answers(_SCAN))
+
+    result = pydelity.run(
+        pdf_path(_SCAN),
+        advanced={"schema": {"instructions": mine, "verify": True}},
+        output_dir="out",
+        pause=False,
+    )
+
+    proposal, review = ("\n".join(r.texts) for r in _schema_requests(mock))
+    assert (proposal.count(mine), review.count(mine)) == (1, 1)
+    assert result.document is not None
+    pack = evidence_pack(result.document).text
+    assert "The answer to review:" not in proposal
+    assert review.index(pack) < review.index("The answer to review:")
+
+
 def test_the_step_s_instructions_reach_only_its_proposer_and_verifier(
     canned_answers: Callable[[str], dict[str, object]],
     mock_providers: Callable[..., MockProviders],
