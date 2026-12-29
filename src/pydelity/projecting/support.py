@@ -6,7 +6,7 @@ import re
 import unicodedata
 
 from collections import Counter
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Literal
@@ -1023,16 +1023,24 @@ def _proven_ranges(
 
 
 def _record(
-    direct: Mapping[str, _Scalar], *, cell: str | None, sources: Sequence[Place]
+    direct: Mapping[str, _Scalar],
+    *,
+    cell: str | None,
+    explicit: Iterable[_Origin],
+    sources: Sequence[Place],
+    verbatim: set[str],
 ) -> Iterator[tuple[str, Sequence[_Origin]]]:
     """Pair only unambiguous direct payloads within this original record."""
 
+    assigned = _state_sources(explicit)
+    assigned.update((place, "mark") for place in verbatim)
     figures = [
         (part, part.unit.figure.description.text)
         for part in sources
         if part.unit and part.unit.figure
     ]
     booleans = [key for key, value in direct.items() if isinstance(value, bool)]
+    pending = None
     for key, value in direct.items():
         if any(value == description for _, description in figures):
             continue
@@ -1043,8 +1051,17 @@ def _record(
             for place in sources
             if not place.leaves and (hit := _scalar(place, basis="record", value=value))
         ]
-        if len(choices) == 1:
+        if len(choices) != 1:
+            continue
+        if isinstance(value, bool):
+            pending = key, choices[0]
+        else:
+            assigned.update(_state_sources(choices[0]))
             yield key, choices[0]
+
+    # A literal match takes precedence regardless of property order.
+    if pending is not None and assigned.isdisjoint(_state_sources(pending[1])):
+        yield pending
     if len(figures) == 1:
         picture, description = figures[0]
         strings = {
@@ -1182,6 +1199,18 @@ def _split_words(printed: str, *, cited: _Spans, given: _Spans) -> None:
                     current.append(span)
 
 
+def _state_sources(origins: Iterable[_Origin]) -> set[tuple[str, str]]:
+    """Distinguish a field's checked state from a mark in its printed text."""
+
+    states = set()
+    for part in origins:
+        if isinstance(part, _Mark):
+            states.add((part.place, "mark"))
+        elif isinstance(part, CoverageSupport) and part.component == "checked":
+            states.add((part.place, "checked"))
+    return states
+
+
 def _support(  # noqa: PLR0913 - source range or linked cell
     place: Place,
     *,
@@ -1237,6 +1266,26 @@ def _uncertain_positions(
     return uncertain | {
         i for anchor in uncertain for span, _ in marks.get(anchor, ()) for i in span
     }
+
+
+def _verbatim_leaves(walk: "AnswerWalk") -> dict[str, set[str]]:
+    """Group the printed places actually used by copies and quotes by record."""
+
+    leaves: dict[str, set[str]] = {}
+    for cited in walk.cited.values():
+        if cited.kind == "object":
+            continue
+        owner = cited.pointer.rpartition("/")[0]
+        while owner and owner not in walk.records:
+            owner = owner.rpartition("/")[0]
+        if cited.sequence is not None:
+            leaves.setdefault(owner, set()).update(cited.places)
+        elif cited.passage is not None and cited.passage.offsets is not None:
+            # A quote from a row can use only one of its cells.
+            used = leaves.setdefault(owner, set())
+            used.update(cited.passage.offsets)
+            used.update(part.place for part in cited.passage.partials)
+    return leaves
 
 
 def _word_claims(
@@ -1419,6 +1468,7 @@ def contributions(
 
     result = Contributions()
     parents: dict[str, str | None] = {}
+    verbatim = _verbatim_leaves(walk) if infer else {}
     for at, record in walk.records.items():
         direct = _direct(record, at=at, bad_forms=walk.bad_forms, cite=cite, name=name)
         listed = record.get(cite)
@@ -1462,7 +1512,18 @@ def contributions(
             )
         if infer:
             other = {key: v for key, v in direct.items() if key not in claimed}
-            for key, support in _record(other, cell=cell, sources=sources):
+            explicit = (
+                part
+                for key in direct.keys() & claimed
+                for part in result.values.get(at + key, ())
+            )
+            for key, support in _record(
+                other,
+                cell=cell,
+                explicit=explicit,
+                sources=sources,
+                verbatim=verbatim.get(at, set()),
+            ):
                 result.values.setdefault(at + key, []).extend(support)
     return result
 

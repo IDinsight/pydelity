@@ -16,7 +16,22 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 - `Architecture`:
   `.standards/docs/specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 - `Request`:
-  `Preserve PDF evidence across the nine issues, all 44 resolved findings and the 27 additional cases. Keep recovery specific to an authorized PDF. Preserve coverage, actual requests and mixed-provider spend. Resume unchanged results in the selected folder by content. Match numeric citations at printed positions. Assume stable files during a call. Check inputs and saved work on each new call and recover safely after interruption. Keep the completed job pricing, wording batches, review matching and survey spending correction. Before documentation, share schema messages, verifier summaries, private result reads, wording check issues and saved chain and outline discovery without changing behavior. Address O-10 in DEV-091 by resolving forward references in the generator before it discovers or describes model fields. Keep the completed maintenance passes. Before AC-035, refine only the existing prompt wording for form fields and units, logical rows, figure transcription and headings, and precise mark attribution. The user approved the four-step plan for stepwise implementation.`
+  `Preserve PDF evidence across the nine issues, all 44 resolved findings and the 27 additional cases. Keep recovery specific to an authorized PDF. Preserve coverage, actual requests and mixed-provider spend. Resume unchanged results in the selected folder by content. Match numeric citations at printed positions. Assume stable files during a call. Check inputs and saved work on each new call and recover safely after interruption. Keep the completed job pricing, wording batches, review matching and survey spending correction. Before documentation, share schema messages, verifier summaries, private result reads, wording check issues and saved chain and outline discovery without changing behavior. Address O-10 in DEV-091 by resolving forward references in the generator before it discovers or describes model fields. Keep the completed maintenance passes. Before AC-035, refine only the existing prompt wording for form fields and units, logical rows, figure transcription and headings, and precise mark attribution. The user approved the four-step plan for stepwise implementation. The user then approved the one-file correction to DEV-016 for ambiguous checkbox support and its offline checks.`
+
+**Approved correction after the final prompt pass**
+
+The [second T-6 recheck](#second-recheck-of-the-t-6-correction)
+found that an unrelated boolean can hide a missing checkbox.
+Only [DEV-016](#dev-016--credit-only-surviving-payloads-at-final-pointers)
+reopened. The correction and its offline checks are complete.
+Its outcome already requires unambiguous record support. The approved
+exception to the prompt-only limit allows one local correction in
+`src/pydelity/projecting/support.py`. Keep the other 94 steps, including
+DEV-095, and all previous exclusions. The user approved this revision
+at plan SHA-256 prefix `132d2a933388129c` with locked `tony` and `STEPWISE`.
+The [latest recheck](#recheck-of-the-dev-016-coverage-correction)
+records the final source digest and the checks for copies, quotes
+and literal strings.
 
 **Approved final prompt pass before documentation**
 
@@ -29,6 +44,9 @@ The user authorized DEV-095 and its combined checks. Both passed.
 The [major-issue recheck](#major-issue-recheck-of-dev-092-through-dev-095)
 reopened and completed DEV-092 to clarify when marks belong to a cell
 or list entry. Its results supersede the initial extraction digest below.
+The [T-6 correction](#t-6-in-dev-095) and its
+[recheck](#recheck-of-the-t-6-correction) reopened and completed DEV-095.
+The recheck supersedes the earlier projection wording and digests.
 Each step depends on completed work and can be checked on its own.
 
 | Step | Decision to clarify | Existing prompts |
@@ -24595,7 +24613,38 @@ real mark beside copied words, blank payloads, malformed bare string, valid
 copy, quote, zero and false. Inspect exact components, pointers, bases, state
 and link gaps. Remove one contribution and compare all outputs.
 
-**Developer result for DEV-016**
+**Approved correction after DEV-095**
+
+Keep the existing dependencies and acceptance mapping. In `contributions`
+and `_record` in `projecting/support.py`, keep track of which standalone
+marks and structured states have valid explicit links in this record.
+Do not infer the same mark or state for an unlinked boolean. Preserve
+the existing ambiguity checks. Keep explicit attributions, genuine
+single-state inference and independent text in the same place. Avoid
+excluding an entire field, sharing claims across records or windows,
+or treating equal boolean values as evidence. Keep the validation,
+merge and retry rules, prompts, schema, versions and request identities.
+
+Recheck the [two-window conflict](#second-recheck-of-the-t-6-correction)
+and the matching-value controls. Vary the owner, state, explicit
+qualifier, array index and answer order. Check an independent mark
+beside another linked state, retained bad entries, and a field label
+and state on the same source. Compare support, gaps, issues, HTML,
+reload, local rebuilding of prior coverage and unchanged repeats.
+Run guarded projection, HTML and suite checks, Ruff, ty, interrogate
+and the workflow checks. Tester can independently reproduce both
+representations and verify that a discarded state has no surviving
+support, with no change to the permanent test allowance.
+Check the same guarantee for copies, quotes, checked crossing readings
+and direct literal strings. Use only the positions each value can claim.
+Keep unrelated cells, child records and field states independent.
+
+The [initial recheck](#second-recheck-of-the-t-6-correction) and
+[follow-up](#recheck-of-the-dev-016-coverage-correction) include
+the correction, comparisons with earlier outputs and an offline
+example in both window orders.
+
+**Initial Developer result for DEV-016**
 
 - **Cause.** Reproduced [F-028](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-028)
   with AE on the current place representation. A boolean pointing at
@@ -29950,19 +29999,24 @@ unchecked mark mixed with words, even when those words are quoted.
 
 **Affected Area**
 
-Refine `_CITING` in `projecting/prompts.py`. The verifier already receives
-these instructions. Keep the answer form and collision-free property names.
+Refine `_CITING` in `projecting/prompts.py`. The verifier receives these
+instructions. Clarify source links in `_REVIEW`. Keep the answer form
+and collision-free property names.
 
 **Expected Outcome**
 
-For each such boolean, including false, use the attribution array named
-by the form on the object that owns the value. Give the object-relative
+For each such boolean, including false, whose mark is one complete
+symbol that the checks treat as a mark in the place's text, use
+the attribution array named by the form on
+the object that owns the value. Give the object-relative
 JSON `pointer` to the boolean or boolean array element, the specific
 visible `place`, just the mark as exact `text` and its zero-based
 `occurrence` among matches of that text there. Reserve the `checked`
 qualifier for structured field states. Keep record citations and separate
 support for words. A single unambiguous standalone mark can still rely on
-a direct record citation.
+a direct record citation. Keep the boolean and citation without a mark
+entry when the whole mark cannot be attributed. Never substitute part
+of a mark or count a separate list marker as text.
 
 **Self-Check**
 
@@ -29974,7 +30028,20 @@ the surviving pointer and range, uncovered sibling, invalid correction,
 reload and report. Broad citations cannot conceal gaps. Coverage alone
 cannot cause a retry.
 
-**Developer results**
+Reproduce [T-6](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#open)
+with and without entries. Compare corrections of two reversed states,
+including one eligible mark beside an ineligible one. Check the form,
+instructions, request counts, saved answers and unchanged repeats.
+Vary the surrounding text for the same symbol. Count matching text
+even when an earlier occurrence belongs to a number.
+
+**Developer results after T-6**
+
+See [T-6 in DEV-095](#t-6-in-dev-095) and the
+[recheck](#recheck-of-the-t-6-correction) for the correction, checks
+and remaining limits.
+
+**Initial Developer results**
 
 On `tz6/evals` at `036c971` with DEV-092 through DEV-094 in place,
 changed only `_CITING` in `projecting/prompts.py` (SHA-256 prefix
@@ -30017,6 +30084,496 @@ with the two paths above under `tests/pydelity/` replacing the final
   request for a coverage gap. All four unchanged repeats sent nothing.
 
 ## Plan Notes
+
+### Recheck across merged records and interrupted runs
+
+Frame 2 from `TESTING` records the user request
+`Recheck session changes under locked tony for major defects, redundancies or contradictions before Tester resumes, including interactions after the DEV-016 fix.`
+No intervening Tester work. Project references loaded — `NONE`.
+At `ff701db` the incoming plan had SHA-256 prefix `8d20a77bf2b1ceca`.
+Source, tests, scope, design, context, verification and review matched
+the [preceding check](#recheck-of-the-dev-016-coverage-correction).
+
+**No further major issue.** The earlier checks isolated different
+links to a mark. Here the risk was that agreeing and conflicting values
+in the same merge could move support to another record, or that a
+partial saved result could bring it back. The original answer determines
+which sources a value can use. The merge keeps those sources with the
+surviving contributor. Record identity and printed coverage use different
+information. A row can identify a record without proving every mark.
+
+Reviewed the shared survey, page and projection instructions against
+T-6 and the controls for [F-028](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-028),
+[F-031](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-031)
+and [F-041](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-041).
+No material contradiction or redundant rule found. Used the preceding
+offline guards, Python 3.13.9 and synthetic inputs from the repository
+root.
+
+- 144 three-window merges passed. Combined two keyed records, repeated
+  boolean arrays, copied or quoted labels, a field state and a printed
+  mark. Varied all six window orders, reversed one record order, used
+  both style settings and checked four representations of the mark.
+  Only discarded contributions lost support. The other record retained
+  its own checkbox evidence at the correct final pointer.
+- 32 list checks distinguished quoting a separate marker from quoting
+  or copying a checkbox in the entry body. The [saved example](#run-the-checkbox-conflict-example)
+  passed all eight cases.
+- On two blank pages combined a table and a separate checkbox with a
+  unit-bearing prompt. Checked review off, review on and a correction
+  restoring an omitted mark on each of the three local stand-ins.
+  In temporary folders moved aside `domain.json` in styled runs or
+  `domain_coverage.json` in plain runs. All 18 incomplete pairs were
+  withheld. Rebuilding and repeating each run sent zero requests.
+  The prompt retained its unit. Values, support, gaps, issues and the
+  report tables agreed. Corrected the styled fixture's `option_styles`
+  from null to the required empty list before the successful batch.
+- The [guarded command](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#commands-for-the-maintenance-review)
+  restricted to survey, extraction, extraction validators, readings,
+  chains, projection and HTML tests passed 234 tests with 33 warnings
+  in 54.05 seconds. The prior 711-test result covers this same source.
+
+All 95 steps stay done. No production or test edits, private run changes,
+paid requests or obscured-content recovery. Live accuracy remains
+unmeasured. Resume full independent verification under suspended
+assignment 4, then fresh implementation review before AC-035.
+
+### Recheck of the DEV-016 coverage correction
+
+Frame 2 from `TESTING` records the user request
+`Recheck DEV-095 and the approved DEV-016 coverage correction under locked tony before independent testing. Fix only major issues, redundancies or contradictions.`
+No intervening Tester work. Project references loaded — `NONE`.
+At `ff701db` the incoming plan has SHA-256 prefix `48d5a3d9fa401da8`.
+The source, tests, scope, design, context, verification and review match
+the [previous recheck](#second-recheck-of-the-t-6-correction).
+
+The previous correction considered the attribution array. This check
+varied how another value links to the same mark. A copy, a cell or row
+quote, or a matching string could still lose a conflict and have its
+mark credited to an unrelated boolean. Reopened only DEV-016 under
+the approved one-file correction. Preserve validation, prompts and
+merge choices.
+
+**Cause and correction**
+
+In two tables, grade A has Blue `☑` in the first and `[X] Red` and
+Blue `☐` in the second. The second answer reports Red as true.
+Both answers pass validation. Even when Blue has a precise source,
+`_record` inferred that the lone boolean used the same mark. Losing
+Blue in the merge left the conflict visible but hid the missing mark
+from coverage, review issues and HTML. The same error gave Red
+extra credit when the Blue values agreed.
+
+Only `src/pydelity/projecting/support.py` changed in production.
+For each original record, `_verbatim_leaves` collects the printed
+places used by resolved copies and quotes. A quote from a row can
+claim one cell without taking others. Before assigning an inferred
+boolean, `_record` considers these places, valid explicit links and
+unambiguous literal matches, independent of property order. The rule
+for ambiguous sources stays in place. A printed mark and a structured
+field state remain distinct. No change to prompts, validation, schemas,
+versions, merge selection, requests or retries.
+
+**Developer checks**
+
+Used Python 3.13.9 with the [previous guards and fixtures](#second-recheck-of-the-t-6-correction).
+Confirmed the previous module digest before substituting the prior
+`_record` and `contributions` in memory for comparisons.
+
+- Reproduced all four paths and checked both window orders. Fifteen
+  two-page runs covered copies, cell quotes, row quotes, plain strings
+  and explicit links with disagreement, agreement and a separate link
+  for Red. Each sent ten local requests including two projections and
+  two reviews. On conflict the losing cell now has a mark gap at
+  `[0, 1)`. On agreement only Blue has its mark. Reload and issues
+  agreed. Checked the HTML uncited table separately because the
+  conflict table also names the discarded cell.
+- Six more runs covered a verifier adding or dropping Blue and a
+  rejected edit with a nonexistent occurrence. The original stayed
+  in effect after rejected edits. Unchanged repeats sent no requests.
+- Of 144 comparisons across record and array depths, escaped names,
+  metadata collisions, field orders and truth values, 108 lost the
+  spurious credit. All 36 explicit controls were unchanged. Another
+  14 record and field checks and 19 quote and reading checks covered
+  separate cells, partial text, crossings, ambiguity and invalid sources.
+- Compared 18 saved runs with fresh results across all three stand-ins.
+  Twelve affected results were withheld and rebuilt locally. Six
+  unaffected results remained available. Reopening all 18 cost USD 0
+  with zero requests. Values, conflicts and request fingerprints
+  stayed fixed. Coverage, issues and HTML matched the fresh runs.
+  All 54 unchanged repeats planned and sent zero requests.
+- Reran the 22 coverage cases, 144 comparisons, 49 controls, both sets
+  of 17 states and all 34 removals from the previous check. The 37
+  prompt scenarios, 266 expectations and ten boundary cases passed.
+  Guarded projection and HTML tests passed (69 with 28 warnings) and
+  the guarded suite passed (711 with 48 warnings in 158.41 seconds).
+  Ruff checks, formatting, ty and interrogate (100%) passed.
+
+The [offline example](#run-the-checkbox-conflict-example) now covers
+all four representations. Final support module SHA-256
+`87a7e11d7155e04cf8458376f8fd60687adf54a35499a967fc5169869f46dbba`.
+The source diff from `036c971` has SHA-256 prefix `6901102c441f591a`.
+No other major issue found. Supplied answers do not measure live
+recognition or frequency. No live requests, spending, obscured-content
+recovery or changes to private runs, tests or independent reports.
+All 95 steps are done. Resume full independent verification under
+suspended assignment 4. Keep frame 1 through fresh implementation
+review before AC-035.
+
+### Second recheck of the T-6 correction
+
+Frame 2 from `TESTING` records the user request
+`Reassess the final DEV-095 wording under locked tony before Tester resumes. Fix only major defects, redundancies or contradictions.`
+No Tester work intervened. Project references loaded — `NONE`.
+At `ff701db` the incoming plan, projection prompt, support module and
+verification report have SHA-256 prefixes `47f4cbb510b99aaa`,
+`0749069d9d9bd26a`, `113247becce41ead` and `76b46fe3f25dbec9`.
+The source diff from `036c971` and tests diff from `5500f10` still match
+`c3f86c6bf20eb11f` and `df06ca4d74c23056`. Scope, design, context
+and implementation review are unchanged.
+
+**One major issue in record support**
+
+The earlier recheck proved which entries a single answer can supply.
+This time the question was whether an omitted entry could gain another
+value's source and then hide a discarded contribution. It can.
+
+Use two windows for one record keyed by a quoted name, with booleans
+for red and blue. The first prints `A ☑ Blue` and reports blue as
+true. The second prints `A [X] Red` and a separate `☐`. It reports
+red as true, blue as false, cites both places and links only blue to
+the standalone symbol. Both answers pass. The earlier blue value
+survives and the conflict is reported. Coverage incorrectly credits
+the discarded box to red and leaves no gap on the box. With
+`A [ ] Red` and a structured Blue field with `checked: false`, the
+same failure hides the discarded field state.
+
+`contributions` removes explicitly linked pointers from the candidates
+for `_record` but leaves their evidence available. The remaining
+boolean then appears to have one unambiguous source. By the time
+`_emit` discards the conflicting value, the unrelated boolean already
+carries that source. This violates DEV-016 and AC-018 through AC-021.
+The effect differs from a rejected entry in T-6 and the invalid
+fragments in [F-028](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-028).
+The wording cannot resolve this reliably. Forcing unsupported entries
+recreates T-6 and dropping legitimate record citations can change
+record identity. The proposed correction is limited to local coverage.
+
+**Developer evidence**
+
+From the repository root used
+`env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -c`
+with the [guards and fixtures](#t-6-in-dev-095), local stand-ins,
+temporary folders, one or two blank pages and projection review on.
+
+- Seven two-window checks passed for reordered records, escaped
+  pointers, metadata name collisions, missing links, link-only and
+  value corrections, discarded conflicts and rejected corrections
+  with a foreign place or wrong owner. The correctly attributed
+  sibling in a mixed text place stayed independent.
+- Seven single-window checks isolated the false record credit for a
+  standalone mark or matching field state. Explicitly linking both
+  eligible states prevented it. Two unlinked booleans remained
+  ambiguous. An opposite structured state did not match.
+- Eight two-window runs compared agreement, conflict and both entries
+  present for marks and fields, including both failing cases with
+  `d026e97` wording. The defect predates this session. Each used ten
+  local requests, including two projections and two reviews. Reload
+  and HTML agreed with the incorrect coverage. All 22 unchanged repeats
+  sent no requests. No private files, live requests, spending or
+  obscured-content recovery. Supplied answers cannot measure frequency.
+
+**Developer result for the approved DEV-016 exception**
+
+Only `src/pydelity/projecting/support.py` changed in production during
+this recheck. SHA-256
+`700b3cfc4a3d4be34afc05351c95e64a67aae816d0f5c97eae1b820469c334be`.
+The source diff from `036c971` now has SHA-256 prefix `092b0fb334b2cea6`.
+The projection prompts, tests, validation, versions, merge choices
+and retry rules stayed unchanged.
+
+For each record, `contributions` passes the valid explicit sources of
+its own direct values to `_record`. After the existing ambiguity check,
+a boolean cannot inherit a state already assigned to another value.
+`_state_sources` distinguishes a printed mark from a checked state in
+the same place. Inference can only use a printed mark when it is the
+only component. Explicit links keep their original ranges.
+
+From the repository root on Python 3.13.9, used the same guarded Python
+command and inputs as above. For comparisons with the previous logic,
+loaded `_record` and `contributions` from
+`git show ff701db:src/pydelity/projecting/support.py` in memory and
+temporarily supplied that version to `merge_answers`.
+
+- All 22 cases passed after the correction. The discarded mark and
+  field state now appear as gaps. When the two answers agree, only
+  the linked value gets credit. Reload, HTML and repeats agreed.
+- In 144 comparisons, 112 lost only the erroneous record credit and
+  32 were unchanged. Checked both truth values, duplicate entries,
+  plain and qualified sources, scalar arrays, escaped names, metadata
+  collisions, nested records and nonboolean values with explicit links.
+  Explicit checks, values, objects, strings and conflicts agreed.
+- Another 49 controls preserved the previous support. These covered
+  distinct records and orders, independent marks, ambiguous sources,
+  a label, printed symbol and state sharing a field, invalid pointers,
+  mismatched qualifiers, copies and blank strings. Repeated with a
+  complete synthetic text object after a minimal probe omitted styles
+  needed for a copy. Both sets of 17 standalone states passed with
+  direct and explicit links. Each of 34 removals exposed only its mark.
+- On the three local provider stand-ins, compared 18 prior pairs with
+  fresh output. Twelve affected pairs were withheld on load. Rerunning
+  rebuilt them locally. Six unaffected pairs remained available.
+  All 18 estimated zero cost and sent no requests on reopening. Values,
+  conflicts and request fingerprints stayed the same. Gaps, review
+  issues and HTML matched the new coverage. All 54 unchanged repeats
+  planned and sent zero requests.
+- Reran the previous 37 scenarios, 266 expectations, ten boundary cases
+  and the DEV-016 and DEV-060 offline examples. Guarded projection and
+  HTML tests passed (69 with 28 warnings). The guarded suite passed
+  (711 with 48 warnings in 155.83 seconds). See the
+  [guarded command](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#commands-for-the-maintenance-review).
+  Ruff checks, formatting, ty and interrogate (100%) passed with
+  the same commands as the [final prompt pass](#final-prompt-pass).
+
+No further major issue found. No live calls, paid tests, obscured-content
+recovery, changes to private runs, tests or independent reports, or
+automatic commit. Model recognition and frequency remain unmeasured.
+All 95 steps are done. Resume full independent verification under
+suspended assignment 4, including both forms of this conflict.
+Keep frame 1 through fresh implementation review before AC-035.
+
+#### Run the checkbox conflict example
+
+From the repository root, expect only `/blue` to support the surviving
+mark for a boolean, copy, quote and literal string. In the original
+order `c` is missing. In reverse `a` is missing.
+This example checks mark gaps separately from unquoted labels. It uses
+in-memory inputs and sends no requests. Cost USD 0.
+
+```sh
+sed -n '/^# Begin offline checkbox conflict check$/,/^# End offline checkbox conflict check$/p' .standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md | env PYTHONPATH=src PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -
+```
+
+```python
+# Begin offline checkbox conflict check
+from pydelity.assembling.schemas import Text
+from pydelity.projecting.merging import merge_answers
+from pydelity.projecting.places import Place, Window, _Printed
+from pydelity.projecting.support import unsupported
+from pydelity.projecting.validators import run_projection_checks
+
+def printed(key: str, content: str, position: int) -> Place:
+    text = Text(language="en", plain=None, plain_styles=[], source_languages=["en"],
+                styles=[], text=content, translation=None, translation_plain=None,
+                translation_plain_styles=[], translation_styles=[])
+    return Place(furniture=False, holders=(), id=key, pages=(position,),
+                 parts=(_Printed(leaf=key, text=text),), position=(position,),
+                 within=())
+
+def window(name: str, *units: str) -> Window:
+    return Window(chars=30, chunk=1, chunks=1, context=(), id=name, nodes={},
+                  shared_headings=(), units=units)
+
+places = {p.id: p for p in (printed("a", "☑ Blue", 0), printed("b", "[X] Red", 1),
+                            printed("c", "☐", 2))}
+schema = {"properties": {k: {"type": "boolean"} for k in ("red", "blue")},
+          "type": "object"}
+first = {"$cites": ["a"], "blue": True, "$supports": [
+    dict(occurrence=0, place="a", pointer="/blue", text="☑")]}
+later = {"$cites": ["b", "c"], "red": True, "blue": False, "$supports": [
+    dict(occurrence=0, place="c", pointer="/blue", text="☐")]}
+answers = [(window("first", "a"), first), (window("later", "b", "c"), later)]
+for mode in ("boolean", "copy", "quote", "literal"):
+    if mode != "boolean":
+        places["a"] = printed("a", "☑", 0)
+        field = {"type": "string"}
+        if mode != "literal":
+            field["x-verbatim"] = True
+        schema["properties"]["blue"] = field
+        for obj, key in ((first, "a"), (later, "c")):
+            obj.pop("$supports", None)
+            mark = places[key].text
+            obj["blue"] = {"copy": {"copy": key},
+                           "quote": {"from": [key], "quote": mark},
+                           "literal": mark}[mode]
+    for w, answer in answers:
+        checks = run_projection_checks(answer, places=places, schema=schema, window=w)
+        assert not any(checks.values())
+    for order, kept, lost in ((answers, "a", "c"), (answers[::-1], "c", "a")):
+        result = merge_answers(order, places=places, schema=schema, styles=False)
+        links = [(s.pointer, s.place) for s in result.support]
+        missing = []
+        for key in ("a", "c"):
+            hits = [s for s in result.support if s.place == key]
+            for part in unsupported(places[key], support=hits):
+                if part.component == "mark":
+                    missing.append(key)
+        print(mode, "Blue:", result.value["blue"], "support:", links, "missing marks:", missing)
+        assert links == [("/blue", kept)] and missing == [lost]
+        assert len(result.conflicts) == 1
+# End offline checkbox conflict check
+```
+
+### Recheck of the T-6 correction
+
+Frame 2 from `TESTING` records the user request
+`Recheck the DEV-095 correction for T-6 under locked tony before independent testing. Fix any major errors, redundancies or contradictions.`
+No Tester work intervened. Project references loaded — `NONE`.
+The [previous correction](#t-6-in-dev-095) at `ff701db` plus its
+working tree changes covered different spellings. It did not check
+whether the same symbol in different surroundings can make a correct
+review fail. Reopened only DEV-095 under its existing approval.
+
+**One major issue**
+
+Both agents could still be asked to supply an entry that fails
+`places`. A single symbol must also be eligible at its printed
+position. In `projecting/support.py`, `_fragment` checks numeric
+evidence before looking for a whole mark. `_number_marks` can reserve
+a sign across horizontal space. `_parts` treats punctuation attached
+to a word as text. One invalid entry can exhaust retries and discard
+an entire correction, including a sibling with valid support.
+
+Only the printed-mark paragraph of `_CITING` changed in this recheck.
+Both agents keep the boolean and citation when the mark is ineligible.
+They still link every eligible mark mixed with words, including false.
+Kept the numeric and coverage safeguards from T-1 and
+[F-028](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-028),
+the answer form, `_REVIEW` and all versions.
+SHA-256 of `src/pydelity/projecting/prompts.py`
+is `0749069d9d9bd26a581878962235c71e46d07e6d0a14431a8ea536202661e652`.
+The source diff from `036c971` has SHA-256 prefix `c3f86c6bf20eb11f`.
+
+**Developer checks**
+
+Used the same Python commands, fixtures, guards and exclusions as in
+[the first correction](#t-6-in-dev-095). Reproduced the failure before
+the edit and checked both response forms again afterward.
+
+- In `Option 1 + Option 2 −` the two entries failed three times and
+  left the reversed states. Omitting both entries kept the correction
+  on the first review. Both signs remained gaps. The producer also
+  took one attempt instead of three. Lettered options with the same
+  signs and numbered options with `☑` and `☐` supported both states.
+- In `Option 1 + Option B ☐` only the box got an entry and only the
+  sign remained uncovered. In `*Yes ☐No` only the box got an entry.
+  The attached asterisk had no separate gap. In `* Yes ☐No` both
+  entries passed. Checked another digit script, a whole and partial
+  combining group and the second `+` in `1 + 2 ☑ Yes + No`. Its
+  occurrence is 1 even though the first belongs to a number.
+- All 16 context cases, 266 check expectations, ten boundaries and
+  the earlier eight producer, seven correction and six mixed cases
+  behaved as expected. Checked reload, coverage and the mixed HTML
+  results. All 37 unchanged repeats of the runs sent no requests.
+- Compared 12 producer and 12 verifier instructions against each of
+  the preceding correction, `d026e97` and `036c971`. Each gained 105
+  characters from the preceding correction (26–27 estimated tokens).
+  With review off and on, the three local stand-ins still received
+  four and eight fresh requests. Earlier folders withheld the stale
+  domain and reran only projection and its enabled review. Both
+  fingerprints changed. Other request content, values and coverage
+  agreed. All 18 repeats planned and sent zero requests. Forecast
+  increases in USD from the preceding correction, off and on, were
+  0.000130 and 0.000260 for Claude Opus 5.5, 0.000078 and 0.000156
+  for Gemini 4 Neon and 0.000260 and 0.000520 for GPT-6.3 Astra.
+- The guarded projection and HTML tests passed (69, 28 warnings).
+  The guarded suite passed (711, 48 warnings in 153.05 seconds).
+  Ruff checks and formatting, ty and interrogate (100%) passed.
+
+All 95 steps are done. Resume suspended assignment 4 for independent
+full verification. Keep frame 1 through fresh implementation review
+before AC-035. The stand-ins supplied answers. Live model behavior
+remains unmeasured. No paid calls or obscured-content recovery.
+
+### T-6 in DEV-095
+
+Frame 2 returns from [full verification](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#suspended-assignment-4).
+At `ff701db` the source still matches `d026e97`. The source diff from
+`036c971` and tests diff from `5500f10` match Tester's SHA-256 prefixes
+`8cf5d81caee997c7` and `df06ca4d74c23056`. Scope, design, context,
+incoming plan and review also match. Project references loaded — `NONE`.
+
+Reopened only DEV-095 under its existing approval. The earlier checks
+used marks that were single symbols in the source text. The prompt
+mistakenly applied that rule to every representation. A quote can use
+a list marker. The text searched by `_fragment` excludes that marker.
+A boolean can claim only a whole mark component. Allowing arbitrary
+fragments would again hide missing content as in
+[F-028](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-028).
+
+Only `src/pydelity/projecting/prompts.py` changed in production.
+SHA-256 `7bb35c96ca821fe8c73052a0052ac08ff38ea4893e910538b1547b994a36377a`.
+The source diff from `036c971` now hashes to `2702453a2ec03905` (prefix).
+`_CITING` retains a precise entry for each single symbol mixed with
+words, including false. For other marks both agents keep the boolean
+and citation without an invalid entry. For O-15, the form's array
+remains optional and `_REVIEW` includes errors in how values link to
+sources. No change to the form, checks, versions or retry rules.
+
+**Developer checks at the repository root, Python 3.13.9**
+
+Used `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -c`
+with in-memory probes and the import, loopback and recovery guards in the
+[guarded command](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#commands-for-the-maintenance-review).
+Used `blank_pdf(1)`, `mock_providers`, temporary folders and plain text off
+for the runs. Compared loaded values and coverage with each run.
+
+- Compared syntax trees and 12 producer and 12 verifier instructions
+  with each of `d026e97` and `036c971`. Both style modes, user instructions
+  on and off, zero to two collisions per metadata name. Only the two
+  strings above changed from `d026e97`. Growth was 183 and 201 characters
+  (45–46 and 50–51 estimated tokens at four characters each), or 299
+  and 317 characters from `036c971`, which also predates the units rule.
+- `run_projection_checks` passed 266 expectations across 19 spellings
+  with and without entries, repeated occurrences, text, cells, list
+  bodies and separate markers. Also checked ten boundaries including
+  a symbol adjoining words, a partial combining group, a numeric sign
+  and one character of a longer mark. A bracket alone can pass for
+  part of a printed box. The instructions require the whole symbol.
+- Eight producer cases and seven paired corrections with two retries
+  allowed. Attributing both marks of `[X] Yes [ ] No` caused three
+  attempts and dropped a correct review, retaining the reversed states.
+  Keeping citations without those entries gave one attempt and kept
+  true and false. With `☑ Yes ☐ No` both entries passed. With only
+  one single symbol, it alone got credit. Skipping both eligible
+  entries exposed both gaps without a retry. All 15 repeats sent nothing.
+- Six mixed runs used `$cites2`, `$supports2`, indexed booleans, eight
+  quotes, repeated marks in a cell and entry, a separate marker identical
+  to a body symbol, a standalone mark and a structured false state.
+  Removing only the first entry exposed [0, 1) while `/flags/1` kept
+  [6, 7). A correction restoring only the link passed on the first try.
+  A nonexistent occurrence and a separate marker each failed `places`
+  and preserved the original. HTML agreed. All six repeats sent nothing.
+  The first probe omitted the standalone record's mapping, causing an
+  unrelated proposal retry. Added the mapping to the synthetic input
+  and reran all six cases.
+- Compared `estimate`, `run`, `load` and repeats against `d026e97` with
+  `[X] Yes ☐ No` on all three stand-ins, verification off and on.
+  Four and eight fresh model requests respectively. Projection bodies
+  matched after replacing the changed instructions. Both request and
+  prompt hashes changed for the affected agents. Reopening an earlier
+  folder withheld the stale domain and requested only projection and
+  its enabled review. Refreshed hashes matched a fresh run. All 18
+  unchanged repeats planned and sent zero requests. Synthetic forecast
+  increases in USD, off and on, were 0.000230 and 0.000480 for Claude
+  Opus 5.5, 0.000138 and 0.000288 for Gemini 4 Neon, and 0.000460 and
+  0.000960 for GPT-6.3 Astra.
+- Ran the guarded command on `tests/pydelity/projecting/test_projection.py`
+  and `tests/pydelity/report/test_html.py` (69 passed, 28 warnings)
+  and on `tests` (711 passed, 48 warnings in 153.64 seconds). Kept all
+  exclusions, including the ten recovery tests. Ruff `check --no-cache`
+  and `format --check --no-cache`, `ty check` and `interrogate` with
+  a temporary badge passed on `examples scripts src tests` (100%).
+
+**Return to Tester**
+
+All 95 steps are done. No intervening rerun is needed before resuming
+Tester's full assignment 4. Keep frame 1 through fresh implementation
+review before AC-035. Preserve the earlier limits. Stand-ins establish
+what supplied answers can express. They cannot show whether a model
+will follow the wording. Unsupported text can still appear as a gap.
+Separate list markers remain outside coverage. No live calls, spending,
+obscured-content recovery, test edits, private data changes or commits.
 
 ### Follow-up after the Forms correction
 

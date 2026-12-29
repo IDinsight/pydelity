@@ -104,21 +104,28 @@ _CITATIONS: dict[str, JsonValue] = {
 
 # How the answer says where its values come from.
 _CITING = """\
-Citations. List sources for each object's own values in the form's citation property. \
-Every object except the root cites at least one place. For array items matched by \
-citation across answers, include the place that holds the whole record, such as its \
-heading, table row, list entry or unit, along with any others. A direct citation \
-suffices for a single unambiguous standalone mark. For ambiguous pairings or \
-multiple states, use the attribution array named by the form on the object holding \
-the value. For marks mixed with words, always give an entry for each boolean, \
-including false, even when quoting the words. Set pointer to the JSON Pointer from \
-this object to its own non-null scalar or indexed scalar array element, never inside \
-another object, copy or quote. Give the specific visible place, never a whole row \
-or table. For a mark or fragment, give just its exact text and zero-based occurrence \
-among matches of that text in that place. Use checked only for structured field \
-states, including false. For a picture give its figure place and linked cell when \
-the association is unclear. Cite only visible endpoints. Omit qualifiers when the \
-place suffices."""
+Citations. List the places supplying each object's own values in the form's citation \
+property. Each non-root object cites at least one. For array items matched by \
+citation across answers, also cite the whole record's place, such as its heading, \
+table row, list entry or unit.
+
+For ambiguous pairings or multiple states, use the form's optional attribution \
+array on the object holding the value. Set pointer to the JSON Pointer \
+from that object to its own non-null scalar or indexed scalar array element, never \
+inside another object, copy or quote. Give the specific visible place, never a whole \
+row or table. For a mark or fragment, give just its exact text and zero-based \
+occurrence among matches of that text in that place. Use checked only for structured \
+field states, including false. For a picture give its figure place and linked cell \
+when the association is unclear. Cite only visible endpoints. Omit qualifiers when \
+the place suffices.
+
+For a printed mark, give its boolean an entry only if the whole mark is one \
+symbol in the place's own text, including any combining marks. Do this for each \
+such mark mixed with words, even for false or when quoting the words. A direct \
+citation suffices for one unambiguous standalone mark. Keep the boolean and \
+citation but omit the entry for letters, digits, multi-symbol marks, separate \
+list markers, punctuation joined to words or digits, and signs, separators or \
+units beside numbers, even across spaces."""
 
 # The answer form's choice for a string that is one place's whole printed text.
 _COPY: dict[str, JsonValue] = {
@@ -246,8 +253,8 @@ in particular; and a description that says what is wrong and where, so that a pe
 can find it. Then set corrected to the whole answer again with every problem fixed, \
 in the answer's format and following the same instructions. Start from the answer, \
 fix what is wrong and keep what is right. List only problems that change what the \
-answer says, not matters of taste. Set corrected to null only when you cannot correct \
-the answer.
+answer says or which sources it links to each value. Set corrected to null only \
+when you cannot correct the answer.
 
 The checks the answer still fails come after it. Code runs them to test the answer \
 against the answer form and the document's text, and a correction must pass them. \
