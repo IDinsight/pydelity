@@ -6,7 +6,7 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 # Development Plan
 
 `Cycle`: `improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c` `Mode`:
-`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `IN_PROGRESS`
+`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `COMPLETE`
 `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`: `NONE`
 
 ## Implementation Contract
@@ -29,7 +29,7 @@ The user then authorized DEV-087 only. DEV-087 is done.
 The user authorized DEV-088 only. DEV-088 is done.
 The user authorized DEV-089 only. DEV-089 is done.
 The user authorized DEV-090 only. DEV-090 is done.
-Await permission to start DEV-091.
+The user authorized DEV-091 only. DEV-091 is done. Pause at the Tester handoff.
 
 | Step | Approved change | What stays separate |
 | --- | --- | --- |
@@ -29552,7 +29552,7 @@ prefixes for `replay.py` and `assembly.py` in that order were
 
 ### DEV-091 — Resolve forward references before discovering and describing models
 
-`Status`: `PENDING` `Depends On`: `DEV-018, DEV-065`
+`Status`: `DONE` `Depends On`: `DEV-018, DEV-065`
 `Acceptance`: `AC-033, AC-035`
 
 **Goal**
@@ -29608,6 +29608,61 @@ nested, late-defined union inside a list and a model reached by two paths.
 Confirm that a genuinely unknown name stops generation with the missing
 name visible and the previous pages intact.
 
+**Developer results**
+
+- The user authorized DEV-091 only after DEV-090 at `2e4b680` on
+  `tz6/evals`. The `src`, `tests` and `scripts` trees at entry were
+  `2e4f53f2`, `00d5c254` and `cf1b26ea`. Only the ten source files from
+  DEV-086 through DEV-090 differed from `dac60c2` in those trees.
+- A root model can contain an unresolved nested model. In
+  `scripts/generate_reference_docs.py`, `_models_page_body` now calls
+  `model.model_rebuild()` on each model before discovering its children.
+  Pydantic skips complete models. Discovery and field descriptions use
+  the resolved fields. A missing name raises before `main` writes any page.
+- The newly discovered text-only sections exposed eight null-only fields
+  as Python's `NoneType`. Added `type(None)` to the existing table of JSON
+  type names as `null`. Union handling, list traversal, link naming and
+  field metadata are unchanged. No changes to extraction, stored JSON,
+  tests or tracked documentation. The script's SHA-256 prefix changed
+  from `445f32fb9a416dda` to `727665d978b5830b`.
+
+**Self-check evidence**
+
+From the repository root on macOS, used disposable copies, locked
+Python 3.13.9 and 3.14.10 environments and Pydantic 2.14.4. Checked imports
+against the copied source and blocked network access. Ran
+`python -B scripts/generate_reference_docs.py` before the change and twice
+afterward on each version in fresh processes. Formatted only the copies
+with Prettier 3.10.1 using `prettier --write` on the 21 generated files.
+
+- Both baselines showed one raw `ForwardRef` in `page-json.md`. Python 3.14
+  added `is_class=True`. SHA-256 prefixes over sorted file names, each
+  followed by a NUL byte and the file bytes, were `fc6832ab7f676f4a`
+  and `33fb4fe8235b0cda` before formatting, `891f9725f0688ced` and
+  `9df18dc983c5e771` afterward. All four new runs matched byte for byte
+  (`7385532f085aea8c` raw, `2c3a29b04a325613` formatted). Only
+  `page-json.md` changed. No raw `ForwardRef(` or `NoneType` remained.
+  The tracked pages still match `891f9725f0688ced`.
+- Generated the body before validating any page. Checked 298 fields in
+  declaration order across 51 distinct models. All 43 earlier sections
+  agreed after accounting for the resolved union and moved paths.
+  `original.answer` is required. Its links point to `#originalanswer` and
+  `#originalanswer-textonlypageanswer`. Each points to its own item and
+  container types. Compared those types and the style and fill restrictions
+  with both schemas. The nullable correction points to the first section.
+  `original.attempts` still requires at least one.
+- Parsed the formatted body with `mdast-util-from-markdown` and
+  `github-slugger` from the installed site dependencies. All 71 fragment
+  links reached the 50 non-root headings. No other page in `docs` linked
+  to the old fragments. `markdownlint-cli2 --no-globs` passed on all 21
+  temporary pages.
+- A late union in a list under a model shared by two fields produced four
+  sections and distinct links, preserving a bounded field's description
+  and default. Substituting an unknown type on the last page raised
+  `PydanticUndefinedAnnotation` naming `NeverDefined91`. All 21 files kept
+  their bytes and modification times. Ruff lint and format checks and ty
+  passed on the script.
+
 ## Plan Notes
 
 ### Second maintenance pass
@@ -29628,14 +29683,14 @@ DEV-091 covers the generator. This change stays with Developer in frame 1.
 Scope, design and the five refactors stand. The original observation stays
 in the verification report. AC-035 remains with Documenter.
 
-The generator currently misses both models at `original.answer`. On
+At planning time the generator missed both models at `original.answer`. On
 Python 3.13, inspecting the same field with `typing.get_type_hints`
 after import exposed both alternatives to `_nested_models`. The
 [DEV-018 checks](#dev-018--reconcile-the-full-run-with-its-estimate-and-saved-work)
 also found that Python 3.14 adds `is_class=True` to the displayed reference.
 Resolving the model before traversal lets Pydantic supply the field type
-and metadata together. The proposed fix still needs verification on both
-versions.
+and metadata together. See the results for both versions in
+[DEV-091](#dev-091--resolve-forward-references-before-discovering-and-describing-models).
 
 At `3dc79e7` on `tz6/evals`, the source and test trees still match
 `dac60c2` (`e2553bbf` and `00d5c254`). Only the incoming state changed
@@ -29715,18 +29770,102 @@ assumed.
   Their applicability needs fresh assessment, especially for DEV-088.
   Earlier authorization does not cover this work.
 - The user approved this revision with locked `tony` and authorized
-  DEV-086, DEV-087, DEV-088, DEV-089 and DEV-090 separately. Pause after
-  each step while another remains.
+  each step from DEV-086 through DEV-091 separately, with a pause after
+  each one.
   DEV-090 uses the reader checked in DEV-088.
   The other steps have no new implementation dependency on each other.
-  Pause after DEV-090 for permission to start DEV-091. Run the combined
-  Developer checks after DEV-091.
+  The combined Developer checks below cover all six steps.
   Retain `STANDARD`, `FULL_DELIVERABLE`, `AFTER_IMPLEMENTATION` and no
   increment. Keep frame 1 with `RerunThrough` at `NONE` until the full
   Developer gate passes. Then set it to `REVIEWING_IMPLEMENTATION` and
   route through `TESTING` for independent full reverification, followed
   by fresh independent implementation review of the changed work. Both
   must pass before the frame returns to `DOCUMENTING` for AC-035.
+
+**Combined Developer checks for DEV-086 through DEV-091**
+
+The runtime at `2e4b680` is unchanged by DEV-091. Compared it with
+`dac60c2` using `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+and the [review guards](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#commands-for-the-maintenance-review)
+on Python 3.13.9. Restored the ten changed source files from `dac60c2`
+in a temporary copy and verified imports for each run. Concatenating those
+files in Git path order gave SHA-256 prefixes `dc1d1d039d099da6` at review
+and `0ee04cf890ef0fc9` now. Used the approved two-page
+`irs_form_1040a_1965_scan.pdf`, canned answers, disposable folders, dummy
+credentials and loopback stand-ins.
+
+- Ran the full pipeline with plain text and French translation, separately
+  with verification off and on for Claude Opus 5.5, Gemini 4 Neon and
+  GPT-6.3 Astra. Each produced ten requests without reviews and twenty
+  with reviews. Rotated those three providers by step starting with the
+  survey. Alternated verification and tested both starting settings.
+  Each mixed run used fifteen requests. Interrupted each before its first
+  proposal, reloaded and estimated. Only three requests remained each time.
+- All eight comparisons matched across the two trees, with 120 responses
+  per tree. Compared estimates, ordered request proofs per file, prompt
+  and request fingerprints, targets, usage, cache counts, ledger prices,
+  completion and reload. Checked unique attempt IDs and reconciled each
+  run and step by its actual ID before comparing without generated IDs,
+  timestamps or concurrent arrival order. The combined comparison digest
+  starts with `9e3a46af3d564684`. All unchanged estimates planned zero
+  requests and zero additional cost. Repeats sent nothing and preserved
+  ledger entries and proofs. The 17 restart controls in DEV-090 apply to
+  this same runtime.
+- Ran the [guarded suite](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#commands-for-the-maintenance-review)
+  on both versions with seed 484, four workers, the replay exclusion and
+  four deselections. Each passed 707 tests with 48 warnings. With the
+  same guard and seed, `python -B -m pytest` on `--doctest-modules src`
+  without workers passed 124 and skipped one on each. The suites cover
+  `src` and do not invoke the generator. Its checks above include the
+  final JSON type label.
+- On both versions, `ruff check --no-cache`, `ruff format --check --no-cache`,
+  `ty check` and `interrogate --generate-badge <tmp>` passed on
+  `examples scripts src tests` with 100% docstring coverage. Checked the
+  lock offline and used `uv sync --offline --locked --python 3.14.10`
+  in a temporary copy. Ran `uv build --offline` and `twine check --strict`.
+  All 108 package files matched the source in the sdist and wheel.
+  In fresh environments on each version, installed the wheel with
+  `uv pip install --offline --no-deps` and exposed the locked dependencies
+  by path. Verified 105 imports from the wheel. Ran
+  `scripts/smoke_installed_wheel.py` through its Python entry point with
+  the offline installer substituted in memory and the guards in place.
+  All 19 CLI and API checks passed on each version.
+- `markdownlint-cli2`, `git diff --check HEAD` and
+  `node .standards/bin/check.mjs` passed. No external requests, spending
+  or recovery of obscured material. Windows, hosted CI and live-provider
+  evidence retain the [review limits](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#limits-at-dac60c2).
+
+**Applicability of the ten excluded cases**
+
+The [earlier passes](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#previous-pass-source-481c79e-tests-168b202ba692bee0-2026-12-28)
+are historical. Their authorization did not extend to this pass. Compared
+`481c79e` with `2e4b680` and read the four integration cases again.
+
+- The six local replay cases still exercise unchanged rendering. The
+  extraction case's supplement ordering and digest checks also use the
+  same fixture, renderer and delivery code. None of the ten relies on
+  a rejected or replaced survey range.
+- The API denial and two CLI cases depend on separation by permission
+  and PDF. The CLI repeat may share a neutral survey. DEV-088 changed
+  that private read, so the previous integration results alone cannot
+  establish this revision. Compared both trees using ordinary saved
+  output and in-memory indexes. Both admitted intact pages and surveys,
+  rejected both for a different PDF, and rejected the page alone for a
+  permission mismatch. A child selection admitted only the matching
+  neutral survey. A page outside the selection raised `OutputError`.
+  No grant or supplemental rendering was used. These checks support
+  retaining earlier evidence for the unchanged paths. Independent Tester
+  must reassess applicability without counting the ten as fresh passes.
+
+**Return to independent verification**
+
+All 91 approved steps are done. Keep locked `tony`, `STEPWISE`,
+`AFTER_IMPLEMENTATION` and no increment. The previous verification
+and review are baselines for this rerun. Frame 1 requires independent
+full verification in `TESTING` and a fresh independent implementation
+review through `REVIEWING_IMPLEMENTATION`. Only then may the workflow
+return to `DOCUMENTING` for AC-035, including `just docs-reference`,
+formatting, the site build and link checks. Pause after the handoff.
 
 ### Major-issue recheck of DEV-083 through DEV-085
 

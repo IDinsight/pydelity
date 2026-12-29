@@ -137,6 +137,7 @@ _SIMPLE_TYPES: dict[object, str] = {
     int: "integer",
     object: "any value",
     str: "string",
+    type(None): "null",
 }
 
 # Where the pages are written.
@@ -590,6 +591,8 @@ def _models_page_body(
     ordered = []
     while queue:
         path, model = queue.popleft()
+        # A nested model can refer to a class defined later in its module.
+        model.model_rebuild()
         ordered.append((path, model))
         # A nested model's path continues its parent's, without the class name.
         prefix = "" if model is root else f"{path.partition(' (')[0]}."
