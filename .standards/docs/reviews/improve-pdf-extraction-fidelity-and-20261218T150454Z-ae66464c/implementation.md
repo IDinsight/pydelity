@@ -11,6 +11,30 @@ ReviewKind: IMPLEMENTATION
 
 ## Assessed Inputs and Scope
 
+### Second maintenance pass at `1596c93`
+
+- `STANDARD`, `FULL_DELIVERABLE`, AC-001 through AC-035. The active
+  Developer frame from Documenter requires a fresh implementation review
+  of DEV-086 through DEV-091 after full verification. No blocker or
+  outstanding obligation. Project references loaded — `NONE`. This chat
+  shows no upstream authoring work. I cannot verify other sessions or
+  author models. A different model of equal or higher capability is
+  advisable when known.
+- On `tz6/evals` compare `dac60c2`, reviewed in `3dc79e7`, with
+  `1596c930531bc9c877b36e4c2c45361485d0105a`. Clean index and working
+  tree at entry. No untracked or deleted files. Git trees `2e4f53f2`
+  (src), `830af1e5` (scripts), `094caa53` (tests), `0191b22d` (docs).
+  Ten package files and the generator match Tester's source diff
+  `aac2a5dc77ec4e90`. The four test additions are now committed.
+  The tests diff since `5500f10` matches `df06ca4d74c23056`.
+- SHA-256 prefixes of this cycle's plan `21cdc5f0cb495331`, verification
+  `f62eb95403935e44`, incoming report `ce117b58682f7259` and state
+  `a6b2f384be7242bb`. Scope `3b46a2b06efc5746`, design `aa5ba83f3892c6d4`,
+  Auditor context `3ca8d32462a98cf7`, README `e431fb8a4d1902a8`,
+  pyproject `b1e10d4510b12dbf`, lock `deeeb0fdfe09fab4`, decisions,
+  catalogues, prior proposals, fixtures and configuration are unchanged.
+  No Documenter or final review record yet.
+
 ### Return after the survey correction at `dac60c2`
 
 - `STANDARD`, `FULL_DELIVERABLE`, AC-001 through AC-035. Tester returned
@@ -254,6 +278,150 @@ ReviewKind: IMPLEMENTATION
   No live calls or new recovery of private documents.
 
 ## Contract and Evidence Assessment
+
+### Decision at `1596c93`
+
+**No material findings.** DEV-086 through DEV-090 preserve the behavior
+I checked. DEV-091 fixes O-10 in the generator. The reference page on
+disk still needs regeneration under AC-035.
+
+The plan records the approved revision at `523403d` and separate
+authorizations for the six steps. I matched `25a93d3`, `cc5f3f6`,
+`6639398`, `93b609c`, `2e4b680` and `b34167f` to those steps.
+Developer's recheck at `1d5432b` left all 91 steps DONE, COMPLETE,
+STEPWISE, locked `tony`, AFTER_IMPLEMENTATION, no increment. Tester
+returned COMPLETE, REVERIFY, FULL, target NONE. The source is unchanged
+since that recheck. Four additional tests explain the increase from
+707 to 711. Both full gates passed for this work.
+
+I read the decisions and both historical issue reports and compared
+the plan's **Primary assignments** with Tester's **Entries** column
+across all 18 batches. Each catalogue lists the same 86 items. The
+50 cases under F-012 through F-043 and the 27 requested additions
+appear once each. The note on I-60 in the results column and the
+continuation of F-034 in batch 15 add no cases. F-001 through F-011
+and I-12 remain controls. I-11 and I-51 are duplicates. The prior
+dispositions of I-06, I-24, I-46, I-49, I-50, I-54 and the smaller
+observations stand. I applied the later decision on stable files to
+I-14 and the PDF checks. The selected folder is trusted. Observable
+changes between calls must still be detected. F-001 through F-044
+all remain RESOLVED.
+
+#### What each caller must preserve
+
+The main risk in sharing these functions is losing information that
+only the caller has. I checked the old branches against the new calls,
+then followed the results into dispatch, saving, inspection and reuse.
+Source paths below are relative to `src/pydelity/` and test paths to
+`tests/pydelity/`.
+
+- **DEV-086.** `proposing/llm.py:82,186` uses `_schema_messages` in
+  request reconstruction and all four sending paths. An empty schema
+  still selects mapping. An empty submission still selects review.
+  The evidence precedes the submission and ordered failures. User
+  instructions occur once. The cache marker, answer types, canonical
+  schema, attachment and independent PDF fallback choices still reach
+  their respective request identities. Selection in
+  `proposing/domain_schema.py` still checks the actual submission and
+  review proof. The producer and verifier keep distinct checks.
+  `proposing/test_domain_schema.py:1921` checks instructions and order.
+  Tester's 24 combinations and 837 matching requests, Developer's
+  edited-schema and retry comparisons and my mixed-form check cover
+  the transport and reuse behavior beyond that assertion.
+- **DEV-087.** All ten calls to `assembling/schemas.py:161` preserve an
+  absent review and a typed `RejectedCorrection`. Ordinary summaries
+  take attempts, correction status and failures from the verification,
+  pass and problems from its verdict. I checked that `_without_texts`
+  still filters records for retained wording and `report/html.py:282`
+  counts individual chain windows, including unreviewed windows in the
+  total. `projecting/test_projection.py:2286` checks the loaded reason,
+  location, problem and three attempts after a nonfinite correction.
+  The neighboring retention test and Developer's overflow comparison
+  check the original value. Tester's 9,000 summary comparisons and the
+  five-window control cover callers outside projection.
+- **DEV-088.** `pipeline/current.py:2425,3840` admits a private survey
+  through the same indexed location, ownership, content hash, strict
+  decoding, dependency and request-history checks. Inspection excludes
+  suspended files. The cached schema and projection decoder stays
+  confined to those paths. A survey always needs a matching PDF
+  digest. The window and text-only exceptions do not apply. Pages
+  also need matching permission. A neutral survey can survive a
+  permission change. Missing proofs keep their positions. Reading a
+  candidate alone cannot publish it. `surveying/survey.py` still
+  replays ranges against current facts and actual requests. I compared
+  the rejection paths and checked changed identity, suspension and
+  permission independently of Tester's 296 reader comparisons.
+- **DEV-089.** `assembling/wording.py:408` maps a failure by submitted
+  ID and then by the retained text key. Missing and foreign IDs stay
+  on the batch. Unused texts are skipped. `_apply_plain` and `_records`
+  still determine the first holder and the step. The first piece,
+  pages, reason, details, 60-character snippet and check order survive.
+  Simplified translations keep the translation label. Verifier issues
+  remain separate. Both stale helper descriptions are gone.
+  `assembling/test_assembly.py:798` checks a foreign ID alongside a
+  retained text. Tester's 6,000 batches against independent rules and
+  Developer's shared and replaced texts cover first use and omission.
+- **DEV-090.** `assembling/replay.py:777` reads the requested kind
+  lazily in sorted filename order. Quiet mode bypasses damage warnings.
+  Both callers still require the prompt version and schema major
+  version. Chains validate cuts before indexing parts. Outlines keep
+  the last eligible file per fingerprint. Each preserves gaps in the
+  review history. `assembling/test_reruns.py:188` changes effort, so
+  the two malformed files yield one warning each and the new answers
+  have different destinations. I also tried the original destination
+  below. The 21-file comparison and window controls cover incompatible
+  versions, invalid bounds, duplicate keys and partial reuse.
+- **DEV-091.** `scripts/generate_reference_docs.py:140,595` resolves
+  each model before walking its fields. Rebuilding only the root would
+  miss the later type in `extracting/schemas.py:840`. The existing
+  traversal visits each model once per page. The two answer forms now have
+  separate links and a field restricted to null has a JSON type name.
+  Resolution occurs while assembling the pages, before the write
+  loop. The failure and recursive-type controls below check that
+  boundary. This changes generated reference content only.
+
+#### Acceptance at this revision
+
+No AC was added or retired. I compared the design's **Technical
+Acceptance Criteria** and **Offline cases for saved answers** with
+the assessment at `64167c2`, the correction at `dac60c2` and the
+current evidence. The table updates those records. The earlier
+examples remain applicable where the original source inputs,
+contract, processing rules, dependencies and execution conditions
+still match. For changed paths I also used the caller checks above,
+the guarded suite and the independent comparisons below.
+
+| Criteria | Evidence and disposition |
+| --- | --- |
+| AC-001, AC-002 | Supported. The nine traces in context, design alternatives, disclosure, cost and dependency analysis still agree with the request. No postponed prerequisite emerged. |
+| AC-003, AC-004, AC-005 | Supported. Permission and saved results, batches 1–4, visibility and entry-point tests. Explicit denial, PDF mismatch, default notices, disclosure controls and separate page histories hold. |
+| AC-006, AC-007 | Supported within the prior authorized evidence under Limits. The paired index 0 views, placement, failure handling and delivery paths retain their original scope. |
+| AC-008, AC-009 | Supported. The verifier's clean and marked views, rotation, overlap, invalid references and image counting are unchanged. Suite and prior indexes 2 and 7. |
+| AC-010, AC-011 | Supported. Grid and join checks, batches 7–8 and index 1 replay preserve a single crossing answer, both states and source positions. |
+| AC-012, AC-013, AC-014, AC-015, AC-016 | Supported. The evidence pack, ancestry and window checks retain 12 picture associations, omitted heading and parent paths in IMNCI, the five field types and both signatures in the photo example. DEV-086 preserves the pack in both request families. |
+| AC-017 | Supported. Proposal ownership, edits, mapping and reviewer identity survive separate transport choices. Strict schema reading, key resolution, ordering and merge rules stand. Batches 10, 13 and 17. |
+| AC-018, AC-019, AC-020, AC-021 | Supported within O-4. The number, conflict, quote and removal controls still apply to the same support calculation. They distinguish 17 states, 60 description-only pictures, lost links and missing ranges. Loaded results and HTML keep the review evidence. |
+| AC-022, AC-023, AC-024 | Supported offline. Same dependency floors, lock, seven-step provider rotations, Astra tier, requested and returned model pricing. The current comparisons include overrides, caching, fallback and review. |
+| AC-025, AC-026 | Supported within O-9 and O-12. Unchanged ledger, intent, interruption and pricing paths. The 14 historical Astra rows still reconcile to USD 2.189201. My refusal and resume check reconciled each new response. |
+| AC-027 | Supported within O-11. Job prices, conditional growth, retries, concurrency and reservations retain the F-044 spending checks. The guarded suite covers replacement ranges. A missing review adds only its own pending work. |
+| AC-028 | Supported. Folder moves, edits, interrupted writes, partial results, matching restores and paired publication retain the earlier controls. Tester's 470 damaged-file or missing-proof cases and my combined case check the changed readers. See O-13. |
+| AC-029, AC-030 | Supported within Q-1. The strict-failure, exhaustion, correction, hint and local reconstruction rules are unchanged. The saved-answer controls and batches 6–8, 11 and 16 cover retained originals, joins, styles, variants and warnings. |
+| AC-031 | Supported. PDF-only input, language and provider independence, interfaces, saved formats, version values and comments stand. No compatibility shim or migration. |
+| AC-032 | Supported offline. The eight current forecasts with French translation agree across the two revisions. The earlier four-document replays and cost comparison retain their own settings. Forecasts do not establish cache hits or charges. |
+| AC-033 | Supported on macOS. The current two-version suite, CLI and Python checks, types, lint, doctests, builds and wheel evidence are sufficient within G-3. |
+| AC-034 | Supported for the five approved Opus 5.5 runs across three folders at `24617c7`. The report still connects source pages, reviews, unresolved issues and spend. No fresh live comparison. |
+| AC-035 | Pending Documenter. See Limits for the required guides, examples, reference and checks. |
+
+Tester compared 696 tests with fixed IDs and time on both sources.
+All 3,897 requests agreed. Of 8,751 files, differences concerned five
+tests with varying PDF IDs or times that also varied on the baseline.
+This is strong evidence for unchanged requests. The simultaneous
+loss of three reviews tests a different failure mode across steps.
+Nine of Tester's 20 injected faults were detected only by separate
+comparisons, including PDF and permission mismatches, old versions,
+bounds, absent proof, text attribution and report counts. Those rules
+were checked directly in this pass. The permanent suite alone would
+miss those regressions. I found no material gap in this gate.
 
 ### Decision at `dac60c2`
 
@@ -543,6 +711,249 @@ criterion and evidence, subject to the limits below.
 | AC-035 | Acceptance coverage, no architecture change | **Pending Documenter**. See later dependency below. |
 
 ## Checks and Results
+
+### Independent checks at `1596c93`
+
+I ran these at `/Users/tzz/Projects/private/idi/pydelity` on macOS with
+the project environment, Python 3.13.9. The exact **Guarded suite**
+command under **Commands for the maintenance review** below exited 0.
+711 passed, 48 warnings, 153.08 seconds. The guard checked the imports,
+restricted connections to loopback and blocked recovery. Pytest used
+four workers and seed 484. I checked the dummy credentials, temporary
+working directories and server teardown in `tests/conftest.py`.
+The replay module and four integration cases were excluded. Neither
+this run nor the probes below replace Tester's independent evidence.
+
+**Simultaneous loss of three reviews.** A common mistake in F-005,
+F-017 and F-020 was losing a usable answer or part of its evidence
+when another decision changed. The single-file comparisons in Tester's
+report do not alone show what survives several losses and a refusal
+in one folder. I used the approved two-page scan (`a0efe68d8c1e0666`)
+and a fresh temporary run for each of the three provider stand-ins.
+The outliner used the PDF and its verifier fell back to text. The
+proposer fell back to text and its verifier used the PDF. The captured
+schema messages contained the instructions and pack once, with the
+submission after the pack.
+
+- Each run began with 12 successful responses. I removed only the
+  review records for the outline, proposal and first projection window
+  in the scratch index. Load withheld the document and domain. Read-only
+  inspection and planning preserved every file's bytes and modification
+  time. With retries set to zero, each affected step planned one request.
+  A USD 0.000001 cap blocked all sends with no ledger addition.
+- On all three providers, resume obtained exactly those three verdicts
+  in order. The three producer records stayed equal, the ledger grew
+  by three rows and the reloaded domain equalled the returned one.
+  Another estimate planned zero and the repeat made no requests.
+- I tested the reader separately inside inspection. An in-memory
+  permission mismatch rejected the page and kept the neutral survey.
+  Changing the index PDF rejected both and the text proposal with
+  a PDF review. Suspension hid the three answers. After restoration
+  each missing review left the producer proof in position.
+- In a separate copy I added a single space to the outline answer.
+  With the same destination, each run warned once, stopped, preserved
+  the file and sent nothing. See O-13 below.
+- The first probe exited 1 at its own assertion setup. I expected a
+  text proposal with two missing proofs on a different PDF and tried
+  to index `None`. Its reviewer had actually received a PDF.
+  `utils/pdf.py:_attachment_sha256` rejects that mismatch and
+  `pipeline/current.py:_page_result` returns no candidate. I checked
+  for absence of usable evidence and used a positive cap as required
+  by configuration. The complete probe exited 0.
+
+**Reference generation.** A fresh import left `PageOriginal` incomplete.
+The generator resolved it during discovery. Two in-memory runs gave
+the same 21 pages and raw digest `7385532f085aea8c`, matching Developer's
+two Python versions. All 355 local fragment links matched unique headings
+in the raw pages. The page file has 51 sections, 298 fields and a
+required answer with two alternative types. The eight style and fill
+fields of the text-only types have a null default. No page contained
+raw `ForwardRef` or `NoneType` text.
+A recursive list union linked back to its root and to its other type.
+A missing type on the last page raised before any page write. The shell
+initially refused temporary input in the read-only sandbox (exit 1).
+The same check with temporary input enabled exited 0. The sink kept
+all generated content in memory. Formatted pages and the built site
+still need Documenter's checks.
+
+#### Reproduction at `1596c93`
+
+I ran each block separately with
+`env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`.
+Standard input in each case starts with the exact contents of
+`review_guard.py` from **Guarded suite** below, followed by the block.
+
+```python
+import tempfile, warnings, json, shutil
+from contextlib import ExitStack, contextmanager
+import pytest
+from loguru import logger
+from tests import conftest as fx
+from pydelity.pipeline import current as pub
+from pydelity.errors import OutputError, PydelityWarning, BudgetExceededError
+from pydelity.extracting.schemas import PageFile
+from pydelity.proposing.prompts import evidence_pack
+from pydelity.proposing.schemas import ProposalAnswerFile
+from pydelity.assembling.schemas import OutlineAnswerFile
+from pydelity.assembling.assembly import _outline_sources
+from pydelity.projecting.schemas import WindowAnswerFile
+scan="irs_form_1040a_1965_scan.pdf"
+pdf=fx.pdf_path.__wrapped__()(scan)
+with ExitStack() as stack:
+    tmp=Path(stack.enter_context(tempfile.TemporaryDirectory()))
+    patch=stack.enter_context(pytest.MonkeyPatch.context())
+    stack.enter_context(contextmanager(fx._no_provider_access.__wrapped__)(patch,tmp))
+    start=stack.enter_context(contextmanager(fx.mock_providers.__wrapped__)(patch))
+    logger.disable("pydelity")
+    warnings.simplefilter("ignore")
+    def read(path):
+        return json.loads(path.read_bytes())
+    def snapshot(out):
+        return {p:(p.stat().st_mtime_ns,p.read_bytes()) for p in out.rglob("*") if p.is_file()}
+    def counts(cfg):
+        return {s.name:s.planned_requests for s in pydelity.estimate(pdf,config=cfg).steps if s.planned_requests}
+    def sent():
+        return [r for r in mock.requests if r.route=="model" and r.status==200]
+    for model in ("anthropic:claude-opus-5-5","google:gemini-4-neon","openai:gpt-6.3-astra"):
+        out=tmp/model.split(":")[0]
+        token="Keep each heading in its original script."
+        adv={s:dict(verify=True,check_retries=0) for s in ("assembly","schema","projection")}
+        adv["schema"]["instructions"]=token
+        cfg=dict(output_dir=str(out),model=model,pause=False,advanced=adv)
+        mock=start(**fx.canned_answers.__wrapped__()(scan),too_long=lambda s:s.pdf_pages>0 and (s.agent=="proposer" or s.reviews=="outliner"))
+        run=pydelity.run(pdf,config=cfg)
+        assert run.document and run.domain and run.record
+        pack=evidence_pack(run.document).text
+        prod,rev=[x for x in sent() if x.agent=="proposer" or x.reviews=="proposer"]
+        assert not prod.file_ids and rev.file_ids
+        for req in (prod,rev):
+            text="\n".join(req.texts)
+            assert text.count(token)==1 and text.count(pack)==1
+        assert text.index(pack)<text.index("The answer to review:")
+        names=["assembly/outline-","schema/proposal-","projection/window-"]
+        index=out/"current.json"
+        raw=read(index)
+        chosen=[next(k for k in raw["outputs"] if k.startswith(prefix)) for prefix in names]
+        assert not counts(cfg)
+        print(model,"setup",len(sent()),"proofs",[len(raw["outputs"][k]["requests"]) for k in chosen])
+        with pub.inspection(out,digest=None) as selected:
+            ix=pub._ACTIVE.get().indexes[selected]
+            page=selected/"pages/0000.json"
+            survey=selected/"pdf_survey.json"
+            check=lambda p:pub._page_result(model_type=PageFile,path=p)
+            assert all(check(page)[1]) and all(pub._survey_candidate(survey)[1])
+            ix.recover_obscured=True
+            assert check(page) is None and all(pub._survey_candidate(survey)[1])
+            ix.recover_obscured=False
+            digest=ix.pdf_sha256
+            ix.pdf_sha256="f"*64
+            assert check(page) is None and pub._survey_candidate(survey) is None
+            other=pub._page_result(model_type=ProposalAnswerFile,path=selected/chosen[1])
+            assert other is None or not any(other[1])
+            print("different PDF", "miss" if other is None else "no proofs")
+            ix.pdf_sha256=digest
+            for k,typ in zip(chosen,[OutlineAnswerFile,ProposalAnswerFile,WindowAnswerFile]):
+                assert all(pub._page_result(model_type=typ,path=selected/k)[1])
+                e=ix.outputs[k]
+                ix.candidates[k]=ix.outputs.pop(k)
+                assert pub._page_result(model_type=typ,path=selected/k) is None
+                ix.outputs[k]=ix.candidates.pop(k)
+                e.requests.pop()
+                proof=pub._page_result(model_type=typ,path=selected/k)[1]
+                assert proof[0] and proof[1] is None
+        assert read(index)==raw
+        broken=tmp/(out.name+"-damaged")
+        shutil.copytree(out,broken)
+        target=broken/chosen[0]
+        target.write_bytes(target.read_bytes()+b" ")
+        before=len(mock.requests)
+        with warnings.catch_warnings(record=True) as ws:
+            warnings.simplefilter("always",PydelityWarning)
+            try: pydelity.run(pdf,config=cfg|dict(output_dir=str(broken)))
+            except OutputError as exc: assert "unrecognized output" in str(exc)
+            else: raise AssertionError("wrong damage disposition")
+        assert len(mock.requests)==before and target.read_bytes()==(out/chosen[0]).read_bytes()+b" "
+        print("damage",sum("Asking for its answer again" in str(w.message) for w in ws),"warned, protected")
+        for k in chosen:
+            raw["outputs"][k]["requests"].pop()
+        index.write_text(json.dumps(raw))
+        snap=snapshot(out)
+        loaded=pydelity.load(out)
+        assert loaded.document is None and loaded.domain is None
+        print("estimate",counts(cfg))
+        assert snap==snapshot(out)
+        ledger=out/"cost.jsonl"
+        old=len(ledger.read_bytes().splitlines())
+        try: pydelity.run(pdf,config=cfg|dict(max_cost="0.000001"))
+        except BudgetExceededError: pass
+        else: raise AssertionError("budget")
+        assert before==len(mock.requests) and old==len(ledger.read_bytes().splitlines())
+        n=len(sent())
+        again=pydelity.run(pdf,config=cfg)
+        print("restored",[(x.agent,x.reviews) for x in sent()[n:]],len(ledger.read_bytes().splitlines())-old)
+        assert [x.reviews for x in sent()[n:]]==["outliner","proposer","projector"]
+        assert old+3==len(ledger.read_bytes().splitlines()) and again.domain and pydelity.load(out).domain==again.domain
+        assert not counts(cfg)
+        restored=read(index)
+        for k in chosen: assert restored["outputs"][k]["requests"][0]==raw["outputs"][k]["requests"][0]
+        n=len(mock.requests)
+        pydelity.run(pdf,config=cfg)
+        assert n==len(mock.requests)
+        print("unchanged repeat free")
+```
+
+```python
+import re, hashlib, typing
+from scripts import generate_reference_docs as g
+from pydelity.extracting.schemas import PageAnswer, TextOnlyPageAnswer, PageOriginal
+from pydantic import BaseModel, PydanticUndefinedAnnotation
+pages = {}
+class Sink:
+    def mkdir(self, **kw): pass
+    def __truediv__(self, name):
+        class Target:
+            def write_text(self, text, **kw): pages[name] = text
+        return Target()
+    def glob(self, pattern): return []
+    def relative_to(self, root): return "memory"
+g.OUTPUT_DIR = Sink()
+print("Initially complete",PageOriginal.__pydantic_complete__)
+assert g.main()==0 and len(pages)==21
+assert typing.get_args(PageOriginal.model_fields["answer"].annotation)==(PageAnswer,TextOnlyPageAnswer)
+def digest():
+    return hashlib.sha256(b"".join(n.encode()+b"\0"+v.encode() for n,v in sorted(pages.items()))).hexdigest()
+d = digest()
+assert g.main()==0 and d==digest()
+print(d)
+links = 0
+for name, value in pages.items():
+    assert not any(word in value for word in ("ForwardRef(", "NoneType"))
+    heads = [re.sub(r"[^\w\- ]","",h.lower()).replace(" ","-") for h in re.findall(r"^#+ (.*)$",value,re.M)]
+    refs = re.findall(r"\]\(#([^)]+)\)",value)
+    assert all(heads.count(h)==1 for h in refs), (name,[h for h in refs if heads.count(h)!=1])
+    links += len(refs)
+print("links",links)
+page=pages["page-json.md"]
+lines=page.splitlines()
+print([s for s in lines if s.startswith(("- "+chr(96)+"answer"+chr(96),"## "+chr(96)+"original.answer")) or "(null;" in s])
+print("sections", page.count("\n## "), "fields",page.count("\n- "+chr(96)))
+assert "(#originalanswer)" in page and "(#originalanswer-textonlypageanswer)" in page
+assert sum("(null;" in s for s in lines) == 8
+class Late(BaseModel):
+    values: list["Late | Leaf"]
+class Leaf(BaseModel):
+    value: str
+body = g._models_page_body(Late, "root", {})
+assert body.count("## ")==2 and "(#root)" in body and "(#values)" in body
+class Broken(BaseModel):
+    wrong: "NeverBound"
+g.Uploads=Broken
+pages.clear()
+try: g.main()
+except PydanticUndefinedAnnotation as exc: assert "NeverBound" in str(exc) and not pages
+else: raise AssertionError
+print("recursive and missing reference passed")
+```
 
 ### Spending checks at `dac60c2`
 
@@ -4683,6 +5094,62 @@ assert not out.exists()'
 
 ## Questions, Limitations, and Later Dependencies
 
+### Limits at `1596c93`
+
+**No blocking question or material evidence gap.** I used local stand-ins
+and scratch outputs only. No live calls, spend or recovery of obscured
+content. The original PDFs, saved runs and issue reports are unchanged.
+
+- **AC-003, AC-006, AC-007.** I retained the ten approved fixture
+  results on both Python versions at `481c79e`. That permission applied
+  to the earlier runs. The six local replay tests and the integration
+  case in `tests/pydelity/extracting/test_extraction.py:1858` depend
+  on unchanged rendering, ordering and delivery. The API and CLI cases
+  in `tests/pydelity/test_api.py:118` and `test_cli.py:654,1121` also
+  reach shared pipeline code. None requires a rejected or replaced
+  survey range. The neutral survey and permission checks in DEV-088,
+  the mixed requests and the comparisons of downstream reviews cover
+  those changed paths without generating a supplement. The earlier
+  authorized `handwritten` index 0 observation remains specific to that
+  input. These ten cases are separate from this pass's 711 tests.
+- **G-3 and AC-034.** No current Windows or hosted CI result. Existing
+  path, packaging and platform interfaces are unchanged. Tester passed
+  711 tests, 124 doctests with one skip and 79 unpacked-wheel checks
+  on each of Python 3.13.9 and 3.14.10 on macOS. I checked the guarded
+  suite on 3.13.9. The package and source checks support this gate.
+  No current result establishes live model accuracy, actual cache
+  behavior or provider bills.
+- **Q-1, O-4, O-9, O-11 and O-12.** The limits at `dac60c2` stand.
+  Row membership and order are enforced. The model can still misalign
+  columns within a row. An ambiguous `2.500` can leave 2.5 unsupported.
+  A later survey range can have a provisional price until the earlier
+  split settles. A charged response lost before saving can cost again,
+  including all ranges of an unfinished survey. The affected policies
+  and save boundaries are unchanged.
+- **O-13.** I confirmed the misleading retry warning on a changed
+  outline. The warning names the file. The final error omits its name.
+  At the same destination the run protects the unfamiliar bytes and
+  stops before sending. A change of effort can instead produce a new
+  filename. The difference explains the new test and my probe. This
+  predates DEV-090 and satisfies the design's protection and spending
+  conditions. The wording remains a minor limitation.
+- **AC-035 belongs to Documenter.** Keep the requirements under
+  **Current limits and dependency at `64167c2`** and **Limits at
+  `dac60c2`**. Check the guides, examples and reference from a clean
+  install across the CLI, JSON/YAML and sync and async Python. Include
+  default-off notices, PDF transmission, separate authorization,
+  downstream disclosure and storage, citations, gaps, edits, overwrite,
+  safe resume and costs. Under `docs/src/content/docs/guides/` revisit
+  `costs.md:75–90,133–148` and `verifiers.md` on conditional counts,
+  marked sheets and cache writes. Qualify `reruns.md:9–12,221–227,286–293`
+  on interrupted work, cleanup and changed files, including O-13.
+  `docs/src/content/docs/reference/page-json.md:240` still prints
+  `ForwardRef`. Run `just docs-reference`, check the formatted files,
+  site build and links, and verify regeneration leaves no further
+  difference. The check in `.github/workflows/ci.yml:90` would flag
+  stale generated files. Final review needs the saved changes and
+  Documenter's evidence for this same criterion.
+
 ### Limits at `dac60c2`
 
 **No material evidence gap or blocking question.** The recovery setting
@@ -4911,6 +5378,37 @@ omitted observations.
   Generated reference changes alone do not establish this later outcome.
 
 ## Progress and Conclusion
+
+**Implementation review passed at `1596c93`. Documentation can resume.**
+No material finding, evidence gap, blocking question or outstanding
+obligation remains at this gate. All 44 findings remain resolved.
+
+I checked the five refactors, reference generator and four new tests
+against the previous passing version and reconciled all 35 acceptance
+conditions. All 711 guarded tests passed. With three missing reviews,
+each provider stand-in saw zero requests at the low limit and exactly
+three reviews on resume. The original answers survived. The next run
+sent nothing. The retry warning for a damaged answer can mislead, but
+the file stayed intact and the run stopped without spending.
+
+I retained earlier authorized evidence for ten cases. I made no live
+calls, incurred no charges and recovered no obscured content. Windows,
+hosted CI and a fresh live comparison remain unverified.
+
+At the repository root I rechecked HEAD, index, working tree, untracked
+paths, source and test diffs and the input hashes above. They matched.
+`git diff --check`, `git diff --cached --check`,
+`git diff --check dac60c2 HEAD -- scripts src tests`,
+`markdownlint-cli2 --no-globs` on the report and `.standards/STATE.md`
+and `node .standards/bin/check.mjs` all exited 0. Only the review and
+workflow coordination are in scope for these edits. No staging or commit.
+
+**Resume Documenter for AC-035.** This is the last required rerun of
+the recovery. See **Limits at `1596c93`** for the remaining work,
+including regenerating the stale page reference. Final review,
+synchronization and user sign-off are still ahead.
+
+### Previous conclusion at `dac60c2`
 
 **Implementation review passed at `dac60c2`. Documentation can resume.**
 No material finding, evidence gap, blocking question or outstanding
