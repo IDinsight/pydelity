@@ -15,8 +15,7 @@
 `Development`:
 `.standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Approve the proposed DEV-086 through DEV-091 revision with locked tony and STEPWISE collaboration, starting with DEV-086 only?`
-`PendingVerificationCadence`: `NONE`
+`Continue with DEV-087 only, then pause?` `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
 

@@ -92,29 +92,21 @@ class _SchemaRequest:
         inputs = self.inputs
         if inputs.pdf_sha256 is None:
             raise ValueError("Missing document digest.")
-        instructions = inputs.instructions if review is None else None
-        if self.schema is None:
-            pair = proposal_request(
-                self.pack, as_text=as_text, instructions=instructions
-            )
-            agent = PROPOSER
-            output = ProposalAnswer if review is None else ProposalVerifierVerdict
+        system, texts = _schema_messages(
+            as_text=as_text,
+            instructions=inputs.instructions,
+            pack=self.pack,
+            review=review,
+            schema=self.schema,
+        )
+        proposal = self.schema is None
+        if review is None:
+            agent = PROPOSER if proposal else MAPPER
+            output = ProposalAnswer if proposal else MappingAnswer
         else:
-            pair = mapping_request(
-                self.pack,
-                as_text=as_text,
-                instructions=instructions,
-                schema=self.schema,
-            )
-            agent = MAPPER
-            output = MappingAnswer if review is None else MappingVerifierVerdict
-
-        system = pair.system_message
-        texts = [pair.user_message]
-        if review is not None:
             agent = VERIFIER
-            system = verifier_instructions(system, instructions=inputs.instructions)
-            texts.append(review)
+            output = ProposalVerifierVerdict if proposal else MappingVerifierVerdict
+
         settings = inputs.settings
         choice = parse_model(inputs.model)
         identity = _RequestInputs(
@@ -189,6 +181,57 @@ def _correction_failures(
             ),
         ]
     return failures
+
+
+def _schema_messages(
+    *,
+    as_text: bool,
+    instructions: str | None,
+    pack: EvidencePack,
+    review: str | None = None,
+    schema: Mapping[str, JsonValue] | None = None,
+) -> tuple[str, list[str]]:
+    """Build the instructions and ordered text parts for a schema request.
+
+    The verifier gets the producer's rules followed by the review instructions.
+    The user's instructions appear once at the end for either agent.
+
+    Parameters
+    ----------
+    as_text
+        Whether the request uses the text form without the PDF.
+    instructions
+        The user's domain schema instructions, if any.
+    pack
+        The document's evidence pack.
+    review
+        The submitted answer and its check failures, for a verifier request.
+    schema
+        The schema to map the document to, or ``None`` for a proposal.
+
+    Returns
+    -------
+    tuple[str, list[str]]
+        The system instructions and the text parts that precede the cache point.
+    """
+
+    producer_instructions = instructions if review is None else None
+    if schema is None:
+        pair = proposal_request(
+            as_text=as_text, instructions=producer_instructions, pack=pack
+        )
+    else:
+        pair = mapping_request(
+            as_text=as_text,
+            instructions=producer_instructions,
+            pack=pack,
+            schema=schema,
+        )
+
+    if review is None:
+        return pair.system_message, [pair.user_message]
+    system = verifier_instructions(instructions=instructions, rules=pair.system_message)
+    return system, [pair.user_message, review]
 
 
 def _verification[VerdictT: MappingVerifierVerdict | ProposalVerifierVerdict](
@@ -342,21 +385,21 @@ async def ask_mapper(  # noqa: PLR0913 - the request's parts and the PDF
     def request(as_text: bool) -> tuple[Agent[None, MappingAnswer], list[str]]:
         """Make the mapper's agent and text parts for one form of the request."""
 
-        prompts = mapping_request(
-            pack,
+        system, texts = _schema_messages(
             as_text=as_text,
             instructions=model.settings.instructions,
+            pack=pack,
             schema=schema,
         )
         created = create_mapper_agent(
             check_retries=model.settings.check_retries,
             document=document,
-            instructions=prompts.system_message,
+            instructions=system,
             model=model.model.for_agent(agent=MAPPER),
             retry_rule=retry_rule,
             schema=schema,
         )
-        return created, [prompts.user_message]
+        return created, texts
 
     sent = await run_with_pdf_or_text(
         request,
@@ -436,18 +479,20 @@ async def ask_proposer(  # noqa: PLR0913 - the request's parts and the PDF
     def request(as_text: bool) -> tuple[Agent[None, ProposalAnswer], list[str]]:
         """Make the proposer's agent and text parts for one form of the request."""
 
-        prompts = proposal_request(
-            pack, as_text=as_text, instructions=model.settings.instructions
+        system, texts = _schema_messages(
+            as_text=as_text,
+            instructions=model.settings.instructions,
+            pack=pack,
         )
         created = create_proposer_agent(
             check_retries=model.settings.check_retries,
             document=document,
-            instructions=prompts.system_message,
+            instructions=system,
             model=model.model.for_agent(agent=PROPOSER),
             printed=pack.printed,
             retry_rule=retry_rule,
         )
-        return created, [prompts.user_message]
+        return created, texts
 
     sent = await run_with_pdf_or_text(
         request,
@@ -543,29 +588,25 @@ async def verify_mapping(  # noqa: PLR0913 - the mapping's parts and the PDF
     ) -> tuple[Agent[None, MappingVerifierVerdict], list[str]]:
         """Make the verifier's agent and text parts for one form of the review."""
 
-        prompts = mapping_request(
-            pack, as_text=as_text, instructions=None, schema=schema
+        failures = run_mapping_checks(answer=answer, document=document, schema=schema)
+        system, texts = _schema_messages(
+            as_text=as_text,
+            instructions=model.settings.instructions,
+            pack=pack,
+            review=review_text(answer=answer, failures=failures),
+            schema=schema,
         )
         created = create_verifier_agent(
             check_retries=model.settings.check_retries,
             correction_failures=check_correction,
-            instructions=verifier_instructions(
-                prompts.system_message,
-                instructions=model.settings.instructions,
-            ),
+            instructions=system,
             label=label,
             model=model.model.for_agent(agent=VERIFIER)._reviewing(answer),
             retry_rule=retry_rule,
             shown="the document",
             verdict_type=MappingVerifierVerdict,
         )
-        return created, [
-            prompts.user_message,
-            review_text(
-                answer,
-                failures=run_mapping_checks(answer, document=document, schema=schema),
-            ),
-        ]
+        return created, texts
 
     sent = await run_with_pdf_or_text(
         request,
@@ -658,29 +699,26 @@ async def verify_proposal(  # noqa: PLR0913 - the proposal's parts and the PDF
     ) -> tuple[Agent[None, ProposalVerifierVerdict], list[str]]:
         """Make the verifier's agent and text parts for one form of the review."""
 
-        prompts = proposal_request(pack, as_text=as_text, instructions=None)
+        failures = run_proposal_checks(
+            answer=answer, document=document, printed=pack.printed
+        )
+        system, texts = _schema_messages(
+            as_text=as_text,
+            instructions=model.settings.instructions,
+            pack=pack,
+            review=review_text(answer=answer, failures=failures),
+        )
         created = create_verifier_agent(
             check_retries=model.settings.check_retries,
             correction_failures=check_correction,
-            instructions=verifier_instructions(
-                prompts.system_message,
-                instructions=model.settings.instructions,
-            ),
+            instructions=system,
             label=label,
             model=model.model.for_agent(agent=VERIFIER)._reviewing(answer),
             retry_rule=retry_rule,
             shown="the document",
             verdict_type=ProposalVerifierVerdict,
         )
-        return created, [
-            prompts.user_message,
-            review_text(
-                answer,
-                failures=run_proposal_checks(
-                    answer, document=document, printed=pack.printed
-                ),
-            ),
-        ]
+        return created, texts
 
     sent = await run_with_pdf_or_text(
         request,

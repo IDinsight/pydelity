@@ -6,7 +6,7 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 # Development Plan
 
 `Cycle`: `improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c` `Mode`:
-`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `PROPOSED`
+`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `IN_PROGRESS`
 `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`: `NONE`
 
 ## Implementation Contract
@@ -18,15 +18,16 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 - `Request`:
   `Preserve PDF evidence across the nine issues, all 44 resolved findings and the 27 additional cases. Keep recovery specific to an authorized PDF. Preserve coverage, actual requests and mixed-provider spend. Resume unchanged results in the selected folder by content. Match numeric citations at printed positions. Assume stable files during a call. Check inputs and saved work on each new call and recover safely after interruption. Keep the completed job pricing, wording batches, review matching and survey spending correction. Before documentation, share schema messages, verifier summaries, private result reads, wording check issues and saved chain and outline discovery without changing behavior. Address O-10 in DEV-091 by resolving forward references in the generator before it discovers or describes model fields. Obtain explicit approval of the second maintenance pass before coding.`
 
-**Proposed second maintenance pass before documentation**
+**Approved second maintenance pass before documentation**
 
 DEV-086 through DEV-090 preserve the behavior reviewed at `dac60c2`.
 DEV-091 fixes how the reference generator documents model fields. All 85
-earlier steps remain done. This revision needs explicit approval with
-locked `tony` before implementation. Use `STEPWISE` in the order shown,
-starting with DEV-086 only.
+earlier steps remain done. The user approved DEV-086 through DEV-091
+at `523403d` (plan SHA-256 prefix `58ee5d94145db67c`) with locked `tony`
+and `STEPWISE`. The user authorized DEV-086 only. DEV-086 is done.
+Await permission to start DEV-087.
 
-| Step | Proposed change | What stays separate |
+| Step | Approved change | What stays separate |
 | --- | --- | --- |
 | [DEV-086](#dev-086--build-schema-messages-once-for-sending-and-saved-request-matching) | Schema messages for sending and reuse | Agent types, validation and PDF or text choice |
 | [DEV-087](#dev-087--use-one-verifier-summary-in-saved-results-and-html) | Conversion to `VerifierOutcome` | Correction decisions, problem filtering and report counts |
@@ -28929,7 +28930,7 @@ reload and zero sends on an unchanged repeat.
 
 ### DEV-086 — Build schema messages once for sending and saved request matching
 
-`Status`: `PENDING` `Depends On`: `DEV-063, DEV-079, DEV-085`
+`Status`: `DONE` `Depends On`: `DEV-063, DEV-079, DEV-085`
 `Acceptance`: `AC-012, AC-014, AC-015, AC-016, AC-017, AC-023, AC-027, AC-028, AC-029, AC-031, AC-033`
 
 **Goal**
@@ -28984,6 +28985,71 @@ Hold the producer fixed while changing one finding, then change the proposal
 while keeping a correction equal. Check reviewer-only resume after a saved
 producer, a failed correction, disabled review and an unchanged repeat.
 Confirm the selected source and released review cost even across forms.
+
+**Developer results**
+
+- Starting at `523403d` on `tz6/evals`, the source and tests matched
+  `dac60c2`. The only implementation change is `src/pydelity/proposing/llm.py`.
+  Its SHA-256 prefix changed from `b84a807fe1cf5524` to `d31bd264612b6b45`.
+  The user approved the six steps with locked `tony` and authorized
+  DEV-086 only. The plan stays in progress. Pause before DEV-087.
+- The saved request builder and all four live callbacks now use
+  `_schema_messages`. They previously built the same rules and text
+  independently. The helper selects a proposal only for a missing schema,
+  keeps user instructions once and puts the submitted answer and findings
+  after the evidence. Each callback still chooses its agent and checks.
+  PDF handling, retry rules, output types and fingerprinting are unchanged.
+
+**Self-check evidence**
+
+From `/Users/tzz/Projects/private/idi/pydelity` on macOS, Python 3.13.9,
+ran the [guarded suite command](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#commands-for-the-maintenance-review)
+before and after with its final `tests` replaced by
+`tests/pydelity/proposing/test_domain_schema.py tests/pydelity/test_context_window.py tests/pydelity/providers/test_ledger_model.py`.
+Both runs passed 64 tests with 29 warnings, including the empty local
+mapping and schema edits. Used
+`env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+for the comparisons with the same import, loopback and rendering guards,
+temporary outputs, dummy credentials, the public scan and synthetic inputs.
+
+- Compared 36 cases on Claude Opus 5.5, Gemini 4 Neon and GPT-6.3 Astra.
+  Crossed PDF and text independently for the producer and reviewer, with
+  proposed, supplied and edited schemas. Used custom instructions in the
+  mixed forms. Checked 108 sends per revision at `LedgerModel._check_send`
+  and on the stand-ins. Compared instructions and ordered parts against
+  the original prompt functions independently of the helper. Attachment
+  digests, final cache points, output types, request and prompt hashes,
+  selected proofs, estimates and kept results matched. Every unchanged
+  repeat sent nothing.
+- Initial comparisons of supplied schemas included the absolute path of
+  a different temporary file on each run. Moving identical bytes changed
+  only `schema_file`. Repeated all 12 supplied cases against one shared
+  temporary file using a disposable copy of the reviewed source and the
+  working tree. Full notes and request comparisons matched, digest prefix
+  `ed175d801d4fa0cc`.
+- Six retry and reuse cases matched before and after, digest prefix
+  `59c208f2158336d3`. Both agents retried. Enabling verification later
+  needed only the reviewer. Four corrections passed and two failed.
+  Changing one displayed finding kept the producer hash and invalidated
+  the review. Changing the submission also invalidated that review.
+  Withheld the saved producer proof in memory and forced a text fallback.
+  The same answer reused the prior review in either form and released its
+  remaining forecast. Repeats were free.
+- On the changed code, checked the order of four proposal findings and
+  three mapping findings in the verifier requests. Both repeated without
+  sends. Checked an empty schema, an empty review string and rejection of
+  proposal corrections containing infinity or NaN.
+- All 17 restart controls matched before and after, digest prefix
+  `61513f2df4627d69`. Six cancellations and eight preparation failures
+  hid unchecked work. Estimates preserved the index. Three partial page
+  runs each requested only the missing page. Only unchanged break settings
+  retained the first break.
+- Applied `.venv/bin/ruff format --no-cache` to the changed file. Passed
+  `.venv/bin/ruff check --no-cache`, `.venv/bin/ruff format --check --no-cache`,
+  `.venv/bin/ty check` and `.venv/bin/interrogate --generate-badge <tmp>`
+  on that file with 100% docstring coverage. No live calls, spending or
+  recovery of obscured content. The full checks on both supported Python
+  versions and independent verification remain due after DEV-091.
 
 ### DEV-087 — Use one verifier summary in saved results and HTML
 
@@ -29367,9 +29433,9 @@ assumed.
   on macOS. The ten earlier authorized recovery cases were reused then.
   Their applicability needs fresh assessment, especially for DEV-088.
   Earlier authorization does not cover this work.
-- On explicit approval retain locked `tony`, clear only the plan approval
-  question, record `APPROVED` and start DEV-086. Pause after each step
-  while another remains. DEV-090 uses the reader checked in DEV-088.
+- The user approved this revision with locked `tony` and authorized
+  DEV-086 only. Pause after each step while another remains.
+  DEV-090 uses the reader checked in DEV-088.
   The other steps have no new implementation dependency on each other.
   Pause after DEV-090 for permission to start DEV-091. Run the combined
   Developer checks after DEV-091.
