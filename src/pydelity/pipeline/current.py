@@ -2429,6 +2429,7 @@ def _page_result[
     | DecisionAnswerFile
     | MappingAnswerFile
     | OutlineAnswerFile
+    | PdfSurvey
     | PlainAnswerFile
     | ProposalAnswerFile
     | TranslationAnswerFile
@@ -2436,7 +2437,7 @@ def _page_result[
 ](
     *, model_type: type[ResultT], path: Path
 ) -> tuple[ResultT, list[_Review | None]] | None:
-    """Read independent outcomes before checking the current publication links."""
+    """Read an intact private result and its request history before checking reuse."""
 
     bound = _locate(path)
     if bound is None:
@@ -2454,32 +2455,34 @@ def _page_result[
         if content.sha256 != entry.sha256:
             return None
         if name.startswith(("schema/", "projection/")):
-            page, value = _answer_data(
+            result, value = _answer_data(
                 data=content.data, digest=content.sha256, model_type=model_type
             )
         else:
-            page = model_type.model_validate_json(content.data, strict=True)
+            result = model_type.model_validate_json(content.data, strict=True)
             value = json.loads(content.data)
-        inputs = page.inputs
+
+        inputs = result.inputs
+        as_text = (
+            isinstance(
+                result, MappingAnswerFile | OutlineAnswerFile | ProposalAnswerFile
+            )
+            and result.inputs.pdf_sha256 is None
+        )
         if (
             (
                 not isinstance(inputs, WindowInputs)
+                and not as_text
                 and inputs.pdf_sha256 != index.pdf_sha256
-                and not (
-                    isinstance(
-                        page, MappingAnswerFile | OutlineAnswerFile | ProposalAnswerFile
-                    )
-                    and page.inputs.pdf_sha256 is None
-                )
             )
             or (
-                isinstance(page, PageFile)
-                and page.inputs.recover_obscured != index.recover_obscured
+                isinstance(result, PageFile)
+                and result.inputs.recover_obscured != index.recover_obscured
             )
             or not _result_matches(entry=entry, name=name, value=value)
         ):
             return None
-        return page, entry._history(name=name, value=value)
+        return result, entry._history(name=name, value=value)
     except (
         AttributeError,
         FileNotFoundError,
@@ -3841,39 +3844,7 @@ def _survey_candidate(path: Path) -> tuple[PdfSurvey, list[_Review | None]] | No
     this path for publication or allow it to admit an unchecked candidate.
     """
 
-    bound = _locate(path)
-    if bound is None:
-        return None
-    index, name = bound
-    entry = index._lookup(name)
-    if (
-        entry is None
-        or entry.proposal_sha256 is not None
-        or not _owned_result(entry=entry, index=index, name=name, path=path)
-    ):
-        return None
-    try:
-        content = _read_output(path)
-        if content.sha256 != entry.sha256:
-            return None
-        data = content.data
-        survey = PdfSurvey.model_validate_json(data, strict=True)
-        value = json.loads(data)
-        if survey.inputs.pdf_sha256 != index.pdf_sha256 or not _result_matches(
-            entry=entry, name=name, value=value
-        ):
-            return None
-        return survey, entry._history(name=name, value=value)
-    except (
-        AttributeError,
-        FileNotFoundError,
-        IndexError,
-        KeyError,
-        RecursionError,
-        TypeError,
-        ValueError,
-    ):
-        return None
+    return _page_result(model_type=PdfSurvey, path=path)
 
 
 def _survey_checked(

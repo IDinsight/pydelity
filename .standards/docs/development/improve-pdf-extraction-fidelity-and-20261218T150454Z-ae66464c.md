@@ -26,7 +26,8 @@ earlier steps remain done. The user approved DEV-086 through DEV-091
 at `523403d` (plan SHA-256 prefix `58ee5d94145db67c`) with locked `tony`
 and `STEPWISE`. The user authorized DEV-086 only. DEV-086 is done.
 The user then authorized DEV-087 only. DEV-087 is done.
-Await permission to start DEV-088.
+The user authorized DEV-088 only. DEV-088 is done.
+Await permission to start DEV-089.
 
 | Step | Approved change | What stays separate |
 | --- | --- | --- |
@@ -29172,7 +29173,7 @@ answer files, the report's tables and counts, reload and unchanged runs.
 
 ### DEV-088 — Read saved surveys and other private results through one integrity check
 
-`Status`: `PENDING` `Depends On`: `DEV-070, DEV-071, DEV-072, DEV-083`
+`Status`: `DONE` `Depends On`: `DEV-070, DEV-071, DEV-072, DEV-083`
 `Acceptance`: `AC-003, AC-005, AC-017, AC-023, AC-025, AC-027, AC-028, AC-029, AC-031, AC-033`
 
 **Goal**
@@ -29230,6 +29231,76 @@ remain private through refusal, pause, resume and a second unchanged call.
 Include a copied folder, identical restores, two PDFs of equal page count and
 synthetic neutral and permission records. Compare published pages, breaks,
 schema, report links and ledger separately from candidate availability.
+
+**Developer results**
+
+- The user authorized DEV-088 only after DEV-087 at `cc5f3f6` on
+  `tz6/evals`. The source and test trees at entry were `10e685cd` and
+  `00d5c254`. Only DEV-086 and DEV-087 differed from `dac60c2` in those
+  trees. The SHA-256 prefix of `git diff HEAD -- src` is `d01a0a032f687b1b`.
+- In `pipeline/current.py`, `_survey_candidate` now calls `_page_result`
+  with `PdfSurvey`. The shared reader uses the located index for ownership,
+  file hash, PDF digest, request matching and ordered history. Surveys
+  require a matching PDF. Pages still require the same permission. The
+  exceptions for text-only answers and projection windows stay limited
+  to their original types. Only schema and projection answers use the
+  decoded answer cache.
+- Range selection, individual request proofs, `_recorded_outcomes` and
+  publication checks are unchanged. A missing review can leave a usable
+  producer in a private result while `load` withholds the survey.
+
+**Self-check evidence**
+
+From `/Users/tzz/Projects/private/idi/pydelity` on macOS with Python 3.13.9,
+ran the [guarded suite command](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#commands-for-the-maintenance-review)
+before and after with its final `tests` replaced by the four Self-Check paths
+under `tests/pydelity/`. Both runs passed 92 tests with 29 warnings.
+Used `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+with the same guards for comparisons in temporary folders. Used the public
+scan, synthetic PDFs, dummy credentials and loopback stand-ins. The module's
+SHA-256 prefix changed from `4a21ecd33a5605ec` to `ac36b0f04d70d56b`.
+The following observations matched before and after.
+
+- The 31 reader checks gave 11 hits, 17 misses, three propagated
+  `OutputError` exceptions and 23 file reads (`67de5f07b064c8e3`).
+  Repeated hits read each file once per session. Checked a neutral root,
+  suspended candidates, wrong PDF or permission, missing ownership, a
+  proposal record, changed bytes, malformed or mistyped data with matching
+  hashes, stale dependencies, request history, text-only answers and a
+  projection window. An unfinished write, an outside path and a symlink
+  raised errors. Inspection and estimates preserved bytes and timestamps.
+- On Claude Opus 5.5, Gemini 4 Neon and GPT-6.3 Astra stand-ins, a missing
+  clipped review left a gap in its original position. Only that verifier
+  ran and added one ledger entry (`8368a3ebca1c2cc7`). A copied folder and
+  identical PDF reused the survey. A different PDF with the same page count
+  required a new survey. Repeating a missing producer's original
+  answer needed one request. Changing its notes also reran its two reviews
+  and the later producer (`dcad6c2bc67dca0a`).
+- Four interruptions around the survey rename (`a5e1e07110598c21`) reused
+  the old version before the rename and the new one after it. The other
+  version needed a producer and reviewer. The 17 restart controls matched
+  (`61513f2df4627d69`), including six cancellations, eight preparation
+  failures and three partial runs that extracted only the missing page.
+- With proposed and supplied schemas, both runs published two pages and one
+  break. Repeats kept 12 and 10 ledger entries respectively. In a separate
+  run, appending a space to the survey hid the run record, survey, pages,
+  break, schema and domain on load. One survey request restored them with
+  a `damaged_output` warning for `pdf_survey.json`. The ledger grew from
+  eight entries to nine. All 260 ordered report links matched
+  (`0835fd93d93f6171`). Unchanged repeats sent no requests.
+- The [split survey control](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#spending-checks-at-dac60c2)
+  matched for clipped and whole reviews (`f03e7668091491d8`). With USD
+  0.072 already recorded and USD 0.569740 forecast, both attempts at USD
+  0.641739 stopped before either replacement range. The ledger stayed
+  unchanged. USD 0.641740 allowed both ranges and their reviews to finish.
+  Simulated totals were USD 0.168 and USD 0.216. Repeats sent no requests.
+- Passed `.venv/bin/ruff check --no-cache`,
+  `.venv/bin/ruff format --no-cache --check` and
+  `.venv/bin/interrogate --generate-badge <tmp>` on
+  `src/pydelity/pipeline/current.py` with 100% docstring coverage.
+  Also passed `.venv/bin/ty check src`. No live calls, spending or recovery
+  of obscured content. The full Developer checks and independent
+  verification remain due after DEV-091.
 
 ### DEV-089 — Attribute wording check failures to the batch or first unit
 
@@ -29502,7 +29573,7 @@ assumed.
   Their applicability needs fresh assessment, especially for DEV-088.
   Earlier authorization does not cover this work.
 - The user approved this revision with locked `tony` and authorized
-  DEV-086 and then DEV-087 separately. Pause after each step while
+  DEV-086, DEV-087 and DEV-088 separately. Pause after each step while
   another remains.
   DEV-090 uses the reader checked in DEV-088.
   The other steps have no new implementation dependency on each other.
