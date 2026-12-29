@@ -104,20 +104,21 @@ _CITATIONS: dict[str, JsonValue] = {
 
 # How the answer says where its values come from.
 _CITING = """\
-Citations. Every object has the citation property that the answer form names, \
-listing the places its own values come from. Every object other than the root cites \
-at least one place. Code matches an item of an array whose items are told apart by \
-the places they cite with the same item in other answers by those places, so cite \
-the place that holds the whole record, such as its heading, table row, list entry or \
-unit, along with any others. Use the optional attribution array beside the citation \
-property when the pairing is ambiguous, especially for multiple states or a mark \
-beside text. Each pointer is a JSON Pointer from this object to one directly held \
-non-null scalar or scalar array element, never inside another object or a copy or \
-quote. Give its specific place, never a whole row or table. For a mark or fragment \
-give exact text and zero-based occurrence in that place. For a field state give \
-checked, including false. For a picture give its figure place and its linked cell \
-when the association is unclear. Cite only visible endpoints. Omit qualifiers when \
-the place suffices. No attribution is needed for an unambiguous record citation."""
+Citations. List sources for each object's own values in the form's citation property. \
+Every object except the root cites at least one place. For array items matched by \
+citation across answers, include the place that holds the whole record, such as its \
+heading, table row, list entry or unit, along with any others. A direct citation \
+suffices for a single unambiguous standalone mark. For ambiguous pairings or \
+multiple states, use the attribution array named by the form on the object holding \
+the value. For marks mixed with words, always give an entry for each boolean, \
+including false, even when quoting the words. Set pointer to the JSON Pointer from \
+this object to its own non-null scalar or indexed scalar array element, never inside \
+another object, copy or quote. Give the specific visible place, never a whole row \
+or table. For a mark or fragment, give just its exact text and zero-based occurrence \
+among matches of that text in that place. Use checked only for structured field \
+states, including false. For a picture give its figure place and linked cell when \
+the association is unclear. Cite only visible endpoints. Omit qualifiers when the \
+place suffices."""
 
 # The answer form's choice for a string that is one place's whole printed text.
 _COPY: dict[str, JsonValue] = {
@@ -175,9 +176,10 @@ places they cite, when every place it cites is in the window's units and none is
 its context. No other window's answer completes such an item, so give it every field \
 the answer form marks required, such as the heading it falls under, copied or quoted \
 as printed. Always give the key fields of each item of an array whose items are told \
-apart by their key fields. Never guess or make up a value. Follow each node's \
-description and enum. Give each piece of the window's content once, in the most \
-specific place the schema has for it."""
+apart by their key fields. Never guess a value. Follow each node's description and \
+enum. Give each detail once in the most specific field the schema offers. Keep \
+printed measurement units with their prompts, even in running text or beside a \
+blank, unless the schema gives units a separate field."""
 
 # What a place is, and which places an answer may name.
 _PLACES = """\

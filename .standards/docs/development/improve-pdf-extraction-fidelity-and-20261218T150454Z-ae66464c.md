@@ -16,7 +16,33 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 - `Architecture`:
   `.standards/docs/specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 - `Request`:
-  `Preserve PDF evidence across the nine issues, all 44 resolved findings and the 27 additional cases. Keep recovery specific to an authorized PDF. Preserve coverage, actual requests and mixed-provider spend. Resume unchanged results in the selected folder by content. Match numeric citations at printed positions. Assume stable files during a call. Check inputs and saved work on each new call and recover safely after interruption. Keep the completed job pricing, wording batches, review matching and survey spending correction. Before documentation, share schema messages, verifier summaries, private result reads, wording check issues and saved chain and outline discovery without changing behavior. Address O-10 in DEV-091 by resolving forward references in the generator before it discovers or describes model fields. Obtain explicit approval of the second maintenance pass before coding.`
+  `Preserve PDF evidence across the nine issues, all 44 resolved findings and the 27 additional cases. Keep recovery specific to an authorized PDF. Preserve coverage, actual requests and mixed-provider spend. Resume unchanged results in the selected folder by content. Match numeric citations at printed positions. Assume stable files during a call. Check inputs and saved work on each new call and recover safely after interruption. Keep the completed job pricing, wording batches, review matching and survey spending correction. Before documentation, share schema messages, verifier summaries, private result reads, wording check issues and saved chain and outline discovery without changing behavior. Address O-10 in DEV-091 by resolving forward references in the generator before it discovers or describes model fields. Keep the completed maintenance passes. Before AC-035, refine only the existing prompt wording for form fields and units, logical rows, figure transcription and headings, and precise mark attribution. The user approved the four-step plan for stepwise implementation.`
+
+**Approved final prompt pass before documentation**
+
+After implementation review at `1596c93`, recorded in `036c971`, the
+user approved DEV-092 through DEV-095 (plan SHA-256 prefix
+`f65bab457461607c`) with locked `tony` and `STEPWISE`. DEV-092 is done.
+The user authorized DEV-093 only. DEV-093 is done.
+The user authorized DEV-094 only. DEV-094 is done.
+The user authorized DEV-095 and its combined checks. Both passed.
+The [major-issue recheck](#major-issue-recheck-of-dev-092-through-dev-095)
+reopened and completed DEV-092 to clarify when marks belong to a cell
+or list entry. Its results supersede the initial extraction digest below.
+Each step depends on completed work and can be checked on its own.
+
+| Step | Decision to clarify | Existing prompts |
+| --- | --- | --- |
+| [DEV-092](#dev-092--keep-individual-fields-and-their-printed-units) | Individual fields, signatures and printed units | Survey, extraction, projection |
+| [DEV-093](#dev-093--separate-aligned-records-while-preserving-multiline-cells) | Aligned records or lines in a cell | Extraction |
+| [DEV-094](#dev-094--transcribe-each-panel-and-separate-section-headings) | Panel text, headings and captions | Extraction |
+| [DEV-095](#dev-095--attribute-each-boolean-to-its-printed-mark) | Exact mark supporting a boolean | Projection |
+
+Limit production edits to wording in the three existing `prompts.py`
+modules, using their shared verifier rules. Keep the prompts independent
+of sample, document type, language, writing direction and provider.
+No new logic, validators, schemas, settings, names, versions or calls.
+Keep version comments unchanged. See [evidence and checks](#final-prompt-pass).
 
 **Approved second maintenance pass before documentation**
 
@@ -29663,7 +29689,606 @@ with Prettier 3.10.1 using `prettier --write` on the 21 generated files.
   their bytes and modification times. Ruff lint and format checks and ty
   passed on the script.
 
+### DEV-092 — Keep individual fields and their printed units
+
+`Status`: `DONE` `Depends On`: `DEV-013, DEV-053`
+`Acceptance`: `AC-016, AC-017, AC-023, AC-029, AC-030, AC-031, AC-032`
+
+**Goal**
+
+Identify each place that asks for an entry, even on a shared line, in a
+box or without a widget. Keep the measurement unit with its prompt.
+
+**Affected Area**
+
+Refine the field kind in `surveying/prompts.py` (`_RULES`) so labels can
+cover blank fields. In `extracting/prompts.py` revise the existing Forms
+and field instructions in `_RULES_LAST` and `_RULES_TEXT`, and the field
+check in `_review`. Refine `_FILLING` in `projecting/prompts.py`.
+
+**Expected Outcome**
+
+An invitation to sign can have an unruled space. A blank signature has
+`field_type` set to `signature` and a null value and state. Preserve
+visible entries in completed fields. A signature already present or a
+printed name and title alone do not establish a blank control. Keep actual
+table cells, options and marks distinct. Preserve printed symbols and
+units on either side of an entry space even when the value is blank.
+Carry them into the schema's prompt or unit field as printed, including
+when the source is a line of text. Respect verbatim boundaries and
+omit unsupported values.
+
+**Self-Check**
+
+Run `surveying/test_survey.py`, `extracting/test_extraction.py`,
+`extracting/test_validators.py` and `projecting/test_projection.py`.
+Inspect whole and range surveys, page requests and projection with
+their reviews. Follow adjacent blanks, an unruled signature, a signed
+field and a printed signatory block through canned answers. Check
+unit-bearing prompts in the page, document, domain and cited ranges
+with and without a separate schema destination. Check that a unit
+never supplies a missing measurement.
+
+**Developer results**
+
+On `tz6/evals` at `036c971` the only production changes were five text
+replacements in the three prompt files. The survey now includes blank
+fields. Extraction distinguishes places to sign from completed signatures
+and printed names. It keeps printed units with the prompt. Projection
+keeps them there or in the schema's separate unit field. The existing
+verifiers share the rules. The page review also checks type and missing
+units. SHA-256 prefixes in survey, extraction and projection order are
+`d5e0deb2f55a448a`, `13e84e7acc28ec61` and `ecbc4c88aa302d3c`.
+
+From the repository root on Python 3.13.9, used the
+[guarded command](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#commands-for-the-maintenance-review)
+with the four paths above under `tests/pydelity/` replacing the final
+`tests` argument. All 152 selected tests passed with 30 warnings. Kept
+the exclusions. No live calls, spending or obscured-content recovery.
+
+- With `.venv/bin/python -B -c` compared the three modules byte for byte
+  with the five substitutions applied to `git show 036c971:<path>`.
+  Compared 164 rendered system messages with the originals, including
+  whole and split surveys, both style modes, guide variants, all three
+  directions, neighbor counts and optional user instructions. The new
+  shared clauses appeared once in each applicable message. Survey and
+  page user messages and the projection answer form were unchanged.
+  At four characters per token, rounding each system message up, the
+  survey and its review each grew by 20 characters (5 estimated tokens).
+  Extraction shrank by 70 (17–18 tokens), its review by 42 (10–11).
+  Projection and its review each grew by 100 (25 tokens).
+- With `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  and the same guards, used `blank_pdf(1)`, temporary folders and
+  `mock_providers` for Claude Opus 5.5, Gemini 4 Neon and GPT-6.3 Astra.
+  Ran each with verification off and on, with units in prompt copies
+  (styles off) and separate quotes (styles on). The 12 runs took four
+  model requests without reviews or eight with them, with plain text off.
+  Checked both adjacent blanks, a blank and a signed signature field,
+  a printed signatory block and a measurement in running text. The
+  page, document, downstream requests and loaded domain preserved the
+  supplied distinctions. All three units had support at their source
+  positions. No missing measurement acquired a value. Omitting one unit
+  in a thirteenth run left just that gap and caused no retry. All 13
+  unchanged repeats sent nothing.
+- `ruff check --no-cache`, `ruff format --no-cache --check` and
+  `ty check` passed on all three files. The checks establish prompt
+  delivery and handling of supplied answers. Live recognition and
+  actual token charges remain unmeasured. Changed instructions can
+  invalidate older requests. The combined checks remain due after DEV-095.
+
+### DEV-093 — Separate aligned records while preserving multiline cells
+
+`Status`: `DONE` `Depends On`: `DEV-011, DEV-037`
+`Acceptance`: `AC-010, AC-011, AC-013, AC-029, AC-030, AC-031, AC-032`
+
+**Goal**
+
+Use relationships across columns to identify a row when horizontal
+rules are absent.
+
+**Affected Area**
+
+Replace the table wording in `extracting/prompts.py` (`_RULES_TEXT`)
+and refine the existing table check in `_review`.
+
+**Expected Outcome**
+
+Give each distinct record aligned across columns its own row. Keep
+wrapping, paragraphs and lists within a single cell together. Preserve
+header counts, visible spans, null blanks, cell order and crossing
+handwriting. A line break alone cannot establish a row. Keep independent
+form prompts and genuine grids distinct. Projection still follows the
+recorded rows and sources.
+
+**Self-Check**
+
+Run `extracting/test_validators.py`, `extracting/test_readings.py`,
+`assembling/test_chains.py` and `projecting/test_projection.py`.
+Inspect both page prompts. Compare aligned unruled records with a
+wrapped cell and a list beside a spanning cell. Trace the supplied rows,
+blanks and reading pieces through a page join and projected cells.
+Check a correction that would leave a hole in the grid.
+
+**Developer results**
+
+On `tz6/evals` at `036c971` with DEV-092 in place, changed only the
+shared table rule and the table review check in `extracting/prompts.py`
+(SHA-256 prefix `801508aa6eb2afdf`). Both a single row of multiline
+cells and two aligned rows can fill the same grid. The page instructions
+now use alignment across columns to distinguish records and preserve
+wrapping, paragraphs and lists within a cell. Review checks for both
+merged rows and split cells.
+
+From the repository root on Python 3.13.9, used the
+[guarded command](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#commands-for-the-maintenance-review)
+with the four paths above and `extracting/test_extraction.py` under
+`tests/pydelity/` replacing the final `tests` argument. Kept the exclusions.
+All 199 selected tests passed with 30 warnings.
+
+- With `.venv/bin/python -B -c`, confirmed the file matches the two
+  replacements applied to DEV-092 and compared 72 extraction and 72
+  review messages with both baselines. Covered both style modes, with
+  and without guides and user instructions, all three directions and
+  zero to two neighbors. Only the intended system text changed. At four
+  characters per token rounded up per message, extraction grew by 63
+  characters (15–16 estimated tokens) and review by 97 (24–25) from
+  DEV-092. From `036c971`, extraction shrank by 7 (1–2) and review grew
+  by 55 (13–14).
+- With `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  and the same guards, `check_content` accepted both interpretations
+  of two aligned entries in three columns. Used `blank_pdf(2)` and
+  `mock_providers` in temporary folders with page and projection review
+  on, once with styles off and once with styles on. In the second run
+  a correction dropped the blank between two spans. The content check
+  rejected the hole in row 3, column 3 and kept the original.
+- Both runs joined five rows with one shared header. The two spans,
+  wrapped text, list, blank and three handwriting fragments survived.
+  Checked projected values, exact cell sources and the three quoted
+  ranges in joined rows 3 and 4 (zero-based). Only the unquoted first
+  occurrence remained uncovered. Reload matched. Each run made ten
+  local model requests and each unchanged repeat made none.
+- Ruff lint and format checks and `ty check` passed on the three prompt
+  files. No live calls, spending or obscured-content recovery. The
+  checks establish delivery and handling of supplied rows. Accuracy on
+  previously unseen layouts remains unmeasured.
+
+### DEV-094 — Transcribe each panel and separate section headings
+
+`Status`: `DONE` `Depends On`: `DEV-010, DEV-014, DEV-044`
+`Acceptance`: `AC-012, AC-013, AC-014, AC-017, AC-029, AC-030, AC-031, AC-032`
+
+**Goal**
+
+Distinguish text inside a figure from the heading that introduces the
+section and the caption that identifies an item.
+
+**Affected Area**
+
+In `extracting/prompts.py`, refine the figure instruction in `_RULES_TEXT`,
+the role and whole-page guidance in `_RULES_LAST` and the existing
+role and figure checks in `_review`. Keep the tested caption wording.
+
+**Expected Outcome**
+
+Transcribe legible text in every panel, including legends, inset labels,
+axis labels and tick values, in `figure.text`. Keep internal titles there.
+Separate descriptions from transcription. Never guess illegible text.
+A line that heads a section gets its own heading item before the figure,
+table or form, even when that is all the section contains. Keep item
+captions linked. Preserve genuine full-page figures, cell links and
+outline decisions. Avoid duplicating text or forcing a figure per panel.
+
+**Self-Check**
+
+Run `extracting/test_extraction.py`, `extracting/test_validators.py`,
+`assembling/test_chains.py` and `projecting/test_projection.py`.
+Inspect both page prompts. Contrast a multi-panel figure with an internal
+title, an adjacent caption and a section heading. Trace printed text,
+description, heading order and links through assembly and projection.
+Include a cross-page caption, a table title, a form heading and a figure
+without legible text.
+
+**Developer results**
+
+On `tz6/evals` at `036c971` with DEV-092 and DEV-093 in place, only five
+passages in `extracting/prompts.py` changed (SHA-256 prefix
+`8b0b812954466f3b`). The old figure check could miss a skipped panel
+when another panel already had text. The shared rule separates description
+from legible text in every panel. Review checks for omissions and guesses.
+The section title gets its own heading item even before a form. Removed
+the competing instruction to classify any line naming an item as a
+caption. Preserved the tested rules for item titles and caption links.
+The final wording leaves the heading's kind open because a heading can
+itself be a picture. Only accompanying headings and captions stay out
+of the figure transcription.
+
+From the repository root on Python 3.13.9, used the
+[guarded command](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#commands-for-the-maintenance-review)
+with the four paths above under `tests/pydelity/` replacing the final
+`tests` argument. Kept the exclusions. All 195 selected tests passed
+with 30 warnings, including the rerun after refining the heading rule.
+
+- With `.venv/bin/python -B -c`, confirmed the file matches the five
+  substitutions on DEV-093. Compared 72 extraction and 72 review messages
+  with DEV-093 and `036c971` across both style modes, guide variants,
+  optional user instructions, three directions and zero to two neighbors.
+  Only the intended system text changed. At four characters per token
+  rounded up per message, extraction shrank by 10 characters (2–3
+  estimated tokens) and review grew by 12 (3) from DEV-093. From
+  `036c971`, extraction shrank by 17 (4–5) and review grew by 67 (16–17).
+- With `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  and the same guards, a single full-page figure with null text passed
+  all checks and hints. Used `blank_pdf(3)`, `mock_providers` and temporary
+  folders with page, schema and projection review. With styles off,
+  supplied a complete two-panel chart. With styles on, supplied a page
+  correction separating the heading and restoring the second panel.
+  Both yielded one chart with the internal title, legends, inset and
+  axis labels and tick values. Headings preceded the chart, table and
+  form. The chart caption, source on the next page and table title
+  retained their targets. A picture in a cell kept null text.
+- Checked the saved pages, assembled order and section paths, schema
+  and projection requests and their reviews, loaded values and citations.
+  Printed text had exact support, including separate mark ranges.
+  Descriptions stayed distinct. Citing both the picture and its cell
+  left no gaps. Omitting only the cell citation in a third run left
+  only the figure link uncovered. Each run made 18 local model requests.
+  All three unchanged repeats made none.
+- Ruff lint and format checks and `ty check` passed on the three prompt
+  files. No live calls, spending or obscured-content recovery. The
+  checks cover prompt delivery and supplied answers. Recognition of
+  actual panel text and headings remains unmeasured.
+
+### DEV-095 — Attribute each boolean to its printed mark
+
+`Status`: `DONE` `Depends On`: `DEV-016, DEV-017, DEV-060`
+`Acceptance`: `AC-011, AC-017, AC-018, AC-019, AC-020, AC-021, AC-029, AC-031, AC-032`
+
+**Goal**
+
+Make the existing value attribution unambiguous for a checked or
+unchecked mark mixed with words, even when those words are quoted.
+
+**Affected Area**
+
+Refine `_CITING` in `projecting/prompts.py`. The verifier already receives
+these instructions. Keep the answer form and collision-free property names.
+
+**Expected Outcome**
+
+For each such boolean, including false, use the attribution array named
+by the form on the object that owns the value. Give the object-relative
+JSON `pointer` to the boolean or boolean array element, the specific
+visible `place`, just the mark as exact `text` and its zero-based
+`occurrence` among matches of that text there. Reserve the `checked`
+qualifier for structured field states. Keep record citations and separate
+support for words. A single unambiguous standalone mark can still rely on
+a direct record citation.
+
+**Self-Check**
+
+Run `projecting/test_projection.py` and `report/test_html.py`. Inspect both
+messages and compare repeated marks in a cell and a list entry with a
+standalone mark and a structured false state. Include a property name
+collision and an array index. Change or remove one attribution. Check
+the surviving pointer and range, uncovered sibling, invalid correction,
+reload and report. Broad citations cannot conceal gaps. Coverage alone
+cannot cause a retry.
+
+**Developer results**
+
+On `tz6/evals` at `036c971` with DEV-092 through DEV-094 in place,
+changed only `_CITING` in `projecting/prompts.py` (SHA-256 prefix
+`25276de49f9e4c33`). A citation to a place containing words and marks
+does not pair each boolean with its printed position. Quoting the words
+leaves that question open. Both projection and review now ask for one
+entry per such boolean, including false, in the owning object's
+attribution array. Each entry identifies the value and only its mark.
+A single unambiguous standalone mark still permits a direct citation.
+The `checked` qualifier refers to a structured field state.
+
+At the repository root on Python 3.13.9, used the
+[guarded command](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#commands-for-the-maintenance-review)
+with the two paths above under `tests/pydelity/` replacing the final
+`tests` argument. All 69 selected tests passed with 28 warnings.
+
+- With `.venv/bin/python -B -c`, compared 12 projection and 12 review
+  instructions with DEV-094 and `036c971`. Covered both style modes,
+  optional user instructions and zero, one and two name collisions
+  for each metadata property. The form and property names stayed the
+  same. Only the intended paragraph changed from DEV-094. Each message
+  grew by 16 characters (4 estimated tokens) from DEV-094 and 116
+  (29 tokens) from `036c971`, rounding up at four characters per token.
+- With `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  and the same guards, used temporary folders, `blank_pdf(1)` and
+  `mock_providers` with projection review and zero check retries.
+  The schema used both default names. The form used `$cites2` and
+  `$supports2`. In a table cell and list entry, quoted five words
+  separately and attributed five mixed marks by relative pointer,
+  exact text, place and occurrence. A standalone mark used a direct
+  citation. A structured checkbox used `checked: false`.
+- In four runs, checked loaded values, source ranges, HTML support and
+  gaps. All six marks and the field state had support in the complete
+  answer. Removing the first cell attribution exposed only [0, 1).
+  The second identical mark kept [8, 9) at `/grid/flags/0`. Retaining
+  record citations and quotes without the five mixed attributions
+  exposed precisely those five marks. A correction naming occurrence 2
+  of two identical marks failed the strict places check. The original
+  survived. Every run made five local model requests with no extra
+  request for a coverage gap. All four unchanged repeats sent nothing.
+
 ## Plan Notes
+
+### Follow-up after the Forms correction
+
+Frame 2 from `TESTING` recorded a second request before Tester began.
+`Recheck DEV-092 through DEV-095 after the Forms correction under locked tony. Fix any remaining major issues before independent testing.`
+No further major defect, conflict or duplication found. All 95 steps
+remain done. The three prompt files match the preceding recheck at
+`036c971` plus the recorded edits. Its 711 passing tests still cover
+these files. Project references loaded — `NONE`.
+
+The preceding check covered independent controls beside a table and
+reuse with identical answers. Tested two further risks from the
+repository root with the same offline guards.
+
+- Could keeping cell marks in text hide an independent control inside
+  the grid? Used `.venv/bin/python -B -c` with `run_checks`,
+  `compare_with_hints` and both page messages with styles on and off.
+  Repeated radio controls with one name and opposite states coexisted
+  with printed marks, unit prompts and signatures. Moving a control
+  into cell text or changing its state produced one field hint each.
+  These hints inform review. The image remains authoritative. A
+  signature carrying a checkbox state failed the content check.
+- Could unchanged values retain obsolete citations? Used
+  `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  with `blank_pdf(1)`, verification on and a local Claude stand-in.
+  Supplied different page answers before and after the Forms edit.
+  The former field ID became a section heading taken out of the
+  figure. Two false values now cited marks in distinct logical rows.
+  Reopening the folder reused the survey and rebuilt affected results.
+  Saved support matched a fresh run, including the blank prompt's
+  unit. The caption link survived, HTML reflected the new row and
+  coverage had no gaps. All three unchanged repeats sent no requests.
+
+Ruff lint, format and ty passed for all three files. No source or test
+edits, external requests, spending or obscured-content recovery.
+Supplied answers cannot establish recognition accuracy. Resume full
+independent verification before fresh implementation review.
+
+### Major-issue recheck of DEV-092 through DEV-095
+
+Frame 2 from `TESTING` records the user request
+`Recheck DEV-092 through DEV-095 under locked tony for major issues, redundancies and contradictions. Correct any major issues before independent testing.`
+No Tester work intervened. Project references loaded — `NONE`.
+
+**Result.** One material conflict fixed in DEV-092. The Forms paragraph
+in `src/pydelity/extracting/prompts.py` now gives every independent
+control its own field item, including repeated occurrences. It keeps
+answers and marks belonging to cells and list entries in their text
+without duplicating them as fields. Both page models receive the same
+rule. All 95 steps are done. Compared with the initial handoff below,
+only this paragraph changed in production. The current extraction
+SHA-256 is `8c646bc922e60d4ce26889ba88635d9284e5db07aaedd4d7c68912dc01fbe673`.
+
+**Why another check was needed.** The original checks exercised the
+representations separately. The Forms paragraph applied to every place
+to write and every checkbox, including options that the table rules
+retain inside their cells. Following both instructions can duplicate a
+state. Replacing the grid with fields also loses the cell addresses
+needed for crossing handwriting.
+[F-028](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-028)
+and [F-041](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-041)
+protect attribution and field states once the source representation
+is chosen. Neither settles that choice. The fix belongs in the shared
+page rules.
+
+- Used `.venv/bin/python -B -c` from the repository root on saved page
+  JSON only. In the two prior `handwritten_ro` runs the same four pages
+  (2, 4, 5 and 6) had no widget hints. A had 21, 15, 15 and 2 checkbox
+  fields. B had those counts of cells containing visible mark characters,
+  including 36 cells with words or numbers. Page 2 had a crossing
+  reading only in B. These counts show the competing representations.
+  They do not establish the correct choice for each mark or attribute
+  the difference to these prompt edits.
+- On synthetic input `run_checks` accepted a table with crossing
+  handwriting, fields alone, duplicate controls inside the table and
+  independent controls beside it. Only the table preserves the crossing.
+  Checked the surrounding survey, grid, caption, figure, field and
+  projection instructions against the earlier evidence. Row boundaries
+  still depend on aligned records. A caption identifies an item, a
+  section title precedes its content and internal titles stay in the
+  panel text. Printed units, structured states and mark attribution
+  remain distinct. No other major defect or consequential duplication
+  found.
+
+**Evidence after correction.** Used the same repository root, Python
+environment, guards and temporary outputs as the combined checks below.
+
+- Compared 72 page and 72 page review messages against the initial
+  handoff and `036c971` using the DEV-093 matrix. Only Forms changed
+  from the handoff. It adds 38 characters (9–10 estimated tokens) per
+  message. Compared with `036c971`, the final extraction and review
+  deltas are +21 and +105 characters (5–6 and 26–27 estimated tokens).
+- With `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  and `blank_pdf(1)`, supplied both clean answers and corrections
+  removing duplicate fields from a table and a bulleted list. Confirmed
+  the separate control survived. Two identically labeled controls
+  sharing a line and box kept opposite states. Repeated identical marks
+  mapped to two equal false array elements at distinct positions.
+  Removing only the attribution for `/grid/flags/0` exposed only [8, 9).
+  Checked saved originals, correction selection, unit order, downstream
+  messages, domain, HTML, reload and free repeats.
+- Repeated the three-provider comparison against `036c971` with review
+  off and on. The same request counts, forecast deltas and reuse results
+  held, including 18 free repeats. Also tested the Forms change alone on
+  the Claude stand-in. Reopening the initial handoff's output triggered
+  only extraction and, when enabled, its verifier. The page input hash
+  stayed the same but the affected request fingerprints changed. With
+  identical answers all other requests were reusable.
+- Reran the [guarded suite](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#commands-for-the-maintenance-review).
+  711 passed, 48 warnings in 149.94 seconds. Kept all exclusions.
+  The same Ruff lint and format checks (172 files) and ty passed.
+  No live calls, charges, obscured-content recovery or test changes.
+  The offline checks do not measure recognition on real pages.
+
+Resume independent full verification in the same checkout. Frame 1
+remains active through fresh implementation review before AC-035.
+The earlier evidence below retains its original input identities.
+
+### Final prompt pass
+
+**Assignment**
+
+Frame 1 returns from `DOCUMENTING` for user-requested wording changes
+before AC-035. No Developer assignment was interrupted. The
+[full verification](../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md)
+and [passing review at `1596c93`](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#progress-and-conclusion)
+remain the baseline. At `036c971` the source and test trees still match
+(`2e4f53f2`, `094caa53`). The incoming plan, verification and review
+SHA-256 prefixes were `21cdc5f0cb495331`, `f62eb95403935e44` and
+`d0da9138abd43d5c`. Scope, design and context match the review. Preserve
+all 91 completed steps, 44 resolutions and
+[limitations](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#limits-at-1596c93).
+Project references loaded — `NONE`.
+
+**Why these edits**
+
+Compared saved JSON under `pydelity-output/acceptance-036c971` (A) and
+`pydelity-output/variance-036c971-b` (B) locally. Matching PDF digests
+and settings except for output folders. Page numbers below start at one.
+Verification was on for `get_photo` and `handwritten_ro` and off for
+`imnci`.
+
+- On `get_photo` page 7 the same two strings became body text in A and
+  blank signature fields in B. Both retained eight text fields on page 8.
+  Neither page had widget hints. In `imnci` page 87, A grouped prompts
+  into three text items and left printed units outside projected quotes.
+  B kept nine fields and cited their prompts. Page 86 varied from a
+  single-column table to three fields. The survey describes a field
+  as having a value. Extraction gives little guidance on blanks, and
+  projection can lose units even when the page retained them.
+- On `imnci` page 72 both answers grouped parallel entries in three
+  two-line cells in one body row. All three reached the domain intact.
+  Grid checks allow both readings. Set row boundaries during extraction
+  while the page image shows how entries align across columns.
+- On pages 85 and 88 the same heading text was inside tables in A and
+  separate in B. On pages 89–90 four headings in A appeared inside
+  figures in B. Page 17 and pages 89–92 differed in figure transcription
+  already on the page. Assembly retained each reading. Length alone
+  cannot establish accuracy. Check each panel for omissions even when
+  the figure already has some text.
+- On `handwritten_ro` the six list marks left uncovered in A had exact
+  value support in B. B still left 36 marks in mixed cells uncovered.
+  Both sets of gaps had cited words and records with booleans. The
+  optional wording in `_CITING` can suggest a record citation suffices.
+  Each mixed mark needs a precise pairing. Keep the protections from
+  [F-028](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-028)
+  and [F-041](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-041).
+
+Local feasibility checks at the repository root used
+`.venv/bin/python -B -c` with synthetic inputs and connections blocked.
+`check_content` accepted a blank signature and unit prompt, both row
+interpretations, a spanning grid with a list and a separate heading
+and figure. With a user property named `$supports`, `walk_answer`,
+`contributions` and `final_support` accepted the second identical mark
+for false via `$supports2`. Only that occurrence received credit.
+A record citation left all three marks uncovered. A nonexistent occurrence
+and a field-state qualifier on the mixed cell failed attribution.
+These checks show what the current contracts can express. Neither the
+examples nor the two runs measure the effect of revised wording.
+
+**Checks and return**
+
+- Use the [guarded command](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#commands-for-the-maintenance-review)
+  with the focused paths under `tests/pydelity/` per
+  [Reading the checks](#reading-the-checks). Keep the replay exclusion
+  and four deselections. Use disposable outputs, approved fixtures,
+  synthetic data and loopback stand-ins only. Preserve source PDFs,
+  private runs and reports. No live calls, spending, obscured-content
+  recovery, test edits or automatic commits.
+- For each step compare rendered instructions against the prior step
+  and `036c971`. Record character and estimated token changes. Prefer
+  replacing ambiguous clauses in shared rules over repeating them in
+  review lists. Retain user instructions, both style modes, guide
+  variants and reading directions. Check that only prompt text changed.
+- For the combined check, compare offline requests on all three providers
+  with verification off and on. Check estimates, fingerprints, stale
+  answer selection and free repeat runs. Actual prompt changes can make
+  earlier requests ineligible for reuse even with versions fixed.
+  Preserve request structure and counts for fixed answers on fresh runs.
+  Run the guarded suite, Ruff lint and format checks, ty, Markdown lint,
+  `git diff --check` and `node .standards/bin/check.mjs`.
+- The step cases identify scenarios for independent verification. Keep
+  `STANDARD`, `FULL_DELIVERABLE`, `STEPWISE` and `AFTER_IMPLEMENTATION`.
+  The user approved all four steps. DEV-092 through DEV-095 are complete.
+
+**Combined Developer checks and recovery handoff**
+
+The four approved steps are done. At `036c971cfae13370044d18149dfe4a0ced716cb9`
+with the working tree changes, only the three prompt modules differ
+under `src` and `tests`. These digests predate the major-issue recheck.
+
+| Prompt module under `src/pydelity/` | SHA-256 |
+| --- | --- |
+| `surveying/prompts.py` | `d5e0deb2f55a448a8fe398222e35f25a040f2032aa61fc2458375d6bd8ee9109` |
+| `extracting/prompts.py` | `8b0b812954466f3bfcd4dc7ec1bd12ffa8421f58fc778c0532d9505256c2dc39` |
+| `projecting/prompts.py` | `25276de49f9e4c337b7dfbb466fdb826bef2f77cb0e82c7cdf79471dc0707f3d` |
+
+At the repository root, compared the files byte for byte with
+`git show 036c971:<path>` plus the 13 intended wording replacements.
+The prompt versions remain 1. No implementation logic, validators,
+settings, schemas or tests changed.
+
+- Ran the [guarded command](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#commands-for-the-maintenance-review)
+  on `tests` with four workers and seed 484. All 711 selected tests
+  passed, 48 warnings in 151.74 seconds. Kept the paid-test filter,
+  replay exclusion and four deselections. No live requests, spending
+  or recovery of obscured content. No private files changed.
+- Used `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+  with the same import, socket and recovery guards. With DEV-095's
+  complete synthetic answer, ran `pydelity.estimate`, `run`, `load` and
+  unchanged repeats on local stand-ins with plain text off. For each
+  provider and verification setting compared fresh prior and fresh
+  current runs, then reopened the prior folder under current wording.
+  Used `pytest.MonkeyPatch.context()` in memory to supply the prior
+  survey rules and survey instruction, page text and final rules and
+  `_review`, and projection filling and citation instructions.
+- Each fresh run made four model requests without review or eight
+  with it. Request structure, order, planned counts and domain values
+  agreed. Apart from upload IDs, message length changes in characters
+  were +20 for survey and its review, −17 for extraction, +67 for page
+  review and +116 for projection and its review. The schema messages
+  were unchanged. One-page forecast increases in USD without and with
+  review were 0.000170 and 0.000340 for Claude Opus 5.5, 0.000102 and
+  0.000204 for Gemini 4 Neon, and 0.000340 and 0.000680 for GPT-6.3
+  Astra. These are synthetic estimates. The forecast can include work
+  that ultimately reuses a saved answer.
+- In `current.json` the survey, extraction and projection requests and
+  their reviews changed prompt hashes and request fingerprints, even
+  though the page inputs fingerprint stayed the same. Reopening the
+  prior folder issued three or six requests. The schema proposal and
+  its review were reusable. The refreshed requests matched fresh
+  current fingerprints. All 18 unchanged repeats estimated zero pending
+  requests and sent none. Reprocessing older output can incur new
+  charges even with prompt versions unchanged.
+- `.venv/bin/ruff check --no-cache examples scripts src tests`,
+  `.venv/bin/ruff format --check --no-cache examples scripts src tests`
+  (172 files), `.venv/bin/ty check examples scripts src tests --output-format concise`
+  and `.venv/bin/interrogate --generate-badge <temporary-directory>/ --no-color --omit-covered-files examples scripts src tests`
+  (100%) passed. Redirected the badge to a temporary folder because
+  the default target was read-only. Before handoff,
+  `markdownlint-cli2` (254 files), `git diff --check` and
+  `node .standards/bin/check.mjs` passed.
+
+No new unresolved Developer finding. Fixed answers establish delivery,
+attribution, handling and reuse. Live recognition, variation across
+documents, actual billing and provider cache behavior remain unmeasured.
+Preserve the prior limitations and all 44 resolutions. Frame 1 remains
+active for independent full Tester reverification of the current tree
+and all acceptance criteria, then fresh independent implementation
+review through `REVIEWING_IMPLEMENTATION`. Reconcile the existing
+verification and review against the changes before resuming
+`DOCUMENTING` at AC-035. Keep the approval limits and exclusions above.
 
 ### Major-issue recheck of DEV-086 through DEV-091
 

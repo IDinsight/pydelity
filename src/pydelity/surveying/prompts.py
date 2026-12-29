@@ -69,7 +69,7 @@ running headers, footers and page numbers
 Kinds:
 - {ItemKind.CODE.value}: code and other preformatted text, whose spacing and line \
 breaks must be kept
-- {ItemKind.FIELD.value}: a form field, with its label and value
+- {ItemKind.FIELD.value}: one form field, blank or filled, including a place to sign
 - {ItemKind.FIGURE.value}: an image, chart or diagram
 - {ItemKind.FORMULA.value}: a mathematical or chemical formula
 - {ItemKind.LIST.value}: a list of items
