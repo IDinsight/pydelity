@@ -7,9 +7,12 @@ and the domain schema send the document's text in place of the PDF.
 """
 
 # Standard Library
+import contextlib
 import json
+import warnings
 
 from collections.abc import Callable
+from decimal import Decimal
 from pathlib import Path
 
 # Third Party Library
@@ -610,6 +613,151 @@ def test_a_range_answer_with_pages_outside_its_range_joins_only_its_own_pages(
     assert result.record.review == survey.issues
     report = Path("out/report.html").read_text(encoding="utf-8")
     assert "a region is on page index 0, but this request" in report
+
+
+@pytest.mark.parametrize(
+    ("finishes", "page_count", "reviewed", "room"),
+    [(True, 3, 1, "4"), (False, 4, 2, "3.99")],
+    ids=["enough", "one cent short"],
+)
+def test_a_new_survey_in_ranges_leaves_the_reviews_it_replaces_out_of_max_cost(  # noqa: PLR0913, PLR0917 - fixtures and parameters
+    blank_pdf: Callable[..., Path],
+    finishes: bool,
+    mock_providers: Callable[..., MockProviders],
+    page_count: int,
+    reviewed: int,
+    room: str,
+    survey_answer: Callable[..., dict[str, object]],
+    survey_verdict: Callable[..., dict[str, object]],
+) -> None:
+    """Reviews of a replaced survey answer do not count toward ``max_cost``.
+
+    The first survey covers the whole PDF, and its verifier reviews one or two pages
+    at a time. New instructions ask for the survey again, and this time no request
+    can hold more than two pages. That leaves two page ranges, each with a survey and
+    a review. Input is free and each request costs at most $1, so $4 above the
+    earlier spend is enough. One cent less stops the run before any range is sent.
+    """
+
+    limits = {"surveyor": page_count, "verifier": reviewed}
+    mock = mock_providers(
+        answers=[survey_answer()],
+        output_tokens=1_000,
+        survey_verdicts=[survey_verdict()],
+        too_long=lambda size: size.pdf_pages > limits[str(size.agent)],
+    )
+    pdf = blank_pdf(page_count)
+    prices = {"input_usd_per_mtok": "0", "output_usd_per_mtok": "1000"}
+    survey = {"check_retries": 0, "max_output_tokens": 1_000, "verify": True}
+    advanced: dict[str, object] = {
+        "models": {"anthropic:claude-opus-5-5": prices},
+        "survey": survey,
+    }
+    settings: dict[str, object] = {"advanced": advanced, "output_dir": "out"}
+    pydelity.survey(pdf, config=settings)
+    earlier = pydelity.load("out").accounting.cost_usd
+    limits.update(surveyor=2, verifier=2)
+    advanced["survey"] = {**survey, "instructions": "Use the new guidelines."}
+    start = len(mock.requests)
+    stops = contextlib.nullcontext()
+    if not finishes:
+        stops = pytest.raises(BudgetExceededError)
+
+    with stops, warnings.catch_warnings():
+        warnings.simplefilter("ignore", PydelityWarning)
+        pydelity.survey(pdf, config=settings, max_cost=earlier + Decimal(room))
+
+    sent = [
+        (request.agent, request.status)
+        for request in _model_requests(mock, start=start)
+    ]
+    ranges = [("surveyor", 200), ("verifier", 200)] * 2 if finishes else []
+    assert sent == [("surveyor", 400), *ranges]
+    assert pydelity.load("out").accounting.cost_usd == earlier + len(ranges)
+
+
+def test_a_survey_saved_in_one_page_ranges_is_asked_again_after_new_instructions(
+    blank_pdf: Callable[..., Path],
+    mock_providers: Callable[..., MockProviders],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """New instructions send each saved one-page range again, as the estimate says.
+
+    Every range is already one page, so none of the new requests is a further cut. A
+    third call with the same instructions sends nothing.
+    """
+
+    mock = mock_providers(
+        answers=[survey_answer()], too_long=lambda size: size.pdf_pages > 1
+    )
+    pdf = blank_pdf(3)
+    pydelity.survey(pdf, advanced={"survey": {"check_retries": 0}}, output_dir="out")
+    settings: dict[str, object] = {
+        "advanced": {
+            "survey": {"check_retries": 0, "instructions": "Use the new guidelines."}
+        },
+        "output_dir": "out",
+    }
+    planned = pydelity.estimate(pdf, config=settings).steps[0].planned_requests
+    start = len(mock.requests)
+
+    survey = pydelity.survey(pdf, config=settings)
+
+    sent = _model_requests(mock, start=start)
+    assert [(request.agent, request.status) for request in sent] == [
+        ("surveyor", 200)
+    ] * 3
+    assert planned == len(sent)
+    assert [one.first_page_index for one in survey.ranges] == [0, 1, 2]
+    start = len(mock.requests)
+
+    assert pydelity.survey(pdf, config=settings) == survey
+    assert len(mock.requests) == start
+
+
+def test_long_notes_from_one_page_range_raise_the_price_of_the_ranges_after_it(
+    blank_pdf: Callable[..., Path],
+    mock_providers: Callable[..., MockProviders],
+    survey_answer: Callable[..., dict[str, object]],
+    survey_verdict: Callable[..., dict[str, object]],
+) -> None:
+    """The text carried into later ranges counts before the next request is sent.
+
+    The survey of two pages goes in two ranges, each with a review. The first range's
+    answer has notes of 400,000 characters, about 100,000 tokens or $1 of input. The
+    review of that range, the survey of the second and its review each repeat them.
+    ``max_cost`` leaves room for the notes twice, so the run stops before the first
+    review. With no notes, the same limit lets all four requests go.
+    """
+
+    prices = {"input_usd_per_mtok": "10", "output_usd_per_mtok": "0"}
+    settings: dict[str, object] = {
+        "advanced": {
+            "models": {"anthropic:claude-opus-5-5": prices},
+            "survey": {"check_retries": 0, "verify": True},
+        },
+    }
+    pdf = blank_pdf(2)
+    sent = {}
+    for name, notes in (("short", []), ("long", ["Note " * 80_000])):
+        mock = mock_providers(
+            answers=[survey_answer(notes=notes), survey_answer()],
+            input_tokens=0,
+            survey_verdicts=[survey_verdict()],
+            too_long=lambda size: size.pdf_pages > 1,
+        )
+        estimate = pydelity.estimate(pdf, config=settings, output_dir=name)
+        whole = estimate.steps[0].expected_usd
+        assert whole is not None
+        with contextlib.suppress(BudgetExceededError):
+            pydelity.survey(
+                pdf, config=settings, max_cost=2 * whole + 2, output_dir=name
+            )
+        sent[name] = [
+            request.agent for request in _model_requests(mock) if request.status == 200
+        ]
+
+    assert sent == {"long": ["surveyor"], "short": ["surveyor", "verifier"] * 2}
 
 
 def test_a_page_range_is_held_to_max_cost_before_it_is_sent(
