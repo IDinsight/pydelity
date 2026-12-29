@@ -71,7 +71,6 @@ import asyncio
 import dataclasses
 import json
 import math
-import textwrap
 
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
@@ -187,7 +186,7 @@ from pydelity.assembling.validators import (
 from pydelity.assembling.wording import (
     CheckedBatch,
     FoundWording,
-    batch_issue,
+    batch_issues,
     batches_current,
     checked_batches,
     completed_batch,
@@ -552,7 +551,13 @@ def _apply_plain(
             {sent.id for sent in answer_file.inputs.texts if sent.key not in used}
         )
         records.append(record)
-        issues += _plain_issues(answer_file, checks=checks, file=file, holders=used)
+        issues += batch_issues(
+            answer=answer_file,
+            checks=checks,
+            file=file,
+            holders=used,
+            step="assembly",
+        )
         issues += _verifier_issues(
             record,
             places={
@@ -2119,78 +2124,6 @@ def _plain_base(inputs: AssemblyInputs) -> PlainInputs:
         styles=inputs.styles,
         texts=[],
     )
-
-
-def _plain_issues(
-    answer_file: PlainAnswerFile,
-    *,
-    checks: Sequence[AssemblyCheckResult],
-    file: str,
-    holders: Mapping[str, Unit],
-) -> list[ReviewIssue]:
-    """List a batch's check failures about texts the document holds.
-
-    Parameters
-    ----------
-    answer_file
-        The batch's answer file.
-    checks
-        Each check's result on the answer.
-    file
-        The answer file, relative to the output folder.
-    holders
-        The first unit that holds each of the document's texts, by the text's key.
-
-    Returns
-    -------
-    list[ReviewIssue]
-        One issue per failure whose ID names a text the document holds, in the
-        order the checks run, on that text's first unit. Other failures are only in
-        the answer's record.
-    """
-
-    sent = {text.id: text for text in answer_file.inputs.texts}
-    issues = []
-    for result in checks:
-        for failure in result.failures:
-            text = sent.get(str(failure.details.get("id")))
-            if text is None:
-                issues.append(
-                    batch_issue(
-                        check=result.name,
-                        failure=failure,
-                        file=file,
-                        kind=_PLAIN_KIND,
-                        step="assembly",
-                    )
-                )
-                continue
-            unit = holders.get(text.key)
-            if unit is None:
-                continue
-            page = unit.pages[0]
-            snippet = textwrap.shorten(text.text, placeholder=" ...", width=60)
-            issues.append(
-                ReviewIssue(
-                    check=result.name,
-                    details=failure.details
-                    | {
-                        "file": file,
-                        "kind": _PLAIN_KIND,
-                        "pages": unit.pages,
-                        "text": text.text,
-                        "unit": unit.id,
-                    },
-                    item_id=unit.pieces[0].item,
-                    left_because=failure.left_because,
-                    message=_on_page(
-                        page, f'{failure.message} (unit {unit.id}, text "{snippet}")'
-                    ),
-                    page_index=page,
-                    step="assembly",
-                )
-            )
-    return issues
 
 
 def _plain_key(text: Text, *, base: PlainInputs) -> str:

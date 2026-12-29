@@ -27,7 +27,8 @@ at `523403d` (plan SHA-256 prefix `58ee5d94145db67c`) with locked `tony`
 and `STEPWISE`. The user authorized DEV-086 only. DEV-086 is done.
 The user then authorized DEV-087 only. DEV-087 is done.
 The user authorized DEV-088 only. DEV-088 is done.
-Await permission to start DEV-089.
+The user authorized DEV-089 only. DEV-089 is done.
+Await permission to start DEV-090.
 
 | Step | Approved change | What stays separate |
 | --- | --- | --- |
@@ -29304,7 +29305,7 @@ The following observations matched before and after.
 
 ### DEV-089 — Attribute wording check failures to the batch or first unit
 
-`Status`: `PENDING` `Depends On`: `DEV-047, DEV-084`
+`Status`: `DONE` `Depends On`: `DEV-047, DEV-084`
 `Acceptance`: `AC-028, AC-029, AC-030, AC-031, AC-033`
 
 **Goal**
@@ -29353,6 +29354,72 @@ problems. Disable and restore plain text and translation, pause after
 reassembly and replace a disputed version. Confirm only its obsolete issues
 disappear. Check the original batch numbering, displayed totals and free
 repeat in both style modes.
+
+**Developer results**
+
+- The user authorized DEV-089 only after DEV-088 at `6639398` on
+  `tz6/evals`. Source and test trees at entry were `9debc042` and
+  `00d5c254`. Only DEV-086 through DEV-088 differed from `dac60c2` in
+  those trees. SHA-256 of `git diff HEAD -- src` after this step starts
+  with `c6777aeca5b1e8cd`.
+- The two helpers both checked the full submission before looking up a
+  text's first unit. Their docstrings omitted the batch issue for an
+  unknown ID. Replaced `_plain_issues` and `_issues` with `batch_issues` in
+  `assembling/wording.py` and documented all three outcomes. It uses the
+  submitted texts and kind from the answer file, the selected checks,
+  relative filename, first units for this batch and the caller's step.
+- `_apply_plain` in `assembling/assembly.py` and `_records` in
+  `translating/translation.py` still select the units and filter answer
+  records. Each adds its own verifier issues after the check issues.
+  A plain answer keeps its original step. No changes to selection,
+  eligibility, request construction, schemas or stored formats.
+
+**Self-check evidence**
+
+From `/Users/tzz/Projects/private/idi/pydelity` on macOS with Python 3.13.9,
+ran the [guarded suite command](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#commands-for-the-maintenance-review)
+before and after with its final `tests` replaced by the four Self-Check
+paths under `tests/pydelity/`. Both runs passed 82 tests with 33 warnings.
+Used `env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+and the same guards for local comparisons. Checked imports against the
+selected source tree. The combined SHA-256 prefixes for `assembly.py`,
+`wording.py` and `translation.py` in that order were `8034a8d68a7dd289` at
+`dac60c2`, `833c0e75ca9acf2a` at `6639398` and `64b7801d6fe0117e` after
+the change. Used a temporary source copy for `dac60c2`, synthetic pages,
+temporary outputs, dummy credentials and loopback stand-ins.
+
+- Compared Claude Opus 5.5, Gemini 4 Neon and GPT-6.3 Astra with styles
+  off and on. All six paired sets of observations matched across the three
+  revisions (combined SHA-256 prefix `16c04160cebebfcf`).
+- In memory, selected one member from a newer batch and kept the others
+  from batch 2 of 3 in each path. All six records and 21 ordered issues
+  matched. Missing and unknown IDs stayed on the batch. The old check and
+  objection for the replaced member dropped out. Its new objection pointed
+  to the new file. The original submissions, checks and batch numbers
+  stayed intact. Checked repeated failures, merged details, `left_because`,
+  check order, verifier order and JSON round trips.
+- Eight public calls per combination exercised reuse, options off and on,
+  reassembly with a pause, resume, replacement and repeat. The first six
+  kept all 18 wording issues. Changing translation instructions replaced
+  the disputed translation and translated plain versions. Only the six
+  assembly issues remained. Unchanged repeats sent no requests. Estimates
+  left the index unchanged. Request targets, prompt hashes, fingerprints
+  and numeric ledger costs matched.
+- Checked the first use of a repeated key, a joined two-page sentence,
+  page zero, page furniture, and two source texts with equal translations
+  and distinct plain versions. Reload preserved the document and review.
+  At the assembly pause on all revisions, `load` also returned the saved
+  schema notes omitted by the paused call. Report totals, unit and page
+  links, item IDs, full text in details and shortened messages matched.
+- Nine additional checks on the changed code used numeric failure IDs
+  against string submission IDs with 59, 60 and 61 characters of text
+  (`d90ae87331530c84`). Only the last length was shortened.
+- Passed `.venv/bin/ruff check --no-cache`,
+  `.venv/bin/ruff format --no-cache --check`, `.venv/bin/ty check` and
+  `.venv/bin/interrogate --generate-badge <tmp>` on the three modules
+  with 100% docstring coverage. Also passed `.venv/bin/ty check src`.
+  No live calls, spending or recovery of obscured content. Full Developer
+  checks and independent verification remain due after DEV-091.
 
 ### DEV-090 — Discover saved chain and outline answers in the same order
 
@@ -29573,8 +29640,8 @@ assumed.
   Their applicability needs fresh assessment, especially for DEV-088.
   Earlier authorization does not cover this work.
 - The user approved this revision with locked `tony` and authorized
-  DEV-086, DEV-087 and DEV-088 separately. Pause after each step while
-  another remains.
+  DEV-086, DEV-087, DEV-088 and DEV-089 separately. Pause after each
+  step while another remains.
   DEV-090 uses the reader checked in DEV-088.
   The other steps have no new implementation dependency on each other.
   Pause after DEV-090 for permission to start DEV-091. Run the combined

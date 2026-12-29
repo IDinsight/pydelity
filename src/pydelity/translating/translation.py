@@ -68,7 +68,6 @@ from pydelity.assembling.prompts import (
 )
 from pydelity.assembling.prompts import PROMPT_VERSION as PLAIN_PROMPT_VERSION
 from pydelity.assembling.schemas import (
-    AnswerKind,
     AnswerRecord,
     AssemblyCheckResult,
     DocumentFile,
@@ -89,7 +88,7 @@ from pydelity.assembling.validators import _blank_replacement
 from pydelity.assembling.wording import (
     CheckedBatch,
     FoundWording,
-    batch_issue,
+    batch_issues,
     batches_current,
     checked_batches,
     completed_batch,
@@ -1007,80 +1006,6 @@ def _in_language(text: Text, *, translate_to: str) -> bool:
     return True
 
 
-def _issues(
-    checks: Sequence[AssemblyCheckResult | TranslationCheckResult],
-    *,
-    file: str,
-    holders: Mapping[str, Unit],
-    kind: AnswerKind,
-    sent: Sequence[PlainSent],
-) -> list[ReviewIssue]:
-    """List a batch's check failures about texts the document holds.
-
-    Parameters
-    ----------
-    checks
-        Each check's result on the answer.
-    file
-        The answer file, relative to the output folder.
-    holders
-        The first unit that holds each text sent, by the text's key.
-    kind
-        What the answer is about, `_TRANSLATION_KIND` or `_PLAIN_KIND`.
-    sent
-        The texts sent.
-
-    Returns
-    -------
-    list[ReviewIssue]
-        One issue per failure whose ID names a text the document holds, in the
-        order the checks run, on that text's first unit. Other failures are only in
-        the answer's record.
-    """
-
-    by_id = {text.id: text for text in sent}
-    issues = []
-    for result in checks:
-        for failure in result.failures:
-            text = by_id.get(str(failure.details.get("id")))
-            if text is None:
-                issues.append(
-                    batch_issue(
-                        check=result.name,
-                        failure=failure,
-                        file=file,
-                        kind=kind,
-                        step="translation",
-                    )
-                )
-                continue
-            unit = holders.get(text.key)
-            if unit is None:
-                continue
-            page = unit.pages[0]
-            snippet = textwrap.shorten(text.text, placeholder=" ...", width=60)
-            issues.append(
-                ReviewIssue(
-                    check=result.name,
-                    details=failure.details
-                    | {
-                        "file": file,
-                        "kind": kind,
-                        "pages": unit.pages,
-                        "text": text.text,
-                        "unit": unit.id,
-                    },
-                    item_id=unit.pieces[0].item,
-                    left_because=failure.left_because,
-                    message=f"page {page + 1}: {failure.message} (unit {unit.id}, "
-                    f'text "{snippet}")',
-                    page_index=page,
-                    step="translation",
-                )
-            )
-    return issues
-
-
 def _key(text: Text, *, base: PlainInputs | TranslationBatchInputs) -> str:
     """Return a text's key: what its translation or plain version depends on.
 
@@ -1394,12 +1319,12 @@ def _records(
         checks = checked.checks
         record = _record(answer=answer, checks=checks, holders=holders)
         records.append(record)
-        issues += _issues(
+        issues += batch_issues(
+            answer=answer,
             checks=checks,
             file=record.file,
             holders=holders,
-            kind=answer.kind,
-            sent=sent,
+            step="translation",
         )
         issues += _verifier_issues(holders=holders, record=record, sent=sent)
     return records, issues

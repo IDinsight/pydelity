@@ -1,6 +1,8 @@
 """Validate each wording request in its original context before sharing texts."""
 
 # Standard Library
+import textwrap
+
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,6 +34,7 @@ from pydelity.assembling.schemas import (
     TextOnlyPlainAnswer,
     TextOnlyPlainVerifierVerdict,
     TranslationCheckResult,
+    Unit,
 )
 from pydelity.assembling.validators import _blank_replacement, run_plain_checks
 from pydelity.assembling.validators import check_results as plain_results
@@ -400,6 +403,67 @@ def batch_issue(
         page_index=None,
         step=step,
     )
+
+
+def batch_issues(
+    *,
+    answer: _File,
+    checks: Sequence[_Check],
+    file: str,
+    holders: Mapping[str, Unit],
+    step: StepName,
+) -> list[ReviewIssue]:
+    """Report check failures in order for one plain text or translation batch.
+
+    Keep failures with missing or unknown IDs on the batch. Skip submitted
+    texts that no unit uses from this batch. Report each remaining failure
+    on the first unit that uses the text.
+    """
+
+    sent = {text.id: text for text in answer.inputs.texts}
+    issues = []
+    for check in checks:
+        for failure in check.failures:
+            text = sent.get(str(failure.details.get("id")))
+            if text is None:
+                issues.append(
+                    batch_issue(
+                        check=check.name,
+                        failure=failure,
+                        file=file,
+                        kind=answer.kind,
+                        step=step,
+                    )
+                )
+                continue
+            unit = holders.get(text.key)
+            if unit is None:
+                continue
+
+            page = unit.pages[0]
+            snippet = textwrap.shorten(text.text, placeholder=" ...", width=60)
+            issues.append(
+                ReviewIssue(
+                    check=check.name,
+                    details=failure.details
+                    | {
+                        "file": file,
+                        "kind": answer.kind,
+                        "pages": unit.pages,
+                        "text": text.text,
+                        "unit": unit.id,
+                    },
+                    item_id=unit.pieces[0].item,
+                    left_because=failure.left_because,
+                    message=(
+                        f"page {page + 1}: {failure.message} "
+                        f'(unit {unit.id}, text "{snippet}")'
+                    ),
+                    page_index=page,
+                    step=step,
+                )
+            )
+    return issues
 
 
 def batch_messages(
