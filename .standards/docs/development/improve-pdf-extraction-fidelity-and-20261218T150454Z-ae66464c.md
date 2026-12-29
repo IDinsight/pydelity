@@ -29665,6 +29665,83 @@ with Prettier 3.10.1 using `prettier --write` on the 21 generated files.
 
 ## Plan Notes
 
+### Major-issue recheck of DEV-086 through DEV-091
+
+Frame 2 from `TESTING` recorded the user request
+`Recheck DEV-086 through DEV-091 under locked tony and correct any major issues before independent testing.`
+No Tester work intervened. Project references loaded — `NONE`.
+
+**Result.** No major correctness issue, consequential redundancy or
+contradiction found at `b34167f`. All 91 approved steps remain done.
+No implementation, test or documentation change. Resume independent full
+verification with frame 1 still active through implementation review.
+
+**What warranted another check.** The step checks and the combined runs
+covered each change and ordinary repeats. Work interrupted on an older
+revision can cross several of the changed paths in one call. The risk
+behind [F-005](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-005),
+[F-017](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-017)
+and [F-020](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-020)
+is losing a paid answer or its warnings when only part of the evidence
+needs replacing. Traced the original request and review through private
+reads, selection, publication, the report and reload. A candidate still
+needs its own proofs. Chain cuts and outline selection use different
+evidence. The schema forecast sizes possible work. Only the request
+builders determine the actual messages. These paths do not independently
+dispatch the same job.
+
+**New evidence.** Produced each starting folder with the reviewed source
+at `dac60c2`. Used separate copies for the old and current readers. Checked
+the expected results independently and compared the two revisions.
+
+- Interrupted a corrected proposal after the review was saved but before
+  `schema_proposed.json` changed. Crossed a text proposal and PDF review
+  with the opposite outline forms, then reversed both. Each resume
+  published the correction without new requests and retained three
+  wording warnings in the report. The two comparisons matched
+  (`3151f00cc903409e` and `8fb957a57c4bf40b`).
+- Withdrew the first of two overlapping chain reviews and the outline
+  review together. Load withheld the document. A low budget sent nothing.
+  A pass or an invalid correction retained the second window and its
+  proofs. The invalid correction kept the warning. A valid decision to
+  split the chain dropped the later window and rebuilt the outline for
+  six units instead of three. Checked the expired upload retry, successful
+  response counts, costs and unchanged repeats. Digests matched for the
+  pass, split and invalid correction (`e84818deb93c8d3b`,
+  `d9f4939d762da5aa` and `4c1a04b6ac05b98d`).
+- Removed the first clipped survey review's proof, keeping the second.
+  Load withheld the survey and document. One verifier response restored
+  the survey with a new warning. The second review and downstream proofs
+  stayed intact. Six check failures kept their order across assembly,
+  translation and translated plain text. Unknown IDs stayed on the batch
+  and duplicate IDs pointed to the first unit. All three wording warnings
+  remained visible. Unchanged repeats sent nothing.
+- The new survey request fingerprints differed when the PDF cutter
+  generated different trailer IDs. The cut bytes matched outside
+  `/ID`, and each recorded digest matched the bytes sent. Holding the
+  cut bytes fixed in memory with `no_new_id=True` made the fingerprints,
+  estimates, usage and issues match (`d021a99c87e3bacd`). This follows
+  [the attachment rule](../specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#what-a-saved-answer-proves).
+- Generated the page before and after validating synthetic styled and
+  text-only originals. In fresh Python 3.13.9 and 3.14.10 processes both
+  preserved their answer type and serialized fields on reload. Both
+  rejected zero, a boolean and a numeric string as the attempt count.
+  The page body and JSON comparison matched in all four processes
+  (`ca1b2b64e2f9e4ad` and `f8fce2ad8c4af69d`).
+
+**Reproduction and limits.** On macOS, branch `tz6/evals`, the source,
+scripts and tests trees were `2e4f53f2`, `830af1e5` and `00d5c254`.
+The incoming plan SHA-256 started with `aa1cc0ce7748f221`. Used
+`env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+with guarded `python -B -c` children and the [same offline setup](#second-maintenance-pass).
+Used Python 3.13.9 for the provider comparisons, the public scan and
+synthetic four-page chain. No live calls, spending or obscured-content
+recovery. Rechecked `ruff check --no-cache`, `ruff format --no-cache --check`
+and `ty check` on the eleven changed Python files, plus `git diff --check`
+and `node .standards/bin/check.mjs`. All passed. The earlier full suite
+and package evidence applies to the same code. Existing limits and
+Documenter's AC-035 work remain unchanged.
+
 ### Second maintenance pass
 
 **Recovery and evidence**
