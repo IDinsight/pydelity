@@ -6,13 +6,15 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 # Verification Report
 
 `Cycle`: `improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c` `Mode`:
-`REVERIFY` `Status`: `IN_PROGRESS` `User Style`: `tony` `Assessment Purpose`:
+`REVERIFY` `Status`: `COMPLETE` `User Style`: `tony` `Assessment Purpose`:
 `FULL` `Assessment Target`: `NONE`
 
-Full reverification of the final prompt-only pass (DEV-092 to DEV-095) in recovery frame 1.
-The baseline is `036c971`, whose source passed the last implementation review at `1596c93`.
-The pass changes wording only, in three prompt files. **One major defect is open, T-6,
-which Developer owns.** Every other check passes.
+Full reverification of the T-6 wording correction (DEV-095) and the approved coverage
+correction in `projecting/support.py` (DEV-016), in recovery frame 1. The baseline is
+`036c971`, whose source passed the last implementation review at `1596c93`. **T-6 is
+corrected, the coverage correction holds and no major defect is open.** One permanent test
+with four rows, approved by the user, now protects the coverage correction. The full Tester
+gate passes. AC-034 and AC-035 stay with later roles.
 
 ## Assessed Inputs
 
@@ -20,16 +22,18 @@ which Developer owns.** Every other check passes.
   AC-001 to AC-035. Spec `.standards/docs/specs/<cycle>.md`
   (`aa5ba83f3892c6d4`). Context `.standards/CONTEXT.md` (`3ca8d32462a98cf7`).
   Tester style `tony.md` (`f30ccc199ae713e5`).
-- Development plan `.standards/docs/development/<cycle>.md` (`34b413f94dd9b275`),
+- Development plan `.standards/docs/development/<cycle>.md` (`e306b016bd4493b3`),
   `COMPLETE`, `AFTER_IMPLEMENTATION`, DEV-001 to DEV-095 done. Implementation review
   `d0da9138abd43d5c`, passed at `1596c93`, with [F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-001) to [F-044](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-044) resolved.
-- Source: commit `d026e97` on `tz6/evals`, clean at entry. `git diff 036c971 HEAD -- src`
-  hashes to `8cf5d81caee997c7` and changes three files (+63, -60):
-  `surveying/prompts.py` (`d5e0deb2f55a448a`), `extracting/prompts.py`
-  (`8c646bc922e60d4c`) and `projecting/prompts.py` (`25276de49f9e4c33`). `scripts`,
-  `pyproject.toml`, `uv.lock` and every version constant are unchanged.
-- Tests: `git diff 5500f10 -- tests` hashes to `df06ca4d74c23056`, as in the previous
-  pass. No test was added or changed.
+- Source: commit `62a1478` on `tz6/evals`, clean at entry. `git diff 036c971 HEAD -- src`
+  hashes to `6901102c441f591a` and changes four files: `surveying/prompts.py`
+  (`d5e0deb2f55a448a`) and `extracting/prompts.py` (`8c646bc922e60d4c`), both as at
+  `d026e97`, `projecting/prompts.py` (`0749069d9d9bd26a`) and `projecting/support.py`
+  (`87a7e11d7155e04c`). `scripts`, `pyproject.toml`, `uv.lock` and every version constant
+  are unchanged.
+- Tests: `git diff 5500f10 -- tests` hashes to `8e97e1b9add26c96`. It was
+  `df06ca4d74c23056` at entry. This pass adds one test to
+  `tests/pydelity/projecting/test_projection.py`, not committed.
 - Private evidence: `pydelity-output/acceptance-036c971` and
   `pydelity-output/variance-036c971-b`, made with the old wording. Read only, or copied to
   a scratch folder first.
@@ -44,12 +48,13 @@ which Developer owns.** Every other check passes.
 
 ## Acceptance Evidence
 
-"Suite" means the 711 tests under Execution Evidence. "Recovery tests" means the 10
+"Suite" means the 715 tests under Execution Evidence. "Recovery tests" means the 10
 fixture tests that passed on `481c79e`, reused here for the reason given there. "Same as
-the baseline" means that `dac60c2` and `1d5432b` gave the same result in the previous pass. "Batch N" refers
+the baseline" means that `dac60c2` and `1d5432b` gave the same result in an earlier pass. "Batch N" refers
 to the catalogue table below. Replays and live checks of earlier passes stay valid because
-those two sources send the same requests and write the same files, and `d026e97` changes
-nothing but instructions to the surveyor, extractor, projector and their verifiers.
+those two sources send the same requests and write the same files. Since then only two things
+have changed: instructions to the surveyor, extractor, projector and their verifiers, and the
+way coverage credits a boolean that has no attribution of its own.
 
 | AC / technical criterion | Tests or checks | Disposition and evidence |
 | --- | --- | --- |
@@ -62,7 +67,7 @@ nothing but instructions to the surveyor, extractor, projector and their verifie
 | AC-008, AC-009 | Suite; batch 15 | VERIFIED offline. |
 | AC-010, AC-011 | Suite; batches 7 and 8 | VERIFIED, also on `handwritten` index 1: the crossing answer reaches the domain once, from its two cells, without an option mark and beside both states. |
 | AC-012, AC-013, AC-014, AC-015, AC-016, AC-017 | Suite; batches 7, 10, 14, 15 and 17; form, table and chart page on three providers | VERIFIED offline, also on `imnci` indexes 55, 56 and 59 and `get_photo` index 6 in the replays of the previous pass, which stay valid. |
-| AC-018, AC-020 | Suite; `test_a_correction_to_a_number_printed_with_decimals_is_kept_and_cites_the_cell`; number comparison; `handwritten` replay | **NOT VERIFIED, T-6.** Marks printed as one symbol work: the 17 states in three `handwritten` rows give no false gap, and dropping one exposes that one. Marks written another way get the attribution the instructions require refused. |
+| AC-018, AC-020 | Suite; `test_a_correction_to_a_number_printed_with_decimals_is_kept_and_cites_the_cell`; `test_a_mark_whose_value_lost_a_conflict_is_listed_and_supports_no_other_value`; mark forms and conflicts on three providers; 27,000 random documents; six saved runs | VERIFIED. An answer that follows the mark rule is accepted for every way of printing a mark that was tried. A state that lost a merge conflict is listed as a gap, and no other value gets its mark. The six saved runs give the same values, support and gaps as on `036c971`. |
 | AC-019, AC-021 | Suite; batches 9 and 18 | VERIFIED, also on `imnci`: all 60 description-only pictures count as represented, and dropping two exposes those two. |
 | AC-022 | `uv lock --check --offline` | VERIFIED. |
 | AC-023, AC-024 | Suite; wheel smoke check with all three providers | VERIFIED. |
@@ -70,10 +75,10 @@ nothing but instructions to the surveyor, extractor, projector and their verifie
 | AC-026 | Repricing by hand and through both pricing paths, in the previous pass | VERIFIED. 14 rows agree, total USD 2.189201. `costs/` is unchanged. |
 | AC-027 | `test_budget.py`; three new tests in `test_context_window.py`; survey spending checks | VERIFIED. [F-044](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-044) stays corrected: `costs/`, `providers/` and `surveying/` are unchanged, and requests and prices are the same as the baseline. See O-11. |
 | AC-028 | Suite, including the two `test_run_continues_*` tests; random saved surveys with new settings or lost proofs; earlier folder, between-call and 239 killed-run checks | VERIFIED. Unchanged resumes send nothing, in place and from a copy, also after one damaged file or missing proof at a time (470 cases, same as the baseline). A killed run loses answers in flight, and a survey in page ranges loses all of its own (O-12), which the design allows. |
-| AC-029 | Suite; batch 6 | **NOT VERIFIED, T-6.** Holds elsewhere. An answer or correction that follows the new mark rule is refused for `[X]`, `(x)`, a letter X and a mark kept as a list marker. |
+| AC-029 | Suite; batch 6; mark forms as a first answer and as a correction | VERIFIED. A verifier's correction of two swapped states is kept at the first try for all 15 mark forms. See O-16. |
 | AC-030 | Suite; batches 7, 8, 11 and 16 | VERIFIED. A cited `3,0` keeps its support. |
-| AC-031 | Suite; `git diff` of version constants | **NOT VERIFIED, T-6,** since the mark rule works for some ways of printing a mark and not others. No version value changed. Point, comma, fullwidth and Arabic decimal marks give the same result. |
-| AC-032 | Estimates of the four local documents with verification on and off, on both sources | VERIFIED. The same requests are planned as at `036c971` and the longer instructions add at most USD 0.0026 per document, so the table of 2026-12-27 against the code before the cycle still applies. T-6 adds up to two requests per affected window, which no estimate shows. |
+| AC-031 | Suite; `git diff` of version constants; 108,490 marks checked against the wording | VERIFIED. No version value changed. Point, comma, fullwidth and Arabic decimal marks give the same result, and the mark rule names no document, language or provider. See O-16. |
+| AC-032 | Estimates of the four local documents with verification on and off, on both sources | VERIFIED. The same requests are planned as at `036c971` and the longer instructions add at most USD 0.0088 per document, so the table of 2026-12-27 against the code before the cycle still applies. |
 | AC-033 | Suite, doctests, lint, types, build, wheel smoke check on 3.13 and 3.14 | VERIFIED on macOS for this source, on both Python versions. Windows and CI not run (G-3). |
 | AC-034 | Earlier approved live runs | Historical evidence for older source and prompts. No live run has used the new wording. Reviewer to weigh. |
 | AC-035 | None | PENDING Documenter: guides, examples and reference, including `just docs-reference` for O-10 and `docs/src/content/docs/guides/costs.md`, which calls "Up to N requests" the most a step can send. |
@@ -82,8 +87,8 @@ nothing but instructions to the surveyor, extractor, projector and their verifie
 
 Each entry's original failure was attempted again on `7f91f11`, with nearby
 variations. None reproduces. Later passes rechecked the batches whose files changed.
-In this pass the suite covers all batches, and the comparison of old and new source covers
-the ones whose files changed. The design no longer covers files changed during
+In this pass the suite covers all batches, and the random documents cover batches 9 and 18,
+whose file changed. The design no longer covers files changed during
 a call, so that part of I-14 no longer applies.
 
 | Batch | Entries | Result |
@@ -111,17 +116,20 @@ Controls [F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z
 
 ### Final prompt pass (DEV-092 to DEV-095)
 
-The guarantee under test: only instructions change, they ask for nothing the code refuses,
-and no earlier rule is lost.
+The guarantee under test: the instructions ask for nothing the code refuses, no earlier rule
+is lost, and a mark counts for a value only when that value comes from it.
 
 | Step | What could go wrong | Check | Result |
 | --- | --- | --- | --- |
-| All | Code, answer forms, versions or other agents' requests change | Syntax trees with the text blanked; 3,983 requests of 454 tests recorded on both sources | Same code. Only the instructions of the surveyor, extractor, projector and their verifiers differ. Bodies, counts and all other agents are the same on all three providers. |
+| All | Answer forms, versions or other agents' requests change | 3,983 requests of 437 tests recorded on `036c971` and `62a1478` | Only the instructions of the surveyor, extractor, projector and their verifiers differ, plus the wording their reviewers repeat. Bodies, counts and all other agents are the same on all three providers. |
 | DEV-092 fields and units | A blank signature or a second field on a line is dropped, or a unit is lost | One synthetic page through every step on three providers | Both fields, the blank signature and the unit reach the proposer, the projector and its verifier. |
 | DEV-093 aligned rows | Wrapped text or a list in a cell is split or refused | The same page | Kept in one cell and quoted without a problem. |
 | DEV-094 panels and headings | Panel text is lost, or a caption is taken for a heading | The same page; existing caption, title and symbol tests | Both panels' legends and axis values reach the later models. |
-| DEV-095 marks | The required attribution is refused | Ten ways to print a mark in a cell, a list entry and a text item, and three of them as a list marker, with and without the attribution; then a verifier correcting two wrong states | **T-6.** Accepted for one-symbol marks only. |
-| All | An earlier rule is lost or two rules conflict | Old and new wording compared rule by rule | No lost rule. The conflict is T-6. See O-14 and O-15. |
+| DEV-095 marks | The attribution the wording asks for is refused | 15 ways to print a mark in a cell, a text item and a list entry, as a first answer and as a correction of two swapped states; three separate list markers | All accepted at the first try, and a repeat is free. T-6 is corrected. |
+| DEV-095 wording | The wording and the check disagree for another symbol | 7,775 Unicode symbols in 108,490 combinations, run through the code's own check | They agree, apart from 17 rare characters (O-16). |
+| DEV-016 coverage | A boolean with no attribution borrows a mark that belongs to another value, and hides a gap | Conflicts between two pages where the other value has an attribution, a copy, a quote, the same string or a field state, on three providers with review off and on | All 30 list the lost mark in the coverage file, the issues and the HTML report. All 30 fail on `d026e97`. |
+| DEV-016 coverage | A mark that does support a value loses its credit | 27,000 random documents against rules written separately from the code; six saved runs; saved states removed one at a time | No difference from the rules. `d026e97` gives 297 of 3,000 documents credit the rules do not allow, and hides a gap in 22. The saved runs are unchanged. |
+| All | An earlier rule is lost or two rules conflict | Old and new wording compared rule by rule | No lost rule and no conflict. O-15 is settled. See O-14. |
 
 These checks show that the pipeline can carry such answers. They do not show that a model
 will read a page this way. That needs a live run, which was not allowed here.
@@ -136,7 +144,9 @@ The private runs were made with the old wording, so they show the problem and no
 - `handwritten_ro` gave 36 cells with marks beside other text in one run and none in the
   other.
 - Every checkbox mark beside words in these runs is one symbol, and no saved projection
-  answer has a refused attribution. So T-6 does not show in them.
+  answer has a refused attribution. So T-6 never showed in them.
+- `handwritten_ro` was not merged again in this pass. It holds two recovered folders, and
+  reading those needs recovery permission.
 
 ### Second maintenance pass (DEV-086 to DEV-091)
 
@@ -226,7 +236,7 @@ the maintenance table covers that.
 | `extracting/rendering.py` | Existing rendering tests | 2: authorized supplement; without permission | NONE |
 | `extracting/readings.py` | None before | 4 (two are rows of one parameterized test): valid crossing with a recurring cell; one-cell reading sent back; text not in the cell sent back; overlapping readings both dropped | NONE |
 | `assembling/chains.py` | Existing chain tests | 1: reading across a page join | NONE |
-| `projecting/support.py` | Existing coverage tests | 5: a corrected number printed with a zero after the point, one with no zero before it, and one with a decimal comma (T-1); crossing answer quoted beside both states; a number cited from a cell of two numbers ([F-003](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-003)) | NONE |
+| `projecting/support.py` | Existing coverage tests | 9, at the limit: a corrected number printed with a zero after the point, one with no zero before it, and one with a decimal comma (T-1); crossing answer quoted beside both states; a number cited from a cell of two numbers ([F-003](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-003)); a mark whose value lost a conflict, owned by an attribution, a field state, a quote or the same string (four rows) | +4 for the DEV-016 coverage correction, approved by the user on 2026-12-29 (limit 9) |
 | `projecting/merging.py` | F-1 reproducer (matched record keys) | 1: an equal value from two windows keeps both supports | NONE |
 | `pyproject.toml` | Existing provider tests on `gpt-6.2-astra` | 1: every step and verifier on `openai:gpt-6.3-astra` | NONE |
 | `assembling/prompts.py` | Existing field and pack tests | 1: a checkbox and a radio button printed alike reach the proposer, projector and their verifiers with their own types | NONE |
@@ -238,16 +248,26 @@ the maintenance table covers that.
 | `assembling/replay.py` | Existing rerun tests | 1: a damaged joined text and a damaged outline are each warned about once | NONE |
 | `surveying/prompts.py` | Existing survey request tests | 0 | NONE |
 | `extracting/prompts.py` | Existing prompt tests in `test_extraction.py` (section titles, captions, kinds, symbols) | 0 | NONE |
-| `projecting/prompts.py` | Existing projection and coverage tests | 0; one is held for T-6 once it is corrected | NONE |
+| `projecting/prompts.py` | Existing projection and coverage tests | 0. The one held for T-6 is not needed, because a test there would only repeat the wording | NONE |
 | `scripts/generate_reference_docs.py` | CI compares the generated pages with the committed ones | 0 | NONE |
 | Other changed files, including `projecting/projection.py` | Existing suite; scripted old-output resume | 0 | NONE |
 
-**This pass.** No scenario was added. A test that checks the wording itself would only repeat
-it. `projecting/support.py` is at its limit of 5, so a T-6 correction in that file would need
-the user's approval for more.
+**This pass.** Four scenarios in one test with four rows, for `projecting/support.py`:
+`test_a_mark_whose_value_lost_a_conflict_is_listed_and_supports_no_other_value`.
 
-**Previous pass.** Four scenarios in four tests, all of which pass on `dac60c2` too, since
-the behavior is not new:
+- **Why it was needed.** No existing test noticed when the DEV-016 correction was undone. The
+  711 tests of the entry suite pass on `d026e97`, and the 69 projection and report tests pass
+  with each of seven planted faults.
+- **What it checks.** Two pages disagree about a value that owns a mark. The mark of the value
+  that lost must stay a gap and must not count for a boolean beside it. The rows are the ways
+  another value can own the mark: an attribution, a checkbox field's state, a quote and the
+  same string.
+- **It can fail.** All four rows fail on `d026e97`, and five of the seven planted faults make
+  at least one row fail. The other two mainly take valid credit away and so show a gap that is
+  not there. Only the random documents catch those.
+
+**Earlier pass, on `1d5432b`.** Four scenarios in four tests, all of which pass on `dac60c2` too,
+since the behavior is not new:
 
 - `test_the_proposal_s_reviewer_gets_the_instructions_once_and_the_answer_last`
 - `test_the_reason_a_correction_could_not_be_read_is_in_the_domain_record`
@@ -259,7 +279,55 @@ fault. `pipeline/current.py` stays at its limit of 14 and `pipeline/runner.py` a
 
 ## Execution Evidence
 
-### This pass (source `d026e97`, tests `df06ca4d74c23056`), 2026-12-29
+### This pass (source `62a1478`, tests `8e97e1b9add26c96`), 2026-12-29
+
+All runs were offline with loopback stand-ins, on scratch copies of `036c971`, `d026e97` and
+`62a1478` or from the repository root.
+
+- **Entry.** `node .standards/bin/check.mjs` passed.
+- **Suite.**
+  `.venv/bin/python -B -m pytest -q -p no:cacheprovider -m 'not costs-money' --disable-warnings -n 5`
+  with network and recovery blocked and without the 10 recovery tests: 715 passed on 3.13.9.
+  On 3.14.10 the same command ran against the installed wheel: 715 passed. Before the new test
+  was added, 711 passed on both.
+- **Recovery tests: not run, evidence reused.** They need the user's approval. All 10 passed
+  on `481c79e` on both versions, and the code they reach has changed only in prompt text.
+- **Doctests:** 124 passed, 1 skipped, on both versions.
+- **Lint and types** on `examples scripts src tests`: `ruff check`,
+  `ruff format --check`, `ty check` and `interrogate` pass, repeated with the new test.
+- **Requests over the suite.** Before the new test was added, 437 tests sent 3,983 requests on each of `036c971` and
+  `62a1478`. See the first row of the final prompt pass table.
+- **Random documents.** One to three windows with nested and keyed records, marks, field
+  states, list markers and rows, checked against a separate statement of the rules. No
+  difference in 27,000 documents (seeds 11 and 21 to 24). The check notices all seven planted
+  faults.
+- **Saved states removed one at a time** from `handwritten`: 67 removed, 59 exposed a gap, and
+  the other 8 had no mark to lose. In `imnci` about 30 of 515 were tried in the time allowed,
+  and none lost a state without a gap. No removal gave another value a state. `d026e97` gives
+  the same.
+- **Estimates (AC-032),** connections blocked, whole pipeline with a translation to French.
+  The planned requests and every field other than prices are the same as on `036c971`:
+
+  | Document | Requests (off / on) | Verification off (USD) | Verification on (USD) | Added by the wording (USD) |
+  | --- | --- | --- | --- | --- |
+  | `handwritten` | 150 / 300 | 6.64 | 13.95 | 0.0005 / 0.0011 |
+  | `handwritten_indic` (Astra) | 69 / 138 | 7.29 | 15.51 | 0.0011 / 0.0022 |
+  | `imnci` | 1,449 / 2,898 | 68.13 | 141.86 | 0.0043 / 0.0088 |
+  | `get_photo` | 132 / 264 | 5.92 | 12.43 | 0.0005 / 0.0011 |
+
+- **Saved runs.** A copy of `acceptance-036c971/get_photo` loads in full on `036c971`. On
+  `62a1478` its results are withheld, and the estimate to make them again is USD 9.99 for 204
+  requests.
+- **Package,** in a scratch copy: `uv lock --check --offline`, `uv build --offline` and
+  `twine check --strict` pass. The wheel holds the source at `62a1478` and nothing else.
+- **Reference pages.** The generator writes the same 21 pages from both sources.
+- **Setup notes.** `uv` ran outside the command sandbox, which blocks its cache. Several
+  probes and the first draft of the new test failed on their own mistakes, which were
+  corrected.
+- **Limits.** Stand-ins do not show how a real model follows the wording. Windows and CI were
+  not run (G-3).
+
+### Previous pass (source `d026e97`, tests `df06ca4d74c23056`), 2026-12-29
 
 All runs were offline with loopback stand-ins, on scratch copies of `036c971` and `d026e97`
 or from the repository root.
@@ -296,7 +364,9 @@ or from the repository root.
   repeat is free. On `d026e97` its results are withheld, and the estimate to make them
   again is USD 9.99, shown before any spending. So old answers are not passed off as answers
   to the new wording.
-- **T-6 reproducer.** See Open Findings.
+- **T-6 reproducer.** Marks such as `[X]`, `(x)`, `X` and separate list markers were refused
+  three times with the entry the wording required, and a correction of two swapped states was
+  lost.
 - **Package,** in a scratch copy: `uv lock --check --offline`, `uv build --offline` and
   `twine check --strict` pass. The wheel holds the source at `d026e97` and nothing else.
   Dependencies come from the offline cache, not PyPI.
@@ -703,46 +773,20 @@ All runs were offline, from the repository root, with loopback stand-ins only.
 
 ### Open
 
-- **T-6. The new wording requires an attribution that the code refuses.** Owner: Developer
-  (`IMPLEMENTATION`). Affects DEV-095, AC-018, AC-020, AC-029 and AC-031.
-  - **Cause.** `_CITING` in `projecting/prompts.py` now says "For marks mixed with words,
-    always give an entry for each boolean, including false". `_fragment` in
-    `projecting/support.py` accepts a boolean's entry only when its text is one symbol
-    character, such as `☑`, `☐`, `✓` or `○`, in the place's own text. Letters and brackets
-    count as words, and a list entry's `marker` is not part of its text. The check is
-    strict, so the whole answer is sent back or the correction is dropped. The refusal is
-    older than this pass. The old wording called the array optional and asked for it when the
-    pairing was ambiguous. Now it is always required.
-  - **Reproducer.** One page with a table cell, list entry or text item reading
-    `[X] Yes [ ] No`, a schema with one boolean per option, and a projection answer with
-    the right values and the entry the instructions ask for.
-
-    | Mark | With the required entry | Without it |
-    | --- | --- | --- |
-    | `☑`, `☐`, `✓`, `○`, `●` | Accepted, 1 request, full support | Accepted, mark listed as a gap |
-    | `[X]`, `(x)`, `X`, `_x_` | Refused in every form tried, 3 requests, no support | Accepted, 1 request, mark listed as a gap |
-    | `☑`, `[X]` or `X` held in a list entry's `marker` | Refused in every form tried, 3 requests, no support | Accepted, 1 request. The mark is not listed as a gap, because coverage leaves markers out, as at the baseline |
-    | `[ ]`, `☐✓` | Refused as printed. Accepted only as one of its characters | Accepted, 1 request, mark listed as a gap |
-
-  - **Wrong output.** With projection review on, the projector reads both states of
-    `[X] Yes [ ] No` the wrong way round and the verifier corrects them. When the correction
-    carries the required entries it is refused 3 times and the wrong states stay
-    (`yes: false`, `no: true`). Without them, or with `☑ Yes ☐ No`, the correct states are
-    kept after 1 review.
-  - **Why it is major.** A correct correction is lost, a wrong value stays, and each
-    affected window can cost two more requests. T-1 was the same kind of failure. Typed forms
-    print `[X]` and `X`, and the page rules say to write each symbol as printed.
-  - **Limits of this evidence.** The stand-in repeats its answer. A real model may drop the
-    entry after the first refusal, although the message tells it to fix the entry. No saved
-    local run has such a mark beside words.
-  - **Required correction.** The instructions and the check must agree for every way a mark
-    can be printed. The user allowed wording changes only, so the likely fix is to require
-    the entry only for a mark that is one symbol in the place's text, and to leave it out
-    otherwise. Coverage then treats the mark as at the baseline and stays strict.
-    Developer decides.
+No major defect is open.
 
 ### Corrected
 
+- **T-6.** The wording required an attribution that the code refuses for marks such as `[X]`,
+  `(x)`, `X` or a list marker, so correct verifier corrections were lost. `_CITING` in
+  `projecting/prompts.py` now asks for the entry only when the whole mark is one symbol in the
+  place's own text.
+- **DEV-016 coverage.** Developer found that a boolean with no attribution could borrow a mark
+  already linked to another value in its record. If that value then lost a merge conflict, its
+  gap was hidden. `projecting/support.py` now credits the boolean only with a source that no
+  other value owns.
+- **O-15.** The projection reviewer now also checks which sources an answer links to each
+  value.
 - **T-1.** Numbers printed with a decimal comma or another script's decimal mark.
 - **T-4.** Copied, restored and moved folders resume.
 - **T-5.** New times, permissions or attributes on a run's files neither stop it nor
@@ -805,11 +849,14 @@ All runs were offline, from the repository root, with loopback stand-ins only.
   keep its answer in the cell and give no field item. The page then gets a `form_fields`
   review note for each one, and the field's type is lost. The notes never cause a retry.
   From reading the code. No local PDF has fillable fields.
-- **O-15.** The projection answer form still calls the attribution array "Optional", while
-  `_CITING` now says to always give it for marks mixed with words. Its reviewer is told to
-  list only problems that change what the answer says, so it may let a missing entry pass.
-  The mark is then listed as a gap, so nothing is hidden. Developer could settle this with
-  T-6.
+- **O-16.** Seventeen rare characters, such as spacing accents and musical signs, look like
+  one-symbol marks to a reader but are refused by the check. `〇` (U+3007), which some Japanese
+  and Chinese forms use as a circle mark, counts as a number in Unicode and is refused too. The
+  wording leaves digits out, but a model may take it for a circle. An answer without the entry
+  is accepted and the mark is listed as a gap. No saved local run has it.
+- **Cautious by design.** Marks such as `[X]` are always listed as gaps, as at the baseline.
+  When a value that owns a mark loses a conflict, the mark is a gap even if a boolean in the
+  same record says the same thing.
 
 ### Question for the Reviewer
 
@@ -828,19 +875,22 @@ All runs were offline, from the repository root, with loopback stand-ins only.
 ### Maintenance follow-ups
 
 The follow-ups of the pass on `64167c2` are done as DEV-083 to DEV-085, and the second
-pass as DEV-086 to DEV-091. No new follow-up is proposed apart from T-6.
+pass as DEV-086 to DEV-091. No new follow-up is proposed.
 
 ## Resume or Handoff
 
-The full Tester gate does not pass, because T-6 is open. The workflow goes to Developer as an
-`IMPLEMENTATION` failure in recovery frame 2, and returns here. Frame 1 stays active, and
-after a passing review it resumes `DOCUMENTING` for AC-035.
+The full Tester gate passes for source `62a1478` with the one added test. The workflow goes to
+Reviewer, review kind `IMPLEMENTATION`, for the changes since `1596c93`: the prompt pass
+(DEV-092 to DEV-095), the coverage correction in `projecting/support.py` (DEV-016) and the new
+test. Frame 1 stays active, and after a passing review it resumes `DOCUMENTING` for AC-035.
 
-For Developer:
+Where to look first:
 
-- Correct T-6 within the user's limits for this pass: lean wording only, with no new logic,
-  schemas, settings, validators or version changes. O-15 is about the same paragraph.
-- Nothing else in DEV-092 to DEV-095 needs a change.
+- `_CITING` and `_REVIEW` in `projecting/prompts.py` against `_fragment` in
+  `projecting/support.py`, which must agree about marks (T-6).
+- `_record`, `_state_sources` and `_verbatim_leaves` in `projecting/support.py`, which decide
+  when a boolean without an attribution gets credit (DEV-016).
+- O-14 and O-16, the two observations about the new wording.
 
 Still open for later roles:
 
@@ -893,3 +943,5 @@ This assignment was resumed and completed on 2026-12-27.
 `source d026e97, tests diff df06ca4d74c23056, scope 3b46a2b06efc5746, spec aa5ba83f3892c6d4, plan 34b413f94dd9b275, review d0da9138abd43d5c`
 `Next Action`:
 `Reconcile the changed source. Repeat the T-6 reproducer for every way to print a mark, with and without the entry, and the verifier correction of two wrong states. Compare the requests with 036c971 again and repeat the four estimates, the suite on both Python versions and the wheel build. Reread the changed wording for conflicts, then apply the full gate.`
+
+This assignment was resumed and completed on 2026-12-29.

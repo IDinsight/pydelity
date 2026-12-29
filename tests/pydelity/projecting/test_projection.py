@@ -1262,6 +1262,116 @@ def test_a_number_cited_from_a_cell_of_two_numbers_leaves_the_other_one_uncited(
     ]
 
 
+@pytest.mark.parametrize("link", ["attribution", "field state", "quote", "string"])
+def test_a_mark_whose_value_lost_a_conflict_is_listed_and_supports_no_other_value(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    link: str,
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+) -> None:
+    """A box read for one value is not counted for a yes-or-no value beside it.
+
+    Each of two pages prints a box for blue, ticked on the first page and empty on
+    the second, and "Red" with no box. Each answer cites both lines. Only the second
+    gives red, as false, and it names no mark for it. Blue names the box by an
+    attribution, a checkbox field's state, a quote or the same string. The two values
+    for blue differ, so the first is kept. The coverage report lists the second box as
+    uncited, and nothing says that red comes from it.
+    """
+
+    field = {"field_type": "checkbox", "fillable_name": None, "options": []}
+    component = "checked" if link == "field state" else "mark"
+    given = link in ("attribution", "field state")
+    blue = {
+        "attribution": {"type": "boolean"},
+        "field state": {"type": "boolean"},
+        "quote": _COPIED,
+        "string": {"type": "string"},
+    }[link]
+    schema = {
+        "additionalProperties": False,
+        "properties": {
+            "blue": blue,
+            "other_text": OTHER_TEXT_SCHEMA,
+            "red": {"type": "boolean"},
+        },
+        "type": "object",
+    }
+    answers, pages, sections = {}, [], []
+    for index, (mark, ticked) in enumerate((("☑", True), ("☐", False))):
+        heading, box, red = (f"u-p{index:04}-{number:03}" for number in (1, 2, 3))
+        printed = (
+            page_item(
+                "field",
+                field=field | {"checked": ticked, "prompt": "Blue", "value": None},
+            )
+            if link == "field state"
+            else page_item(text=mark)
+        )
+        pages.append(
+            page_answer(
+                page_item(label="Heading", role="heading", text=f"Page {index + 1}"),
+                printed,
+                page_item(text="Red"),
+            )
+        )
+        value: dict[str, object] = {"$cites": [box, red]}
+        if index:
+            value["red"] = False
+        value["blue"] = {
+            "attribution": ticked,
+            "field state": ticked,
+            "quote": {"from": [box], "quote": mark},
+            "string": mark,
+        }[link]
+        if given:
+            source = (
+                {"checked": ticked}
+                if link == "field state"
+                else {"occurrence": 0, "text": mark}
+            )
+            value["$supports"] = [{"place": box, "pointer": "/blue"} | source]
+        answers[f"section:{heading}"] = {"value": value}
+        sections.append({"path": "", "reason": None, "unit": heading})
+
+    assemble_pdf(
+        pages,
+        outline_answers=[
+            {
+                "left_out": [],
+                "nodes": [
+                    {"parent": None, "unit": section["unit"]} for section in sections
+                ],
+                "unmatched": [],
+            }
+        ],
+        projection_answers=answers,
+        proposal_answers=[
+            {
+                "before_first_heading": None,
+                "domain_schema": schema,
+                "parts": [],
+                "sections": sections,
+            }
+        ],
+    )
+
+    domain, coverage = _loaded()
+    assert domain.value == {"blue": True if given else "☑", "red": False}
+    assert [
+        (one.pointer, one.place)
+        for one in coverage.support
+        if one.component == component
+    ] == [("/blue", "u-p0000-002")]
+    assert [
+        gap.place
+        for section in coverage.sections
+        for gap in section.places
+        if gap.component == component
+    ] == ["u-p0001-002"]
+    assert "values_differ" in {issue.check for issue in domain.issues}
+
+
 @pytest.mark.parametrize(
     ("printed", "wrong", "right", "covered", "uncovered"),
     [
