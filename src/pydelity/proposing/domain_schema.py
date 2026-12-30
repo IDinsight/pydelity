@@ -137,10 +137,15 @@ from pydelity.utils.fingerprints import fingerprint, prompt_hash
 from pydelity.utils.pdf import PdfInfo
 from pydelity.utils.text import page_span
 
-# What the error for an edited ``schema_proposed.json`` that cannot be used adds.
+_COPY_BEFORE_OVERWRITE = (
+    "Copy schema_proposed.json outside the output folder before using overwrite. "
+    "With overwrite on and no schema supplied, pydelity replaces any edits when "
+    "it writes the new proposal, even if a later step fails."
+)
+
 _EDITED_WAYS_ON = (
-    "pydelity keeps an edited schema_proposed.json as your schema and never replaces "
-    "it. To go on, fix the file, delete it to drop your edit, or rerun with overwrite "
+    f"This run left your edit unchanged. {_COPY_BEFORE_OVERWRITE} "
+    "To go on, fix the file, delete it to drop your edit, or rerun with overwrite "
     "and the pause off (--overwrite --no-pause), which redoes every step."
 )
 
@@ -1585,8 +1590,9 @@ def resolve_schema_source(config: Config) -> SchemaSource:
     if not publication._owns_schema_edit(config.output_folder):
         raise ConfigError(
             "Cannot confirm that schema_proposed.json belongs to this PDF and "
-            "recovery setting. Select a schema explicitly, choose a separate "
-            "output folder, or use --overwrite --no-pause to request a new proposal."
+            "recovery setting. Select a schema explicitly or choose a separate "
+            f"output folder. {_COPY_BEFORE_OVERWRITE} "
+            "To request a new proposal here, use --overwrite --no-pause."
         )._for_display()
     selected = publication._schema_file(path)
     if selected.schema is None or selected.problems:

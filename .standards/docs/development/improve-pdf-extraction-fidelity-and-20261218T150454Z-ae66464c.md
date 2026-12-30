@@ -6,7 +6,7 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 # Development Plan
 
 `Cycle`: `improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c` `Mode`:
-`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `COMPLETE`
+`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `IN_PROGRESS`
 `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`: `NONE`
 
 ## Implementation Contract
@@ -17,6 +17,15 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
   `.standards/docs/specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md`
 - `Request`:
   `Preserve PDF evidence across the nine issues, all 44 resolved findings and the 27 additional cases. Keep recovery specific to an authorized PDF. Preserve coverage, actual requests and mixed-provider spend. Resume unchanged results in the selected folder by content. Match numeric citations at printed positions. Assume stable files during a call. Check inputs and saved work on each new call and recover safely after interruption. Keep the completed job pricing, wording batches, review matching and survey spending correction. Before documentation, share schema messages, verifier summaries, private result reads, wording check issues and saved chain and outline discovery without changing behavior. Address O-10 in DEV-091 by resolving forward references in the generator before it discovers or describes model fields. Keep the completed maintenance passes. Before AC-035, refine only the existing prompt wording for form fields and units, logical rows, figure transcription and headings, and precise mark attribution. The user approved the four-step plan for stepwise implementation. The user then approved the one-file correction to DEV-016 for ambiguous checkbox support and its offline checks.`
+
+**Recovery after final review**
+
+[DEV-025](#dev-025--carry-one-schema-selection-through-publication)
+now warns when a new proposal can replace an edit.
+[DEV-018](#dev-018--reconcile-the-full-run-with-its-estimate-and-saved-work)
+is pending for restart advice. See the
+[active correction](#final-review-of-restart-and-schema-messages).
+Keep `STEPWISE` with locked `tony`. Wait for continuation before DEV-018.
 
 **Approved correction after the final prompt pass**
 
@@ -6842,6 +6851,70 @@ reordered keys, a copied-in edit, UTF-16, invalid UTF-8, duplicate escaped
 names, a supplied alias and conflicting generation proof. Check unchanged
 reuse, preserved bytes on error, refusal, overwrite and a pause before schema.
 Compare predicted and sent jobs, returned notes and report links.
+
+**Schema error after final review**
+
+Final review [F-004](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/final-deliverable.md#F-004)
+found that the error promised permanent protection and offered an
+overwrite that could discard the edit. `resolve_schema_source` checks a
+supplied input before overwrite and otherwise selects a new proposal
+on overwrite. `make_schema` writes it before projection. The rejection
+protects the file on this call only.
+
+Relative to `0c8cf6f`, only the messages in `proposing/domain_schema.py` changed
+(SHA-256 prefix `de4f5d38a01e9cd5` to `70cfe175fe235bcf`). Both forms
+of `_unusable` for an edited file now describe this stop. The error for
+uncertain origin also offers a fresh proposal, so both paths use
+`_COPY_BEFORE_OVERWRITE` before the command. Copy the file outside the
+output folder first. An overwrite without a supplied schema replaces
+the edit when the proposal is written. Selection, privacy, spending,
+validation and publication are unchanged.
+
+From the repository root on macOS, Python 3.13.9, ran
+`env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+with the [local setup](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/final-deliverable.md#failed-refresh-and-controls),
+the approved 1965 scan, dummy credentials, temporary outputs, a loopback
+guard and supplemental rendering disabled. Verified the imports against
+the checkout. The [return checks](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/final-deliverable.md#additional-return-checks)
+supply the rejection, supplied copy and refresh cases.
+
+- Before and after, malformed JSON and `allOf` gave CLI exit 2 and
+  Python `ConfigError` with zero requests and unchanged bytes. A separate
+  confirmed refresh wrote a new proposal after eight simulated requests
+  in each case. The unbound file had the same replacement risk.
+- Repeated rejection in normal and verbose CLI, `run`, `arun`,
+  `estimate`, `propose_schema` and `project`. Only Python's detailed
+  exception included a synthetic invalid keyword. A supplied invalid
+  file received no edit instructions. UTF-16, invalid UTF-8, duplicate
+  escaped keys, conflicting generation proof and a different PDF all
+  stopped without sending or replacing the file.
+- A repaired edit planned three schema and three projection requests
+  including retries. One mapper and one projector ran. The file, notes
+  and HTML agreed. Reordering keys sent nothing. A supplied copy and
+  a supplied link preserved the edit on refresh. A separate backup of
+  an invalid edit survived replacement.
+- A survey pause and a refused proposal left the bytes and modification
+  time intact. A refused projection also exited 1 but the new proposal
+  had already replaced the edit. Ordinary resume asked only the projector.
+  On the synthetic grades fixture, tracing `runner.resolve_schema_source`
+  counted one selection for one mapper, two windows and one retry.
+- Ran the [guarded pytest command](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/final-deliverable.md#offline-regression-suite)
+  with the final `tests` argument replaced by
+  `tests/pydelity/proposing/test_validators.py tests/pydelity/proposing/test_domain_schema.py tests/pydelity/test_cli.py`.
+  91 passed, 26 warnings in 33.33 seconds. Passed
+  `.venv/bin/ruff check --no-cache examples scripts src tests`,
+  `.venv/bin/ruff format --check --no-cache examples scripts src tests`,
+  `.venv/bin/ty check examples scripts src tests --output-format concise`,
+  `.venv/bin/interrogate -c /dev/null -f 100 src/pydelity/proposing/domain_schema.py`
+  and `git diff --check`. No live services, charges, recovery of obscured
+  content or changes to tests or documentation. No Windows or 3.14 run.
+
+Developer checks only. For independent verification, compare the
+actual CLI and Python errors with the file after rejection and after
+each side of publication. The existing suffix assertion omits the
+warning. Documenter should reconcile both quoted errors in
+`docs/src/content/docs/guides/domain-schema.md` and qualify “every run”
+for selection of the edit. Reviewer retains disposition.
 
 **Developer results for one schema selection per call**
 
@@ -27072,7 +27145,7 @@ with (
 
 ### DEV-018 — Reconcile the full run with its estimate and saved work
 
-`Status`: `DONE` `Depends On`:
+`Status`: `PENDING` `Depends On`:
 `DEV-001, DEV-010, DEV-033, DEV-047, DEV-048, DEV-050, DEV-061, DEV-062, DEV-082`
 `Acceptance`:
 `AC-003, AC-004, AC-005, AC-006, AC-007, AC-008, AC-009, AC-010, AC-011, AC-012, AC-013, AC-014, AC-015, AC-016, AC-017, AC-018, AC-019, AC-020, AC-021, AC-022, AC-023, AC-024, AC-025, AC-026, AC-027, AC-028, AC-029, AC-030, AC-031, AC-032, AC-033, AC-034`
@@ -30084,6 +30157,48 @@ with the two paths above under `tests/pydelity/` replacing the final
   request for a coverage gap. All four unchanged repeats sent nothing.
 
 ## Plan Notes
+
+### Final review of restart and schema messages
+
+Frame 1 from `REVIEWING_FINAL` at `0c8cf6f` concerns the two instructions
+a user can follow after a stop. Project references loaded — `NONE`.
+The clean source tree `5f22f2c8`, tests `10dd30ed` and docs `b51f1153`
+match the [reviewed inputs](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/final-deliverable.md#assessed-inputs-and-scope).
+The plan at entry had SHA-256 prefix `e306b016bd4493b3`. Scope, design,
+context, full verification, implementation review and documentation
+match the recorded hashes. The two guide corrections stand.
+
+Both messages assume a new invocation preserves work even with
+`overwrite` enabled. The approved design already settles selection,
+publication and spending. Correcting the instructions leaves those
+decisions, options, output formats and dependencies intact. The prompt
+pass and its one-file exception ended before documentation. Only the
+two steps below reopened under the approved plan.
+
+1. [DEV-025](#dev-025--carry-one-schema-selection-through-publication)
+   is done for this correction. The original dependencies put it first.
+   [F-004](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/final-deliverable.md#F-004)
+   affects AC-017 and AC-028. In `proposing/domain_schema.py` distinguish
+   the rejected edit from a later replacement. Check both CLI and Python,
+   a repair, a separate supplied copy, a pause, failures before and after
+   publication and deliberate overwrite. Keep validation details out of
+   the CLI.
+2. [DEV-018](#dev-018--reconcile-the-full-run-with-its-estimate-and-saved-work)
+   depends on DEV-025 through DEV-079 to DEV-082.
+   [F-003](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/final-deliverable.md#F-003)
+   affects AC-027 and AC-028. Reconcile the stop, confirmation, budget,
+   pause and missing-page instructions in `pipeline/runner.py`,
+   `costs/budget.py` and `cli.py` with the effective overwrite setting.
+   Compare refusals before and after the survey, with and without
+   previous results. Check flag and config, automatic approval, Python
+   overrides, partial pages, request counts, totals and domain completion.
+   Preserve deliberate refresh and the existing limit and grant rules.
+
+Use the [offline controls](#controls-on-each-affected-step) and the
+[return checks](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/final-deliverable.md#additional-return-checks).
+No live calls, spending, concealed-content recovery or commits. Leave
+formal tests, findings, guides and AC-035 evidence to their owners.
+Keep this frame until the Developer gate and any required reruns.
 
 ### Recheck across merged records and interrupted runs
 
