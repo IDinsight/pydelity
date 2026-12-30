@@ -7,9 +7,33 @@ ReviewKind: IMPLEMENTATION
 # Review Report
 
 `Cycle`: `improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c` `ReviewKind`: `IMPLEMENTATION`
-`Status`: `BLOCKED` `User Style`: `tony`
+`Status`: `COMPLETE` `User Style`: `tony`
 
 ## Assessed Inputs and Scope
+
+### Page selection and proposal replacement at `4e66536`
+
+- `STANDARD`, `FULL_DELIVERABLE`, AC-001 through AC-035. Tester returned
+  the F-045 correction to implementation review. Frame 1 still runs through
+  Documenter before final review resumes. No outstanding obligation or
+  user question. Project references loaded — `NONE`. No upstream authoring
+  visible in this chat. Hidden history and author models are unverifiable.
+  A different model of equal or higher capability is advisable when known.
+- On `tz6/evals`, compare `685c5fb` and its review in `47be500` with
+  `4e66536d3cf18b12ea3421096da59f7255e6c145`. Clean checkout at entry,
+  including index and untracked paths. No deletions. Developer changed
+  `src/pydelity/proposing/domain_schema.py` in `bd4bad7`. Tester's changes
+  to `tests/pydelity/test_cli.py` and `tests/pydelity/proposing/test_domain_schema.py`
+  are now committed. Git trees for src `c014fcdd`, tests `1b3ccd82`.
+  Scripts, guides, README, examples, fixtures and configuration match
+  the preceding assessment.
+- SHA-256 prefixes under `.standards/docs/` for the cycle's development
+  plan `0d0c0ef45f665a14`, verification `984e1bc7ac4a7e47` and incoming
+  review `02a70d0e40c173d7`. Entry `.standards/STATE.md` `85e91fd5ba7cf08e`.
+  Scope, design, context, documentation record, final review, pyproject
+  and lock match the identities at `685c5fb` below. Source diff from
+  `47be500` and tests diff from `5500f10` match Tester's `44016f359b11930d`
+  and `edbce8aea301e73c`.
 
 ### Restart and schema messages at `685c5fb`
 
@@ -332,6 +356,104 @@ ReviewKind: IMPLEMENTATION
   No live calls or new recovery of private documents.
 
 ## Contract and Evidence Assessment
+
+### Rechecking F-045 at `4e66536`
+
+**The corrected instructions work for both errors.** The cost of a
+replacement depends on the pages the next invocation can actually use.
+An ordinary run can use saved pages outside the selection. Overwrite
+cannot. Turning pauses off alone cannot supply a missing page.
+
+I compared the source at `685c5fb`, `bd4bad7` and `4e66536` and followed
+the messages on the approved two-page scan. Paths below are under `src/pydelity/`.
+
+- `cli.py:216–226,465–511` omits unset options. A file selection stays
+  in force until cleared. A Python override, including `pages=None`,
+  survives `api.py:150` and `config/loading.py:179–202,331–355,434–439`.
+  `pipeline/runner.py:3919–3953` checks the range before selecting
+  a schema for steps, estimates and runs at 2958–2959, 4678–4679
+  and 4949–4952. A document-only run skips the schema. A schema-only
+  run still reaches it. The two standalone APIs run their own steps
+  without pausing (5069–5074, 5140–5144).
+- `proposing/domain_schema.py:668–682,1004–1041,1575–1612` uses the
+  resolved setting in both the unknown-origin and rejected-edit paths.
+  The copy and replacement warnings precede the page requirement,
+  the risk of paying for an incomplete attempt and the instructions
+  for clearing the selection. Only then does the user see the overwrite command.
+  The CLI keeps the details private. Python gets the same advice
+  with its validation detail. With no selection, both messages
+  kept their earlier wording.
+  An explicit full range still works. A bad supplied file gets no
+  replacement instruction.
+- `extracting/extraction.py:2130–2134`, `verifying/verification.py:946–974`
+  and `pipeline/runner.py:1395–1407,1517–1529,1696–1712,3696–3704`
+  explain why a partial overwrite can finish without a proposal.
+  The estimates and the observed requests agreed. Clearing the limit
+  before spending avoided buying the survey and one page twice.
+  The messages do not change selection, consent, holds or prices.
+- `pipeline/current.py:2371–2399,2795–2809,3277–3292` and
+  `proposing/domain_schema.py:768–799,1439–1462` still protect edits
+  on rejection and replace them when a new proposal is written.
+  Refusal before that write kept the edit. Refusal in projection came
+  too late. The next ordinary run then asked only the projector.
+  Supplying an external copy selected mapping and kept both copies.
+
+**Full verification boundary.** Only DEV-025 reopened within the approved
+schema selection and safe error work. I checked its change against DEV-018,
+the plan notes on page selection and the earlier restart checks. All 95
+steps are done under locked `tony`, `STEPWISE`, `AFTER_IMPLEMENTATION`,
+current increment `NONE`. The full Tester return is `REVERIFY`, `FULL`,
+target `NONE` on the same source. Both records are complete. Neither
+used project references. The 18 batches still match the 77 primary
+entries and the I-12 control. No change to the earlier exclusions or
+the dispositions of F-001 through F-044.
+
+The two new rows at `tests/pydelity/test_cli.py:687–748` combine an
+invalid edit with YAML and an unbound file with `-p`. They observe
+the warning order, absence of requests, unchanged bytes, one survey,
+two extractions and the replacement itself. They use the final two of
+five scenarios allocated to `proposing/domain_schema.py`. `tests/pydelity/proposing/test_domain_schema.py:931–1010`
+also checks the no-selection cases. Tester reports both rows failed
+on `47be500`. Separate checks cover the cost warning, eight Python
+entry points, the full range and actual replacement. I checked those
+outcomes independently below.
+
+#### Acceptance on this return
+
+I compared the current scope, design **Acceptance Coverage**, **Technical
+Acceptance Criteria** and **Offline cases for saved answers** against the
+full verification table and [the preceding assessment](#acceptance-at-685c5fb).
+All 35 conditions remain current. The following dispositions supersede
+the earlier ones for the affected criteria. The program paths behind
+[final F-003](final-deliverable.md#F-003) and
+[final F-004](final-deliverable.md#F-004) pass these checks. Final
+Reviewer owns their status.
+
+| Criteria | Current evidence and disposition |
+| --- | --- |
+| AC-017 | Supported. The supplied schema wins. Implicit edits require proof. Invalid input stops before requests. Repair, an external copy and replacement lead to distinct outcomes. No change to record identity or printed support. |
+| AC-023, AC-025 | Supported. All seven steps with verification and translation on three stand-ins, exact full-run ledger sums and the stopped-run trace below. No change to provider selection, transport or receipts. |
+| AC-027 | Supported. The warning distinguishes possible spend from actual replacement before the command. Estimates, consent, limit refusal and holds retain their effect. |
+| AC-028 | Supported. Both F-045 reproductions, the all-pages control, no-cost subset reuse, refusal on either side of publication and recovery after a stop agree with **Protect edits and publish atomically**. |
+| AC-033 | Supported within G-3. Both Python versions passed all 718 selected cases here. Tester also reports 124 doctests with one skip on each, passing static checks, offline lock, build and distribution checks and 108 matching packaged files. |
+| AC-035 | Pending Documenter. The existing restart and edit guidance must cover the corrected messages and the Python reference. See [remaining documentation work](#remaining-documentation-work). |
+
+For AC-001 and AC-002 the nine source traces and alternatives still
+address the audited losses, tradeoffs and exclusions. I retain the
+preceding table's evidence for AC-003 through AC-016, AC-018 through
+AC-022, AC-024, AC-026 and AC-029 through AC-032. The only production
+difference from `685c5fb` builds schema errors. No change to rendering,
+requests, validators, save or reload logic, pricing, dependencies,
+fixtures or execution settings affects those checks. This also preserves
+the evidence for unchanged parts of the rows above, including the 470
+folder cases, 239 interruption cases, strict exhaustion, recovery of a
+usable original and the 14-row offline calculation.
+
+For AC-034 I checked the verification record at `24617c7` again. Its
+five approved Opus runs in three folders identify the pages, settings,
+remaining errors and spend for those runs only. The two partial runs
+and their ordinary continuations illustrate why page reuse matters.
+They provide no new grant or measure of the current prompts' accuracy.
 
 ### Restart and schema decisions at `685c5fb`
 
@@ -1043,6 +1165,305 @@ criterion and evidence, subject to the limits below.
 | AC-035 | Acceptance coverage, no architecture change | **Pending Documenter**. See later dependency below. |
 
 ## Checks and Results
+
+### Independent checks at `4e66536`
+
+From `/Users/tzz/Projects/private/idi/pydelity` on macOS Darwin 27.2.0,
+2026-12-30. These are Reviewer diagnostics. Formal verification remains
+in [Tester's record](../../verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md).
+
+- Entry and progress `node .standards/bin/check.mjs` passed. I inspected
+  `git diff 685c5fb HEAD -- src tests` and the plan and verification
+  changes. The macOS Git launcher could not cache a lookup in the
+  sandbox. Direct Git from `/Library/Developer/CommandLineTools/usr/bin`
+  and working-file hashes agreed.
+- Ran the [offline suite](final-deliverable.md#offline-regression-suite)
+  verbatim on Python 3.13.9 from the strict editable install, then the
+  3.14.10 command below. Exit 0 each, 718 passed with 48 warnings in
+  153.85 and 153.70 seconds respectively. Both used four workers, seed
+  484, loopback only, recovery disabled and the same exclusions.
+  `tests/pydelity/test_package.py:36–68` runs a child interpreter with
+  the import path cleared. This explains why a wheel available only
+  via the parent's environment could miss that test. Tester reran all
+  four package tests successfully. My isolated install passed them in
+  the same run as the other 714.
+- Repeated [Partial refresh](#partial-refresh),
+  [Publication and a separate supplied schema](#publication-and-a-separate-supplied-schema)
+  and [Stops, pauses and matching pages](#stops-pauses-and-matching-pages)
+  in that order, using the recorded commands under `set -e`. Exit 0.
+  Both original reproductions now print the all-pages instruction.
+  On ordinary repair the mapper and projector ran once, then nothing.
+  From a stopped fresh run, clearing overwrite took seven requests
+  versus eight with another survey. From a previously complete folder,
+  zero versus eight. The warning about repeated work appeared in the
+  CLI, run record and HTML. O-9 still applies to unfinished requests.
+- One stop showed two survey labels on the stand-in. I traced admission
+  and parsed body size separately. The second admission was an extractor.
+  The cancelled request reached the server without decodable fields.
+  `tests/fixtures/mock_providers.py:1296–1314,1452–1505` labels such a
+  request as a survey. The ledger recorded one confirmed survey
+  and one unresolved attempt. When both replies finished it recorded
+  two charges. No duplicate survey was admitted.
+- The eight Python interfaces rejected both inputs on each of three
+  providers, 48 rejections in all. No requests or file
+  changes on rejection. The partial estimate had two steps and clearing
+  the selection restored seven. With verification and French translation
+  each replacement sent 20 requests. The simulated USD totals matched
+  the controls at 0.480 for Anthropic, 0.360 for Google and 0.960 for
+  OpenAI Astra. Ordinary subset reuse then sent nothing.
+- The standalone proposal check used a valid edit. Ordinary mapping
+  preserved it. Partial overwrite asked for the survey and one page
+  and returned no proposal. A full overwrite sent seven requests and
+  replaced it. Supplying a copy selected mapping and preserved both.
+  Schema-only CLI runs with a full overlapping range, JSON null or
+  both selection sources cleared each finished in seven requests.
+
+#### Comparing the records at `4e66536`
+
+I ran `.venv/bin/python -B -c` with
+[Incoming records and changed functions](#incoming-records-and-changed-functions)
+as the argument, with two changes. I used
+`items = [(n,v) for n,v in entries(body,k) if n<=count]` to separate
+the 44 prior findings and replaced the final loop starting at
+`for f in diff(` with the block below. The read-only shell could not
+create a temporary file for the first attempt with standard input.
+The command with `-c` exited 0. The 35 conditions, 95 steps, 18 batches,
+two catalogues of 86 entries, 30 documentation hashes and five installed
+versions matched. F-045 was open on entry. Production changes were limited to
+`_overwrite_warning`, `_unusable`, `resolve_schema_source` and the
+message constants they replace. To repeat the entry comparison,
+use the incoming implementation report at `4e66536` for `I`.
+
+```python
+for f in diff("diff","--name-only","685c5fb","--","src","tests").splitlines():
+    old = functions(diff("show","685c5fb:"+f))
+    new = functions(Path(f).read_text())
+    print(f, sorted(name for name in new.keys()|old.keys() if new.get(name)!=old.get(name)))
+def acs(txt):
+    return set(re.findall(r"\bAC-\d{3}\b",txt))
+assert acs(A.split("## Acceptance Coverage\n")[1].split("## Components\n")[0])==expected
+assert acs(V.split("## Acceptance Evidence\n")[1].split("### Corrective batches")[0])==expected
+assert acs(I.split("#### Acceptance at ")[1].split("### Decision at")[0])==expected
+findings = entries(I,"F")
+assert [n for n,v in findings]==list(range(1,46))
+print("F-045",re.search(r"\x60Status\x60:\s*\x60(\w+)",findings[-1][1][:300])[1])
+assert diff("rev-parse","bd4bad7:src")==diff("rev-parse","HEAD:src")
+assert not diff("diff","--name-only","685c5fb","--","tests/fixtures","scripts","docs","examples","README.md","pyproject.toml","uv.lock")
+for f in ("issues_to_fix","issues_validation"):
+    body=Path("artifacts/"+f+".md").read_text()
+    sections=re.split(r"(?m)^### (I-\d{2})\b",body)
+    assert len(sections)==173 and all(len(part)>160 for part in sections[2::2])
+    assert set(sections[1::2])-set(sum(x,[]))=={"I-06","I-11","I-24","I-46","I-49","I-50","I-51","I-54"}
+    print(f,len(body.splitlines()),"I entries",len(set(sections[1::2])))
+print("scope, architecture, implementation table, Tester table and records matched")
+```
+
+#### Clean install on Python 3.14.10
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B - <<'PY'
+import os, tempfile, subprocess, shlex, shutil
+from pathlib import Path
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    for filename in ("pyproject.toml","uv.lock","README.md","LICENSE"):
+        shutil.copy2(filename,root/filename)
+    shutil.copytree("src/pydelity",root/"src/pydelity",ignore=shutil.ignore_patterns("__pycache__","*.pyc"))
+    subprocess.run(["uv","sync","--frozen","--offline","--no-editable","--no-python-downloads","--python","3.14","--quiet"],cwd=root,env=dict(os.environ,UV_PROJECT_ENVIRONMENT=str(root/".venv")),check=True)
+    py = str(root/".venv/bin/python")
+    subprocess.run([py,"-V"],check=True)
+    Path(tmp, "review_guard.py").write_text("""import sys
+from pathlib import Path
+def limit(event, args):
+    if event == "socket.connect":
+        addr = args[1]
+        if not isinstance(addr, tuple) or addr[0] not in ("127.0.0.1", "::1"):
+            raise RuntimeError("Only loopback stand-ins allowed")
+sys.addaudithook(limit)
+import pydelity
+import pydelity.extracting.rendering as r
+def forbidden(*args, **kwargs):
+    raise AssertionError("Recovery disabled for this assessment")
+r.replay = r._supplement = forbidden
+package = Path(pydelity.__file__).parent
+assert package.is_relative_to(sys.prefix)
+for p in Path("src/pydelity").rglob("*"):
+    if p.is_file() and p.suffix in (".py",".css",".typed"):
+        assert (package / p.relative_to("src/pydelity")).read_bytes()==p.read_bytes()
+""")
+    raise SystemExit(subprocess.call([py]+shlex.split("""-B -m pytest -q -n 4 -p review_guard --show-capture=no --randomly-seed=484 -p no:cacheprovider -m 'not costs-money' --tb=short --disable-warnings --ignore=tests/pydelity/extracting/test_replay.py --deselect=tests/pydelity/test_api.py::test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant --deselect=tests/pydelity/extracting/test_extraction.py::test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models --deselect=tests/pydelity/test_cli.py::test_a_run_without_permission_never_reuses_recovered_results --deselect=tests/pydelity/test_cli.py::test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest tests"""), env=dict(os.environ, PYTHONPATH=tmp)))
+PY
+```
+
+#### Replacement, selection and accounting
+
+Run each block separately using the command line and setup in
+[Local diagnostic setup](#local-diagnostic-setup) without changes.
+Append one block and close with `PY` on its own line. All exited 0.
+
+**Eight entry points, two errors and three providers**
+
+```python
+    logger.disable("pydelity")
+    warnings.simplefilter("ignore")
+    from pydelity.config.schemas import Config
+    import inspect
+    def ordered(s):
+        phrases = ["Copy schema_proposed.json", "even if a later step fails",
+                   "requires all pages", "can cost money without replacing the file",
+                   "Omit --pages (-p)", "remove pages from your config file",
+                   "pages=None in Python", "--overwrite --no-pause"]
+        return all(s.index(x)<s.index(y) for x,y in zip(phrases,phrases[1:]))
+    def calls(n):
+        return [r.agent for r in mock.requests[n:] if r.route=="model"]
+    select = Path("subset.yaml")
+    select.write_text("pages: 2\npause: true\n")
+    fns = (pydelity.estimate,pydelity.aestimate,pydelity.run,pydelity.arun,
+           pydelity.propose_schema,pydelity.apropose_schema,pydelity.project,pydelity.aproject)
+    for model,source in [
+        ("anthropic:claude-opus-5-5",select),("google:gemini-4-neon",{"pages":"2"}),
+        ("openai:gpt-6.3-astra",Config(pdf=pdf,pages="2"))]:
+        mock = server(**canned(name),survey_verdicts=[f.survey_verdict.__wrapped__()()])
+        d = model.split(":")[0]
+        opts = dict(model=model,verify=True,translate_to="fr",pause=False)
+        first = pydelity.run(pdf,output_dir=d,**opts)
+        assert len(first.ledger)==20 and len({r.step for r in first.ledger})==7
+        fname = "schema_proposed.json"
+        good = Path(d,fname).read_bytes()
+        n = len(mock.requests)
+        control = asyncio.run(pydelity.arun(pdf,config=source,output_dir=d,**opts))
+        assert len(control.pages)==2 and control.domain and len(mock.requests)==n
+        unbound = d+"-unknown"
+        Path(unbound).mkdir()
+        Path(unbound,fname).write_bytes(good+b"\n")
+        Path(d,fname).write_bytes(b"{")
+        for folder in (d,unbound):
+            p = Path(folder,fname)
+            old = p.read_bytes(),p.stat().st_mtime_ns
+            kw = dict(opts,config=source,output_dir=folder)
+            n = len(mock.requests)
+            for fn in fns:
+                try:
+                    x = fn(pdf,**kw)
+                    if inspect.isawaitable(x): asyncio.run(x)
+                except ConfigError as e:
+                    assert ordered(str(e)) and ordered(e._diagnostic)
+                else: raise AssertionError(fn)
+            assert len(mock.requests)==n and (p.read_bytes(),p.stat().st_mtime_ns)==old
+            partial = pydelity.estimate(pdf,**kw,overwrite=True)
+            full = pydelity.estimate(pdf,**kw,overwrite=True,pages=None)
+            assert len(partial.steps)==2 and len(full.steps)==7 and len(mock.requests)==n
+            assert (p.read_bytes(),p.stat().st_mtime_ns)==old
+            backup=Path(folder+".json")
+            shutil.copyfile(p,backup)
+            result=asyncio.run(pydelity.arun(pdf,**kw,overwrite=True,pages=None))
+            assert result.domain and result.domain.value==first.domain.value
+            assert len(calls(n))==20 and calls(n).count("surveyor")==1
+            assert sum(r.cost_usd for r in result.ledger[-20:])==first.accounting.cost_usd
+            assert p.read_bytes()==good and backup.read_bytes()==old[0]
+            n=len(mock.requests)
+            assert pydelity.run(pdf,**kw).domain and len(mock.requests)==n
+            print(folder,"8 stops, 2/7 planned steps, 20 paid stand-ins",first.accounting.cost_usd,"then zero")
+```
+
+**An edited proposal, a supplied copy and schema-only runs**
+
+```python
+    logger.disable("pydelity")
+    warnings.simplefilter("ignore")
+    data=canned(name)
+    original=data["proposal_answers"][0]
+    data["mapping_answers"]=[{k:v for k,v in original.items() if k!="domain_schema"}]
+    mock=server(**data)
+    path="schema_proposed.json"
+    attempt("seed","-so","-np")
+    p=Path("seed",path)
+    good=p.read_bytes()
+    edit=json.dumps(dict(json.loads(good),description="ValidLocalEdit")).encode()
+    p.write_bytes(edit)
+    backup=Path("external.json")
+    backup.write_bytes(edit)
+    cfg=Path("job.json")
+    cfg.write_text(json.dumps(dict(overwrite=True,pages="2",pause=True)))
+    for d,overrides in [("ordinary",dict(overwrite=False)), ("subset",{}),
+                        ("refresh",dict(pages=None)), ("supplied",dict(pages=None,schema=backup))]:
+        shutil.copytree("seed",d)
+        n=len(mock.requests)
+        notes=asyncio.run(pydelity.apropose_schema(pdf,config=cfg,output_dir=d,**overrides))
+        agents=[r.agent for r in mock.requests[n:] if r.route=="model"]
+        saved=Path(d,path).read_bytes()
+        print(d,agents,"new",saved==good,"preserved",saved==edit,"source",notes.schema_source if notes else None)
+        assert saved==(good if d=="refresh" else edit) and backup.read_bytes()==edit
+        if d=="subset":
+            assert notes is None and agents==["surveyor","extractor"]
+        elif d=="refresh":
+            assert notes.schema_source=="proposed" and agents[-1]=="proposer"
+        else:
+            assert notes.domain_schema==json.loads(edit) and agents[-1]=="mapper"
+    for d in ("all","no","both"):
+        shutil.copytree("seed",d)
+        p=Path(d,path)
+        p.write_bytes(b'{"ValidLocalEdit":')
+        cfg.write_text(json.dumps(dict(pages="2",schema_only=True)))
+        args=["-c",str(cfg),"-v"]
+        if d=="no": cfg.write_text(json.dumps(dict(pages=None,schema_only=True)))
+        if d=="both": args+=["-p","1"]
+        if d=="all": args+=["--pages","2,1-2"]
+        s,_=attempt(d,*args,code=2)
+        assert "ValidLocalEdit" not in s and ("requires all pages" in s)==(d!="no")
+        assert ("--overwrite --no-pause" in s) and p.read_bytes()==b'{"ValidLocalEdit":'
+        if d=="both":
+            args=args[:-2]
+            cfg.write_text(json.dumps(dict(schema_only=True)))
+        s,c=attempt(d,*args,"--overwrite","--no-pause",yes=False,inp="y\n")
+        assert len(c)==7 and c.count("surveyor")==1 and c.count("extractor")==2 and c[-1]=="proposer"
+        assert p.read_bytes()==good and not pydelity.load(d).domain
+    print("schema-only controls passed")
+```
+
+**Requests at refusal and resuming after a partial replacement attempt**
+
+```python
+    from contextlib import asynccontextmanager
+    from pydelity.costs.budget import SpendGuard
+    import time
+    mock = server(**canned(name))
+    seen=[]
+    dispatch=SpendGuard._dispatch
+    @asynccontextmanager
+    async def track(self,**kw):
+        async with dispatch(self,**kw) as ticket:
+            job=kw["request"].job
+            seen.append((job.agent,job.page_index))
+            yield ticket
+    patch.setattr(SpendGuard,"_dispatch",track)
+    for i in range(4):
+        seen.clear()
+        start=len(mock.requests)
+        folder="limited"+str(i)
+        s,c=attempt(folder,"-o","-np","-mc","4",yes=False,inp="y\nn\n",code=3)
+        time.sleep(0.15)
+        network=[(r.agent,len(r.body)) for r in mock.requests[start:] if r.route=="model"]
+        a=pydelity.load(folder).accounting
+        print("admitted",seen,"received field counts",network,"unresolved",a.unresolved_attempts)
+        assert [j for j,p in seen].count("surveyor")==1
+        assert a.requests+a.unresolved_attempts==len(seen)
+        assert sum(j=="surveyor" and size>0 for j,size in network)==1
+        if ("surveyor",0) in network: break
+    p=Path("loose/schema_proposed.json")
+    p.parent.mkdir()
+    p.write_text('{"type":"object","properties":{}}')
+    original=p.read_bytes()
+    s,c=attempt("loose","-o","-np","-p","1")
+    assert len(c)==2 and p.read_bytes()==original and "remove pages" in s
+    s,c=attempt("loose","-np",code=2)
+    assert "--overwrite --no-pause" in s and "Cannot confirm" in s
+    p.rename("outside.json")
+    s,c=attempt("loose","-np")
+    assert len(c)==6 and c.count("extractor")==1 and "surveyor" not in c
+    assert pydelity.load("loose").domain and Path("outside.json").read_bytes()==original
+    assert not attempt("loose","-np")[1]
+```
 
 ### Independent review at `685c5fb`
 
@@ -6166,7 +6587,7 @@ assert not out.exists()'
 
 ### F-045 — Following the schema error with a page limit can repeat paid work
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
 
 - **AC-028, AC-027 and AC-017.** DEV-018 and DEV-025, **Reuse and
   publication** and **What confirmation covers**. At `685c5fb` the
@@ -6210,8 +6631,66 @@ assert not out.exists()'
   file setting without a flag, Python, and the full replacement against
   the direct control. Preserve ordinary partial reuse and the warnings
   at a pause, refusal or incomplete run.
+- **Resolved at `4e66536`.** I repeated both cases above. The rejected
+  command sent nothing and kept the file. Both errors now explain how
+  to avoid a paid partial refresh before suggesting replacement. Clearing
+  the selection first took eight requests for USD 0.192 in the stand-in.
+  Deliberately keeping it took two plus eight for USD 0.240. Both
+  external copies survived. The Python checks above also matched the
+  full plan with `pages=None`. No change to normal partial reuse.
 
 ## Questions, Limitations, and Later Dependencies
+
+### Limits at `4e66536`
+
+No blocking question or implementation evidence gap. No live calls,
+spending, recovery of obscured content or inspection of recovered files.
+The stand-ins test program decisions. Real accuracy, caching and invoices
+remain outside this check. No Windows or hosted CI run (G-3). This
+correction uses the existing settings and string handling on both
+supported Python versions without changing installation or platform code.
+The earlier limits on marks, field recognition, numbers, column alignment,
+conditional forecasts and unsaved work still apply.
+
+I retain the ten authorized cases at `481c79e` only for their earlier
+placement, delivery, binding and separation checks. Tester's shorthand
+about changes since then misses the shared saved-result reader. I checked
+the `pipeline/current.py` diff. A page still needs matching PDF and
+permission. A survey still needs its PDF and history. Neither the reader
+change nor these messages alter the supplementary image or its recipients.
+The six replay and four integration cases were outside both new runs.
+
+#### Remaining documentation work
+
+**AC-035 belongs to Documenter in frame 1.** The record at `94d29ff`
+predates the corrected messages. Its earlier completion cannot cover
+these changes. Reconcile the three quotations, the page requirement
+and the scope of the rejection identified under
+[the previous dependency](#limits-and-dependency-at-685c5fb).
+Check the guide, FAQ, Python examples and reference against both errors,
+the actual restart and the edit seen after a failed refresh. Revisit
+[DOC-002](../../documentation/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#DOC-002)
+against the new output.
+
+- The same preservation promise as [final F-004](final-deliverable.md#F-004)
+  also appears in `src/pydelity/api.py:521–527` and generated
+  `docs/src/content/docs/reference/python-api.md:680–686`. The
+  `apropose_schema` text says neither file is ever written. A caller
+  relying on that can lose a valid edit. In the Python control above,
+  clearing the page limit with overwrite enabled replaced the edit even
+  with `pause=True`. Supplying a copy kept both files. Qualify the
+  docstring for ordinary reuse, explicit selection and full overwrite,
+  then regenerate the reference from it. The generator reads this text
+  in `scripts/generate_reference_docs.py:487–506,1663–1702`. This is
+  part of the outstanding guidance on protecting edits. The implemented
+  selection and publication match the design.
+- O-17 is a useful recovery option after an earlier partial refresh.
+  With an unbound proposal, moving the file outside the folder and
+  resuming without overwrite or a selection took six requests. Another
+  full refresh took eight. Keep the copy safe. The corrected errors warn about
+  partial refreshes before the user can act on the replacement advice.
+- Refresh the affected examples, reference, site and record checks
+  before returning to final review. The final report remains unchanged.
 
 ### Limits and dependency at `685c5fb`
 
@@ -6606,7 +7085,26 @@ omitted observations.
 
 ## Progress and Conclusion
 
-### Blocked at `685c5fb`
+### Implementation review passed at `4e66536`
+
+**F-045 is resolved. No material implementation finding or evidence gap
+remains.** Both errors tell the user to copy the proposal and clear the
+page selection before asking for a replacement. Following that advice
+avoided two repeat requests on the two-page scan. All 718 selected
+tests passed on each Python version. The earlier 44 resolutions stand.
+
+I rechecked the input hashes and Git trees above. Only this report had
+changed. `node .standards/bin/check.mjs`, `git diff --check`,
+`git diff --cached --check` and `markdownlint-cli2 --no-globs` on this
+report and `.standards/STATE.md` passed.
+
+**Next, Documenter owns [AC-035](#remaining-documentation-work).**
+Keep frame 1 open. Correct the restart and replacement instructions,
+including the Python promise about edits, and verify them against the
+program. Final review then resumes for F-003 and F-004 in
+[the final report](final-deliverable.md). The cycle remains open.
+
+### Previous conclusion at `685c5fb`
 
 **Developer must correct F-045 before this review can pass.**
 A user can pay for the survey and selected pages, get no replacement
