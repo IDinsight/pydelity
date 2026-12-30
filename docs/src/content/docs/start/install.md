@@ -115,9 +115,9 @@ Installing pydelity also installs the `pydelity` command in that environment.
 
 ## Set your API key
 
-pydelity sends the PDF and images of its pages to Anthropic, Google or OpenAI,
-so you need an API key from the provider whose model you use. It reads the key
-from an environment variable:
+pydelity sends the original PDF and images of its pages to Anthropic, Google or
+OpenAI, so you need an API key from the provider whose model you use. It reads
+the key from an environment variable:
 
 | Provider  | Environment variable | Used for                                            |
 | --------- | -------------------- | --------------------------------------------------- |

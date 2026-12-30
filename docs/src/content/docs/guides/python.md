@@ -122,12 +122,12 @@ import pydelity
 result = await pydelity.arun("document.pdf", pause=False, pages="1-5,8")
 ```
 
-`arun` returns a `RunResult` with eleven parts:
+`arun` returns a `RunResult` with twelve parts:
 
 - `record`: the contents of `run.json`
 - `facts`: the contents of `pdf_facts.json`
 - `survey`: the contents of `pdf_survey.json`
-- `pages`: the page files of the pages the run selected, in page order
+- `pages`: every page file that is current after the run, in page order
 - `breaks`: the verdict files of every page break, in break order, or an empty
   list when the run didn't reach page-break verification or skipped it
 - `document`: the contents of `document.json`, or `None` when the run didn't
@@ -138,13 +138,18 @@ result = await pydelity.arun("document.pdf", pause=False, pages="1-5,8")
   projection, skipped it or had `document_only` or `schema_only` on
 - `domain_coverage`: the contents of `domain_coverage.json`, returned with
   `domain`
-- `ledger`: the lines of `cost.jsonl`, one per model request
+- `accounting`: what the output folder has spent, with any request whose cost is
+  unknown
+- `ledger`: the lines of `cost.jsonl`, one per model response
 - `output_dir`: the output folder
 
-The Python functions never ask questions. They go ahead with the model requests
-unless the run could go over `max_cost`. In that case they raise
-`BudgetExceededError` before spending more, unless you pass
-`allow_over_max_cost=True`. [Control costs](../costs/) explains both.
+The Python functions never ask questions, so a call can spend money at once. Set
+`max_cost` to limit it. They then raise `BudgetExceededError` before spending
+more when the run could go over the limit, or when the cost of an earlier or
+pending request is unknown. Pass `allow_over_max_cost=True` to go ahead anyway.
+They raise `SpendDeclinedError` before a request that the run's plan doesn't
+cover. Call the function again to plan the rest. [Control costs](../costs/)
+explains both.
 
 ## Extract pages
 
@@ -300,10 +305,11 @@ To map the document to your own schema, pass `schema="my_schema.json"`. Your
 schema, or an edited `schema_proposed.json`, is checked before any request, and
 a schema that fails a check raises a `ConfigError` that lists its problems. To
 replace an edited `schema_proposed.json` with a new proposal, pass
-`overwrite=True`. `apropose_schema` never pauses, so it redoes every step and
-replaces the file. With `arun`, pass `pause=False` too, because an `overwrite`
-run with the pause on stops after its new survey. `apropose_schema` returns
-`None` when a page has no current page file, as `aassemble` does. See
+`overwrite=True`. `apropose_schema` never pauses, so it redoes and pays for
+every step and replaces the file. Copy your edit to another file first if you
+want to keep it. With `arun`, pass `pause=False` too, because an `overwrite` run
+with the pause on stops after its new survey. `apropose_schema` returns `None`
+when a page has no current page file, as `aassemble` does. See
 [Make the domain schema](../domain-schema/) and the
 [schema_notes.json reference](../../reference/schema-notes-json/).
 
@@ -374,6 +380,27 @@ result = await pydelity.arun(
 [Review answers with a verifier](../verifiers/) shows how to turn on one step's
 verifier only.
 
+`recover_obscured=True` lets page extraction recover content that is covered in
+the PDF you pass, for that call only. Read
+[Covered and concealed content](../page-extraction/#covered-and-concealed-content)
+first, since the recovered content reaches later providers and the output files:
+
+```python
+import pydelity
+
+result = await pydelity.arun(
+    "document.pdf", recover_obscured=True, pause=False
+)
+
+# The recovered results are kept apart, in recovered/<SHA-256>/. To read them
+# back, name the PDF by its digest.
+digest = result.facts.pdf.sha256
+recovered = pydelity.load("pydelity-output/document", recover_obscured=digest)
+```
+
+`ameasure` and `asurvey` take no `recover_obscured` argument, since neither step
+recovers anything.
+
 ## Check a PDF before you spend
 
 `ameasure` and `aestimate` need no API key and call no model:
@@ -393,6 +420,8 @@ for step in estimate.steps:
     # step.pages counts pages for page extraction, step.breaks page breaks for
     # page-break verification.
     print(step.name, step.verifier, step.pages, step.breaks, step.expected_usd)
+    # requests_max is None when the count can grow, and conditions says why.
+    print("  ", step.planned_requests, step.requests_max, step.conditions)
 ```
 
 The estimate covers the steps the run would do, from the survey to projection. A
@@ -427,8 +456,14 @@ if result.document is not None:
 if result.schema_notes is not None:
     print(result.schema_notes.schema_file, len(result.schema_notes.sections))
 if result.domain is not None and result.domain_coverage is not None:
-    sections = result.domain_coverage.sections
-    uncited = [place for section in sections for place in section.places]
+    # A place can be listed once for each of its parts, so count it once. Places
+    # that the schema notes leave out on purpose don't count.
+    uncited = {
+        gap.place
+        for section in result.domain_coverage.sections
+        for gap in section.places
+        if gap.reason != "left_out"
+    }
     print(len(result.domain.objects), "objects,", len(uncited), "uncited places")
 ```
 
@@ -436,16 +471,23 @@ A part is `None`, or an empty list for `pages` and `breaks`, when its files are
 missing, so a folder that only `ameasure` wrote still loads. `pages` holds the
 page files made from the PDF in `pdf_facts.json`, including pages left from an
 earlier, wider `pages` selection. It leaves out page files of another PDF that
-ran in the folder, and it is empty when the folder has no `pdf_facts.json`.
-`breaks` holds the verdict files, in break order, made from the page files that
-`pages` holds. A verdict made from a page file that has since been replaced is
-left out. `document` holds `document.json` only when it was made from every page
-file and verdict file that `pages` and `breaks` hold, and is `None` otherwise.
-`schema_notes` holds `schema_notes.json` only when it was made from that
-document, and is `None` otherwise. `domain` and `domain_coverage` hold
-`domain.json` and `domain_coverage.json` only when the domain was made from that
-document as written and from those notes, and the coverage report describes that
-domain. They are `None` otherwise.
+ran in the folder, and it is empty when the folder has no `pdf_facts.json` or no
+`pdf_survey.json`. `record` is `None` when `run.json` lists schema notes or a
+domain that no longer match the other files. `breaks` holds the verdict files,
+in break order, made from the page files that `pages` holds. A verdict made from
+a page file that has since been replaced is left out. `document` holds
+`document.json` only when it was made from every page file and verdict file that
+`pages` and `breaks` hold, and is `None` otherwise. `schema_notes` holds
+`schema_notes.json` only when it was made from that document, and is `None`
+otherwise. `domain` and `domain_coverage` hold `domain.json` and
+`domain_coverage.json` only when the domain was made from that document as
+written and from those notes, and the coverage report describes that domain.
+They are `None` otherwise.
+
+`load` returns what the latest run or step function confirmed as current. After
+a call that runs one step only, such as `aextract`, later results can be missing
+until the next full run, which reuses them at no cost when nothing changed. The
+folder must keep its `current.json`. Without it, `load` raises an `OutputError`.
 
 ## Run several PDFs at once
 
@@ -488,7 +530,8 @@ Every error pydelity raises on purpose is a `pydelity.PydelityError`, so one
 | `ConfigError`         | A setting is invalid, such as a PDF path that doesn't exist, the config file can't be read, or your domain schema or an edited `schema_proposed.json` fails a check                                                       |
 | `PdfError`            | The PDF is empty, password-protected or can't be opened                                                                                                                                                                   |
 | `MissingApiKeyError`  | The API key for a step's model provider is not set                                                                                                                                                                        |
-| `BudgetExceededError` | The run could go over `max_cost` and `allow_over_max_cost` is not set                                                                                                                                                     |
+| `BudgetExceededError` | The run could go over `max_cost`, or a request's cost is unknown while `max_cost` is set, and `allow_over_max_cost` is not set                                                                                            |
+| `SpendDeclinedError`  | The run needs a request that its plan doesn't cover                                                                                                                                                                       |
 | `ProviderError`       | The provider rejected a request or kept failing after its retries                                                                                                                                                         |
 | `SurveyError`         | The survey's model or its verifier refused, ran out of output tokens or never gave a usable answer                                                                                                                        |
 | `ExtractionError`     | A page's model or its verifier refused, ran out of output tokens or never gave a usable answer                                                                                                                            |
@@ -497,7 +540,7 @@ Every error pydelity raises on purpose is a `pydelity.PydelityError`, so one
 | `TranslationError`    | Translation's model or its verifier refused, ran out of output tokens or never gave a usable answer                                                                                                                       |
 | `SchemaError`         | The domain schema's model or its verifier refused, ran out of output tokens or never gave a usable answer, or the document's text is too long for one request                                                             |
 | `ProjectionError`     | Projection's model or its verifier refused, ran out of output tokens or never gave a usable answer for a window                                                                                                           |
-| `OutputError`         | `load` can't read the output folder, or a run finds a damaged line in `cost.jsonl` before its last                                                                                                                        |
+| `OutputError`         | The output folder or a file in it can't be read, checked or written safely, such as a damaged `cost.jsonl` or `current.json`, or an answer file you edited                                                                |
 
 ```python
 import pydelity

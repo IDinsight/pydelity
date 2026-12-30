@@ -58,6 +58,9 @@ pydelity document.pdf --document-only
 # Stop once the domain schema is made, with no domain.json.
 pydelity document.pdf --schema-only
 
+# Let page extraction recover content covered in this PDF, for this run only.
+pydelity document.pdf --recover-obscured
+
 # Write the results to a folder of your choice.
 pydelity document.pdf --output-dir results/document
 
@@ -69,6 +72,12 @@ Options you leave out come from the config file if you give one, and otherwise
 from pydelity's defaults. Some settings, such as each step's instructions, have
 no option and come only from the config file. See
 [Settings and config files](../configuration/).
+
+Read
+[Covered and concealed content](../page-extraction/#covered-and-concealed-content)
+before you use `--recover-obscured`. Recovered content reaches every later
+step's provider and the output files. `--no-recover-obscured` keeps recovery off
+whatever the config file says.
 
 ## Six runs or one
 
@@ -95,20 +104,20 @@ explain why.
 
 ## What it prints
 
-By default, pydelity prints only warnings, errors, the cost estimate and the
-summary at the end. Add `--verbose` (or `-v`) to also see each step as it
-happens: the settings in use, what was measured in the PDF, the text sent with
-the survey, the survey's verifier outcome, each page's number of items and
-review issues, verifier outcome and cost, and each page break's verdict, review
-issues, verifier outcome and cost, each of assembly's, translation's, the domain
-schema's and projection's requests and answers, and what assembly made. The
-outcome is `no verifier` when the verifier is off. With page-break
+By default, pydelity prints only warnings, errors, a notice about concealed
+content, the cost estimate and the summary at the end. Add `--verbose` (or `-v`)
+to also see each step as it happens: each step's model and effort, what was
+measured in the PDF, the survey's verifier outcome, each page's number of items
+and review issues, verifier outcome and cost, and each page break's verdict,
+review issues, verifier outcome and cost, each of assembly's, translation's, the
+domain schema's and projection's requests and answers, and what assembly made.
+The outcome is `no verifier` when the verifier is off. With page-break
 verification's verifier on, a page break's outcome is `verifier agrees`, or
 `verifier differs in 2 places` with the number of differences. A page break's
 line looks like this:
 
 ```text
-Break after page 1 (pages 1 and 2): nothing continues, 0 review issues, no verifier; ...
+Break after page 1 (pages 1 and 2): nothing continues, 0 review issues, no verifier, $0.02 for 1 request
 ```
 
 Assembly's last lines look like this:
@@ -123,7 +132,7 @@ and what it writes:
 
 ```text
 Domain schema: no saved proposal for these inputs; asking the model
-Domain schema: wrote schema/proposal-680d9b83f9c9bd09.json
+Domain schema: wrote proposal-680d9b83f9c9bd09.json
 Domain schema: wrote schema_proposed.json
 Domain schema: wrote schema_notes.json
 ```
@@ -133,21 +142,15 @@ checks and what it writes:
 
 ```text
 Projection: 1 windows, 0 with saved answers, 1 to ask for
-Projection window section:u-p0000-001, projector: answer 1 passed the checks
+Projection window section:u-p0000-001, answer 1, check failures 0, passed the checks
 Projection: wrote projection/window-9b1df20cfb72d0f4.json
-Projection: wrote domain.json
-Projection: wrote domain_coverage.json
+Projection: published domain.json and domain_coverage.json
 ```
 
 [Review answers with a verifier](../verifiers/#read-what-the-verifier-found)
 lists the verifier outcomes.
 
-The summary lists each step's outcome and cost, and the first review issues,
-each with the step, the page number from 1 and, when it is about one item, the
-item's ID. A page break's issue names both pages in its message, such as
-`pages 4 and 5: ...`. An issue that names a unit in its `details` also names
-that unit, such as an assembly or translation issue, `section_left_out` or
-`section_uncited`. The summary's first line looks like this:
+The summary's first line lists each step's outcome and cost:
 
 ```text
 Run completed: survey reused, extraction reused (2 pages selected: 0 extracted, 2 reused), page_breaks reused (1 break: 0 judged, 1 reused), assembly reused (31 units in the reading flow, 0 outside it; outline of 2 headings, reused; 0 plain versions made), translation completed (36 texts into fr: 36 sent, 0 reused, 0 already in it; 36 plain versions made), schema completed (proposed schema; 2 sections mapped, 0 left out; 0 units and boxes placed on their own; 0 issues); ...
@@ -157,30 +160,29 @@ The domain schema's part names its schema, `proposed schema`, `edited schema` or
 `user schema`, how many sections of the outline it maps and leaves out, how many
 units and boxes it places on their own (its entries in `parts`), and its review
 issues. Projection's part names how many windows it has, asks for and reuses,
-how many objects `domain.json` holds, how many places nothing in it cites or
-cites only in part, and its review issues:
+how many objects `domain.json` holds, how many places it leaves out in full or
+in part, and its review issues. Places that `schema_notes.json` leaves out on
+purpose are not counted:
 
 ```text
 projection completed (1 window, 1 asked, 0 reused; 14 objects; 18 uncited places; 0 issues)
 ```
 
-An issue of assembly reads like this:
+Next, the summary counts the review issues by check and lists the first 10, each
+with its step, its page number from 1 and its check:
 
 ```text
-  assembly, unit u-p0000-002, item p0000-002: page 1: heading_left_out: heading unit u-p0000-002 is left out of the outline: The tax year printed beside the form's title. It heads no section.
+Review issues by check: heading_left_out 1, window_uncited 1, section_uncited 2
+  assembly, page 1, heading_left_out
+  projection, window_uncited
+  projection, page 1, section_uncited
+  projection, page 2, section_uncited
+See run.json for review details.
 ```
 
-And an issue of the domain schema like this:
-
-```text
-  schema: enums: at /properties/dependents/items/properties/relationship, the enum value "Daughter" is not printed in the document. Copy each enum value word for word from text printed in the document
-```
-
-And an issue of projection like this:
-
-```text
-  projection: window_uncited: the answer for section:u-p0000-001 cites no place in the window's 31 units
-```
+`run.json` and `report.html` hold each issue's message, with the item or unit it
+is about. No review issues doesn't mean that the results are right. See
+[How far to trust the results](../outputs/#how-far-to-trust-the-results).
 
 Everything goes to standard error, the cost question included. To save it to a
 file with `2>`, add `--yes`. Otherwise the question goes to the file too, and
@@ -206,6 +208,10 @@ run every step:
 ```sh
 pydelity document.pdf --yes --no-pause --max-cost 10
 ```
+
+`--yes` covers the work the estimate lists, for the PDF and pages of that run.
+It doesn't turn on recovery or verifiers. If the run needs a request outside the
+estimate, it stops with exit code 3, and running it again estimates the rest.
 
 With `--yes`, `--max-cost` does not stop the run. If the run could go over it,
 pydelity prints a warning and carries on. To stop a script at `max_cost`, call
@@ -235,23 +241,23 @@ different names or set `--output-dir` for each.
 
 ## Exit codes
 
-| Code  | Meaning                                                                                                                                                                                                                               | What to do                                                                               |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `0`   | The run completed, or paused after a step to be checked. It may still have review issues.                                                                                                                                             | Read the review issues in the report; after a pause, run again to go on to the next step |
-| `1`   | The run failed: the provider returned an error, the survey, a page, a page break, assembly, translation, the domain schema or projection had no usable answer, or the assembled document didn't hold every piece of page content once | Read the error; the [models guide](../models-and-providers/) covers provider errors      |
-| `2`   | A setting is invalid, the API key is not set, the PDF can't be opened, or your domain schema or an edited `schema_proposed.json` fails its checks                                                                                     | Fix what the error names and run again                                                   |
-| `3`   | The run stopped: you answered no, or input is not a terminal and `--yes` was not given                                                                                                                                                | Run again, with `--yes` in a script                                                      |
-| `130` | You pressed Ctrl+C                                                                                                                                                                                                                    | Run again to continue                                                                    |
+| Code  | Meaning                                                                                                                                                                                                                                                                          | What to do                                                                                                                                                                          |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`   | The run completed, or paused after a step to be checked. It may still have review issues.                                                                                                                                                                                        | Read the review issues in the report. After a pause, run again to go on to the next step                                                                                            |
+| `1`   | The run failed: the provider returned an error, the survey, a page, a page break, assembly, translation, the domain schema or projection had no usable answer, the assembled document didn't hold every piece of page content once, or a file in the output folder can't be used | Read the error. The [models guide](../models-and-providers/) covers provider errors, and [Damaged or leftover files](../reruns/#damaged-or-leftover-files) covers the output folder |
+| `2`   | A setting is invalid, both recovery options are given, `recover_obscured` names another PDF, the API key is not set, the PDF can't be opened, or your domain schema or an edited `schema_proposed.json` fails its checks                                                         | Fix what the error names and run again                                                                                                                                              |
+| `3`   | The run stopped: you answered no, input is not a terminal and `--yes` was not given, or the next request was outside the plan you confirmed                                                                                                                                      | Run again, with `--yes` in a script                                                                                                                                                 |
+| `130` | You pressed Ctrl+C                                                                                                                                                                                                                                                               | Run again to continue                                                                                                                                                               |
 
 Once the PDF is open and the output folder is ready, a run that stops or fails
 still writes `run.json` and `report.html`, and keeps whatever it finished,
 including every page file, verdict file and model answer of assembly,
 translation, the domain schema and projection already written. Running the same
-command again picks up from there. See [Rerun and resume](../reruns/). Three
-failures write no `run.json` or `report.html`. A `--pages` value past the PDF's
-last page ends with a settings error (exit code `2`) before the output folder is
-created or changed. An output folder that can't be created, such as one whose
-path runs through a file, ends with Python's error for it (exit code `1`). A
-domain schema of yours, or an edited `schema_proposed.json`, that fails its
-checks ends with a settings error (exit code `2`) once the output folder is
-ready, before the survey.
+command again picks up from there. See [Rerun and resume](../reruns/).
+
+A settings error found before the output folder is ready writes no `run.json` or
+`report.html`. These include a `--pages` value past the PDF's last page, a
+`recover_obscured` digest for another PDF, and a domain schema of yours or an
+edited `schema_proposed.json` that fails its checks. An output path that can't
+be used, such as one that runs through a file, writes neither file and ends with
+exit code `1`.

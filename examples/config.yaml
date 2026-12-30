@@ -287,6 +287,9 @@ pdf: document.pdf
 # text that has not changed.
 plain_text: true
 
+# Whether page extraction may recover content covered or concealed in the PDF. Give
+# the PDF's SHA-256 digest to allow it for that PDF only. true is not accepted. If
+# false, some steps still send the original PDF to their providers.
 recover_obscured: false
 
 # A JSON file holding your own domain schema, the JSON Schema for this PDF's content.
@@ -314,6 +317,7 @@ translate_to: null
 # the verifier is a second request to the step's model, which checks the answer
 # against the PDF and may correct it. For page-break verification, it judges each
 # page break a second time without seeing the first verdict, and each way the two
-# verdicts differ is a review issue. Each verifier request adds cost. Each step's
-# verify setting under advanced overrides it.
+# verdicts differ is a review issue. For the other steps, it reviews each answer and
+# may correct it. Each verifier request adds cost. Each step's verify setting under
+# advanced overrides it.
 verify: false

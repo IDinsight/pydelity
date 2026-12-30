@@ -1,48 +1,105 @@
 ---
 title: Read the outputs
 description:
-  What each file in the output folder holds, how to read the review list and
-  what the HTML report shows.
+  What each file in the output folder holds, how far to trust the results, how
+  to read the review list and what the HTML report shows.
 ---
 
 Every run writes to one output folder, `pydelity-output/<PDF name>/` unless you
 set `output_dir`.
 
-| File                   | What it holds                                                         | Reference                                                      |
-| ---------------------- | --------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `report.html`          | The results as a page to open in a browser                            |                                                                |
-| `report/`              | The report's page images and their list                               |                                                                |
-| `run.json`             | The latest run: settings, status, cost, warnings and review list      | [run.json](../../reference/run-json/)                          |
-| `pdf_facts.json`       | What pydelity measured in the PDF                                     | [pdf_facts.json](../../reference/pdf-facts-json/)              |
-| `pdf_survey.json`      | The survey's checked answer                                           | [pdf_survey.json](../../reference/pdf-survey-json/)            |
-| `pages/`               | One page file per extracted page, such as `pages/0003.json`           | [Page file](../../reference/page-json/)                        |
-| `figures/`             | An image of each figure, such as `figures/p0003-004.png`              | [Page file](../../reference/page-json/#itemsfigure)            |
-| `page_breaks/`         | One verdict file per page break, such as `page_breaks/0003-0004.json` | [Verdict file](../../reference/page-break-json/)               |
-| `document.json`        | The whole PDF as one document, with its translations if any           | [document.json](../../reference/document-json/)                |
-| `assembly/`            | Assembly's model answers, one file each                               | [document.json](../../reference/document-json/#assembly)       |
-| `translation/`         | Translation's model answers, one file each                            | [document.json](../../reference/document-json/#translation)    |
-| `schema_proposed.json` | The domain schema the model proposed, which you can edit              | [Make the domain schema](../domain-schema/)                    |
-| `schema_notes.json`    | The domain schema in use and where the document's content goes in it  | [schema_notes.json](../../reference/schema-notes-json/)        |
-| `schema/`              | The domain schema's model answers, one file each                      | [schema_notes.json](../../reference/schema-notes-json/#answer) |
-| `domain.json`          | The domain schema filled with the document's content                  | [domain.json](../../reference/domain-json/)                    |
-| `domain_coverage.json` | The document's content that nothing in `domain.json` cites            | [domain_coverage.json](../../reference/domain-coverage-json/)  |
-| `projection/`          | Projection's model answers, one file per window                       | [domain.json](../../reference/domain-json/#answers)            |
-| `cost.jsonl`           | One line per model request, from every run                            | [cost.jsonl](../../reference/cost-jsonl/)                      |
-| `uploads.json`         | The PDF's uploads to providers                                        | [uploads.json](../../reference/uploads-json/)                  |
+| File                   | What it holds                                                                                       | Reference                                                                          |
+| ---------------------- | --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `report.html`          | The results as a page to open in a browser                                                          |                                                                                    |
+| `report/`              | The report's page images and their list                                                             |                                                                                    |
+| `run.json`             | The latest run: settings, status, cost, warnings and review list                                    | [run.json](../../reference/run-json/)                                              |
+| `current.json`         | Which files hold current results, with a hash of each. Don't edit or delete it                      | [Damaged or leftover files](../reruns/#damaged-or-leftover-files)                  |
+| `pdf_facts.json`       | What pydelity measured in the PDF                                                                   | [pdf_facts.json](../../reference/pdf-facts-json/)                                  |
+| `pdf_survey.json`      | The survey's checked answer                                                                         | [pdf_survey.json](../../reference/pdf-survey-json/)                                |
+| `pages/`               | One page file per extracted page, such as `pages/0003.json`                                         | [Page file](../../reference/page-json/)                                            |
+| `figures/`             | An image of each figure, such as `figures/p0003-004.png`                                            | [Page file](../../reference/page-json/#itemsfigure)                                |
+| `page_breaks/`         | One verdict file per page break, such as `page_breaks/0003-0004.json`                               | [Verdict file](../../reference/page-break-json/)                                   |
+| `document.json`        | The whole PDF as one document, with its translations if any                                         | [document.json](../../reference/document-json/)                                    |
+| `assembly/`            | Assembly's model answers, one file each                                                             | [document.json](../../reference/document-json/#assembly)                           |
+| `translation/`         | Translation's model answers, one file each                                                          | [document.json](../../reference/document-json/#translation)                        |
+| `schema_proposed.json` | The domain schema the model proposed, which you can edit                                            | [Make the domain schema](../domain-schema/)                                        |
+| `schema_notes.json`    | The domain schema in use and where the document's content goes in it                                | [schema_notes.json](../../reference/schema-notes-json/)                            |
+| `schema/`              | The domain schema's model answers, one file each                                                    | [schema_notes.json](../../reference/schema-notes-json/#answer)                     |
+| `domain.json`          | The domain schema filled with the document's content                                                | [domain.json](../../reference/domain-json/)                                        |
+| `domain_coverage.json` | The document's content that the values in `domain.json` account for, and the content they leave out | [domain_coverage.json](../../reference/domain-coverage-json/)                      |
+| `projection/`          | Projection's model answers, one file per window                                                     | [domain.json](../../reference/domain-json/#answers)                                |
+| `cost.jsonl`           | One line per model response, from every run                                                         | [cost.jsonl](../../reference/cost-jsonl/)                                          |
+| `cost_state.json`      | Each model request sent and whether its cost is known                                               | [Requests with an unknown cost](../costs/#requests-with-an-unknown-cost)           |
+| `uploads.json`         | The uploads of the whole PDF to providers                                                           | [uploads.json](../../reference/uploads-json/)                                      |
+| `recovered/<SHA-256>/` | The results of runs with recovery on                                                                | [Covered and concealed content](../page-extraction/#covered-and-concealed-content) |
 
 Pages in the JSON files are numbered by `page_index`, which starts at 0, so the
 PDF's first page is page 0 and its page file is `pages/0000.json`. The `pages`
 setting, the command's summary and the report number pages from 1, as a PDF
 viewer does. Each page file holds both.
 
-Each JSON file has a `schema_version`. In Python, `pydelity.load(folder)` reads
-the folder back as objects. See [Use pydelity from Python](../python/).
+Each JSON file has a `schema_version`, except `schema_proposed.json`,
+`current.json` and `cost_state.json`. In Python, `pydelity.load(folder)` reads
+the current results back as objects. See [Use pydelity from Python](../python/).
+
+## How far to trust the results
+
+The model decides what the content means, how it is grouped, the order it is
+read in and what the schema looks like. Code prepares what the model sees, keeps
+the text and sources of the answers it accepts, and checks that they fit
+together. Code can't tell whether the model read the PDF correctly.
+
+- **A clean review list is not proof.** The checks find answers that contradict
+  themselves, the document or an earlier step. A misread word, a skipped line or
+  a wrong grouping that is consistent everywhere raises no issue.
+- **Measurements are hints.** pydelity compares some answers with the PDF's
+  stored text, form fields and other measurements. Stored text can be missing or
+  wrong, above all in a scan, so a difference is something to look at, and no
+  difference proves little.
+- **A verifier is a second look.** It gives the model another chance to find and
+  fix errors. It can miss one, and it can be wrong itself. See
+  [Review answers with a verifier](../verifiers/).
+- **An empty coverage report covers one step only.** `domain_coverage.json`
+  compares `domain.json` with `document.json`, not with the PDF. Text that page
+  extraction left out is in neither, so it never shows as a gap. See
+  [The coverage report](../projection/#the-coverage-report).
+
+### Two runs can differ
+
+Independent runs with the same PDF and settings can give different results,
+since the model reads the PDF anew each time. Labels, page rotation, grouping,
+figure text, reading order, record types and field names can all change.
+
+Differences early in a run carry forward. The survey sets the labels, languages,
+page furniture and rotation that page extraction works with, and every later
+step works from the page files. So check the survey first, and correct it with
+`advanced.survey.instructions` when it is wrong.
+
+To compare two runs, match their content and cited pages. Don't rely on equal
+IDs, schema paths or field names. To keep field names fixed, give your own
+[domain schema](../domain-schema/#use-your-own-schema).
+
+### Check the results against the PDF
+
+Where accuracy matters, have a person compare the results with the original PDF:
+
+1. Open the PDF beside `report.html`. For each page, look for text, table rows,
+   marks and figure labels that no box covers.
+2. Read the extracted text of the parts you depend on, such as names, amounts,
+   dates, handwriting and checkboxes, against the page.
+3. Look at the tables and lists that run over a page break, and at the outline.
+4. For each value you use from `domain.json`, follow its citation to the unit
+   and page it came from. Check that the value is right and that it is in the
+   right field.
+5. Go through the review list and the coverage report. They show where to look
+   first.
 
 ## The report
 
 Open `report.html` in any browser. It shows:
 
-- how the run went, what it cost and its warnings
+- how the run went, which verifiers were asked for, whether recovery of
+  concealed content was on, what it cost and its warnings
 - the review list, by step, with links to each issue's page and item, page break
   or unit
 - the survey's results: page numbering, rotation, writing direction, languages,
@@ -57,7 +114,7 @@ Open `report.html` in any browser. It shows:
 - the domain schema: where it came from, what its verifier found, the schema,
   where the document's content goes in it and the model's answer
 - projection: the filled domain, its windows and objects, what its verifier
-  found and the content that nothing cites
+  found, the content that no value accounts for and the source of each value
 
 On a page that hasn't been extracted, the image shows the survey's regions and
 any form fields. On an extracted page, it shows every item as a box numbered in
@@ -93,12 +150,12 @@ and what the verifier found. Then come the outline as a nested list, and one
 card per unit in reading order, with its ID, kind, role, label, pages, container
 and section, the units a caption captions, its content, its plain version and
 translation, the page items it came from and its review issues. Page furniture,
-decisions, containers, continuation markers and the content left out as repeats
-follow, then a table of the model answers with each answer's checks, its
-verifier's review and its file. A chain joined in windows of pages has a
-`chain window` row for each window below its own row, with the window's pages,
-checks and verifier's review. Each review issue of assembly or translation links
-to its unit's card.
+decisions, containers, continuation markers, the content left out as repeats and
+any pictures whose table cell couldn't be identified follow, then a table of the
+model answers with each answer's checks, its verifier's review and its file. A
+chain joined in windows of pages has a `chain window` row for each window below
+its own row, with the window's pages, checks and verifier's review. Each review
+issue of assembly or translation links to its unit's card.
 
 Below the document, the "Domain schema" section gives the schema's source
 (proposed by the model, edited by you in `schema_proposed.json`, or yours, given
@@ -115,13 +172,14 @@ review. Each review issue of the domain schema links to the unit card it names
 and gives the box, the schema path, or the text before the first heading.
 
 Below the domain schema, the "Projection" section counts the windows, the
-objects, the verbatim strings, the places nothing cites by reason, and the
-review issues, and says what the verifier found, or that no verifier ran. Then
-come the filled domain as indented JSON, a table of the windows' answers with
-their checks, their verifier's review and their files, a table of the objects
-with the places they cite, and the places nothing cites, section by section.
-When there are any, tables of the answers sent back for a verbatim string and of
-the fields that answers gave different values follow. Each review issue of
+objects, the verbatim strings, the missing or excluded components by reason, and
+the review issues, and says what the verifier found, or that no verifier ran.
+Then come the filled domain as indented JSON, a table of the windows' answers
+with their checks, their verifier's review and their files, a table of the
+objects with the places they cite, the printed parts that no value accounts for,
+section by section, and a table of the parts that values do account for. When
+there are any, tables of the answers sent back for a verbatim string and of the
+fields that answers gave different values follow. Each review issue of
 projection gives the window, the JSON Pointer and the places it names, as its
 `details` hold them, and links each place to its unit's card.
 
@@ -163,32 +221,34 @@ so keep them together if you move or share the report.
 
 Each warning has a `code`:
 
-| Code                  | Meaning                                                                                                           |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `damaged_output`      | A saved file couldn't be read, so its step, page or answer was made again                                         |
-| `max_cost_exceeded`   | The run could go over `max_cost`                                                                                  |
-| `missing_page_files`  | Some pages have no current page file, so nothing was judged or assembled, and no domain schema was made or filled |
-| `other_pdf_in_folder` | The folder held results for another PDF, which this run replaced                                                  |
-| `probe_unavailable`   | pydelity couldn't read the PDF's bookmarks, form fields or structure tags                                         |
-| `unpriced_model`      | pydelity has no price for the model, so its costs aren't recorded                                                 |
-| `upload_fallback`     | Uploading the PDF failed, so it was sent inside each request instead                                              |
+| Code                    | Meaning                                                                                                                                        |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `damaged_output`        | A saved file couldn't be read or had been changed, so it was made again                                                                        |
+| `incomplete_accounting` | The spending history has a gap or a request with an unknown cost. See [Requests with an unknown cost](../costs/#requests-with-an-unknown-cost) |
+| `max_cost_exceeded`     | The run could go over `max_cost`                                                                                                               |
+| `missing_page_files`    | Some pages have no current page file, so nothing was judged or assembled, and no domain schema was made or filled                              |
+| `other_pdf_in_folder`   | The folder held results for another PDF, which this run replaced                                                                               |
+| `probe_unavailable`     | pydelity couldn't read the PDF's bookmarks, form fields or structure tags                                                                      |
+| `unpriced_model`        | pydelity has no price for the model, so its costs aren't recorded                                                                              |
+| `upload_fallback`       | Uploading the PDF failed, so it was sent inside each request instead                                                                           |
 
 ## The review list
 
 The review list in `run.json` holds everything a person should check: the
-survey's issues first, then each selected page's issues in page order, then each
-page break's issues in break order, then the document's, assembly's before
-translation's, then the domain schema's, then projection's. Each issue names the
-`step` (`survey`, `extraction`, `page_breaks`, `assembly`, `translation`,
-`schema` or `projection`) and the `check` that found it, the `page_index` it is
-on (or `null`), the `item_id` it is about (or `null`), a `message` and the
-values involved in `details`. For a page break, `page_index` is the page before
-the break, and the message names both pages, such as `pages 4 and 5: ...`. An
-issue that comes from a check a kept answer still fails also says why the answer
-was kept, in `left_because`: `model_kept` when the model gave the failure again
-after being told about it, and `retries_ran_out` when no retries were left. It
-is `null` on every other issue. `report.html` shows the mark after the issue's
-message. See
+survey's issues first, then the issues of each page with a current page file, in
+page order, then each page break's issues in break order, then the document's,
+assembly's before translation's, then the domain schema's, then projection's.
+Each issue names the `step` (`survey`, `extraction`, `page_breaks`, `assembly`,
+`translation`, `schema` or `projection`) and the `check` that found it, the
+`page_index` it is on (or `null`), the `item_id` it is about (or `null`), a
+`message` and the values involved in `details`. For a page break, `page_index`
+is the page before the break, and the message names both pages, such as
+`pages 4 and 5: ...`. An issue that comes from a check a kept answer still fails
+also says why the answer was kept, in `left_because`: `model_kept` when the
+model gave the failure again after being told about it, `retries_ran_out` when
+no retries were left, and `rechecked` when pydelity found the failure while
+checking a saved answer again. It is `null` on every other issue. `report.html`
+shows the mark after the issue's message. See
 [When an answer fails a check](../models-and-providers/#when-an-answer-fails-a-check).
 
 **Checks the survey's answer still fails.** pydelity checks every survey answer,
@@ -333,9 +393,9 @@ so check the break in the report to see which reading is right. See
 kind, the item gets the label `other`, and the page gets one `no_matching_label`
 issue for each such role and kind.
 
-**What assembly found.** Each of assembly's issues, except `verdict_not_applied`
-and `pages_as_text`, names its answer file in `details.file` and the answer's
-kind (`chain`, `decision`, `outline` or `plain`) in `details.kind`:
+**What assembly found.** Assembly's issues are listed below. Those that come
+from a model's answer name its file in `details.file` and the answer's kind
+(`chain`, `decision`, `outline` or `plain`) in `details.kind`:
 
 - `chain_split`: the verdicts link items that assembly couldn't join, because
   the model said they don't read as one or its answer still failed a check, so
@@ -349,8 +409,12 @@ kind (`chain`, `decision`, `outline` or `plain`) in `details.kind`:
   applied only in part, such as a piece that names content its page doesn't
   have. No answer file goes with it. `details` hold the break's `pages`, the
   `verdict` the value is in (`kept` or `decision`), its `field` and the IDs it
-  names. [Repeats and markers](../assembly/#repeats-and-markers) lists every
-  case.
+  names. See [Repeats and markers](../assembly/#repeats-and-markers).
+- `container_ancestry`: a unit or box whose enclosing boxes are incomplete, form
+  a loop, or differ between its pages. Check the box links on each page.
+- `coverage` with a `figure` in `details`: a picture that sat in a table cell on
+  its page, where assembly couldn't identify the cell in the joined table.
+  `details.source` gives the page item, row and cell it came from.
 - `pages_as_text`: the outline's request, or its verifier's, was longer than the
   model's context window with the PDF, so it went again with the document's text
   in place of the PDF. `details.agent` gives the request's role, `outliner` or
@@ -359,8 +423,8 @@ kind (`chain`, `decision`, `outline` or `plain`) in `details.kind`:
   [Large PDFs](../models-and-providers/#large-pdfs).
 - the checks a decision, the outline or a batch of plain versions still fails,
   such as `tree` or `plain_versions`, and the problems assembly's verifier found
-  when its correction wasn't used (`verifier`). For a batch of plain versions,
-  only the failures about a text the document holds go on the list.
+  when its correction wasn't used (`verifier`). A failure about an ID that a
+  batch of plain versions didn't send is listed with no page.
 
 The [assembly checks](../../reference/assembly-checks/) reference lists them
 all. See [Assemble the document](../assembly/).
@@ -368,8 +432,8 @@ all. See [Assemble the document](../assembly/).
 **What translation found.** Translation's issues are the checks a batch of
 translations or of their plain versions still fails (`translations` and
 `plain_versions`), such as a text the model gave no translation, and the
-problems translation's verifier found when its correction wasn't used. Only the
-failures about a text the document holds go on the list. See the
+problems translation's verifier found when its correction wasn't used. A failure
+about an ID the batch didn't send is listed with no page. See the
 [translation checks](../../reference/translation-checks/) reference.
 
 **What the domain schema found.** The domain schema's issues have `schema` as
@@ -396,18 +460,18 @@ a window's answer still fails (`shape`, `places`, `citations` and `verbatim`),
 the fields that two windows' answers gave different values (`values_differ`),
 each part of `domain.json`'s value that doesn't fit the domain schema
 (`domain_invalid`), each window whose answer cites none of its units
-(`window_uncited`), each section with content that `domain.json` cites in part
-or not at all (`section_uncited`), and the problems projection's verifier found
-when its correction wasn't used (`verifier`). A check's issue gives the window
-in `details.window`, the JSON Pointer of the value in the answer in
-`details.pointer`, and the places it is about in `details.places`. A
+(`window_uncited`), each section with printed content that no value in
+`domain.json` accounts for (`section_uncited`), and the problems projection's
+verifier found when its correction wasn't used (`verifier`). A check's issue
+gives the window in `details.window`, the JSON Pointer of the value in the
+answer in `details.pointer`, and the places it is about in `details.places`. A
 `values_differ` issue gives each value with its window in `details.values`, and
 a `domain_invalid` issue the JSON Pointer of the value in `domain.json`. See the
 [projection checks](../../reference/projection-checks/) reference, which gives
 each issue's `details` in full.
 
 Where a page number, a rotation or an item matters for your work, check the page
-in the report.
+in the report against the PDF.
 
 ## Page files
 
@@ -418,6 +482,9 @@ Each page file in `pages/` holds one extracted page:
   [Extract pages](../page-extraction/#what-you-get) describes them.
 - `containers`: the page's bordered or shaded boxes. Items inside one name it in
   `container`.
+- `bbox_valid` on each item and container is `false` when the model's box can't
+  be placed on the page. The report then draws no box, and a figure has no
+  image.
 - `checks`: each check's result on the kept answer, failures included
 - `hints`: each hint's differences from the kept answer, whether or not the
   review list shows them
@@ -455,7 +522,8 @@ the fourth and fifth pages.
 - `earlier_page_index` and `later_page_index`: the break's two pages
 - `verdict`: the kept verdict, which is always the first judgment's, with
   `continues`, the continuing `pieces`, the continuing `containers`, the boxes
-  given as a table on one page and a container on the other (`mismatched_boxes`)
+  given as a table on one page and a container on the other
+  (`mismatched_boxes`), the caption links to the other page (`caption_links`)
   and the `reason`. [Verify page breaks](../page-breaks/#what-you-get) describes
   them.
 - `judgment`: `model` when a model judged the break, or `no_content` when a page
@@ -491,6 +559,8 @@ runs, and written again when translation runs.
   leaves out and the contents entries and bookmarks it doesn't match
 - `containers`, `markers` and `left_out`: the boxes, the continuation markers
   and the content left out as repeats
+- `unresolved_figures`: pictures whose table cell couldn't be identified after a
+  repeat was left out
 - `decisions`: the decisions at breaks whose two verdicts differ
 - `issues`: the document's review issues, the same ones `run.json` lists
 - `assembly`: what the document was made from (`inputs`), its `fingerprint`,
@@ -576,12 +646,14 @@ written when projection runs.
   reviewed every answer
 - `inputs` and `fingerprint`: what the domain was made from
 
-`domain_coverage.json` lists, section by section, each place in the reading flow
-whose content nothing in `domain.json` cites, with its text, its pages and the
-reason: left out by the notes, placed by no entry, placed at a path the schema
-doesn't have, or sent to be filled and not cited. It also lists the fields that
-answers gave different values and the answers sent back for a verbatim string.
-See [Fill the domain schema](../projection/#the-coverage-report).
+`domain_coverage.json` lists, section by section, each printed part of the
+reading flow that no value in `domain.json` accounts for, with its place, its
+`component`, its characters (`start` and `end`), its pages and the reason.
+`support` lists the parts that values do account for, with each value's JSON
+Pointer. The file also lists the fields that answers gave different values
+(`conflicts`) and the answers sent back for a verbatim string
+(`verbatim_retries`). See
+[Fill the domain schema](../projection/#the-coverage-report).
 
 ## pdf_facts.json
 

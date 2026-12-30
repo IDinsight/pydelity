@@ -419,7 +419,8 @@ async def aproject(
     is filled in its own request, a window, cut in parts when it is long. The model
     copies or quotes the printed text and cites the places each value comes from.
     Each window's answer is saved in ``projection/``, the answers merged in
-    ``domain.json``, and the content nothing cites in ``domain_coverage.json``. A
+    ``domain.json``, and the content ``domain.json`` leaves out or holds only in part
+    is listed in ``domain_coverage.json``. A
     window's answer is reused when its printed text, the schema, the notes and
     projection's settings are unchanged, so a run after an interruption asks only
     for the windows with no saved answer. ``document_only`` and ``schema_only`` are

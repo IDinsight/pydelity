@@ -9,8 +9,10 @@ sidebar:
 
 The contents of `domain_coverage.json`.
 
-Support records identify surviving contributors. Sections list outstanding
-components and placement decisions in the reading flow.
+The report compares the values in `domain.json` with the reading flow of
+`document.json`. `support` lists the parts that a value accounts for, and
+`sections` the parts that none does. It does not compare either file with the
+PDF, so text that page extraction left out is not listed.
 
 ## `domain_coverage.json`
 
@@ -26,9 +28,10 @@ The contents of `domain_coverage.json`.
 - `schema_version` (string; required): The version of this file's schema,
   `"MAJOR.MINOR"`.
 - `sections` (list of objects ([`sections[]`](#sections)); required): Each
-  section with places that nothing cites or that are cited in part, in reading
-  order, then the text before the first heading.
-- `support` (list of objects ([`support[]`](#support)); required):
+  section with parts that no value accounts for, in reading order, then the text
+  before the first heading.
+- `support` (list of objects ([`support[]`](#support)); required): Each part of
+  the reading flow that a value or record in `domain.json` accounts for.
 - `verbatim_retries` (list of objects
   ([`verbatim_retries[]`](#verbatim_retries)); required): Each answer sent back
   because a verbatim string differed from its cited text, in window order.
@@ -54,14 +57,14 @@ The listed places of one section, or of the text before the first heading.
   level of the outline down to the section; empty for the text before the first
   heading.
 - `places` (list of objects ([`sections[].places[]`](#sectionsplaces));
-  required): The section's places that nothing cites or that are cited in part,
-  in reading order.
+  required): The parts of the section's places that no value accounts for, in
+  reading order.
 - `unit` (string or null; required): The ID of the section's heading unit;
   `None` for the text before the first heading.
 
 ## `support[]`
 
-The final value or record representing one source component.
+A value or record in `domain.json` that accounts for one part of a place.
 
 - `pages` (list of integers; required): The pages the place is printed on
   (0-based), in order.
@@ -69,13 +72,25 @@ The final value or record representing one source component.
   list entry's ID, such as `u-p0003-007.2`, a table row, such as
   `u-p0003-007/r2`, or a table cell, such as `u-p0003-007/r2/c1`. Rows and cells
   count from 0.
-- `cell` (string or null; default `null`):
+- `cell` (string or null; default `null`): For `figure_link`, the table cell
+  that holds the picture; else `None`.
 - `component` (one of `text`, `prompt`, `value`, `options`, `mark`, `checked`,
-  `figure`, `figure_link`; required):
-- `end` (integer or null; default `null`):
-- `start` (integer or null; default `null`):
-- `basis` (one of `copy`, `quote`, `value`, `record`; required):
-- `pointer` (string; required):
+  `figure`, `figure_link`; required): What the part is: `text` for words and
+  numbers, `mark` for a printed symbol, `prompt`, `value` or `options` for a
+  form field's texts, `checked` for the state of a checkbox or radio button,
+  `figure` for a picture, or `figure_link` for a picture's link to the table
+  cell that holds it.
+- `end` (integer or null; default `null`): The offset just after the part's last
+  character in the place's printed text; `None` for a part that is not text.
+- `start` (integer or null; default `null`): The offset of the part's first
+  character in the place's printed text, from 0; `None` for a part that is not
+  text.
+- `basis` (one of `copy`, `quote`, `value`, `record`; required): How the part is
+  accounted for. `copy`: the value copies the place's whole text. `quote`: the
+  value quotes these characters. `value`: the answer names the place as the
+  value's source. `record`: the value was matched to a place its record cites.
+- `pointer` (string; required): The JSON Pointer of the value or record in
+  `domain.json`'s `value`.
 
 ## `verbatim_retries[]`
 
@@ -104,7 +119,7 @@ One of the values that answers gave for a field.
 
 ## `sections[].places[]`
 
-A place of the reading flow that `domain.json` cites only in part, or not.
+One part of a place that no value in `domain.json` accounts for.
 
 - `pages` (list of integers; required): The pages the place is printed on
   (0-based), in order.
@@ -112,22 +127,36 @@ A place of the reading flow that `domain.json` cites only in part, or not.
   list entry's ID, such as `u-p0003-007.2`, a table row, such as
   `u-p0003-007/r2`, or a table cell, such as `u-p0003-007/r2/c1`. Rows and cells
   count from 0.
-- `cell` (string or null; default `null`):
+- `cell` (string or null; default `null`): For `figure_link`, the table cell
+  that holds the picture; else `None`.
 - `component` (one of `text`, `prompt`, `value`, `options`, `mark`, `checked`,
-  `figure`, `figure_link`; required):
-- `end` (integer or null; default `null`):
-- `start` (integer or null; default `null`):
+  `figure`, `figure_link`; required): What the part is: `text` for words and
+  numbers, `mark` for a printed symbol, `prompt`, `value` or `options` for a
+  form field's texts, `checked` for the state of a checkbox or radio button,
+  `figure` for a picture, or `figure_link` for a picture's link to the table
+  cell that holds it.
+- `end` (integer or null; default `null`): The offset just after the part's last
+  character in the place's printed text; `None` for a part that is not text.
+- `start` (integer or null; default `null`): The offset of the part's first
+  character in the place's printed text, from 0; `None` for a part that is not
+  text.
 - `destinations` (list of objects
   ([`sections[].places[].destinations[]`](#sectionsplacesdestinations));
   required): Each piece's route when placement failed or the pieces disagree.
 - `entry_reason` (string or null; required): For a place left out, the reason
   its entry in the notes gives; else `None`.
-- `path` (string or null; required):
+- `path` (string or null; required): The domain schema path its entry in the
+  notes gives; `None` for a place left out or not placed.
 - `reason` (one of `left_out`, `not_placed`, `unknown_path`, `uncited`,
-  `partly_cited`; required): Why this component is missing or incomplete.
-- `text` (string; required): The place's printed text.
-- `window` (string or null; required): For a place sent to be filled that
-  nothing cites or that is cited in part, its window; else `None`.
+  `partly_cited`; required): Why the part is missing. `left_out`: the notes
+  leave the place out. `not_placed`: no entry of the notes places it, or its
+  pieces lead to different places. `unknown_path`: its entry names no node of
+  the domain schema. `uncited`: it was sent to be filled and no value covers any
+  part of the place. `partly_cited`: it was sent to be filled and values cover
+  other parts of the place.
+- `text` (string; required): The place's whole printed text.
+- `window` (string or null; required): The window a place was sent in to be
+  filled; `None` for a place left out, not placed or with an unknown path.
 
 ## `verbatim_retries[].failures[]`
 
@@ -189,8 +218,11 @@ A place in `document.json` that a value came from, with its pages.
 
 The mapping decision for one piece of an unplaced unit.
 
-- `page_index` (integer; required):
-- `path` (string or null; required):
-- `reason` (string or null; required):
+- `page_index` (integer; required): The page the piece is on (0-based).
+- `path` (string or null; required): The domain schema path its entry in the
+  notes gives, or `None` when it has no entry or the entry leaves it out.
+- `reason` (string or null; required): Why the piece is left out or has no
+  place, when a reason is known.
 - `status` (one of `placed`, `left_out`, `not_placed`, `unknown_path`;
-  required):
+  required): Whether the notes place the piece, leave it out, give it no place
+  or name a path that is not in the domain schema.

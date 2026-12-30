@@ -80,6 +80,14 @@ maximum.
 
 ## What is sent to the provider
 
+The survey, assembly's outline and the domain schema send the original PDF file,
+with everything stored in it, to their step's provider. This includes text under
+a black box, hidden layers and form values that the pages don't show. It holds
+whether recovery of concealed content is on or off. pydelity removes nothing
+from the PDF, so take out anything your provider must not receive before you run
+it. See
+[Covered and concealed content](../page-extraction/#covered-and-concealed-content).
+
 For the survey, pydelity sends the provider:
 
 - the PDF itself
@@ -105,18 +113,21 @@ For page extraction, each request extracts one page and carries:
 - hints about the page, which the image overrides: the writing direction the
   survey found, the page's repeated lines with their stored text and what the
   survey found each one to be, such as page furniture, and its fillable form
-  fields, if it has any, with their stored values
-- the page's stored lines as a spelling guide, when its stored text is readable
-  and `advanced.extraction.spelling_guide` is on. See
+  fields, if it has any, with the values that show on the page
+- the stored lines that show on the page as a spelling guide, when its stored
+  text is readable and `advanced.extraction.spelling_guide` is on. See
   [The spelling guide](../page-extraction/#the-spelling-guide).
 - your `advanced.extraction.instructions`, if you set them
+- with recovery on, a second image of the page that shows covered content, when
+  pydelity can make one
 - with page extraction's verifier on, a second request with the extraction to
-  review, the checks it still fails and its differences from the hints
+  review, the checks it still fails, its differences from the hints, and copies
+  of the page with the answer's boxes outlined and numbered
 
 Page extraction doesn't send the PDF. Of the text stored in the PDF, it sends
-the page's repeated lines, its form fields' values and, with the spelling guide,
-the page's stored lines. The verifier's request also quotes the stored lines
-that a text difference is about.
+only text that shows on the page: its repeated lines, its form fields' values
+and, with the spelling guide, its stored lines. The verifier's request also
+quotes the stored lines that a text difference is about.
 
 For page-break verification, each request carries one break:
 
@@ -190,8 +201,12 @@ table cell and box. No other request carries styles or colors. With `styles`
 off, the default, no request mentions them. See
 [Styles and fills](../page-extraction/#styles-and-fills).
 
-No request asks a model to change its answer to match a hint. Run with
-`--verbose` to see the text sent with the survey.
+No request asks a model to change its answer to match a hint. `summary` in
+`pdf_facts.json` holds the measurements sent with the survey.
+
+With recovery on, content that page extraction recovers from under covered areas
+becomes part of the page files. Every later step then sends it to its provider
+like any other text.
 
 ## How long the provider keeps your PDF
 
@@ -204,7 +219,7 @@ provider, and uploads the PDF to the other provider when they don't. The domain
 schema's requests do the same with the domain schema's provider. When the survey
 reads the PDF in page ranges, it uploads a PDF of each range's pages too, named
 after the PDF and the range's page indexes, such as
-`document-pages-0000-0049.pdf`, and records each upload in `uploads.json`. Page
+`document-pages-0000-0049.pdf`. `uploads.json` doesn't list these. Page
 extraction, page-break verification and assembly's other requests send their
 page images inside each request and upload nothing, and translation and
 projection send only text.
@@ -232,9 +247,9 @@ above stops the run before anything is sent, with an error that names
 `advanced.uploads.expiry_hours`. Google deletes every upload after 48 hours and
 takes no other time, so an upload to Google is kept 48 hours whatever
 `expiry_hours` says. To remove an upload sooner, delete it in your provider's
-console or through its files API, using the `file_id` in `uploads.json`. For
-Google, `file_id` is the file's URI. Uploads count toward your organization's
-file storage with the provider.
+console or through its files API, using the `file_id` in `uploads.json`. Find
+the uploads of page ranges by their names. For Google, `file_id` is the file's
+URI. Uploads count toward your organization's file storage with the provider.
 
 Google prepares each uploaded file before a request can use it. pydelity waits
 for that, for up to the step's `request_timeout_seconds`.
@@ -354,12 +369,13 @@ Some runs still stop with an error, and the command exits with code 1:
 A rejected request reports no usage, so it adds nothing to `cost.jsonl`. Each
 range, window or text request is held to `max_cost` on its own before it is
 sent, and `cost.jsonl` names a range's pages or a window's page indexes in its
-`target`. The cost estimate doesn't know that a request will be cut or sent as
-text, so it still prices the whole PDF and every page image. A rerun with
-unchanged inputs reuses the survey, the chains, the outline and the domain
-schema made this way, and asks the model nothing for them. Ranges and windows
-are not saved one by one, so a run that stops part way through them asks for all
-of them again.
+`target`. The cost estimate prices the whole PDF and every page image, and names
+the possible split as a reason the request count can grow. When a request is cut
+or sent as text, pydelity estimates the smaller requests again and checks
+`max_cost` before it sends them. A rerun with unchanged inputs reuses the
+survey, the chains, the outline and the domain schema made this way, and asks
+the model nothing for them. Ranges and windows are not saved one by one, so a
+run that stops part way through them asks for all of them again.
 
 ## Failed requests and retries
 
@@ -400,11 +416,17 @@ at once.
 
 A request that times out on pydelity's side may still finish at the provider,
 and the provider may still bill it. pydelity never sees what such a request
-used, so it is missing from `cost.jsonl`. With retries, each timed-out attempt
+used, so it has no line in `cost.jsonl`. With retries, each timed-out attempt
 can add cost of this kind. The same goes for requests still in flight when a run
-stops. A streamed request that stops after its answer has started is recorded in
+stops. pydelity keeps such a request in `cost_state.json` with an unknown cost,
+and later runs with `max_cost` set then ask before they send more. See
+[Requests with an unknown cost](../costs/#requests-with-an-unknown-cost). A
+streamed request that stops after its answer has started is recorded in
 `cost.jsonl` with the tokens the provider reported until then, and the provider
 may bill more. If you see timeouts, check your provider's usage page.
+
+An SDK retry repeats the same request. It is separate from a check retry, which
+sends an answer back to the model with its problems listed.
 
 ## When an answer fails a check
 
@@ -449,27 +471,33 @@ Each check a kept answer still fails goes on the review list. The issue's
   being told about it.
 - `retries_ran_out`: any other failure. The answer was kept because no retries
   were left.
+- `rechecked`: pydelity found the failure later, when it checked a saved answer
+  again. A strict failure found this way sends the request once more. A failure
+  that already used up its retries isn't asked about again.
 
 `report.html` shows "(kept as the model gave it)" or "(kept with no retries
-left)" after the issue's message. Each failure in the answer's saved checks,
-such as a page file's `checks`, has the same `left_because`. A hint difference
-never sends an answer back, so its `left_because` is `null`.
+left)" after the issue's message, or says that the failure was found on a local
+recheck. Each failure in the answer's saved checks, such as a page file's
+`checks`, has the same `left_because`. A hint difference never sends an answer
+back, so its `left_because` is `null`.
 
 These failures are not strict:
 
-| Step                    | Check         | Failure that is not strict                                                                                                                                   |
-| ----------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Page extraction         | `content`     | A table with no text in any cell, and a table row that is one cell across every column holding a heading line followed by lines that start with list markers |
-| Page extraction         | `boxes`       | Two items with the same box                                                                                                                                  |
-| Page extraction         | `containers`  | An item or container outside its container's box                                                                                                             |
-| Page extraction         | `captions`    | A caption that names no item                                                                                                                                 |
-| Page-break verification | `joins`       | A `continue_entry` piece that starts in a list entry with its own number or bullet                                                                           |
-| Page-break verification | `header_rows` | A repeated header row that matches no row of the earlier table                                                                                               |
-| Page-break verification | `repeats`     | A repeated item, or a `repeat` cell, whose text matches no text on the earlier page                                                                          |
-| Page-break verification | `markers`     | A continuation marker that isn't in the text that carries it                                                                                                 |
-| Domain schema           | `enums`       | An enum value that isn't printed in the document                                                                                                             |
-| Domain schema           | `reach`       | A record type that no entry reaches                                                                                                                          |
-| Projection              | `shape`       | A record that lacks a key field, or a required property that only its window can give                                                                        |
+| Step                    | Check           | Failure that is not strict                                                                                                                                   |
+| ----------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Page extraction         | `content`       | A table with no text in any cell, and a table row that is one cell across every column holding a heading line followed by lines that start with list markers |
+| Page extraction         | `boxes`         | Two items with the same box                                                                                                                                  |
+| Page extraction         | `containers`    | An item or container outside its container's box                                                                                                             |
+| Page extraction         | `captions`      | A caption that names no item on its page and sets no `caption_of_page`                                                                                       |
+| Page-break verification | `caption_links` | A caption link that disagrees with page extraction's `caption_of_page`                                                                                       |
+| Page-break verification | `joins`         | A `level_change` that goes back out too far                                                                                                                  |
+| Page-break verification | `joins`         | A `continue_entry` piece that starts in a list entry with its own number or bullet                                                                           |
+| Page-break verification | `header_rows`   | A repeated header row that matches no row of the earlier table                                                                                               |
+| Page-break verification | `repeats`       | A repeated item, or a `repeat` cell, whose text matches no text on the earlier page                                                                          |
+| Page-break verification | `markers`       | A continuation marker that isn't in the text that carries it                                                                                                 |
+| Domain schema           | `enums`         | An enum value that isn't printed in the document                                                                                                             |
+| Domain schema           | `reach`         | A record type that no entry reaches                                                                                                                          |
+| Projection              | `shape`         | A record that lacks a key field, or a required property that only its window can give                                                                        |
 
 Every other failure is strict. Every failure of the survey, assembly and
 translation is strict, so their answers go back until they pass or retries run

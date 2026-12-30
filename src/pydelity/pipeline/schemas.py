@@ -250,7 +250,8 @@ class RunResult(BaseModel):
     """The output folder."""
 
     pages: list[PageFile]
-    """Page files, in page order. A run returns its selected pages that have one.
+    """Page files, in page order. A run returns every page file that is current after
+    it, including those of pages it did not select.
     `pydelity.load` returns the page files made from the PDF in ``pdf_facts.json``,
     and none when the folder has no ``pdf_facts.json``."""
 

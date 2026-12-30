@@ -44,6 +44,11 @@ line above footnotes, are left out. A field's `prompt`, its printed label or
 question, keeps the symbols printed with it, such as a pointer to the entry
 space.
 
+A figure's `text` holds all the legible text printed inside it, in every panel:
+titles, legends, axis labels and tick values. A heading or caption printed
+beside the figure is an item of its own. Models can still leave labels out of a
+dense figure, and no check finds that, so compare such figures with the page.
+
 A figure's `language` is the language of the text printed inside it. Its
 description has its own language in `description_language`, the language the
 model wrote the description in. The two can differ, such as an Arabic
@@ -55,6 +60,26 @@ list, is a figure item of its own, after its table in reading order. Its
 from 0, of the row in the table (`row`) and of the cell in that row (`cell`). A
 row counts only the cells it lists, not those another cell's span covers. Every
 other figure has `cell` set to `null`.
+
+Handwriting or typing that runs across the ruled lines of a table stays in the
+cells it was written in. The table's `readings` then gives the whole answer once
+more, as pieces in writing order, each with its row, cell and text. Printed
+options, marks and separate answers stay out of it. `readings` is empty for
+other tables.
+
+A form field's `field` has these parts:
+
+- `field_type`: `text`, `checkbox`, `radio`, `choice` or `signature`
+- `prompt`: its printed label or question, with the symbols and units of
+  measurement printed on either side of the entry space
+- `value`: what is written or typed in it, or `null` when it is blank
+- `checked`: `true` or `false` for a checkbox or radio button, and `null` for
+  other fields. An unchecked box is recorded as `false`.
+- `options`: the printed choices of a `choice` field
+- `fillable_name`: the name of the PDF's fillable field it matches, or `null`
+
+A box to fill in that sits inside a table cell or a list entry can stay part of
+that cell's or entry's text, with its mark as printed, such as `[X]`.
 
 Bordered or shaded boxes on the page are recorded as containers. Items inside a
 box keep their own kind and role and name the box they sit in. With `styles` on,
@@ -71,6 +96,11 @@ its `caption_of` lists only the items it also names on its own page, or is
 `null`. Every other item has `caption_of_page` set to `null`. Page extraction
 reads one page at a time, so page-break verification links such a caption to its
 item. See [Captions across a break](../page-breaks/#captions-across-a-break).
+
+Headings come from how a line works on its page, not from its size alone. The
+model gives a heading item for each line that titles what follows it, and
+assembly's outline decides later which headings start a section and at what
+level.
 
 A line that titles a section of the document is a heading, not a caption, even
 when all its section holds is one table or figure and the line names it, such as
@@ -110,7 +140,8 @@ Paused after the new survey. Check pdf_survey.json and report.html, then run pyd
 Page extraction reads the survey's results for every page: which way the text
 runs, how far to turn the page, the labels to use and which repeated lines are
 page furniture. If the survey got one of these wrong, every page that depends on
-it can come out wrong too, and page extraction costs more than the survey. Open
+it can come out wrong too, and so can every later step. Two surveys of the same
+PDF can also choose different labels or a different rotation. Open
 `report.html`, check the survey's results and its review issues, then run the
 same command again. The next run reuses the survey and goes on to page
 extraction.
@@ -277,13 +308,15 @@ It doesn't redo the survey.
 
 ## The spelling guide
 
-When a page's stored text is readable, page extraction sends the page's stored
-lines with its request as a spelling guide, in the order the PDF stores them. A
-page's stored text is readable when its `text.quality` in `pdf_facts.json` is
-`good`, which means the page has stored characters and few of them are control,
-private-use, unassigned or replacement characters. The guide leaves those
-characters out. It writes ligatures and other presentation forms as plain
-characters, such as "ﬁ" as "fi", so an answer never copies them.
+When a page's stored text is readable, page extraction sends the stored lines
+that show on the page with its request as a spelling guide, in the order the PDF
+stores them. Text that doesn't show, such as the invisible text layer of an OCR
+scan, is never sent as a guide. A page's stored text is readable when its
+`text.quality` in `pdf_facts.json` is `good`, which means the page has stored
+characters and few of them are control, private-use, unassigned or replacement
+characters. The guide leaves those characters out. It writes ligatures and other
+presentation forms as plain characters, such as "ﬁ" as "fi", so an answer never
+copies them.
 
 The page image decides what the page holds: its content, layout and reading
 order, the order of the letters in each word, how many symbols there are, and
@@ -320,11 +353,10 @@ result = await pydelity.arun(
 )
 ```
 
-Set it in a config file or from Python. It has no command-line option. Each page
-file records the value it was made with, so changing it extracts every selected
-page again. It doesn't redo the survey. The guide's lines and its rules add to
-each request's size, and the estimate counts them. See
-[The estimate](../costs/#the-estimate).
+Set it in a config file or from Python. It has no command-line option. Changing
+it extracts again only the selected pages that have guide lines to send. It
+doesn't redo the survey. The guide's lines and its rules add to each request's
+size, and the estimate counts them. See [The estimate](../costs/#the-estimate).
 
 ## Styles and fills
 
@@ -385,14 +417,14 @@ printed in bold on a red background:
     {
       "bold": true,
       "color": null,
-      "end": 16,
+      "end": 9,
       "italic": false,
       "start": 0,
       "strikethrough": false,
       "underline": false
     }
   ],
-  "text": "CRITICAL ILLNESS"
+  "text": "LOW STOCK"
 }
 ```
 
@@ -409,9 +441,9 @@ translation, the domain schema and projection keep the styles, so they reach
 and [domain.json](../outputs/#domainjson).
 
 Each page file records the setting it was made with, so changing `styles`
-extracts every selected page again, and every later step runs again on the new
-page files. It doesn't redo the survey. With `styles` off, page files have no
-runs and no fills, and no request asks for them.
+extracts every selected page again. Later steps ask again only where the new
+page files change what they send. It doesn't redo the survey. With `styles` off,
+page files have no runs and no fills, and no request asks for them.
 
 ## How a page is read
 
@@ -429,12 +461,13 @@ For each page, pydelity:
    page's own content. The request also carries the survey's labels and some
    hints about the page: the writing direction the survey found, the page's
    repeated lines with their stored text and what the survey found each one to
-   be, and the fillable form fields on the page with their stored values. A
-   hidden form field, whose box has no width or height, is left out. When the
-   page's stored text is readable, the request also carries its stored lines as
-   a spelling guide. See [The spelling guide](#the-spelling-guide). The hints
-   and the guide come from the survey and the PDF's stored data, which can be
-   wrong, so the model gives what the image shows where they disagree.
+   be, and the page's named fillable form fields, with the values and marks that
+   show on the page. Push buttons and fields that are hidden, covered, protected
+   as passwords or off the page are left out. When the page's stored text is
+   readable, the request also carries its stored lines as a spelling guide. See
+   [The spelling guide](#the-spelling-guide). The hints and the guide come from
+   the survey and the PDF's stored data, which can be wrong, so the model gives
+   what the image shows where they disagree.
 3. Checks the answer in code, and sends it back to the model with the failed
    checks listed, up to `advanced.extraction.check_retries` times (2 by
    default). An answer that gives again only failures that are not strict, as
@@ -443,7 +476,10 @@ For each page, pydelity:
    never sent back.
 4. With the verifier on, sends the same images, the answer, the checks it still
    fails and its differences from the hints to the verifier, a second request to
-   the same model, which reviews the page against its image.
+   the same model, which reviews the page against its image. It also gets copies
+   of the page with a numbered outline around each item and container, and a
+   legend for the numbers. It judges the content from the clean image and the
+   boxes from the marked copies.
 5. Turns each box back into points on the page as displayed, cuts out each
    figure as an image and writes the page file. Each figure's image takes a
    12-point margin on every side of its box, within the page, so a box drawn a
@@ -485,16 +521,18 @@ both.
 
 **Checks** test the answer against itself, the survey's labels and the page:
 that every label fits the survey's labels and the item's role and kind, that
-each item holds the content its kind needs, that every item with text and every
-figure's description has a valid language tag, that boxes are well formed, sit
-on the page and aren't shared, that containers and captions point at items that
-exist, that only a caption names a table or figure on the page before or after,
-and that a figure shown in a table cell names a table on the page and a row and
-cell that table has. A table row that is one cell across every column, holding a
-heading line followed by lines that start with list markers, fails the `content`
-check, since a box whose content runs down the page is a container. An answer
-that fails a check goes back to the model with the failures listed, under the
-rule in
+each item holds the content its kind needs, that a table's cells and spans fill
+its grid, that only checkboxes and radio buttons have a `checked` state and only
+`choice` fields have options, that a table's `readings` match the cells they
+name, that every item with text and every figure's description has a valid
+language tag, that boxes are well formed, sit on the page and aren't shared,
+that containers and captions point at items that exist, that only a caption
+names a table or figure on the page before or after, and that a figure shown in
+a table cell names a table on the page and a row and cell that table has. A
+table row that is one cell across every column, holding a heading line followed
+by lines that start with list markers, fails the `content` check, since a box
+whose content runs down the page is a container. An answer that fails a check
+goes back to the model with the failures listed, under the rule in
 [When an answer fails a check](../models-and-providers/#when-an-answer-fails-a-check).
 pydelity puts each check the kept answer still fails on the review list and goes
 on with the run.
@@ -506,9 +544,10 @@ survey found:
   found
 - `artifacts`: whether each repeated line the survey found to be page furniture
   sits in an item with role `artifact`
-- `form_fields`: whether each of the page's fillable form fields has a field
-  item that names it, with the value the PDF stores. A hidden field, whose box
-  has no width or height, isn't compared.
+- `form_fields`: whether as many field items name each fillable form field as
+  the page has, with the same values or marks where the page shows them clearly,
+  and whether a field item names a field the page doesn't have. A fillable field
+  inside a table cell can be listed when the answer keeps it as the cell's text.
 - `text_dropped` and `text_added`: lines of the PDF's stored text that the
   answer doesn't have, and lines of the answer that the stored text doesn't
   have. See
@@ -558,8 +597,11 @@ correction was kept. With the verifier on, its request quotes the stored lines
 each difference is about, and the page image decides whether the answer is
 wrong.
 
-Pages whose stored text is missing, garbled or mostly unlike the answer skip the
-comparison, and the page file's `text_comparison` says why.
+Only stored text that shows on the page is compared. Pages whose stored text is
+missing, invisible, garbled or mostly unlike the answer skip the comparison, and
+the page file's `text_comparison` says why. A scan, with or without an OCR text
+layer, gets `no_text_layer`. On such a page nothing measured can point to a line
+the model left out, so read it against the PDF.
 
 A line the PDF stores twice in the same place is read once, so an answer that
 gives it once has no `text_dropped` difference. A line printed in two places on
@@ -631,9 +673,115 @@ The comparison leaves out:
   background
 - pictures the PDF draws as vector graphics rather than placing as an image
 
-It uses each image's whole placement, not the part a clipping path shows, so a
-cropped picture can be listed although a figure covers what shows of it. Like
-the other hints, a difference never sends the answer back.
+Images that the PDF crops, hides or covers are left out too. Like the other
+hints, a difference never sends the answer back.
+
+## Boxes that can't be placed
+
+A model can give a box that makes no sense, such as one with no area or one off
+the page. When the answer is kept anyway, the item's `bbox` is the whole page,
+`bbox_valid` is `false`, and a figure gets no image (`crop` is `null`). A link
+to a container that doesn't exist or loops back is recorded in
+`container_status` as `broken`, and a figure's link to a table cell that doesn't
+exist is dropped. The item's content is kept, and each problem goes on the
+review list.
+
+## Covered and concealed content
+
+A PDF can store content that its pages don't show, such as words under a black
+box, text drawn in white or a hidden layer. By default, pydelity doesn't try to
+recover content that someone concealed on purpose. Page extraction reads images
+of the pages as displayed. Stored text and form values that don't show on the
+page are left out of the hints, the spelling guide and the text comparison.
+
+This is not redaction. The original PDF, with everything stored in it, still
+goes to the provider for the survey, assembly's outline and the domain schema,
+and for their verifiers. Their instructions tell the model to use only what the
+pages show, but pydelity can't check that it does. pydelity doesn't identify
+redactions and doesn't remove anything from the PDF. If your provider must not
+receive some content, remove it from the PDF before you run pydelity.
+
+Every run logs this notice, and the report repeats it:
+
+```text
+Recovery of intentionally concealed content is off. Some steps still send the original PDF to their providers. pydelity neither identifies redactions nor sanitizes the PDF.
+```
+
+### Allow recovery for one PDF
+
+Turn recovery on only when you're allowed to read the concealed content and to
+send it to your providers.
+
+| Where        | Allow                           | Forbid                           |
+| ------------ | ------------------------------- | -------------------------------- |
+| Command line | `--recover-obscured` (`-ro`)    | `--no-recover-obscured` (`-nro`) |
+| Python       | `recover_obscured=True`         | `recover_obscured=False`         |
+| Config file  | `recover_obscured: "<SHA-256>"` | `recover_obscured: false`        |
+
+The command-line option and the Python argument apply to one run and to the PDF
+it opens. Both replace the config file's value for that run. Giving both
+command-line options is an error.
+
+A config file can be reused for another PDF, so it must name the PDF by its
+SHA-256 digest. `true` is an error there. When the digest belongs to another
+PDF, the run stops with a settings error before any request. `pdf_facts.json`
+gives the digest, and so does `measure`:
+
+```python
+import pydelity
+
+# Measuring calls no model and needs no API key.
+facts = await pydelity.ameasure("document.pdf")
+print(facts.pdf.sha256)
+```
+
+```yaml
+# In a config file. Replace [PDF_SHA256] with the 64-character digest.
+recover_obscured: "[PDF_SHA256]"
+```
+
+No other setting turns recovery on. `--yes`, `--overwrite`, `--verify` and going
+over `max_cost` don't.
+
+### What recovery does
+
+For each page you extract, pydelity looks for drawing that something later in
+the page covers. When it can isolate that drawing, the page's request and its
+verifier's carry a second image of the same page that shows it. The model still
+reads the displayed page first, and reads covered content only where it is
+legible. The second image is never sent for a neighboring page. A black mark in
+a scanned image has nothing stored under it, so there is nothing to recover.
+
+`inputs.supplement.status` in each page file says what happened: `present` when
+the second image was sent, `absent` when there was nothing to isolate, `failed`
+when the image couldn't be made, and `off` when recovery was off. After
+`failed`, the page is read from the displayed page only. The next run with
+recovery on tries to make the image again and extracts the page again if it can.
+
+### Where recovered results go
+
+Results made with recovery on go in their own folder, `recovered/<SHA-256>/`,
+inside the output folder. Results made with it off stay in the output folder
+itself, and neither replaces the other. An edit to `schema_proposed.json` in one
+doesn't change the other. `cost.jsonl`, `cost_state.json` and `uploads.json`
+stay in the output folder and count both.
+
+To read recovered results in Python, give `load` the digest:
+
+```python
+import pydelity
+
+digest = pydelity.load("pydelity-output/document").facts.pdf.sha256
+result = pydelity.load("pydelity-output/document", recover_obscured=digest)
+```
+
+### Where recovered content can reach
+
+Recovered content becomes part of the page file, and every later step works from
+the page files. It can therefore reach the provider of each later step, that
+provider's prompt cache, the files in `recovered/<SHA-256>/` and the report
+there. Turning recovery off later doesn't delete those files or take back
+anything a provider has already received.
 
 ## Pages run at the same time
 

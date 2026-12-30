@@ -14,9 +14,9 @@ with the verifier's review when projection's verifier is on. Code merges the kep
 answers into one tree and writes it to ``domain.json`` (`DomainFile`): the filled
 instance in ``value``, and beside it each object's ID, key path and citations and each
 verbatim string's citations, styles and fill. ``domain_coverage.json``
-(`DomainCoverageFile`) lists the document's content that nothing in ``domain.json``
-cites, the answers sent back for a verbatim string, and the fields two answers gave
-different values.
+(`DomainCoverageFile`) lists the document's content that ``domain.json`` accounts for,
+the content it leaves out or holds only in part, the answers sent back for a verbatim
+string, and the fields two answers gave different values.
 
 Output models accept fields they do not know, so a file written by a newer pydelity
 with the same major ``schema_version`` still loads.
@@ -75,8 +75,7 @@ type ProjectionAgent = Literal["projector", "verifier"]
 
 # Why the coverage report lists a place: its entry in the notes leaves it out, no entry
 # places it, its entry names no node of the domain schema, it was sent to be filled and
-# nothing in ``domain.json`` cites it, or the values that cite it leave out one of its
-# words.
+# no value covers any part of it, or values cover only other parts of it.
 type UncitedReason = Literal[
     "left_out", "not_placed", "unknown_path", "uncited", "partly_cited"
 ]
@@ -92,9 +91,18 @@ class _Destination(_Output):
     """The mapping decision for one piece of an unplaced unit."""
 
     page_index: int
+    """The page the piece is on (0-based)."""
+
     path: str | None
+    """The domain schema path its entry in the notes gives, or ``None`` when it has no
+    entry or the entry leaves it out."""
+
     reason: str | None
+    """Why the piece is left out or has no place, when a reason is known."""
+
     status: PlacementOutcome
+    """Whether the notes place the piece, leave it out, give it no place or name a path
+    that is not in the domain schema."""
 
 
 def _occurrence(value: object) -> tuple[object, int]:
@@ -133,16 +141,31 @@ class ConflictValue(_Output):
 
 
 class CoverageComponent(Citation):
-    """One source component, with offsets in the place's printed text."""
+    """One part of a place, with offsets in the place's printed text."""
 
     cell: str | None = None
+    """For ``figure_link``, the table cell that holds the picture; else ``None``."""
+
     component: Component
+    """What the part is: ``text`` for words and numbers, ``mark`` for a printed symbol,
+    ``prompt``, ``value`` or ``options`` for a form field's texts, ``checked`` for the
+    state of a checkbox or radio button, ``figure`` for a picture, or ``figure_link``
+    for a picture's link to the table cell that holds it."""
+
     end: int | None = None
+    """The offset just after the part's last character in the place's printed text;
+    ``None`` for a part that is not text."""
+
     start: int | None = None
+    """The offset of the part's first character in the place's printed text, from 0;
+    ``None`` for a part that is not text."""
 
 
 class CoveragePlace(CoverageComponent):
-    """A place of the reading flow that ``domain.json`` cites only in part, or not."""
+    """One part of a place that no value in ``domain.json`` accounts for.
+
+    A place has one entry for each part that is missing.
+    """
 
     destinations: list[_Destination]
     """Each piece's route when placement failed or the pieces disagree."""
@@ -151,16 +174,23 @@ class CoveragePlace(CoverageComponent):
     """For a place left out, the reason its entry in the notes gives; else ``None``."""
 
     path: str | None
+    """The domain schema path its entry in the notes gives; ``None`` for a place left
+    out or not placed."""
 
     reason: UncitedReason
-    """Why this component is missing or incomplete."""
+    """Why the part is missing. ``left_out``: the notes leave the place out.
+    ``not_placed``: no entry of the notes places it, or its pieces lead to different
+    places. ``unknown_path``: its entry names no node of the domain schema.
+    ``uncited``: it was sent to be filled and no value covers any part of the place.
+    ``partly_cited``: it was sent to be filled and values cover other parts of the
+    place."""
 
     text: str
-    """The place's printed text."""
+    """The place's whole printed text."""
 
     window: str | None
-    """For a place sent to be filled that nothing cites or that is cited in part, its
-    window; else ``None``."""
+    """The window a place was sent in to be filled; ``None`` for a place left out, not
+    placed or with an unknown path."""
 
 
 class CoverageSection(_Output):
@@ -171,7 +201,7 @@ class CoverageSection(_Output):
     empty for the text before the first heading."""
 
     places: list[CoveragePlace]
-    """The section's places that nothing cites or that are cited in part, in reading
+    """The parts of the section's places that no value accounts for, in reading
     order."""
 
     unit: str | None
@@ -180,10 +210,16 @@ class CoverageSection(_Output):
 
 
 class CoverageSupport(CoverageComponent):
-    """The final value or record representing one source component."""
+    """A value or record in ``domain.json`` that accounts for one part of a place."""
 
     basis: Literal["copy", "quote", "value", "record"]
+    """How the part is accounted for. ``copy``: the value copies the place's whole text.
+    ``quote``: the value quotes these characters. ``value``: the answer names the place
+    as the value's source. ``record``: the value was matched to a place its record
+    cites."""
+
     pointer: str
+    """The JSON Pointer of the value or record in ``domain.json``'s ``value``."""
 
 
 class MergeConflict(_Output):
@@ -222,8 +258,10 @@ class VerbatimRetry(_Output):
 class DomainCoverageFile(_Output):
     """The contents of ``domain_coverage.json``.
 
-    Support records identify surviving contributors. Sections list outstanding
-    components and placement decisions in the reading flow.
+    The report compares the values in ``domain.json`` with the reading flow of
+    ``document.json``. ``support`` lists the parts that a value accounts for, and
+    ``sections`` the parts that none does. It does not compare either file with the
+    PDF, so text that page extraction left out is not listed.
     """
 
     conflicts: list[MergeConflict]
@@ -240,10 +278,12 @@ class DomainCoverageFile(_Output):
     """The version of this file's schema, ``"MAJOR.MINOR"``."""
 
     sections: list[CoverageSection]
-    """Each section with places that nothing cites or that are cited in part, in
-    reading order, then the text before the first heading."""
+    """Each section with parts that no value accounts for, in reading order, then the
+    text before the first heading."""
 
     support: list[CoverageSupport]
+    """Each part of the reading flow that a value or record in ``domain.json`` accounts
+    for."""
 
     verbatim_retries: list[VerbatimRetry]
     """Each answer sent back because a verbatim string differed from its cited text,

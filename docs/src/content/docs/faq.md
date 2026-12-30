@@ -46,8 +46,28 @@ measurements the same way. See
 ### What should I check in the results?
 
 Open `report.html` in the output folder and start with the review issues. They
-are the pages and answers that pydelity couldn't settle by itself. See
-[Read the outputs](../guides/outputs/).
+are the pages and answers that pydelity couldn't settle by itself. Then compare
+the parts you rely on with the original PDF: the extracted text, the tables and
+the places each value in `domain.json` cites. See
+[Check the results against the PDF](../guides/outputs/#check-the-results-against-the-pdf).
+
+### Are the results right if there are no review issues?
+
+Not always. The model decides what the content means, how it is grouped, its
+reading order and its schema. Code checks that the answers are consistent, and
+can't tell whether the model read the PDF correctly. A misread word that is
+consistent everywhere raises no issue. A verifier is another chance to find such
+mistakes, and it can miss them too. See
+[How far to trust the results](../guides/outputs/#how-far-to-trust-the-results).
+
+### Why did two runs of the same PDF give different results?
+
+The model reads the PDF anew in each independent run, so labels, grouping,
+reading order and field names can change even with the same settings. A
+difference in the survey carries into every later step. Running the same command
+again in the same output folder reuses the saved results. To keep field names
+fixed, give your own schema with `--schema`. See
+[Two runs can differ](../guides/outputs/#two-runs-can-differ).
 
 ## About page extraction
 
@@ -229,8 +249,16 @@ model copies or quotes the printed text for each string the schema marks
 `x-verbatim`, and each object cites the places in `document.json`, and the
 pages, that its content came from. Code checks each answer, for example that a
 quote is word for word in the text of its places. `domain_coverage.json` lists
-the content that nothing in `domain.json` cites, section by section, and why.
-See [Fill the domain schema](../guides/projection/).
+the content that `domain.json` leaves out or holds only in part, section by
+section, and why. See [Fill the domain schema](../guides/projection/).
+
+### Does an empty coverage report mean nothing is missing?
+
+No. The coverage report compares `domain.json` with `document.json`. Text that
+page extraction missed is in neither, so it never shows as a gap. The report
+also doesn't check that a value is right or in the right field. Compare the
+extracted pages with the PDF too. See
+[The coverage report](../guides/projection/#the-coverage-report).
 
 ### Why did my run stop after the domain schema?
 
@@ -280,6 +308,18 @@ work are `gemini-4-neon`, `gemini-4-carbon` and `gemini-4-hydrogen`, with your
 key in `GOOGLE_API_KEY`. See
 [Choose a model](../guides/models-and-providers/#choose-a-model).
 
+### Does pydelity remove hidden or redacted content before sending the PDF?
+
+No. pydelity doesn't find or remove redactions. The survey, assembly's outline
+and the domain schema send the original PDF, with anything hidden in it, even
+when recovery of concealed content is off. Remove content your provider must not
+receive before you run pydelity.
+
+Recovery is off by default. `--recover-obscured` turns it on for one run of one
+PDF. Content that page extraction then reads from under a covered area goes to
+the later steps' providers and into the output files and the report. See
+[Covered and concealed content](../guides/page-extraction/#covered-and-concealed-content).
+
 ### What does pydelity send to the provider?
 
 For the survey: the PDF, pydelity's instructions, a plain-text summary of what
@@ -288,7 +328,8 @@ them. For page extraction: an image of each page, with images of its neighboring
 pages for context (by default the page before and the page after), pydelity's
 instructions, your `advanced.extraction.instructions` if you set them, and these
 hints: the survey's results for that page, the page's repeated lines with their
-stored text, and its fillable form fields with their values. When the page's
+stored text, and its fillable form fields with the values that show on the page.
+With recovery on, it can also get a second image of the page. When the page's
 stored text is readable, it also gets the page's stored lines as a spelling
 guide. For page-break verification: images of the two pages of each break, their
 items as page extraction recorded them, pydelity's instructions, the survey's
@@ -296,11 +337,12 @@ notes on how content continues across pages and its markers of where new units
 of content start, and your `advanced.page_breaks.instructions` if you set them.
 The survey's and page extraction's verifiers, when they are on, also get the
 step's answer to review, the checks it still fails and its differences from the
-hints. Page-break verification's verifier gets the same request as the first
-judgment, sent again. For assembly: images of the pages of each chain of items
-that runs across pages, with those items and the verdicts, the whole PDF for the
-outline with the headings, contents pages, bookmarks and the survey's profile as
-hints, the document's texts for their plain versions, and your
+hints. Page extraction's also gets copies of the page with the answer's boxes
+drawn on it. Page-break verification's verifier gets the same request as the
+first judgment, sent again. For assembly: images of the pages of each chain of
+items that runs across pages, with those items and the verdicts, the whole PDF
+for the outline with the headings, contents pages, bookmarks and the survey's
+profile as hints, the document's texts for their plain versions, and your
 `advanced.assembly.instructions` if you set them. For translation: the
 document's texts and your `advanced.translation.instructions` if you set them.
 For the domain schema: the whole PDF, the document's outline, units and page
@@ -371,48 +413,51 @@ then stops with exit code 2. See
 
 It depends on the model and the PDF. Before spending anything, pydelity
 estimates a likely cost for each step it will run. For a 6-page form with the
-default model, the survey was about $0.36. Page extraction makes one request per
+default model, the survey was about $0.41. Page extraction makes one request per
 page, each with up to three page images by default, so its cost grows with the
 number of pages you select. `advanced.extraction.neighbor_pages` changes how
 many neighboring pages each request shows. See
 [Choose the neighboring pages](../guides/page-extraction/#choose-the-neighboring-pages).
 Page-break verification makes one request per page break, each with two page
 images. Assembly makes one request per chain of items that runs across pages,
-one for the outline and one per batch of texts for plain versions. Translation
-makes one request per batch of texts and, while `plain_text` is on, one per
-batch of translations for their plain versions. The domain schema makes one
-request with the whole PDF. For a 2-page form, its estimate was about $0.36.
-Projection makes one request per window, such as a top-level section of the
-outline, and its estimate for the same form was about $0.09. Turning on the
-verifiers adds a request for the survey, each page, each page break and each of
-assembly's, translation's, the domain schema's and projection's answers, which
-about doubles the cost. On the command line pydelity then asks whether to go
-ahead. In Python, `pydelity.aestimate` shows the estimate without an API key.
-See [The estimate](../guides/costs/#the-estimate).
+one for the outline and one per batch of texts for plain versions. It also makes
+one for each page break whose two judgments differ. Translation makes one
+request per batch of texts and, while `plain_text` is on, one per batch of
+translations for their plain versions. The domain schema makes one request with
+the whole PDF. For a 2-page form, its estimate was about $0.37. Projection makes
+one request per window, such as a top-level section of the outline, and its
+estimate for the same form was about $0.10. Turning on the verifiers adds a
+request for the survey, each page, each page break and each of assembly's,
+translation's, the domain schema's and projection's answers, which about doubles
+the cost. On the command line pydelity then asks whether to go ahead. In Python,
+`pydelity.aestimate` shows the estimate without an API key. See
+[The estimate](../guides/costs/#the-estimate).
 
 ### Does running it again cost money again?
 
-Not if nothing that shapes the results has changed. pydelity reuses the saved
-survey and page files and makes no model request. Changing the survey's model,
-`languages`, `advanced.survey.instructions`, or `advanced.survey.effort`,
-`check_retries` or `max_output_tokens` runs the survey again at full cost. Other
-settings, such as `max_cost` or `advanced.survey.request_timeout_seconds`, keep
-the saved survey. A page is extracted again only when something it depends on
-changes, and a page break is judged again only when one of its two page files or
-something else it depends on changes. Turning the survey's or page extraction's
-verifier on redoes the saved outputs that no verifier reviewed. Turning
-page-break verification's verifier on keeps each saved verdict and asks only for
-its second judgment. Assembly, translation, the domain schema and projection
-save each model answer, and a run asks again only about what changed. New
-translations or plain versions don't make the domain schema or projection ask
-again. See [What gets reused](../guides/reruns/#what-gets-reused).
+Usually not, if nothing that shapes the results has changed. pydelity reuses the
+saved survey and page files and makes no model request. `--overwrite` redoes and
+pays for every step again. Changing the survey's model, `languages`,
+`advanced.survey.instructions`, or `advanced.survey.effort`, `check_retries` or
+`max_output_tokens` runs the survey again at full cost. Other settings, such as
+`max_cost` or `advanced.survey.request_timeout_seconds`, keep the saved survey.
+A page is extracted again only when something it depends on changes, and a page
+break is judged again only when one of its two page files or something else it
+depends on changes. Turning the survey's or page extraction's verifier on redoes
+the saved outputs that no verifier reviewed. Turning page-break verification's
+verifier on keeps each saved verdict and asks only for its second judgment.
+Assembly, translation, the domain schema and projection save each model answer,
+and a run asks again only about what changed. New translations or plain versions
+don't make the domain schema or projection ask again. See
+[What gets reused](../guides/reruns/#what-gets-reused).
 
 ### How do I cap what a PDF can cost?
 
 Set `max_cost`. It counts everything spent in the output folder, across runs.
-When a run could go over it, the command warns you and asks whether to continue;
-with `--yes`, it continues after the warning. In Python, the run raises
-`BudgetExceededError` unless you pass `allow_over_max_cost=True`. See
+When a run could go over it, or an earlier request's cost is unknown, the
+command warns you and asks whether to continue. With `--yes`, it continues after
+the warning. In Python, the run raises `BudgetExceededError` unless you pass
+`allow_over_max_cost=True`. See
 [Set a spending limit](../guides/costs/#set-a-spending-limit).
 
 ## Running pydelity
@@ -445,7 +490,8 @@ No. `run.json` records how the run ended and why, and anything already finished
 stays saved, including every page file, verdict file and model answer of
 assembly, translation, the domain schema and projection written before the run
 stopped. Run the same command again to continue. pydelity redoes only what is
-missing. See
+missing. A request that was still open when the run stopped may be billed and
+sent again. See
 [After a run that stopped or failed](../guides/reruns/#after-a-run-that-stopped-or-failed).
 
 ### Can I run pydelity on several PDFs at once?

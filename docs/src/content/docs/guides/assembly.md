@@ -39,11 +39,11 @@ pages is one table unit. Each unit holds:
   one page (`joined`), and each page item it was made from (`pieces`), with the
   item's page, ID and box, so you can trace every unit back to the page
 - the outline headings it sits under (`section_path` and `section_path_text`)
-- the document container its first piece sits in (`container`), and for a
-  caption, the units it captions (`caption_of`), one for each part of a table or
-  figure printed in parts. A caption's units on its own page come first, then
-  the tables and figures it names on the page before or after, as the verdicts
-  link them. See
+- the document container that directly holds all its pieces (`container`), or
+  `null` when they don't share one, and for a caption, the units it captions
+  (`caption_of`), one for each part of a table or figure printed in parts. A
+  caption's units on its own page come first, then the tables and figures it
+  names on the page before or after, as the verdicts link them. See
   [Captions across a break](../page-breaks/#captions-across-a-break).
 
 A list entry's ID is its unit's ID and its position from 1, such as
@@ -63,11 +63,12 @@ across pages, these are first the pictures the model places in the cell, then
 the pictures page extraction placed in the page cells it holds (see
 [Extract pages](../page-extraction/#what-you-get)). For a table on one page,
 they are the pictures page extraction placed in that cell. Each picture stays a
-figure unit of its own, where its item is in reading order, after its table. A
-picture whose page cell a verdict leaves out as a repeat, or whose page cell the
-model puts in a list entry, is listed by no cell. A picture with role `artifact`
-is listed by its cell, and its unit sits in `furniture` unless
-`keep_page_furniture` is on.
+figure unit of its own, where its item is in reading order, after its table.
+When a verdict leaves out a page cell as a repeat, the cell that keeps its text
+lists the picture. If no such cell can be found, `unresolved_figures` records
+the picture and the page cell it came from, and a `coverage` issue goes on the
+review list. A picture with role `artifact` is listed by its cell, and its unit
+sits in `furniture` unless `keep_page_furniture` is on.
 
 Every string of the document's words is an object with the text as printed and
 what pydelity adds to it:
@@ -88,17 +89,21 @@ what pydelity adds to it:
   "pieces": [
     {
       "bbox": [72.0, 640.2, 523.3, 742.8],
+      "bbox_valid": true,
       "container": null,
       "entries": null,
       "item": "p0003-007",
-      "page_index": 3
+      "page_index": 3,
+      "status": "root"
     },
     {
       "bbox": [72.0, 72.0, 523.3, 118.4],
+      "bbox_valid": true,
       "container": null,
       "entries": null,
       "item": "p0004-001",
-      "page_index": 4
+      "page_index": 4,
+      "status": "root"
     }
   ],
   "role": "body",
@@ -109,6 +114,7 @@ what pydelity adds to it:
     "language": "en",
     "plain": "Digraphs that make the f sound (e.g. 'ph' as in elephant, 'gh' as in laugh) come next.",
     "plain_styles": [],
+    "source_languages": ["en", "en"],
     "styles": [],
     "text": "Digraphs that make the /f/ sound (e.g. 'ph' as in elephant, 'gh' as in laugh) come next.",
     "translation": null,
@@ -121,9 +127,10 @@ what pydelity adds to it:
 
 `text` is the text as printed, `language` its language from page extraction,
 `plain` its plain version and `translation` and `translation_plain` its
-translation and the translation's plain version. A figure's description has the
-language page extraction gave the description, and the text printed inside the
-figure has the figure item's language, so the two can differ. See
+translation and the translation's plain version. `source_languages` gives the
+language of each page text a joined text came from. A figure's description has
+the language page extraction gave the description, and the text printed inside
+the figure has the figure item's language, so the two can differ. See
 [Plain versions](#plain-versions) and [Translate the document](../translation/).
 
 With the `styles` setting on, `styles` holds the runs of the printed text, in
@@ -152,6 +159,8 @@ Beside the units, `document.json` holds:
   [Repeats and markers](#repeats-and-markers).
 - `markers`: the words or symbols that say content continues, such as
   "(continued)", with the unit that holds each one.
+- `unresolved_figures`: pictures whose table cell couldn't be identified after a
+  repeat was left out.
 - `decisions`: the decisions at breaks whose two verdicts differ. See
   [Breaks whose verdicts differ](#breaks-whose-verdicts-differ).
 - `issues`: assembly's and translation's review issues.
@@ -310,8 +319,10 @@ image, each break lies inside one window, and a window after the first carries
 the units of the earlier windows that go on into its pages. pydelity checks each
 window's answer with the units before it, then the whole chain as it checks any
 chain. The chain's answer file lists each window in `windows`, and `report.html`
-shows a `chain window` row for each. See
-[Large PDFs](../models-and-providers/#large-pdfs).
+shows a `chain window` row for each. The smallest window is two pages. If that
+is still too long, the run stops with a `ProviderError`, and you need a model
+with a larger context window. If one window can't be joined, the whole chain
+stays split. See [Large PDFs](../models-and-providers/#large-pdfs).
 
 The model's answer names page content only by reference, such as `p0003-007` for
 an item, `p0003-007.2` for a list entry, `p0003-007/r2` for a table row and
@@ -328,7 +339,8 @@ indentation. Code changes no other character of a copied text.
 A table that carries on is one table, with its rows in order and a row cut by
 the break merged into one row. A box that page extraction read as a table on one
 page and as a container on the other is joined into one table. The model decides
-how the columns of the parts line up.
+how the columns of the parts line up. Code doesn't check that choice. See
+[How an answer is checked](#how-an-answer-is-checked).
 
 A cell that a verdict says goes on past the break (`continuing_cells`), such as
 a label that spans the rows beside it, is one cell in the joined table. Its
@@ -364,7 +376,8 @@ starts in:
 
 - After a `new_entry` piece, the later item's first entry sits `level_change`
   levels below the entry the piece ends in, at that entry's level after its own
-  move. A piece that ends in a text item counts that item as level 0.
+  move. A text item counts as level 0, unless it carries on a list entry from an
+  earlier page. Then it keeps that entry's level.
 - After a `continue_entry` piece between two list entries, the later entry gets
   the earlier entry's level after that entry's own move.
 
@@ -422,38 +435,37 @@ Continuation markers, such as "(continued)", stay in the text as printed.
 remove them if you need to.
 
 Some values in a verdict can't be applied as they are. Assembly skips each one,
-or applies the part it can, and lists it as a `verdict_not_applied` issue:
+or applies the part it can, and lists it as a `verdict_not_applied` issue. These
+are the main cases:
 
-- a piece, a continuing container, a repeat or a marker that names an item, list
-  entry, container, row or cell its page doesn't have, or a marker that gives a
-  row without a cell or a cell without a row. A skipped piece takes its repeats
-  and markers with it.
-- a piece or a repeat that names page furniture
+- a value that names an item, list entry, row, cell or container its page
+  doesn't have, or that names page furniture
+- a piece in a verdict that says nothing continues, or pieces that compete to
+  continue the same item or cell
 - a piece whose two ends have different roles, such as a heading that ends the
-  earlier page and a list that opens the later one. Each end stays in a unit of
-  its own role, and a skipped `new_entry` piece moves no list's levels. See
+  earlier page and a list that opens the later one, or kinds that can't join.
+  Each end stays in a unit of its own. See
   [Roles across a break](../page-breaks/#roles-across-a-break).
-- a `level_change` above 1, or one that would put a list entry below level 0, so
-  the list item keeps the levels its page gives it while the piece still joins
+- a table piece whose count of repeated header rows is unknown where it is
+  needed, is larger than either table, or leaves no row to merge
+- a `level_change` above 1, or one that would put a list entry below level 0.
+  The list item keeps the levels its page gives it while the piece still joins
   the entries. See [Lists across pages](#lists-across-pages).
-- a caption link whose caption is not an item with role `caption` on one page,
-  or is the caption of an earlier link that applies, or that names no item, an
-  item twice, or an item that is not a table or figure on the other page or is
-  page furniture
-- a repeat that is also where a piece starts, which assembly keeps as content
-- more repeated header rows than the table has, so assembly leaves out only the
-  rows the table has
+- a repeat that is also where a piece starts, that can't be matched with the
+  earlier text, or that a kept caption or table cell links to. Assembly keeps
+  the text.
+- a caption link that doesn't join one caption to tables or figures on the other
+  page
 - `cell_joins` that don't give one join for each cell of the merged row, so
   assembly applies the joins of the cells that exist
-- a cell join for a later cell that a continuing cell names, which assembly
-  joins by the continuing cell's text join instead
-- a continuing cell that names a cell the earlier table doesn't have, a later
-  cell that isn't in the later table's first row after the repeated header rows,
-  or a cell that an earlier continuing cell of the piece already names
-- the text join `repeat` on a piece that continues a text or a list entry, so
-  assembly keeps both texts, joined by the separator the chain's answer gives
-- a box in two forms that names something other than a table or a container, or
-  page furniture, or that is a table on both pages
+
+A skipped piece takes its repeats and markers with it, so its content stays in
+the document. The [assembly checks](../../reference/assembly-checks/) reference
+gives the rules in full.
+
+A `container_ancestry` issue means that the boxes around a unit or box are
+incomplete, form a loop, or differ between its pages. The content is kept. Check
+the box links on the pages it names.
 
 ## Page furniture
 
@@ -486,8 +498,12 @@ heading in `outline.unmatched`. Each of these goes on the review list as a
 accounts for every heading unit, but not every contents entry or bookmark, so an
 entry that the model neither matches nor lists gets no issue.
 
-The outline's request uploads the PDF to assembly's provider, or reuses the
-upload that the survey made when both use the same provider. See
+The outline's request uploads the original PDF to assembly's provider, or reuses
+the upload that the survey made when both use the same provider. The PDF still
+holds any hidden or covered content, also when recovery is off. The instructions
+tell the model to use only what the pages display. See
+[Covered and concealed content](../page-extraction/#covered-and-concealed-content).
+See
 [How long the provider keeps your PDF](../models-and-providers/#how-long-the-provider-keeps-your-pdf).
 A document with no heading units gets an empty outline, and no request is made.
 
@@ -495,9 +511,9 @@ When the provider rejects the outline's request as longer than the model's
 context window, it goes again with no PDF. Its hints are then followed by every
 unit of the document in reading order, one line of JSON each, with the text as
 printed, and the model decides the levels from those lines. A `pages_as_text`
-issue on the review list says that the outliner saw the pages as text. When even
-that request is too long, the run stops with an `AssemblyError`. See
-[Large PDFs](../models-and-providers/#large-pdfs).
+issue on the review list says that the outliner, or its verifier, saw the pages
+as text. When even that request is too long, the run stops with an
+`AssemblyError`. See [Large PDFs](../models-and-providers/#large-pdfs).
 
 Each unit then gets its section path. `section_path` lists the IDs of the
 outline headings the unit sits under, outermost first, and `section_path_text`
@@ -535,10 +551,10 @@ to name a notation your PDF uses or marks to keep. To turn plain versions off,
 use `--no-plain-text` (`-npt`), `plain_text: false` in a config file or
 `plain_text=False` in Python. Assembly then sends no plain-version request. The
 plain versions that `document.json` already holds stay for each text whose
-characters, styles and language have not changed, unless `overwrite` is on.
-Turning plain versions on again reuses the plain versions saved in `assembly/`
-while assembly's model, settings and instructions are unchanged, and sends only
-the other texts.
+characters, styles and language have not changed, unless `overwrite` is on. This
+needs the answer files they came from. Turning plain versions on again reuses
+the plain versions saved in `assembly/` while assembly's model, settings and
+instructions are unchanged, and sends only the other texts.
 
 ## How an answer is checked
 
@@ -550,22 +566,28 @@ content is in one unit, once, and that the units keep what the verdicts say. A
 cell's `figures` may not name a picture page extraction placed in a table cell,
 since code lists those itself. For a cell that goes on past a break, they test
 page by page that it is one cell holding the label's cells from each page, and
-that its rows cover every row beside it. Code can't tell a table's columns from
-the page files, so it checks these cells by rows only. Some wrong answers that
-keep every piece's text still pass, such as a label split into two cells at a
-middle page or at a row cut by a break. Assembly's verifier is the guard there.
+that its rows cover every row beside it. It also tests that the spans form a
+valid table and that such a cell keeps to one column on each page.
+
+Code doesn't test which columns of two pages line up. When the model rebuilds a
+row cell by cell, code tests that the row holds the same cells, not their order.
+So a value can land in the wrong column, or a label can be split into two cells
+at a middle page, with no review issue. Check tables that run over a page break,
+above all when the pages have different numbers of columns. Assembly's verifier
+gives them a second look and can still miss such an error.
+
 For the outline, they test that the nodes form a tree in reading order, that
 every heading unit is a node or left out, once, and that each unmatched entry
 names a contents-page unit, entry or row, or a bookmark. For plain versions,
-they test that every text sent gets one plain version.
+they test that every text sent gets one plain version, and that no plain version
+is blank when its text has words.
 
 An answer that fails a check goes back to the model with the failures listed, up
 to `advanced.assembly.check_retries` times (2 by default). What happens when
 retries run out depends on the answer. A chain stays split. The outline and a
 decision are used, and each failure goes on the review list. A batch of plain
-versions is used, and each failure about a text the document holds goes on the
-review list. Any other failure, such as a plain version for an ID the batch
-didn't send, stays only in the answer's `checks` in `assembly.answers`.
+versions is used, and its failures go on the review list. A failure about an ID
+the batch didn't send is listed with no page.
 
 Before `document.json` is written, code checks that every piece of page content
 is in one place in the document: in a unit, in page furniture or among the
@@ -587,20 +609,28 @@ list as a `verifier` issue. See [Review answers with a verifier](../verifiers/).
 
 Each model answer is saved in `assembly/` as soon as it is accepted, in a file
 named after its kind and a fingerprint of what it was made from, such as
-`assembly/chain-3f1c0a9b2d4e5f60.json`. `document.json` is written once every
-answer is in, in one step, so a run that stops never leaves half a file.
+`assembly/chain-3f1c0a9b2d4e5f60.json`. A chain joined in windows is the
+exception. Its file is written once every window is joined, so a run that stops
+partway asks for all of that chain's windows again. `document.json` is written
+once every answer is in, in one step, so a run that stops never leaves half a
+file.
 
 The next run reuses each saved answer whose inputs are unchanged. A page
-extracted again or a break judged again asks again only about the decisions and
-chains on its pages. The outline is asked for again when a heading unit, a
-contents-page unit, a bookmark or the survey's profile changes. A plain version
-is reused for the same text and language. Changing assembly's model,
-instructions, `effort`, `max_output_tokens` or `check_retries` asks again for
-every answer. `document.json` itself is reused when nothing it depends on has
-changed: every page file and verdict file, the survey's profile, the PDF's
+extracted again or a break judged again asks again only where it changes what a
+decision's or chain's request shows. The outline is asked for again when a
+heading unit, a contents-page unit, a bookmark or the survey's profile changes.
+A plain version is reused for the same text and language. Changing assembly's
+model, instructions, `effort`, `max_output_tokens` or `check_retries` asks again
+for every answer. `document.json` itself is reused when nothing it depends on
+has changed: every page file and verdict file, the survey's profile, the PDF's
 bookmarks, assembly's settings and its prompts. With `overwrite` on, assembly
-empties `assembly/` and asks for every answer again. Answers no run uses any
-more stay in `assembly/` until then. See [Rerun and resume](../reruns/).
+deletes the answer files it wrote in `assembly/` and asks for every answer
+again. Answers no run uses any more stay in `assembly/` until then.
+
+pydelity checks each saved answer again before it reuses it. One that fails a
+strict check it hadn't failed before is asked for once more. Don't edit an
+answer file. The run stops with an `OutputError` until you delete it. See
+[Rerun and resume](../reruns/).
 
 A `document.json` that can't be read gives a `damaged_output` warning and is
 assembled again.

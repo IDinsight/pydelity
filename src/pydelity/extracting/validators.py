@@ -2574,7 +2574,10 @@ def check_content(
     one ``option_styles`` entry per option, and every style color and cell fill is
     ``#rrggbb``. A figure shown in a table cell names a table item on the page and a
     listed cell by integer positions. Valid figure and table boxes must not be
-    separated. A table of two or more columns fails when a row is one cell
+    separated. A table's cells fill its grid, with valid spans, rows of one width and
+    header rows within its rows. Each of its ``readings`` quotes text exactly as its
+    cells hold it, and no two use the same characters. A table of two or more columns
+    fails when a row is one cell
     across every column that holds a heading line followed directly by at least two
     lines that start with list markers, since a box whose content runs down the page as
     headings and lists is a container.
@@ -2737,7 +2740,8 @@ def check_form_fields(
 
     This is a hint. A field the PDF has more than once on the page, such as a group
     of radio buttons, agrees when as many field items name it, with the same checked
-    states or values. Values are compared with whitespace collapsed.
+    states or values. Values are compared with whitespace collapsed. A stored value or
+    state that does not show on the page is not compared.
 
     Parameters
     ----------

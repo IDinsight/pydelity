@@ -3676,7 +3676,8 @@ class ReportInputs:
     """The output folder, where the report is written."""
 
     pages: list[PageFile]
-    """The page files of the selected pages, in page order."""
+    """The current page files, in page order. They can include pages the run did not
+    select."""
 
     record: RunRecord
     """The run's record, as written to ``run.json``."""

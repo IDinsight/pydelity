@@ -18,6 +18,12 @@ verdicts. Assembly's, translation's, the domain schema's and projection's
 verifiers review each model answer against the request it answered, and pass it
 or list its problems, usually with a corrected answer.
 
+A verifier gives the model a second chance to find and fix its mistakes. It
+doesn't make a result certain. It is the same model reading the same PDF, so it
+can miss a mistake, pass a wrong answer or make a correction that is itself
+wrong. Where accuracy matters, still check the results against the PDF. See
+[Check the results against the PDF](../outputs/#check-the-results-against-the-pdf).
+
 Verifiers are off by default, because each verifier request costs money. Without
 one, a step checks its answers with code only, and every difference from what
 pydelity measured goes on the review list for a person to check.
@@ -47,9 +53,10 @@ config file's `verify`, or `false` when the file doesn't set it.
 To turn one step's verifier on or off whatever `verify` is, set
 `advanced.survey.verify`, `advanced.extraction.verify`,
 `advanced.page_breaks.verify`, `advanced.assembly.verify`,
-`advanced.translation.verify` or `advanced.schema.verify` to `true` or `false`.
-When one is unset (`null`), that step follows `verify`. These settings go in a
-config file or come from Python, with no command-line option:
+`advanced.translation.verify`, `advanced.schema.verify` or
+`advanced.projection.verify` to `true` or `false`. When one is unset (`null`),
+that step follows `verify`. These settings go in a config file or come from
+Python, with no command-line option:
 
 ```yaml
 # Review the survey only.
@@ -131,10 +138,11 @@ page ranges the same way. See [Large PDFs](../models-and-providers/#large-pdfs).
 page images as page extraction's request, the extraction, the
 [page extraction checks](../../reference/extraction-checks/) it still fails and
 its differences from the page's hints, quoting the stored lines a text
-difference is about. It looks for a missed or merged item, a misread word, a
-wrong reading order on a complex page, a box on the wrong content, and a table
-given as a container or a container given as a table. The page image decides
-whether a difference from a hint is a problem.
+difference is about. It also gets copies of the page with the answer's boxes
+outlined and numbered, and a legend for the numbers. It looks for a missed or
+merged item, a misread word, a wrong reading order on a complex page, a box on
+the wrong content, and a table given as a container or a container given as a
+table. The page image decides whether a difference from a hint is a problem.
 
 **Page-break verification's verifier** gets the same request as the first
 judgment of the break, with the break's two page images, their items, pydelity's
@@ -265,44 +273,29 @@ Projection's verifier sends each window's text again with the answer, so it
 costs about as much as projection's own requests, or more. Page-break
 verification's verifier sends each break's request again, so it costs about as
 much as the first judgment. When the verifier's request follows soon after the
-first judgment, a provider that caches prompts, such as Anthropic, can read most
-of its input from the cache, and it then costs much less. The cost estimate
-doesn't count caching, so a verifier's request can cost less than its estimate.
-The domain schema's estimate can come out lower or higher than what the step
-pays, as [The estimate](../costs/#the-estimate) explains. Check retries add
-more.
+first, a provider that caches prompts can read much of its input from the cache,
+and it then costs less than its estimate. Check retries add more. See
+[What the estimate assumes about caching](../costs/#what-the-estimate-assumes-about-caching).
 
-The cost estimate includes a step's verifier when it will run, and names it. For
-a 2-page scanned form with the default model, the survey's estimate without a
-verifier was about $0.24, and with one:
+The cost estimate includes a step's verifier when it will run, and names it:
 
 ```text
-Survey with its verifier cost estimate: about $0.47 (up to 6 requests to anthropic:claude-opus-5-5)
+Extraction with its verifier cost estimate: about $0.70 (2 pages, up to 12 requests to anthropic:claude-opus-5-5)
 ```
 
-Page extraction's estimate for both pages was about $0.27, and with its
-verifier:
+These are the estimates for a 2-page scanned form with the default model and a
+French translation, before the first run:
 
-```text
-Extraction with its verifier cost estimate: about $0.55 (2 pages, up to 12 requests to anthropic:claude-opus-5-5)
-```
-
-Page-break verification's estimate for the form's one break was about $0.15, and
-with its verifier:
-
-```text
-Page-break verification with its verifier cost estimate: about $0.29 (1 break, up to 6 requests to anthropic:claude-opus-5-5)
-```
-
-Assembly's estimate was about $0.10, translation's into French about $0.20, the
-domain schema's about $0.36 and projection's about $0.09. With their verifiers:
-
-```text
-Assembly with its verifier cost estimate: about $0.20 (up to 12 requests to anthropic:claude-opus-5-5)
-Translation with its verifier cost estimate: about $0.44 (up to 12 requests to anthropic:claude-opus-5-5)
-Domain schema with its verifier cost estimate: about $0.78 (up to 6 requests to anthropic:claude-opus-5-5)
-Projection with its verifier cost estimate: about $0.19 (up to 6 requests to anthropic:claude-opus-5-5)
-```
+| Step                    | Without a verifier | With its verifier |
+| ----------------------- | ------------------ | ----------------- |
+| Survey                  | $0.25              | $0.51             |
+| Page extraction         | $0.32              | $0.70             |
+| Page-break verification | $0.18              | $0.36             |
+| Assembly                | $0.14              | $0.30             |
+| Translation             | $0.22              | $0.49             |
+| Domain schema           | $0.37              | $0.81             |
+| Projection              | $0.10              | $0.22             |
+| Every step              | $1.60              | $3.39             |
 
 `pydelity.aestimate` gives the same figures without an API key, and each step's
 `verifier` field says whether its figures include the verifier. `max_cost`
@@ -333,7 +326,8 @@ covers verifier requests like any other. See [Control costs](../costs/).
   differences, or `no verifier`. Each of assembly's, translation's, the domain
   schema's and projection's verifier requests has a line such as
   `Outline, verifier: passed the answer`,
-  `Outline, verifier: found 2 problems; its correction passed the checks`,
+  `Outline, correction 1, check failures 0, passed the checks`,
+  `Outline, verifier: found 2 problems and gave no correction`,
   `Domain schema, verifier: passed the answer` or
   `Projection window section:u-p0000-001, verifier: passed the answer`.
 - **The output files.** `verification` in `pdf_survey.json` and in each page
@@ -396,9 +390,10 @@ A verifier setting is not one of the inputs that decide when a survey, page or
 page break is reused, so changing page extraction's verifier never redoes the
 survey. When the survey's verifier redoes the survey, only the pages whose
 inputs the new survey changed are extracted again. In the same way, a page
-extracted again with its verifier has the two breaks next to it judged again,
-and changing page-break verification's verifier redoes neither the survey nor
-any page. See [What gets reused](../reruns/#what-gets-reused).
+extracted again with its verifier has the breaks next to it judged again only
+when the new page file changes what their requests show, and changing page-break
+verification's verifier redoes neither the survey nor any page. See
+[What gets reused](../reruns/#what-gets-reused).
 
 ## When a verifier request fails
 
