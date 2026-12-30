@@ -884,7 +884,7 @@ def _outside_plan() -> "SpendDeclinedError":
 
     return SpendDeclinedError(
         "Stopped before a request outside the confirmed plan. "
-        "Run again to review the remaining work."
+        "Resume with overwrite off and review the new estimate before spending."
     )._for_display()
 
 
@@ -1031,9 +1031,11 @@ def _stopped_error(max_cost: Decimal) -> BudgetExceededError:
     """
 
     return BudgetExceededError(
-        f"Stopped before spending more: this run could go over max_cost "
-        f"({format_usd(max_cost)}). To continue, raise max_cost, pass --yes on the "
-        "command line, or call with allow_over_max_cost=True."
+        f"Stopped before spending more. This run could go over max_cost "
+        f"({format_usd(max_cost)}). Review the estimate with overwrite off before "
+        "raising max_cost. --yes accepts the full plan and allows spending over "
+        "max_cost. In Python, resume with overwrite=False. Set "
+        "allow_over_max_cost=True only if you accept spending over the limit."
     )._for_display()
 
 

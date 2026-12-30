@@ -77,8 +77,9 @@ def _ask(*, question: str, yes: bool) -> bool:
         return True
     if not sys.stdin.isatty():
         logger.error(
-            "Input is not a terminal, so pydelity cannot ask; pass --yes to go ahead "
-            "without asking"
+            "Input is not a terminal, so pydelity cannot ask for confirmation. "
+            "Only pass --yes if you accept the full plan, including repeated work "
+            "and spending over max_cost."
         )
         return False
     try:

@@ -274,6 +274,13 @@ _EXTRACTION_STEP = "extraction"
 # Projection's name in ``run.json``, ``cost.jsonl`` and the review list.
 _PROJECTION_STEP = "projection"
 
+# Omitting the flag alone leaves a config file's overwrite setting in effect.
+_RESUME_AFTER_OVERWRITE = (
+    "With overwrite on, paid work starts again at the survey. "
+    "--yes (-y) accepts that work without asking. To resume, omit --overwrite "
+    "(-o) and set overwrite to false in your config file (overwrite=False in Python)."
+)
+
 # How many review issues the summary lists; ``run.json`` holds them all.
 _REVIEW_ISSUES_LISTED = 10
 
@@ -806,7 +813,7 @@ async def _ask_before_spending(
         if not accepted:
             raise SpendDeclinedError(
                 "Stopped before any model request, so nothing was spent. The measured "
-                "facts are saved and will be reused next time."
+                "facts are saved."
             )._for_display()
     grant._check_scope()
     run.guard._grant = grant
@@ -1686,10 +1693,19 @@ def _current_page_files(run: _Run, *, survey: PdfSurvey) -> list[CurrentPage] | 
         elif run.schema_source is not None:
             needs = "Page-break verification, assembly and the domain schema"
             then = ", assemble the document and make the domain schema"
+        if run.config.overwrite:
+            advice = (
+                f"{_RESUME_AFTER_OVERWRITE} Omit --pages (-p) and remove pages from "
+                "your config file so the next run can use all matching page files."
+            )
+        else:
+            advice = (
+                "Run pydelity again without --pages (pages in the config file), or "
+                f"with pages that include {them}, to verify the page breaks{then}."
+            )
         warn(
             f"{needs} need a current page file for every page, and {subject} none. "
-            "Run pydelity again without --pages (pages in the config file), or with "
-            f"pages that include {them}, to verify the page breaks{then}.",
+            f"{advice}",
             code="missing_page_files",
             details={"page_indexes": missing},
         )
@@ -2666,20 +2682,26 @@ def _log_pause(record: RunRecord, *, overwrite: bool, report: Path | None) -> No
     else:
         wrote = "translation wrote new translations"
         check, then = DOCUMENT_FILE_NAME, "make the domain schema"
+    if report is not None:
+        check = f"{check} and {report.name}"
+    if overwrite:
+        summary.info(
+            "Paused after {wrote}. Check {check}. {resume} "
+            "Then run pydelity again to {then}.",
+            check=check,
+            resume=_RESUME_AFTER_OVERWRITE,
+            then=then,
+            wrote=wrote,
+        )
+        return
     summary.info(
         "Paused after {wrote}. Check {check}, then run pydelity again "
         "to {then}, or pass --no-pause (pause=False in Python) to run every step at "
         "once.",
-        check=check if report is None else f"{check} and {report.name}",
+        check=check,
         then=then,
         wrote=wrote,
     )
-    # With overwrite set the survey always runs, so a run that pauses pauses here.
-    if overwrite:
-        summary.info(
-            "Leave --overwrite off next time, or the survey runs again; "
-            "--overwrite --no-pause redoes every step in one run."
-        )
 
 
 def _log_review(issues: Sequence[ReviewIssue]) -> None:
@@ -2754,9 +2776,15 @@ def _log_summary(record: RunRecord, *, report: Path | None, run: _Run) -> None:
     )
     _log_review(record.review)
     if record.status == "stopped":
+        resume = (
+            _RESUME_AFTER_OVERWRITE
+            if run.config.overwrite
+            else "Run pydelity again to continue with overwrite off."
+        )
         summary.info(
-            "Run pydelity again to continue. The saved files are reused, and the "
-            "spend so far still counts toward max_cost."
+            "{resume} The next run can reuse matching files, including earlier "
+            "results. Spending in this folder still counts toward max_cost.",
+            resume=resume,
         )
     if record.status == "paused":
         _log_pause(record, overwrite=run.config.overwrite, report=report)

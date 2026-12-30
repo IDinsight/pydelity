@@ -6,7 +6,7 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 # Development Plan
 
 `Cycle`: `improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c` `Mode`:
-`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `IN_PROGRESS`
+`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `COMPLETE`
 `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`: `NONE`
 
 ## Implementation Contract
@@ -23,9 +23,9 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 [DEV-025](#dev-025--carry-one-schema-selection-through-publication)
 now warns when a new proposal can replace an edit.
 [DEV-018](#dev-018--reconcile-the-full-run-with-its-estimate-and-saved-work)
-is pending for restart advice. See the
-[active correction](#final-review-of-restart-and-schema-messages).
-Keep `STEPWISE` with locked `tony`. Wait for continuation before DEV-018.
+now distinguishes resuming from paying for another refresh. Both
+corrections are ready for [independent checks](#final-review-of-restart-and-schema-messages).
+The user continued with DEV-018 under `STEPWISE` with locked `tony`.
 
 **Approved correction after the final prompt pass**
 
@@ -27145,7 +27145,7 @@ with (
 
 ### DEV-018 — Reconcile the full run with its estimate and saved work
 
-`Status`: `PENDING` `Depends On`:
+`Status`: `DONE` `Depends On`:
 `DEV-001, DEV-010, DEV-033, DEV-047, DEV-048, DEV-050, DEV-061, DEV-062, DEV-082`
 `Acceptance`:
 `AC-003, AC-004, AC-005, AC-006, AC-007, AC-008, AC-009, AC-010, AC-011, AC-012, AC-013, AC-014, AC-015, AC-016, AC-017, AC-018, AC-019, AC-020, AC-021, AC-022, AC-023, AC-024, AC-025, AC-026, AC-027, AC-028, AC-029, AC-030, AC-031, AC-032, AC-033, AC-034`
@@ -27188,6 +27188,149 @@ resume with sockets blocked. Repeat the repository engineering checks in the
 integrated scenarios, with the existing offline and replay restrictions.
 Record assessed inputs, commands and limitations. Apply the full Developer
 gate before independent testing.
+
+**Restart advice after final review**
+
+The user continued DEV-018 from `082147118751dd5b7e51e76945a75692662971d0`
+on `tz6/evals`. This completes the implementation correction for
+[F-003](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/final-deliverable.md#F-003)
+under AC-027 and AC-028. DEV-025 was already committed. The clean
+entry plan had SHA-256 prefix `a13863fb6563f8f1`. Entry trees were
+`bef7340a` for `src`, `10dd30ed` for tests and `b51f1153` for docs.
+Only the following source files and the two Developer workflow records
+changed in this step. From `/Users/tzz/Projects/private/idi/pydelity`
+on macOS, `git -c color.ui=false diff --no-ext-diff HEAD -- src | shasum -a 256`
+gave `5e9b3545777b0ddb304e390c5a43f234c569ddfc44ddf8e08957636f4335f055`.
+Against `0c8cf6f` both corrections together gave
+`a862df01881440d8846c575fcd83506b7579c8d5c0c247385df0ddd31838a53a`.
+
+| Under `src/pydelity/` | Entry SHA-256 prefix | Checked prefix |
+| --- | --- | --- |
+| `pipeline/runner.py` | `4d6bad69a11a4e5c` | `5c79b2a3631a0cd8` |
+| `costs/budget.py` | `bc65877d9067c716` | `db1777e0fb2a4a01` |
+| `cli.py` | `80f8b0ac2c086728` | `9f845e83a130b23d` |
+
+**Cause and change.** The old messages assumed that running the command
+again resumed it. The CLI preserves a file's overwrite setting when
+the flag is absent. Overwrite includes a new survey and ignores saved
+pages outside the selection. Automatic approval covers the new plan
+and can exceed the limit. A normal run can reuse matching results,
+including ones from before the stopped refresh.
+
+The runner uses `_RESUME_AFTER_OVERWRITE` on a stop, pause or incomplete
+page set when overwrite was effective. It names the long and short
+options, the file setting, Python's override and the cost of another
+refresh. For partial refreshes it also explains how to clear the page
+selection. A refusal before the first request confirms the saved facts
+without predicting reuse. The budget errors advise reviewing the new
+estimate with overwrite off. The nonterminal warning spells out what
+`--yes` would approve. No change to flags, settings, authorizations,
+estimation, grants, pauses, page selection, reuse, publication, formats,
+versions, dependencies or prices.
+
+**Restart checks.** Used
+`env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+from the repository root, Python 3.13.9. Followed the
+[return checks](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/final-deliverable.md#additional-return-checks)
+with the SHA-256 checked 1965 scan, `tests/conftest.py` fixtures, dummy
+keys, temporary folders, same-file import checks, loopback only and
+supplemental rendering and replay disabled. Compared the messages with
+requests, outputs and decimal sums by run and folder in `cost.jsonl`.
+
+- Before and after, with YAML `overwrite: true`, `pause: false` and
+  `max_cost: 4`, accepted the plan and declined the later increase.
+  Exit 3 left a survey. Initially the program promised reuse and
+  suggested passing `--yes`. Now it warns about starting over before
+  explaining how to resume. On copies, `--yes` with overwrite sent eight
+  requests from the survey (USD 0.192 simulated). Turning overwrite
+  off sent seven from extraction (USD 0.168). No extra prompt.
+- With a matching earlier result, checked both `--overwrite` and YAML.
+  New refresh, resume and refusal of the next plan sent eight, zero
+  and zero respectively. `arun(overwrite=False)` overrode the file and
+  loaded the completed result without a request. The prior spend still
+  counted. A synchronous limit refusal sent nothing. Explicit permission
+  to exceed it allowed one survey. Attempts already in flight when
+  stopping can vary in settlement. O-9 remains outside this correction.
+- With `--overwrite --no-pause --pages 1`, repeating for page 2 sent
+  another survey and extractor and reversed the gap. Neither produced
+  a domain. Clearing both settings took five further requests with
+  both pages saved, or six directly after page 1. Repeated
+  the direct case with `-o -p 1 -y` and JSON settings. Checked the
+  persistent warning, singular wording and nonadjacent gaps at indexes
+  0, 1 and 3 in a synthetic schema-only run. Ordinary page advice held.
+- Checked no terminal, an ordinary limit stop, refusal before spending,
+  the outside-plan error, normal pauses and survey pauses with file
+  or flag overwrite. After `-o -y`, leaving off `-o` sent just two
+  extractors. The pause no longer suggests a second overwrite.
+
+**Integration controls.** Used the same command and guards for these
+checks. Earlier evidence below still applies to the unchanged logic
+for planning, checking saved results and accounting.
+
+- With French translation and verification, the estimate matched
+  the plan sent to `arun_with_questions` for all seven steps. Each run planned 66 attempts with
+  retries and used 20. Ledgers totaled USD 0.480 for Opus 5.5, 0.360 for
+  Gemini 4 Neon, 0.960 for GPT-6.3 Astra and 0.492 for a mix. These are
+  simulated amounts. Each restored copy estimated zero and completed
+  with connections blocked. Values, objects, strings, issues, coverage
+  sections and review agreed with the corresponding original.
+- Interrupted `os.replace` before `domain_coverage.json` after
+  `domain.json` was written. Load withheld the pair. Original and copied
+  folders rebuilt it locally. A malformed document raised `OutputError`
+  on load and rebuilt from saved answers. Inspection and estimation
+  preserved hashes and modification times. A second resume and selecting
+  only page 2 retained both pages. No connection or new charge on any
+  local rebuild. The suite includes the saved schema correction
+  interrupted before publication.
+- Compared `git archive --format=tar 0821471 src/pydelity` and
+  the working source in separate interpreters. Used `verify_breaks` with
+  three pages and one worker, then eight pages and three workers, two
+  initial 429 responses, damage to page 2 and unchanged repeat. Counted
+  read opens of output JSON excluding run and cost state. Both revisions
+  read zero on fresh runs, then eight or eighteen on each repair and
+  repeat, at most once per path. Repair asked only for page 2. Repeat
+  sent nothing.
+
+**Engineering checks.** Passed `uv lock --check --offline` and the
+[guarded suite](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/final-deliverable.md#offline-regression-suite)
+with seed 484, four workers and the same exclusions. Ran doctests
+separately with the same guard, without xdist or test exclusions,
+using `--doctest-modules src`. For 3.14.10 used a disposable copy of
+198 tracked working files checked byte for byte, with
+`uv lock --check --offline --python 3.14.10` and
+`uv sync --offline --quiet --locked --python 3.14.10`.
+
+| Python | Tests | Doctests | Installed wheel checks |
+| --- | --- | --- | --- |
+| 3.13.9 | 715 passed, 48 warnings | 124 passed, 1 skipped, 5 warnings | 19 of 19 |
+| 3.14.10 | 715 passed, 48 warnings | 124 passed, 1 skipped, 5 warnings | 19 of 19 |
+
+- Passed `.venv/bin/ruff check --no-cache examples scripts src tests`,
+  `.venv/bin/ruff format --check --no-cache examples scripts src tests`
+  (172 files), `.venv/bin/ty check examples scripts src tests --output-format concise`
+  and `.venv/bin/interrogate examples scripts src tests` (100%).
+  In the disposable copy, generated the badge and ran
+  `python -B scripts/generate_reference_docs.py`. All 21 pages matched
+  across versions.
+- In scratch, `uv build --offline --quiet --python 3.14.10` and
+  `twine check --strict` passed. All 108 package files matched both
+  distributions. Used `scripts/smoke_installed_wheel.py` with the
+  installer replaced in memory by `uv venv --offline` and
+  `uv pip install --offline`. Verified wheel imports and enforced the
+  guards in child processes. Clean 3.14 install. The 3.13 cache lacked
+  dependencies including the locked websockets wheel. Used `--no-deps`
+  and the existing 3.13 dependencies in a fresh environment.
+- No paid tests, live providers, private runs, concealed-content recovery
+  or commits. The ten recovery tests remain excluded. No Windows or hosted
+  CI run (G-3). No changes to platform support, rendering or installation.
+  Scripted answers cannot establish live quality or actual charges.
+
+**Full Developer gate.** All 95 approved steps are done under locked
+`tony` and `STEPWISE`, cadence `AFTER_IMPLEMENTATION`, increment `NONE`.
+No scope or design change, pending approval, Developer obligation or
+blocking question remains. These results are Developer feedback. The
+[recovery notes](#final-review-of-restart-and-schema-messages) give the
+required independent checks and return route.
 
 **Developer results for the revised integration checks**
 
@@ -30198,7 +30341,33 @@ Use the [offline controls](#controls-on-each-affected-step) and the
 [return checks](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/final-deliverable.md#additional-return-checks).
 No live calls, spending, concealed-content recovery or commits. Leave
 formal tests, findings, guides and AC-035 evidence to their owners.
-Keep this frame until the Developer gate and any required reruns.
+
+**Return after both corrections**
+
+[DEV-018](#dev-018--reconcile-the-full-run-with-its-estimate-and-saved-work)
+and DEV-025 are done. Both changes affect instructions that users can
+follow after a stop. The earlier full assessment and implementation
+review preceded these messages. The guides quote the earlier text.
+Keep frame 1 from `REVIEWING_FINAL` and rerun through `DOCUMENTING`.
+
+1. Independent Tester reconciles the full implementation and all
+   current criteria. Check both instructions against CLI and Python
+   behavior, including the file settings, charges, partial selection
+   and preservation of edits on either side of publication. Existing
+   checks of the command suffix and the stop alone missed both risks.
+   Preserve the scenario allocations and the offline exclusions.
+2. After full verification, an independent `IMPLEMENTATION` review
+   checks the changes and evidence. Preserve the resolved controls.
+3. Documenter reconciles AC-035, the
+   [DOC-002](../documentation/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#DOC-002)
+   record and the examples in `docs/src/content/docs/guides/`.
+   Update the stop quotation in `reruns.md` and both diagnostics in
+   `domain-schema.md`. Qualify “every run” for selection of the edit.
+4. Resume `FINAL_DELIVERABLE` review at the frame boundary. Reviewer
+   retains the formal disposition of
+   [F-003](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/final-deliverable.md#F-003)
+   and [F-004](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/final-deliverable.md#F-004).
+   No later role ran in the implementation chat.
 
 ### Recheck across merged records and interrupted runs
 
