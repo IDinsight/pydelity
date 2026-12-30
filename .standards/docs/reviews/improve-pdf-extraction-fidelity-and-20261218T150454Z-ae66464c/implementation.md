@@ -7,9 +7,36 @@ ReviewKind: IMPLEMENTATION
 # Review Report
 
 `Cycle`: `improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c` `ReviewKind`: `IMPLEMENTATION`
-`Status`: `COMPLETE` `User Style`: `tony`
+`Status`: `BLOCKED` `User Style`: `tony`
 
 ## Assessed Inputs and Scope
+
+### Restart and schema messages at `685c5fb`
+
+- `STANDARD`, `FULL_DELIVERABLE`, AC-001 through AC-035. Frame 1 from
+  final review requires implementation review after Tester, then
+  Documenter. No blocker or outstanding obligation. Project references
+  loaded — `NONE`. No upstream authoring is visible in this chat. I
+  cannot certify hidden history or compare author models. A different
+  model of equal or higher capability is advisable when known.
+- On `tz6/evals` compare the last implementation pass at `42996ec`
+  (recorded in `10f10ac`) with `685c5fbf0291fc2939c4b0229607048f4133195f`.
+  Documentation through `94d29ff` includes descriptions in five source
+  files. The final review in `0c8cf6f` triggered corrections in four
+  other modules through `c869c91`. Tester's three changed test files
+  are now committed. Clean index and worktree on entry, no deletions,
+  conflicts or untracked files. Trees for src `84c547d9`, tests
+  `87441ad4`, scripts `830af1e5`, docs `b51f1153`, examples `1cc33fdd`
+  and README blob `b7cdf7e8`.
+- SHA-256 prefixes for this cycle under `.standards/docs/` — scope
+  `3b46a2b06efc5746`, specs `aa5ba83f3892c6d4`, development
+  `73005d8546bd2a85`, verification `101ee108a33abd9c`, documentation
+  `9f25ebffedf4e46a`, incoming implementation review `b643dbb3fde4fa44`
+  and final review `0e866d1e3c501140`. Under `.standards/`, CONTEXT
+  `3ca8d32462a98cf7` and entry STATE `9384fa04934664bf`. At root,
+  pyproject `b1e10d4510b12dbf` and uv.lock `deeeb0fdfe09fab4`.
+  Source diff since `0c8cf6f` and tests diff since `5500f10` match
+  Tester's `a862df01881440d8` and `c9d5b2a42bf7f64c`.
 
 ### Prompt and coverage changes at `42996ec`
 
@@ -305,6 +332,158 @@ ReviewKind: IMPLEMENTATION
   No live calls or new recovery of private documents.
 
 ## Contract and Evidence Assessment
+
+### Restart and schema decisions at `685c5fb`
+
+The original cases pass. F-045 blocks the combined case. The earlier
+instructions assumed that starting another run kept the work the user
+wanted. Two decisions matter. The new run takes its effective overwrite
+setting from the command, Python or the file. A new proposal can replace
+the edit before the rest of the run succeeds.
+
+I checked the full Developer and Tester gates against this checkout.
+DEV-025 and DEV-018 reopened within their approved selection and
+integration work. The plan records the stepwise continuation, offline
+checks on both versions, the source changes and the return route.
+All 95 steps are done, with locked `tony`, `STEPWISE`,
+`AFTER_IMPLEMENTATION` and no current increment. Tester finished
+`REVERIFY`, `FULL`, target `NONE` for the same source, then added the
+test changes now in `685c5fb`. The plan and verification records are
+complete. Neither uses project references. I matched the 77 primary
+cases and I-12 across all 18 batches. The earlier dispositions of
+F-001 through F-044 still hold.
+
+#### Following the restart instructions
+
+[Final F-003](final-deliverable.md#F-003) concerns AC-027 and AC-028.
+Paths here and below are under `src/pydelity/`.
+
+- `cli.py:76–85,266–275,465–511` retains file settings for omitted
+  options. Automatic approval covers both questions. The nonterminal
+  error now names repeated work and spending over the limit.
+  `pipeline/runner.py:749–820,4198–4263` separates a refusal before
+  the first request from a later limit decision. The first refusal
+  promises only saved measurements.
+- `costs/budget.py:882–888,1032–1039,1423–1490` and
+  `pipeline/runner.py:278–282,2685–2704,2778–2790` now agree about
+  the new plan. The stop says matching earlier results can return,
+  explains how to clear both sources of overwrite and keeps earlier
+  charges in the limit. A pause also warns about the cost before
+  suggesting a restart. A Python caller can override a file with
+  `overwrite=False`. Consent, holds, ledger writes and actual reuse
+  rules did not change.
+- In the fresh folder the stopped survey was worth USD 0.024 in the
+  stand-in. Accepting a second refresh sent eight requests for USD
+  0.192. Clearing overwrite sent seven for USD 0.168, starting with
+  extraction. With a complete earlier result it took eight versus
+  zero. The asynchronous override also needed zero. Refusing without
+  a terminal sent nothing. A survey pause with both flag and file set
+  needed only two page requests at the next step after clearing both.
+- `pipeline/runner.py:1645–1712` takes the overwrite branch before
+  recommending any page selection. `verifying/verification.py:946–974`
+  checks the other pages using the same settings. Refreshing page 1
+  and then page 2 bought two surveys and left the document incomplete.
+  The warning in the terminal, run record and HTML now directs the
+  user to clear overwrite and the selection. That completed the run
+  with five remaining requests, or six directly after page 1. An
+  ordinary selection could still finish by naming page 2 alone.
+- A request in flight can still cost again. Delaying one response
+  left one confirmed survey and one possible charge. Even a USD 400
+  limit required another decision. Declining sent nothing. Accepting
+  sent seven requests, retained the uncertainty and reused the survey.
+  F-016, F-017 and F-044 stay resolved. This is the O-9 distinction
+  between a paid request and a saved answer.
+
+#### Protecting the edited file
+
+[Final F-004](final-deliverable.md#F-004) concerns AC-017 and AC-028.
+
+- `proposing/domain_schema.py:140–150,999–1035,1568–1604` checks
+  supplied input first. Without it, overwrite asks for a proposal.
+  Otherwise proof of a generated file or an edit controls selection.
+  Both edit errors put the instruction to copy the file outside the
+  output folder before the overwrite command. The preservation promise
+  covers this rejection only. The CLI with and without verbose logging
+  omitted our synthetic text and unsupported keyword. Python kept the
+  instructions in the detailed exception. A bad supplied copy received
+  no suggestion to replace the proposal.
+- Malformed JSON and a schema with `allOf` each stopped twice with
+  exit 2. Estimate, run, proposal and projection in Python refused too.
+  No request, byte or modification time change to the file. Deliberate
+  replacement took eight requests in each case and left the backup
+  intact. Repair took one mapping and one projection, then zero.
+  A valid file with no ownership record also stopped before work.
+  Its backup survived replacement. Explicit selection of the copy
+  mapped it and preserved both files.
+- `pipeline/current.py:2378–2382,2795–2809,3277–3292` and
+  `proposing/domain_schema.py:763–795,1431–1458` distinguish an
+  unchanged generated file from a real edit. A survey pause and a
+  refused proposal kept the edit. A refused projection returned the
+  same failure code as the refused proposal, but the new proposal
+  was already in place. Ordinary resume sent only the projector.
+  This preserves the controls for F-001, F-005, F-014 and F-015.
+
+#### Evidence for the combined case
+
+I followed the two messages in sequence because each assumes the next
+run can reach the step in question. DEV-025 checked the file before
+and after publication. DEV-018 checked the cost of a restart and
+the warning after a partial refresh. Tester's **Restart and schema
+messages** compares 144 checks against `0c8cf6f` and `c869c91`.
+The 69 changed outcomes were wording. Those checks support the two
+corrections in isolation.
+
+Under `tests/pydelity/`, `costs/test_budget.py:532–579` and
+`test_cli.py:1003–1053` exercise refusal, resume and replacement.
+`proposing/test_domain_schema.py:931–994,1431–1461` checks origin,
+malformed input, the warning and the effect of a pause. Five tests
+were strengthened and one added. Neither that diff nor the reported
+probes follow a replacement from an error with a page limit still
+in force. The original restart case has no blocking edit. The
+original edit case uses a complete document.
+
+I compared that combination with clearing the page limit before
+the first refresh. Both the CLI and Python resolved the schema
+before requests, even with one page selected. The partial refresh
+then did paid work without ever reaching the proposal. With ordinary
+reuse a subset can still yield both pages and a domain for free.
+F-045 concerns the advice before purchase. I found no independent
+error in the cost calculation, permission check or file handling.
+
+#### Acceptance at `685c5fb`
+
+The scope and **Technical Acceptance Criteria** are unchanged. No
+added or retired ID. I compared the current full verification with
+**Current acceptance and technical criteria** at `42996ec`, including
+the earlier checks of saved answers and the 18 batches. Batch numbers
+refer to Tester. The retained evidence below exercises the same
+processing, fixtures, settings and dependencies. Only the advice,
+its tests and five modules' documentation changed since that pass.
+The next section distinguishes my own checks from the owners' runs.
+
+| Criteria | Evidence and current disposition |
+| --- | --- |
+| AC-001, AC-002 | Supported. The nine traces from the audit, the design's **From source to request** and **Alternatives** and the approved plan distinguish withheld evidence from variable readings. Costs, exposure and dependencies remain accounted for. |
+| AC-003, AC-004, AC-005 | Supported. The suite, visibility and denial cases and batches 1–4 and 14 retain the separate permission, digest, off notices, hidden-state and saved-file controls. The CLI changes leave refusal precedence alone. |
+| AC-006, AC-007 | Supported within the earlier grant. Index 0 and both recipients' recorded inputs cover delivery and citations. The six rendering cases cover placement, orientation, bounds and inseparable evidence. See limits below. |
+| AC-008, AC-009 | Supported. The two verifier views, references, rotation, overlaps and image counts retain the index 2 and 7 checks, batch 15 and the disabled control. |
+| AC-010, AC-011 | Supported. Batches 7–8, index 1 and row 12 retain the grid, spans, crossing order and two-range quotation without absorbing the option or losing either state. |
+| AC-012, AC-013 | Supported. The five cells at index 59 keep 2, 3, 3, 2 and 2 citations. Batch 15, joins, cuts, exclusions and windows preserve the differences between missing and out-of-window links. |
+| AC-014, AC-015 | Supported. Indexes 55–56, reload and ancestry checks preserve omission reasons separately from parentage, the outer table, the heading path and fills. |
+| AC-016 | Supported within O-14. Batch 14, DEV-092 and the two signature spaces at index 6 retain five possible types, blank fields, units and review inputs. |
+| AC-017 | Selection and protection supported. Batches 10 and 17, the tests and my replacement and repair checks retain explicit choice, printed support, identity, ordering and the user's bytes on rejection. Replacement advice is blocked by F-045. |
+| AC-018, AC-019 | Supported within O-16. The 17 states, conflict and pointer controls from DEV-016, and all 60 description-only pictures with the two-removal control still distinguish supported marks and missing evidence. |
+| AC-020, AC-021 | Supported within O-4. The 27,000 generated documents, numeric scale, partial quotes, split ranges, blank cells, conflicts and reload checks in the suite and batches 9 and 18 agree with the revised coverage descriptions. |
+| AC-022, AC-023 | Supported offline. Lock, version floors and provider paths match. Tester compared actual requests. I exercised all seven steps with review on each provider. Earlier override, streaming, cache and fallback checks still apply. |
+| AC-024, AC-025, AC-026 | Supported within O-9 and O-12. Rates and tiers, requested and reported models, zero and unknown costs, killed runs and 14 rows at USD 2.189201 retain the original pricing and accounting. The delayed response check preserves uncertainty. |
+| AC-027 | Estimates, approvals, limit, holds, retry counts and split forecasts supported within O-11. F-044 stays resolved. The advice to purchase a partial run for a replacement fails F-045. |
+| AC-028 | Ordinary reuse, interrupted work and edits supported. Tester's earlier 470 folder cases and 239 interruption checks still apply to the same identity and publication rules. F-045 blocks the instruction for deliberate replacement with a page limit. |
+| AC-029, AC-030 | Supported within Q-1. Hint-only differences, strict retry and exhaustion, unusable corrections, mark variants, numeric citations and joins keep the same decisions. A failed review can still leave a usable original. |
+| AC-031 | Supported. Same PDF inputs and provider, language and direction boundaries. No interface, format, version or compatibility branch added. |
+| AC-032 | Supported offline. Tester repeated the four forecasts with and without review. Same counts and costs as `62a1478`. Earlier token and cache comparisons remain bounded by their inputs. |
+| AC-033 | Supported on macOS within G-3. Tester passed 716 tests, 124 doctests with one skip and 19 wheel checks per version on 3.13.9 and 3.14.10. Static checks, 108 packaged files and installed dependencies cover the same source. |
+| AC-034 | Supported as historical evidence only. I checked the record at `24617c7` for the five approved Opus 5.5 runs in three folders. Page coverage, errors, review choices and costs belong to those inputs and prompts. |
+| AC-035 | Pending Documenter on frame 1. Reconcile the three quotations and the page requirement with the corrected program. See limits below. |
 
 ### Decision at `42996ec`
 
@@ -864,6 +1043,469 @@ criterion and evidence, subject to the limits below.
 | AC-035 | Acceptance coverage, no architecture change | **Pending Documenter**. See later dependency below. |
 
 ## Checks and Results
+
+### Independent review at `685c5fb`
+
+From `/Users/tzz/Projects/private/idi/pydelity` on macOS, 2026-12-30.
+Python 3.13.9 in `.venv`. These are Reviewer diagnostics. The formal
+results belong to Tester.
+
+- Entry `node .standards/bin/check.mjs` exited 0. Inspected the
+  history, worktree and `git diff 42996ec HEAD -- src tests` against
+  both reviews and the inputs above. The macOS Git launcher could
+  not write its lookup cache in the sandbox. The command-line tools'
+  Git read the same checkout directly.
+- Ran [Offline regression suite](final-deliverable.md#offline-regression-suite)
+  verbatim. Exit 0, 716 passed, 48 warnings, 152.74 seconds. Four
+  workers, seed 484, loopback only, both recovery functions blocked,
+  no paid tests, six replay and four permission cases excluded.
+- Ran the second shell block of
+  [Source, examples and generated schema comparison](final-deliverable.md#source-examples-and-generated-schema-comparison).
+  Exit 1 at the loaded-module assertion. Collecting schemas no longer
+  imports all nine changed modules. Inserted
+  `for name in files: importlib.import_module(name)` immediately
+  before `out={}` and ran again. Exit 0. All 252 model structures
+  agree with `42996ec`. Only descriptions changed for `RunResult`,
+  `CoverageComponent`, `Place`, `Section`, `Support`, `DomainCoverageFile`
+  and `_Destination`. No answer or verdict difference.
+- Checked the new descriptions against `_table_problems` and
+  `_field_mismatch` in `extracting/validators.py`, the surviving
+  positions in `projecting/merging.py:707–729,2104–2134` and
+  `projecting/support.py:1213`, plus
+  `pipeline/runner.py:1928–1936,3629,4999`. The latter collects even
+  unselected current pages, then sorts them for HTML and Python.
+  The three provider checks below also exercised this behavior.
+
+#### Incoming records and changed functions
+
+Ran `.venv/bin/python -B -c` with the block as its last argument
+before adding F-045. To repeat after this addition, read the incoming
+implementation report at `685c5fb` for `I`. An initial name filter
+encountered an AST node for a type alias and failed. Restricting
+the comparison to classes and functions gave exit 0. All 35 criteria
+occur across the records. All 95 steps were done and 44 implementation
+findings resolved. In final review, [F-001](final-deliverable.md#F-001)
+and [F-002](final-deliverable.md#F-002) were resolved,
+[F-003](final-deliverable.md#F-003) and [F-004](final-deliverable.md#F-004)
+open. All 18 batches matched with 77 primary entries and I-12 alone
+in its control batch. All 30 documentation hashes matched. The installed
+versions matched the lock. I inspected the changed function bodies
+and the module constants separately. Only the text of decisions or
+which instruction to show changed.
+
+```python
+import re, subprocess, hashlib, ast, tomllib, importlib.metadata as meta
+from pathlib import Path
+git = "/Library/Developer/CommandLineTools/usr/bin/git"
+def diff(*args):
+    return subprocess.check_output([git,*args],text=True)
+base = ".standards/docs/"
+cycle = "improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c"
+records = [Path(base+q+"/"+cycle+".md").read_text() for q in ("scope","specs","development","verification","documentation")]
+S,A,D,V,M = records
+I,F = [Path(base+"reviews/"+cycle+"/"+kind+".md").read_text() for kind in ("implementation","final-deliverable")]
+expected = {f"AC-{i:03}" for i in range(1,36)}
+assert sorted(re.findall(r"^- .(AC-\d{3}).:",S,re.M))==sorted(expected)
+for b in [*records,I,F]:
+    assert set(re.findall(r"\bAC-\d{3}\b",b))==expected
+def entries(b,k):
+    parts = re.split(r"^### "+k+r"-(\d{3})\b",b,flags=re.M)
+    return [(int(n),v) for n,v in zip(parts[1::2],parts[2::2])]
+for k,body,count,state in [("DEV",D,95,"DONE"),("F",I,44,"RESOLVED")]:
+    items = entries(body,k)
+    assert sorted(n for n,v in items)==list(range(1,count+1))
+    assert all(re.search(r"\x60Status\x60:\s*\x60"+state+r"\x60",v[:300]) for n,v in items)
+    print(k,count,state)
+print("final",[(n,re.search(r"\x60Status\x60:\s*\x60(\w+)",v)[1]) for n,v in entries(F,"F")])
+assigned = D.split("### Primary assignments\n")[1].split("[The interruption controls]")[0]
+listed = V.split("### Corrective batches and catalogue entries")[1].split("Controls [F-001]")[0]
+def rows(lst):
+    return [sorted(re.findall(r"\bI-\d\d\b",b)) for b in lst]
+x = rows(re.split(r"(?m)^- \*\*Batch \d+ · ",assigned)[1:])
+y = rows(re.findall(r"(?m)^\| \d+ [^|]+\|([^|]+)\|",listed))
+assert x==y and len(x)==18 and len(sum(x,[]))==len(set(sum(x,[])))==78 and x[1]==["I-12"]
+print("batches",len(x),"primary",len(sum(x,[]))-1)
+saved = re.findall(r"^  - \x60((?:README|examples/|src/|docs/)[^\x60]+)\x60 \x60([0-9a-f]{16})\x60",M,re.M)
+assert len(saved)==30 and all(hashlib.sha256(Path(f).read_bytes()).hexdigest().startswith(h) for f,h in saved)
+assert sorted(f for f,h in saved)==sorted(diff("diff","--name-only","42996ec","0c8cf6f","--","README.md","docs","examples","src").splitlines())
+print("Documenter hashes",len(saved))
+for name in ("pydantic-ai-slim","genai-prices","pymupdf","pydantic","pytest"):
+    pin=next(p["version"] for p in tomllib.loads(Path("uv.lock").read_text())["package"] if p["name"]==name)
+    assert meta.version(name)==pin
+    print(name,pin)
+def functions(code):
+    t=ast.parse(code,type_comments=True)
+    for n in ast.walk(t):
+        if isinstance(n,(ast.Module,ast.ClassDef,ast.FunctionDef,ast.AsyncFunctionDef)):
+            n.body=[a for a in n.body if not (isinstance(a,ast.Expr) and isinstance(a.value,ast.Constant) and isinstance(a.value.value,str))]
+    return {n.name:ast.dump(n) for n in t.body if isinstance(n,(ast.ClassDef,ast.FunctionDef,ast.AsyncFunctionDef))}
+for f in diff("diff","--name-only","42996ec","--","src").splitlines():
+    old = functions(diff("show","42996ec:"+f))
+    new = functions(Path(f).read_text())
+    assert old.keys()==new.keys()
+    print(f,[name for name in new if new[name]!=old[name]])
+```
+
+#### Local diagnostic setup
+
+For each of the following five cases, start a fresh shell command
+with the line below. Append the setup block and one case verbatim,
+preserving indentation, then close the input with `PY` on its own
+line. The publication case specifies two setup changes. Each completed
+command exited 0, including the two that demonstrate F-045. The
+assertions in these last two describe current behavior.
+
+```sh
+env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u - <<'PY'
+```
+
+```python
+import asyncio, hashlib, json, shutil, sys, tempfile, warnings
+from contextlib import ExitStack, contextmanager
+from decimal import Decimal
+from pathlib import Path
+def guard(event, args):
+    if event == "socket.connect":
+        a = args[1]
+        if not isinstance(a,tuple) or a[0] not in ("127.0.0.1","::1"):
+            raise RuntimeError("Loopback only")
+sys.addaudithook(guard)
+import pytest, pydelity
+import pydelity.extracting.rendering as rendering
+from loguru import logger
+from tests import conftest as f
+from tests.fixtures.mock_providers import REFUSAL
+from pydelity.errors import ConfigError
+def deny(*a, **k):
+    raise AssertionError("No supplemental view")
+rendering._supplement = rendering.replay = deny
+for path in Path("src/pydelity").rglob("*.py"):
+    assert (Path(pydelity.__file__).parent / path.relative_to("src/pydelity")).samefile(path)
+with ExitStack() as stack:
+    tmp = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+    patch = stack.enter_context(pytest.MonkeyPatch.context())
+    stack.enter_context(contextmanager(f._no_provider_access.__wrapped__)(patch,tmp))
+    server = stack.enter_context(contextmanager(f.mock_providers.__wrapped__)(patch))
+    cli = stack.enter_context(contextmanager(f.run_cli.__wrapped__)(patch))
+    name = "irs_form_1040a_1965_scan.pdf"
+    pdf = f.pdf_path.__wrapped__()(name)
+    assert hashlib.sha256(pdf.read_bytes()).hexdigest().startswith("a0efe68d8c1e0666")
+    canned = f.canned_answers.__wrapped__()
+    def attempt(folder,*opts,inp=None,code=0,yes=True):
+        first = len(mock.requests)
+        result = cli([str(pdf),"-d",folder,*(["-y"] if yes else []),*opts],
+                     input=inp, terminal=bool(inp))
+        logger.disable("pydelity")
+        calls = [r.agent for r in mock.requests[first:] if r.route=="model"]
+        assert result.exit_code==code,(folder,result.exit_code,calls,repr(result.exception))
+        if code!=2:
+            rec = json.loads(Path(folder,"run.json").read_bytes(),parse_float=Decimal)
+            cost = rec["cost"]
+            ledger = Path(folder,"cost.jsonl")
+            rows = [json.loads(line,parse_float=Decimal) for line in ledger.read_text().splitlines()] if ledger.exists() else []
+            current = [r for r in rows if r["run_id"]==rec["run_id"]]
+            if len(current)!=len(calls):
+                print("dispatch/ledger",folder, calls, [r["agent"] for r in current],
+                      cost["accounting"].get("unresolved_attempts"),[(r.route,r.status) for r in mock.requests[first:]])
+            if len(current)<len(calls):
+                assert code==3 and cost["accounting"]["unresolved_attempts"]>=len(calls)-len(current)
+            for key,subset in [("run_usd",current),("output_folder_usd",rows)]:
+                assert Decimal(cost[key])==sum(Decimal(r["cost_usd"]) for r in subset)
+            print(folder,code,rec["status"],len(calls),calls[:1],cost["run_usd"])
+        else:
+            assert not mock.requests[first:]
+        return result.stderr,calls
+```
+
+#### Stops, pauses and matching pages
+
+Earlier drafts stopped with exit 1. The first assumed immediate equality
+of dispatch and receipt counts. It lacked a trace to attribute the
+difference. The next compared a binary float with the exact amount.
+An accidental extra argument in the fixture hash check then failed
+before any request. The completed check parses amounts as decimals
+and distinguishes a pending attempt. Run and folder totals matched
+the ledger. Observations are under **Following the restart instructions**.
+
+```python
+    mock = server(**canned(name))
+    cfg = Path("job.yaml")
+    flags = ("-c",str(cfg))
+    on = "pause: false\nmax_cost: 4\noverwrite: true\n"
+    off = on.replace("true","false")
+    def advice(s):
+        return all(x in s for x in ("paid work starts again at the survey",
+            "--yes (-y) accepts that work", "omit --overwrite", "set overwrite to false",
+            "overwrite=False in Python"))
+    for state in ("empty","done"):
+        if state=="done":
+            attempt(state,"--no-pause")
+        cfg.write_text(on)
+        s,c = attempt(state,*flags,yes=False,inp="y\nn\n",code=3)
+        assert advice(s) and "allows spending over max_cost" in s
+        assert "including earlier results" in s and "saved files are reused" not in s
+        assert c and c[0]=="surveyor"
+        for next_run in ("repeat","resume","api"):
+            shutil.copytree(state,next_run+state)
+        s,c = attempt(state,*flags,yes=False,code=3)
+        assert not c and advice(s) and "Only pass --yes" in s
+        s,c = attempt("repeat"+state,*flags)
+        assert c[0]=="surveyor" and len(c)==8 and "Go ahead" not in s
+        if state=="done":
+            n = len(mock.requests)
+            out = asyncio.run(pydelity.arun(pdf,config=cfg,output_dir="apidone",overwrite=False))
+            assert not mock.requests[n:] and out.domain and len(out.pages)==2
+        cfg.write_text(off)
+        s,c = attempt("resume"+state,*flags)
+        assert "surveyor" not in c and len(c)==(7 if state=="empty" else 0)
+        assert pydelity.load("resume"+state).domain
+        assert not attempt("resume"+state,*flags)[1]
+    cfg.write_text("overwrite: true\n")
+    s,c = attempt("pause","-o",*flags)
+    assert advice(s) and c==["surveyor"] and "Paused after" in s
+    cfg.write_text("overwrite: false\n")
+    s,c = attempt("pause",*flags)
+    assert not advice(s) and len(c)==2 and "surveyor" not in c
+    j = Path("partial.json")
+    args = ("-c",str(j))
+    j.write_text(json.dumps(dict(pause=False,pages="1",overwrite=True)))
+    s,c = attempt("partial",*args)
+    assert advice(s) and "remove pages" in s and len(c)==2
+    for file in ("report.html","run.json"):
+        assert "paid work starts again" in Path("partial",file).read_text()
+    shutil.copytree("partial","both")
+    s,c = attempt("both",*args,"-p","2")
+    assert advice(s) and len(c)==2 and not pydelity.load("both").domain
+    j.write_text(json.dumps(dict(pause=False,overwrite=False)))
+    for d,count in [("partial",6),("both",5)]:
+        s,c = attempt(d,*args)
+        assert not advice(s) and len(c)==count and "surveyor" not in c
+        assert pydelity.load(d).domain
+    s,c = attempt("plain","-p","1","-np")
+    assert "without --pages" in s and not advice(s)
+    assert len(attempt("plain","-np","-p","2")[1])==6
+    print("restart and ledger checks passed")
+```
+
+#### A response outstanding at refusal
+
+The delay isolates an independent failure path. A receipt for the
+survey and an unresolved extractor both survived. Timing can affect
+dispatch order. I checked the stand-in after the delay as well.
+
+```python
+    from contextlib import asynccontextmanager
+    from pydelity.costs.budget import SpendGuard
+    import time
+    dispatch = SpendGuard._dispatch
+    @asynccontextmanager
+    async def stagger(self, **kwargs):
+        job = kwargs["request"].job
+        if job.agent=="extractor" and job.page_index==1:
+            await asyncio.sleep(0.12)
+        async with dispatch(self,**kwargs) as attempt_id:
+            yield attempt_id
+    patch.setattr(SpendGuard,"_dispatch",stagger)
+    mock = server(**canned(name),delay_seconds=0.4)
+    cfg = Path("job.yaml")
+    cfg.write_text("pause: false\nmax_cost: 4\noverwrite: true\n")
+    s,c = attempt("late","-c",str(cfg),yes=False,inp="y\nn\n",code=3)
+    time.sleep(0.6)
+    sent = [r.agent for r in mock.requests if r.route=="model"]
+    loaded = pydelity.load("late")
+    a = loaded.accounting
+    print("server",sent,"ledger",a.requests,"unknown",a.unresolved_attempts)
+    print("stop", "paid work starts again" in s, "incomplete" in s)
+    assert sent==["surveyor","extractor"] and a.requests==a.unresolved_attempts==1
+    assert not loaded.pages and loaded.survey
+    mock.delay_seconds = 0
+    cfg.write_text("pause: false\nmax_cost: 400\noverwrite: false\n")
+    s,c = attempt("late","-c",str(cfg),yes=False,inp="n\n",code=3)
+    assert not c and "max_cost" in s
+    s,c = attempt("late","-c",str(cfg),yes=False,inp="y\n")
+    assert len(c)==7 and "surveyor" not in c
+    out = pydelity.load("late")
+    assert out.domain and out.accounting.unresolved_attempts==1 and out.accounting.requests==8
+    print("incomplete response and saved survey handled separately")
+```
+
+#### Publication and a separate supplied schema
+
+In the setup, use `if r.route=="model" and r.status!=404` for the
+model filter. Replace the two-line `if len(current)<len(calls):`
+branch with the following assertion at the same indentation.
+
+```python
+            assert len(current)==len(calls) and not cost["accounting"]["unresolved_attempts"]
+```
+
+The first probe stopped at the pause because a second stand-in
+did not recognize an earlier upload. I had counted the rejected
+attempt as a charge. I checked `providers/ledger_model.py:321–340`
+and `tests/fixtures/mock_providers.py:2278` and required the exact
+404, upload and successful response sequence. Both failures on
+either side of publication then gave the file outcomes above.
+
+```python
+    data = canned(name)
+    original = data["proposal_answers"][0]
+    data["mapping_answers"]=[{k:v for k,v in original.items() if k!="domain_schema"}]
+    mock = server(**data)
+    copy = "Copy schema_proposed.json outside the output folder"
+    command = "--overwrite --no-pause"
+    def backup_first(s):
+        return 0<=s.find(copy)<s.find("even if a later step fails")<s.find(command)
+    attempt("base","-np","-so")
+    def prop(d):
+        return Path(d,"schema_proposed.json")
+    good = json.loads(prop("base").read_bytes())
+    edited = dict(good,description="SyntheticChange")
+    def frozen(p):
+        return p.read_bytes(),p.stat().st_mtime_ns
+    for d,raw in [("broken",b'{"SyntheticChange":'),("unsupported",
+            json.dumps(dict(edited,allOf=[{"type":"object"}])).encode())]:
+        shutil.copytree("base",d)
+        p = prop(d)
+        p.write_bytes(raw)
+        old = frozen(p)
+        for flags in (["-v","-np"],["-np"]):
+            s,c = attempt(d,*flags,code=2)
+            assert backup_first(s) and "This run left your edit unchanged" in s
+            assert "SyntheticChange" not in s and "allOf" not in s and frozen(p)==old
+        n = len(mock.requests)
+        for fn in (pydelity.estimate,pydelity.run,pydelity.propose_schema,pydelity.project):
+            try:
+                fn(pdf,output_dir=d)
+            except ConfigError as exc:
+                assert backup_first(str(exc)) and "left your edit unchanged" in str(exc)
+            else:
+                raise AssertionError(fn)
+            assert frozen(p)==old and len(mock.requests)==n
+        backup = Path(d+".json")
+        shutil.copyfile(p,backup)
+        s,c = attempt(d,"-s",str(backup),"-o","-np",code=2)
+        assert command not in s and "left your edit" not in s and frozen(p)==old
+        s,c = attempt(d,"--overwrite","--no-pause",yes=False,inp="y\n")
+        assert len(c)==8 and "proposer" in c and json.loads(p.read_bytes())==good
+        assert backup.read_bytes()==raw
+        print(d,"backup preserved, proposal replaced")
+    for d in ("repair","implicit","explicit"):
+        shutil.copytree("base",d)
+        prop(d).write_text(json.dumps(edited))
+    prop("repair").write_text("{")
+    attempt("repair",code=2)
+    prop("repair").write_text(json.dumps(edited))
+    s,c = attempt("repair","-np")
+    assert len(c)==2 and "mapper" in c and json.loads(prop("repair").read_text())==edited
+    assert not attempt("repair","-np")[1]
+    prop("unknown").parent.mkdir()
+    p = prop("unknown")
+    p.write_text(json.dumps(edited))
+    old = frozen(p)
+    s,c = attempt("unknown","-np",code=2)
+    assert "Cannot confirm" in s and backup_first(s) and frozen(p)==old
+    backup = Path("external.json")
+    shutil.copyfile(p,backup)
+    s,c = attempt("unknown","-o","-np")
+    assert json.loads(p.read_bytes())==good and backup.read_bytes()==old[0]
+    s,c = attempt("explicit","-o","-np","-s",str(backup))
+    assert "mapper" in c and "proposer" not in c and prop("explicit").read_bytes()==backup.read_bytes()==old[0]
+    key = next(iter(data["projection_answers"]))
+    data["proposal_answers"] = [REFUSAL,original]
+    data["projection_answers"][key] = [REFUSAL,data["projection_answers"][key]]
+    mock = server(**data)
+    p = prop("implicit")
+    before = frozen(p)
+    attempt("implicit","-o")
+    assert [(r.route,r.status) for r in mock.requests]==[("model",404),("upload",200),("model",200)]
+    assert frozen(p)==before
+    assert "proposer" in attempt("implicit","-o","-np",code=1)[1] and frozen(p)==before
+    assert "projector" in attempt("implicit","-o","-np",code=1)[1]
+    assert json.loads(p.read_bytes())==good and backup.read_bytes()==before[0]
+    assert attempt("implicit","-np")[1]==["projector"]
+    assert pydelity.load("implicit").domain
+    print("schema checks passed")
+```
+
+#### Partial refresh
+
+This is the CLI reproducer for F-045. After the rejection each
+partial command sent only the survey and one page. Each subsequent
+normal retry returned exit 2 with no work. Both complete replacements
+succeeded, including the control that removed the limit immediately.
+The edited folders finished with 18 versus 16 requests including the
+initial eight. The folders of unknown origin finished with ten versus
+eight. The external copies stayed intact.
+
+```python
+    mock = server(**canned(name))
+    cfg = Path("pages.yaml")
+    cfg.write_text("pages: '1'\npause: false\n")
+    attempt("edit","-np")
+    path = "schema_proposed.json"
+    good = json.loads(Path("edit",path).read_bytes())
+    invalid = json.dumps(dict(good,allOf=[{"type":"object"}],description="SyntheticEdit")).encode()
+    Path("edit",path).write_bytes(invalid)
+    Path("unknown").mkdir()
+    Path("unknown",path).write_text(json.dumps(good))
+    for folder,flags in [("edit",("-c",str(cfg))),("unknown",("-p","1"))]:
+        p = Path(folder,path)
+        before = p.read_bytes()
+        s,c = attempt(folder,*flags,code=2)
+        assert "--overwrite --no-pause" in s and "Copy schema_proposed.json" in s
+        print("schema advice",s[s.index("Copy schema_proposed.json"):].strip())
+        shutil.copyfile(p,folder+".json")
+        shutil.copytree(folder,folder+"-full")
+        s,c = attempt(folder,*flags,"--overwrite","--no-pause",yes=False,inp="y\n")
+        print("incomplete",c,[t for t in s.splitlines() if "current page file" in t])
+        assert c==["surveyor","extractor"] and "remove pages" in s
+        assert p.read_bytes()==before and not pydelity.load(folder).domain
+        s,c = attempt(folder,"--no-pause",code=2)
+        assert "--overwrite --no-pause" in s and p.read_bytes()==before
+        for d in (folder,folder+"-full"):
+            s,c = attempt(d,"--overwrite","--no-pause",yes=False,inp="y\n")
+            assert len(c)==8 and c[:3]==["surveyor","extractor","extractor"] and "proposer" in c
+            result = pydelity.load(d)
+            assert result.domain and json.loads(Path(d,path).read_bytes())==good
+            print("total",d,result.accounting.requests,result.accounting.cost_usd)
+        assert Path(folder+".json").read_bytes()==before
+    print("narrow selection did not reach a new proposal")
+```
+
+#### Python selection and provider controls
+
+With verification and French translation, each full run recorded 20
+requests covering the seven steps. Simulated USD totals in provider
+order were 0.480, 0.360 and 0.960. Selecting page 1 without overwrite
+then returned both pages without work. With a malformed edit all four
+entry points refused before dispatch. Each partial estimate contained
+only survey and extraction. Each asynchronous proposal sent surveyor,
+verifier, extractor and verifier, returned `None` and kept the edit.
+
+```python
+    logger.disable("pydelity")
+    warnings.simplefilter("ignore")
+    for model in ("anthropic:claude-opus-5-5","google:gemini-4-neon","openai:gpt-6.3-astra"):
+        mock = server(**canned(name),survey_verdicts=[f.survey_verdict.__wrapped__()()])
+        d = model.split(":")[0]
+        opts = dict(model=model,output_dir=d,verify=True,translate_to="fr",pause=False)
+        result = pydelity.run(pdf,**opts)
+        print(d,len(result.ledger),result.accounting.cost_usd, sorted({r.step for r in result.ledger}))
+        n = len(mock.requests)
+        control = asyncio.run(pydelity.arun(pdf,**opts,pages="1"))
+        assert len(control.pages)==2 and control.domain and len(mock.requests)==n
+        edit = Path(d,"schema_proposed.json")
+        edit.write_bytes(b"{")
+        for fn in (pydelity.estimate, pydelity.run,pydelity.propose_schema,pydelity.project):
+            try: fn(pdf,**opts,pages="1")
+            except ConfigError as e: assert "--overwrite --no-pause" in str(e)
+            else: raise AssertionError(fn)
+        assert len(mock.requests)==n
+        plan = pydelity.estimate(pdf,**opts,pages="1",overwrite=True)
+        print([s.name for s in plan.steps])
+        partial = asyncio.run(pydelity.apropose_schema(pdf,**opts,pages="1",overwrite=True))
+        print(partial is None,[r.agent for r in mock.requests[n:] if r.route=="model"],edit.read_bytes()==b"{")
+```
 
 ### Reviewer checks at `42996ec`
 
@@ -5522,7 +6164,92 @@ assert not out.exists()'
   review-only cuts, ordinary saved ranges and changed earlier text also
   passed. See **Spending checks** for the observations and limits.
 
+### F-045 — Following the schema error with a page limit can repeat paid work
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`: `IMPLEMENTATION`
+
+- **AC-028, AC-027 and AC-017.** DEV-018 and DEV-025, **Reuse and
+  publication** and **What confirmation covers**. At `685c5fb` the
+  advice assumes that turning off pauses makes a new proposal reachable.
+  The selection can still exclude pages. All paths below are under
+  `src/pydelity/`.
+- **Trigger.** Finish the two-page scan. Put an unsupported `allOf`
+  in the proposal between calls. Set `pages: '1'` in YAML. The CLI
+  rejects the edit before spending. Copy it out, add the suggested
+  `--overwrite --no-pause` and accept the estimate. The run exits 0
+  after buying the survey and page 1. It leaves the rejected file
+  untouched and produces no schema. Follow the missing-page warning
+  and clear overwrite and pages. The same error returns before work.
+  The same sequence occurs with `-p 1` and a valid proposal of unknown
+  origin in an otherwise empty folder.
+- **Impact.** From either rejection, requesting the replacement with
+  all pages now repeats both purchases. Ten simulated requests cost
+  USD 0.240. Clearing the page limit before the first refresh took
+  eight for USD 0.192 from an identical copy. This can repeat a survey
+  and every selected page, including reviews. The estimate and consent
+  check work. The problem is the recommendation to spend on a run
+  that cannot do the advertised job. See [Partial refresh](#partial-refresh)
+  and [Python selection and provider controls](#python-selection-and-provider-controls).
+- **Cause.** `proposing/domain_schema.py:140–150,1018–1034,1582–1599`
+  tells both audiences how to request a replacement. The edit branch
+  even says it redoes every step. `cli.py:216–226,465–497` keeps the
+  file selection when the flag is absent. `pipeline/runner.py:2958–2959,4678–4679,4949–4952`
+  resolves the schema before work even for a subset.
+  Overwrite bypasses the edit and also excludes saved pages
+  (`extracting/extraction.py:2130–2134`,
+  `verifying/verification.py:946–974`). The plan ends before page
+  breaks. The warning comes after spending. Without a complete
+  document the schema step skips (`pipeline/runner.py:863–866,1395–1407,1492–1529,1669–1712,3014–3017,3696–3704`).
+  Ordinary resume meets the original rejection again.
+- **Smallest correction.** Before suggesting replacement in either
+  error, make clear that a fresh proposal needs all pages. Tell users
+  how to remove a selection from `--pages` or `-p`, the configuration
+  file and Python. Keep the copy warning first, the other choices and
+  the accurate limit on preservation. Leave the user's selection and
+  spending controls intact. Check both errors before any request, a
+  file setting without a flag, Python, and the full replacement against
+  the direct control. Preserve ordinary partial reuse and the warnings
+  at a pause, refusal or incomplete run.
+
 ## Questions, Limitations, and Later Dependencies
+
+### Limits and dependency at `685c5fb`
+
+**No open user question.** F-045 is reproducible offline. No live
+provider, spending, recovery of obscured content or access to recovered
+outputs in this assessment. Stand-ins establish which requests are
+sent and when a proposal changes. Actual charges and model accuracy
+under the current prompts remain unmeasured. The earlier limits on
+widget interpretation, decimal matching, unusual marks and within-row
+column alignment (Q-1) remain bounded by the same design. In-flight
+charges and an unfinished survey still need the O-9 and O-12 caveats.
+No platform change makes the missing Windows and CI runs material here.
+
+**Earlier permission evidence.** The ten authorized cases at `481c79e`
+are outside the 716. Tester's shorthand about only words changing since then is
+too broad for the shared readers, budget and summaries. I compared the
+paths and assertions with the prior assessments of those refactors.
+The scoped grant, PDF digest and denial tests, placement and rendering,
+separate storage, order of the two views and delivery to both models
+still use the same checks. DEV-088 shared the reader and retained
+the identity conditions. The later prompt and support changes do
+not select or store an extra view. I retain the six rendering and four
+integration cases only for those claims. They give no new permission.
+
+**AC-035, Documenter after implementation review.** Under
+`docs/src/content/docs/guides/`, compare the actual messages with
+`domain-schema.md:275,284–297` and `reruns.md:357–359`. Limit “every run”
+to a run selecting that edit. Reconcile
+[DOC-002](../../documentation/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#DOC-002).
+Include the page condition for a new proposal in the related advice
+at `domain-schema.md:257–259,297`, `python.md:307–313` and
+`../faq.md:214–217`. The partial case at `reruns.md:276–287` explains
+why assembly waits. Check its ordinary restart against the case where
+a schema error still blocks it. Compare the two paths with the
+corrected output before refreshing guide, example, reference and site
+checks. Final Reviewer retains the dispositions of
+[final F-003](final-deliverable.md#F-003) and
+[final F-004](final-deliverable.md#F-004).
 
 ### Limits at `42996ec`
 
@@ -5878,6 +6605,29 @@ omitted observations.
   Generated reference changes alone do not establish this later outcome.
 
 ## Progress and Conclusion
+
+### Blocked at `685c5fb`
+
+**Developer must correct F-045 before this review can pass.**
+A user can pay for the survey and selected pages, get no replacement
+schema and face the original error again. Removing the limit before
+the first refresh saved two requests on the two-page example.
+
+I finished the source, test and evidence comparison through
+`685c5fb`. The original stop and edit cases hold, including failure
+on either side of writing a proposal. The combined case invalidates
+the broader claim that following the advice is safe. The guarded
+suite passed 716 tests. All 44 earlier findings remain resolved.
+No additional material defect or evidence gap emerged. The current
+limits and AC-035 work are above.
+
+Next, Developer should correct the instruction in both errors. The
+changed messages need independent Tester evidence before Reviewer
+rechecks F-045, the original cases and the current criteria. Preserve
+the earlier return through Documenter and final review. Neither guide
+reconciliation nor final disposition has happened in this review.
+
+### Previous conclusion at `42996ec`
 
 **Implementation review passed at `42996ec`. Documentation can
 resume.** No material finding, assessment gap, blocking question

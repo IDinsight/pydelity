@@ -1,8 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `REVIEWING_IMPLEMENTATION` `CycleMode`: `STANDARD`
-`PendingCycleMode`: `UNSET` `PendingCycleRequest`: `UNSET`
-`PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -28,8 +27,9 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `TESTING` `FailureType`: `NONE` `Reason`:
-`Full verification passes after the restart and schema message corrections. Review the implementation changes and tests since 42996ec. Documenter then reconciles three guide quotations before final review resumes.`
+`Kind`: `FAILURE` `From`: `REVIEWING_IMPLEMENTATION` `FailureType`:
+`IMPLEMENTATION` `Reason`:
+`With only some pages selected, the schema error recommends a paid refresh that cannot reach the proposal. See F-045 in the implementation review.`
 
 ## Recovery
 
@@ -41,6 +41,13 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 `Reason`:
 `The program's restart advice can repeat paid work and its schema error can lead users to discard an edit. See F-003 and F-004 in the FINAL_DELIVERABLE review.`
 `ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `DOCUMENTING`
+
+### Frame 2
+
+`From`: `REVIEWING_IMPLEMENTATION` `Owner`: `DEVELOPING` `FailureType`:
+`IMPLEMENTATION` `Reason`:
+`With only some pages selected, the schema error recommends a paid refresh that cannot reach the proposal. See F-045 in the implementation review.`
+`ResumeAt`: `REVIEWING_IMPLEMENTATION` `RerunThrough`: `NONE`
 
 ## Outstanding Obligations
 
