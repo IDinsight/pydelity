@@ -149,10 +149,12 @@ The evidence pack holds no plain versions or translations, so new translations,
 `translate_to` or `plain_text` ask the model for nothing again. Otherwise the
 step reuses the answer saved in `schema/` for the same inputs, and asks the
 model only when there is none. So going back to the proposal, or to a schema you
-used before, reuses its saved answer. pydelity never replaces an edited
-`schema_proposed.json` unless an `overwrite` run reaches the domain schema,
-which needs the pause off. To be safe, keep your edit in a file of its own and
-name it in `schema`. See
+used before, reuses its saved answer. pydelity replaces an edited
+`schema_proposed.json` only when an `overwrite` run reaches the domain schema
+with no `schema` set. A run gets there with the pause off and every page
+selected. `apropose_schema` and `aproject` never pause, so they get there with
+the pause on too. To be safe, keep your edit in a file of its own and name it in
+`schema`. See
 [Edit the proposed schema](../domain-schema/#edit-the-proposed-schema).
 
 **Projection** saves each window's answer in `projection/`. The next run reuses
@@ -261,9 +263,11 @@ folder's spending.
 
 With the pause on, an `overwrite` run redoes the survey and then pauses. It
 doesn't reach the domain schema, so an edited `schema_proposed.json` stays.
-Leave `--overwrite` off on the next run, or the survey is redone again. That
-next run reuses each page file whose inputs the new survey didn't change. To
-redo every step, every page included, in one run, add `--no-pause`:
+Leave `--overwrite` off on the next run, and set `overwrite` to `false` if your
+config file turns it on, or the survey is redone again. The message at the pause
+says so too. That next run reuses each page file whose inputs the new survey
+didn't change. To redo every step, every page included, in one run, add
+`--no-pause`:
 
 ```sh
 pydelity document.pdf --overwrite --no-pause
@@ -284,7 +288,15 @@ This redoes the survey too, because `overwrite` redoes every step. It judges no
 page break and assembles nothing, because with `overwrite` only the pages
 extracted in this run have a current page file. Run again without `--overwrite`
 and `--pages` to judge the breaks, assemble the document, make the domain schema
-and fill it.
+and fill it. If your config file sets `overwrite` or `pages`, take them out
+first. That run reuses the new survey, the pages you redid and any other page
+files that still fit.
+
+Don't select the missing pages with `overwrite` still on. Each such run pays for
+the survey again and counts only its own pages, so it doesn't assemble the
+document either. If the run without `overwrite` stops because it can't use an
+edited `schema_proposed.json`, see
+[Edit the proposed schema](../domain-schema/#edit-the-proposed-schema).
 
 ## After a run that stopped or failed
 
@@ -354,9 +366,17 @@ import pydelity
 result = await pydelity.arun("document.pdf", overwrite=False, pause=False)
 ```
 
-After a run that stops with exit code 3, the command prints
-`Run pydelity again to continue. The saved files are reused`. That is true only
-with `overwrite` off.
+When a run with `overwrite` on stops with exit code 3, the command prints this
+reminder:
+
+```text
+With overwrite on, paid work starts again at the survey. --yes (-y) accepts that work without asking. To resume, omit --overwrite (-o) and set overwrite to false in your config file (overwrite=False in Python). The next run can reuse matching files, including earlier results. Spending in this folder still counts toward max_cost.
+```
+
+The command prints no such reminder after a run that fails or that you cancel,
+so turn `overwrite` off yourself. If the run stopped at `max_cost`, turn
+`overwrite` off and look at the new estimate before you raise the limit or add
+`--yes`. With `--yes`, the command doesn't ask before it pays for the plan.
 
 The run without `overwrite` finishes the document, but it doesn't always finish
 the refresh. It also reuses earlier results that the failed run hadn't replaced,

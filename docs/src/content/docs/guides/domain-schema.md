@@ -255,9 +255,9 @@ without `overwrite` never write to an edited file, so your edit stays through
 them, also when the document changes. To drop your edit, delete the file. The
 next run writes the proposal again, with no request when its answer is still
 saved in `schema/`. To replace your edit with a new proposal, rerun with
-`--overwrite --no-pause` (`overwrite=True, pause=False` in Python), which redoes
-every step. See [Redo everything](../reruns/#redo-everything) and, before you
-do,
+`--overwrite --no-pause` (`overwrite=True, pause=False` in Python) and every
+page selected. This redoes every step. See
+[Redo everything](../reruns/#redo-everything) and, before you do,
 [Keep your edit when you use overwrite](#keep-your-edit-when-you-use-overwrite).
 
 pydelity records the last schema it wrote to `schema_proposed.json` in
@@ -272,8 +272,14 @@ folder is then used for another PDF, or `current.json` is missing, the run stops
 before any request:
 
 ```text
-Cannot confirm that schema_proposed.json belongs to this PDF and recovery setting. Select a schema explicitly, choose a separate output folder, or use --overwrite --no-pause to request a new proposal.
+Cannot confirm that schema_proposed.json belongs to this PDF and recovery setting. Select a schema explicitly or choose a separate output folder. Copy schema_proposed.json outside the output folder before using overwrite. With overwrite on and no schema supplied, pydelity replaces any edits when it writes the new proposal, even if a later step fails. To request a new proposal here, use --overwrite --no-pause.
 ```
+
+To use the file for this PDF, copy it out of the output folder and name the copy
+with `--schema`. To get a proposal for this PDF, move the file out and run again
+with `overwrite` off. That run reuses any survey and page files that still fit.
+If the folder's other results are there but `current.json` is missing,
+`--overwrite` can't replace them, so set a new `output_dir`.
 
 To keep an edit safe from `overwrite` and from other PDFs, copy it to a file
 outside the output folder and set `schema` to that file. With
@@ -281,20 +287,27 @@ outside the output folder and set `schema` to that file. With
 and writes a separate `schema_proposed.json` in `recovered/<SHA-256>/`, so an
 edit to one file doesn't change the other.
 
-An edited file that is not valid JSON, or that fails a check, stops every run
-that includes the domain schema before anything is sent. The command exits with
-code 2:
+An edited file that is not valid JSON, or that fails a check, stops a run that
+would use it as the schema. Nothing is sent, and the file stays as it was. Runs
+with `document_only`, `schema` or `overwrite` set don't read it, so it doesn't
+stop them. The command exits with code 2:
 
 ```text
-The domain schema in /path/to/pydelity-output/document/schema_proposed.json cannot be used: 1 validation problem.
-pydelity keeps an edited schema_proposed.json as your schema and never replaces it. To go on, fix the file, delete it to drop your edit, or rerun with overwrite and the pause off (--overwrite --no-pause), which redoes every step.
+The domain schema in /path/to/pydelity-output/document/schema_proposed.json cannot be used: 1 validation problem. Failed checks: keywords.
+This run left your edit unchanged. Copy schema_proposed.json outside the output folder before using overwrite. With overwrite on and no schema supplied, pydelity replaces any edits when it writes the new proposal, even if a later step fails. To go on, fix the file, delete it to drop your edit, or rerun with overwrite and the pause off (--overwrite --no-pause), which redoes every step.
 ```
 
 The command leaves out the details, since they can quote your schema.
 [Use your own schema](#use-your-own-schema) shows how to get them.
 
-Deleting the file costs nothing when the proposal is still saved in `schema/`.
-`--overwrite --no-pause` pays for every step again and replaces your edit.
+- **To keep your edit**, fix the file and run again with `overwrite` off.
+- **To go back to the proposal**, delete the file, or move it out of the output
+  folder if you may want it later. Then run again with `overwrite` off. This
+  costs nothing when the proposal is still saved in `schema/` and the document
+  hasn't changed.
+- **To pay for every step again and get a new proposal**, copy the file out of
+  the output folder first. Then rerun with `--overwrite --no-pause` and every
+  page selected.
 
 ### Keep your edit when you use overwrite
 
@@ -306,12 +319,21 @@ ended:
 | The `overwrite` run                                             | `schema_proposed.json`      |
 | --------------------------------------------------------------- | --------------------------- |
 | Paused after its new survey, because the pause is on            | Still holds your edit       |
+| Covered only some of the pages                                  | Still holds your edit       |
 | Stopped or failed before the new proposal was written           | Still holds your edit       |
 | Stopped or failed after the new proposal, such as in projection | Holds the new proposal only |
 
 A run that fails in the domain schema and one that fails in projection both exit
 with code 1, so open the file to see what it holds. pydelity keeps no copy of an
 edit it replaced.
+
+With `overwrite` on, a new proposal needs every page extracted in the same run.
+If `pages` leaves some out, you pay for the survey and the selected pages and
+get no new proposal. Leave out `--pages`, and remove `pages` from your config
+file or pass `pages=None` in Python. When `pages` is set, both errors above say
+this too. If you have already paid for such a run, don't repeat it. Fix the
+file, or move it out of the output folder, and run with `overwrite` off and
+every page selected. That run reuses the survey and the pages you paid for.
 
 Copy your edit out of the output folder before you use `overwrite`. To go on
 using it, name the copy with `--schema`:
@@ -328,7 +350,8 @@ new `output_dir`.
 If the run stops or fails, leave `overwrite` off on the next one. That run uses
 the schema you name with `--schema`, or otherwise whatever
 `schema_proposed.json` then holds, your edit or the new proposal. If the file
-still holds your edit and you want a new proposal, delete it first. See
+still holds your edit and you want a new proposal, move it out of the output
+folder or delete it first. See
 [After an overwrite run that stopped or failed](../reruns/#after-an-overwrite-run-that-stopped-or-failed).
 
 ## Use your own schema
@@ -606,7 +629,8 @@ again. Unless `schema` is set, an edited `schema_proposed.json` stays only until
 the new proposal is written, and a failure after that doesn't bring it back. See
 [Keep your edit when you use overwrite](#keep-your-edit-when-you-use-overwrite).
 With the pause on, an `overwrite` run pauses after its new survey and doesn't
-reach the domain schema, so add `--no-pause` (`pause=False` in Python).
+reach the domain schema, so add `--no-pause` (`pause=False` in Python). It
+doesn't reach it with only some pages selected either.
 
 The domain schema sends one request at a time. Its requests stream, so
 `advanced.schema.request_timeout_seconds` (3,600 by default) limits each wait

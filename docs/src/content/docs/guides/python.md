@@ -303,15 +303,22 @@ if notes is not None:
 
 To map the document to your own schema, pass `schema="my_schema.json"`. Your
 schema, or an edited `schema_proposed.json`, is checked before any request, and
-a schema that fails a check raises a `ConfigError` that lists its problems. To
-replace an edited `schema_proposed.json` with a new proposal, pass
-`overwrite=True`. `apropose_schema` never pauses, so it redoes and pays for
-every step and replaces the file. `aproject` does the same, and the edit is gone
-even if projection then fails. Copy your edit to another file first if you want
-to keep it. With `arun`, pass `pause=False` too, because an `overwrite` run with
-the pause on stops after its new survey. `apropose_schema` returns `None` when a
-page has no current page file, as `aassemble` does. See
-[Make the domain schema](../domain-schema/) and the
+a schema that fails a check raises a `ConfigError` that lists its problems.
+
+To replace an edited `schema_proposed.json` with a new proposal, pass
+`overwrite=True` and select every page. `apropose_schema` never pauses, so it
+redoes and pays for every step up to the domain schema and replaces the file.
+`aproject` does the same and then fills the schema, and the edit is gone even if
+projection fails. Copy your edit to a file outside the output folder first if
+you want to keep it. With `schema` set to that copy, neither file is changed.
+With `arun`, pass `pause=False` too, because an `overwrite` run with the pause
+on stops after its new survey.
+
+If your config file sets `pages`, pass `pages=None` along with `overwrite=True`.
+With only some pages, the call pays for the survey and those pages, returns
+`None` and leaves `schema_proposed.json` as it was. Without `overwrite`,
+`apropose_schema` also returns `None` when a page has no current page file, as
+`aassemble` does. See [Make the domain schema](../domain-schema/) and the
 [schema_notes.json reference](../../reference/schema-notes-json/).
 
 To end `arun` once `document.json` is written, with no domain schema, pass

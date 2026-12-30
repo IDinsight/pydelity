@@ -211,10 +211,12 @@ value is printed in the document. See
 
 Yes. Edit `schema_proposed.json` and run again. pydelity sees the edit, checks
 the file and maps the document to your version. Runs without `--overwrite` keep
-the edit. Delete the file, or rerun with `--overwrite --no-pause`, to get a
-proposal again. Deleting it costs nothing when the proposal is still saved.
-`--overwrite --no-pause` pays for every step and can replace the edit even if
-the run then fails, so copy the file first if you want to keep it. See
+the edit. Delete the file, or rerun every page with `--overwrite --no-pause`, to
+get a proposal again. Deleting it costs nothing when the proposal is still
+saved. `--overwrite --no-pause` pays for every step and can replace the edit
+even if the run then fails, so copy the file out of the output folder first if
+you want to keep it. With only some pages selected, it costs money and gives no
+new proposal. See
 [Edit the proposed schema](../guides/domain-schema/#edit-the-proposed-schema).
 
 ### Can I use my own schema?

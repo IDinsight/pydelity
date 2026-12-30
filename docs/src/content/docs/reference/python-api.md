@@ -679,11 +679,20 @@ left out, and which part each unit or box fills when it differs from its
 section's. The proposal is saved in `schema/`, the schema in
 `schema_proposed.json`, and the notes in `schema_notes.json`. With `schema` set,
 or after you edit `schema_proposed.json`, that schema is checked before any
-request, and the model maps the document to it instead; neither file is ever
-written. The answer and the notes are reused when the document's content, the
-PDF, the schema and the domain schema's settings are unchanged. With `pages`
-set, nothing is proposed unless the document is assembled, as in `aassemble`. It
-never pauses, writes no `run.json` and no report, and does not prompt for input.
+request, and the model maps the document to it instead. The file named in
+`schema` is never written. The answer and the notes are reused when the
+document's content, the PDF, the schema and the domain schema's settings are
+unchanged. With `pages` set, nothing is proposed unless the document is
+assembled, as in `aassemble`. It never pauses, writes no `run.json` and no
+report, and does not prompt for input.
+
+An edited `schema_proposed.json` stays as it is while `overwrite` is off or
+`schema` is set. With `overwrite` on and no `schema`, the edit is not used, and
+the new proposal replaces it even when `pause` is on. To keep the edit, copy it
+to a file outside the output folder first. A new proposal with `overwrite` also
+needs every page extracted in the same call. With only some pages selected, the
+call pays for the survey and those pages, returns `None` and leaves the edit in
+place. Pass `pages=None` if the config file sets `pages`.
 
 **Parameters**
 

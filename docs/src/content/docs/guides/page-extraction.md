@@ -204,8 +204,9 @@ page the PDF doesn't have, stops the run before anything is sent, with an error
 that names `pages`.
 
 Selecting more pages later extracts only the new ones. Selecting fewer leaves
-the page files of the pages you dropped in `pages/`, but `run.json` and the
-report cover only the pages selected in the latest run.
+the page files of the pages you dropped in `pages/`. The report still shows them
+while they fit, and the counts for page extraction in `run.json` cover only the
+pages you selected.
 
 Page-break verification judges the breaks only when every page of the PDF has a
 current page file, from this run or an earlier one. When `pages` leaves a page

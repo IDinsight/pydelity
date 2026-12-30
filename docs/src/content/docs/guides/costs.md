@@ -267,9 +267,10 @@ the run stops and sends no more requests. Requests already in progress when you
 answer are canceled, and the provider may still bill them. See
 [Requests with an unknown cost](#requests-with-an-unknown-cost). Pages already
 extracted, verdicts already written and answers already saved stay saved. To
-continue, run it again with `overwrite` off. The saved files are reused, and the
-spend so far still counts toward `max_cost`. With `overwrite` on, the new run
-pays for every step again. See
+continue, run it again with `overwrite` off, and look at the new estimate before
+you raise `max_cost` or add `--yes`. Saved files that still fit are reused, and
+the spend so far still counts toward `max_cost`. With `overwrite` on, the new
+run pays for every step again, and with `--yes` it does so without asking. See
 [After an overwrite run that stopped or failed](../reruns/#after-an-overwrite-run-that-stopped-or-failed).
 
 ```python

@@ -171,7 +171,7 @@ Run it a fifth time to make the domain schema. It writes `schema_proposed.json`,
 a JSON Schema for the PDF's content, and `schema_notes.json`, which says where
 the document's content goes in it, and stops so you can check them. If you edit
 `schema_proposed.json`, later runs keep your edit and use it, until you delete
-the file or rerun with `--overwrite --no-pause`:
+the file or rerun every page with `--overwrite --no-pause`:
 
 ```sh
 pydelity document.pdf

@@ -170,9 +170,13 @@ for every page you leave out, a run with `pages` set judges every break in the
 PDF. For example, after `--pages 1-10` and then `--pages 11-20` on a 20-page PDF
 with the pause off, the second run judges all 19 breaks.
 
-With `overwrite`, only the pages extracted in this run are current, so
-`overwrite` with `pages` set never judges breaks. A PDF with one page has no
-breaks, so the step makes no request, and assembly comes next.
+With `overwrite`, only the pages extracted in this run are current, so a run
+with `overwrite` and only some pages selected never judges breaks. Its warning
+says to turn `overwrite` off and leave `pages` out next time. See
+[Redo everything](../reruns/#redo-everything).
+
+A PDF with one page has no breaks, so the step makes no request, and assembly
+comes next.
 
 To try page-break verification on part of a long PDF, make a shorter copy of the
 PDF that holds only those pages, and run pydelity on the copy.
