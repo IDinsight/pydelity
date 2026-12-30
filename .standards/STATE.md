@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `REVIEWING_FINAL` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -27,12 +27,20 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `RESUME` `From`: `DOCUMENTING` `FailureType`: `NONE` `Reason`:
-`The restart and schema edit guidance for F-001 and F-002 is corrected and checked. FINAL_DELIVERABLE review resumes. The changes are uncommitted. See DOC-002 in the documentation record for a related program message.`
+`Kind`: `FAILURE` `From`: `REVIEWING_FINAL` `FailureType`: `IMPLEMENTATION`
+`Reason`:
+`The program's restart advice can repeat paid work and its schema error can lead users to discard an edit. See F-003 and F-004 in the FINAL_DELIVERABLE review.`
 
 ## Recovery
 
-`Active`: `false`
+`Active`: `true`
+
+### Frame 1
+
+`From`: `REVIEWING_FINAL` `Owner`: `DEVELOPING` `FailureType`: `IMPLEMENTATION`
+`Reason`:
+`The program's restart advice can repeat paid work and its schema error can lead users to discard an edit. See F-003 and F-004 in the FINAL_DELIVERABLE review.`
+`ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `NONE`
 
 ## Outstanding Obligations
 
