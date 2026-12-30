@@ -18,6 +18,13 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 - `Request`:
   `Preserve PDF evidence across the nine issues, all 44 resolved findings and the 27 additional cases. Keep recovery specific to an authorized PDF. Preserve coverage, actual requests and mixed-provider spend. Resume unchanged results in the selected folder by content. Match numeric citations at printed positions. Assume stable files during a call. Check inputs and saved work on each new call and recover safely after interruption. Keep the completed job pricing, wording batches, review matching and survey spending correction. Before documentation, share schema messages, verifier summaries, private result reads, wording check issues and saved chain and outline discovery without changing behavior. Address O-10 in DEV-091 by resolving forward references in the generator before it discovers or describes model fields. Keep the completed maintenance passes. Before AC-035, refine only the existing prompt wording for form fields and units, logical rows, figure transcription and headings, and precise mark attribution. The user approved the four-step plan for stepwise implementation. The user then approved the one-file correction to DEV-016 for ambiguous checkbox support and its offline checks.`
 
+**Page selection and schema replacement**
+
+Only [DEV-025](#dev-025--carry-one-schema-selection-through-publication)
+reopened for [F-045](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-045).
+The correction and [checks with DEV-018](#replacing-a-proposal-with-a-page-selection)
+are complete. All 95 steps are done. Independent verification is next.
+
 **Recovery after final review**
 
 [DEV-025](#dev-025--carry-one-schema-selection-through-publication)
@@ -6851,6 +6858,25 @@ reordered keys, a copied-in edit, UTF-16, invalid UTF-8, duplicate escaped
 names, a supplied alias and conflicting generation proof. Check unchanged
 reuse, preserved bytes on error, refusal, overwrite and a pause before schema.
 Compare predicted and sent jobs, returned notes and report links.
+
+**Replacement with a page selection**
+
+At `47be500` users following either error could pay for the survey
+and a subset of pages without reaching the proposal. In
+`src/pydelity/proposing/domain_schema.py`, `_overwrite_warning` now
+explains the all-pages requirement after the backup warning and before
+the command whenever `pages` is set. This includes an explicit full
+range. It gives a way to select all pages without claiming any are
+missing. Only a replacement needs this advice. An ordinary run can
+reuse current pages outside the selection.
+
+`resolve_schema_source` uses the warning for uncertain origin and
+passes the edit advice to `_unusable` for both the detailed exception
+and the safe CLI summary. A rejected supplied file gets no replacement
+advice. Errors without a page selection are unchanged.
+The [offline checks](#replacing-a-proposal-with-a-page-selection)
+cover the changed path. The earlier selection, retry and publication
+checks below still apply to the unchanged logic.
 
 **Schema error after final review**
 
@@ -30300,6 +30326,122 @@ with the two paths above under `tests/pydelity/` replacing the final
   request for a coverage gap. All four unchanged repeats sent nothing.
 
 ## Plan Notes
+
+### Replacing a proposal with a page selection
+
+Frame 2 from `REVIEWING_IMPLEMENTATION` concerns
+[F-045](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-045).
+The [previous checks](#final-review-of-restart-and-schema-messages)
+covered partial work and rejected schemas separately. The runner checks
+the schema before spending even for a subset. Overwrite excludes saved
+pages outside that selection. Turning pauses off cannot make assembly
+or a new proposal possible without them. The warning after extraction
+comes too late to avoid the first purchase.
+
+DEV-025 already requires safe errors and a deliberate overwrite reaching
+schema (AC-017 and AC-028). Its dependencies stand. DEV-018's restart
+advice, grants and estimates (AC-027) work as designed. Only the
+schema advice before spending changed. No new setting, selection rule,
+spending decision, publication change or material plan revision.
+Project references loaded — `NONE`.
+
+**Developer checks from the repository root**
+
+Clean entry on `tz6/evals` at `47be500ff5b5ee07d27004feeffc591822347815`.
+Source `84c547d9`, tests `87441ad4`, docs `b51f1153`, scope, design,
+context, plan, verification and documentation match the
+[review inputs](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#assessed-inputs-and-scope).
+Incoming implementation review SHA-256 prefix `02a70d0e40c173d7`.
+Only `src/pydelity/proposing/domain_schema.py` changed in production,
+from `70cfe175fe235bcf` to `2c314d898b94160b`.
+`git -c color.ui=false diff --no-ext-diff HEAD -- src | shasum -a 256`
+gave `44016f359b11930d77e2bfb35dd4362a39f46c622179b410fbf823755b8dffc2`.
+The test diff from `5500f10` still starts with `c9d5b2a42bf7f64c`.
+
+On macOS with Python 3.13.9 ran
+`env PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -u -`
+using the [local diagnostic setup](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#local-diagnostic-setup),
+the approved 1965 scan, temporary folders, dummy keys, loopback only,
+checkout import checks and supplemental rendering and replay disabled.
+
+- Ran [Partial refresh](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#partial-refresh)
+  before the change. Both rejections omitted the page requirement.
+  Afterward checked both errors in ordinary and verbose CLI with YAML
+  alone, JSON, both flags, a flag over YAML and a full range. All 24
+  stopped at exit 2 before requests, preserved bytes and modification
+  time and kept validation details private. The copy warning, replacement
+  risk, all-pages requirement and clearing instructions preceded the command.
+- In both cases compared the partial overwrite followed by a retry,
+  clearing the selection before overwrite, and a direct full control
+  on copies. Keeping the limit took two requests, left the file in
+  place and blocked normal resume. A further eight replaced it.
+  Clearing it first matched the control at eight requests and simulated
+  USD 0.192 instead of ten and USD 0.240 after rejection. Both backups
+  survived. Ordinary page 1 selection then sent nothing.
+- For both errors used YAML, a mapping and `Config` with sync and async
+  `estimate`, `run`, `propose_schema` and `project`. All 48 rejections gave
+  the same ordered advice without a request or a file change. A bad
+  supplied file got no replacement advice. Twelve estimates paired
+  survey and extraction alone with the full plan after `pages=None`.
+  Six replacements with that override matched the two direct controls.
+- Repeated [Python selection and provider controls](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#python-selection-and-provider-controls)
+  with the warning checks and a full asynchronous refresh after the
+  partial one. With verification and French translation all three
+  stand-ins reused both pages for free on ordinary subset selection.
+  Partial overwrite sent four requests and kept the broken edit.
+  Clearing the limit restored the same values in 20 requests across
+  seven steps on each provider.
+- Repeated [stops and pauses](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#stops-pauses-and-matching-pages)
+  and [publication](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#publication-and-a-separate-supplied-schema).
+  Limit decisions, ledger totals, incomplete-page warnings and ordinary
+  resume held. Repair asked the mapper and projector once. A pause and
+  a refused proposal kept the edit. A refused projection occurred after
+  replacement. The next run asked only the projector.
+- The [guarded suite](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/final-deliverable.md#offline-regression-suite)
+  passed 716 tests with 48 warnings in 153.28 seconds. Paid tests and
+  the ten recovery cases stayed out. Passed
+  `.venv/bin/ruff check --no-cache examples scripts src tests`,
+  `.venv/bin/ruff format --check --no-cache examples scripts src tests`,
+  `.venv/bin/ty check examples scripts src tests --output-format concise`,
+  `.venv/bin/interrogate -c /dev/null -f 100 src/pydelity/proposing/domain_schema.py`
+  and `git diff --check`. No 3.14, Windows or CI run in this check.
+  No live calls, charges, obscured-content recovery or commits.
+
+**No-cost example**
+
+Ran this from the repository root. The estimate rejects the unbound
+file and prints the all-pages warning before `--overwrite --no-pause`.
+It sends no requests.
+
+```sh
+.venv/bin/python -B - <<'PY'
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from pydelity import ConfigError, estimate
+
+pdf = "tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf"
+with TemporaryDirectory() as out:
+    Path(out, "schema_proposed.json").write_text('{"type":"object","properties":{}}')
+    try:
+        estimate(output_dir=out, pages="1", pdf=pdf)
+    except ConfigError as error:
+        print(error)
+PY
+```
+
+**Recovery route**
+
+All 95 steps are done under locked `tony`, `STEPWISE` and
+`AFTER_IMPLEMENTATION`. No blockers or obligations remain for Developer.
+The previous full assessment predates these instructions. Rerun
+`TESTING` in frame 2 for full independent verification. Compare both
+errors with and without a selection and follow the advice from each
+source of settings. Keep the partial overwrite and ordinary reuse as
+controls. After the full gate, resume `REVIEWING_IMPLEMENTATION` for
+the disposition of the finding. Preserve frame 1 through Documenter
+for AC-035 and the [guide dependencies](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#questions-limitations-and-later-dependencies)
+before final review resumes. The original review findings stay with
+their reviewers.
 
 ### Final review of restart and schema messages
 

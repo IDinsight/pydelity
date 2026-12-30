@@ -137,18 +137,6 @@ from pydelity.utils.fingerprints import fingerprint, prompt_hash
 from pydelity.utils.pdf import PdfInfo
 from pydelity.utils.text import page_span
 
-_COPY_BEFORE_OVERWRITE = (
-    "Copy schema_proposed.json outside the output folder before using overwrite. "
-    "With overwrite on and no schema supplied, pydelity replaces any edits when "
-    "it writes the new proposal, even if a later step fails."
-)
-
-_EDITED_WAYS_ON = (
-    f"This run left your edit unchanged. {_COPY_BEFORE_OVERWRITE} "
-    "To go on, fix the file, delete it to drop your edit, or rerun with overwrite "
-    "and the pause off (--overwrite --no-pause), which redoes every step."
-)
-
 # A mapping's and a proposal's kinds, the start of their answer files' names.
 _MAPPING_KIND = "mapping"
 _PROPOSAL_KIND = "proposal"
@@ -677,6 +665,23 @@ def _notes_fingerprint(
     )
 
 
+def _overwrite_warning(config: Config) -> str:
+    """Explain how to protect edits and avoid paying for an incomplete refresh."""
+
+    warning = (
+        "Copy schema_proposed.json outside the output folder before using overwrite. "
+        "With overwrite on and no schema supplied, pydelity replaces any edits when "
+        "it writes the new proposal, even if a later step fails."
+    )
+    if config.pages is not None:
+        warning += (
+            " A new proposal with overwrite requires all pages. A partial refresh "
+            "can cost money without replacing the file. Omit --pages (-p) and remove "
+            "pages from your config file, or pass pages=None in Python."
+        )
+    return warning
+
+
 def _pages_as_text_issues(
     answer_file: MappingAnswerFile | ProposalAnswerFile, *, page_count: int
 ) -> list[ReviewIssue]:
@@ -996,15 +1001,17 @@ def _submissions(
     return sources
 
 
-def _unusable(path: Path, *, edited: bool, problems: list[str]) -> ConfigError:
+def _unusable(
+    path: Path, *, advice: str | None = None, problems: list[str]
+) -> ConfigError:
     """Make the error for a schema the user gave or edited that cannot be used.
 
     Parameters
     ----------
     path
         The schema file.
-    edited
-        Whether the file is an edited ``schema_proposed.json``.
+    advice
+        What to do with a rejected edit. Omit for a supplied schema.
     problems
         Every problem found, each on its own line of the message.
 
@@ -1017,8 +1024,7 @@ def _unusable(path: Path, *, edited: bool, problems: list[str]) -> ConfigError:
 
     lines = [f"The domain schema in {path} cannot be used:"]
     lines += [f"- {problem}" for problem in problems]
-    if edited:
-        lines.append(_EDITED_WAYS_ON)
+
     # User-defined schema paths and validator messages can contain source text.
     checks = [
         name
@@ -1029,8 +1035,9 @@ def _unusable(path: Path, *, edited: bool, problems: list[str]) -> ConfigError:
     summary = f"{lines[0]} {count} validation problem{'' if count == 1 else 's'}."
     if checks:
         summary += f" Failed checks: {', '.join(checks)}."
-    if edited:
-        summary += f"\n{_EDITED_WAYS_ON}"
+    if advice is not None:
+        lines.append(advice)
+        summary += f"\n{advice}"
     return ConfigError("\n".join(lines))._for_display(summary)
 
 
@@ -1570,7 +1577,7 @@ def resolve_schema_source(config: Config) -> SchemaSource:
         _check_schema_path(supplied.resolved)
         selected = publication._schema_file(supplied.resolved)
         if selected.schema is None or selected.problems:
-            raise _unusable(supplied.path, edited=False, problems=selected.problems)
+            raise _unusable(path=supplied.path, problems=selected.problems)
         logger.info("Domain schema: using your schema in {path}", path=supplied.path)
         return SchemaSource(
             file=supplied.path,
@@ -1591,12 +1598,18 @@ def resolve_schema_source(config: Config) -> SchemaSource:
         raise ConfigError(
             "Cannot confirm that schema_proposed.json belongs to this PDF and "
             "recovery setting. Select a schema explicitly or choose a separate "
-            f"output folder. {_COPY_BEFORE_OVERWRITE} "
+            f"output folder. {_overwrite_warning(config)} "
             "To request a new proposal here, use --overwrite --no-pause."
         )._for_display()
     selected = publication._schema_file(path)
     if selected.schema is None or selected.problems:
-        raise _unusable(path, edited=True, problems=selected.problems)
+        advice = (
+            f"This run left your edit unchanged. {_overwrite_warning(config)} "
+            "To go on, fix the file, delete it to drop your edit, or rerun with "
+            "overwrite and the pause off (--overwrite --no-pause), which redoes "
+            "every step."
+        )
+        raise _unusable(advice=advice, path=path, problems=selected.problems)
     logger.info(
         "Domain schema: {name} was edited, so it is used as your schema",
         name=SCHEMA_PROPOSED_FILE_NAME,
