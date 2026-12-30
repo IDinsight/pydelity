@@ -530,6 +530,7 @@ def test_each_page_image_counts_toward_a_request_s_highest_cost(
 
 
 def test_earlier_spend_counts_and_a_disallowed_run_stops_resumably(
+    log_messages: list[tuple[str, str]],
     mock_providers: Callable[..., MockProviders],
     monkeypatch: pytest.MonkeyPatch,
     pdf_path: Callable[[str], Path],
@@ -540,8 +541,10 @@ def test_earlier_spend_counts_and_a_disallowed_run_stops_resumably(
     Before the run, the spend so far plus the run's expected cost is compared with
     ``max_cost``. Without ``allow_over_max_cost`` the run raises
     `BudgetExceededError` before any upload or request, records ``stopped`` and
-    never reads stdin. The same call with ``allow_over_max_cost=True`` then runs
-    the survey, pauses after it as usual, and keeps the earlier spend.
+    never reads stdin. The run has ``overwrite`` on, so the error and the log say how
+    to resume without paying for the survey again. The same call with
+    ``allow_over_max_cost=True`` then runs the survey, pauses after it as usual, and
+    keeps the earlier spend.
     """
 
     mock = mock_providers(answers=[survey_answer()], input_tokens=1_000_000)
@@ -556,13 +559,23 @@ def test_earlier_spend_counts_and_a_disallowed_run_stops_resumably(
     requests_before = len(mock.requests)
 
     with (
-        pytest.raises(BudgetExceededError, match="allow_over_max_cost=True"),
+        pytest.raises(
+            BudgetExceededError, match="allow_over_max_cost=True only if"
+        ) as raised,
         pytest.warns(PydelityWarning, match="could go over max_cost"),
     ):
         pydelity.run(
             pdf_path(_SCAN), max_cost=max_cost, output_dir="out", overwrite=True
         )
 
+    assert "resume with overwrite=False" in str(raised.value)
+    assert any(
+        "With overwrite on, paid work starts again at the survey" in message
+        and "set overwrite to false in your config file (overwrite=False in Python)"
+        in message
+        and "including earlier results" in message
+        for _, message in log_messages
+    )
     assert len(mock.requests) == requests_before
     stopped = pydelity.load("out").record
     assert stopped is not None

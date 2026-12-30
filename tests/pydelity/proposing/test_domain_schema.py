@@ -928,6 +928,34 @@ def test_a_proposal_maps_the_cover_and_places_a_unit_and_a_box_inside_a_box(
     assert f"<tr><td>parts</td><td>{_unit_ref('u-p0009-001')}</td>" in review
 
 
+def test_a_proposed_schema_of_unknown_origin_stops_the_run_and_is_left_as_it_is(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """A ``schema_proposed.json`` that no saved run wrote stops the run before asking.
+
+    The file is valid, but the output folder has no record of the run that made it.
+    The error says to copy the file before it names ``--overwrite``, which would
+    replace it. The file is left as it is.
+    """
+
+    mock = mock_providers(**canned_answers(_SCAN))
+    path = Path("out/schema_proposed.json")
+    path.parent.mkdir()
+    path.write_text(json.dumps({"type": "object", "properties": {}}), encoding="utf-8")
+    placed = (path.read_bytes(), path.stat().st_mtime_ns)
+
+    with pytest.raises(ConfigError, match="Cannot confirm that") as raised:
+        pydelity.run(pdf_path(_SCAN), output_dir="out", pause=False)
+
+    before, command, _ = str(raised.value).partition("--overwrite --no-pause")
+    assert command
+    assert "Copy schema_proposed.json outside the output folder" in before
+    assert not mock.requests
+    assert (path.read_bytes(), path.stat().st_mtime_ns) == placed
+
+
 def test_a_proposed_schema_that_is_not_json_stops_the_run_and_is_left_as_it_is(
     canned_answers: Callable[[str], dict[str, object]],
     mock_providers: Callable[..., MockProviders],
@@ -936,9 +964,10 @@ def test_a_proposed_schema_that_is_not_json_stops_the_run_and_is_left_as_it_is(
     """An edit that breaks ``schema_proposed.json`` stops the next run before asking.
 
     The error names the file, the line and column where the JSON breaks, and the
-    ways on, the last being ``overwrite`` with the pause off. The file is left as it
-    is. A run with ``document_only`` does not read it, and ``overwrite`` with the
-    pause off replaces it with a new proposal.
+    ways on, the last being ``overwrite`` with the pause off. Before them it says to
+    copy the file, since ``overwrite`` replaces it. The file is left as it is. A run
+    with ``document_only`` does not read it, and ``overwrite`` with the pause off
+    replaces it with a new proposal.
     """
 
     mock = mock_providers(**canned_answers(_SCAN))
@@ -956,8 +985,12 @@ def test_a_proposed_schema_that_is_not_json_stops_the_run_and_is_left_as_it_is(
     assert f"The domain schema in {path.absolute()} cannot be used:" in message
     assert "- not valid JSON at line 3, column 17: " in message
     assert message.endswith(
-        "To go on, fix the file, delete it to drop your edit, or rerun with overwrite "
-        "and the pause off (--overwrite --no-pause), which redoes every step."
+        "This run left your edit unchanged. Copy schema_proposed.json outside the "
+        "output folder before using overwrite. With overwrite on and no schema "
+        "supplied, pydelity replaces any edits when it writes the new proposal, even "
+        "if a later step fails. To go on, fix the file, delete it to drop your edit, "
+        "or rerun with overwrite and the pause off (--overwrite --no-pause), which "
+        "redoes every step."
     )
     assert len(mock.requests) == sent
     assert (path.read_bytes(), path.stat().st_mtime_ns) == broken
@@ -1395,14 +1428,16 @@ def test_an_overwrite_with_the_pause_on_keeps_a_proposed_schema_that_is_not_json
 
 def test_an_overwrite_with_the_pause_on_keeps_an_edit_for_the_next_run_to_map(
     canned_answers: Callable[[str], dict[str, object]],
+    log_messages: list[tuple[str, str]],
     mock_providers: Callable[..., MockProviders],
     pdf_path: Callable[[str], Path],
 ) -> None:
     """An ``overwrite`` run with the pause on leaves the user's edit to be mapped.
 
-    The run redoes the survey and pauses before the domain schema. The edited
-    ``schema_proposed.json`` keeps its bytes and modification time, and the next run
-    without ``overwrite`` maps the outline to it instead of proposing.
+    The run redoes the survey and pauses before the domain schema. It says to turn
+    ``overwrite`` off before the next run. The edited ``schema_proposed.json`` keeps
+    its bytes and modification time, and the next run without ``overwrite`` maps the
+    outline to it instead of proposing.
     """
 
     mock = mock_providers(**canned_answers(_SCAN), mapping_answers=[_MAPPING])
@@ -1419,6 +1454,11 @@ def test_an_overwrite_with_the_pause_on_keeps_an_edit_for_the_next_run_to_map(
     assert paused.schema_notes is None
     assert _model_agents(mock, since=sent) == ["surveyor"]
     assert (path.read_bytes(), path.stat().st_mtime_ns) == edited
+    (advice,) = [
+        message for _, message in log_messages if message.startswith("Paused after")
+    ]
+    assert "With overwrite on, paid work starts again at the survey" in advice
+    assert advice.endswith("Then run pydelity again to extract the pages.")
     sent = len(mock.requests)
 
     mapped = pydelity.run(pdf, output_dir="out")

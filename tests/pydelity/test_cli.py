@@ -1000,7 +1000,11 @@ def test_over_max_cost_without_a_terminal_or_yes_stops(
     run_cli: Callable[..., Result],
     survey_answer: Callable[..., dict],
 ) -> None:
-    """Over ``max_cost`` with no terminal and no ``--yes``, the run stops resumably."""
+    """Over ``max_cost`` with no terminal and no ``--yes``, the run stops resumably.
+
+    The error says what ``--yes`` would accept. With ``overwrite`` off, the summary
+    says to run again.
+    """
 
     mock = mock_providers(answers=[survey_answer()])
 
@@ -1009,7 +1013,12 @@ def test_over_max_cost_without_a_terminal_or_yes_stops(
     assert result.exit_code == ExitCode.STOPPED, result.output
     assert mock.requests == []
     assert _record().status == "stopped"
-    assert "Run pydelity again to continue" in result.stderr
+    assert (
+        "Only pass --yes if you accept the full plan, including repeated work and "
+        "spending over max_cost." in result.stderr
+    )
+    assert "Run pydelity again to continue with overwrite off." in result.stderr
+    assert "paid work starts again" not in result.stderr
 
 
 def test_overwrite_with_no_pause_replaces_a_proposed_schema_that_is_not_json(
@@ -1020,9 +1029,9 @@ def test_overwrite_with_no_pause_replaces_a_proposed_schema_that_is_not_json(
 ) -> None:
     """The error for a broken ``schema_proposed.json`` gives options that replace it.
 
-    A run stops before any request with exit code 2 and names
-    ``--overwrite --no-pause``. A run with those options redoes every step and
-    writes a new proposal in place of the file, then fills it.
+    A run stops before any request with exit code 2. It says to copy the file first,
+    then names ``--overwrite --no-pause``. A run with those options redoes every step
+    and writes a new proposal in place of the file, then fills it.
     """
 
     answers = canned_answers(_SCAN)
@@ -1037,7 +1046,10 @@ def test_overwrite_with_no_pause_replaces_a_proposed_schema_that_is_not_json(
     stopped = run_cli([pdf, "-y", "-d", "out"])
 
     assert stopped.exit_code == ExitCode.INVALID_INPUT, stopped.output
-    assert "(--overwrite --no-pause)" in stopped.stderr
+    assert "This run left your edit unchanged." in stopped.stderr
+    before, command, _ = stopped.stderr.partition("(--overwrite --no-pause)")
+    assert command
+    assert "Copy schema_proposed.json outside the output folder" in before
     assert len(mock.requests) == sent
 
     replaced = run_cli([pdf, "-y", "-d", "out", "--overwrite", "--no-pause"])
