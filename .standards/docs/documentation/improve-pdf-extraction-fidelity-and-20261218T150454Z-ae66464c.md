@@ -12,8 +12,14 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 ## Assessed Inputs and Boundary
 
 - **Contract.** `STANDARD`, `FULL_DELIVERABLE`, AC-001 through AC-035, no
-  retired IDs. Recovery inactive, no outstanding obligations. SHA-256 prefixes
-  of the records read:
+  retired IDs. No outstanding obligations. This pass is the recovery frame from
+  `REVIEWING_FINAL` for
+  [F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/final-deliverable.md#F-001)
+  and
+  [F-002](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/final-deliverable.md#F-002)
+  of the
+  [final review](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/final-deliverable.md)
+  (`07f251c73709ca7f`). SHA-256 prefixes of the other records read:
   - Scope `3b46a2b06efc5746`, spec `aa5ba83f3892c6d4`, plan `e306b016bd4493b3`,
     verification `ffa13973077cff6e`, implementation review `b643dbb3fde4fa44`
     (**Limits at `42996ec`** and the earlier limits it retains, back to
@@ -24,9 +30,11 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
   the statements about run-to-run variation, the reach of survey decisions, and
   gaps that coverage can't see. No content of either report or of a private PDF
   is in the documentation.
-- **Range.** Behavior is `42996ec`, the reviewed implementation. HEAD is
-  `10f10ac`, which adds the review record. The tree was clean at entry. Every
-  change below is uncommitted work of this role.
+- **Range.** Behavior is `42996ec`, the reviewed implementation. `cc96898` holds
+  the first documentation pass. HEAD is `9fc92f1`, which adds the final review
+  report. The tree was clean at entry. The correction changes 13 guide pages and
+  is uncommitted. No source, test, example, script, setting or generated
+  reference page changed since `cc96898`.
 - **Behavior sources.** `src/pydelity`, `scripts/generate_reference_docs.py`,
   `scripts/smoke_installed_wheel.py`, `examples/`, `tests/fixtures/`,
   `docs/astro.config.mjs`, `justfile`, `.github/workflows/ci.yml`.
@@ -37,27 +45,27 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 - **Styles.** Universal, `tony`, Python. Project references `NONE`.
 - **Saved outcome**, SHA-256 prefixes:
   - `README.md` `dfec99f4c41b169d`
-  - `docs/src/content/docs/faq.md` `337cdceb1e11b46e`
-  - `docs/src/content/docs/guides/assembly.md` `e906d931c85b552b`
-  - `docs/src/content/docs/guides/command-line.md` `70c68a085299903e`
+  - `docs/src/content/docs/faq.md` `0beef7cd6d4bf352`
+  - `docs/src/content/docs/guides/assembly.md` `ebffcb6483103857`
+  - `docs/src/content/docs/guides/command-line.md` `f42e3a4944852b4a`
   - `docs/src/content/docs/guides/configuration.md` `52cc11cd63be2b34`
-  - `docs/src/content/docs/guides/costs.md` `5f77eb7f1e9b068c`
-  - `docs/src/content/docs/guides/domain-schema.md` `3b66c05633f5c068`
-  - `docs/src/content/docs/guides/models-and-providers.md` `f38f5a7ec67024b0`
+  - `docs/src/content/docs/guides/costs.md` `f92b8b26f6758304`
+  - `docs/src/content/docs/guides/domain-schema.md` `dbca69992dbf3801`
+  - `docs/src/content/docs/guides/models-and-providers.md` `c417004f2a228c42`
   - `docs/src/content/docs/guides/outputs.md` `2d88da36d34c77d2`
-  - `docs/src/content/docs/guides/page-breaks.md` `a7aa55faee3cbd37`
-  - `docs/src/content/docs/guides/page-extraction.md` `bf59f54d04c6b532`
-  - `docs/src/content/docs/guides/projection.md` `a1b57dfa4f45eccb`
-  - `docs/src/content/docs/guides/python.md` `5cf49e9785d97f8c`
-  - `docs/src/content/docs/guides/reruns.md` `3b316103437105a7`
-  - `docs/src/content/docs/guides/translation.md` `8d7c587a4ae759e5`
+  - `docs/src/content/docs/guides/page-breaks.md` `9016bf09248c7a93`
+  - `docs/src/content/docs/guides/page-extraction.md` `2e3e6c936f682c3f`
+  - `docs/src/content/docs/guides/projection.md` `c3d490133151d42d`
+  - `docs/src/content/docs/guides/python.md` `e86f4441efd0c44e`
+  - `docs/src/content/docs/guides/reruns.md` `63dbb5d593f1dc34`
+  - `docs/src/content/docs/guides/translation.md` `f3b7ce2a74254f69`
   - `docs/src/content/docs/guides/verifiers.md` `ab68542600fecade`
   - `docs/src/content/docs/index.md` `9e44ce75dd2c4108`
   - `docs/src/content/docs/reference/domain-coverage-json.md` `0bfba1d16e9fe633`
   - `docs/src/content/docs/reference/extraction-checks.md` `d143c957e9e5387e`
   - `docs/src/content/docs/reference/page-json.md` `25ecb3193e3643c0`
   - `docs/src/content/docs/reference/python-api.md` `c4a1d5dbd1bcab41`
-  - `docs/src/content/docs/start/first-survey.md` `1256ca3fa2309e45`
+  - `docs/src/content/docs/start/first-survey.md` `8edab38b728a0fda`
   - `docs/src/content/docs/start/install.md` `42ec38fa652eab86`
   - `examples/config.yaml` `9f560280d328dc85`
   - `examples/walkthrough.ipynb` `306b7b74375655da`
@@ -75,22 +83,22 @@ inspected.
 
 ### AC-035
 
-| Need                                                                                      | Where                                                                                       | Evidence                                                                                                                          |
-| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Clean install                                                                             | `start/install.md`, README                                                                  | Wheel built and installed in a fresh environment, 19 of 19 stand-in checks. Made before the docstring edits, which change no code |
-| First run through all steps                                                               | `start/first-survey.md`, `index.md`                                                         | Stand-in walk W                                                                                                                   |
-| CLI options, output, exit codes                                                           | `guides/command-line.md`                                                                    | W, and settings errors S                                                                                                          |
-| JSON and YAML configuration                                                               | `guides/configuration.md`, `examples/config.*`                                              | Both files load, agree and match the defaults. S                                                                                  |
-| Async and sync Python, errors, `load`                                                     | `guides/python.md`, README                                                                  | 39 Python blocks compile with real names and keywords. Load, coverage and estimate blocks run on W                                |
-| Recovery off by default, permission, second image, storage, later providers, reading back | `guides/page-extraction.md` **Covered and concealed content**, linked from every entry page | Source of the permission checks and notices, four permission tests, S. No supplement was made                                     |
-| Original PDF sent with recovery off, no redaction or cleaning                             | The same section, `models-and-providers.md`, `assembly.md`, `domain-schema.md`, FAQ, README | Request construction in source, notice text in W                                                                                  |
-| Field types, hints, headings, unplaced boxes                                              | `guides/page-extraction.md`, `assembly.md`                                                  | Checks and prompts in source                                                                                                      |
-| Citations, support, partial quotes, states, marks, conflicts, gaps, `2.500` (O-4)         | `guides/projection.md`                                                                      | Offline experiments for each row of the example table                                                                             |
-| Estimates, conditional counts, cache assumptions, unknown costs, limits                   | `guides/costs.md`, `verifiers.md`                                                           | Offline estimates on the public 1965 1040A. The line that called a conditional count a maximum is gone                            |
-| Interruptions, repeated charges, resume, refresh (O-2, O-9, O-12, O-13)                   | `guides/reruns.md`                                                                          | Source, W, and an edited answer file in each of the four answer folders, which stopped the run with nothing sent                  |
-| Overwrite risk to an edited schema                                                        | `domain-schema.md`, `reruns.md`, `python.md`                                                | Source and error texts                                                                                                            |
-| Column alignment within a joined row (Q-1), fields inside table cells (O-14)              | `assembly.md`, `page-extraction.md`                                                         | Source                                                                                                                            |
-| Reference, with O-10                                                                      | 21 generated pages                                                                          | `just docs-reference`. No `ForwardRef` left. Field descriptions added for `domain_coverage.json`                                  |
+| Need                                                                                      | Where                                                                                                                                                            | Evidence                                                                                                                          |
+| ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Clean install                                                                             | `start/install.md`, README                                                                                                                                       | Wheel built and installed in a fresh environment, 19 of 19 stand-in checks. Made before the docstring edits, which change no code |
+| First run through all steps                                                               | `start/first-survey.md`, `index.md`                                                                                                                              | Stand-in walk W                                                                                                                   |
+| CLI options, output, exit codes                                                           | `guides/command-line.md`                                                                                                                                         | W, and settings errors S                                                                                                          |
+| JSON and YAML configuration                                                               | `guides/configuration.md`, `examples/config.*`                                                                                                                   | Both files load, agree and match the defaults. S                                                                                  |
+| Async and sync Python, errors, `load`                                                     | `guides/python.md`, README                                                                                                                                       | 39 Python blocks compile with real names and keywords. Load, coverage and estimate blocks run on W                                |
+| Recovery off by default, permission, second image, storage, later providers, reading back | `guides/page-extraction.md` **Covered and concealed content**, linked from every entry page                                                                      | Source of the permission checks and notices, four permission tests, S. No supplement was made in W or S                           |
+| Original PDF sent with recovery off, no redaction or cleaning                             | The same section, `models-and-providers.md`, `assembly.md`, `domain-schema.md`, FAQ, README                                                                      | Request construction in source, notice text in W                                                                                  |
+| Field types, hints, headings, unplaced boxes                                              | `guides/page-extraction.md`, `assembly.md`                                                                                                                       | Checks and prompts in source                                                                                                      |
+| Citations, support, partial quotes, states, marks, conflicts, gaps, `2.500` (O-4)         | `guides/projection.md`                                                                                                                                           | Offline experiments for each row of the example table                                                                             |
+| Estimates, conditional counts, cache assumptions, unknown costs, limits                   | `guides/costs.md`, `verifiers.md`                                                                                                                                | Offline estimates on the public 1965 1040A. The line that called a conditional count a maximum is gone                            |
+| Interruptions, repeated charges, resume, refresh (O-2, O-9, O-12, O-13)                   | `guides/reruns.md`, with the restart advice in `command-line.md`, `costs.md`, `python.md`, `models-and-providers.md`, FAQ, `first-survey.md` and the step guides | Source, W, an edited answer file in each of the four answer folders, which stopped the run with nothing sent, and R1 to R6 below  |
+| Overwrite risk to an edited schema                                                        | `domain-schema.md` **Keep your edit when you use overwrite**, `reruns.md`, `python.md`, FAQ                                                                      | Source, error texts, and R1, R3, R5 and R6 below                                                                                  |
+| Column alignment within a joined row (Q-1), fields inside table cells (O-14)              | `assembly.md`, `page-extraction.md`                                                                                                                              | Source                                                                                                                            |
+| Reference, with O-10                                                                      | 21 generated pages                                                                                                                                               | `just docs-reference`. No `ForwardRef` left. Field descriptions added for `domain_coverage.json`                                  |
 
 ### Requested explanations
 
@@ -160,6 +168,8 @@ local stand-ins for the providers. Repository root unless noted.
 
 - `pnpm install --frozen-lockfile`, the first line of `just docs-build`, can't
   run in the sandbox. The packages were already installed from the lock file.
+- The full suite includes tests that render covered content from synthetic
+  fixtures. No covered content of a user's PDF was recovered.
 - `just lint-markdown` can't write its log in the sandbox. The same pinned
   Prettier and markdownlint versions ran directly.
 - The suite ran after the last source and example edit. Only `guides/reruns.md`
@@ -167,6 +177,55 @@ local stand-ins for the providers. Repository root unless noted.
 - Not run: Windows, hosted CI (G-3), links to other sites, live models and the
   recovery of covered content. The stand-ins show what is sent, saved and
   printed. They say nothing about model accuracy, cache hits or bills.
+
+### Correction for the final review
+
+Final review found that the restart advice could buy completed steps again
+([F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/final-deliverable.md#F-001))
+and that a guide promised an edit survives a failed `overwrite` run
+([F-002](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/final-deliverable.md#F-002)).
+Both were wrong as written. The same advice was also in places the review didn't
+list, so every statement about running again, the next run and a kept edit was
+checked.
+
+R is a set of runs of the command and the Python functions on the public 1965
+1040A scan, in temporary folders, with scripted local replies. Connections other
+than to the stand-in and recovery of covered content were blocked. The money is
+simulated.
+
+To repeat them, start from **Failed refresh and controls** in the final review
+and move the refusal to the step the case names. R3 and R5 also need mapping
+replies, made from the proposal's own entries. R4 and R8 set
+`advanced.extraction.concurrent_pages` to 1, and R4 changes the second reading
+of page 1. R7 starts from a finished run and uses `--max-cost 4`, a yes and then
+a no.
+
+| Case                                                           | First run with `overwrite`                      | Next run without it                                      | Next run with it      |
+| -------------------------------------------------------------- | ----------------------------------------------- | -------------------------------------------------------- | --------------------- |
+| R1. Projection refused, edited schema                          | Exit 1, 8 requests, edit replaced, no copy left | 1 request, USD 0.024                                     | 8 requests, USD 0.192 |
+| R2. `overwrite: true` in the config file, projection refused   | Exit 1, 8 requests                              | `overwrite=False` in Python over the file, 1 request     | Same file, 8 requests |
+| R3. Proposal refused, edited schema                            | Exit 1, 7 requests, edit kept                   | 2 requests, maps to the edit. File deleted, new proposal | Not run               |
+| R4. Page 2 refused after page 1 was read again                 | Exit 1, new page 1, earlier page 2              | Completes with new page 1 and earlier page 2             | Not run               |
+| R5. `--schema` names a copy of the edit, projection refused    | Exit 1, copy and edited file unchanged          | 1 request, both still unchanged                          | Not run               |
+| R6. `aproject` in Python, projection refused, edited schema    | `ProjectionError`, 8 requests, edit replaced    | 1 request                                                | Not run               |
+| R7. No to the limit question after two requests                | Exit 3, prints `Run pydelity again to continue` | 0 requests, completes with the earlier results           | 8 requests, USD 0.192 |
+| R8. A new `output_dir` in place of `overwrite`, page 2 refused | Exit 1, 3 requests, first folder unchanged      | Same command, 6 requests, first folder unchanged         | Not applicable        |
+
+R4 and R7 show a limit the review didn't mention. Turning `overwrite` off avoids
+the second charge, but earlier results that the failed run hadn't replaced are
+reused, so the refresh may not be complete. `reruns.md` says so and gives R8 as
+the way to redo everything and still be able to continue.
+
+Checks after the last edit, with the same tool versions as above. Prettier
+`--check` and markdownlint passed with 0 issues. The site built 44 pages, and
+local links and fragments passed, including the two new sections. 40 Python, 15
+JSON and 29 YAML blocks outside the reference parse. The command's only option
+for the setting is `--overwrite` or `-o`. The test suite, docstring, schema and
+reference results above still apply, because nothing they read has changed since
+`cc96898`. They weren't run again.
+
+The final review's smaller point on `reruns.md` is also corrected. The command
+can ask about an unknown earlier charge, so `--yes` isn't the only way on.
 
 ## Discrepancies, Dependencies, and Remaining Work
 
@@ -183,6 +242,22 @@ affected. The field descriptions of the output files name `rechecked`, and
 `models-and-providers.md`, `outputs.md` and `assembly.md` explain both. It is a
 small gap under the major-only bar the request sets, so it needs no recovery.
 
+### DOC-002 — the stop message leaves out `overwrite`
+
+`Status`: `OPEN` `Owner`: `Developer`
+
+`src/pydelity/pipeline/runner.py:2756` prints "Run pydelity again to continue.
+The saved files are reused" after every run that stops with exit code 3. After
+an `overwrite` run that isn't true if the option stays on. In R7 the message
+followed two paid requests, and repeating the command sent all eight. The
+message after a pause does say to leave `--overwrite` off (`runner.py:2678`).
+The type would be `IMPLEMENTATION`, since the text is in the program, and the
+smallest fix is the same condition there. It affects no acceptance condition of
+the documentation. `reruns.md` quotes the message and says when it holds. The
+next run also shows its full estimate and asks first, unless `--yes` is given.
+For that reason it is recorded as a smaller issue under the major-only bar and
+isn't routed. Final review can weigh it differently.
+
 ### Limits that don't block
 
 - The command names an unknown top-level setting only as `(settings)`. Python
@@ -195,7 +270,13 @@ small gap under the major-only bar the request sets, so it needs no recovery.
 ## Resume and Conclusion
 
 - No pending edit, blocking question or Documenter-owned obligation.
+- [F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/final-deliverable.md#F-001)
+  and
+  [F-002](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/final-deliverable.md#F-002)
+  are corrected and checked in the saved pages. Their status is Reviewer's to
+  change.
 - The target and the full Documenter gate are complete for the inputs above.
-  Normal handoff to `REVIEWING_FINAL`, kind `FINAL_DELIVERABLE`. If a source,
-  example or generator file changes, regenerate the reference and repeat the
-  checks for the pages that describe it.
+  Only final review relied on the corrected pages, so nothing else needs to run
+  again before the return to `REVIEWING_FINAL`, kind `FINAL_DELIVERABLE`. If a
+  source, example or generator file changes, regenerate the reference and repeat
+  the checks for the pages that describe it.

@@ -211,7 +211,8 @@ pydelity document.pdf --yes --no-pause --max-cost 10
 
 `--yes` covers the work the estimate lists, for the PDF and pages of that run.
 It doesn't turn on recovery or verifiers. If the run needs a request outside the
-estimate, it stops with exit code 3, and running it again estimates the rest.
+estimate, it stops with exit code 3. Running it again without `--overwrite`
+estimates the rest.
 
 With `--yes`, `--max-cost` does not stop the run. If the run could go over it,
 pydelity prints a warning and carries on. To stop a script at `max_cost`, call
@@ -243,17 +244,21 @@ different names or set `--output-dir` for each.
 
 | Code  | Meaning                                                                                                                                                                                                                                                                          | What to do                                                                                                                                                                          |
 | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`   | The run completed, or paused after a step to be checked. It may still have review issues.                                                                                                                                                                                        | Read the review issues in the report. After a pause, run again to go on to the next step                                                                                            |
+| `0`   | The run completed, or paused after a step to be checked. It may still have review issues.                                                                                                                                                                                        | Read the review issues in the report. After a pause, run again without `--overwrite` to go on to the next step                                                                      |
 | `1`   | The run failed: the provider returned an error, the survey, a page, a page break, assembly, translation, the domain schema or projection had no usable answer, the assembled document didn't hold every piece of page content once, or a file in the output folder can't be used | Read the error. The [models guide](../models-and-providers/) covers provider errors, and [Damaged or leftover files](../reruns/#damaged-or-leftover-files) covers the output folder |
 | `2`   | A setting is invalid, both recovery options are given, `recover_obscured` names another PDF, the API key is not set, the PDF can't be opened, or your domain schema or an edited `schema_proposed.json` fails its checks                                                         | Fix what the error names and run again                                                                                                                                              |
-| `3`   | The run stopped: you answered no, input is not a terminal and `--yes` was not given, or the next request was outside the plan you confirmed                                                                                                                                      | Run again, with `--yes` in a script                                                                                                                                                 |
-| `130` | You pressed Ctrl+C                                                                                                                                                                                                                                                               | Run again to continue                                                                                                                                                               |
+| `3`   | The run stopped: you answered no, input is not a terminal and `--yes` was not given, or the next request was outside the plan you confirmed                                                                                                                                      | Run again without `--overwrite`, and with `--yes` in a script                                                                                                                       |
+| `130` | You pressed Ctrl+C                                                                                                                                                                                                                                                               | Run again without `--overwrite` to continue                                                                                                                                         |
 
 Once the PDF is open and the output folder is ready, a run that stops or fails
 still writes `run.json` and `report.html`, and keeps whatever it finished,
 including every page file, verdict file and model answer of assembly,
-translation, the domain schema and projection already written. Running the same
-command again picks up from there. See [Rerun and resume](../reruns/).
+translation, the domain schema and projection already written. To go on from
+there, run the same command again without `--overwrite`, and with
+`overwrite: false` if your config file turns it on. A run with `overwrite` on
+redoes and pays for every step, including the ones that finished. With `--yes`,
+it does so without asking. See
+[After a run that stopped or failed](../reruns/#after-a-run-that-stopped-or-failed).
 
 A settings error found before the output folder is ready writes no `run.json` or
 `report.html`. These include a `--pages` value past the PDF's last page, a

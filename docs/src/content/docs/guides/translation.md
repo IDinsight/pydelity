@@ -219,5 +219,5 @@ pydelity sends up to 8 of translation's requests at the same time. Set
 fails, and the run stops, only when no usable answer comes back: the model
 refuses, its answer runs out of output tokens, or the provider keeps returning
 errors. The run then raises a `TranslationError` or a `ProviderError`, and the
-command exits with code 1. The answers already saved stay, and the next run asks
-only for the rest.
+command exits with code 1. The answers already saved stay, and the next run
+without `overwrite` asks only for the rest.

@@ -306,10 +306,11 @@ schema, or an edited `schema_proposed.json`, is checked before any request, and
 a schema that fails a check raises a `ConfigError` that lists its problems. To
 replace an edited `schema_proposed.json` with a new proposal, pass
 `overwrite=True`. `apropose_schema` never pauses, so it redoes and pays for
-every step and replaces the file. Copy your edit to another file first if you
-want to keep it. With `arun`, pass `pause=False` too, because an `overwrite` run
-with the pause on stops after its new survey. `apropose_schema` returns `None`
-when a page has no current page file, as `aassemble` does. See
+every step and replaces the file. `aproject` does the same, and the edit is gone
+even if projection then fails. Copy your edit to another file first if you want
+to keep it. With `arun`, pass `pause=False` too, because an `overwrite` run with
+the pause on stops after its new survey. `apropose_schema` returns `None` when a
+page has no current page file, as `aassemble` does. See
 [Make the domain schema](../domain-schema/) and the
 [schema_notes.json reference](../../reference/schema-notes-json/).
 
@@ -563,9 +564,13 @@ page-break verification names the page before the break. An `AssemblyError` or
 `TranslationError` names the request's role and what it was about, such as a
 chain, the outline or a batch of texts. A `SchemaError` names the request's
 role, `proposer`, `mapper` or `verifier`. A `ProjectionError` names the window
-and the request's role, `projector` or `verifier`. Page files, verdict files and
-model answers written before the error stay saved, and the next run makes only
-the ones still missing.
+and the request's role, `projector` or `verifier`.
+
+Page files, verdict files and model answers written before the error stay saved.
+To continue, make the same call with `overwrite` off, and it makes only the ones
+still missing. A call with `overwrite=True` redoes and pays for every step each
+time. If your config file has `overwrite: true`, pass `overwrite=False`. See
+[After a run that stopped or failed](../reruns/#after-a-run-that-stopped-or-failed).
 
 ## Warnings
 

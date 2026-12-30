@@ -211,8 +211,8 @@ isn't a terminal and `--yes` isn't given, the run stops with exit code 3.
 A yes covers the PDF, steps, models, reviews and reasons for growth that the
 estimate lists, for this run only. When the run would need a request outside
 them, it stops before sending it with `SpendDeclinedError`, which is exit code 3
-on the command line. Run it again to see an estimate for the rest. This holds in
-Python too.
+on the command line. Run it again with `overwrite` off to see an estimate for
+the rest. This holds in Python too.
 
 Python functions never ask. They go ahead unless `max_cost` would stop them.
 
@@ -266,9 +266,11 @@ allow it, the rest of the run goes ahead without asking again. If you say no,
 the run stops and sends no more requests. Requests already in progress when you
 answer are canceled, and the provider may still bill them. See
 [Requests with an unknown cost](#requests-with-an-unknown-cost). Pages already
-extracted, verdicts already written and answers already saved stay saved. Run it
-again to continue: the saved files are reused, and the spend so far still counts
-toward `max_cost`.
+extracted, verdicts already written and answers already saved stay saved. To
+continue, run it again with `overwrite` off. The saved files are reused, and the
+spend so far still counts toward `max_cost`. With `overwrite` on, the new run
+pays for every step again. See
+[After an overwrite run that stopped or failed](../reruns/#after-an-overwrite-run-that-stopped-or-failed).
 
 ```python
 import pydelity
@@ -337,8 +339,9 @@ then, and the provider may bill more.
 
 While a folder has an unresolved attempt, every run in it that sends requests
 with `max_cost` set counts as possibly over the limit, however high the limit
-is. Check your provider's usage page. Then go ahead with `--yes` or
-`allow_over_max_cost=True`, or use another output folder.
+is. Check your provider's usage page. Then answer yes when the command asks, or
+go ahead with `--yes` or `allow_over_max_cost=True`, or use another output
+folder.
 
 Keep `cost.jsonl` and `cost_state.json` together, and don't edit or delete them.
 A missing or changed line makes the history incomplete too. `--overwrite` keeps
@@ -380,7 +383,8 @@ uses it. A cache price of `0` counts as free.
 ## Spend less
 
 - Reuse what you have. Running the same command again after a finished run
-  normally costs nothing, and a stopped run keeps the answers it saved. See
+  normally costs nothing, and a stopped run keeps the answers it saved. Leave
+  `overwrite` off for this, since each run with it pays for every step. See
   [Rerun and resume](../reruns/).
 - Keep the pause on and check the survey before paying for page extraction. A
   wrong survey makes every page that depends on it wrong. In the same way, check

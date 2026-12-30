@@ -792,5 +792,6 @@ it.
 
 If one page fails, for example because the provider keeps returning errors or
 the model refuses, the run stops and the pages still in progress are canceled.
-Pages already written stay saved, and the next run extracts only the rest. See
+Pages already written stay saved, and the next run without `overwrite` extracts
+only the rest. See
 [When page extraction fails](../models-and-providers/#when-page-extraction-fails).

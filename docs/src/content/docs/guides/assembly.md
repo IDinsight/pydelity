@@ -647,5 +647,5 @@ A request fails, and the run stops, only when no usable answer comes back: the
 model refuses, its answer runs out of output tokens, or the provider keeps
 returning errors. The run then raises an `AssemblyError` or a `ProviderError`,
 and the command exits with code 1. The answers already saved stay, and the next
-run asks only for the rest. See
+run without `overwrite` asks only for the rest. See
 [When assembly fails](../models-and-providers/#when-assembly-fails).

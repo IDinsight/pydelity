@@ -492,7 +492,7 @@ A break fails, and the run stops, only when no usable answer comes back: the
 model refuses, its answer runs out of output tokens, it never gives a verdict in
 the form pydelity expects, or the provider keeps returning errors. The breaks
 still in progress are canceled. Verdict files already written stay saved, and
-the next run judges only the rest. When only the verifier's request failed, the
-first verdict is already saved, so the next run with the verifier on asks only
-for the second judgment. See
+the next run without `overwrite` judges only the rest. When only the verifier's
+request failed, the first verdict is already saved, so the next run with the
+verifier on asks only for the second judgment. See
 [When page-break verification fails](../models-and-providers/#when-page-break-verification-fails).

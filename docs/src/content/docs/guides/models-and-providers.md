@@ -390,6 +390,11 @@ after its answer has started is not tried again. The run stops with a
 `ProviderError` that says the answer stopped part way, and the next run asks for
 that answer again.
 
+What this page says the next run reuses holds with `overwrite` off. A run with
+`overwrite` on redoes and pays for every step, so turn it off to continue after
+a failure. See
+[After a run that stopped or failed](../reruns/#after-a-run-that-stopped-or-failed).
+
 How long pydelity waits for one request is set per step, with each step's
 `request_timeout_seconds`, such as
 `advanced.extraction.request_timeout_seconds`. The default is 3,600 seconds for

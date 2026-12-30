@@ -250,15 +250,15 @@ to it. Its summary line names the schema as edited:
 schema completed (edited schema; 2 sections mapped, 0 left out; 0 units and boxes placed on their own; 0 issues)
 ```
 
-The report gives the source as "edited by you in schema_proposed.json". pydelity
-never writes to an edited file, so your edit stays through later runs, also when
-the document changes. To drop your edit, delete the file. The next run writes
-the proposal again, with no request when its answer is still saved in `schema/`.
-To replace your edit with a new proposal, rerun with `--overwrite --no-pause`
-(`overwrite=True, pause=False` in Python), which redoes every step. With the
-pause on, an `overwrite` run redoes the survey and pauses there, before the
-domain schema, so your edit stays. See
-[Redo everything](../reruns/#redo-everything).
+The report gives the source as "edited by you in schema_proposed.json". Runs
+without `overwrite` never write to an edited file, so your edit stays through
+them, also when the document changes. To drop your edit, delete the file. The
+next run writes the proposal again, with no request when its answer is still
+saved in `schema/`. To replace your edit with a new proposal, rerun with
+`--overwrite --no-pause` (`overwrite=True, pause=False` in Python), which redoes
+every step. See [Redo everything](../reruns/#redo-everything) and, before you
+do,
+[Keep your edit when you use overwrite](#keep-your-edit-when-you-use-overwrite).
 
 pydelity records the last schema it wrote to `schema_proposed.json` in
 `current.json`. The file counts as your edit when its content differs from that
@@ -275,8 +275,8 @@ before any request:
 Cannot confirm that schema_proposed.json belongs to this PDF and recovery setting. Select a schema explicitly, choose a separate output folder, or use --overwrite --no-pause to request a new proposal.
 ```
 
-To keep an edit safe from `overwrite` and from other PDFs, copy it to another
-file and set `schema` to that file. With
+To keep an edit safe from `overwrite` and from other PDFs, copy it to a file
+outside the output folder and set `schema` to that file. With
 [recovery](../page-extraction/#covered-and-concealed-content) on, the step reads
 and writes a separate `schema_proposed.json` in `recovered/<SHA-256>/`, so an
 edit to one file doesn't change the other.
@@ -295,6 +295,41 @@ The command leaves out the details, since they can quote your schema.
 
 Deleting the file costs nothing when the proposal is still saved in `schema/`.
 `--overwrite --no-pause` pays for every step again and replaces your edit.
+
+### Keep your edit when you use overwrite
+
+An `overwrite` run that reaches the domain schema writes its new proposal over
+your edited `schema_proposed.json` as soon as the proposal is ready. Projection
+comes after that. What is in the file when a run ends early depends on where it
+ended:
+
+| The `overwrite` run                                             | `schema_proposed.json`      |
+| --------------------------------------------------------------- | --------------------------- |
+| Paused after its new survey, because the pause is on            | Still holds your edit       |
+| Stopped or failed before the new proposal was written           | Still holds your edit       |
+| Stopped or failed after the new proposal, such as in projection | Holds the new proposal only |
+
+A run that fails in the domain schema and one that fails in projection both exit
+with code 1, so open the file to see what it holds. pydelity keeps no copy of an
+edit it replaced.
+
+Copy your edit out of the output folder before you use `overwrite`. To go on
+using it, name the copy with `--schema`:
+
+```sh
+cp pydelity-output/document/schema_proposed.json my_schema.json
+pydelity document.pdf --overwrite --no-pause --schema my_schema.json
+```
+
+With `schema` set, pydelity asks for no new proposal and changes neither the
+copy nor the edited file. You can also leave the first results alone and set a
+new `output_dir`.
+
+If the run stops or fails, leave `overwrite` off on the next one. That run uses
+the schema you name with `--schema`, or otherwise whatever
+`schema_proposed.json` then holds, your edit or the new proposal. If the file
+still holds your edit and you want a new proposal, delete it first. See
+[After an overwrite run that stopped or failed](../reruns/#after-an-overwrite-run-that-stopped-or-failed).
 
 ## Use your own schema
 
@@ -567,10 +602,11 @@ written again from the saved answer.
 
 When an `overwrite` run reaches the domain schema, the step removes its own
 `schema_proposed.json`, deletes the answer files it wrote in `schema/` and asks
-again. An edited `schema_proposed.json` stays until the new proposal replaces
-it, so an `overwrite` run that fails keeps your edit. With the pause on, an
-`overwrite` run pauses after its new survey and doesn't reach the domain schema,
-so add `--no-pause` (`pause=False` in Python).
+again. Unless `schema` is set, an edited `schema_proposed.json` stays only until
+the new proposal is written, and a failure after that doesn't bring it back. See
+[Keep your edit when you use overwrite](#keep-your-edit-when-you-use-overwrite).
+With the pause on, an `overwrite` run pauses after its new survey and doesn't
+reach the domain schema, so add `--no-pause` (`pause=False` in Python).
 
 The domain schema sends one request at a time. Its requests stream, so
 `advanced.schema.request_timeout_seconds` (3,600 by default) limits each wait

@@ -756,7 +756,7 @@ Projection window section:u-p0000-001, projector: the model used all 128,000 out
 ```
 
 The other windows' requests stop too. Answers already saved in `projection/`
-stay, so the next run asks only for the windows that have none. Each request
-holds `advanced.projection.max_output_tokens` (128,000 by default) output tokens
-against `max_cost` until its answer comes back. See
+stay, so the next run without `overwrite` asks only for the windows that have
+none. Each request holds `advanced.projection.max_output_tokens` (128,000 by
+default) output tokens against `max_cost` until its answer comes back. See
 [Set a spending limit](../costs/#set-a-spending-limit).

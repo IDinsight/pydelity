@@ -210,9 +210,11 @@ value is printed in the document. See
 ### Can I change the proposed schema?
 
 Yes. Edit `schema_proposed.json` and run again. pydelity sees the edit, checks
-the file and maps the document to your version, and it never overwrites the
-edit. Delete the file, or rerun with `--overwrite --no-pause`, to get a proposal
-again. Deleting it costs nothing when the proposal is still saved. See
+the file and maps the document to your version. Runs without `--overwrite` keep
+the edit. Delete the file, or rerun with `--overwrite --no-pause`, to get a
+proposal again. Deleting it costs nothing when the proposal is still saved.
+`--overwrite --no-pause` pays for every step and can replace the edit even if
+the run then fails, so copy the file first if you want to keep it. See
 [Edit the proposed schema](../guides/domain-schema/#edit-the-proposed-schema).
 
 ### Can I use my own schema?
@@ -436,8 +438,9 @@ the cost. On the command line pydelity then asks whether to go ahead. In Python,
 ### Does running it again cost money again?
 
 Usually not, if nothing that shapes the results has changed. pydelity reuses the
-saved survey and page files and makes no model request. `--overwrite` redoes and
-pays for every step again. Changing the survey's model, `languages`,
+saved survey and page files and makes no model request. Each run with
+`--overwrite` redoes and pays for every step, so leave it off to continue a run
+that failed. Changing the survey's model, `languages`,
 `advanced.survey.instructions`, or `advanced.survey.effort`, `check_retries` or
 `max_output_tokens` runs the survey again at full cost. Other settings, such as
 `max_cost` or `advanced.survey.request_timeout_seconds`, keep the saved survey.
@@ -489,9 +492,10 @@ step this way.
 No. `run.json` records how the run ended and why, and anything already finished
 stays saved, including every page file, verdict file and model answer of
 assembly, translation, the domain schema and projection written before the run
-stopped. Run the same command again to continue. pydelity redoes only what is
-missing. A request that was still open when the run stopped may be billed and
-sent again. See
+stopped. To continue, run the same command again without `--overwrite`, and with
+`overwrite: false` if your config file turns it on. pydelity redoes only what is
+missing. With `overwrite` on, it redoes and pays for every step again. A request
+that was still open when the run stopped may be billed and sent again. See
 [After a run that stopped or failed](../guides/reruns/#after-a-run-that-stopped-or-failed).
 
 ### Can I run pydelity on several PDFs at once?

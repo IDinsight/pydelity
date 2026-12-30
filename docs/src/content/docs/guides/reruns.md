@@ -19,7 +19,8 @@ You can pay for the same work twice in these cases:
 - A setting, the PDF, an earlier step's result or pydelity's own instructions
   changed what a request sends.
 - A saved answer fails a strict check it hadn't failed before.
-- You ran with `overwrite`.
+- You ran with `overwrite`. It redoes and pays for every step each time, even
+  when you use it to repeat a run that failed.
 
 Reusing answers also keeps the model's reading of the PDF fixed. The same
 command on a new output folder, or with `overwrite`, asks again and can get
@@ -252,8 +253,11 @@ you have checked or edited, copy the output folder, or set a new `output_dir`.
 so it also drops the plain versions and translations that `document.json` held.
 Other files you put in those folders stay. In the same way it removes the
 `schema_proposed.json` that pydelity wrote. Without `schema` set, the new
-proposal also replaces an edited `schema_proposed.json`. The upload is still
-reused, and `cost.jsonl` and `cost_state.json` keep the folder's spending.
+proposal also replaces an edited `schema_proposed.json`, and the edit is gone
+even if the run fails later. See
+[Keep your edit when you use overwrite](../domain-schema/#keep-your-edit-when-you-use-overwrite).
+The upload is still reused, and `cost.jsonl` and `cost_state.json` keep the
+folder's spending.
 
 With the pause on, an `overwrite` run redoes the survey and then pauses. It
 doesn't reach the domain schema, so an edited `schema_proposed.json` stays.
@@ -264,6 +268,10 @@ redo every step, every page included, in one run, add `--no-pause`:
 ```sh
 pydelity document.pdf --overwrite --no-pause
 ```
+
+If that run stops or fails, don't repeat the command. It would pay for every
+step again. See
+[After an overwrite run that stopped or failed](#after-an-overwrite-run-that-stopped-or-failed).
 
 `overwrite` covers the selected pages only. To redo some pages, select just
 those:
@@ -293,14 +301,19 @@ In the same way, `schema_proposed.json` and `schema_notes.json` are written only
 when the domain schema has its answer, and `domain.json` and
 `domain_coverage.json` only when projection has every window's answer.
 
-To continue, run the same command again. pydelity reuses the saved facts,
-upload, survey, page files, verdict files and answers, and redoes only what is
-missing. Money already spent in the folder still counts toward `max_cost`.
+To continue, run the same command again with `overwrite` off. Keep the PDF, the
+output folder and the other settings the same, including `--recover-obscured` if
+you used it. pydelity reuses the saved facts, upload, survey, page files,
+verdict files and answers, and redoes only what is missing. Money already spent
+in the folder still counts toward `max_cost`. If the run that ended early had
+`overwrite` on, first read
+[After an overwrite run that stopped or failed](#after-an-overwrite-run-that-stopped-or-failed).
 
 A request that was in progress when the run stopped is sent again, and the
 provider may bill both. pydelity can't tell what the first one cost, so a later
-run with `max_cost` set needs `--yes` or `allow_over_max_cost=True` before it
-sends requests, however high the limit is. See
+run with `max_cost` set counts as possibly over the limit, however high it is.
+The command asks before it sends requests, or goes ahead with `--yes`. Python
+needs `allow_over_max_cost=True`. See
 [Requests with an unknown cost](../costs/#requests-with-an-unknown-cost).
 
 A survey read in page ranges is saved only once every range has its answer, and
@@ -314,6 +327,55 @@ Each run replaces `run.json` and `report.html`, so they describe the latest run.
 A function that runs one step, such as `pydelity.extract`, writes neither. It
 removes `report.html`, since the report may no longer match the results, and the
 next run writes both again. `cost.jsonl` keeps every run's requests.
+
+### After an overwrite run that stopped or failed
+
+Each run with `overwrite` starts from the survey and pays for every step. It
+doesn't skip the steps that an earlier `overwrite` run finished. If this command
+fails during projection:
+
+```sh
+pydelity document.pdf --overwrite --no-pause
+```
+
+leave `--overwrite` off to go on. This run asks only for what is missing:
+
+```sh
+pydelity document.pdf --no-pause
+```
+
+If your config file has `overwrite: true`, change it to `false` first. The
+command has no option that turns it off. In Python, `overwrite=False` turns it
+off whatever the file says:
+
+```python
+import pydelity
+
+result = await pydelity.arun("document.pdf", overwrite=False, pause=False)
+```
+
+After a run that stops with exit code 3, the command prints
+`Run pydelity again to continue. The saved files are reused`. That is true only
+with `overwrite` off.
+
+The run without `overwrite` finishes the document, but it doesn't always finish
+the refresh. It also reuses earlier results that the failed run hadn't replaced,
+as long as they still fit. If the failed run had read only page 1 again, the
+other pages can keep their earlier page files, and the new document then mixes
+both readings.
+
+To redo everything and still be able to continue after a failure, use a new
+output folder in place of `overwrite`:
+
+```sh
+pydelity document.pdf --no-pause --output-dir pydelity-output/document-new
+```
+
+If this run fails, run the same command again. The new folder holds no earlier
+results, and the first folder stays as it was. `max_cost` counts each folder's
+spending separately.
+
+Use `--overwrite` again only when you want to pay for every step once more.
 
 ## Damaged or leftover files
 
@@ -338,9 +400,9 @@ you edit or damage a saved file depends on the file:
   stops the run with an `OutputError` that says
   `Cannot replace an unrecognized output.` The error doesn't name the file, but
   the warning before it does. That warning can say that pydelity is asking for
-  the answer again. Nothing is sent. Delete the file and run again, and only
-  that answer is asked for again. With `overwrite`, the run can pay for earlier
-  steps before it stops.
+  the answer again. Nothing is sent. Delete the file and run again with
+  `overwrite` off, and only that answer is asked for again. With `overwrite`,
+  the run can pay for earlier steps before it stops.
 - An image in `figures/` also stops the run. Delete it, and the next run cuts it
   from the PDF again at no cost.
 - `report.html` or a file in `report/` is not replaced, and the run may write no
@@ -370,4 +432,4 @@ different folders can go at the same time.
 
 On Windows, pydelity can't replace a file while another program has it open. If
 a run fails with an error naming a file in the output folder, close the program
-that has it open and run again.
+that has it open and run again with `overwrite` off.

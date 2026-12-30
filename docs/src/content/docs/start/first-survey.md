@@ -231,9 +231,10 @@ PDF's content: the kinds of record it holds and their fields. pydelity saves it
 as `schema_proposed.json`. `schema_notes.json` says where the document's content
 goes in the schema: each section of the outline, the text before the first
 heading, and each table, list or box that goes somewhere other than its section.
-You can edit `schema_proposed.json`, and later runs keep your edit, or give your
-own schema with `--schema`. To stop once `document.json` is written, add
-`--document-only`. See [Make the domain schema](../../guides/domain-schema/).
+You can edit `schema_proposed.json`, and later runs without `--overwrite` keep
+your edit, or give your own schema with `--schema`. To stop once `document.json`
+is written, add `--document-only`. See
+[Make the domain schema](../../guides/domain-schema/).
 
 When the domain schema is done, the run stops again, before projection:
 
@@ -312,7 +313,8 @@ issues with the original PDF. See
 Running the same command again reuses the survey, every page file, every
 verdict, `document.json`, the domain schema and `domain.json` and costs nothing,
 as long as the PDF and the settings that affect them are unchanged. If a run
-stops partway, the same command goes on from what was saved.
+stops partway, the same command goes on from what was saved. Don't add
+`--overwrite` for this, since it pays for every step again.
 [Rerun and resume](../../guides/reruns/) explains when pydelity redoes a step, a
 page, a page break or an answer.
 
