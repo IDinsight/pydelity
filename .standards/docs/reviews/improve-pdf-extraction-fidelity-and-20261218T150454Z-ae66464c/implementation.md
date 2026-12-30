@@ -11,6 +11,33 @@ ReviewKind: IMPLEMENTATION
 
 ## Assessed Inputs and Scope
 
+### Prompt and coverage changes at `42996ec`
+
+- `STANDARD`, `FULL_DELIVERABLE`, AC-001 through AC-035. Frame 1
+  requires this rerun before Documenter resumes. No blocker or
+  outstanding obligation. Project references loaded — `NONE`.
+  I see no upstream authoring history here. Hidden session history
+  and author models are unverifiable. A different model of equal or
+  higher capability is advisable when known.
+- On `tz6/evals`, compare the last passing source at `1596c93` (review
+  in `036c971`) with `62a1478` and the incoming test, verification and
+  state changes. At entry those were staged with a further line wrap
+  in state. During inspection they became commit
+  `42996ecf6fb97f0810de965f9e0f7d6f672c8a7b`. The assessed bytes
+  stayed the same. Clean index and worktree then, no deletions or
+  untracked files. Git trees `6074585a` (src), `10dd30ed` (tests),
+  `830af1e5` (scripts), `0191b22d` (docs).
+- SHA-256 prefixes for this cycle's scope `3b46a2b06efc5746`, design
+  `aa5ba83f3892c6d4`, context `3ca8d32462a98cf7`, plan
+  `e306b016bd4493b3`, verification `ffa13973077cff6e`, incoming review
+  `d0da9138abd43d5c` and state `9ce726633da16d58`. The three prompt
+  modules in survey, extraction and projection and `projecting/support.py`
+  match Tester's source diff `6901102c441f591a` from `036c971`.
+  `tests/pydelity/projecting/test_projection.py` hashes to
+  `48ad60e046382c69`. The tests diff since `5500f10` matches
+  `8e97e1b9add26c96`. README, guides, fixtures, configuration,
+  pyproject and lock match the preceding review.
+
 ### Second maintenance pass at `1596c93`
 
 - `STANDARD`, `FULL_DELIVERABLE`, AC-001 through AC-035. The active
@@ -278,6 +305,132 @@ ReviewKind: IMPLEMENTATION
   No live calls or new recovery of private documents.
 
 ## Contract and Evidence Assessment
+
+### Decision at `42996ec`
+
+**No material findings.** The two defects had distinct causes. The
+instructions could lead to a rejected correction. Separately, a valid
+answer could hide a lost checkbox after merging. Both fixes hold on
+the affected paths.
+
+I matched the active request and frame to the plan approvals
+`f65bab457461607c` for DEV-092 through DEV-095 and `132d2a933388129c`
+for the one-file DEV-016 exception. The final wording and support
+logic at `62a1478` supersede the interim results on `d026e97` and
+`ff701db`. The plan is COMPLETE with all 95 steps DONE, STEPWISE,
+locked `tony`, AFTER_IMPLEMENTATION and no increment. Tester completed
+the suspended assignment with REVERIFY, FULL, target NONE, including
+the approved four extra scenarios. The new test is now committed in
+`42996ec`. Both gates cover the current contents. Neither role cites a
+project reference. Reviewer style `.standards/user-styles/reviewer/tony.md`
+has SHA-256 prefix `ae344ccc131a64d2`.
+
+The catalogue reconciliation at `1596c93` still holds. I compared
+**Primary assignments** with **Corrective batches and catalogue
+entries** again. The 77 primary cases and I-12 match, including the
+single assignment for the caption case. The other controls, duplicates
+and exclusions retain their prior dispositions. No AC changed or
+retired. F-001 through F-044 remain resolved.
+
+#### What can be asked, accepted and credited
+
+Paths below are relative to `src/pydelity/` unless stated otherwise.
+
+- **DEV-092 through DEV-094.** `surveying/prompts.py:72` permits an
+  empty field. `extracting/prompts.py:158–178,234–261,573–584` separates
+  independent controls, blank signing spaces, completed signatures and
+  printed titles. Units stay with prompts through `projecting/prompts.py:186`
+  unless the schema separates them. Alignment across columns supplies
+  the row boundary. A line break within a cell does not. Spans, crossing
+  fragments, option marks and cell-linked figures retain their rules.
+  A section heading stays outside even a single-item section's figure
+  or table. Captions name their subject. Internal panel titles, axes
+  and legends belong to the transcription. The image still decides
+  when a hint disagrees and `description_language` is still required.
+  I checked both review and production messages, whole and split survey
+  instructions and the page checkers. Tester's three-provider example
+  also follows the selected representation through later requests.
+- **DEV-095, T-6 and O-15.** The old instruction could require the
+  reviewer to attach a separate list marker, a letter or part of a
+  numeric expression to a boolean. One invalid source could disqualify
+  an otherwise useful correction. `projecting/prompts.py:106–128,256`
+  now directs both agents to the owning object, relative pointer,
+  visible leaf, exact eligible mark and occurrence, including false.
+  A structured field uses `checked`. The review explicitly covers
+  source links. Compare `projecting/support.py:392–453,932–950`.
+  The second plus in `1 + 2 Yes + No` is occurrence 1 even though
+  occurrence 0 belongs to the number. A combining stroke belongs to
+  its symbol. A separate marker is outside the searched text. Omitting
+  a link can leave a gap without rejecting the answer. Tester's 15
+  spellings, initial answers and corrections and my qualification
+  checks support the correction. See O-16 below.
+- **DEV-016.** Removing an explicitly linked value from the candidates
+  left its source available to the remaining boolean. The same error
+  arose with a copy, quote or matching literal. By the time the first
+  value lost a conflict the second already had credit. In
+  `projecting/support.py:1025–1066,1202–1211,1271–1288,1468–1528`
+  the original record now reserves those sources before inferring
+  support. A single eligible boolean still needs a unique matching
+  source. Resolution follows the actual leaves of a quote, the nearest
+  record and the literal match regardless of property order. A printed
+  symbol and a structured state in one place are distinct. A printed
+  mark can be inferred for a boolean only when it is the sole component
+  and there is no structured state. Mixed marks still need precise
+  links. This explains why reserving a printed leaf suffices here.
+- **Retention and reuse.** `projecting/validators.py:2479` and
+  `projecting/projection.py:1065` turn inference off. It cannot add a
+  retry. `projecting/merging.py:2176` runs it per window before `_read`.
+  Combination, `_with_support` and emission carry surviving contributors
+  to their final pointers. `projecting/projection.py:389,496` rebuilds
+  both files and compares them on inspection. Developer's interrupted
+  pairs, corrections and three-window merges exercise this boundary.
+  I checked it against the conflict example and the field, row, array,
+  escaped pointer and occurrence cases below. These also exercise the
+  distinctions behind F-003, F-027–F-029, F-031 and F-041.
+- **Test sensitivity.** `tests/pydelity/projecting/test_projection.py:1265`
+  uses two sections with conflicting Blue values and a surviving
+  false Red. It asserts the loaded values, sole credited pointer and
+  source, gap on page two and conflict issue. It would detect a false
+  credit even if the accepted values were unchanged. All four rows
+  passed here. Tester reports all four failed before the correction,
+  and five of seven injected faults were caught. The other two remove
+  valid credit. Tester's 27,000 generated documents caught those as
+  well. My separate positive controls check that a quoted label leaves
+  the other cell or the field's state available. The copy case and
+  both orders are also in the saved example. Tester's 30 conflicts
+  check issues and HTML beyond the permanent assertions.
+
+#### Current acceptance and technical criteria
+
+I compared the design's **Technical Acceptance Criteria**, **Support
+and coverage** and **Offline cases for saved answers** with the current
+plan, tests and verification. This table updates **Decision at
+`1596c93`** and **Previous assessment at `64167c2`**. I retain earlier
+controls where the contract, processing, inputs and dependencies they
+exercise are unchanged. Scripted readings establish what survives once
+supplied. Old prompts do not establish how a model follows new wording.
+
+| Criteria | Evidence and disposition |
+| --- | --- |
+| AC-001, AC-002 | Supported. The nine Auditor traces, tradeoffs, costs, disclosure and alternatives stand. The two older private runs show variable readings. The merge conflict is independently reproducible. No new dependency. |
+| AC-003, AC-004, AC-005 | Supported. Batches 1–4 and the entry, visibility and saved-result checks protect denial, PDF identity, off notices and hidden hints. The change to field instructions adds no source of hidden states. See the retained tests below. |
+| AC-006, AC-007 | Supported within earlier authorization. The paired index 0 views, placement, downstream citations and inseparable-content checks still apply to the same evidence generation and delivery paths. |
+| AC-008, AC-009 | Supported. Unchanged clean and marked views, verification switch, overlap, rotation, invalid references and image accounting. Suite, batch 15 and prior indexes 2 and 7. |
+| AC-010, AC-011 | Supported. Grid, crossing, order, quote and join controls in batches 7–8. The index 1 reading survives once in row 12 beside both states. The new row rule preserves multiline cells. |
+| AC-012, AC-013 | Supported. Panel text is separate from the cell association. Index 59's 12 picture links, joins, span, cut, exclusion and endpoint controls retain the same mapping and validation. |
+| AC-014, AC-015 | Supported. Heading omissions and box ancestry remain independent. Indexes 55–56, window and reload checks retain the reason, outer table holder, child heading path and fills. |
+| AC-016, AC-017 | Supported within O-14. Five field types and both photo signatures can reach proposal, mapping, projection and reviews. The supplied schema, edits, printed evidence, keys, numeric identity, ordering and collisions retain batches 10 and 17's protections. |
+| AC-018, AC-019, AC-020, AC-021 | Supported within O-4 and O-16. The 17 states and 60 description-only figures, removal, numeric scale, split ranges and blank-cell controls still apply. The changes above preserve independent support for surviving positions. Gaps, exclusions, conflicts, loaded results, issues and HTML agree in the exercised cases. |
+| AC-022, AC-023 | Supported offline. Same floors and lock. Tester compared 3,983 requests from 437 tests before adding the new rows. The three providers saw changes confined to instructions and their repetitions. Overrides, Astra, cache, stream, fallback and answer forms retain the earlier seven-step checks. |
+| AC-024, AC-025, AC-026 | Supported within O-9 and O-12. Requested and returned model rates, tiers, zero, unknowns, interruptions and ledger handling are unchanged. The independent 14-row calculation still gives USD 2.189201. |
+| AC-027 | Supported within O-11. Survey scheduling and pricing rules are unchanged. Survey text and forecast amounts did change. Budget and context-window tests retain F-044's split, replacement and reservation controls. No extra stage or retry. |
+| AC-028 | Supported. Same between-call identity, trusted folder, interruption, moved run, edit and stale proof checks. Local coverage changes can rebuild from intact answers for free. Actual prompt changes can invalidate paid work even with unchanged versions. See Limits. |
+| AC-029, AC-030 | Supported within Q-1. Hint differences, strict exhaustion, repeated decisions and unusable reviews keep distinct outcomes. Earlier retention, numeric, variant, style, join and caption controls plus T-6 and the new merge checks cover changed decisions. |
+| AC-031 | Supported. PDF-only input and no new provider, document, language or direction rule. No changes to interfaces, schemas, versions or version comments. No legacy path added. |
+| AC-032 | Supported offline. Tester's eight four-document forecasts retain request counts with review off and on. The wording adds at most USD 0.0088 per document in those estimates. The earlier token and cache comparisons retain their original settings. |
+| AC-033 | Supported on macOS within G-3. The two-version suite, doctests, CLI, sync and async API, static checks, package and installed wheel evidence cover this change. |
+| AC-034 | Supported for the five approved Opus 5.5 runs across three folders at `24617c7`. The recorded pages, review choices, open errors and costs remain comparable. No new live run authorized. |
+| AC-035 | Pending Documenter. See **Limits at `42996ec`** for the required outputs and checks. |
 
 ### Decision at `1596c93`
 
@@ -711,6 +864,283 @@ criterion and evidence, subject to the limits below.
 | AC-035 | Acceptance coverage, no architecture change | **Pending Documenter**. See later dependency below. |
 
 ## Checks and Results
+
+### Reviewer checks at `42996ec`
+
+From the repository root on macOS with Python 3.13.9 in `.venv`.
+Content as identified above. These are independent checks of Tester's
+evidence. No edits to the implementation, tests or saved examples.
+
+- `node .standards/bin/check.mjs` exited 0 at entry and after reopening
+  this report.
+- Ran **Guarded suite** under [Commands for the maintenance
+  review](#commands-for-the-maintenance-review) verbatim. Exit 0,
+  715 passed, 48 warnings in 156.04 seconds. The guard checks the
+  imported source, permits only loopback connections and blocks both
+  recovery functions. Seed 484, four workers, no paid tests, ten
+  recovery cases excluded. Includes all four new rows.
+- Ran the shell command under **Run the checkbox conflict example**
+  in [the current plan](../../development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#run-the-checkbox-conflict-example)
+  verbatim. Exit 0. Both window orders for the boolean, copy, quote
+  and literal gave only `/blue` credit and exposed the other mark
+  with one conflict. The command takes its Python input from that
+  section, unchanged at `42996ec`.
+
+For each of the next four checks the exact command was
+`env PYDANTIC_AI_NO_BANNER=1 .venv/bin/python -B -c` with the block
+as its single remaining argument. Each exited 0.
+
+#### Survey, page, projection and review messages
+
+All three survey forms included the clarification. All eight combinations
+of styles, guide and representation passed the page checks. Only the
+four cell-only answers left a hint unmatched. Both projection messages
+carried the mark and unit rules with either style setting and occupied
+metadata names. This checks message construction and admissibility.
+The synthetic answers supply the readings.
+
+```python
+from itertools import product
+from pydelity.extracting import prompts as e, validators as v
+from pydelity.extracting.schemas import PageAnswer
+from pydelity.surveying import prompts as s
+from pydelity.projecting import prompts as p
+from tests.pydelity import conftest as f
+from tests.pydelity.extracting import conftest as ef
+
+args = dict(facts_summary=[], instructions=None, languages=[],
+            repeated_lines=[], page_count=3)
+for message in [s.survey_pdf(**args).system_message, s.review_instructions(),
+                s.survey_range(first=0, last=1, lines_through=1,
+                               so_far=None, **args).system_message]:
+    assert message.count("blank or filled") == 1
+item = f.page_item.__wrapped__()
+page = f.page_answer.__wrapped__()
+hint = dict(name="a", checked=False, type="checkbox", page_index=0,
+            bbox=[400, 150, 440, 175], options=[], value=None)
+def field(name, prompt, checked=None):
+    return item("field", label="Form item",
+                field=dict(checked=checked, field_type=name, options=[],
+                           fillable_name="a" if checked is not None else None,
+                           prompt=prompt, value=None, value_styles=None,
+                           prompt_styles=None, option_styles=[]))
+def answer(typed):
+    cell = lambda t: dict(col_span=1, row_span=1, text=t, styles=None, fill=None)
+    rows = [[cell("A"), cell(None if typed else "☐")],
+            [cell("B"), cell("one\ntwo")]]
+    table = item("table", box=[100, 175, 900, 235],
+                 table=dict(rows=rows, header_rows=0, readings=[]))
+    box = field("checkbox", None, False) | dict(box=[660,180,710,200],
+                                               language=None)
+    chart = item("figure", label="Figure",
+                 figure=dict(cell=None, description="Two panels",
+                             description_language="en", styles=None,
+                             text="I x 0 1\nII y 0 2"))
+    return PageAnswer.model_validate(page(
+        item(label="Heading", role="heading", text="Observations"),
+        table, *([box] if typed else []), field("text", "Mass kg"),
+        field("signature", "Sign"), chart))
+for styles, guide, typed in product((False, True), repeat=3):
+    ctx = ef.page_context.__wrapped__()(styles=styles, form_fields=[hint])
+    a = answer(typed)
+    errors = [k for k,x in v.run_checks(a, ctx, None).items() if x]
+    diffs = v.check_form_fields(a,ctx,ef.no_page_text.__wrapped__())
+    print(styles, guide, typed, errors, len(diffs))
+    assert not errors and len(diffs) == int(not typed)
+    g = ["Mass kg"] if guide else []
+    first = e.extract_page(ctx, guide=g)
+    review = e.verify_page(ctx, guide=g, answer=a, failures={},
+                           differences={"form_fields":diffs})
+    for pair in (first,review):
+        for clause in ("one field item", "without a ruled line",
+                       "aligned across columns", "inset labels", "measurement units"):
+            assert pair.system_message.count(clause) == 1
+        assert "not checked" in pair.user_message
+form = p.answer_form(dict(type="object", properties={
+    "$supports":{"type":"string"}, "$cites":{"type":"string"}}))
+assert "$supports2" in form["properties"]
+for send, styles in product((p.projector_instructions, p.verifier_instructions),
+                            (False,True)):
+    msg = send(None, citation="$cites2", form=form, styles=styles)
+    assert msg.count("whole mark") == msg.count("printed measurement units") == 1
+    assert ("which sources it links" in msg) == (send is p.verifier_instructions)
+```
+
+#### Ownership within a record and the position of a mark
+
+Twelve field and row combinations, sixteen qualification checks and two
+equal-value cases passed. These use the relevant attributes of synthetic
+places, including a marker prefix, and go through validation and merge.
+They isolate source components from PDF reading and list assembly.
+The permanent test independently loads results from the pipeline.
+
+```python
+from dataclasses import replace
+from itertools import product
+from pydelity.assembling.schemas import Text, Unit, UnitField
+from pydelity.projecting.places import Place, Window, _Printed
+from pydelity.projecting.merging import merge_answers
+from pydelity.projecting.support import unsupported
+from pydelity.projecting.validators import run_projection_checks
+
+def src(key, text, index, checked=None, prefix=""):
+    t = Text(language="en", plain=None, plain_styles=[], source_languages=["en"],
+             styles=[], text=text, translation=None, translation_plain=None,
+             translation_plain_styles=[], translation_styles=[])
+    unit = None
+    if checked is not None:
+        field = UnitField(prompt=t, field_type="radio", checked=checked,
+                          value=None, options=[], fillable_name=None)
+        unit = Unit.model_construct(field=field, figure=None)
+    return Place(id=key, pages=(0,), furniture=False, holders=(), unit=unit,
+                 position=(index,), within=(),
+                 parts=(_Printed(leaf=key, text=t, prefix=prefix),))
+
+def run(places, schema, obj, refuse=False, styles=False):
+    w = Window(chars=25, chunk=1, chunks=1, context=(), id="one", nodes={},
+               shared_headings=(), units=tuple(p.id for p in places if not p.within))
+    by = {p.id:p for p in places}
+    checks = run_projection_checks(obj, places=by, schema=schema, window=w)
+    assert {k for k,x in checks.items() if x} == ({"places"} if refuse else set())
+    if refuse:
+        return
+    m = merge_answers([(w,obj)], places=by, schema=schema, styles=styles)
+    return {(s.pointer,s.place,s.component,s.start,s.end) for s in m.support}, {
+        (p.id,g.component,g.start,g.end) for p in places if not p.leaves
+        for g in unsupported(p,support=[s for s in m.support if s.place==p.id])}
+
+copy = dict(type="string", **{"x-verbatim":True})
+flag = dict(type="boolean")
+schema = dict(type="object", properties={"q":copy, "a/~":flag})
+for state, styles in product((False,True), repeat=2):
+    # A prompt owns its printed symbol independently of a checked state.
+    a = src("a","☐",0,state)
+    links,gaps = run([a],schema,{"$cites":["a"],"q":{"copy":"a"},"a/~":state},
+                     styles=styles)
+    assert links == {("/q","a","mark",0,1),("/a~1~0","a","checked",None,None)}
+    assert not gaps
+    # Quoting the row's label must leave its other leaf available.
+    cells = [replace(src(f"t/r0/c{i}",s,i),within=("t","t/r0"))
+             for i,s in enumerate(("Label","☐"))]
+    row = replace(src("t/r0","",0), parts=tuple(c.parts[0] for c in cells),
+                  within=("t",))
+    places = [replace(row,id="t",within=()),row,*cells]
+    for quote in ("Label","☐"):
+        links,gaps = run(places,schema,{"$cites":[row.id,cells[1].id],
+            "a/~":state,"q":{"quote":quote,"from":[row.id]}},styles=styles)
+        assert {k for k,_,c,*_ in links if c=="mark"} == (
+            {"/q"} if quote=="☐" else {"/a~1~0"})
+        assert not any(g[1]=="mark" for g in gaps)
+schema = dict(type="object",properties={"b":dict(type="array",items=flag)})
+def entry(i, mark, n):
+    return dict(pointer=f"/b/{i}",place="x",text=mark,occurrence=n)
+for text,mark,n,ok in [("1 + 2 Yes + No","+",1,True),("1 + 2 Yes + No","+",0,False),
+                       ("☐\u0338 OK","☐\u0338",0,True),("☐\u0338 OK","☐",0,False),
+                       ("[X] OK","[X]",0,False),("〇 OK","〇",0,False),
+                       ("○ OK","○",0,True),("☑️ OK","☑️",0,True)]:
+    place = src("x",text,0)
+    obj = {"$cites":["x"],"b":[False]}
+    links,gaps = run([place],schema,obj)
+    assert not links and gaps
+    got = run([place],schema,obj|{"$supports":[entry(0,mark,n)]},refuse=not ok)
+    if ok:
+        start = text.rfind(mark)
+        assert got[0] == {("/b/0","x","mark",start,start+len(mark))}
+for n in (0,1):
+    x = src("x","☐ A ☐ B",0,prefix="☐ ")
+    obj = {"$cites":["x"],"b":[False,False],"$supports":[entry(n,"☐",1-n)]}
+    links,gaps = run([x],schema,obj)
+    i = 4*(1-n)
+    assert links == {(f"/b/{n}","x","mark",i,i+1)}
+    assert {g[2] for g in gaps if g[1]=="mark"} == {4*n}
+print("12 field and row cases, 16 qualification cases, 2 occurrence cases passed")
+```
+
+#### Private examples under the previous instructions
+
+I compared ordinary outputs only. In each pair the PDF digest and
+settings apart from the output folder matched. SHA-256 prefixes over
+the run and selected pages in order, acceptance then variance, were
+`c5b3c0a22ec194f3` and `c09cfad63f0ab2b0` for `get_photo`,
+`388f29c8fd2eddc7` and `a1f0743508edf1ae` for `imnci`.
+
+- Photo page 7 had three empty text fields in both runs and zero vs
+  two blank signatures. Page 8 had eight empty text fields in both.
+- IMNCI page 17 had 577 vs 462 figure characters. Page 72 had one
+  heading and two table rows each. Pages 85–88 differed in row or
+  field counts. Page 86 had 35 rows vs three fields and no table,
+  page 87 zero vs nine fields with 13 rows in both. On pages 89–92
+  figure counts were 3, 3, 1, 2 vs 2, 2, 1, 1. Only the first run
+  found headings on 89 and 90, two on each page.
+
+```python
+from pathlib import Path
+import json, hashlib
+root = Path("pydelity-output")
+for doc,pages in (("get_photo",[7,8]),("imnci",[17,72,*range(85,93)])):
+    reference = None
+    for key in ("acceptance-036c971","variance-036c971-b"):
+        folder = root/key/doc
+        digest = hashlib.sha256()
+        def read(path):
+            data = (folder/path).read_bytes()
+            digest.update(data)
+            return json.loads(data)
+        r = read("run.json")
+        cfg = r["settings"]
+        assert cfg["recover_obscured"] is False
+        cfg.pop("output_dir")
+        pair = (r["pdf"]["sha256"],cfg)
+        assert reference is None or reference == pair
+        reference = pair
+        for p in pages:
+            page = read(f"pages/{p-1:04}.json")
+            assert page["inputs"]["recover_obscured"] is False
+            assert page["inputs"]["pdf_sha256"] == pair[0]
+            items = page["items"]
+            fields = [i["field"] for i in items if i["kind"]=="field"]
+            print(doc,p,len(fields),*[sum(f["field_type"]==k and not f["value"]
+                  for f in fields) for k in ("text","signature")],
+                  sum(i["role"]=="heading" for i in items),
+                  [len(i["table"]["rows"]) for i in items if i["kind"]=="table"],
+                  [len(i["figure"]["text"] or "") for i in items if i["kind"]=="figure"])
+        print(key,digest.hexdigest()[:16])
+```
+
+#### Acceptance, findings and corrective batches
+
+Each of five records referenced exactly the same 35 ACs. All 95
+step headings and 44 findings had the expected nearby status. Both
+historical catalogues had all 86 IDs. The 18 lists matched by batch,
+with 78 distinct IDs including the interruption control I-12. This
+checks the inventory. The assessment above addresses its meaning.
+
+```python
+from pathlib import Path
+import re
+def read(p):
+    return Path(p).read_text()
+s,a,d,t,r = map(read, [".standards/docs/scope/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md",".standards/docs/specs/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md",".standards/docs/development/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md",".standards/docs/verification/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md",".standards/docs/reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md"])
+for name,b in zip(("scope","design","plan","verification","review"),(s,a,d,t,r)):
+    ids = set(re.findall(r"\bAC-\d{3}\b",b))
+    print(name,len(ids),sorted(ids ^ {f"AC-{i:03}" for i in range(1,36)}))
+for body,key,count,status in ((d,"DEV",95,"DONE"),(r,"F",44,"RESOLVED")):
+    ids = [(int(m[1]),status in body[m.end():m.end()+180]) for m in
+           re.finditer(r"(?m)^### "+key+r"-(\d{3})\b",body)]
+    print(key,len(ids),sorted(set(range(1,count+1)) ^ {i for i,ok in ids if ok}))
+for p in ("artifacts/issues_to_fix.md","artifacts/issues_validation.md"):
+    ids = re.findall(r"(?m)^### I-(\d\d)\b",read(p))
+    print(p,len(ids),sorted(set(range(1,87)) ^ {int(n) for n in ids}))
+assigned = d.split("### Primary assignments\n")[1].split("[The interruption controls]")[0]
+listed = t.split("### Corrective batches and catalogue entries")[1].split("Controls [F-001]")[0]
+def rows(lst):
+    return [sorted(re.findall(r"\bI-\d\d\b",b)) for b in lst]
+x = rows(re.split(r"(?m)^- \*\*Batch \d+ · ",assigned)[1:])
+y = rows(re.findall(r"(?m)^\| \d+ [^|]+\|([^|]+)\|",listed))
+print("batches",len(x),len(y),x==y)
+ids = sum(x,[])
+print(len(ids),len(set(ids)),sorted({f"I-{i:02}" for i in range(1,87)}-set(ids)))
+```
 
 ### Independent checks at `1596c93`
 
@@ -5094,6 +5524,76 @@ assert not out.exists()'
 
 ## Questions, Limitations, and Later Dependencies
 
+### Limits at `42996ec`
+
+**No blocking question or material evidence gap.** No live model,
+spend or obscured-content recovery in this review. I did not open
+recovered runs. The plan's aggregate comparison of `handwritten_ro`
+records six uncovered list marks in the first run and 36 uncovered
+mixed-cell marks in the second. I used synthetic marks to assess the
+mechanism. The earlier observations and the ordinary counts under
+**Private examples under the previous instructions** cannot measure
+accuracy with the revised prompts.
+
+- **AC-003, AC-006, AC-007.** The ten authorized cases at `481c79e`
+  remain separate from the 715. I rechecked the assertions cited in
+  **Limits at `1596c93`**. Six test rendering. The extraction case
+  checks the two recipients, order, presence and digest of the view.
+  The other three check permission, place of storage, denials, the
+  neutral survey and load. Delivery and isolation are unchanged.
+  Shared readers and summaries changed in the earlier maintenance
+  pass and were assessed there. The new wording does not select views
+  or storage. The inference change affects local attribution and
+  leaves permission and delivery alone. This reuse is confined to those
+  assertions and the earlier approved input.
+- **O-14.** A model can treat a widget's answer as cell text and lose
+  its field type. I confirmed the advisory difference. The rule
+  turns on whether this is an independent control or part of the
+  cell's content. A separate typed control inside the same grid passed.
+  This probe tested representation with the same name. The hint check
+  in `src/pydelity/extracting/validators.py:2733` groups by name, so
+  differences need not count widgets individually. The hint cannot force a retry.
+  There is no deterministic loss of an existing typed field on the
+  path to later models. Recognition and ownership still need review.
+- **O-16.** Tester's rare Unicode exceptions limit the wording. I
+  confirmed that `〇` (ideographic zero) fails as a mark where `○`
+  (white circle) passes. An invalid entry can still cost a correction.
+  The boolean and citation without the ineligible entry are accepted,
+  and the unmatched evidence remains visible for inspection. No
+  observed loss on the requested examples justifies broadening the
+  approved coverage rules.
+- **AC-027, AC-028, AC-032.** Tester's older photo folder needed an
+  estimated 204 requests at USD 9.99 under the new instructions. This
+  refresh estimate was never spent. Developer's local
+  comparison of 18 pairs with only support logic changed withheld
+  12 stale pairs and kept six. Rebuilding made no requests. These
+  outcomes follow different request identities. Q-1, O-4, O-9 and
+  O-11 through O-13 retain the limits given at `1596c93` for column
+  alignment, ambiguous decimals, provisional estimates, interruptions
+  and the warning on a damaged file.
+- **G-3.** Tester reports 715 passed and 124 doctests passed with
+  one skip on each of Python 3.13.9 and 3.14.10, the latter suite
+  against the installed wheel. Lint, format, typing, docstring, lock,
+  build and package checks passed. No current Windows or hosted CI
+  run. The platform boundaries and dependencies are unchanged. The
+  macOS results and earlier platform inspection support this gate.
+- **AC-035 belongs to Documenter.** Retain **Limits at `1596c93`**
+  and the earlier AC-035 requirements. Check clean-install guidance,
+  examples and reference for CLI, JSON/YAML and sync and async Python,
+  including default-off behavior, original PDF transmission, separate
+  authorization, downstream disclosure and storage. Check the account
+  of field hints and headings in the page guide. In
+  `docs/src/content/docs/guides/projection.md:225–240` replace the
+  blanket row and word rules with checked examples of direct support,
+  partial quotes, states, mixed marks, conflicts and actionable gaps.
+  Explain cost estimates, conditional counts, cache assumptions, edits,
+  overwrite risk, interruptions and when changed instructions require
+  fresh requests. Include the earlier costs, verification and rerun
+  guide checks. O-10 still needs `just docs-reference` to replace the
+  stale `ForwardRef` at `docs/src/content/docs/reference/page-json.md:240`.
+  Final review needs saved outputs and Documenter's evidence for the
+  examples, formatting, site build, links and repeatable regeneration.
+
 ### Limits at `1596c93`
 
 **No blocking question or material evidence gap.** I used local stand-ins
@@ -5378,6 +5878,41 @@ omitted observations.
   Generated reference changes alone do not establish this later outcome.
 
 ## Progress and Conclusion
+
+**Implementation review passed at `42996ec`. Documentation can
+resume.** No material finding, assessment gap, blocking question
+or outstanding obligation remains at this gate. All 44 earlier
+findings remain resolved.
+
+I checked the prompt revisions for fields, rows, figure text and
+marks, the approved coverage correction and the four new test cases.
+All 715 guarded tests passed. The independent examples confirmed that
+a checkbox lost in a conflict stays visible as a gap. A neighboring
+answer keeps its own evidence. The assessment covers all 35 acceptance
+conditions and identifies AC-035 as Documenter's remaining work.
+
+See **Limits at `42996ec`** for table widgets, unusual symbols, the
+ten earlier authorized tests and the cost of refreshing older work.
+No new live calls, spending or recovery of obscured content. Actual
+recognition with the revised instructions, Windows and hosted CI
+remain unverified.
+
+Before completion I rechecked the revision, index, working tree,
+untracked paths, source and test diffs and input hashes. They matched.
+From the root, `git diff --check`, `git diff --cached --check`,
+`git diff --check 036c971 HEAD -- src tests`, the following lint
+command and `node .standards/bin/check.mjs` exited 0.
+
+```sh
+/Users/tzz/.cache/pre-commit/repo8dntpqba/node_env-24.22.3/bin/markdownlint-cli2 --no-globs .standards/docs/reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md .standards/STATE.md
+```
+
+**Resume Documenter for AC-035.** This completes the required reruns
+of the active frame. Final review, synchronization and user sign-off
+remain ahead. I changed only the review and workflow coordination.
+No staging or commit by Reviewer.
+
+### Previous conclusion at `1596c93`
 
 **Implementation review passed at `1596c93`. Documentation can resume.**
 No material finding, evidence gap, blocking question or outstanding
