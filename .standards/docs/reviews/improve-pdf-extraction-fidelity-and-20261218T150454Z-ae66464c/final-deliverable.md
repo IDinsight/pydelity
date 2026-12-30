@@ -7,9 +7,36 @@ ReviewKind: FINAL_DELIVERABLE
 # Review Report
 
 `Cycle`: `improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c`
-`ReviewKind`: `FINAL_DELIVERABLE` `Status`: `BLOCKED` `User Style`: `tony`
+`ReviewKind`: `FINAL_DELIVERABLE` `Status`: `COMPLETE` `User Style`: `tony`
 
 ## Assessed Inputs and Scope
+
+### Resumed final review at `455d0c2`
+
+- `STANDARD`, `FULL_DELIVERABLE`. Documenter returned after the rerun for
+  F-003 and F-004, including [F-045](implementation.md#F-045). Both frames
+  have closed. No obligations, pending decisions or user question. Entry
+  `.standards/STATE.md` SHA-256 prefix `5eb2b42dbd498133`, incoming final
+  report `0e866d1e3c501140`. No authoring history visible here. Hidden
+  sessions and author models cannot be verified. A different model of equal
+  or higher capability is advisable when known. Project references loaded
+  — `NONE`. Selected style `tony`.
+- The return describes uncommitted changes. Inspection found a clean index
+  and working tree on `tz6/evals`, no untracked files or deletions. Compare
+  `94d29ff` with `455d0c2e47fadc6017196a9df6a4a0665437e20f`. The cycle
+  baseline is still `66d4bf6`. The contract, context, backlog, issue reports,
+  scripts, site configuration and dependency files match the identities
+  below. For the same cycle paths, the development plan now hashes to
+  `0d0c0ef45f665a14`, verification to `984e1bc7ac4a7e47`, implementation
+  review to `0d97fa987bf480e2` and documentation record to `3264898880740f90`.
+  Current Git trees are `bc594b09` for src, `1b3ccd82` for tests and
+  `6d68ef25` for docs. Only the `apropose_schema` docstring changed in src
+  after `4e66536`.
+- I checked both original risks, page selection, guide quotations and the
+  generated reference. All 30 paths and hashes in Documenter's **Saved
+  outcome** match. Since `42996ec` the only other changes under `src` are
+  in the four message paths named in F-003 and F-004. I compared the test
+  changes separately. The earlier input records below describe those passes.
 
 ### Return from Documenter at `94d29ff`
 
@@ -74,13 +101,52 @@ ReviewKind: FINAL_DELIVERABLE
 
 ## Contract and Evidence Assessment
 
-**AC-035 remains blocked.** Documenter corrected the guides for F-001 and F-002.
-The program still promises reuse when its own advice can repeat a charge. It
-also promises to keep an unusable edit while offering a command that replaces
-it. The remaining work concerns the messages delivered to the user. The choices
-to resume, refresh and supply a schema work as designed.
+**Passed at `455d0c2`.** All 35 acceptance conditions have sufficient
+evidence within the limits below. No material defect or evidence gap remains.
+The program and guides now agree on how to reuse paid work after a stop
+and when an edited schema can be replaced. Both decisions depend on the
+effective settings, including settings retained in a file.
 
-### Applicability of the earlier evidence
+### Applicability at `455d0c2`
+
+- I matched the nine traces and alternatives in the Auditor context and
+  design to current scope, plan, verification, reviews and documentation.
+  The 95 steps are done under the approved revisions, including the
+  DEV-016 exception and the latest DEV-018 and DEV-025 corrections.
+  The approved rerun order in the plan at lines 140–159 puts DEV-070
+  before DEV-002 and DEV-079 before DEV-005. I used that order when
+  checking dependencies. The 77 primary assignments and I-12 still match
+  all 18 verification batches. Earlier exclusions and controls stand.
+- Tester's `REVERIFY` is complete for purpose `FULL`, target `NONE`.
+  I reproduced the SHA-256 prefixes of `git diff 47be500 bd4bad7 -- src`
+  (`44016f359b11930d`) and `git diff 5500f10 -- tests`
+  (`edbce8aea301e73c`). The first isolates the last page selection
+  correction. The second includes the new CLI and Python checks. I checked
+  their assertions against the recorded 144 restart and schema probes
+  on `c869c91` and 18 page selection probes on `bd4bad7`. On their earlier
+  controls 69 and 15 respectively failed on message text. The new warnings
+  leave consent, dispatch, file selection and publication rules intact.
+- I rechecked the [implementation report](implementation.md) through
+  [F-045](implementation.md#F-045). All 45 resolutions hold. The earlier
+  transport, pricing, strict failure, reuse and publication evidence still
+  applies to those decisions. Since `4e66536` the API docstring change has
+  no effect on calls or generated response schemas. The evidence for
+  permission and historical live comparisons has narrower limits below.
+- On Python 3.14.10 Tester's empty-environment subprocess lost the path to
+  the wheel. The four package tests passed once the wheel was available
+  inside that environment. I checked the subprocess setup against the test
+  and the subsequent full runs on both versions in the implementation
+  review. This resolves the one failure among 718 in that Tester run.
+- For AC-035 I matched Documenter's W and S checks to the walkthrough and
+  disclosure rules, R1–R8 to the refresh cases, and M1–M12 to the changed
+  instructions and reference. M1 supersedes the old R7 text. The guides
+  cover both selected and current pages, a selection spanning all pages,
+  and moving a file aside after a partial refresh (O-17). The independent
+  [return checks](#return-checks-at-455d0c2) below supersede the earlier
+  conclusions on the program messages. The historical findings retain the
+  failure examples and their resolutions.
+
+### Earlier assessment through `94d29ff`
 
 - All 95 active Developer steps are DONE. Earlier suspended assignments are
   history. Each of the 77 open catalogue entries has one primary assignment. The
@@ -162,15 +228,15 @@ dispositions include the stated limits.
 | AC-030                       | Batches 7, 8, 11 and 16, variant and citation checks                                                                   | Supported within Q-1. Roles, titles, heading order, caption targets, styles, fills and whole-text variants remain traceable.                                                                                         |
 | AC-031                       | PDF-only entry, versions, prompts, public shapes, syntax comparison                                                    | Supported. No new alias, migration, version change or document, language, direction or provider rule.                                                                                                                |
 | AC-032                       | Four documents with verification off and on, earlier usage and cache comparison                                        | Supported offline. The revised wording kept request counts and added at most USD 0.0088 per document in these forecasts. Private run variance does not establish a deterministic loss.                               |
-| AC-033                       | Tester macOS 3.13.9 and 3.14.10, lock, lint, typing, packaging, wheel, CLI and synchronous and asynchronous API        | Supported within G-3. Each version passed 715 tests and 124 doctests with one skip. The install and platform boundaries are unchanged.                                                                               |
-| AC-034                       | Verification record at `24617c7`, five authorized Opus 5.5 runs in three folders, implementation decision at `42996ec` | Supported for approved comparisons. Selected pages, verifier choices, unresolved errors and spend remain identifiable. No accuracy inference for the later prompts.                                                  |
+| AC-033                       | Tester and implementation review, macOS 3.13.9 and 3.14.10, lock, lint, typing, wheel, CLI and both Python APIs        | Supported within G-3. Implementation Reviewer passed all 718 selected tests on both versions. Tester passed 124 doctests with one skip on each. See the package check above.                                         |
+| AC-034                       | Verification at `24617c7`, Q1 through Q5, five authorized Opus 5.5 runs in three folders                               | Supported for the approved comparisons. Pages, verifier choices, remaining errors and spend are traceable. The runs do not establish accuracy for later prompts.                                                     |
 | AC-035 install and access    | README, start pages, CLI, Python, configuration, example pair, notebook, wheel smoke evidence and Documenter W         | Supported. Clean setup, keys, ordinary pauses, scripts and both Python interfaces match the examples.                                                                                                                |
 | AC-035 disclosure            | Page extraction lines 689 onward, models, configuration, CLI, Python, FAQ, notices and Documenter S                    | Supported. Default off, digest, direct denial, original upload, later recipients, saved data and separate folders are covered.                                                                                       |
 | AC-035 fidelity and coverage | Outputs, assembly, verifiers, projection lines 226–354, coverage reference and walkthrough                             | Supported. Readers can check positions, states, partial quotes, gaps, exclusions and disagreements against the PDF. Model and measurement limits are explicit.                                                       |
 | AC-035 cost and reuse        | Costs, models, reruns, verifiers and output references                                                                 | Supported for ordinary runs. Conditional counts, caching, prices, incomplete charges, ranges, changed instructions and stale files are explained.                                                                    |
-| AC-035 interrupted refresh   | Corrected guides, refusal and stop checks                                                                              | Guides corrected (F-001). Program instructions still risk repeat spend (F-003).                                                                                                                                      |
-| AC-035 schema edits          | Before and after publication, external copy, rejected input                                                            | Failed refresh guidance corrected (F-002). The program promises to preserve a rejected edit that its proposed command replaces (F-004).                                                                              |
-| AC-035 reference and checks  | O-10, generator, four changed reference pages, examples, formatting and site                                           | Supported within the generator limit below. The page reference resolves the former forward reference. Regeneration, local links and build passed.                                                                    |
+| AC-035 interrupted refresh   | Guides, CLI, YAML, Python, refusal and pause, missing pages, R1–R8 and M1–M2, M9                                       | Supported. The warnings explain repeat charges and automatic approval. Turning overwrite off and clearing page selection allowed reuse and completion. F-001 and F-003 resolved.                                     |
+| AC-035 schema edits          | Rejection, backup, ordinary retry, full and partial refresh, supplied copy and publication, M3–M8 and M10–M12          | Supported within the missing index limit below. Both errors warn before replacement. Selection, publication and file retention match the guides and Python reference. F-002 and F-004 resolved.                      |
+| AC-035 reference and checks  | O-10, generator, API docstring, examples, formatting and site                                                          | Supported within the generator limit below. All 21 reference pages regenerated identically, including the page and Python references. The 44-page site and local links passed.                                       |
 
 ### Checks spanning several criteria
 
@@ -207,6 +273,207 @@ dispositions include the stated limits.
   follow publication evidence, including interrupted writes.
 
 ## Checks and Results
+
+### Return checks at `455d0c2`
+
+On 2026-12-30 from the repository root, macOS, Python 3.13.9 in `.venv`.
+The following are Reviewer diagnostics. The public 1965 scan ran in
+temporary folders with dummy keys, loopback stand-ins, repository source
+checks and both recovery functions blocked. Counts are attempts on the
+stand-in's model route. They exclude file operations. Prices are simulated.
+All completed commands exited 0, including assertions for expected CLI errors.
+
+- Repeated [Offline regression suite](#offline-regression-suite) exactly.
+  718 passed with 48 warnings in 157.81 seconds. The same ten recovery
+  cases stayed out. Repeated [Failed refresh and controls](#failed-refresh-and-controls)
+  through the first shell block. Same eight rows. Refusal of the proposal
+  kept the edit. Refusal in projection came after replacement. A repeat
+  refresh by flag or file cost USD 0.192 for eight requests. Ordinary
+  resume cost USD 0.024 for one, then nothing.
+- Repeated [Reference regeneration and site](#reference-regeneration-and-site).
+  Regenerating and formatting reproduced all 21 pages. Prettier, the
+  44-page build and all local links and fragments passed.
+- Repeated both [source and example checks](#source-examples-and-generated-schema-comparison).
+  In the first use `4e66536` in place of `42996ec`. Only the API docstring
+  changed. The configuration pair and notebook agreed, and 40 Python,
+  15 JSON and 29 YAML blocks parsed. In the second keep `42996ec` and
+  insert `for name in sorted(files): importlib.import_module(name)`
+  immediately before `out={}`. The earlier command assumed the schema
+  imports alone loaded every changed module. Its assertion failed on
+  the wider range. With explicit imports all 252 models matched apart
+  from seven description changes. No answer or verdict changed.
+- I checked the quotes in the guides against actual stderr. The stop
+  reminder matched for a new folder, a finished one and no terminal.
+  After a refusal in YAML with overwrite on, repeating with `--yes`
+  took eight requests in each folder. Turning overwrite off took seven
+  in the new folder and zero in the finished one. A normal repeat took
+  zero in both. After a one-page refresh the warning in stderr,
+  `run.json` and HTML said to clear the selection. Doing so with overwrite
+  off finished in six requests. Refreshing the second page separately
+  repeated the survey and left five requests for ordinary resume.
+- The unknown-origin and invalid-keyword quotes matched. Broken JSON,
+  an unsupported keyword and an unbound proposal all stopped with exit 2
+  before any request. The copy warning came first. With pages selected,
+  the cost and page instructions came before the replacement command.
+  No schema value or keyword leaked into verbose CLI errors. With page
+  1 alone, overwrite took two requests and kept the file. Moving it
+  aside and resuming with overwrite off took zero for the completed
+  folders or six for the new folder. Full refresh took eight and kept
+  each external backup. Repair took a mapping and a projection, then zero.
+- Python estimate, proposal and projection gave the same ordered advice.
+  With the pause on, `apropose_schema` and `aproject` returned `None`
+  after two requests for page 1. With `pages=None` they took seven and
+  eight respectively. Supplying the copy kept both files. Omitting
+  it replaced the edit. The source docstring and generated reference
+  now distinguish these cases from the full run's survey pause.
+
+#### Repeating the two message checks
+
+Use the first [Failed refresh and controls](#failed-refresh-and-controls)
+command twice. In each, replace everything from `key=next(...)` through
+the closing quote with one block below. Keep the leading space.
+
+````text
+ import re
+ docs=Path(pydelity.__file__).resolve().parents[2]/"docs/src/content/docs/guides"
+ def quote(page,start):
+  return next(t.strip() for t in re.findall(r"```text\n(.*?)```",(docs/page).read_text(),re.S) if t.startswith(start))
+ stop=quote("reruns.md","With overwrite on")
+ resume=stop.split(" The next run")[0]
+ mock=server(**responses)
+ def check(out,*flags,code=0,n,**kwargs):
+  before=len(mock.requests)
+  result=attempt(out,*flags,**kwargs)
+  sent=[r.agent for r in mock.requests[before:] if r.route=="model"]
+  assert result.exit_code==code and len(sent)==n
+  if code==3:
+   assert stop in result.stderr
+  if code==0 and n in (7,0):
+   assert "surveyor" not in sent and Path(out,"domain.json").exists()
+  return result.stderr
+ for old in (False,True):
+  out="case"+str(old)
+  if old: check(out,"--no-pause",n=8)
+  c=Path("refresh.yaml")
+  c.write_text("pause: false\nmax_cost: 4\noverwrite: true\n")
+  flags=("-c",str(c))
+  err=check(out,*flags,yes=False,inp="y\nn\n",n=2,code=3)
+  assert "Review the estimate with overwrite off" in err and "--yes accepts the full plan" in err
+  shutil.copytree(out,out+"again")
+  check(out+"again",*flags,n=8)
+  c.write_text(c.read_text().replace("true","false"))
+  check(out,*flags,n=0 if old else 7)
+  check(out,*flags,n=0)
+ assert "Only pass --yes if" in check("none","-o",yes=False,n=0,code=3)
+ assert resume in check("pause","-o",n=1)
+ check("pause","--no-pause",n=7)
+ c.write_text("overwrite: true\npages: \"1\"\npause: false\n")
+ err=check("part","-c",str(c),n=2)
+ assert resume in err and "Omit --pages" in err
+ assert "Omit --pages" in Path("part/run.json").read_text()
+ assert "Omit --pages" in Path("part/report.html").read_text()
+ shutil.copytree("part","both")
+ check("part","--no-pause",n=6)
+ check("both","-c",str(c),"-p","2",n=2)
+ assert not Path("both/domain.json").exists()
+ check("both","--no-pause",n=5)
+ assert Path("both/domain.json").exists()
+ print("stop, pause, unknown terminal, selections and ordinary reuse passed")'
+````
+
+````text
+ import re
+ docs=Path(pydelity.__file__).resolve().parents[2]/"docs/src/content/docs/guides"
+ def quote(page,start):
+  return next(t.strip() for t in re.findall(r"```text\n(.*?)```",(docs/page).read_text(),re.S) if t.startswith(start))
+ proposal=responses["proposal_answers"][0]
+ responses["mapping_answers"]=[{k:v for k,v in proposal.items() if k!="domain_schema"}]
+ mock=server(**responses)
+ edit=quote("domain-schema.md","The domain schema in /path")
+ unbound=quote("domain-schema.md","Cannot confirm")
+ c=Path("pages.yaml")
+ c.write_text("pages: \"1\"\n")
+ def check(out,*args,code=0,n):
+  start=len(mock.requests)
+  result=attempt(out,"--no-pause",*args)
+  sent=[r.agent for r in mock.requests[start:] if r.route=="model"]
+  assert result.exit_code==code and len(sent)==n
+  if n==0: assert len(mock.requests)==start
+  return result.stderr
+ check("base",n=8)
+ name="schema_proposed.json"
+ original=Path("base",name).read_bytes()
+ valid=json.dumps(dict(json.loads(original),description="marker_only")).encode()
+ invalid=json.dumps(dict(json.loads(valid),allOf=[{"type":"object"}])).encode()
+ for d,content in [("edited",invalid),("broken",b"{"),("unbound",valid)]:
+  if d=="unbound": Path(d).mkdir()
+  else: shutil.copytree("base",d)
+  p=Path(d,name)
+  p.write_bytes(content)
+  err=check(d,code=2,n=0)
+  if d=="edited": assert edit.replace("/path/to/pydelity-output/document",str(p.absolute().parent)) in err
+  if d=="unbound": assert unbound in err
+  err=check(d,"-c",str(c),"-v",code=2,n=0)
+  order=["Copy schema_proposed.json","even if a later step fails","requires all pages","can cost money","remove pages","pages=None","--overwrite --no-pause"]
+  assert all(err.index(a)<err.index(b) for a,b in zip(order,order[1:]))
+  assert "marker_only" not in err and "allOf" not in err
+  assert p.read_bytes()==content
+  backup=Path(d+".json")
+  shutil.copyfile(p,backup)
+  partial=d+"part"
+  shutil.copytree(d,partial)
+  check(partial,"-c",str(c),"-o",n=2)
+  q=Path(partial,name)
+  assert q.read_bytes()==content
+  check(partial,code=2,n=0)
+  q.rename(partial+".json")
+  check(partial,n=6 if d=="unbound" else 0)
+  check(d,"-o",n=8)
+  assert p.read_bytes()==original and backup.read_bytes()==content
+ shutil.copytree("base","missing")
+ Path("missing/current.json").rename("detached.json")
+ check("missing",code=2,n=0)
+ assert "Cannot replace an unrecognized output" in check("missing","-o",code=1,n=0)
+ assert Path("missing",name).read_bytes()==original
+ shutil.copytree("base","fix")
+ p=Path("fix",name)
+ p.write_bytes(invalid)
+ check("fix","--document-only",n=0)
+ assert p.read_bytes()==invalid
+ p.write_bytes(valid)
+ check("fix","-c",str(c),n=2)
+ assert p.read_bytes()==valid
+ check("fix",n=0)
+ check("fix","--schema","unbound.json","-o",n=8)
+ assert p.read_bytes()==Path("unbound.json").read_bytes()==valid
+ import asyncio
+ from loguru import logger
+ logger.disable("pydelity")
+ p.write_bytes(invalid)
+ for fn in (pydelity.estimate,pydelity.propose_schema,pydelity.aproject):
+  seen=len(mock.requests)
+  try:
+   val=fn(pdf,config=c,output_dir="fix")
+   if fn==pydelity.aproject: asyncio.run(val)
+   raise AssertionError("expected rejection")
+  except pydelity.ConfigError as ex:
+   assert all(str(ex).index(a)<str(ex).index(b) for a,b in zip(order,order[1:]))
+   assert len(mock.requests)==seen and p.read_bytes()==invalid
+ p.write_bytes(valid)
+ opts=dict(config=c,overwrite=True,pause=True,output_dir="fix")
+ for fn in (pydelity.apropose_schema,pydelity.aproject):
+  for extra in ({},{"pages":None,"schema":"unbound.json"},{"pages":None}):
+   p.write_bytes(valid)
+   seen=len(mock.requests)
+   value=asyncio.run(fn(pdf,**opts,**extra))
+   count=sum(r.route=="model" for r in mock.requests[seen:])
+   print(fn.__name__,extra,value is None,count,p.read_bytes()==valid)
+   assert (value is None)==(not extra)
+   assert count==(2 if not extra else 7 if fn==pydelity.apropose_schema else 8)
+   assert p.read_bytes()==(valid if not extra or "schema" in extra else original)
+   assert Path("unbound.json").read_bytes()==valid
+ print("schema and API checks passed")'
+````
 
 ### Return checks at `94d29ff`
 
@@ -758,7 +1025,7 @@ with the closing single quote.
 
 ### F-003 — The program tells users to continue in a way that repeats paid work
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`:
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`:
 `IMPLEMENTATION`
 
 - **Where** — AC-027, AC-028 and AC-035, design **What confirmation covers** and
@@ -788,7 +1055,7 @@ with the closing single quote.
   `verifying/verification.py:946–974` cannot count the other page. With
   overwrite off both files qualified and the remaining five requests completed
   the document.
-- **Why this blocks** —
+- **Why this blocked at `94d29ff`** —
   [DOC-002](../../documentation/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#DOC-002)
   notes the estimate and confirmation. I checked the exception it names. The
   program itself suggests bypassing that confirmation while promising reuse. The
@@ -803,10 +1070,19 @@ with the closing single quote.
   together, the missing-page warning, normal stops and pauses, and a file that
   supplies overwrite. Documenter should then reconcile the quotation at lines
   357–359 and the documentation record.
+- **Resolved at `455d0c2`.** In `src/pydelity/pipeline/runner.py` at lines
+  278–282, 1696–1712, 2685–2703 and 2778–2790 the setting controls the
+  warning at a stop, pause or incomplete page set. `cli.py:79–84` and
+  `costs/budget.py:884–888,1033–1039` explain approval and the limit.
+  I followed the instructions on identical copies. The [return checks](#return-checks-at-455d0c2)
+  confirm that clearing overwrite in the file avoids a repeat survey
+  and that clearing both settings can finish after a partial refresh.
+  The stop quotation in `guides/reruns.md:369–380` matches, and the
+  costs and CLI guides qualify automatic approval. F-001 stays resolved.
 
 ### F-004 — The schema error promises to keep an edit its suggested command discards
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `Developer` `FailureType`:
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `Developer` `FailureType`:
 `IMPLEMENTATION`
 
 - **Where** — AC-017, AC-028 and AC-035, design **Protect edits and publish
@@ -840,21 +1116,34 @@ with the closing single quote.
   `docs/src/content/docs/guides/domain-schema.md:284–297` to cover runs that
   actually select the edit. The current example reproduces the program
   accurately and the nearby warning explains the exception.
+- **Resolved at `455d0c2`.** `proposing/domain_schema.py:668–682,1004–1041,1575–1612`
+  ties preservation to the rejection, gives the backup and replacement
+  risk before the command and includes the effective page setting.
+  The [return checks](#return-checks-at-455d0c2) cover the original
+  `allOf` case, broken JSON, uncertain ownership and the selection
+  interaction from [F-045](implementation.md#F-045). A supplied schema
+  still wins. The guide at `guides/domain-schema.md:270–355`, FAQ,
+  Python guide and `apropose_schema` reference now distinguish selection,
+  pausing, reuse and replacement at publication. F-002 stays resolved.
 
 ## Questions, Limitations, and Later Dependencies
 
-- **Blocking questions and unassigned evidence gaps** — NONE. AC-034 is bounded
-  by earlier approvals. AC-035 remains blocked by F-003 and F-004. Developer
-  owns the messages. The report lists the affected guide excerpts for Documenter
-  to check against the corrected text. No live run is needed.
+- **Blocking questions, evidence gaps and later dependencies** — NONE.
+  The approved comparisons at `24617c7` satisfy AC-034 within their original
+  scope. The implementation review's [remaining documentation work](implementation.md#remaining-documentation-work)
+  for AC-035 is covered by the current guides, checked quotations, examples
+  and regenerated reference. F-003 and F-004 are resolved.
 - **Authorization and evidence** — The six rendering tests and four integration
-  and permission tests passed in the earlier authorized `481c79e` runs. I
-  retained those results only for placement, delivery, binding and isolation.
-  The asserted interfaces, view construction and order, storage and denial paths
-  are unchanged by the documentation. The revised documentation record clarifies
-  the earlier 725 count. It includes synthetic rendering, while W and S produced
-  no supplement. No current authorization is inferred. I did not open recovered
-  folders or repeat those ten tests.
+  and permission tests passed in the earlier authorized `481c79e` runs.
+  I retained them only for placement, delivery, binding and isolation.
+  The change since then includes the shared reader in `pipeline/current.py`
+  (DEV-088). I checked the page and survey branches against the earlier
+  checks for ownership, hashes, PDF identity, page permission and survey
+  history. A shared read cannot authorize a page. The view construction,
+  attachment order and denial controls still support those specific results.
+  The earlier 725 count includes synthetic rendering. Documenter's W and S
+  runs produced no supplement. I did not infer new permission, open recovered
+  folders or repeat the ten tests.
 - **Environment and accuracy** — No live model evaluation, spend, external link
   checks, Windows or hosted CI here. G-3 remains. The current changes leave
   platform-specific code, dependency versions and packaging intact. The
@@ -875,25 +1164,34 @@ with the closing single quote.
   and the guides explain `rechecked` and `container_ancestry`. This leaves
   readers a working reference for both. The earlier omission about interactive
   approval for an unknown charge is corrected in `guides/reruns.md:313–318` and
-  `guides/costs.md:338–344`.
+  `guides/costs.md:338–344`. The F-003 correction also resolves
+  [DOC-002](../../documentation/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#DOC-002).
+- **Missing index** —
+  [DOC-003](../../documentation/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c.md#DOC-003)
+  remains a small discrepancy. Removing `current.json` from a finished copy
+  produced the unknown-origin error (exit 2). The suggested overwrite then
+  stopped at the output guard (exit 1). I confirmed both attempts sent zero
+  requests and the proposal was intact. The second message and
+  `guides/domain-schema.md:278–282` direct the user to a fresh folder. The
+  extra failed attempt is avoidable, but leaves the protection against
+  spending or replacing unrecognized results intact. Under the requested
+  major-only threshold this needs no corrective handoff.
 
 ## Progress and Conclusion
 
-**Final review is blocked at `94d29ff`.** The two guide corrections pass. The
-program can still tell users to pay for completed work again or discard an edit
-they expect to keep. F-003 and F-004 are open with Developer. Both can be
-addressed in the program's messages. Keep the behavior of deliberate overwrite,
-ordinary resume, supplied schemas and spending authorization. Neither the
-in-flight charging policy nor recovery permission needs to change.
+**Final review passed at `455d0c2`.** No material finding, unresolved
+dependency or outstanding review obligation remains. All 35 acceptance
+conditions have supporting evidence. The four final findings are resolved.
 
-Before returning to final review, reconcile the affected program messages, tests
-and quoted documentation through their owners. The existing plan approval and
-independent gates still apply. On return compare the actual changes with these
-inputs, repeat the affected stop, page-selection and edit cases, and recheck the
-evidence and links for all current criteria. No sign-off or synchronization has
-taken place.
+At `cc96898` F-001 and F-002 blocked the review on guide wording. Documenter
+corrected those guides at `94d29ff`. Following the program's own instructions
+then exposed F-003 and F-004. The changes to DEV-018 and DEV-025, including
+the page selection correction for [F-045](implementation.md#F-045), now
+match the published guidance. The return checks cover both using saved
+work and deliberately replacing it. They also cover failures before and
+after a proposal is written.
 
-At `cc96898` F-001 and F-002 blocked this gate on guide wording. Documenter
-returned the checked corrections in `94d29ff`. The new findings arise from
-following the program's own instructions. No application, test, fixture, guide
-or earlier implementation report was changed by Reviewer.
+The next step under `FULL_DELIVERABLE` is Synchronizer's reconciliation
+of the assembled work and evidence. Synchronization and user sign-off are
+pending. Reviewer changed only this report and the workflow handoff. No
+implementation, test, source PDF, saved run or other role's record changed.

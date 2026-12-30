@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `REVIEWING_FINAL` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `SYNCHRONIZING` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -27,8 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `RESUME` `From`: `DOCUMENTING` `FailureType`: `NONE` `Reason`:
-`AC-035 guidance matches the corrected restart and schema messages, including page selection and the Python reference. Resume the FINAL_DELIVERABLE review and reassess F-003 and F-004. The changes are uncommitted.`
+`Kind`: `FORWARD` `From`: `REVIEWING_FINAL` `FailureType`: `NONE` `Reason`:
+`FINAL_DELIVERABLE review passed at 455d0c2. All 35 acceptance conditions have supporting evidence. Final findings F-003 and F-004 are resolved. Reconcile the assembled work and current evidence before sign-off.`
 
 ## Recovery
 
