@@ -17,12 +17,10 @@ children in reading order (``order``), every heading unit is a node or left out,
 bookmark (``navigation``). An outline that still fails one is used, and its failures
 are listed.
 
-The check on a batch of plain versions tests only that every text sent gets exactly
-one plain version, that no plain version names a text not sent, and that each plain
-version's style pieces join to it (``plain_versions``). Nothing checks what a plain
-version says or which of its words carry styles. A batch that still fails it is used.
-A text it gives no plain version keeps none and is listed, and a plain version whose
-pieces do not join to it keeps no styles.
+The ``plain_versions`` check tests the IDs, blanks and style pieces of a batch.
+It does not judge the wording or which words carry styles. When retries run out,
+a missing version or a blank that loses words is listed and left out. A version
+whose pieces do not join to it keeps no styles.
 
 While retries remain, an answer that fails a check is sent back to the model. Nothing
 is compared with the survey, and no text is compared with the contents pages or the
@@ -44,6 +42,10 @@ from pydelity.assembling.chains import (
     OutlineContext,
     Reference,
     WindowContext,
+    _Groups,
+    _placed_in,
+    broken_figures,
+    broken_readings,
 )
 from pydelity.assembling.schemas import (
     AssemblyCheckResult,
@@ -55,10 +57,13 @@ from pydelity.assembling.schemas import (
     PlainSent,
     RowAnswer,
     Separator,
+    TableAnswer,
 )
+from pydelity.extracting.readings import _grid_problems, _place_cells
 from pydelity.extracting.schemas import Item, TableCell
-from pydelity.review import AssemblyCheckName, CheckFailure
-from pydelity.surveying.schemas import ItemKind
+from pydelity.extracting.validators import extra_content
+from pydelity.review import AssemblyCheckName, CheckFailure, _Reason
+from pydelity.surveying.schemas import ItemKind, ItemRole
 from pydelity.utils.check_retries import failure_groups
 from pydelity.verifying.schemas import ContinuingPiece
 
@@ -124,6 +129,29 @@ class _Continuing:
 
 
 @dataclass(frozen=True)
+class _RowSpan:
+    """The rows a cell occupies before and after a join.
+
+    Attributes
+    ----------
+    source
+        A source that identifies the cell in feedback.
+    page
+        The rows known to belong to the cell in one source table.
+    joined
+        Its rows in the proposed table.
+    open_end
+        Whether the label continues without a named cell on this page.
+        It may then cover more rows than the page identifies.
+    """
+
+    source: Reference
+    page: range
+    joined: range
+    open_end: bool = False
+
+
+@dataclass(frozen=True)
 class _Slot:
     """A slot of an answer: a unit's text, a list entry or a table cell.
 
@@ -135,11 +163,14 @@ class _Slot:
         Its separator.
     sources
         Its references, in order.
+    is_cell
+        Whether the slot belongs to a table cell.
     """
 
     path: str
     separator: Separator | None
     sources: list[str]
+    is_cell: bool = False
 
 
 @dataclass(frozen=True)
@@ -179,12 +210,185 @@ class _Use:
         The reference as the answer gives it.
     unit
         The position of its unit in ``units``, from 0.
+    cell_pages
+        Possible pages of the cell naming a figure, when known.
     """
 
     path: str
     place: _Place
     reference: str
     unit: int
+    cell_pages: frozenset[int] = frozenset()
+
+
+def _appended_rows_match(
+    rows: Sequence[RowAnswer],
+    *,
+    context: ChainContext,
+    merged: Mapping[tuple[str, int], tuple[str, int]],
+    spanning: Collection[Reference],
+    tables: Collection[str],
+) -> bool:
+    """Check source rows in order, treating a split row as one group.
+
+    Parameters
+    ----------
+    rows
+        The rows proposed for the joined table.
+    context
+        The chain and its page evidence.
+    merged
+        The first source row of each split row by fragment.
+    spanning
+        Anchors of labels that continue across breaks.
+    tables
+        The page tables connected by table joins.
+
+    Returns
+    -------
+    bool
+        Whether the proposed rows keep the source groups in page order.
+    """
+
+    # A continuing label can collect cells from several rows. Its own checks
+    # establish which rows it covers. The cells beside it must stay together.
+    carried = {
+        atom
+        for row in rows
+        for cell in row.cells or []
+        if _is_spanning(cell=cell, context=context, spanning=spanning)
+        for atom in _source_atoms(context=context, sources=cell.sources)
+    }
+    expected: dict[tuple[str, int], set[Reference]] = {}
+    for atom in context.member_atoms:
+        if atom.item not in tables or atom.row is None:
+            continue
+        if atom not in context.left_out_atoms and atom not in carried:
+            source = (atom.item, atom.row)
+            expected.setdefault(merged.get(source, source), set()).add(atom)
+
+    actual = []
+    for row in rows:
+        atoms = _row_atoms(context=context, row=row, spanning=spanning)
+        held = {atom for atom in atoms if atom.item in tables}
+        if held:
+            actual.append(held)
+    return actual == list(expected.values())
+
+
+def _blank_replacement(
+    *, plain: bool, previous: str | None = None, source: str, value: str | None
+) -> bool:
+    """Check whether a blank erases the source or the version being corrected.
+
+    Null copies the source in a plain version. Only the simplifier can remove
+    notation, so a source made entirely of marks may have no plain words left.
+    """
+
+    if value is None or value.strip():
+        return False
+    if plain:
+        return any(char.isalnum() for text in (source, previous or "") for char in text)
+    return bool(source.strip() or (previous or "").strip())
+
+
+def _blank_row_pages(
+    table: TableAnswer, *, context: ChainContext | None
+) -> list[frozenset[int]]:
+    """Find possible pages for pictures in cells with no sources.
+
+    A continuing label can reach a different page from the cell beside it.
+    If a row holds only labels and blanks, use the surrounding rows of
+    the same ordered table to bound its pages. A box alone gives no such
+    order across items.
+    """
+
+    if context is None or not any(
+        cell.figures and not cell.sources
+        for row in table.rows
+        for cell in row.cells or []
+    ):
+        return []
+
+    spanning = {c.anchor for c in _continuing(context) if c.anchor is not None}
+    pages = []
+    for row in table.rows:
+        references = _row_references(context=context, row=row, spanning=spanning)
+        sources = [s for ref in references if (s := context.parse(ref)) is not None]
+        pages.append(_source_pages(context=context, sources=sources))
+    if all(pages):
+        return pages
+
+    available = _ordered_table_pages(context=context, table=table)
+    if not available:
+        return pages
+
+    known = [i for i, row_pages in enumerate(pages) if row_pages]
+    for before, after in pairwise([-1, *known, len(pages)]):
+        if after == before + 1:
+            continue
+        # A blank after a split row can start on its last page. A blank
+        # before a split row can reach only as far as its first page.
+        first = max(pages[before]) if before >= 0 else min(available)
+        last = min(pages[after]) if after < len(pages) else max(available)
+        possible = frozenset(page for page in available if first <= page <= last)
+        for i in range(before + 1, after):
+            pages[i] = possible
+    return pages
+
+
+def _box_order(answer: ChainAnswer, *, context: ChainContext) -> ChainAnswer:
+    """Order units by their earliest item, as they will appear in the document.
+
+    A table or list linked through a box can supply content to several
+    units. Their order in the answer can differ from the reading order.
+    """
+
+    members = _unit_items(context=context, uses=_uses(answer))
+    order = sorted(
+        members, key=lambda index: min(context.places[item] for item in members[index])
+    )
+    return answer.model_copy(update={"units": [answer.units[i] for i in order]})
+
+
+def _boxed_entries(
+    answer: ChainAnswer, *, context: ChainContext
+) -> dict[str, list[str]]:
+    """List entries occupying distinct slots in a box, in reading order.
+
+    Flat entries without markers can occupy table cells. Combining two
+    entries into one slot would lose their boundary.
+    """
+
+    entries: dict[str, list[str]] = {}
+    for slot in _slots(_box_order(answer=answer, context=context)):
+        named = [ref for ref in slot.sources if ref in context.entries]
+        if len(named) == 1:
+            entry = named[0]
+            entries.setdefault(context.entries[entry], []).append(entry)
+    return entries
+
+
+def _boxed_rows(
+    *, answer: ChainAnswer, context: ChainContext
+) -> dict[str, list[set[Reference]]]:
+    """Collect each table's source cells by output row or list entry."""
+
+    rows: dict[str, list[set[Reference]]] = {}
+    for unit in _box_order(answer=answer, context=context).units:
+        sources = [
+            _source_atoms(context=context, sources=entry.sources)
+            for entry in unit.entries or []
+        ]
+        if unit.table is not None:
+            sources.extend(
+                _row_atoms(context=context, row=row, spanning=())
+                for row in unit.table.rows
+            )
+        for atoms in sources:
+            for item, group in _by_item(atoms).items():
+                rows.setdefault(item, []).append(set(group))
+    return rows
 
 
 def _by_item(atoms: Sequence[Reference]) -> dict[str, list[Reference]]:
@@ -205,6 +409,34 @@ def _by_item(atoms: Sequence[Reference]) -> dict[str, list[Reference]]:
     for atom in atoms:
         groups.setdefault(atom.item, []).append(atom)
     return groups
+
+
+def _cell_source_failure(
+    *, path: str, sources: Sequence[Reference | None]
+) -> CheckFailure | None:
+    """Keep distinct cells from one physical row out of the same slot.
+
+    A split row can join fragments from different pages. A continuing
+    label can span several rows. A slot still needs a separate source
+    row for each cell, even when a box becomes a list.
+    """
+
+    first: dict[tuple[str, int], Reference] = {}
+    for source in sources:
+        if source is None or source.row is None or source.cell is None:
+            continue
+        other = first.setdefault((source.item, source.row), source)
+        if other != source:
+            return _failure(
+                check="verdict_joins",
+                details={"field": path, "item": source.item, "row": source.row},
+                message=(
+                    f"{path} combines {other} and {source} from the same row. "
+                    "Keep them in separate table cells."
+                ),
+                page_index=source.page_index,
+            )
+    return None
 
 
 def _continuing(context: ChainContext) -> list[_Continuing]:
@@ -260,14 +492,73 @@ def _continuing(context: ChainContext) -> list[_Continuing]:
     return found
 
 
+def _continuing_span_failures(
+    answer: ChainAnswer,
+    *,
+    context: ChainContext,
+    ordinary: Mapping[Reference, tuple[int, range]],
+) -> list[CheckFailure]:
+    """Preserve shared rows even when only a continuing label starts there.
+
+    A payment can span two names, the second of which continues on the
+    next page. No ordinary cell starts beside that second name. Compare
+    the rows covered by both cells, including when both continue.
+
+    Parameters
+    ----------
+    answer
+        The proposed units.
+    context
+        The chain and its page evidence.
+    ordinary
+        The unit and output rows of each cell outside continuing labels.
+
+    Returns
+    -------
+    list[CheckFailure]
+        A failure for each label that gains or loses a neighboring record
+        or changes the order of separate records on a source page.
+    """
+
+    spans: dict[tuple[int, str], list[_RowSpan]] = {}
+    for source, (unit, extent) in ordinary.items():
+        original = _page_rows(cell=source, context=context)
+        spans.setdefault((unit, source.item), []).append(
+            _RowSpan(joined=extent, page=original, source=source)
+        )
+
+    failures = []
+    for label in _spanning_cells(answer=answer, context=context):
+        for item, span in _label_spans(context=context, label=label).items():
+            neighbors = spans.setdefault((label.unit, item), [])
+            for other in neighbors:
+                if _keeps_row_order(first=span, second=other):
+                    continue
+                failures.append(
+                    _failure(
+                        check="verdict_joins",
+                        details={"cell": str(span.source), "other": str(other.source)},
+                        message=(
+                            f"Keep the continuing cell for {span.source} and the "
+                            f"cell for {other.source} in their original row order "
+                            f"in {item}, preserving the rows they share."
+                        ),
+                        page_index=context.items[item][0],
+                    )
+                )
+                break
+            neighbors.append(span)
+    return failures
+
+
 def _copied_problems(
     piece: ContinuingPiece, *, answer: ChainAnswer, context: ChainContext
-) -> list[str]:
-    """Tell where a copied row holds the anchor of a piece's continuing cell.
+) -> list[_Reason]:
+    """Find copied rows that contain either end of a continuing cell.
 
-    An anchor belongs in a spanning cell, so a cell of its own must hold it. Each
-    anchor is named once, with the first continuing cell, in break order, whose
-    anchor it is.
+    A repeat can put the anchor several pages before the later cell.
+    Both kept sources belong in the spanning cell. Name each source once,
+    at its first break.
 
     Parameters
     ----------
@@ -280,7 +571,7 @@ def _copied_problems(
 
     Returns
     -------
-    list[str]
+    list[_Reason]
         What is wrong, each a clause after the piece's name.
     """
 
@@ -292,25 +583,74 @@ def _copied_problems(
     ]
     firsts: dict[Reference, _Continuing] = {}
     for found in _continuing(context):
-        if found.anchor is not None:
-            firsts.setdefault(found.anchor, found)
+        if found.standing is not None:
+            firsts.setdefault(found.standing, found)
+        if found.later is not None and found.later not in context.left_out_atoms:
+            firsts.setdefault(found.later, found)
     problems = []
-    for anchor, found in firsts.items():
+    for cell, found in firsts.items():
         if found.piece is not piece:
             continue
         problems += [
-            f"{anchor} {_goes_on(found)}, so a cell of its own must hold it, not the "
-            f"copied row {source}"
+            _Reason(
+                condition=f"copied:{cell}",
+                message=f"{cell} {_goes_on(cell=cell, found=found)}, so a cell of its "
+                f"own must hold it, not the copied row {source}",
+            )
             for source in copied
-            if anchor in _source_atoms([source], context=context)
+            if cell in _source_atoms([source], context=context)
         ]
     return problems
+
+
+def _entry_positions(
+    answer: ChainAnswer, *, context: ChainContext
+) -> dict[str, tuple[int, int]]:
+    """Locate sources that start a list entry or explicitly continue it.
+
+    Parameters
+    ----------
+    answer
+        The proposed units.
+    context
+        The chain's page items and verdicts.
+
+    Returns
+    -------
+    dict[str, tuple[int, int]]
+        The unit and entry indexes for each source connected to the first
+        source of its slot. That first source supplies the marker and level.
+    """
+
+    continuations = {
+        (
+            piece.earlier_entry or piece.earlier_item,
+            piece.later_entry or piece.later_item,
+        )
+        for _, _, piece in context.pieces
+        if piece.join == "continue_entry"
+    }
+    # A fragment between two parts of an entry can itself span text items.
+    continuations.update(
+        (piece.earlier_item, piece.later_item)
+        for _, _, piece in context.pieces
+        if piece.join == "continue_text"
+    )
+    positions = {}
+    for index, unit in enumerate(answer.units):
+        for number, slot in enumerate(unit.entries or []):
+            for offset, source in enumerate(slot.sources):
+                if offset and (slot.sources[offset - 1], source) not in continuations:
+                    break
+                positions[source] = (index, number)
+    return positions
 
 
 def _failure(
     check: AssemblyCheckName,
     message: str,
     *,
+    condition: str | None = None,
     details: dict[str, object],
     page_index: int | None,
 ) -> CheckFailure:
@@ -322,6 +662,8 @@ def _failure(
         The check that failed.
     message
         What is wrong.
+    condition
+        The cause when the same check can fail in several ways at this location.
     details
         The reference, unit or piece the problem is about.
     page_index
@@ -339,18 +681,107 @@ def _failure(
         message=f"{check}: {message}",
         page_index=page_index,
         strict=True,
-    )
+    )._with_condition(condition)
+
+
+def _figure_order_failures(
+    table: TableAnswer, *, context: ChainContext, index: int
+) -> list[CheckFailure]:
+    """Check pictures together when their cells occupy separate rows.
+
+    Each picture may fit either side of a page break on its own. Once
+    a cell ends, pictures in later rows must be on the same page or a
+    later one. Overlapping cells can share a split row.
+    """
+
+    if not context.placed and not any(
+        cell.figures for row in table.rows for cell in row.cells or []
+    ):
+        return []
+    if not _ordered_table_pages(context=context, table=table):
+        return []
+
+    failures = []
+    ends: dict[int, list[str]] = {}
+    order = context.figure_order
+    previous = None
+    for position, row in enumerate(table.rows):
+        for figure in ends.get(position, []):
+            if previous is None or order[figure][0] > order[previous][0]:
+                previous = figure
+
+        for figure, span in _row_figures(context=context, row=row):
+            ends.setdefault(position + span, []).append(figure)
+            page = order[figure][0]
+            if previous is None or page >= order[previous][0]:
+                continue
+            failures.append(
+                _failure(
+                    check="references",
+                    details={"earlier": previous, "reference": figure, "unit": index},
+                    message=f"Row {position} of units[{index}] shows {figure} from "
+                    f"page index {page} below the cell showing {previous} from "
+                    f"page index {order[previous][0]}. These cells share no rows, "
+                    "so their pictures must follow the source page order.",
+                    page_index=page,
+                )
+            )
+    return failures
+
+
+def _figure_pages(
+    cell: CellAnswer, *, context: ChainContext, rows: Sequence[RowAnswer]
+) -> frozenset[int]:
+    """Find the pages on which a cell with sources can show a picture.
+
+    Parameters
+    ----------
+    cell
+        The proposed cell.
+    context
+        The chain's context.
+    rows
+        The rows the cell covers in the joined table.
+
+    Returns
+    -------
+    frozenset[int]
+        The pages of the cell's sources, continuations and covered rows.
+        An empty set leaves the location undecided.
+    """
+
+    held = {
+        source for ref in cell.sources if (source := context.parse(ref)) is not None
+    }
+    pages: set[int] = set()
+    spanning: set[Reference] = set()
+    for carried in _continuing(context):
+        if carried.anchor is None:
+            continue
+        spanning.add(carried.anchor)
+        if carried.anchor in held:
+            # A repeated or absent later label contributes no source text.
+            pages.add(carried.earlier.page_index)
+            pages.add(context.items[carried.piece.later_item][0])
+
+    if cell.row_span > 1:
+        for row in rows:
+            for ref in _row_references(context=context, row=row, spanning=spanning):
+                if (source := context.parse(ref)) is not None:
+                    held.add(source)
+
+    return _source_pages(context=context, sources=held).union(pages)
 
 
 def _figure_problem(
-    reference: str, *, context: ChainContext, found: Reference | None
-) -> str | None:
+    use: _Use, *, context: ChainContext, found: Reference | None
+) -> _Reason | None:
     """Tell why a cell's figure cannot be named there, if it cannot.
 
     Parameters
     ----------
-    reference
-        The reference, as the answer gives it.
+    use
+        The figure reference and the cell naming it.
     context
         The chain's context.
     found
@@ -359,75 +790,61 @@ def _figure_problem(
 
     Returns
     -------
-    str | None
+    _Reason | None
         The reason, or ``None`` when it names a figure item of the chain or offered
-        to it that page extraction placed in no table cell.
+        to it that is unplaced and can appear in this cell.
     """
 
-    if reference in context.placed:
-        table, row, cell = context.placed[reference]
-        return (
-            f"which page extraction placed in row {row}, cell {cell} of {table}, so "
-            "the program lists it in the cell that holds that one; name it in no "
-            "cell's figures"
+    if use.reference in context.placed:
+        table, row, cell = context.placed[use.reference]
+        return _Reason(
+            condition="placed_figure",
+            message=f"which page extraction placed in row {row}, cell {cell} of "
+            f"{table}, so the program lists it in the cell that holds that one; name "
+            "it in no cell's figures",
         )
     if found is None:
-        return "which names nothing in the chain"
+        return _Reason(
+            condition="unknown_figure", message="which names nothing in the chain"
+        )
     item = context.items[found.item][1]
     if found.entry is not None or found.row is not None:
-        return "which is not an item's ID"
+        return _Reason(condition="figure_id", message="which is not an item's ID")
     if item.kind != ItemKind.FIGURE:
-        return f"which is a {item.kind.value} item, not a figure"
+        return _Reason(
+            condition="figure_kind",
+            message=f"which is a {item.kind.value} item, not a figure",
+        )
+    if use.cell_pages and found.page_index not in use.cell_pages:
+        return _Reason(
+            condition="figure_page",
+            message=f"which is on page index {found.page_index}. This cell covers page "
+            f"indices {sorted(use.cell_pages)}. Only list a figure in a cell "
+            "that reaches its page",
+        )
     return None
 
 
-def _first_item(
-    unit: int, *, context: ChainContext, uses: Sequence[_Use]
-) -> str | None:
-    """Find the earliest of the chain's items a unit names.
-
-    Parameters
-    ----------
-    unit
-        The unit's position in ``units``, from 0.
-    context
-        The chain's context.
-    uses
-        Every reference of the answer, from `_uses`.
-
-    Returns
-    -------
-    str | None
-        The item's ID, or ``None`` when the unit names none of the chain's items.
-    """
-
-    items = [
-        found.item
-        for use in uses
-        if use.unit == unit and use.place != "figure"
-        if (found := context.parse(use.reference)) is not None
-        and found.item in context.chain.items
-    ]
-    return min(items, key=context.places.__getitem__, default=None)
-
-
-def _goes_on(found: _Continuing) -> str:
-    """Say how a continuing cell's anchor goes on, for a message.
+def _goes_on(found: _Continuing, *, cell: Reference | None = None) -> str:
+    """Describe the page cell that a continuation needs.
 
     Parameters
     ----------
     found
         A continuing cell with an anchor.
+    cell
+        Its retained earlier or later cell. Defaults to the anchor.
 
     Returns
     -------
     str
-        ``goes on past the break`` when the anchor is the cell it stands on, else
-        such as ``goes on from the left-out cell p0001-001/r2/c0``.
+        How the cell connects to the other side of the break.
     """
 
-    if found.anchor == found.standing:
+    if (cell or found.anchor) == found.standing:
         return "goes on past the break"
+    if found.standing == found.earlier:
+        return f"goes on from {found.earlier}"
     return f"goes on from the left-out cell {found.earlier}"
 
 
@@ -538,7 +955,54 @@ def _is_spanning(
     )
 
 
-def _left_out_text(found: Reference, *, context: ChainContext) -> str | None:
+def _keeps_row_order(first: _RowSpan, *, second: _RowSpan) -> bool:
+    """Keep separate cells in order and cells that share a row together.
+
+    Checking both directions distinguishes sharing a row from one cell
+    lying entirely above the other. Only an unknown end can extend to
+    reach another record on the same page.
+    """
+
+    for left, right in ((first, second), (second, first)):
+        above = left.page.stop <= right.page.start
+        if above and left.open_end:
+            continue
+        if above != (left.joined.stop <= right.joined.start):
+            return False
+    return True
+
+
+def _label_spans(label: _Spanning, *, context: ChainContext) -> dict[str, _RowSpan]:
+    """Find a continuing label's known rows in each source table.
+
+    The label's consecutive fragments include paired repeats. When the
+    break names no later cell, the label still covers the first row
+    after the headers and may cover further rows on that page.
+    """
+
+    joined = range(label.number, label.number + label.cell.row_span)
+    spans = {}
+    for item, cells in _page_cells(context=context, found=label).items():
+        start = _page_rows(cell=cells[0], context=context).start
+        stop = _page_rows(cell=cells[-1], context=context).stop
+        spans[item] = _RowSpan(joined=joined, page=range(start, stop), source=cells[0])
+
+    for carried in label.carried:
+        item = carried.piece.later_item
+        start = carried.first_row
+        if carried.later is not None or start >= len(_rows(context.items[item][1])):
+            continue
+        stop = spans[item].page.stop if item in spans else start + 1
+        spans[item] = _RowSpan(
+            joined=joined,
+            open_end=True,
+            page=range(start, stop),
+            source=carried.earlier,
+        )
+    return spans
+
+
+def _left_out_text(found: Reference, *, context: ChainContext) -> _Reason | None:
     """Say why a reference names content the verdicts leave out, if it does.
 
     Parameters
@@ -550,7 +1014,7 @@ def _left_out_text(found: Reference, *, context: ChainContext) -> str | None:
 
     Returns
     -------
-    str | None
+    _Reason | None
         Such as ``which the verdict for the break after page index 3 leaves out as
         a repeated_header_row``, or ``None`` when nothing it names is left out.
     """
@@ -566,10 +1030,72 @@ def _left_out_text(found: Reference, *, context: ChainContext) -> str | None:
         and record.row in (None, atom.row)
         and record.cell in (None, atom.cell)
     )
-    return (
-        "which the verdict for the break after page index "
-        f"{record.earlier_page_index} leaves out as a {record.reason}"
+    return _Reason(
+        condition="omitted_text",
+        message="which the verdict for the break after page index "
+        f"{record.earlier_page_index} leaves out as a {record.reason}",
     )
+
+
+def _list_entry_failures(
+    answer: ChainAnswer, *, context: ChainContext
+) -> list[CheckFailure]:
+    """Check the order and boundaries of list entries in the chain.
+
+    Parameters
+    ----------
+    answer
+        The proposed units.
+    context
+        The chain's page items and verdicts.
+
+    Returns
+    -------
+    list[CheckFailure]
+        One failure for each source list that lost its sequence of entries.
+    """
+
+    members = {
+        item
+        for _, _, piece in context.pieces
+        if piece.join in ("new_entry", "continue_entry", "continue_text")
+        for item in (piece.earlier_item, piece.later_item)
+    }
+    # A list can enter the chain through its enclosing box alone. Only
+    # list entries can carry printed markers or nesting levels.
+    omitted = {drop.item for drop in context.left_out if drop.reason == "repeated_item"}
+    positions = _entry_positions(answer, context=context)
+    boxed = None
+    failures = []
+    for item_id in context.chain.items:
+        page_index, item = context.items[item_id]
+        if item_id in omitted or not item.entries or item.kind != ItemKind.LIST:
+            continue
+        first = positions.get(item.entries[0].id)
+        if first is not None and all(
+            positions.get(entry.id) == (first[0], first[1] + offset)
+            for offset, entry in enumerate(item.entries)
+        ):
+            continue
+        if item_id not in members and not any(
+            entry.level or (entry.marker or "").strip() for entry in item.entries
+        ):
+            if boxed is None:
+                boxed = _boxed_entries(answer=answer, context=context)
+            if boxed.get(item_id) == [entry.id for entry in item.entries]:
+                continue
+        failures.append(
+            _failure(
+                check="verdict_joins",
+                condition="entry_order",
+                details={"item": item_id},
+                message=f"Keep the entries of {item_id} in consecutive entries of "
+                "one list unit in page order. Only a continue_entry piece can "
+                "carry an entry into another.",
+                page_index=page_index,
+            )
+        )
+    return failures
 
 
 def _loops(parents: Mapping[str, str | None]) -> list[list[str]]:
@@ -658,7 +1184,7 @@ def _merged_row_problems(  # noqa: PLR0913 - the row, its place and what it join
     piece: ContinuingPiece,
     spanning: Collection[Reference],
     split: Sequence[Reference],
-) -> list[str]:
+) -> list[_Reason]:
     """Tell how the merged row of a ``merge_split_row`` piece breaks it, if it does.
 
     The merged row, with the spanning cells whose rows include it, holds every cell
@@ -686,7 +1212,7 @@ def _merged_row_problems(  # noqa: PLR0913 - the row, its place and what it join
 
     Returns
     -------
-    list[str]
+    list[_Reason]
         What is wrong, each a clause after the piece's name.
     """
 
@@ -704,10 +1230,14 @@ def _merged_row_problems(  # noqa: PLR0913 - the row, its place and what it join
         found += [f"holds {', '.join(other)}"] if other else []
         rows = dict.fromkeys(f"{cell.item}/r{cell.row}" for cell in split)
         problems.append(
-            f"row {number} of the table unit that holds both, its one row with cells "
-            f"of both, {' and '.join(found)}, and with the spanning cells whose rows "
-            f"include it, it must hold each cell of {' and '.join(rows)} that is not "
-            "left out, while its other cells hold no other cell of the two tables"
+            _Reason(
+                condition=f"split_row_members:{number}",
+                message=f"row {number} of the table unit that holds both, its one row "
+                f"with cells of both, {' and '.join(found)}, and with the spanning "
+                "cells whose rows include it, it must hold each cell of "
+                f"{' and '.join(rows)} that is not left out, while its other cells "
+                "hold no other cell of the two tables",
+            )
         )
     for cell_number, cell in enumerate(row.cells or []):
         if _is_spanning(cell, context=context, spanning=spanning):
@@ -722,10 +1252,13 @@ def _merged_row_problems(  # noqa: PLR0913 - the row, its place and what it join
         seconds = [place for place, item in enumerate(items) if item == later]
         if firsts and seconds and max(firsts) + 1 != min(seconds):
             problems.append(
-                f"in row {number} of the table unit that holds both, cells"
-                f"[{cell_number}] lists {', '.join(cell.sources)}, and {earlier}'s "
-                f"sources must come first there, with {later}'s first source right "
-                "after their last"
+                _Reason(
+                    condition=f"split_row_order:{number}:{cell_number}",
+                    message=f"in row {number} of the table unit that holds both, cells"
+                    f"[{cell_number}] lists {', '.join(cell.sources)}, and {earlier}'s "
+                    f"sources must come first there, with {later}'s first source right "
+                    "after their last",
+                )
             )
     return problems
 
@@ -738,7 +1271,7 @@ def _merged_table_problems(  # noqa: PLR0913 - the rows and what they join
     piece: ContinuingPiece,
     spanning: Collection[Reference],
     split: Sequence[Reference],
-) -> list[str]:
+) -> list[_Reason]:
     """Tell how a table unit holding both tables breaks a ``merge_split_row`` piece.
 
     Exactly one row holds cells of both tables outside spanning cells, and it keeps
@@ -764,7 +1297,7 @@ def _merged_table_problems(  # noqa: PLR0913 - the rows and what they join
 
     Returns
     -------
-    list[str]
+    list[_Reason]
         What is wrong, each a clause after the piece's name.
     """
 
@@ -773,8 +1306,11 @@ def _merged_table_problems(  # noqa: PLR0913 - the rows and what they join
     both = _rows_with_both(rows, context=context, piece=piece, spanning=spanning)
     if len(both) != 1:
         return [
-            f"the table unit that holds both has {len(both)} rows with cells of both, "
-            "and exactly one row joins the split row"
+            _Reason(
+                condition="merged_row_count",
+                message=f"the table unit that holds both has {len(both)} rows with "
+                "cells of both, and exactly one row joins the split row",
+            )
         ]
     merged = both[0]
     covered = {
@@ -802,11 +1338,56 @@ def _merged_table_problems(  # noqa: PLR0913 - the rows and what they join
     ):
         if wrong:
             problems.append(
-                f"in the table unit that holds both, cells of {item} are in "
-                f"{_row_names(wrong)}, {where} row {merged}, its one row with cells of "
-                f"both, and every other row of {item} must come {needed} that row"
+                _Reason(
+                    condition=f"merged_row_position:{item}",
+                    message=f"in the table unit that holds both, cells of {item} are "
+                    f"in {_row_names(wrong)}, {where} row {merged}, its one row with "
+                    f"cells of both, and every other row of {item} must come {needed} "
+                    "that row",
+                )
             )
     return problems
+
+
+def _mixed_item_failures(
+    answer: ChainAnswer, *, context: ChainContext
+) -> list[CheckFailure]:
+    """Find mixed items the answer does not copy whole.
+
+    A row reference can account for every cell without copying a field on the
+    same item. Only a unit that copies the whole item keeps all its content.
+
+    Parameters
+    ----------
+    answer
+        The proposed join.
+    context
+        The chain's context.
+
+    Returns
+    -------
+    list[CheckFailure]
+        One failure for each such item.
+    """
+
+    whole = {unit.item for unit in answer.units}
+    failures = []
+    for item_id in context.chain.items:
+        if item_id in whole:
+            continue
+        page_index, item = context.items[item_id]
+        extra = extra_content(item)
+        if extra:
+            failures.append(
+                _failure(
+                    check="coverage",
+                    details={"item": item_id},
+                    message=f"{item_id} also has {', '.join(extra)}. Keep the item "
+                    "whole or set joined to false.",
+                    page_index=page_index,
+                )
+            )
+    return failures
 
 
 def _neighbors(sources: Sequence[str], earlier: str, later: str) -> bool:
@@ -856,16 +1437,56 @@ def _new_entry_kept(answer: ChainAnswer, *, earlier: str, later: str) -> bool:
     )
 
 
+def _ordered_table_pages(table: TableAnswer, *, context: ChainContext) -> set[int]:
+    """Return the source pages when one set of table joins orders the rows."""
+
+    items = {
+        item
+        for row in table.rows
+        for item in _row_items(context=context, row=row, spanning=())
+    }
+    for group in _table_groups(context):
+        if items and items.issubset(group):
+            return {context.items[item][0] for item in group}
+    return set()
+
+
+def _ordinary_spans(
+    answer: ChainAnswer, *, context: ChainContext, spanning: Collection[Reference]
+) -> dict[Reference, tuple[int, range]]:
+    """Locate ordinary cells and their paired repeats in the joined tables.
+
+    A split row can repeat a payment that also covers the next record.
+    Its text appears once, but each page supplies its own row span to
+    check against the cell holding the payment. Continuing labels use
+    the same pairing in `_page_cells`.
+    """
+
+    spans = {
+        source: (index, extent)
+        for index, unit in enumerate(answer.units)
+        for source, extent in _row_extents(
+            context=context, spanning=spanning, unit=unit
+        ).items()
+        if source.row is not None
+    }
+    for repeat in context.left_out_atoms:
+        kept = context.stands_on(repeat)
+        if kept is not None and kept in spans:
+            spans[repeat] = spans[kept]
+    return spans
+
+
 def _page_cell_problems(
     found: _Spanning, *, context: ChainContext, split: Collection[str]
-) -> list[str]:
+) -> list[_Reason]:
     """Tell how a spanning cell breaks the order of its page cells, if it does.
 
     It holds cells only of the tables of the pieces whose continuing cells it
     carries and of the tables in ``split``. It lists its sources one table after
     another, in page order, and each table's page cells lie one under another: each
-    starts on the page row after the last page row of the one before it, so no two
-    share a row.
+    starts on the page row after the last page row of the one before it.
+    The cells on each page must share a physical column.
 
     Parameters
     ----------
@@ -879,7 +1500,7 @@ def _page_cell_problems(
 
     Returns
     -------
-    list[str]
+    list[_Reason]
         What is wrong, each a clause after the piece's name.
     """
 
@@ -902,17 +1523,32 @@ def _page_cell_problems(
     others = [str(atom) for atom in held if atom.item not in tables]
     if others:
         problems.append(
-            f"the cell that holds {first.anchor}, which {_goes_on(first)}, also holds "
-            f"{', '.join(others)}, and it must hold cells only of {', '.join(tables)}"
+            _Reason(
+                condition=f"other_tables:{first.anchor}",
+                message=f"the cell that holds {first.anchor}, which {_goes_on(first)}, "
+                f"also holds {', '.join(others)}, and it must hold cells only of "
+                f"{', '.join(tables)}",
+            )
         )
     runs = [item for item, _ in groupby(atom.item for atom in held)]
     if runs != sorted(set(runs), key=context.places.__getitem__):
         problems.append(
-            f"the cell that holds {first.anchor} lists "
-            f"{', '.join(found.cell.sources)}, and it must list each table's cells "
-            "together, the tables in page order"
+            _Reason(
+                condition=f"table_order:{first.anchor}",
+                message=f"the cell that holds {first.anchor} lists "
+                f"{', '.join(found.cell.sources)}, and it must list each table's cells "
+                "together, the tables in page order",
+            )
         )
     for cells in _page_cells(found, context=context).values():
+        if len(cells) > 1 and not _share_column(cells=cells, context=context):
+            problems.append(
+                _Reason(
+                    condition=f"column:{first.anchor}:{cells[0].item}",
+                    message=f"the cells of {cells[0].item} in the cell that holds "
+                    f"{first.anchor} must lie one above another in the same column",
+                )
+            )
         for before, after in pairwise(cells):
             start = _page_rows(before, context=context).stop
             if after.row != start:
@@ -922,9 +1558,12 @@ def _page_cell_problems(
                     else ""
                 )
                 problems.append(
-                    f"in the cell that holds {first.anchor}, {after} comes after "
-                    f"{before}{left}, so it must start in row {start} of {after.item}, "
-                    f"the row after the last row of {before}"
+                    _Reason(
+                        condition=f"row_sequence:{before}:{after}",
+                        message=f"in the cell that holds {first.anchor}, {after} comes "
+                        f"after {before}{left}, so it must start in row {start} of "
+                        f"{after.item}, the row after the last row of {before}",
+                    )
                 )
     return problems
 
@@ -934,8 +1573,8 @@ def _page_cells(
 ) -> dict[str, list[Reference]]:
     """List the page cells of a spanning cell, by table.
 
-    Its page cells are the cells it holds and the later cells of the continuing cells
-    it carries that the verdicts leave out.
+    A repeated label still occupies its rows even when a split-row join
+    omitted its text before the next continuation.
 
     Parameters
     ----------
@@ -952,10 +1591,12 @@ def _page_cells(
     """
 
     cells: dict[str, list[Reference]] = {}
-    for carried in found.carried:
-        if carried.later is not None and carried.later in context.left_out_atoms:
-            cells.setdefault(carried.later.item, []).append(carried.later)
-    for atom in _source_atoms(found.cell.sources, context=context):
+    sources = _source_atoms(context=context, sources=found.cell.sources)
+    held = set(sources)
+    for atom in context.left_out_atoms:
+        if atom.cell is not None and context.stands_on(atom) in held:
+            cells.setdefault(atom.item, []).append(atom)
+    for atom in sources:
         if atom.cell is not None:
             cells.setdefault(atom.item, []).append(atom)
     return cells
@@ -991,7 +1632,7 @@ def _piece_join_problems(
     context: ChainContext,
     slots: Sequence[_Slot],
     spanning: Collection[Reference],
-) -> list[str]:
+) -> list[_Reason]:
     """Tell how the units break what one piece of the verdicts says, if they do.
 
     Parameters
@@ -1009,36 +1650,57 @@ def _piece_join_problems(
 
     Returns
     -------
-    list[str]
+    list[_Reason]
         What is wrong, each a clause after the piece's name, or nothing when the
         units keep the piece.
     """
 
     earlier, later = context.ends(piece)
+    if piece.join in ("continue_entry", "new_entry"):
+        end = context.items[piece.earlier_item][1].entries
+        start = context.items[piece.later_item][1].entries
+        if (end and earlier != end[-1].id) or (start and later != start[0].id):
+            return [
+                _Reason(
+                    condition="list_boundary",
+                    message="must join a list at its last entry on the earlier page "
+                    "and its first entry on the later page",
+                )
+            ]
     if piece.join in ("continue_text", "continue_entry"):
         if any(_neighbors(slot.sources, earlier, later) for slot in slots):
             return []
         return [
-            f"joins {earlier} to {later} with {piece.join}, so they must be neighbors "
-            f"in one slot, {earlier} first"
+            _Reason(
+                condition="neighbors",
+                message=f"joins {earlier} to {later} with {piece.join}, so they must "
+                f"be neighbors in one slot, {earlier} first",
+            )
         ]
     if piece.join == "new_entry":
         if _new_entry_kept(answer, earlier=earlier, later=later):
             return []
         return [
-            f"starts a new entry at {later} after {earlier}, so one entry of a list "
-            f"unit must end with {earlier} and the next start with {later}"
+            _Reason(
+                condition="new_entry",
+                message=f"starts a new entry at {later} after {earlier}, so one entry "
+                "of a list "
+                f"unit must end with {earlier} and the next start with {later}",
+            )
         ]
     return [
-        f"joins {piece.later_item} to {piece.earlier_item} with {piece.join}, but "
-        f"{problem}"
+        _Reason(
+            condition=problem.condition,
+            message=f"joins {piece.later_item} to {piece.earlier_item} with "
+            f"{piece.join}, but {problem}",
+        )
         for problem in _table_join_problems(
             answer, context=context, piece=piece, spanning=spanning
         )
     ]
 
 
-def _place_problem(place: _Place, *, found: Reference, item: Item) -> str | None:
+def _place_problem(place: _Place, *, found: Reference, item: Item) -> _Reason | None:
     """Tell why a reference to the chain's content does not fit its place, if not.
 
     Parameters
@@ -1052,27 +1714,43 @@ def _place_problem(place: _Place, *, found: Reference, item: Item) -> str | None
 
     Returns
     -------
-    str | None
+    _Reason | None
         The reason, or ``None`` when it fits.
     """
 
     is_row = found.row is not None and found.cell is None
     if place == "row":
-        return None if is_row else "which is not a table row, as <item>/r<row>"
+        return (
+            None
+            if is_row
+            else _Reason(
+                condition="expected_row",
+                message="which is not a table row, as <item>/r<row>",
+            )
+        )
     if place == "item":
         whole = found.entry is None and found.row is None
-        return None if whole else "which is not an item's ID"
-    if is_row:
-        return "which is a table row; a slot takes items, list entries and cells"
-    if found.cell is not None and place == "text":
         return (
-            "which is a table cell; a unit's text takes text and code items and list "
-            "entries"
+            None
+            if whole
+            else _Reason(condition="expected_item", message="which is not an item's ID")
+        )
+    if is_row:
+        return _Reason(
+            condition="unexpected_row",
+            message="which is a table row; a slot takes items, list entries and cells",
+        )
+    if found.cell is not None and place == "text":
+        return _Reason(
+            condition="unexpected_cell",
+            message="which is a table cell; a unit's text takes text and code items "
+            "and list entries",
         )
     if found.entry is None and found.cell is None and item.kind not in _TEXT_KINDS:
-        return (
-            f"which is a {item.kind.value} item; a slot takes text and code items, "
-            "list entries and table cells"
+        return _Reason(
+            condition="slot_kind",
+            message=f"which is a {item.kind.value} item; a slot takes text and code "
+            "items, list entries and table cells",
         )
     return None
 
@@ -1083,8 +1761,8 @@ def _reach_problems(
     context: ChainContext,
     rows: Sequence[RowAnswer],
     spanning: Collection[Reference],
-) -> list[str]:
-    """Tell where a spanning cell's rows miss rows they must cover, if they do.
+) -> list[_Reason]:
+    """Check the rows beside a continuing cell against its page sources.
 
     For each of its page cells, and for each continuing cell it carries that names no
     later cell, for the later table's first row after the repeated header rows, every
@@ -1106,7 +1784,7 @@ def _reach_problems(
 
     Returns
     -------
-    list[str]
+    list[_Reason]
         What is wrong, each a clause after the piece's name.
     """
 
@@ -1138,27 +1816,48 @@ def _reach_problems(
         for carried in found.carried
         if carried.later is None
     ]
+    beside = [_row_atoms(context=context, row=row, spanning=spanning) for row in rows]
+    expected: set[int] = set()
     problems = []
     for item, covered, name in covers:
-        outside = [
+        positions = {
             position
-            for position, row in enumerate(rows)
-            if not number <= position <= last
-            and any(
-                atom.item == item and atom.row in covered
-                for atom in _row_atoms(row, context=context, spanning=spanning)
-            )
-        ]
+            for position, atoms in enumerate(beside)
+            if any(atom.item == item and atom.row in covered for atom in atoms)
+        }
+        expected.update(positions)
+        outside = sorted(p for p in positions if not number <= p <= last)
         if outside:
             problems.append(
-                f"the cell that holds {first} spans {reach} of the table unit that "
-                f"holds both, and cells from {name} are in {_row_names(outside)}, "
-                "which must lie within its rows"
+                _Reason(
+                    condition=f"short_span:{first}:{item}",
+                    message=f"the cell that holds {first} spans {reach} of the table "
+                    f"unit that holds both, and cells from {name} are in "
+                    f"{_row_names(outside)}, which must lie within its rows",
+                )
             )
+    # A named label must not extend into an unrelated record. When the
+    # later page has no cell for it, its last row there is unknown.
+    open_ends = {each.piece.later_item for each in found.carried if each.later is None}
+    extra = [
+        position
+        for position, atoms in enumerate(beside)
+        if number <= position <= last
+        and position not in expected
+        and any(atom.row is not None and atom.item not in open_ends for atom in atoms)
+    ]
+    if extra:
+        problems.append(
+            _Reason(
+                condition=f"long_span:{first}",
+                message=f"the cell that holds {first} spans {reach}, but its page "
+                f"cells do not cover the sources in {_row_names(extra)}",
+            )
+        )
     return problems
 
 
-def _reference_problem(use: _Use, *, context: ChainContext) -> str | None:
+def _reference_problem(use: _Use, *, context: ChainContext) -> _Reason | None:
     """Tell why a reference cannot be where it is, if it cannot.
 
     Parameters
@@ -1170,28 +1869,33 @@ def _reference_problem(use: _Use, *, context: ChainContext) -> str | None:
 
     Returns
     -------
-    str | None
+    _Reason | None
         The reason, as a clause after the reference, or ``None`` when it is
         allowed there.
     """
 
     found = context.parse(use.reference)
     if use.place == "figure":
-        return _figure_problem(use.reference, context=context, found=found)
+        return _figure_problem(context=context, found=found, use=use)
     if found is None:
-        return "which names nothing in the chain"
+        return _Reason(
+            condition="unknown_ref", message="which names nothing in the chain"
+        )
     item = context.items[found.item][1]
     if found.item in context.offered:
-        return (
-            "which is a figure offered to the chain, so it can be named only in a "
-            "cell's figures"
+        return _Reason(
+            condition="offered_figure",
+            message="which is a figure offered to the chain, so it can be named only "
+            "in a cell's figures",
         )
     rows = _rows(item)
     if found.row is not None and (
         found.row >= len(rows)
         or (found.cell is not None and found.cell >= len(rows[found.row]))
     ):
-        return f"which {found.item} does not have"
+        return _Reason(
+            condition="missing_source", message=f"which {found.item} does not have"
+        )
     problem = _place_problem(use.place, found=found, item=item)
     if problem is not None:
         return problem
@@ -1223,6 +1927,63 @@ def _row_atoms(
     return _source_atoms(
         _row_references(row, context=context, spanning=spanning), context=context
     )
+
+
+def _row_extents(
+    unit: ChainUnit, *, context: ChainContext, spanning: Collection[Reference]
+) -> dict[Reference, range]:
+    """Find the output rows covered by each ordinary source cell.
+
+    A copied row keeps the original spans. A box can also become a list,
+    where each entry occupies one row. Continuing labels have their own
+    checks because they can collect several cells of the same column.
+    """
+
+    extents = {
+        source: range(number, number + 1)
+        for number, entry in enumerate(unit.entries or [])
+        for source in _source_atoms(context=context, sources=entry.sources)
+    }
+    if unit.table is None:
+        return extents
+
+    for number, row in enumerate(unit.table.rows):
+        if row.source is not None:
+            for source in _source_atoms(context=context, sources=[row.source]):
+                original = _page_rows(cell=source, context=context)
+                extents[source] = range(number, number + original.stop - original.start)
+        for cell in row.cells or []:
+            sources = _source_atoms(context=context, sources=cell.sources)
+            if any(source in spanning for source in sources):
+                continue
+            for source in sources:
+                extents[source] = range(number, number + cell.row_span)
+    return extents
+
+
+def _row_figures(row: RowAnswer, *, context: ChainContext) -> list[tuple[str, int]]:
+    """List pictures and their cell spans after validating the references.
+
+    A copied row keeps its original spans. A placed picture can follow a
+    repeated label into a cell that starts on an earlier page.
+    """
+
+    if row.source is not None:
+        source = context.reference(row.source)
+        rows = _rows(context.items[source.item][1])
+        return [
+            (figure, rows[number][column].row_span)
+            for figure, (item, number, column) in context.figure_cells.items()
+            if item == source.item and number == source.row
+        ]
+
+    pictures = []
+    for cell in row.cells or []:
+        pictures.extend((figure, cell.row_span) for figure in cell.figures)
+        if context.placed:
+            placed = _placed_in(context=context, sources=cell.sources)
+            pictures.extend((figure, cell.row_span) for figure in placed)
+    return pictures
 
 
 def _row_items(
@@ -1306,17 +2067,71 @@ def _row_references(
     return references
 
 
-def _row_uses(row: RowAnswer, *, index: int, path: str) -> list[_Use]:
+def _row_span_failures(
+    answer: ChainAnswer, *, context: ChainContext, spanning: Collection[Reference]
+) -> list[CheckFailure]:
+    """Keep a cell beside the same records as in its source table.
+
+    Only compare rows identified by surviving cells of that table.
+    A row can move after a header omission or split, and a span can
+    extend onto another page without changing these relationships.
+    """
+
+    spans = _ordinary_spans(answer=answer, context=context, spanning=spanning)
+    positions: dict[str, dict[int, tuple[int, int]]] = {}
+    for source, (index, extent) in spans.items():
+        if source.row is not None:
+            positions.setdefault(source.item, {})[source.row] = (index, extent.start)
+
+    failures = _unpaired_span_failures(context)
+    if spanning:
+        failures += _continuing_span_failures(
+            answer=answer, context=context, ordinary=spans
+        )
+    for source, (unit_index, extent) in spans.items():
+        original = _page_rows(cell=source, context=context)
+        if original.stop == original.start + 1 and extent.stop == extent.start + 1:
+            continue
+        for row, (other, number) in positions[source.item].items():
+            if (row in original) == (other == unit_index and number in extent):
+                continue
+            action = "must cover" if row in original else "must not cover"
+            failures.append(
+                _failure(
+                    check="verdict_joins",
+                    details={"item": source.item, "row": row, "unit": unit_index},
+                    message=f"The cell holding {context.stands_on(source)} "
+                    f"{action} the content of "
+                    f"{source.item}/r{row}. Preserve the source row span.",
+                    page_index=source.page_index,
+                )
+            )
+            break
+    return failures
+
+
+def _row_uses(
+    table: TableAnswer,
+    *,
+    blank_pages: Sequence[frozenset[int]],
+    context: ChainContext | None,
+    index: int,
+    position: int,
+) -> list[_Use]:
     """List the references of one row of a joined table with where they are.
 
     Parameters
     ----------
-    row
-        The row.
+    table
+        The proposed table.
+    blank_pages
+        The possible pages of each row when checking pictures in blank cells.
+    context
+        The chain's context when checking references.
     index
         Its unit's position in ``units``, from 0.
-    path
-        Where the row is, such as ``units[1].table.rows[0]``.
+    position
+        The row's position in the table, from 0.
 
     Returns
     -------
@@ -1324,6 +2139,8 @@ def _row_uses(row: RowAnswer, *, index: int, path: str) -> list[_Use]:
         Its copied row, then each cell's sources and figures.
     """
 
+    row = table.rows[position]
+    path = f"units[{index}].table.rows[{position}]"
     uses = (
         [] if row.source is None else [_Use(f"{path}.source", "row", row.source, index)]
     )
@@ -1333,8 +2150,24 @@ def _row_uses(row: RowAnswer, *, index: int, path: str) -> list[_Use]:
             _Use(f"{cell_path}.sources[{number}]", "cell", reference, index)
             for number, reference in enumerate(cell.sources)
         ]
+        if not cell.figures:
+            continue
+        end = position + cell.row_span
+        pages: frozenset[int] = frozenset()
+        if context is not None and cell.sources:
+            pages = _figure_pages(
+                cell=cell, context=context, rows=table.rows[position:end]
+            )
+        elif not cell.sources:
+            pages = pages.union(*blank_pages[position:end])
         uses += [
-            _Use(f"{cell_path}.figures[{number}]", "figure", reference, index)
+            _Use(
+                cell_pages=pages,
+                path=f"{cell_path}.figures[{number}]",
+                place="figure",
+                reference=reference,
+                unit=index,
+            )
             for number, reference in enumerate(cell.figures)
         ]
     return uses
@@ -1392,6 +2225,79 @@ def _rows_with_both(
     ]
 
 
+def _share_column(*, cells: Sequence[Reference], context: ChainContext) -> bool:
+    """Check vertical alignment within one page, allowing different cell widths.
+
+    A row span can shift the listed cell index on the next row. Compare
+    actual column intervals on this page before combining the sources.
+    """
+
+    rows = _rows(context.items[cells[0].item][1])
+    boundaries = {cell.row for cell in cells if cell.row is not None}
+    _, problems, columns = _place_cells(boundaries=boundaries, joined=False, rows=rows)
+    if problems:
+        return False
+    intervals = [
+        columns[cell.row][cell.cell]
+        for cell in cells
+        if cell.row is not None and cell.cell is not None
+    ]
+    return max(left for left, _ in intervals) < min(right for _, right in intervals)
+
+
+def _slot_join_failures(
+    *, context: ChainContext, slots: Sequence[_Slot]
+) -> list[CheckFailure]:
+    """Check cell neighbors and separators using the same pairs as copying."""
+
+    failures = []
+    required = {
+        pair: join.how for pair, join in context.joins.items() if join.required_in_cell
+    }
+    for slot in slots:
+        sources = [context.parse(source) for source in slot.sources]
+        if len(sources) > 1:
+            failure = _cell_source_failure(path=slot.path, sources=sources)
+            if failure is not None:
+                failures.append(failure)
+        missing = None
+        for index, (earlier, later) in enumerate(pairwise(sources)):
+            if slot.is_cell and earlier is not None and later is not None:
+                required.pop((earlier, later), None)
+            if (
+                missing is None
+                and slot.separator is None
+                and (earlier, later) not in context.joins
+            ):
+                missing = slot.sources[index], slot.sources[index + 1]
+        if missing is not None:
+            failures.append(
+                _failure(
+                    check="verdict_joins",
+                    details={"field": slot.path},
+                    message=(
+                        f"{slot.path} has the neighbors {missing[0]} and {missing[1]}, "
+                        "which no piece of the verdicts joins, so give it a separator"
+                    ),
+                    page_index=None,
+                )
+            )
+
+    for (earlier, later), how in required.items():
+        failures.append(
+            _failure(
+                check="verdict_joins",
+                details={"earlier": str(earlier), "later": str(later)},
+                message=(
+                    f"keep {earlier} immediately before {later} in one table "
+                    f"cell for the {how} join"
+                ),
+                page_index=earlier.page_index,
+            )
+        )
+    return failures
+
+
 def _slots(answer: ChainAnswer) -> list[_Slot]:
     """List every slot of an answer.
 
@@ -1419,9 +2325,10 @@ def _slots(answer: ChainAnswer) -> list[_Slot]:
             for cell_number, cell in enumerate(row.cells or []):
                 slots.append(
                     _Slot(
-                        f"{path}.table.rows[{row_number}].cells[{cell_number}]",
-                        cell.separator,
-                        cell.sources,
+                        is_cell=True,
+                        path=f"{path}.table.rows[{row_number}].cells[{cell_number}]",
+                        separator=cell.separator,
+                        sources=cell.sources,
                     )
                 )
     return slots
@@ -1449,6 +2356,18 @@ def _source_atoms(sources: Sequence[str], *, context: ChainContext) -> list[Refe
         if (found := context.parse(reference)) is not None
         for atom in context.atoms(found)
     ]
+
+
+def _source_pages(
+    sources: Collection[Reference], *, context: ChainContext
+) -> frozenset[int]:
+    """Include all fragments of a split row even when some text repeats."""
+
+    pages = {source.page_index for source in sources}
+    for source in sources:
+        if source.row is not None:
+            pages.update(context.split_pages.get((source.item, source.row), ()))
+    return frozenset(pages)
 
 
 def _spanning_cells(answer: ChainAnswer, *, context: ChainContext) -> list[_Spanning]:
@@ -1491,14 +2410,14 @@ def _spanning_problems(
     context: ChainContext,
     spanning: Collection[Reference],
     unit: int,
-) -> list[str]:
+) -> list[_Reason]:
     """Tell how the spanning cells that carry a table piece's continuing cells break it.
 
     Each spanning cell that carries one of the piece's continuing cells sits in the
     table unit that holds both tables, and holds the later cell of each of them when
     one is named and the verdicts keep it. Each spanning cell is checked once against
     `_page_cell_problems` and `_reach_problems`, with the first piece whose continuing
-    cells it carries. No copied row holds a continuing cell's anchor
+    cells it carries. No copied row holds either end of a continuing cell
     (`_copied_problems`). A continuing cell with no anchor is not checked, and a cell
     no table unit holds is left to the ``coverage`` check.
 
@@ -1517,7 +2436,7 @@ def _spanning_problems(
 
     Returns
     -------
-    list[str]
+    list[_Reason]
         What is wrong, each a clause after the piece's name.
     """
 
@@ -1529,14 +2448,20 @@ def _spanning_problems(
         first = found.carried[0]
         if found.unit != unit:
             problems.append(
-                f"the cell that holds {first.anchor}, which {_goes_on(first)}, is in "
-                f"units[{found.unit}], and it must be in units[{unit}], the table unit "
-                "that holds both"
+                _Reason(
+                    condition=f"spanning_unit:{first.anchor}",
+                    message=f"the cell that holds {first.anchor}, which "
+                    f"{_goes_on(first)}, is in units[{found.unit}], and it must be in "
+                    f"units[{unit}], the table unit that holds both",
+                )
             )
         held = _source_atoms(found.cell.sources, context=context)
         problems += [
-            f"{each.standing} goes on past the break with {each.later}, so the cell "
-            f"that holds {each.standing} must hold {each.later} too"
+            _Reason(
+                condition=f"separated:{each.standing}:{each.later}",
+                message=f"{each.standing} goes on past the break with {each.later}, so "
+                f"the cell that holds {each.standing} must hold {each.later} too",
+            )
             for each in carried
             if each.later is not None
             and each.later not in held
@@ -1644,13 +2569,42 @@ def _split_tables(
     return tables
 
 
+def _table_grid_problems(table: TableAnswer, *, context: ChainContext) -> list[_Reason]:
+    """Check copied and rebuilt rows together when all copied rows exist."""
+
+    rows: list[Sequence[TableCell | CellAnswer]] = []
+    for row in table.rows:
+        if row.source is None:
+            rows.append(row.cells or [])
+            continue
+        # The references check reports an unknown row. Its spans are unknown too.
+        found = context.parse(row.source)
+        if found is None or found.row is None:
+            return []
+        source = _rows(context.items[found.item][1])
+        if found.row >= len(source):
+            return []
+        rows.append(source[found.row])
+    return _grid_problems(header_rows=table.header_rows, joined=True, rows=rows)[1]
+
+
+def _table_groups(context: ChainContext) -> list[list[str]]:
+    """Group the page tables whose rows must stay in order across breaks."""
+
+    groups = _Groups()
+    for _, _, piece in context.pieces:
+        if piece.join in ("append_rows", "merge_split_row"):
+            groups.join(first=piece.earlier_item, second=piece.later_item)
+    return groups.groups()
+
+
 def _table_join_problems(
     answer: ChainAnswer,
     *,
     context: ChainContext,
     piece: ContinuingPiece,
     spanning: Collection[Reference],
-) -> list[str]:
+) -> list[_Reason]:
     """Tell how the units break an ``append_rows`` or ``merge_split_row`` piece.
 
     Which table unit holds both tables, from `_holding_unit`, and how its rows hold
@@ -1670,7 +2624,7 @@ def _table_join_problems(
 
     Returns
     -------
-    list[str]
+    list[_Reason]
         What the table unit holding both tables gets wrong, then what the spanning
         cells that carry the piece's continuing cells get wrong, or that no table
         unit holds both, or nothing when the units keep the piece.
@@ -1679,43 +2633,137 @@ def _table_join_problems(
     earlier, later = piece.earlier_item, piece.later_item
     index = _holding_unit(piece, answer=answer, context=context, spanning=spanning)
     if index is None:
-        return [f"no table unit holds the rows of both {earlier} and {later}"]
+        return [
+            _Reason(
+                condition="separate_tables",
+                message=f"no table unit holds the rows of both {earlier} and {later}",
+            )
+        ]
     table = answer.units[index].table
     rows = [] if table is None else table.rows
     spans = _spanning_problems(
         piece, answer=answer, context=context, spanning=spanning, unit=index
     )
     split = _split_cells(piece, context=context)
+    problems: list[_Reason] = []
     if split is not None:
         cells = [
             found
             for found in _spanning_cells(answer, context=context)
             if found.unit == index
         ]
-        return (
-            _merged_table_problems(
-                rows,
-                cells=cells,
-                context=context,
-                piece=piece,
-                spanning=spanning,
-                split=split,
-            )
-            + spans
+        problems += _merged_table_problems(
+            cells=cells,
+            context=context,
+            piece=piece,
+            rows=rows,
+            spanning=spanning,
+            split=split,
         )
-    sides = [_row_items(row, context=context, spanning=spanning) for row in rows]
-    with_earlier = [row for row, items in enumerate(sides) if earlier in items]
-    with_later = [row for row, items in enumerate(sides) if later in items]
-    if not with_earlier or not with_later or max(with_earlier) < min(with_later):
-        return spans
-    return [
-        f"in the table unit that holds both, {earlier}'s rows come first and no "
-        "row holds cells of both",
-        *spans,
+    return problems + spans
+
+
+def _table_row_failures(
+    answer: ChainAnswer, *, context: ChainContext, spanning: Collection[Reference]
+) -> list[CheckFailure]:
+    """Check row membership and order across each continued table.
+
+    A middle page may contribute only to a spanning cell. Comparing each
+    break separately then leaves the rows on either side unrelated.
+
+    Parameters
+    ----------
+    answer
+        The proposed join.
+    context
+        The chain and its page evidence.
+    spanning
+        Anchors of labels that continue across breaks.
+
+    Returns
+    -------
+    list[CheckFailure]
+        One failure for each group missing its ordered source rows.
+    """
+
+    merged: dict[tuple[str, int], tuple[str, int]] = {}
+    for _, _, piece in context.pieces:
+        if piece.join == "merge_split_row" and (rows := context.merged_rows(piece)):
+            # A row can continue through several consecutive breaks.
+            earlier = (piece.earlier_item, rows[0])
+            merged[piece.later_item, rows[1]] = merged.get(earlier, earlier)
+
+    failures = []
+    linked = _table_groups(context)
+    for group in linked:
+        tables = set(group)
+        if any(
+            _appended_rows_match(
+                context=context,
+                merged=merged,
+                rows=unit.table.rows,
+                spanning=spanning,
+                tables=tables,
+            )
+            for unit in answer.units
+            if unit.table is not None
+        ):
+            continue
+        failures.append(
+            _failure(
+                check="verdict_joins",
+                details={"items": group},
+                message=f"Keep the cells of each source row together in one table "
+                f"in their original row order across {', '.join(group)}. Combine "
+                "only the fragments of a split row.",
+                page_index=context.items[group[0]][0],
+            )
+        )
+    # A box link has no append or split piece. Its page rows still have
+    # known membership and order, even if they end up in separate units.
+    joined = {item for group in linked for item in group}
+    remaining = [
+        atom
+        for atom in context.member_atoms
+        if atom.row is not None
+        and atom.item not in joined
+        and context.items[atom.item][1].kind == ItemKind.TABLE
+        and atom not in context.left_out_atoms
     ]
+    if remaining:
+        rows = _boxed_rows(answer=answer, context=context)
+        for item, atoms in _by_item(remaining).items():
+            expected = [set(row) for _, row in groupby(atoms, key=lambda a: a.row)]
+            if rows.get(item) != expected:
+                failures.append(
+                    _failure(
+                        check="verdict_joins",
+                        condition="row_order",
+                        details={"item": item},
+                        message=f"Keep the cells of each row of {item} together "
+                        "in their original row order.",
+                        page_index=context.items[item][0],
+                    )
+                )
+    return failures
 
 
-def _unit_problems(index: int, unit: ChainUnit, *, context: ChainContext) -> list[str]:
+def _unit_items(*, context: ChainContext, uses: Sequence[_Use]) -> dict[int, set[str]]:
+    """Collect each unit's source items, excluding the figures its cells show."""
+
+    items: dict[int, set[str]] = {}
+    for use in uses:
+        if use.place == "figure":
+            continue
+        found = context.parse(use.reference)
+        if found is not None and found.item in context.chain.items:
+            items.setdefault(use.unit, set()).add(found.item)
+    return items
+
+
+def _unit_problems(
+    index: int, unit: ChainUnit, *, context: ChainContext
+) -> list[_Reason]:
     """Find how one unit fails to fill the field its kind uses.
 
     Parameters
@@ -1729,7 +2777,7 @@ def _unit_problems(index: int, unit: ChainUnit, *, context: ChainContext) -> lis
 
     Returns
     -------
-    list[str]
+    list[_Reason]
         What is wrong, each a sentence without the check's name.
     """
 
@@ -1746,21 +2794,35 @@ def _unit_problems(index: int, unit: ChainUnit, *, context: ChainContext) -> lis
     if filled != [used]:
         others = ", ".join(name for name in values if name != used)
         problems.append(
-            f"{path} is a {unit.kind.value} unit, so it fills {used} and sets {others} "
-            f"to null, but it fills {', '.join(filled) or 'none of them'}"
+            _Reason(
+                condition=f"fields:{used}",
+                message=f"{path} is a {unit.kind.value} unit, so it fills {used} and "
+                f"sets {others} "
+                f"to null, but it fills {', '.join(filled) or 'none of them'}",
+            )
         )
     found = None if unit.item is None else context.parse(unit.item)
     if found is not None and found.item in context.chain.items:
         kind = context.items[found.item][1].kind
         if kind != unit.kind:
             problems.append(
-                f"{path}.item is {unit.item}, a {kind.value} item, not a "
-                f"{unit.kind.value} item"
+                _Reason(
+                    condition="item_kind",
+                    message=f"{path}.item is {unit.item}, a {kind.value} item, not a "
+                    f"{unit.kind.value} item",
+                )
             )
     if unit.text is not None and not unit.text.sources:
-        problems.append(f"{path}.text has no sources")
+        problems.append(
+            _Reason(
+                condition="text_without_source", message=f"{path}.text has no sources"
+            )
+        )
     problems += [
-        f"{path}.entries[{number}] has no sources"
+        _Reason(
+            condition=f"entry_without_source:{number}",
+            message=f"{path}.entries[{number}] has no sources",
+        )
         for number, entry in enumerate(unit.entries or [])
         if not entry.sources
     ]
@@ -1768,19 +2830,96 @@ def _unit_problems(index: int, unit: ChainUnit, *, context: ChainContext) -> lis
         if (row.source is None) == (row.cells is None):
             given = "neither" if row.source is None else "both"
             problems.append(
-                f"{path}.table.rows[{number}] gives {given} of source and cells; give "
-                "one and set the other to null"
+                _Reason(
+                    condition=f"row_fields:{number}",
+                    message=f"{path}.table.rows[{number}] gives {given} of source and "
+                    "cells; give one and set the other to null",
+                )
             )
     return problems
 
 
-def _uses(answer: ChainAnswer) -> list[_Use]:
+def _unit_source_problems(
+    *, context: ChainContext, index: int, items: Collection[str]
+) -> list[_Reason]:
+    """Keep separate continuations and prevent a caption from becoming its target."""
+
+    if not items:
+        return [
+            _Reason(
+                condition="no_members",
+                message=f"units[{index}] names none of the chain's content",
+            )
+        ]
+    groups = {context.chain.source_groups[item] for item in items}
+    if len(groups) > 1:
+        return [
+            _Reason(
+                condition="independent_pieces",
+                message=f"units[{index}] mixes independent continuations. Keep their "
+                "content "
+                "in separate units even when they name the same repeated item.",
+            )
+        ]
+    roles = {context.items[item][1].role for item in items}
+    if ItemRole.CAPTION in roles and len(roles) > 1:
+        return [
+            _Reason(
+                condition="mixed_caption",
+                message=f"units[{index}] must keep the caption separate from other "
+                "content",
+            )
+        ]
+    return []
+
+
+def _unpaired_span_failures(context: ChainContext) -> list[CheckFailure]:
+    """Keep an omitted cell from disappearing beside a retained record.
+
+    A repeated header or a split cell without a known counterpart can
+    span further rows. If one of those rows survives, the join cannot
+    preserve the relationship without guessing where the cell belongs.
+    """
+
+    unpaired = {
+        atom: _page_rows(cell=atom, context=context)
+        for atom in context.left_out_atoms
+        if atom.cell is not None and context.stands_on(atom) is None
+    }
+    if not unpaired:
+        return []
+
+    retained: dict[str, set[int]] = {}
+    for atom in context.member_atoms:
+        if atom.row is not None and atom not in unpaired:
+            retained.setdefault(atom.item, set()).add(atom.row)
+
+    failures = []
+    for source, rows in unpaired.items():
+        if rows.stop <= rows.start + 1:
+            continue
+        if any(rows.start < row < rows.stop for row in retained.get(source.item, ())):
+            failures.append(
+                _failure(
+                    check="verdict_joins",
+                    details={"cell": str(source)},
+                    message=f"The omitted cell {source} spans a later record "
+                    "without a known matching cell. Keep these tables separate.",
+                    page_index=source.page_index,
+                )
+            )
+    return failures
+
+
+def _uses(answer: ChainAnswer, *, context: ChainContext | None = None) -> list[_Use]:
     """List every reference of an answer with where it is.
 
     Parameters
     ----------
     answer
         The answer.
+    context
+        Supply the chain's context to check the pages of illustrated cells.
 
     Returns
     -------
@@ -1807,20 +2946,28 @@ def _uses(answer: ChainAnswer) -> list[_Use]:
                 )
                 for number, reference in enumerate(entry.sources)
             ]
-        for row_number, row in enumerate([] if unit.table is None else unit.table.rows):
-            uses += _row_uses(row, index=index, path=f"{path}.table.rows[{row_number}]")
+        if unit.table is not None:
+            blank_pages = _blank_row_pages(context=context, table=unit.table)
+            for position in range(len(unit.table.rows)):
+                uses += _row_uses(
+                    blank_pages=blank_pages,
+                    context=context,
+                    index=index,
+                    position=position,
+                    table=unit.table,
+                )
         if unit.item is not None:
             uses.append(_Use(f"{path}.item", "item", unit.item, index))
     return uses
 
 
 def check_coverage(answer: ChainAnswer, context: ChainContext) -> list[CheckFailure]:
-    """Check that every piece of the chain's content is in exactly one unit.
+    """Check that every piece of the chain's content has one place.
 
-    Every atom of the chain's items that the verdicts do not leave out must be named
-    once across the units, by its item, entry, row or cell. The figures a cell shows
-    do not count. No two units may start with the same item, since a unit's ID comes
-    from its earliest item. An answer that cannot join the chain passes.
+    Each atom must occur once across the units and the omissions. The figures
+    a cell shows do not count. An item with extra content must be copied whole.
+    No two units may start with the same item, since a unit's ID comes from its
+    earliest item. An answer that cannot join the chain passes.
 
     Parameters
     ----------
@@ -1832,47 +2979,53 @@ def check_coverage(answer: ChainAnswer, context: ChainContext) -> list[CheckFail
     Returns
     -------
     list[CheckFailure]
-        A failure for each item with atoms in no unit, each item with atoms in more
-        than one place, and each unit that starts with the same item as an earlier
-        one.
+        A failure for each mixed item not copied whole, each item with atoms in
+        no place or in more than one place, and each unit that starts with the
+        same item as an earlier one.
     """
 
     if not answer.joined:
         return []
     uses = _uses(answer)
-    used: Counter[Reference] = Counter()
+    used = context.left_out_atoms.copy()
     for use in uses:
         found = None if use.place == "figure" else context.parse(use.reference)
         if found is not None and found.item in context.chain.items:
             used.update(context.atoms(found))
-    expected = [
-        atom for atom in context.member_atoms if atom not in context.left_out_atoms
-    ]
-    failures = []
-    for label, atoms in (
-        ("is in no unit", [atom for atom in expected if not used[atom]]),
-        ("is named more than once", [atom for atom in expected if used[atom] > 1]),
+    expected = context.member_atoms
+    failures = _mixed_item_failures(answer, context=context)
+    for condition, label, atoms in (
+        (
+            "missing_piece",
+            "is in no unit",
+            [atom for atom in expected if not used[atom]],
+        ),
+        (
+            "duplicate_piece",
+            "is named more than once",
+            [atom for atom in expected if used[atom] > 1],
+        ),
     ):
         for item, group in _by_item(atoms).items():
             named = ", ".join(str(atom) for atom in group[:_ATOMS_NAMED])
             rest = len(group) - _ATOMS_NAMED
             failures.append(
                 _failure(
-                    "coverage",
-                    f"{named}"
-                    + (f" and {rest} more" if rest > 0 else "")
-                    + f" {label}; "
-                    "each piece of the chain's content that is not left out goes in "
-                    "exactly one unit",
+                    check="coverage",
+                    condition=condition,
                     details={"atoms": [str(atom) for atom in group], "item": item},
+                    message=(
+                        f"{named}"
+                        + (f" and {rest} more" if rest > 0 else "")
+                        + f" {label}. "
+                        "Count each piece once across the units and the omissions."
+                    ),
                     page_index=group[0].page_index,
                 )
             )
     starts: dict[str, int] = {}
-    for index in range(len(answer.units)):
-        first = _first_item(index, context=context, uses=uses)
-        if first is None:
-            continue
+    for index, items in _unit_items(context=context, uses=uses).items():
+        first = min(items, key=context.places.__getitem__)
         if first in starts:
             failures.append(
                 _failure(
@@ -1929,20 +3082,22 @@ def check_headings(
         if counts[unit] > 1:
             failures.append(
                 _failure(
-                    "headings",
-                    f"{unit} is named {counts[unit]} times in nodes and left_out. Name "
-                    "each heading unit once",
+                    check="headings",
+                    condition="duplicate_heading",
                     details={"unit": unit},
+                    message=f"{unit} is named {counts[unit]} times in nodes and "
+                    "left_out. Name each heading unit once",
                     page_index=page_index,
                 )
             )
         elif not counts[unit]:
             failures.append(
                 _failure(
-                    "headings",
-                    f"{unit} is in neither nodes nor left_out. Put each heading unit "
-                    "in one of them",
+                    check="headings",
+                    condition="missing_heading",
                     details={"unit": unit},
+                    message=f"{unit} is in neither nodes nor left_out. Put each "
+                    "heading unit in one of them",
                     page_index=page_index,
                 )
             )
@@ -1955,8 +3110,10 @@ def check_kinds(answer: ChainAnswer, context: ChainContext) -> list[CheckFailure
     A text or code unit fills text, a list unit entries, a table unit table, and a
     figure, field or formula unit item, which names one of the chain's items of the
     unit's kind. Each text and list entry has a source, each table row gives either
-    a copied row or its cells, and each unit names some of the chain's content. An
-    answer that cannot join the chain gives no units.
+    a copied row or its cells. Each unit holds content from one connected
+    group of sources. Captions stay separate from other roles.
+    The resulting table must have valid spans and a header within its rows.
+    An answer that cannot join the chain gives no units.
 
     Parameters
     ----------
@@ -1983,13 +3140,28 @@ def check_kinds(answer: ChainAnswer, context: ChainContext) -> list[CheckFailure
             )
         ]
     failures = []
-    uses = _uses(answer)
+    items = _unit_items(context=context, uses=_uses(answer))
     for index, unit in enumerate(answer.units):
         problems = _unit_problems(index, unit, context=context)
-        if _first_item(index, context=context, uses=uses) is None:
-            problems.append(f"units[{index}] names none of the chain's content")
+        if unit.table is not None and not problems:
+            problems.extend(
+                _Reason(
+                    condition=problem.condition,
+                    message=f"units[{index}].table {problem}",
+                )
+                for problem in _table_grid_problems(context=context, table=unit.table)
+            )
+        problems += _unit_source_problems(
+            context=context, index=index, items=items.get(index, ())
+        )
         failures += [
-            _failure("kinds", problem, details={"unit": index}, page_index=None)
+            _failure(
+                check="kinds",
+                condition=problem.condition,
+                details={"unit": index},
+                message=problem.message,
+                page_index=None,
+            )
             for problem in problems
         ]
     return failures
@@ -2068,7 +3240,10 @@ def check_order(answer: OutlineAnswer, context: OutlineContext) -> list[CheckFai
 
 
 def check_plain_versions(
-    answer: PlainAnswer, texts: Sequence[PlainSent]
+    answer: PlainAnswer,
+    texts: Sequence[PlainSent],
+    *,
+    original: PlainAnswer | None = None,
 ) -> list[CheckFailure]:
     """Check that every text sent gets one plain version, and no other text does.
 
@@ -2082,51 +3257,79 @@ def check_plain_versions(
         The batch's answer.
     texts
         The texts sent.
+    original
+        The answer under review when checking a proposed correction.
 
     Returns
     -------
     list[CheckFailure]
         One failure per plain version for an ID not sent, then one per ID sent that
         is given more than once or not at all, in the order the texts were sent, then
-        one per plain version whose pieces are given for a null plain version or do
-        not join to it, in the answer's order.
+        failures for blanks that lose words and for mismatched style pieces.
     """
 
-    sent = [text.id for text in texts]
-    known = set(sent)
+    sent = {text.id: text.text for text in texts}
+    previous: dict[str, str | None] = {}
+    if original is not None:
+        # A duplicate can survive exhaustion. The first version takes priority.
+        for text in original.texts:
+            previous.setdefault(text.id, text.plain)
+
     counts = Counter(text.id for text in answer.texts)
     failures = [
         _failure(
-            "plain_versions",
-            f"texts[{index}] names {text.id}, which is not a text in this batch. "
-            "Give plain versions only for the IDs listed",
+            check="plain_versions",
+            condition="unknown_id",
             details={"id": text.id},
+            message=f"texts[{index}] names {text.id}, which is not a text in this "
+            "batch. Give plain versions only for the IDs listed",
             page_index=None,
         )
         for index, text in enumerate(answer.texts)
-        if text.id not in known
+        if text.id not in sent
     ]
     for text_id in sent:
         count = counts[text_id]
         if count > 1:
             failures.append(
                 _failure(
-                    "plain_versions",
-                    f"{text_id} is given {count} times in texts. Give each ID once",
+                    check="plain_versions",
+                    condition="duplicate_id",
                     details={"id": text_id},
+                    message=f"{text_id} is given {count} times in texts. Give each ID "
+                    "once",
                     page_index=None,
                 )
             )
         elif not count:
             failures.append(
                 _failure(
-                    "plain_versions",
-                    f"{text_id} has no plain version. Give every ID listed, with null "
-                    "when the text needs no change",
+                    check="plain_versions",
+                    condition="missing_id",
                     details={"id": text_id},
+                    message=f"{text_id} has no plain version. Give every ID listed, "
+                    "with null when the text needs no change",
                     page_index=None,
                 )
             )
+    failures += [
+        _failure(
+            check="plain_versions",
+            condition="blank_plain",
+            details={"id": text.id},
+            message=f"{text.id} has a blank plain version. Keep the words or give null "
+            "to copy the text unchanged",
+            page_index=None,
+        )
+        for text in answer.texts
+        if text.id in sent
+        and _blank_replacement(
+            plain=True,
+            previous=previous.get(text.id),
+            source=sent[text.id],
+            value=text.plain,
+        )
+    ]
     for text in answer.texts:
         pieces = text.plain_styles or []
         if not pieces:
@@ -2134,23 +3337,25 @@ def check_plain_versions(
         if text.plain is None:
             failures.append(
                 _failure(
-                    "plain_versions",
-                    f"{text.id} has plain_styles for a null plain version. Give null "
-                    "plain_styles when plain is null, since the text keeps its own "
-                    "styles",
+                    check="plain_versions",
+                    condition="styles_without_plain",
                     details={"id": text.id},
+                    message=f"{text.id} has plain_styles for a null plain version. "
+                    "Give null plain_styles when plain is null, since the text keeps "
+                    "its own styles",
                     page_index=None,
                 )
             )
         elif "".join(piece.text for piece in pieces) != text.plain:
             failures.append(
                 _failure(
-                    "plain_versions",
-                    f"{text.id} has plain_styles whose pieces do not join to its plain "
-                    "version. Split the plain version itself into pieces, so that "
-                    "joined they give it character for character, spaces and line "
-                    "breaks included",
+                    check="plain_versions",
+                    condition="plain_styles",
                     details={"id": text.id},
+                    message=f"{text.id} has plain_styles whose pieces do not join to "
+                    "its plain version. Split the plain version itself into pieces, "
+                    "so that joined they give it character for character, spaces and "
+                    "line breaks included",
                     page_index=None,
                 )
             )
@@ -2163,9 +3368,11 @@ def check_references(answer: ChainAnswer, context: ChainContext) -> list[CheckFa
     A unit's text takes text and code items and list entries, and a list entry or
     table cell also takes table cells. A copied row names a table row, a unit's item
     names an item, and a cell's figures name figure items, of the chain or offered
-    to it, that page extraction placed in no table cell. An offered figure is named
-    only there. Rows and cells exist in their tables, and nothing named is content
-    the verdicts leave out.
+    to it, that page extraction placed in no table cell. The destination must
+    be able to reach the figure's page. Pictures in disjoint row spans
+    of a continued table stay in page order. An offered figure is named only there.
+    Rows and cells exist in their tables, and nothing named is content the
+    verdicts leave out.
 
     Parameters
     ----------
@@ -2181,19 +3388,26 @@ def check_references(answer: ChainAnswer, context: ChainContext) -> list[CheckFa
     """
 
     failures = []
-    for use in _uses(answer):
+    for use in _uses(answer=answer, context=context):
         problem = _reference_problem(use, context=context)
         if problem is None:
             continue
         found = context.parse(use.reference)
         failures.append(
             _failure(
-                "references",
-                f"{use.path} is {use.reference}, {problem}",
+                check="references",
+                condition=f"{use.path}:{problem.condition}",
                 details={"reference": use.reference, "unit": use.unit},
+                message=f"{use.path} is {use.reference}, {problem}",
                 page_index=None if found is None else found.page_index,
             )
         )
+    if not failures:
+        for index, unit in enumerate(answer.units):
+            if unit.table is not None:
+                failures += _figure_order_failures(
+                    context=context, index=index, table=unit.table
+                )
     return failures
 
 
@@ -2282,8 +3496,13 @@ def check_verdict_joins(
 
     The ends of a ``continue_text`` or ``continue_entry`` piece are neighbors in one
     slot, in order. Those of a ``new_entry`` piece end one entry of a list unit and
-    start the next. One table unit holds the rows of an ``append_rows`` piece's two
-    tables, the earlier table's first, with no row holding cells of both.
+    start the next. Continued lists and marked or nested lists in boxes keep
+    their entries in separate, consecutive slots in page order. Only an explicit
+    continuation can extend an entry across a break. Table joins and boxes
+    in two forms keep the cells of each source row together
+    in their original row order. Each cell still spans the same
+    surviving rows of its source table. Each slot takes at most one cell
+    from each source row. Only the two parts of a split row combine.
 
     One table unit holds the rows of a ``merge_split_row`` piece's two tables, and
     exactly one of its rows, the merged row, holds cells of both. The merged row,
@@ -2299,11 +3518,10 @@ def check_verdict_joins(
     left out by the verdicts or is the later cell of one of the piece's continuing
     cells, the piece is checked as an ``append_rows`` piece is.
 
-    A continuing cell that applies stands on its own earlier cell, or, when the
-    verdicts leave that out as the ``repeat`` later cell of a continuing cell at the
-    break before, on the cell that one stands on. A continuing cell whose earlier
-    cell is left out in any other way, such as a split row's ``repeat`` cell, stands
-    on none. A spanning cell is an answer cell that holds the cell a continuing cell
+    A continuing cell stands on its earlier cell when retained. Named or
+    uniquely aligned repeats lead back to the retained cell, including
+    across split rows. Other omissions have no known source.
+    A spanning cell is an answer cell that holds the cell a continuing cell
     stands on, or, for a continuing cell that stands on none, its later cell when
     one is named and the verdicts keep it, and it carries each such continuing cell.
     Its page cells are the cells it holds and the later cells of the continuing
@@ -2323,16 +3541,19 @@ def check_verdict_joins(
     row split at one break can go on past another break in one cell. It holds the
     later cell of each continuing cell it carries, when one is named and not left
     out. It lists its sources one table after another, in page order, and each
-    table's page cells, a left-out later cell first, lie one under another: each
-    starts on the page row after the last page row of the one before it, so no two
-    share a row. For each of its page cells, and for each continuing cell it carries
+    table's page cells, a left-out later cell first, share a column and follow
+    each other vertically. A continuing label cannot extend over unrelated rows.
+    For each of its page cells, and for each continuing cell it carries
     that names no later cell, for the later table's first row after the repeated
     header rows, every row of the table unit that holds a cell outside spanning
     cells from those page rows lies within the spanning cell's rows, its own row and
-    the rows its ``row_span`` covers. Other spanning cells never count, so a label
-    inside another label is checked against the cells beside it. A continuing cell
+    the rows its ``row_span`` covers. The joined cells must also keep the rows
+    they shared and the order of separate records in each source table, even
+    when every cell on a row continues across a break. A continuing cell
     that stands on no cell and has no later cell the verdicts keep is not checked.
 
+    An explicit join between two nonempty, named or uniquely aligned cells
+    requires those sources to be neighbors in one table cell, earlier first.
     A slot with neighbors that no piece joins has a separator. The ends of a piece
     whose text join is ``repeat`` or ``null`` are such neighbors. An answer that
     cannot join the chain passes.
@@ -2347,8 +3568,8 @@ def check_verdict_joins(
     Returns
     -------
     list[CheckFailure]
-        A failure for each way the units break a piece, and for each slot that
-        needs a separator.
+        A failure for each way the units break a piece, each list that loses its
+        entry boundaries or order, and each slot that needs a separator.
     """
 
     if not answer.joined:
@@ -2364,32 +3585,24 @@ def check_verdict_joins(
         ):
             failures.append(
                 _failure(
-                    "verdict_joins",
-                    f"pieces[{position}] of the verdict for the break after page index "
-                    f"{index} {problem}",
+                    check="verdict_joins",
+                    condition=problem.condition,
                     details={
                         "earlier_page_index": index,
                         "field": f"pieces[{position}]",
                     },
+                    message=f"pieces[{position}] of the verdict for the break after "
+                    f"page index {index} {problem}",
                     page_index=index,
                 )
             )
-    for slot in slots:
-        unjoined = next(
-            (pair for pair in pairwise(slot.sources) if pair not in context.joins),
-            None,
+    failures += _list_entry_failures(answer, context=context)
+    failures += _table_row_failures(answer=answer, context=context, spanning=spanning)
+    if not failures and any(atom.cell is not None for atom in context.member_atoms):
+        failures += _row_span_failures(
+            answer=answer, context=context, spanning=spanning
         )
-        if slot.separator is None and unjoined is not None:
-            failures.append(
-                _failure(
-                    "verdict_joins",
-                    f"{slot.path} has the neighbors {unjoined[0]} and {unjoined[1]}, "
-                    "which no piece of the verdicts joins, so give it a separator",
-                    details={"field": slot.path},
-                    page_index=None,
-                )
-            )
-    return failures
+    return failures + _slot_join_failures(context=context, slots=slots)
 
 
 def retry_message(failures: Mapping[AssemblyCheckName, list[CheckFailure]]) -> str:
@@ -2452,7 +3665,38 @@ def run_checks(
         a check that passed.
     """
 
-    return {name: check(answer, context) for name, check in CHECKS.items()}
+    results = {name: check(answer, context) for name, check in CHECKS.items()}
+    if (
+        answer.joined
+        and not any(results.values())
+        and broken_figures(answer, context=context)
+    ):
+        results["coverage"].append(
+            _failure(
+                check="coverage",
+                condition="illustrated_cell",
+                details={},
+                message="Keep each illustrated source cell in a table and assign each "
+                "offered picture to at most one cell.",
+                page_index=None,
+            )
+        )
+    if (
+        answer.joined
+        and not any(results.values())
+        and broken_readings(answer, context=context)
+    ):
+        results["coverage"].append(
+            _failure(
+                check="coverage",
+                condition="crossing_reading",
+                details={},
+                message="Keep every piece of a crossing reading together in one "
+                "table unless the whole reading repeats.",
+                page_index=None,
+            )
+        )
+    return results
 
 
 def run_outline_checks(
@@ -2478,7 +3722,10 @@ def run_outline_checks(
 
 
 def run_plain_checks(
-    answer: PlainAnswer, texts: Sequence[PlainSent]
+    answer: PlainAnswer,
+    texts: Sequence[PlainSent],
+    *,
+    original: PlainAnswer | None = None,
 ) -> dict[AssemblyCheckName, list[CheckFailure]]:
     """Run the check on a batch of plain versions.
 
@@ -2488,6 +3735,8 @@ def run_plain_checks(
         The batch's answer.
     texts
         The texts sent.
+    original
+        The answer under review when checking a proposed correction.
 
     Returns
     -------
@@ -2495,7 +3744,11 @@ def run_plain_checks(
         The ``plain_versions`` check's failures, empty when it passed.
     """
 
-    return {"plain_versions": check_plain_versions(answer, texts)}
+    return {
+        "plain_versions": check_plain_versions(
+            answer=answer, original=original, texts=texts
+        )
+    }
 
 
 def run_window_checks(
@@ -2524,5 +3777,5 @@ def run_window_checks(
 
     if not answer.joined:
         return run_checks(answer, window.through)
-    so_far = answer.model_copy(update={"units": [*answer.units, *window.earlier]})
+    so_far = answer.model_copy(update={"units": [*window.earlier, *answer.units]})
     return run_checks(so_far, window.through)

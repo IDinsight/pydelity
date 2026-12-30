@@ -28,6 +28,11 @@ works anywhere.
 - `run` runs the whole pipeline and records it in ``run.json`` and ``report.html``.
 - `load` reads an output folder back.
 
+Each execution call authorizes only the selected work for that PDF, including
+the conditional work described by the estimate. Changed work is logged and
+checked before sending. Work outside that plan raises `SpendDeclinedError`.
+An estimate grants no permission to send requests.
+
 None of them prompts for input. The ``pydelity`` command calls `arun_with_questions`
 instead, which can ask for confirmation on the terminal before spending money on model
 requests. Every function except `load` turns PydanticAI's first-run banner off before
@@ -35,15 +40,14 @@ any model is asked, since pydelity's agents are its own.
 """
 
 # Standard Library
-import json
 import os
 
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 
 # Third Party Library
 import pydantic_ai
-
-from loguru import logger
 
 # Package Library
 from pydelity.assembling.schemas import DocumentFile
@@ -51,7 +55,9 @@ from pydelity.config.loading import ConfigSource, resolve_config
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import OverMaxCostDecision
 from pydelity.costs.schemas import CostEstimate, MaxCostWarning
+from pydelity.errors import ConfigError
 from pydelity.extracting.schemas import PageFile
+from pydelity.pipeline import current
 from pydelity.pipeline.runner import (
     SpendConfirmation,
     load_run,
@@ -96,27 +102,34 @@ def _fixed_decision(allowed: bool) -> OverMaxCostDecision:
     return decide
 
 
-def _resolve(
+@contextmanager
+def _operation(
     *,
     config: ConfigSource | None,
+    neutral: bool = False,
     pdf: str | os.PathLike[str] | None,
+    recover_obscured: bool | None = None,
     settings: dict[str, object],
-) -> Config:
-    """Turn PydanticAI's banner off, then combine and check the settings, and log them.
+) -> Generator[Config]:
+    """Resolve the settings and apply the direct decision to this call alone.
 
     Parameters
     ----------
     config
         A config file, a `pydelity.config.schemas.Config`, or a mapping of settings.
+    neutral
+        Whether the call only measures or surveys the visible PDF.
     pdf
         The PDF, which overrides a ``pdf`` in ``config``.
+    recover_obscured
+        The permission for this call, or None to check the configuration.
     settings
         Settings by name, which override ``config``.
 
-    Returns
-    -------
+    Yields
+    ------
     Config
-        The checked settings.
+        The checked settings for this operation.
 
     Raises
     ------
@@ -127,17 +140,16 @@ def _resolve(
     # PydanticAI documents setting this flag, but declares it without a type, so ty
     # reads it as always true.
     pydantic_ai.BANNER_ENABLED = False  # ty: ignore[invalid-assignment]
+    if recover_obscured is not None:
+        if not isinstance(recover_obscured, bool):
+            raise ConfigError(
+                "recover_obscured must be a boolean for a single call"
+            )._for_display()
+        # A direct decision supersedes even a malformed reusable grant.
+        settings["recover_obscured"] = False
     resolved = resolve_config(config=config, pdf=pdf, settings=settings)
-    logger.info("Settings OK")
-    logger.debug(
-        "Settings: {settings}",
-        settings=json.dumps(
-            resolved.model_dump(mode="json")
-            | {"output_folder": str(resolved.output_folder)},
-            indent=2,
-        ),
-    )
-    return resolved
+    with current.session(direct=recover_obscured, neutral=neutral):
+        yield resolved
 
 
 async def aassemble(
@@ -145,6 +157,7 @@ async def aassemble(
     *,
     allow_over_max_cost: bool = False,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> DocumentFile | None:
     """Assemble a PDF as one document in reading order, running earlier steps first.
@@ -168,6 +181,9 @@ async def aassemble(
     config
         A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a mapping
         of settings.
+    recover_obscured
+        Allow or deny recovery of intentionally concealed content for this PDF.
+        Omit to use the configured digest. The default is off.
     **settings
         Settings by name, such as ``verify=True`` or
         ``advanced={"assembly": {"keep_page_furniture": True}}``. They override
@@ -202,38 +218,42 @@ async def aassemble(
     ProviderError
         If the provider rejects the upload for an invalid API key or as too large, or
         a request fails after the provider retries.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the survey's model refuses, runs out of output tokens, or never gives an
         answer that matches the survey's answer format.
     """
 
-    resolved = _resolve(config=config, pdf=pdf, settings=settings)
-    return await run_assembly_step(
-        config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
-    )
+    with _operation(
+        config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
+    ) as resolved:
+        return await run_assembly_step(
+            config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
+        )
 
 
 async def aestimate(
     pdf: str | os.PathLike[str] | None = None,
     *,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> CostEstimate:
     """Estimate what a run on a PDF would cost, writing nothing and calling no model.
 
-    The saved facts are used when they match, and otherwise the PDF is measured
-    without saving them. A survey, page file or verdict file that would be reused
-    costs nothing. The estimate covers page extraction whenever the run would extract
-    pages: the selected pages without a page file to reuse, or every selected page
-    when the survey runs first and the run would not pause. It covers page-break
-    verification whenever the run would reach it, with the breaks whose verdict
-    would not be reused, and assembly whenever the run would reach it. While
-    ``translate_to`` is set, it covers translation whenever the run would reach it,
-    from the saved ``document.json`` when assembly would reuse it, and otherwise from
-    every page's stored text. Unless ``document_only`` is on, it covers the domain
-    schema whenever the run would reach it, the same way, and unless
-    ``schema_only`` is also off, projection, from the saved notes when the domain
-    schema would reuse them. No API key is needed.
+    Estimate the steps the run can reach with these settings and pauses.
+    Check saved answers and reviews separately. If only an independent break
+    judgment is missing, use the first judgment to estimate assembly until
+    the second is available. A disagreement can change which requests follow.
+    Use the measured pages to size requests whose inputs are still unknown.
+    No API key is needed.
+
+    Each step's ``planned_requests`` includes check retries for each producer and
+    reviewer. Its ``requests_max`` is ``None`` when the listed ``conditions`` can add
+    work, even when the current count is zero. A saved answer that fails a
+    strict check for the first time may need another request and review.
+    Expected cost prices first attempts. The estimate authorizes no spending.
 
     Parameters
     ----------
@@ -242,6 +262,9 @@ async def aestimate(
     config
         A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a mapping
         of settings.
+    recover_obscured
+        Allow or deny recovery of intentionally concealed content for this PDF.
+        Omit to use the configured digest. The default is off.
     **settings
         Settings by name, such as ``model="openai:gpt-6.2-astra"``. They override
         ``config``.
@@ -249,8 +272,8 @@ async def aestimate(
     Returns
     -------
     CostEstimate
-        The expected cost, the output folder's spend so far, and whether the run
-        would go over ``max_cost``.
+        The expected cost, the folder's accounting and whether pending work
+        requires a decision under ``max_cost``, including when history is incomplete.
 
     Raises
     ------
@@ -263,8 +286,10 @@ async def aestimate(
         If the PDF is empty, password-protected or cannot be opened.
     """
 
-    resolved = _resolve(config=config, pdf=pdf, settings=settings)
-    return await run_estimate(config=resolved)
+    with _operation(
+        config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
+    ) as resolved:
+        return await run_estimate(config=resolved)
 
 
 async def aextract(
@@ -272,6 +297,7 @@ async def aextract(
     *,
     allow_over_max_cost: bool = False,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> list[PageFile]:
     """Extract a PDF's selected pages, running or reusing the survey first.
@@ -292,6 +318,9 @@ async def aextract(
     config
         A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a mapping
         of settings.
+    recover_obscured
+        Allow or deny recovery of intentionally concealed content for this PDF.
+        Omit to use the configured digest. The default is off.
     **settings
         Settings by name, such as ``pages="1-5,8"`` or
         ``advanced={"extraction": {"concurrent_pages": 4}}``. They override
@@ -319,15 +348,19 @@ async def aextract(
     ProviderError
         If the provider rejects the upload for an invalid API key or as too large, or
         a request fails after the provider retries.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the survey's model refuses, runs out of output tokens, or never gives an
         answer that matches the survey's answer format.
     """
 
-    resolved = _resolve(config=config, pdf=pdf, settings=settings)
-    return await run_extraction_step(
-        config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
-    )
+    with _operation(
+        config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
+    ) as resolved:
+        return await run_extraction_step(
+            config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
+        )
 
 
 async def ameasure(
@@ -364,8 +397,10 @@ async def ameasure(
         If the PDF is empty, password-protected or cannot be opened.
     """
 
-    resolved = _resolve(config=config, pdf=pdf, settings=settings)
-    return await run_measure(config=resolved)
+    with _operation(
+        config=config, neutral=True, pdf=pdf, settings=settings
+    ) as resolved:
+        return await run_measure(config=resolved)
 
 
 async def aproject(
@@ -373,6 +408,7 @@ async def aproject(
     *,
     allow_over_max_cost: bool = False,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> DomainFile | None:
     """Fill the domain schema with a PDF's content, running earlier steps first.
@@ -383,7 +419,8 @@ async def aproject(
     is filled in its own request, a window, cut in parts when it is long. The model
     copies or quotes the printed text and cites the places each value comes from.
     Each window's answer is saved in ``projection/``, the answers merged in
-    ``domain.json``, and the content nothing cites in ``domain_coverage.json``. A
+    ``domain.json``, and the content ``domain.json`` leaves out or holds only in part
+    is listed in ``domain_coverage.json``. A
     window's answer is reused when its printed text, the schema, the notes and
     projection's settings are unchanged, so a run after an interruption asks only
     for the windows with no saved answer. ``document_only`` and ``schema_only`` are
@@ -401,6 +438,9 @@ async def aproject(
     config
         A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a mapping
         of settings.
+    recover_obscured
+        Allow or deny recovery of intentionally concealed content for this PDF.
+        Omit to use the configured digest. The default is off.
     **settings
         Settings by name, such as ``schema="my_schema.json"`` or
         ``advanced={"projection": {"verify": True}}``. They override ``config``.
@@ -442,6 +482,8 @@ async def aproject(
     SchemaError
         If the domain schema's model refuses, runs out of output tokens, or never
         gives a usable answer.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the survey's model refuses, runs out of output tokens, or never gives an
         answer that matches the survey's answer format.
@@ -450,10 +492,12 @@ async def aproject(
         or never gives a usable answer for a batch of texts or translations.
     """
 
-    resolved = _resolve(config=config, pdf=pdf, settings=settings)
-    return await run_projection_step(
-        config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
-    )
+    with _operation(
+        config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
+    ) as resolved:
+        return await run_projection_step(
+            config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
+        )
 
 
 async def apropose_schema(
@@ -461,6 +505,7 @@ async def apropose_schema(
     *,
     allow_over_max_cost: bool = False,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> SchemaNotesFile | None:
     """Propose a domain schema for a PDF's content, running earlier steps first.
@@ -475,12 +520,20 @@ async def apropose_schema(
     section's. The proposal is saved in ``schema/``, the schema in
     ``schema_proposed.json``, and the notes in ``schema_notes.json``. With
     ``schema`` set, or after you edit ``schema_proposed.json``, that schema is
-    checked before any request, and the model maps the document to it instead;
-    neither file is ever written. The answer and the notes are reused when the
-    document's content, the PDF, the schema and the domain schema's settings are
-    unchanged. With ``pages`` set, nothing is proposed unless the document is
+    checked before any request, and the model maps the document to it instead. The
+    file named in ``schema`` is never written. The answer and the notes are reused
+    when the document's content, the PDF, the schema and the domain schema's settings
+    are unchanged. With ``pages`` set, nothing is proposed unless the document is
     assembled, as in `aassemble`. It never pauses, writes no ``run.json`` and no
     report, and does not prompt for input.
+
+    An edited ``schema_proposed.json`` stays as it is while ``overwrite`` is off or
+    ``schema`` is set. With ``overwrite`` on and no ``schema``, the edit is not used,
+    and the new proposal replaces it even when ``pause`` is on. To keep the edit, copy
+    it to a file outside the output folder first. A new proposal with ``overwrite``
+    also needs every page extracted in the same call. With only some pages selected,
+    the call pays for the survey and those pages, returns ``None`` and leaves the
+    edit in place. Pass ``pages=None`` if the config file sets ``pages``.
 
     Parameters
     ----------
@@ -492,6 +545,9 @@ async def apropose_schema(
     config
         A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a mapping
         of settings.
+    recover_obscured
+        Allow or deny recovery of intentionally concealed content for this PDF.
+        Omit to use the configured digest. The default is off.
     **settings
         Settings by name, such as ``schema="my_schema.json"`` or
         ``advanced={"schema": {"instructions": "One record per learning outcome."}}``.
@@ -532,6 +588,8 @@ async def apropose_schema(
     SchemaError
         If the domain schema's model refuses, runs out of output tokens, or never
         gives a usable answer.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the survey's model refuses, runs out of output tokens, or never gives an
         answer that matches the survey's answer format.
@@ -540,10 +598,12 @@ async def apropose_schema(
         or never gives a usable answer for a batch of texts or translations.
     """
 
-    resolved = _resolve(config=config, pdf=pdf, settings=settings)
-    return await run_schema_step(
-        config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
-    )
+    with _operation(
+        config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
+    ) as resolved:
+        return await run_schema_step(
+            config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
+        )
 
 
 async def arun(
@@ -551,6 +611,7 @@ async def arun(
     *,
     allow_over_max_cost: bool = False,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> RunResult:
     """Run pydelity on a PDF.
@@ -592,6 +653,9 @@ async def arun(
     config
         A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a mapping
         of settings.
+    recover_obscured
+        Allow or deny recovery of intentionally concealed content for this PDF.
+        Omit to use the configured digest. The default is off.
     **settings
         Settings by name, such as ``model="openai:gpt-6.2-astra"``, ``pages="1-5"``,
         ``pause=False`` or ``advanced={"survey": {"effort": "medium"}}``. They
@@ -602,7 +666,7 @@ async def arun(
     RunResult
         The run's record, facts, survey, selected pages' page files, verdict files,
         document, domain schema notes, filled domain, coverage report and the
-        output folder's ledger.
+        output folder's ledger and accounting, including any unresolved charges.
 
     Raises
     ------
@@ -636,6 +700,8 @@ async def arun(
     SchemaError
         If the domain schema's model refuses, runs out of output tokens, or never
         gives a usable answer.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the model refuses, runs out of output tokens, or never gives an answer that
         matches the survey's answer format.
@@ -649,6 +715,7 @@ async def arun(
         config=config,
         confirm=None,
         decide_over_max_cost=_fixed_decision(allow_over_max_cost),
+        recover_obscured=recover_obscured,
         **settings,
     )
 
@@ -659,6 +726,7 @@ async def arun_with_questions(
     config: ConfigSource | None = None,
     confirm: SpendConfirmation | None,
     decide_over_max_cost: OverMaxCostDecision,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> RunResult:
     """Run pydelity on a PDF, calling the given functions to ask before spending.
@@ -674,11 +742,14 @@ async def arun_with_questions(
         A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a mapping
         of settings.
     confirm
-        Called with the cost estimate; returns whether to continue. ``None``
-        continues without asking.
+        Called at most once before spending. An initial decision to exceed
+        the limit also covers the plan. ``None`` accepts the plan without asking.
     decide_over_max_cost
         Called with the warning's details when the run could exceed ``max_cost``;
         returns whether to continue.
+    recover_obscured
+        Allow or deny recovery of intentionally concealed content for this PDF.
+        Omit to use the configured digest. The default is off.
     **settings
         Settings by name. They override ``config``.
 
@@ -687,7 +758,7 @@ async def arun_with_questions(
     RunResult
         The run's record, facts, survey, selected pages' page files, verdict files,
         document, domain schema notes, filled domain, coverage report and the
-        output folder's ledger.
+        output folder's ledger and accounting, including any unresolved charges.
 
     Raises
     ------
@@ -722,7 +793,7 @@ async def arun_with_questions(
         If the domain schema's model refuses, runs out of output tokens, or never
         gives a usable answer.
     SpendDeclinedError
-        If ``confirm`` answers no.
+        If ``confirm`` declines or a request falls outside the selected work.
     SurveyError
         If the model refuses, runs out of output tokens, or never gives an answer that
         matches the survey's answer format.
@@ -731,10 +802,12 @@ async def arun_with_questions(
         answer for a batch of texts or translations.
     """
 
-    resolved = _resolve(config=config, pdf=pdf, settings=settings)
-    return await run_pipeline(
-        config=resolved, confirm=confirm, decide_over_max_cost=decide_over_max_cost
-    )
+    with _operation(
+        config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
+    ) as resolved:
+        return await run_pipeline(
+            config=resolved, confirm=confirm, decide_over_max_cost=decide_over_max_cost
+        )
 
 
 async def asurvey(
@@ -782,15 +855,19 @@ async def asurvey(
     ProviderError
         If the provider rejects the upload for an invalid API key or as too large, or
         a request fails after the provider retries.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the model refuses, runs out of output tokens, or never gives an answer that
         matches the survey's answer format.
     """
 
-    resolved = _resolve(config=config, pdf=pdf, settings=settings)
-    return await run_survey_step(
-        config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
-    )
+    with _operation(
+        config=config, neutral=True, pdf=pdf, settings=settings
+    ) as resolved:
+        return await run_survey_step(
+            config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
+        )
 
 
 async def atranslate(
@@ -798,6 +875,7 @@ async def atranslate(
     *,
     allow_over_max_cost: bool = False,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> DocumentFile | None:
     """Translate a PDF's assembled text, running earlier steps first.
@@ -823,6 +901,9 @@ async def atranslate(
     config
         A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a mapping
         of settings.
+    recover_obscured
+        Allow or deny recovery of intentionally concealed content for this PDF.
+        Omit to use the configured digest. The default is off.
     **settings
         Settings by name, such as ``translate_to="fr"`` or
         ``advanced={"translation": {"instructions": "Keep product names."}}``. They
@@ -859,6 +940,8 @@ async def atranslate(
     ProviderError
         If the provider rejects the upload for an invalid API key or as too large, or
         a request fails after the provider retries.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the survey's model refuses, runs out of output tokens, or never gives an
         answer that matches the survey's answer format.
@@ -867,10 +950,12 @@ async def atranslate(
         answer for a batch of texts or translations.
     """
 
-    resolved = _resolve(config=config, pdf=pdf, settings=settings)
-    return await run_translation_step(
-        config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
-    )
+    with _operation(
+        config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
+    ) as resolved:
+        return await run_translation_step(
+            config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
+        )
 
 
 async def averify_breaks(
@@ -878,6 +963,7 @@ async def averify_breaks(
     *,
     allow_over_max_cost: bool = False,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> list[BreakFile]:
     """Verify the breaks between a PDF's pages, running or reusing earlier steps first.
@@ -903,6 +989,9 @@ async def averify_breaks(
     config
         A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a mapping
         of settings.
+    recover_obscured
+        Allow or deny recovery of intentionally concealed content for this PDF.
+        Omit to use the configured digest. The default is off.
     **settings
         Settings by name, such as ``verify=True`` or
         ``advanced={"page_breaks": {"concurrent_breaks": 4}}``. They override
@@ -934,15 +1023,19 @@ async def averify_breaks(
     ProviderError
         If the provider rejects the upload for an invalid API key or as too large, or
         a request fails after the provider retries.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the survey's model refuses, runs out of output tokens, or never gives an
         answer that matches the survey's answer format.
     """
 
-    resolved = _resolve(config=config, pdf=pdf, settings=settings)
-    return await run_page_breaks_step(
-        config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
-    )
+    with _operation(
+        config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
+    ) as resolved:
+        return await run_page_breaks_step(
+            config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
+        )
 
 
 def assemble(
@@ -950,6 +1043,7 @@ def assemble(
     *,
     allow_over_max_cost: bool = False,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> DocumentFile | None:
     """Assemble a PDF as one document (the sync version of `aassemble`).
@@ -964,6 +1058,9 @@ def assemble(
     config
         A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a mapping
         of settings.
+    recover_obscured
+        Allow or deny recovery of intentionally concealed content for this PDF.
+        Omit to use the configured digest. The default is off.
     **settings
         Settings by name. They override ``config``.
 
@@ -999,6 +1096,8 @@ def assemble(
     RuntimeError
         If called while an event loop is running, as in Jupyter or async code. Use
         ``await pydelity.aassemble(...)`` there instead.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the survey's model refuses, runs out of output tokens, or never gives an
         answer that matches the survey's answer format.
@@ -1009,6 +1108,7 @@ def assemble(
         allow_over_max_cost=allow_over_max_cost,
         config=config,
         pdf=pdf,
+        recover_obscured=recover_obscured,
         **settings,
     )
 
@@ -1017,9 +1117,14 @@ def estimate(
     pdf: str | os.PathLike[str] | None = None,
     *,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> CostEstimate:
     """Estimate what a run on a PDF would cost (the sync version of `aestimate`).
+
+    Each step lists its ``planned_requests``, including check retries. If more
+    invocations are possible, ``requests_max`` is ``None``. The ``conditions`` list
+    explains what can change. The estimate does not authorize spending.
 
     Parameters
     ----------
@@ -1028,14 +1133,17 @@ def estimate(
     config
         A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a mapping
         of settings.
+    recover_obscured
+        Allow or deny recovery of intentionally concealed content for this PDF.
+        Omit to use the configured digest. The default is off.
     **settings
         Settings by name. They override ``config``.
 
     Returns
     -------
     CostEstimate
-        The expected cost, the output folder's spend so far, and whether the run
-        would go over ``max_cost``.
+        The expected cost, the folder's accounting and whether pending work
+        requires a decision under ``max_cost``, including when history is incomplete.
 
     Raises
     ------
@@ -1051,7 +1159,9 @@ def estimate(
         ``await pydelity.aestimate(...)`` there instead.
     """
 
-    return run_sync(aestimate, config=config, pdf=pdf, **settings)
+    return run_sync(
+        aestimate, config=config, pdf=pdf, recover_obscured=recover_obscured, **settings
+    )
 
 
 def extract(
@@ -1059,6 +1169,7 @@ def extract(
     *,
     allow_over_max_cost: bool = False,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> list[PageFile]:
     """Extract a PDF's selected pages (the sync version of `aextract`).
@@ -1073,6 +1184,9 @@ def extract(
     config
         A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a mapping
         of settings.
+    recover_obscured
+        Allow or deny recovery of intentionally concealed content for this PDF.
+        Omit to use the configured digest. The default is off.
     **settings
         Settings by name. They override ``config``.
 
@@ -1101,6 +1215,8 @@ def extract(
     RuntimeError
         If called while an event loop is running, as in Jupyter or async code. Use
         ``await pydelity.aextract(...)`` there instead.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the survey's model refuses, runs out of output tokens, or never gives an
         answer that matches the survey's answer format.
@@ -1111,15 +1227,21 @@ def extract(
         allow_over_max_cost=allow_over_max_cost,
         config=config,
         pdf=pdf,
+        recover_obscured=recover_obscured,
         **settings,
     )
 
 
-def load(output_dir: str | os.PathLike[str]) -> RunResult:
+def load(
+    output_dir: str | os.PathLike[str], *, recover_obscured: str | None = None
+) -> RunResult:
     """Read an output folder back as Python objects.
 
     It calls no model, needs no API key and writes nothing, so it works anywhere,
-    including in a running event loop.
+    including in a running event loop. It checks the published results against
+    their recorded inputs. It withholds results and dependent records when
+    that evidence is incomplete or a new request is needed. Use `estimate` with
+    the PDF and intended settings to check what a new run would reuse.
 
     Parameters
     ----------
@@ -1127,10 +1249,17 @@ def load(output_dir: str | os.PathLike[str]) -> RunResult:
         The output folder of an earlier `run`, `project`, `propose_schema`,
         `assemble`, `verify_breaks`, `extract`, `survey` or `measure`.
 
+    recover_obscured
+        The matching SHA-256 to read authorized results from the root or child.
+
     Returns
     -------
     RunResult
-        The folder's ``run.json``, ``pdf_facts.json``, ``pdf_survey.json``,
+        The folder's accounting is available even without ``run.json``.
+        The ledger lists confirmed responses only. Missing amounts and
+        unresolved attempts appear separately in ``accounting``.
+
+        The result includes ``run.json``, ``pdf_facts.json``, ``pdf_survey.json``,
         ``cost.jsonl``, the page files in ``pages/`` made from the PDF in
         ``pdf_facts.json``, in page order, the verdict files in ``page_breaks/``
         made from that PDF and from two of those page files as written, in break
@@ -1153,7 +1282,7 @@ def load(output_dir: str | os.PathLike[str]) -> RunResult:
         folder's PDF names a figure image that is missing.
     """
 
-    return load_run(Path(output_dir))
+    return load_run(Path(output_dir), recover_obscured=recover_obscured)
 
 
 def measure(
@@ -1198,6 +1327,7 @@ def project(
     *,
     allow_over_max_cost: bool = False,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> DomainFile | None:
     """Fill a PDF's domain schema (the sync version of `aproject`).
@@ -1212,6 +1342,9 @@ def project(
     config
         A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a mapping
         of settings.
+    recover_obscured
+        Allow or deny recovery of intentionally concealed content for this PDF.
+        Omit to use the configured digest. The default is off.
     **settings
         Settings by name. They override ``config``.
 
@@ -1255,6 +1388,8 @@ def project(
     SchemaError
         If the domain schema's model refuses, runs out of output tokens, or never
         gives a usable answer.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the survey's model refuses, runs out of output tokens, or never gives an
         answer that matches the survey's answer format.
@@ -1268,6 +1403,7 @@ def project(
         allow_over_max_cost=allow_over_max_cost,
         config=config,
         pdf=pdf,
+        recover_obscured=recover_obscured,
         **settings,
     )
 
@@ -1277,6 +1413,7 @@ def propose_schema(
     *,
     allow_over_max_cost: bool = False,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> SchemaNotesFile | None:
     """Propose a PDF's domain schema (the sync version of `apropose_schema`).
@@ -1291,6 +1428,9 @@ def propose_schema(
     config
         A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a mapping
         of settings.
+    recover_obscured
+        Allow or deny recovery of intentionally concealed content for this PDF.
+        Omit to use the configured digest. The default is off.
     **settings
         Settings by name. They override ``config``.
 
@@ -1332,6 +1472,8 @@ def propose_schema(
     SchemaError
         If the domain schema's model refuses, runs out of output tokens, or never
         gives a usable answer.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the survey's model refuses, runs out of output tokens, or never gives an
         answer that matches the survey's answer format.
@@ -1345,6 +1487,7 @@ def propose_schema(
         allow_over_max_cost=allow_over_max_cost,
         config=config,
         pdf=pdf,
+        recover_obscured=recover_obscured,
         **settings,
     )
 
@@ -1354,6 +1497,7 @@ def run(
     *,
     allow_over_max_cost: bool = False,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> RunResult:
     """Run pydelity on a PDF (the sync version of `arun`).
@@ -1368,6 +1512,9 @@ def run(
     config
         A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a mapping
         of settings.
+    recover_obscured
+        Allow or deny recovery of intentionally concealed content for this PDF.
+        Omit to use the configured digest. The default is off.
     **settings
         Settings by name, such as ``model="openai:gpt-6.2-astra"``, ``pages="1-5"``,
         ``pause=False`` or ``advanced={"survey": {"effort": "medium"}}``. They
@@ -1378,7 +1525,7 @@ def run(
     RunResult
         The run's record, facts, survey, selected pages' page files, verdict files,
         document, domain schema notes, filled domain, coverage report and the
-        output folder's ledger.
+        output folder's ledger and accounting, including any unresolved charges.
 
     Raises
     ------
@@ -1415,6 +1562,8 @@ def run(
     SchemaError
         If the domain schema's model refuses, runs out of output tokens, or never
         gives a usable answer.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the model refuses, runs out of output tokens, or never gives an answer that
         matches the survey's answer format.
@@ -1428,6 +1577,7 @@ def run(
         allow_over_max_cost=allow_over_max_cost,
         config=config,
         pdf=pdf,
+        recover_obscured=recover_obscured,
         **settings,
     )
 
@@ -1476,6 +1626,8 @@ def survey(
     RuntimeError
         If called while an event loop is running, as in Jupyter or async code. Use
         ``await pydelity.asurvey(...)`` there instead.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the model refuses, runs out of output tokens, or never gives an answer that
         matches the survey's answer format.
@@ -1495,6 +1647,7 @@ def translate(
     *,
     allow_over_max_cost: bool = False,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> DocumentFile | None:
     """Translate a PDF's assembled text (the sync version of `atranslate`).
@@ -1509,6 +1662,9 @@ def translate(
     config
         A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a mapping
         of settings.
+    recover_obscured
+        Allow or deny recovery of intentionally concealed content for this PDF.
+        Omit to use the configured digest. The default is off.
     **settings
         Settings by name. They override ``config``.
 
@@ -1546,6 +1702,8 @@ def translate(
     RuntimeError
         If called while an event loop is running, as in Jupyter or async code. Use
         ``await pydelity.atranslate(...)`` there instead.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the survey's model refuses, runs out of output tokens, or never gives an
         answer that matches the survey's answer format.
@@ -1559,6 +1717,7 @@ def translate(
         allow_over_max_cost=allow_over_max_cost,
         config=config,
         pdf=pdf,
+        recover_obscured=recover_obscured,
         **settings,
     )
 
@@ -1568,6 +1727,7 @@ def verify_breaks(
     *,
     allow_over_max_cost: bool = False,
     config: ConfigSource | None = None,
+    recover_obscured: bool | None = None,
     **settings: object,
 ) -> list[BreakFile]:
     """Verify the breaks between a PDF's pages (the sync version of `averify_breaks`).
@@ -1582,6 +1742,9 @@ def verify_breaks(
     config
         A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a mapping
         of settings.
+    recover_obscured
+        Allow or deny recovery of intentionally concealed content for this PDF.
+        Omit to use the configured digest. The default is off.
     **settings
         Settings by name. They override ``config``.
 
@@ -1614,6 +1777,8 @@ def verify_breaks(
     RuntimeError
         If called while an event loop is running, as in Jupyter or async code. Use
         ``await pydelity.averify_breaks(...)`` there instead.
+    SpendDeclinedError
+        If a request falls outside the selected work for this call.
     SurveyError
         If the survey's model refuses, runs out of output tokens, or never gives an
         answer that matches the survey's answer format.
@@ -1624,5 +1789,6 @@ def verify_breaks(
         allow_over_max_cost=allow_over_max_cost,
         config=config,
         pdf=pdf,
+        recover_obscured=recover_obscured,
         **settings,
     )

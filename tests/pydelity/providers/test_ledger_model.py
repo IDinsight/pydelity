@@ -13,11 +13,10 @@ from pathlib import Path
 # Third Party Library
 import pytest
 
-from pydantic_ai.exceptions import ModelHTTPError
-
 # Package Library
 import pydelity
 
+from pydelity.costs.pricing import GENAI_PRICES_SOURCE
 from pydelity.errors import ProviderError
 from tests.fixtures.mock_providers import MockProviders
 
@@ -84,16 +83,18 @@ def test_a_request_is_sent_at_most_one_plus_the_retry_setting_times(
     assert pydelity.load("out").ledger == []
 
 
-def test_a_request_the_provider_rejects_is_sent_once_and_raises_its_message(
+def test_a_request_the_provider_rejects_is_sent_once_and_keeps_its_message_apart(
     mock_providers: Callable[..., MockProviders],
     pdf_path: Callable[[str], Path],
     survey_answer: Callable[..., dict],
 ) -> None:
-    """A 400 is not retried; `ProviderError` keeps the message and the SDK error.
+    """A 400 is not retried, and only the error's own field holds the message.
 
-    The message names the context window, but the provider's error is not the one
-    for a request too long for it, so the survey does not try page ranges. The run
-    is recorded as failed and every file in the folder still loads.
+    The provider's message could quote the PDF. The error's text, its cause and
+    ``run.json`` leave it out. The message names the context window, but the
+    provider's error is not the one for a request too long for it, so the survey
+    does not try page ranges. The run is recorded as failed and every file in the
+    folder still loads.
     """
 
     mock = mock_providers(answers=[survey_answer()])
@@ -113,12 +114,14 @@ def test_a_request_the_provider_rejects_is_sent_once_and_raises_its_message(
         error.context_window_exceeded,
     ) == (400, False, None, False)
     assert (error.provider, error.model) == ("anthropic", "claude-opus-5-5")
-    assert isinstance(error.__cause__, ModelHTTPError)
+    assert rejection not in str(error)
+    assert error.__cause__ is None
     loaded = pydelity.load("out")
     assert loaded.record is not None
     assert loaded.record.status == "failed"
     assert loaded.record.error is not None
-    assert rejection in loaded.record.error
+    assert "HTTP 400 (Bad Request)" in loaded.record.error
+    assert rejection not in Path("out/run.json").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize(
@@ -190,6 +193,83 @@ def test_every_step_and_its_verifier_run_on_a_gemini_model_at_its_thinking_level
     ledger = pydelity.load("out").ledger
     assert len(ledger) == len(requests)
     assert {(line.provider, line.model) for line in ledger} == {("google", model)}
+    assert all(line.cost_usd is not None and line.cost_usd > 0 for line in ledger)
+
+
+def test_every_step_and_its_verifier_run_on_gpt_6_3_astra_and_are_priced(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    survey_verdict: Callable[..., dict],
+) -> None:
+    """Every request of every step goes to GPT-6.3 Astra and is priced upstream.
+
+    Each request sends the effort setting with automatic reasoning context and asks
+    for an answer schema. Only the domain schema and projection answers, and their
+    verifiers' answers, have ``strict`` off. The PDF is uploaded once, and the
+    requests that read it cite the upload. ``cost.jsonl`` prices each request from
+    the installed price data, and the run records no warning.
+    """
+
+    mock = mock_providers(**canned_answers(_SCAN), survey_verdicts=[survey_verdict()])
+
+    result = pydelity.run(
+        pdf_path(_SCAN),
+        advanced={step: {"effort": "low"} for step in _STEPS},
+        model="openai:gpt-6.3-astra",
+        output_dir="out",
+        pause=False,
+        translate_to="fr",
+        verify=True,
+    )
+
+    assert result.record is not None
+    assert result.record.status == "completed"
+    assert result.record.warnings == []
+    requests = [request for request in mock.requests if request.route == "model"]
+    assert {
+        (request.provider, request.path, request.status) for request in requests
+    } == {("openai", "/openai/v1/responses", 200)}
+    assert {str(request.agent) for request in requests} == {
+        "None",
+        "extractor",
+        "outliner",
+        "projector",
+        "proposer",
+        "simplifier",
+        "surveyor",
+        "translator",
+        "verifier",
+    }
+    reading_the_pdf = set()
+    for request in requests:
+        assert request.body["model"] == "gpt-6.3-astra"
+        assert request.body["reasoning"] == {"context": "auto", "effort": "low"}
+        text, messages = request.body["text"], request.body["input"]
+        assert isinstance(text, dict)
+        assert isinstance(messages, list)
+        answer_format = text["format"]
+        assert answer_format["type"] == "json_schema"
+        free_form = {request.agent, request.reviews} & {"projector", "proposer"}
+        assert answer_format["strict"] is not free_form
+        parts = [
+            part["type"]
+            for message in messages
+            if isinstance(message.get("content"), list)
+            for part in message["content"]
+        ]
+        if "input_file" in parts:
+            reading_the_pdf.add(str(request.agent))
+    assert reading_the_pdf == {"outliner", "proposer", "surveyor", "verifier"}
+    uploads = [request for request in mock.requests if request.route == "upload"]
+    assert [(request.provider, request.path) for request in uploads] == [
+        ("openai", "/openai/v1/files")
+    ]
+    ledger = pydelity.load("out").ledger
+    assert len(ledger) == len(requests)
+    assert {(line.provider, line.model, line.price_source) for line in ledger} == {
+        ("openai", "gpt-6.3-astra", GENAI_PRICES_SOURCE)
+    }
     assert all(line.cost_usd is not None and line.cost_usd > 0 for line in ledger)
 
 

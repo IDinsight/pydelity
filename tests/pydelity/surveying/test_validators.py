@@ -135,18 +135,20 @@ def test_artifacts_check_finds_missing_repeated_and_unknown_line_ids(
     """C5 needs every repeated line ID exactly once, and no ID the facts lack."""
 
     facts = facts_of(_PDF)
-    assert [line.id for line in facts.repeated_lines] == [f"R{n}" for n in range(1, 9)]
+    ids = [line.id for line in facts.repeated_lines]
+    assert ids == [f"R{n}" for n in range(1, len(ids) + 1)]
+    assert len(ids) >= 3
+    unknown = f"R{len(ids) + 1}"
     artifacts = [
         {
             "description": "Running header",
             "id": "A1",
             "position": "top",
-            "repeated_line_ids": ["R1", "R2", "R9"],
+            "repeated_line_ids": ["R1", "R2", unknown],
         }
     ]
     content = [
-        {"reason": "Heading", "repeated_line_id": line_id}
-        for line_id in ["R2", "R3", "R4", "R5", "R6", "R7"]
+        {"reason": "Heading", "repeated_line_id": line_id} for line_id in ids[1:-1]
     ]
     answer = SurveyAnswer.model_validate(
         survey_answer(facts, artifacts=artifacts, non_artifact_lines=content)
@@ -156,11 +158,11 @@ def test_artifacts_check_finds_missing_repeated_and_unknown_line_ids(
 
     assert [failure.details for failure in failures] == [
         {"proposed": 2, "repeated_line_id": "R2"},
-        {"proposed": 0, "repeated_line_id": "R8"},
-        {"proposed": "R9"},
+        {"proposed": 0, "repeated_line_id": ids[-1]},
+        {"proposed": unknown},
     ]
-    assert "R8" in failures[1].message
-    assert facts.repeated_lines[7].text in failures[1].message
+    assert ids[-1] in failures[1].message
+    assert facts.repeated_lines[-1].text in failures[1].message
 
 
 def test_labels_check_finds_empty_repeated_kindless_and_unknown_labels(

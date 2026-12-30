@@ -31,17 +31,22 @@ pydelity document.pdf -l en -l ar
 
 pydelity first opens and measures the PDF. Then it estimates what the model
 requests will cost and asks before sending anything. For a 2-page scanned tax
-form, the output looked like this:
+form, the output included these lines:
 
 ```text
-16:04:47 | INFO     | Survey cost estimate: about $0.24 (up to 3 requests to anthropic:claude-opus-5-5)
-16:04:47 | INFO     | Spent so far in this output folder: $0.00; max_cost: not set
-Go ahead with the model requests? [y/N]:
+19:43:42 | INFO     | Survey cost estimate: about $0.25 (3 planned requests to anthropic:claude-opus-5-5, conditional)
+19:43:42 | INFO     | A missing upload can require resending the PDF and repeating the request.
+19:43:42 | INFO     | Requests that exceed the context window can split into page ranges.
+19:43:42 | INFO     | Expected cost of pending requests is about $0.25.
+19:43:42 | INFO     | Spent so far in this output folder: $0.00; max_cost: not set
+This includes the conditional work shown for this run. Go ahead with the model requests? [y/N]:
 ```
 
-The estimate gives a likely cost and the most requests the survey could send,
-counting each time an answer could be sent back to fix problems. It is a rough
-guide, and real costs can differ.
+The estimate gives a likely cost and counts the requests the survey plans,
+including each time an answer could be sent back to fix problems. `conditional`
+means the count can grow, for the reasons on the lines below it. A step whose
+count can't grow says `up to` and the most requests it could send. The likely
+cost is a rough guide, and real costs can differ.
 
 - Type `y` and press Enter to go ahead.
 - Press Enter, or type `n`, to stop. Nothing is sent and nothing is spent. The
@@ -49,6 +54,12 @@ guide, and real costs can differ.
 
 To skip the question, for example in a script, add `--yes`. To cap what a PDF
 may cost, see [Control costs](../../guides/costs/).
+
+The output also starts with a notice that recovery of concealed content is off.
+The survey still sends the original PDF, with anything hidden in it, to the
+provider. pydelity doesn't find or remove redactions, so read
+[Covered and concealed content](../../guides/page-extraction/#covered-and-concealed-content)
+before you run a PDF that has any.
 
 ## Wait for the survey
 
@@ -74,9 +85,10 @@ The results go to `pydelity-output/<PDF name>/` in the current folder, so
 Open `report.html` in a browser. It shows the run and its cost, the review
 issues, the survey's results, the measured facts and each page with the model's
 regions and any form fields drawn on it. Page extraction relies on the survey's
-rotation, writing direction and labels for every page, so check those and the
-review issues before you go on. [Read the outputs](../../guides/outputs/)
-explains what to look for.
+rotation, writing direction and labels for every page, and every later step
+builds on the page files. A mistake here can reach all of them, so check the
+survey and the review issues before you go on.
+[Read the outputs](../../guides/outputs/) explains what to look for.
 
 ## Extract the pages
 
@@ -90,7 +102,7 @@ pydelity reuses the survey, estimates page extraction and asks again. For the
 same form:
 
 ```text
-16:04:48 | INFO     | Extraction cost estimate: about $0.27 (2 pages, up to 6 requests to anthropic:claude-opus-5-5)
+19:43:46 | INFO     | Extraction cost estimate: about $0.32 (2 pages, up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
 It also shows what the folder has spent so far, then asks the same question.
@@ -113,8 +125,9 @@ Paused after page extraction wrote new page files. Check pages/ and report.html,
 ```
 
 Reload `report.html`. Each extracted page now shows its items as numbered boxes
-in reading order, beside a list of the items with their content. Page-break
-verification names these items in its verdicts, so check them before you go on.
+in reading order, beside a list of the items with their content. Compare them
+with the PDF before you go on. Later steps work from these items, so text that
+is missing here is missing from everything after it.
 
 ## Verify the page breaks
 
@@ -133,8 +146,8 @@ skips this step and says which pages are missing. See
 [Verify page breaks](../../guides/page-breaks/).
 
 When the run ends, it prints a summary: how the run ended, what each step did
-and cost, how many review issues it found with the first few listed, and the
-files it wrote. It stops before assembly:
+and cost, how many review issues each check found, where the first 10 are, and
+the files it wrote. It stops before assembly:
 
 ```text
 Paused after page-break verification wrote new verdict files. Check page_breaks/ and report.html, then run pydelity again to assemble the document, or pass --no-pause (pause=False in Python) to run every step at once.
@@ -157,7 +170,7 @@ pydelity reuses the survey, the page files and the verdicts, estimates assembly
 and asks again. For the same form:
 
 ```text
-16:04:50 | INFO     | Assembly cost estimate: about $0.10 (up to 6 requests to anthropic:claude-opus-5-5)
+19:43:52 | INFO     | Assembly cost estimate: about $0.10 (6 planned requests to anthropic:claude-opus-5-5, conditional)
 ```
 
 Assembly joins the pages into `document.json`, the whole PDF as one document in
@@ -188,7 +201,7 @@ pydelity document.pdf --translate-to fr
 pydelity reuses the document and translates it, after its own estimate:
 
 ```text
-16:04:51 | INFO     | Translation cost estimate: about $0.20 (up to 6 requests to anthropic:claude-opus-5-5)
+19:43:54 | INFO     | Translation cost estimate: about $0.20 (6 planned requests to anthropic:claude-opus-5-5, conditional)
 ```
 
 If you add `--translate-to` on the run that assembles the document, that run
@@ -210,7 +223,7 @@ pydelity document.pdf
 pydelity reuses the document, estimates the domain schema and asks again:
 
 ```text
-16:04:52 | INFO     | Domain schema cost estimate: about $0.36 (up to 3 requests to anthropic:claude-opus-5-5)
+19:43:56 | INFO     | Domain schema cost estimate: about $0.37 (3 planned requests to anthropic:claude-opus-5-5, conditional)
 ```
 
 The model reads the PDF and the document and proposes a JSON Schema for the
@@ -218,9 +231,10 @@ PDF's content: the kinds of record it holds and their fields. pydelity saves it
 as `schema_proposed.json`. `schema_notes.json` says where the document's content
 goes in the schema: each section of the outline, the text before the first
 heading, and each table, list or box that goes somewhere other than its section.
-You can edit `schema_proposed.json`, and later runs keep your edit, or give your
-own schema with `--schema`. To stop once `document.json` is written, add
-`--document-only`. See [Make the domain schema](../../guides/domain-schema/).
+You can edit `schema_proposed.json`, and later runs without `--overwrite` keep
+your edit, or give your own schema with `--schema`. To stop once `document.json`
+is written, add `--document-only`. See
+[Make the domain schema](../../guides/domain-schema/).
 
 When the domain schema is done, the run stops again, before projection:
 
@@ -243,54 +257,64 @@ pydelity document.pdf
 pydelity reuses the schema, estimates projection and asks again:
 
 ```text
-16:04:53 | INFO     | Projection cost estimate: about $0.09 (up to 3 requests to anthropic:claude-opus-5-5)
+19:43:58 | INFO     | Projection cost estimate: about $0.11 (up to 3 requests to anthropic:claude-opus-5-5)
 ```
 
 Projection sends the document's text, one top-level section at a time, and the
 model fills the schema with it. It copies or quotes the printed text and cites
 the places each value comes from. pydelity writes the result to `domain.json`,
-with the places and pages each object came from, and lists the content that
-nothing cites in `domain_coverage.json`. To stop once the domain schema is made,
-add `--schema-only`. See [Fill the domain schema](../../guides/projection/).
+with the places and pages each object came from. `domain_coverage.json` lists
+the content of `document.json` that `domain.json` leaves out or holds only in
+part. To stop once the domain schema is made, add `--schema-only`. See
+[Fill the domain schema](../../guides/projection/).
 
 ## Find the results
 
 The output folder now holds:
 
-| File                   | What it holds                                                         |
-| ---------------------- | --------------------------------------------------------------------- |
-| `report.html`          | The results as a page to open in a browser                            |
-| `document.json`        | The whole PDF as one document in reading order                        |
-| `pages/`               | One page file per extracted page, such as `pages/0000.json`           |
-| `page_breaks/`         | One verdict file per page break, such as `page_breaks/0000-0001.json` |
-| `assembly/`            | Assembly's model answers, which later runs reuse                      |
-| `translation/`         | Translation's model answers, when you translate                       |
-| `schema_proposed.json` | The domain schema the model proposed, which you can edit              |
-| `schema_notes.json`    | Where the document's content goes in the domain schema                |
-| `schema/`              | The domain schema's model answers, which later runs reuse             |
-| `domain.json`          | The domain schema filled with the document's content                  |
-| `domain_coverage.json` | The document's content that nothing in `domain.json` cites            |
-| `projection/`          | Projection's model answers, which later runs reuse                    |
-| `figures/`             | An image of each figure the pages hold                                |
-| `pdf_facts.json`       | What pydelity measured in the PDF before calling a model              |
-| `pdf_survey.json`      | The survey's checked answer: page numbers, rotation, regions          |
-| `run.json`             | How the run went, its settings, cost, warnings and review issues      |
-| `cost.jsonl`           | One line per model request, with its tokens and cost                  |
-| `uploads.json`         | The PDF's upload to the provider, so later runs can reuse it          |
-| `report/pages/`        | The page images the report shows                                      |
+| File                   | What it holds                                                                      |
+| ---------------------- | ---------------------------------------------------------------------------------- |
+| `report.html`          | The results as a page to open in a browser                                         |
+| `document.json`        | The whole PDF as one document in reading order                                     |
+| `pages/`               | One page file per extracted page, such as `pages/0000.json`                        |
+| `page_breaks/`         | One verdict file per page break, such as `page_breaks/0000-0001.json`              |
+| `assembly/`            | Assembly's model answers, which later runs reuse                                   |
+| `translation/`         | Translation's model answers, when you translate                                    |
+| `schema_proposed.json` | The domain schema the model proposed, which you can edit                           |
+| `schema_notes.json`    | Where the document's content goes in the domain schema                             |
+| `schema/`              | The domain schema's model answers, which later runs reuse                          |
+| `domain.json`          | The domain schema filled with the document's content                               |
+| `domain_coverage.json` | The content of `document.json` that `domain.json` leaves out or holds only in part |
+| `projection/`          | Projection's model answers, which later runs reuse                                 |
+| `figures/`             | An image of each figure the pages hold                                             |
+| `pdf_facts.json`       | What pydelity measured in the PDF before calling a model                           |
+| `pdf_survey.json`      | The survey's checked answer: page numbers, rotation, regions                       |
+| `run.json`             | How the run went, its settings, cost, warnings and review issues                   |
+| `cost.jsonl`           | One line per model response, with its tokens and cost                              |
+| `cost_state.json`      | Each model request sent and whether its cost is known                              |
+| `current.json`         | Which files hold current results. Don't edit or delete it                          |
+| `uploads.json`         | The PDF's upload to the provider, so later runs can reuse it                       |
+| `report/`              | The page images the report shows                                                   |
 
 Reload `report.html`. Its Document section shows the outline and each unit in
 reading order, with its plain version and translation, its Domain schema section
 shows the schema and where the document's content goes in it, and its Projection
-section shows the filled domain and the content left uncited. Start with the
+section shows the filled domain and the content it leaves out. Start with the
 review issues. Each one links to its page, item, page break or unit.
-[Read the outputs](../../guides/outputs/) explains each file and what to check.
+
+A short review list, or none, doesn't mean that the results are right. Where
+accuracy matters, compare the extracted text, the citations and the review
+issues with the original PDF. See
+[Check the results against the PDF](../../guides/outputs/#check-the-results-against-the-pdf).
+[Read the outputs](../../guides/outputs/) explains each file.
 
 ## Run it again
 
 Running the same command again reuses the survey, every page file, every
 verdict, `document.json`, the domain schema and `domain.json` and costs nothing,
-as long as the PDF and the settings that affect them are unchanged.
+as long as the PDF and the settings that affect them are unchanged. If a run
+stops partway, the same command goes on from what was saved. Don't add
+`--overwrite` for this, since it pays for every step again.
 [Rerun and resume](../../guides/reruns/) explains when pydelity redoes a step, a
 page, a page break or an answer.
 

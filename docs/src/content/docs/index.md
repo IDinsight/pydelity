@@ -33,7 +33,7 @@ models. It works in steps:
 - **Projection** fills the domain schema with the document's content in
   `domain.json`. Each object in it cites the places in `document.json`, and the
   pages, that its content came from. A coverage report lists the content that
-  nothing in `domain.json` cites.
+  `domain.json` leaves out or holds only in part.
 
 Each step has an optional verifier, a second request to the same model. For the
 survey and page extraction, it reviews the step's answer against the PDF and may
@@ -43,6 +43,24 @@ the review list. For assembly, translation, the domain schema and projection, it
 reviews each answer and may correct it. Verifiers are off unless you turn them
 on, because each one adds cost. Every step keeps a list of things for a person
 to review.
+
+## Check what you rely on
+
+The model decides what the content means, how it is grouped, its reading order
+and its schema. Code prepares what the model sees, keeps the text and sources of
+the answers it accepts, and checks that they are consistent. It can't tell
+whether the model read the PDF correctly.
+
+- Two runs with the same PDF and settings can give different results. The
+  survey's decisions affect every step after it.
+- What pydelity measures in the PDF is a hint for the model, and a verifier is a
+  second chance to find mistakes. Neither guarantees a correct result.
+- A coverage report with no gaps compares `domain.json` with `document.json`
+  only. Content that page extraction missed never shows in it.
+
+Where accuracy matters, compare the original PDF with the extracted content, the
+citations and the review issues. See
+[How far to trust the results](guides/outputs/#how-far-to-trust-the-results).
 
 ## Quickstart
 
@@ -100,10 +118,11 @@ to review.
 13. Run the same command a sixth time to fill the domain schema. pydelity reuses
     the schema, shows what projection will likely cost and asks again. It writes
     `domain.json`, the schema filled with the document's content, and
-    `domain_coverage.json`, which lists the content that nothing cites.
+    `domain_coverage.json`, which lists the content that `domain.json` leaves
+    out or holds only in part.
 
 14. Reload `report.html` to see the filled domain, the places each object cites
-    and the content left uncited.
+    and the content it leaves out.
 
 To translate the document too, add `--translate-to` and a language tag, such as
 `uvx pydelity document.pdf --translate-to fr`. To use your own schema, add

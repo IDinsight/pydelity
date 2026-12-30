@@ -53,9 +53,10 @@ Check that every reference names the chain's content where its kind allows.
 A unit's text takes text and code items and list entries, and a list entry or
 table cell also takes table cells. A copied row names a table row, a unit's item
 names an item, and a cell's figures name figure items, of the chain or offered
-to it, that page extraction placed in no table cell. An offered figure is named
-only there. Rows and cells exist in their tables, and nothing named is content
-the verdicts leave out.
+to it, that page extraction placed in no table cell. The destination must be
+able to reach the figure's page. Pictures in disjoint row spans of a continued
+table stay in page order. An offered figure is named only there. Rows and cells
+exist in their tables, and nothing named is content the verdicts leave out.
 
 ### `kinds`
 
@@ -64,17 +65,19 @@ Check that each unit fills the field its kind uses and no other.
 A text or code unit fills text, a list unit entries, a table unit table, and a
 figure, field or formula unit item, which names one of the chain's items of the
 unit's kind. Each text and list entry has a source, each table row gives either
-a copied row or its cells, and each unit names some of the chain's content. An
-answer that cannot join the chain gives no units.
+a copied row or its cells. Each unit holds content from one connected group of
+sources. Captions stay separate from other roles. The resulting table must have
+valid spans and a header within its rows. An answer that cannot join the chain
+gives no units.
 
 ### `coverage`
 
-Check that every piece of the chain's content is in exactly one unit.
+Check that every piece of the chain's content has one place.
 
-Every atom of the chain's items that the verdicts do not leave out must be named
-once across the units, by its item, entry, row or cell. The figures a cell shows
-do not count. No two units may start with the same item, since a unit's ID comes
-from its earliest item. An answer that cannot join the chain passes.
+Each atom must occur once across the units and the omissions. The figures a cell
+shows do not count. An item with extra content must be copied whole. No two
+units may start with the same item, since a unit's ID comes from its earliest
+item. An answer that cannot join the chain passes.
 
 ### `verdict_joins`
 
@@ -82,8 +85,13 @@ Check that the units keep what each piece of the verdicts says.
 
 The ends of a `continue_text` or `continue_entry` piece are neighbors in one
 slot, in order. Those of a `new_entry` piece end one entry of a list unit and
-start the next. One table unit holds the rows of an `append_rows` piece's two
-tables, the earlier table's first, with no row holding cells of both.
+start the next. Continued lists and marked or nested lists in boxes keep their
+entries in separate, consecutive slots in page order. Only an explicit
+continuation can extend an entry across a break. Table joins and boxes in two
+forms keep the cells of each source row together in their original row order.
+Each cell still spans the same surviving rows of its source table. Each slot
+takes at most one cell from each source row. Only the two parts of a split row
+combine.
 
 One table unit holds the rows of a `merge_split_row` piece's two tables, and
 exactly one of its rows, the merged row, holds cells of both. The merged row,
@@ -99,22 +107,20 @@ after it. When the later table has no merged row left, or each cell of it is
 left out by the verdicts or is the later cell of one of the piece's continuing
 cells, the piece is checked as an `append_rows` piece is.
 
-A continuing cell that applies stands on its own earlier cell, or, when the
-verdicts leave that out as the `repeat` later cell of a continuing cell at the
-break before, on the cell that one stands on. A continuing cell whose earlier
-cell is left out in any other way, such as a split row's `repeat` cell, stands
-on none. A spanning cell is an answer cell that holds the cell a continuing cell
-stands on, or, for a continuing cell that stands on none, its later cell when
-one is named and the verdicts keep it, and it carries each such continuing cell.
-Its page cells are the cells it holds and the later cells of the continuing
-cells it carries that the verdicts leave out. A cell's page rows are its row and
-the rows its `row_span` covers in its page's table. The rules above, which table
-unit holds both tables, the order of its rows, no row mixing the two for
-`append_rows`, and the merged row, look only at cells outside spanning cells,
-apart from the merged row's first rule, which also counts the cells of the
-spanning cells whose rows include it. When spanning cells hold every kept cell
-of one of the two tables, the table unit that holds both is the one that holds
-those spanning cells and the other table's rows.
+A continuing cell stands on its earlier cell when retained. Named or uniquely
+aligned repeats lead back to the retained cell, including across split rows.
+Other omissions have no known source. A spanning cell is an answer cell that
+holds the cell a continuing cell stands on, or, for a continuing cell that
+stands on none, its later cell when one is named and the verdicts keep it, and
+it carries each such continuing cell. Its page cells are the cells it holds and
+the later cells of the continuing cells it carries that the verdicts leave out.
+A cell's page rows are its row and the rows its `row_span` covers in its page's
+table. The rules above, which table unit holds both tables, the order of its
+rows, no row mixing the two for `append_rows`, and the merged row, look only at
+cells outside spanning cells, apart from the merged row's first rule, which also
+counts the cells of the spanning cells whose rows include it. When spanning
+cells hold every kept cell of one of the two tables, the table unit that holds
+both is the one that holds those spanning cells and the other table's rows.
 
 Each spanning cell is a cell of its own, not part of a copied row, in the table
 unit that holds both tables of each piece whose continuing cells it carries. It
@@ -123,19 +129,22 @@ piece whose merged row lies within its rows, so a label in a row split at one
 break can go on past another break in one cell. It holds the later cell of each
 continuing cell it carries, when one is named and not left out. It lists its
 sources one table after another, in page order, and each table's page cells, a
-left-out later cell first, lie one under another: each starts on the page row
-after the last page row of the one before it, so no two share a row. For each of
-its page cells, and for each continuing cell it carries that names no later
-cell, for the later table's first row after the repeated header rows, every row
-of the table unit that holds a cell outside spanning cells from those page rows
-lies within the spanning cell's rows, its own row and the rows its `row_span`
-covers. Other spanning cells never count, so a label inside another label is
-checked against the cells beside it. A continuing cell that stands on no cell
-and has no later cell the verdicts keep is not checked.
+left-out later cell first, share a column and follow each other vertically. A
+continuing label cannot extend over unrelated rows. For each of its page cells,
+and for each continuing cell it carries that names no later cell, for the later
+table's first row after the repeated header rows, every row of the table unit
+that holds a cell outside spanning cells from those page rows lies within the
+spanning cell's rows, its own row and the rows its `row_span` covers. The joined
+cells must also keep the rows they shared and the order of separate records in
+each source table, even when every cell on a row continues across a break. A
+continuing cell that stands on no cell and has no later cell the verdicts keep
+is not checked.
 
-A slot with neighbors that no piece joins has a separator. The ends of a piece
-whose text join is `repeat` or `null` are such neighbors. An answer that cannot
-join the chain passes.
+An explicit join between two nonempty, named or uniquely aligned cells requires
+those sources to be neighbors in one table cell, earlier first. A slot with
+neighbors that no piece joins has a separator. The ends of a piece whose text
+join is `repeat` or `null` are such neighbors. An answer that cannot join the
+chain passes.
 
 ## Checks on the outline
 

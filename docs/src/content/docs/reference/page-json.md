@@ -40,6 +40,8 @@ The contents of `pages/<NNNN>.json`: one page's items, checks and hints.
   list keeps them either way.
 - `items` (list of objects ([`items[]`](#items)); required): The page's items,
   in reading order.
+- `original` (object ([`original`](#original)); required): The extractor's
+  answer, even when a correction supplied the page's items.
 - `page_index` (integer; required): The page (0-based).
 - `page_number` (integer; required): The page's number from 1, as a PDF viewer
   shows it.
@@ -60,26 +62,29 @@ The contents of `pages/<NNNN>.json`: one page's items, checks and hints.
 
 ## `checks[]`
 
-The result of one check on the page's kept answer.
+The result of one check on a page answer.
 
 - `attempts` (integer; required): How many answers were checked: 1 plus the
   retries used.
 - `failures` (list of objects ([`checks[].failures[]`](#checksfailures));
-  required): The problems the check found in the kept answer. A review issue
-  made from a failure names its item by ID in `item_id`.
+  required): The problems the check found in the answer. A review issue made
+  from a failure names its item by ID in `item_id`.
 - `name` (one of `labels`, `content`, `languages`, `boxes`, `containers`,
   `captions`; required): The check.
-- `passed` (boolean; required): Whether the kept answer passed: `failures` is
-  empty.
+- `passed` (boolean; required): Whether the check found no failures.
 
 ## `containers[]`
 
 A bordered or shaded box on the page that holds items.
 
+- `bbox_valid` (boolean; required): Whether the box identifies a real extent on
+  the displayed page.
 - `bbox` (list of numbers; required): The box's `[x0, y0, x1, y1]` in points on
   the displayed page.
 - `container` (string or null; required): The ID of the container this box sits
   inside, or `None`.
+- `container_status` (one of `root`, `linked`, `broken`; required): Whether the
+  parent is absent, identified or unresolved on this page.
 - `fill` (string or null; required): The color printed behind the box as
   `#rrggbb`, or `None` when it is white or the page's background.
 - `id` (string; required): The container's ID, such as `p0003-c01`: the page
@@ -107,16 +112,22 @@ The size of the page image the models were sent.
 
 ## `inputs`
 
-What a page's extraction depends on, which its fingerprint covers.
+Keep the inputs used to produce the page and its original figures.
 
 - `context` (object ([`inputs.context`](#inputscontext)); required): The page's
   context.
+- `hints_sha256` (string; required):
+- `neighbors` (list of objects ([`inputs.neighbors[]`](#inputsneighbors));
+  required):
+- `recover_obscured` (boolean; required):
+- `supplement` (object ([`inputs.supplement`](#inputssupplement)); required):
 - `model` (string; required): The model, as `<provider>:<model-id>`.
 - `pdf_sha256` (string; required): The PDF's SHA-256 hex digest.
 - `prompt_version` (integer; required): The version of the extraction and
   verifier prompts.
 - `rendering` (object ([`inputs.rendering`](#inputsrendering)); required): How
-  the page image and the figure crops were made.
+  the page and figures were first rendered. The page fingerprint excludes crop
+  settings. Rebuilt figures have their own current records.
 - `settings` (object ([`inputs.settings`](#inputssettings)); required): The page
   extraction settings used.
 
@@ -126,22 +137,23 @@ A problem a person should review.
 
 - `check` (one of `references`, `kinds`, `coverage`, `verdict_joins`, `tree`,
   `order`, `headings`, `navigation`, `plain_versions` or one of `chain_split`,
-  `contents_unmatched`, `heading_left_out`, `verdict_not_applied` or one of
-  `ids`, `continues`, `duplicates`, `joins`, `caption_links`, `furniture`,
-  `header_rows`, `repeats`, `markers` or `verdicts_differ` or `start_markers` or
-  `box_forms_differ` or one of `labels`, `content`, `languages`, `boxes`,
-  `containers`, `captions` or one of `reading_order`, `artifacts`,
-  `form_fields`, `text_dropped`, `text_added`, `text_outside_box`,
-  `images_dropped`, `styles_differ`, `fills_differ` or `no_matching_label` or
-  one of `shape`, `places`, `citations`, `verbatim` or one of `values_differ`,
-  `domain_invalid`, `window_uncited`, `section_uncited` or one of `keywords`,
-  `keys`, `printed_keys`, `verbatim`, `enums`, `other_text`, `sections`,
-  `parts`, `paths`, `reach` or `section_left_out` or one of `labels`, `regions`,
-  `rotation`, `page_numbering`, `artifacts`, `writing_direction`, `languages`,
-  `artifact_label` or one of `rotation_differs`, `page_number_differs` or
-  `pages_as_text` or one of `translations`, `plain_versions` or `verifier`;
-  required): What found the problem: a check, a hint or another source. `step`
-  says whose, since two steps can have checks and hints of the same name.
+  `container_ancestry`, `contents_unmatched`, `heading_left_out`,
+  `verdict_not_applied` or one of `ids`, `continues`, `duplicates`, `joins`,
+  `caption_links`, `furniture`, `header_rows`, `repeats`, `markers` or
+  `verdicts_differ` or `start_markers` or `box_forms_differ` or one of `labels`,
+  `content`, `languages`, `boxes`, `containers`, `captions` or one of
+  `reading_order`, `artifacts`, `form_fields`, `text_dropped`, `text_added`,
+  `text_outside_box`, `images_dropped`, `styles_differ`, `fills_differ` or
+  `no_matching_label` or one of `shape`, `places`, `citations`, `verbatim` or
+  one of `values_differ`, `domain_invalid`, `window_uncited`, `section_uncited`
+  or one of `keywords`, `keys`, `printed_keys`, `verbatim`, `enums`,
+  `other_text`, `sections`, `parts`, `paths`, `reach` or `section_left_out` or
+  one of `labels`, `regions`, `rotation`, `page_numbering`, `artifacts`,
+  `writing_direction`, `languages`, `artifact_label` or one of
+  `rotation_differs`, `page_number_differs` or `pages_as_text` or one of
+  `translations`, `plain_versions` or `verifier`; required): What found the
+  problem: a check, a hint or another source. `step` says whose, since two steps
+  can have checks and hints of the same name.
 - `details` (map of string to any value; required): The values the problem is
   about. A survey hint gives values such as `{"measured": 90, "profile": 0}`,
   and a check gives its failure's `details`, such as `{"item_ref": "t3"}` on a
@@ -166,10 +178,10 @@ A problem a person should review.
   it, other than those left out (`places`, `pages`).
 - `item_id` (string or null; required): The item the problem is about, or `None`
   when no single item applies.
-- `left_because` (one of `model_kept`, `retries_ran_out` or null; required): Why
-  the kept answer still has the check failure this issue comes from, as the
-  failure's `left_because` gives it. `None` for an issue that does not come from
-  a check failure on a kept answer.
+- `left_because` (one of `model_kept`, `rechecked`, `retries_ran_out` or null;
+  required): Why the kept answer still has the check failure this issue comes
+  from, as the failure's `left_because` gives it. `None` for an issue that does
+  not come from a check failure on a kept answer.
 - `message` (string; required): What is wrong.
 - `page_index` (integer or null; required): The page the problem is on, or
   `None` when no single page applies. For page-break verification, it is the
@@ -182,6 +194,8 @@ A problem a person should review.
 
 One item on the page, in the page file.
 
+- `bbox_valid` (boolean; required): Whether the box identifies a real extent on
+  the displayed page.
 - `bbox` (list of numbers; required): The item's `[x0, y0, x1, y1]` in points on
   the displayed page.
 - `caption_of` (list of strings or null; required): For a caption, the IDs of
@@ -192,6 +206,8 @@ One item on the page, in the page file.
   is on: `"before"` or `"after"`; `None` for other captions and other items.
 - `container` (string or null; required): The ID of the container the item sits
   inside, or `None`.
+- `container_status` (one of `root`, `linked`, `broken`; required): Whether the
+  enclosing box is absent, identified or unresolved.
 - `entries` (list of objects ([`items[].entries[]`](#itemsentries)) or null;
   required): A list's entries in reading order; `None` for other kinds.
 - `field` (object ([`items[].field`](#itemsfield)) or null; required): A field's
@@ -216,6 +232,19 @@ One item on the page, in the page file.
   content; `None` for other kinds.
 - `text` (string or null; required): The text of a text, code or formula item,
   as printed; `None` for other kinds.
+
+## `original`
+
+The extractor's accepted answer before review and page ID assignment.
+
+- `answer` (object ([`original.answer`](#originalanswer)) or object
+  ([`original.answer` (TextOnlyPageAnswer)](#originalanswer-textonlypageanswer));
+  required): The unmodified proposal with the extractor's refs and grid
+  coordinates.
+- `attempts` (integer; at least 1; required): The number of extractor answers,
+  including format retries.
+- `checks` (list of objects ([`checks[]`](#checks)); required): All checks on
+  that proposal with their original retry decisions.
 
 ## `verification`
 
@@ -264,12 +293,11 @@ A problem a check found in a model's answer, or a difference from a hint.
   the value in the answer as `pointer` and, where it applies, the places it is
   about as `places`, such as
   `{"places": ["u-p0003-007.2"], "pointer": "/grades/0", "window": "section:u-p0002-001"}`.
-- `left_because` (one of `model_kept`, `retries_ran_out` or null; required): Why
-  the kept answer still has this failure. `model_kept` means the model gave this
-  failure again after being told about it, so its answer was kept.
-  `retries_ran_out` means the answer was kept because no retries were left.
-  `None` for a hint difference, a difference between two verdicts, and a failure
-  on an answer that was sent back.
+- `left_because` (one of `model_kept`, `rechecked`, `retries_ran_out` or null;
+  required): Why this failure remains. `model_kept` records a repeated
+  non-strict failure. `retries_ran_out` records a failure kept at the retry
+  limit. `rechecked` identifies a finding from a local check on retained work.
+  Hints, verdict differences and failures sent back to the model use `None`.
 - `message` (string; required): What is wrong or differs, starting with the name
   of the check, hint or comparison.
 - `page_index` (integer or null; required): The page the problem is on, or
@@ -317,6 +345,22 @@ What one page's requests are made from and its answers are checked against.
 - `width_pt` (number; required): The displayed page's width in points.
 - `writing_direction` (one of `ltr`, `rtl`, `ttb`; required): The page's writing
   direction, from the profile.
+
+## `inputs.neighbors[]`
+
+A page near the page to extract, which its requests show for context only.
+
+- `page_index` (integer; required):
+- `rotation` (one of `0`, `90`, `180`, `270`; required):
+
+## `inputs.supplement`
+
+Identify the supplementary page evidence without storing its pixels.
+
+- `status` (one of `off`, `absent`, `present`, `failed`; required):
+- `sha256` (string or null; required):
+- `width_px` (integer or null; required):
+- `height_px` (integer or null; required):
 
 ## `inputs.rendering`
 
@@ -387,12 +431,10 @@ A form field: a place on a form for a value, a mark or a signature.
 A picture, chart, diagram, photo or other image.
 
 - `cell` (object ([`items[].figure.cell`](#itemsfigurecell)) or null; required):
-  The table cell the figure is shown inside, or `None` when no table cell shows
-  it or the extractor's answer named a table that is not an item. Its row and
-  cell are as the answer gave them, so a page file whose answer failed the
-  `content` check can name a cell its table does not have.
-- `crop` (string; required): The figure's image, cut from the page: its path
-  relative to the output folder, such as `figures/p0003-004.png`.
+  The table cell the figure is shown inside, or `None` when the answer gives no
+  cell or the link failed the content check.
+- `crop` (string or null; required): The figure's image, cut from the page: its
+  path relative to the output folder, such as `figures/p0003-004.png`.
 - `description` (string; required): What the figure shows.
 - `description_language` (string; required): The BCP-47 tag of the description's
   language, in standard form when it is a valid tag and as the model gave it
@@ -423,17 +465,46 @@ A stretch of a text printed in one style, by its place in the text.
 A table: rows of cells, with spans as in HTML.
 
 - `header_rows` (integer; required): How many rows at the top are header rows.
+- `readings` (list of objects
+  ([`items[].table.readings[]`](#itemstablereadings)); required):
 - `rows` (list of list of objects ([`items[].table.rows[][]`](#itemstablerows));
   required): The rows from top to bottom, each with its cells in reading order.
+
+## `original.answer`
+
+The model's reading of one page: its items in reading order.
+
+- `column_order` (one of `left_to_right`, `right_to_left` or null; required): On
+  a page written top to bottom, the order its columns are read in; null on other
+  pages.
+- `containers` (list of objects
+  ([`original.answer.containers[]`](#originalanswercontainers)); required): The
+  bordered or shaded boxes on the page; empty when there are none.
+- `items` (list of objects ([`original.answer.items[]`](#originalansweritems));
+  required): Every item on the page, in reading order.
+
+## `original.answer` (TextOnlyPageAnswer)
+
+The model's reading of one page: its items in reading order.
+
+- `column_order` (one of `left_to_right`, `right_to_left` or null; required): On
+  a page written top to bottom, the order its columns are read in; null on other
+  pages.
+- `containers` (list of objects
+  ([`original.answer.containers[]` (TextOnlyAnswerContainer)](#originalanswercontainers-textonlyanswercontainer));
+  required): The bordered or shaded boxes on the page; empty when there are
+  none.
+- `items` (list of objects
+  ([`original.answer.items[]` (TextOnlyAnswerItem)](#originalansweritems-textonlyansweritem));
+  required): Every item on the page, in reading order.
 
 ## `verification.verdict`
 
 The verifier's verdict on one page's extraction.
 
-- `corrected` (object
-  ([`verification.verdict.corrected`](#verificationverdictcorrected)) or null;
-  required): The whole page extracted again with the problems fixed; null when
-  the extraction passed or cannot be corrected.
+- `corrected` (object ([`original.answer`](#originalanswer)) or null; required):
+  The whole page extracted again with the problems fixed; null when the
+  extraction passed or cannot be corrected.
 - `passed` (boolean; required): Whether the extraction is faithful to the page,
   with nothing to fix.
 - `problems` (list of objects
@@ -489,6 +560,13 @@ The table cell a figure is shown inside.
 - `row` (integer; required): The row's position in the table, from 0.
 - `table` (string; required): The table item's ID, such as `p0003-007`.
 
+## `items[].table.readings[]`
+
+A checked sequence of fragments of the physical cells.
+
+- `pieces` (list of objects
+  ([`items[].table.readings[].pieces[]`](#itemstablereadingspieces)); required):
+
 ## `items[].table.rows[][]`
 
 One cell of a table. A cell covered by another cell's span is left out.
@@ -503,34 +581,7 @@ One cell of a table. A cell covered by another cell's span is left out.
 - `text` (string or null; required): The cell's text as printed; `None` when the
   cell is empty.
 
-## `verification.verdict.corrected`
-
-The model's reading of one page: its items in reading order.
-
-- `column_order` (one of `left_to_right`, `right_to_left` or null; required): On
-  a page written top to bottom, the order its columns are read in; null on other
-  pages.
-- `containers` (list of objects
-  ([`verification.verdict.corrected.containers[]`](#verificationverdictcorrectedcontainers));
-  required): The bordered or shaded boxes on the page; empty when there are
-  none.
-- `items` (list of objects
-  ([`verification.verdict.corrected.items[]`](#verificationverdictcorrecteditems));
-  required): Every item on the page, in reading order.
-
-## `verification.verdict.problems[]`
-
-A problem the verifier found in the extraction.
-
-- `category` (one of `missing`, `extra`, `merged`, `split`, `kind_or_role`,
-  `label`, `reading_order`, `box`, `text`, `table`, `field`, `container`,
-  `caption`, `other`; required): What kind of problem it is.
-- `description` (string; required): What is wrong and where, so that a person
-  can find it.
-- `item_ref` (string or null; required): The ref of the item or container the
-  problem is about; null when it is about no single one, such as a missing item.
-
-## `verification.verdict.corrected.containers[]`
+## `original.answer.containers[]`
 
 A bordered or shaded box on the page that holds items.
 
@@ -545,7 +596,7 @@ A bordered or shaded box on the page that holds items.
 - `ref` (string; required): A short name of your own for the box, unique on the
   page, such as `c1`.
 
-## `verification.verdict.corrected.items[]`
+## `original.answer.items[]`
 
 One item on the page, such as a paragraph, a heading, a list or a table.
 
@@ -562,14 +613,13 @@ One item on the page, such as a paragraph, a heading, a list or a table.
 - `container` (string or null; required): The ref of the container the item sits
   inside, or null.
 - `entries` (list of objects
-  ([`verification.verdict.corrected.items[].entries[]`](#verificationverdictcorrecteditemsentries))
-  or null; required): A list's entries in reading order; null for other kinds.
-- `field` (object
-  ([`verification.verdict.corrected.items[].field`](#verificationverdictcorrecteditemsfield))
+  ([`original.answer.items[].entries[]`](#originalansweritemsentries)) or null;
+  required): A list's entries in reading order; null for other kinds.
+- `field` (object ([`original.answer.items[].field`](#originalansweritemsfield))
   or null; required): A field's content; null for other kinds.
 - `figure` (object
-  ([`verification.verdict.corrected.items[].figure`](#verificationverdictcorrecteditemsfigure))
-  or null; required): A figure's content; null for other kinds.
+  ([`original.answer.items[].figure`](#originalansweritemsfigure)) or null;
+  required): A figure's content; null for other kinds.
 - `kind` (one of `code`, `field`, `figure`, `formula`, `list`, `table`, `text`;
   required): What kind of content the item holds.
 - `label` (string; required): A label from the profile whose role and kinds
@@ -582,16 +632,96 @@ One item on the page, such as a paragraph, a heading, a list or a table.
 - `role` (one of `artifact`, `aside`, `body`, `caption`, `footnote`, `heading`,
   `navigation`; required): The role the item plays on the page.
 - `styles` (list of objects
-  ([`verification.verdict.corrected.items[].styles[]`](#verificationverdictcorrecteditemsstyles))
-  or null; required): The styles printed in text, as pieces that join to it;
-  null when text is null or no stretch of it is styled.
-- `table` (object
-  ([`verification.verdict.corrected.items[].table`](#verificationverdictcorrecteditemstable))
+  ([`original.answer.items[].styles[]`](#originalansweritemsstyles)) or null;
+  required): The styles printed in text, as pieces that join to it; null when
+  text is null or no stretch of it is styled.
+- `table` (object ([`original.answer.items[].table`](#originalansweritemstable))
   or null; required): A table's content; null for other kinds.
 - `text` (string or null; required): The text of a text, code or formula item,
   as printed; null for other kinds.
 
-## `verification.verdict.corrected.items[].entries[]`
+## `original.answer.containers[]` (TextOnlyAnswerContainer)
+
+A bordered or shaded box on the page that holds items.
+
+- `box` (list of integers; required): The box's `[x0, y0, x1, y1]` on the 0-1000
+  grid of the page image.
+- `container` (string or null; required): The ref of the container this box sits
+  inside, or null.
+- `fill` (null; default `null`):
+- `label` (string; required): A label from the profile for the box.
+- `ref` (string; required): A short name of your own for the box, unique on the
+  page, such as `c1`.
+
+## `original.answer.items[]` (TextOnlyAnswerItem)
+
+One item on the page, such as a paragraph, a heading, a list or a table.
+
+- `box` (list of integers; required): The item's `[x0, y0, x1, y1]` on the
+  0-1000 grid of the page image.
+- `caption_of` (list of strings or null; required): For a caption, the refs of
+  the items on this page it captions, in reading order, such as each part of a
+  table printed in parts; null for every other item, and for a caption that
+  names only a table or figure on the page before or after.
+- `caption_of_page` (one of `before`, `after` or null; required): For a caption
+  that names a table or figure on the page before or after this one, the page
+  that item is on: `before` or `after`; null for every other caption and every
+  other item.
+- `container` (string or null; required): The ref of the container the item sits
+  inside, or null.
+- `entries` (list of objects
+  ([`original.answer.items[].entries[]` (TextOnlyAnswerEntry)](#originalansweritemsentries-textonlyanswerentry))
+  or null; required): A list's entries in reading order; null for other kinds.
+- `field` (object
+  ([`original.answer.items[].field` (TextOnlyAnswerField)](#originalansweritemsfield-textonlyanswerfield))
+  or null; required): A field's content; null for other kinds.
+- `figure` (object
+  ([`original.answer.items[].figure` (TextOnlyAnswerFigure)](#originalansweritemsfigure-textonlyanswerfigure))
+  or null; required): A figure's content; null for other kinds.
+- `kind` (one of `code`, `field`, `figure`, `formula`, `list`, `table`, `text`;
+  required): What kind of content the item holds.
+- `label` (string; required): A label from the profile whose role and kinds
+  match the item.
+- `language` (string or null; required): The BCP-47 tag of the language of the
+  item's text, such as `en` or `ar`; null when the item has no text.
+- `latex` (string or null; required): A formula in LaTeX; null for other kinds.
+- `ref` (string; required): A short name of your own for the item, unique on the
+  page, such as `t1`.
+- `role` (one of `artifact`, `aside`, `body`, `caption`, `footnote`, `heading`,
+  `navigation`; required): The role the item plays on the page.
+- `styles` (null; default `null`):
+- `table` (object
+  ([`original.answer.items[].table` (TextOnlyAnswerTable)](#originalansweritemstable-textonlyanswertable))
+  or null; required): A table's content; null for other kinds.
+- `text` (string or null; required): The text of a text, code or formula item,
+  as printed; null for other kinds.
+
+## `verification.verdict.problems[]`
+
+A problem the verifier found in the extraction.
+
+- `category` (one of `missing`, `extra`, `merged`, `split`, `kind_or_role`,
+  `label`, `reading_order`, `box`, `text`, `table`, `field`, `container`,
+  `caption`, `other`; required): What kind of problem it is.
+- `description` (string; required): What is wrong and where, so that a person
+  can find it.
+- `item_ref` (string or null; required): The ref of the item or container the
+  problem is about; null when it is about no single one, such as a missing item.
+
+## `items[].table.readings[].pieces[]`
+
+A fragment with half-open offsets in the cell and styles in the fragment.
+
+- `cell` (integer; required):
+- `occurrence` (integer; required):
+- `row` (integer; required):
+- `separator` (string; required):
+- `text` (string; required):
+- `end` (integer; required):
+- `start` (integer; required):
+- `styles` (list of objects ([`items[].styles[]`](#itemsstyles)); required):
+
+## `original.answer.items[].entries[]`
 
 One item of a list.
 
@@ -600,12 +730,12 @@ One item of a list.
 - `marker` (string or null; required): The entry's bullet or number as printed,
   such as `3.` or `b)`; null when there is none.
 - `styles` (list of objects
-  ([`verification.verdict.corrected.items[].styles[]`](#verificationverdictcorrecteditemsstyles))
-  or null; required): The styles printed in the entry's text, as pieces that
-  join to it; null when no stretch of it is styled.
+  ([`original.answer.items[].styles[]`](#originalansweritemsstyles)) or null;
+  required): The styles printed in the entry's text, as pieces that join to it;
+  null when no stretch of it is styled.
 - `text` (string; required): The entry's text as printed.
 
-## `verification.verdict.corrected.items[].field`
+## `original.answer.items[].field`
 
 A form field: a place on a form for a value, a mark or a signature.
 
@@ -617,31 +747,32 @@ A form field: a place on a form for a value, a mark or a signature.
   form field this is, as listed with the page; null on a form that is only
   printed or scanned.
 - `option_styles` (list of (list of objects
-  ([`verification.verdict.corrected.items[].styles[]`](#verificationverdictcorrecteditemsstyles))
-  or null); required): The styles printed in each option, one entry per option
-  in the order of options: null for an option with no styled stretch, else its
-  pieces.
+  ([`original.answer.items[].styles[]`](#originalansweritemsstyles)) or null);
+  required): The styles printed in each option, one entry per option in the
+  order of options: null for an option with no styled stretch, else its pieces.
 - `options` (list of strings; required): The choices of a choice field, as
   printed; empty for other fields.
 - `prompt` (string or null; required): The field's printed label or question,
   such as `Name`; null when it has none.
 - `prompt_styles` (list of objects
-  ([`verification.verdict.corrected.items[].styles[]`](#verificationverdictcorrecteditemsstyles))
-  or null; required): The styles printed in the prompt, as pieces that join to
-  it; null when the prompt is null or no stretch of it is styled.
+  ([`original.answer.items[].styles[]`](#originalansweritemsstyles)) or null;
+  required): The styles printed in the prompt, as pieces that join to it; null
+  when the prompt is null or no stretch of it is styled.
 - `value` (string or null; required): The value filled in or written on the
   field, as it appears; null when it is empty.
 - `value_styles` (list of objects
-  ([`verification.verdict.corrected.items[].styles[]`](#verificationverdictcorrecteditemsstyles))
-  or null; required): The styles printed in the value, as pieces that join to
-  it; null when the value is null or no stretch of it is styled.
+  ([`original.answer.items[].styles[]`](#originalansweritemsstyles)) or null;
+  required): The styles printed in the value, as pieces that join to it; null
+  when the value is null or no stretch of it is styled.
 
-## `verification.verdict.corrected.items[].figure`
+## `original.answer.items[].figure`
 
 A picture, chart, diagram, photo or other image on the page.
 
 - `cell` (object
-  ([`verification.verdict.corrected.items[].figure.cell`](#verificationverdictcorrecteditemsfigurecell))
+  ([`original.answer.items[].figure.cell`](#originalansweritemsfigurecell)) or
+  object
+  ([`original.answer.items[].figure.cell` (_MistypedFigureCell)](#originalansweritemsfigurecell-_mistypedfigurecell))
   or null; required): The table cell the figure is shown inside, or null when no
   table cell shows it.
 - `description` (string; required): What the figure shows, in the language of
@@ -650,13 +781,13 @@ A picture, chart, diagram, photo or other image on the page.
   description is written in, such as `en` or `ar`. It can differ from the item's
   language, which is the language of the text printed inside the figure.
 - `styles` (list of objects
-  ([`verification.verdict.corrected.items[].styles[]`](#verificationverdictcorrecteditemsstyles))
-  or null; required): The styles printed in the figure's text, as pieces that
-  join to it; null when the text is null or no stretch of it is styled.
+  ([`original.answer.items[].styles[]`](#originalansweritemsstyles)) or null;
+  required): The styles printed in the figure's text, as pieces that join to it;
+  null when the text is null or no stretch of it is styled.
 - `text` (string or null; required): Any text inside the figure, as printed;
   null when there is none.
 
-## `verification.verdict.corrected.items[].styles[]`
+## `original.answer.items[].styles[]`
 
 A stretch of a text printed in one style.
 
@@ -669,16 +800,84 @@ A stretch of a text printed in one style.
   a text, joined in order, give the text.
 - `underline` (boolean; required): Whether the stretch is underlined.
 
-## `verification.verdict.corrected.items[].table`
+## `original.answer.items[].table`
 
 A table: rows of cells, with spans as in HTML.
 
 - `header_rows` (integer; required): How many rows at the top are header rows.
+- `readings` (list of objects
+  ([`original.answer.items[].table.readings[]`](#originalansweritemstablereadings));
+  required): Crossing answers, empty for ordinary tables.
 - `rows` (list of list of objects
-  ([`verification.verdict.corrected.items[].table.rows[][]`](#verificationverdictcorrecteditemstablerows));
+  ([`original.answer.items[].table.rows[][]`](#originalansweritemstablerows));
   required): The rows from top to bottom, each with its cells in reading order.
 
-## `verification.verdict.corrected.items[].figure.cell`
+## `original.answer.items[].entries[]` (TextOnlyAnswerEntry)
+
+One item of a list.
+
+- `level` (integer; required): How deeply the entry is nested: 0 for the top
+  level.
+- `marker` (string or null; required): The entry's bullet or number as printed,
+  such as `3.` or `b)`; null when there is none.
+- `styles` (null; default `null`):
+- `text` (string; required): The entry's text as printed.
+
+## `original.answer.items[].field` (TextOnlyAnswerField)
+
+A form field: a place on a form for a value, a mark or a signature.
+
+- `checked` (boolean or null; required): Whether a checkbox or radio button is
+  marked; null for other fields.
+- `field_type` (one of `text`, `checkbox`, `radio`, `choice`, `signature`;
+  required): The field's type.
+- `fillable_name` (string or null; required): The name of the PDF's fillable
+  form field this is, as listed with the page; null on a form that is only
+  printed or scanned.
+- `option_styles` (list of (list of objects
+  ([`original.answer.items[].styles[]`](#originalansweritemsstyles)) or null);
+  default `[]`):
+- `options` (list of strings; required): The choices of a choice field, as
+  printed; empty for other fields.
+- `prompt` (string or null; required): The field's printed label or question,
+  such as `Name`; null when it has none.
+- `prompt_styles` (null; default `null`):
+- `value` (string or null; required): The value filled in or written on the
+  field, as it appears; null when it is empty.
+- `value_styles` (null; default `null`):
+
+## `original.answer.items[].figure` (TextOnlyAnswerFigure)
+
+A picture, chart, diagram, photo or other image on the page.
+
+- `cell` (object
+  ([`original.answer.items[].figure.cell`](#originalansweritemsfigurecell)) or
+  object
+  ([`original.answer.items[].figure.cell` (_MistypedFigureCell)](#originalansweritemsfigurecell-_mistypedfigurecell))
+  or null; required): The table cell the figure is shown inside, or null when no
+  table cell shows it.
+- `description` (string; required): What the figure shows, in the language of
+  the page's text.
+- `description_language` (string; required): The BCP-47 tag of the language the
+  description is written in, such as `en` or `ar`. It can differ from the item's
+  language, which is the language of the text printed inside the figure.
+- `styles` (null; default `null`):
+- `text` (string or null; required): Any text inside the figure, as printed;
+  null when there is none.
+
+## `original.answer.items[].table` (TextOnlyAnswerTable)
+
+A table: rows of cells, with spans as in HTML.
+
+- `header_rows` (integer; required): How many rows at the top are header rows.
+- `readings` (list of objects
+  ([`original.answer.items[].table.readings[]`](#originalansweritemstablereadings));
+  required): Crossing answers, empty for ordinary tables.
+- `rows` (list of list of objects
+  ([`original.answer.items[].table.rows[][]` (TextOnlyAnswerTableCell)](#originalansweritemstablerows-textonlyanswertablecell));
+  required): The rows from top to bottom, each with its cells in reading order.
+
+## `original.answer.items[].figure.cell`
 
 The table cell a figure is shown inside.
 
@@ -687,7 +886,23 @@ The table cell a figure is shown inside.
 - `row` (integer; required): The row's position in the table, from 0.
 - `table` (string; required): The ref of the table item.
 
-## `verification.verdict.corrected.items[].table.rows[][]`
+## `original.answer.items[].figure.cell` (_MistypedFigureCell)
+
+Retain Boolean coordinates for the content check on a proposed link.
+
+- `cell` (integer or boolean; required):
+- `row` (integer or boolean; required):
+- `table` (string; required):
+
+## `original.answer.items[].table.readings[]`
+
+One continuous handwritten answer crossing a printed boundary.
+
+- `pieces` (list of objects
+  ([`original.answer.items[].table.readings[].pieces[]`](#originalansweritemstablereadingspieces));
+  required):
+
+## `original.answer.items[].table.rows[][]`
 
 One cell of a table. A cell covered by another cell's span is left out.
 
@@ -698,8 +913,30 @@ One cell of a table. A cell covered by another cell's span is left out.
   cell inside a colored box.
 - `row_span` (integer; required): How many rows the cell spans: 1 for one row.
 - `styles` (list of objects
-  ([`verification.verdict.corrected.items[].styles[]`](#verificationverdictcorrecteditemsstyles))
-  or null; required): The styles printed in the cell's text, as pieces that join
-  to it; null when the text is null or no stretch of it is styled.
+  ([`original.answer.items[].styles[]`](#originalansweritemsstyles)) or null;
+  required): The styles printed in the cell's text, as pieces that join to it;
+  null when the text is null or no stretch of it is styled.
 - `text` (string or null; required): The cell's text as printed; null when the
   cell is empty.
+
+## `original.answer.items[].table.rows[][]` (TextOnlyAnswerTableCell)
+
+One cell of a table. A cell covered by another cell's span is left out.
+
+- `col_span` (integer; required): How many columns the cell spans: 1 for one
+  column.
+- `fill` (null; default `null`):
+- `row_span` (integer; required): How many rows the cell spans: 1 for one row.
+- `styles` (null; default `null`):
+- `text` (string or null; required): The cell's text as printed; null when the
+  cell is empty.
+
+## `original.answer.items[].table.readings[].pieces[]`
+
+A literal fragment in a listed cell, in reading order.
+
+- `cell` (integer; required):
+- `occurrence` (integer; required):
+- `row` (integer; required):
+- `separator` (string; required):
+- `text` (string; required):

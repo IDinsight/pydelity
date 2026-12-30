@@ -98,9 +98,10 @@ def _artifact_failures(
         )
         failures.append(
             _failure(
-                "artifacts",
-                message,
+                check="artifacts",
+                condition="line_count",
                 details={"proposed": count, "repeated_line_id": line.id},
+                message=message,
                 page_index=None,
             )
         )
@@ -109,19 +110,21 @@ def _artifact_failures(
     for unknown in sorted(set(proposed) - known):
         failures.append(
             _failure(
-                "artifacts",
-                f"{unknown} is not a repeated line the facts list",
+                check="artifacts",
+                condition="unknown_line",
                 details={"proposed": unknown},
+                message=f"{unknown} is not a repeated line the facts list",
                 page_index=None,
             )
         )
     return failures
 
 
-def _failure(
+def _failure(  # noqa: PLR0913 - each fact a failure records
     check: SurveyCheckName | SurveyHintName,
     message: str,
     *,
+    condition: str | None = None,
     details: dict[str, object],
     page_index: int | None,
     strict: bool = True,
@@ -134,6 +137,8 @@ def _failure(
         The check that failed, or the hint the answer differs from.
     message
         What is wrong, or what differs.
+    condition
+        The cause when the same check can fail in several ways at this location.
     details
         The proposed value and, where it applies, what it was checked against, or
         the measured and profile values.
@@ -155,7 +160,7 @@ def _failure(
         message=f"{check}: {message}",
         page_index=page_index,
         strict=strict,
-    )
+    )._with_condition(condition)
 
 
 def _label_failures(answer: SurveyAnswer, *, page_count: int) -> list[CheckFailure]:
@@ -181,19 +186,21 @@ def _label_failures(answer: SurveyAnswer, *, page_count: int) -> list[CheckFailu
         if not name:
             failures.append(
                 _failure(
-                    "labels",
-                    f"{count} label(s) have an empty name",
+                    check="labels",
+                    condition="empty_name",
                     details={"proposed": ""},
+                    message=f"{count} label(s) have an empty name",
                     page_index=None,
                 )
             )
         elif count > 1:
             failures.append(
                 _failure(
-                    "labels",
-                    f"the name {name!r} is used by {count} labels; names must be "
-                    "unique regardless of case",
+                    check="labels",
+                    condition="duplicate_name",
                     details={"proposed": name},
+                    message=f"the name {name!r} is used by {count} labels; names must "
+                    "be unique regardless of case",
                     page_index=None,
                 )
             )
@@ -201,9 +208,10 @@ def _label_failures(answer: SurveyAnswer, *, page_count: int) -> list[CheckFailu
         if not label.kinds:
             failures.append(
                 _failure(
-                    "labels",
-                    f"label {label.name!r} has no kinds; give it at least one",
+                    check="labels",
+                    condition="missing_kinds",
                     details={"proposed": label.name},
+                    message=f"label {label.name!r} has no kinds; give it at least one",
                     page_index=None,
                 )
             )
@@ -215,10 +223,11 @@ def _label_failures(answer: SurveyAnswer, *, page_count: int) -> list[CheckFailu
         page = region.page_index
         failures.append(
             _failure(
-                "labels",
-                f"a region on page index {page} uses label {region.label!r}, which is "
-                "not one of the labels",
+                check="labels",
+                condition="undefined_label",
                 details={"proposed": region.label},
+                message=f"a region on page index {page} uses label {region.label!r}, "
+                "which is not one of the labels",
                 page_index=page if 0 <= page < page_count else None,
             )
         )
@@ -357,11 +366,14 @@ def _range_failures(
             continue
         failures.append(
             _failure(
-                check,
-                f"range {first}-{last} is not inside {span.owner} page indexes "
+                check=check,
+                condition="range_bounds",
+                details=(
+                    span.details
+                    | {"proposed": {"first_page_index": first, "last_page_index": last}}
+                ),
+                message=f"range {first}-{last} is not inside {span.owner} page indexes "
                 f"{span.first}-{span.last}, or ends before it starts",
-                details=span.details
-                | {"proposed": {"first_page_index": first, "last_page_index": last}},
                 page_index=None,
             )
         )
@@ -371,9 +383,11 @@ def _range_failures(
         if count > 1:
             failures.append(
                 _failure(
-                    check,
-                    f"page index {page} is in {count} ranges; ranges must not overlap",
+                    check=check,
+                    condition="overlap",
                     details={"proposed": count},
+                    message=f"page index {page} is in {count} ranges; ranges must not "
+                    "overlap",
                     page_index=page,
                 )
             )
@@ -405,10 +419,11 @@ def _region_failures(
         if not span.first <= page <= span.last:
             failures.append(
                 _failure(
-                    "regions",
-                    f"a region is on page index {page}, but {span.owner} page indexes "
-                    f"are {span.first}-{span.last}",
+                    check="regions",
+                    condition="page_bounds",
                     details=span.details | {"proposed": page},
+                    message=f"a region is on page index {page}, but {span.owner} page "
+                    f"indexes are {span.first}-{span.last}",
                     page_index=None,
                 )
             )
@@ -419,10 +434,11 @@ def _region_failures(
         values = [box.x0, box.y0, box.x1, box.y1]
         failures.append(
             _failure(
-                "regions",
-                f"a region on page index {page} has the box {values}; a box needs "
-                "0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1",
+                check="regions",
+                condition="region_box",
                 details={"proposed": values},
+                message=f"a region on page index {page} has the box {values}; a box "
+                "needs 0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1",
                 page_index=page,
             )
         )
@@ -684,18 +700,20 @@ def check_languages(answer: SurveyAnswer, facts: Facts) -> list[CheckFailure]:
     if not answer.languages:
         return [
             _failure(
-                "languages",
-                "no language is listed; list at least one BCP-47 tag (zxx when the "
-                "PDF has no text in any language)",
+                check="languages",
+                condition="missing_languages",
                 details={"proposed": []},
+                message="no language is listed; list at least one BCP-47 tag (zxx "
+                "when the PDF has no text in any language)",
                 page_index=None,
             )
         ]
     return [
         _failure(
-            "languages",
-            f"{tag!r} is not a valid BCP-47 language tag",
+            check="languages",
+            condition="invalid_tag",
             details={"proposed": tag},
+            message=f"{tag!r} is not a valid BCP-47 language tag",
             page_index=None,
         )
         for tag in answer.languages

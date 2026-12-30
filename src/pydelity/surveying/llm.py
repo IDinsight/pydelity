@@ -22,10 +22,20 @@ from pydantic_ai.messages import CachePoint, UserContent
 
 # Package Library
 from pydelity.config.schemas import Config
+from pydelity.costs.budget import (
+    _PDF_TRANSPORT,
+    TYPICAL_OUTPUT_TOKENS,
+    TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS,
+)
 from pydelity.errors import ProviderError, SurveyError
-from pydelity.providers.factory import ignore_events
-from pydelity.providers.ledger_model import LedgerModel
-from pydelity.providers.profiles import PdfTransport
+from pydelity.providers.factory import _run_model
+from pydelity.providers.ledger_model import (
+    LedgerModel,
+    _document_prompt,
+    _fallback,
+    _prepared,
+)
+from pydelity.providers.profiles import PdfTransport, _AnswerFormat, parse_model
 from pydelity.providers.uploads import (
     PdfAttachment,
     attach_pdf,
@@ -40,9 +50,15 @@ from pydelity.surveying.agents import (
     create_verifier_agent,
 )
 from pydelity.surveying.prompts import verify_survey
-from pydelity.surveying.schemas import PdfFacts, SurveyAnswer, SurveyVerdict
+from pydelity.surveying.schemas import (
+    PdfFacts,
+    SurveyAnswer,
+    SurveyInputs,
+    SurveyVerdict,
+)
 from pydelity.utils.check_retries import RetryRule
-from pydelity.utils.pdf import PdfInfo, PdfRange
+from pydelity.utils.fingerprints import _RequestInputs, _Review, prompt_hash
+from pydelity.utils.pdf import PdfInfo, PdfRange, _pdf_evidence
 from pydelity.utils.prompts import PromptPair
 
 # The name of each of the survey's agents, in the ledger and in errors.
@@ -101,22 +117,25 @@ async def _run_agent[OutputT](
         CachePoint(),
     ]
     try:
-        return await agent.run(content, event_stream_handler=ignore_events)
+        return await _run_model(agent=agent, content=content, streamed=True)
     except ProviderError as error:
         if attachment.upload_error is None:
             raise
-        raise with_upload_error(error, attachment.upload_error) from error.__cause__
-    except ContentFilterError as error:
-        raise SurveyError(f"{who} refused to {task}. {error.message}") from error
-    except OutputTokenLimitExceeded as error:
+        raise with_upload_error(error, attachment.upload_error) from None
+    except ContentFilterError:
+        raise SurveyError(f"{who} refused to {task}.")._for_display() from None
+    except OutputTokenLimitExceeded:
         raise SurveyError(
             f"{who} used all "
             f"{config.advanced.survey.max_output_tokens:,} output tokens before "
             "finishing its answer. Raise advanced.survey.max_output_tokens, or lower "
             "advanced.survey.effort."
-        ) from error
-    except UnexpectedModelBehavior as error:
-        raise SurveyError(f"{who} gave no usable {answer}: {error.message}") from error
+        )._for_display() from None
+    except UnexpectedModelBehavior:
+        retries = config.advanced.survey.check_retries
+        raise SurveyError(
+            f"{who} gave no usable {answer}: retry limit {retries}."
+        )._for_display() from None
 
 
 async def _run_with_upload[OutputT](  # noqa: PLR0913 - the run's parts and its PDF
@@ -124,7 +143,7 @@ async def _run_with_upload[OutputT](  # noqa: PLR0913 - the run's parts and its 
     agent: Agent[None, OutputT],
     agent_name: str,
     attachment: PdfAttachment,
-    pdf: PdfInfo,
+    pdf: PdfInfo | PdfRange,
     prompts: PromptPair,
     step: "SurveyStep",
 ) -> tuple[AgentRunResult[OutputT], PdfAttachment]:
@@ -181,13 +200,20 @@ async def _run_with_upload[OutputT](  # noqa: PLR0913 - the run's parts and its 
             request_timeout_seconds=step.config.advanced.survey.request_timeout_seconds,
         )
         step.on_attached(attachment.transport)
-        result = await _run_agent(
-            agent=agent,
-            agent_name=agent_name,
-            attachment=attachment,
-            config=step.config,
-            prompts=prompts,
-        )
+        with _fallback(
+            condition=_PDF_TRANSPORT,
+            reason="Survey after replacing the PDF upload",
+            typical=TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS
+            if agent_name == VERIFIER
+            else TYPICAL_OUTPUT_TOKENS,
+        ):
+            result = await _run_agent(
+                agent=agent,
+                agent_name=agent_name,
+                attachment=attachment,
+                config=step.config,
+                prompts=prompts,
+            )
     return result, attachment
 
 
@@ -203,11 +229,17 @@ class ModelSurvey:
         How the last request carried the PDF.
     attempts
         How many answers the model gave: 1 plus the retries used.
+    exhausted_strict
+        One digest for each strict failure kept on the last allowed attempt.
+    failures
+        The original marked failures before review or clipping.
     """
 
     answer: SurveyAnswer
     attachment: PdfAttachment
     attempts: int
+    exhausted_strict: list[str]
+    failures: dict[SurveyCheckName, list[CheckFailure]]
 
 
 @dataclass(frozen=True)
@@ -255,6 +287,82 @@ class SurveyRequest:
     pages: PdfRange | None
     prompts: PromptPair
 
+    def _matches(
+        self,
+        *,
+        answer: SurveyAnswer | None,
+        bounds: tuple[int, int] | None,
+        inputs: SurveyInputs,
+        record: _Review | None,
+    ) -> bool:
+        """Rebuild the original invocation using only proven PDF evidence."""
+
+        if record is None or not record.evidence.streamed:
+            return False
+        evidence = record.evidence
+        if evidence.transport is None or evidence.pdf_sha256 is None:
+            return False
+        if record.proposal_sha256 != (prompt_hash(answer) if answer else None):
+            return False
+        choice = parse_model(inputs.model)
+        target = (
+            None if bounds is None else PdfRange._label(first=bounds[0], last=bounds[1])
+        )
+        request = _RequestInputs(
+            agent=SURVEYOR if answer is None else VERIFIER,
+            bounds=bounds,
+            check_retries=inputs.settings.check_retries,
+            model=inputs.model,
+            page_index=None,
+            pdf_sha256=inputs.pdf_sha256,
+            recover_obscured=None,
+            step="survey",
+            target=target,
+        )
+        prompts = (
+            self.prompts
+            if answer is None
+            else self._review(answer=answer, instructions=inputs.instructions)
+        )
+        settings, message, parameters = _prepared(
+            answer=_AnswerFormat(
+                check_retries=request.check_retries,
+                instructions=prompts.system_message,
+                output_type=SurveyAnswer if answer is None else SurveyVerdict,
+                strict=None,
+            ),
+            choice=choice,
+            content=[prompts.user_message, CachePoint()],
+            settings=choice._settings(
+                effort=inputs.settings.effort,
+                max_output_tokens=inputs.settings.max_output_tokens,
+                step="survey",
+            ),
+        )
+        return record.prompt_sha256 == _document_prompt(
+            attachment=_pdf_evidence(
+                bounds=bounds,
+                pdf_sha256=evidence.pdf_sha256,
+                source_sha256=inputs.pdf_sha256,
+                transport=evidence.transport,
+            ).compatibility,
+            inputs=request,
+            message=message,
+            parameters=parameters,
+            settings=settings,
+        )
+
+    def _review(self, *, answer: SurveyAnswer, instructions: str | None) -> PromptPair:
+        """Show the verifier the submitted proposal and its current checks."""
+
+        return verify_survey(
+            answer=answer,
+            differences=self.hints(answer),
+            failures=self.checks(answer),
+            instructions=instructions,
+            survey_message=self.prompts.user_message,
+        )
+
     def ledger(self, model: LedgerModel, *, agent: str) -> LedgerModel:
         """Wrap the step's model for one agent's requests about these pages.
 
@@ -276,7 +384,7 @@ class SurveyRequest:
             return model.for_agent(agent=agent)
         return model.for_range(agent=agent, pages=self.pages)
 
-    def pdf(self, step: "SurveyStep") -> PdfInfo:
+    def pdf(self, step: "SurveyStep") -> PdfInfo | PdfRange:
         """Return the PDF the request carries.
 
         Parameters
@@ -286,11 +394,11 @@ class SurveyRequest:
 
         Returns
         -------
-        PdfInfo
-            The range's own PDF, or the whole PDF.
+        PdfInfo | PdfRange
+            The original PDF or a range with its verified bytes.
         """
 
-        return step.pdf if self.pages is None else self.pages.pdf
+        return step.pdf if self.pages is None else self.pages
 
 
 @dataclass(frozen=True)
@@ -354,15 +462,16 @@ async def ask_model(step: SurveyStep, *, request: SurveyRequest) -> ModelSurvey:
     """
 
     config = step.config
+    retry_rule: RetryRule[SurveyCheckName] = RetryRule()
     agent = create_survey_agent(
         check_retries=config.advanced.survey.check_retries,
         checks=request.checks,
         instructions=request.prompts.system_message,
         model=request.ledger(step.model, agent=SURVEYOR),
-        retry_rule=RetryRule(),
+        retry_rule=retry_rule,
     )
     pdf = request.pdf(step)
-    attachment = await attach(step, pdf=pdf)
+    attachment = await attach(pdf=pdf, step=step)
     result, attachment = await _run_with_upload(
         agent=agent,
         agent_name=SURVEYOR,
@@ -375,6 +484,10 @@ async def ask_model(step: SurveyStep, *, request: SurveyRequest) -> ModelSurvey:
         answer=result.output,
         attachment=attachment,
         attempts=result.usage.requests,
+        exhausted_strict=retry_rule._exhausted_strict(
+            check_retries=config.advanced.survey.check_retries, result=result
+        ),
+        failures=retry_rule.kept,
     )
 
 
@@ -422,26 +535,25 @@ async def ask_verifier(
         that matches the verdict format.
     """
 
-    prompts = verify_survey(
-        answer=answer,
-        differences=request.hints(answer),
-        failures=request.checks(answer),
-        instructions=step.config.advanced.survey.instructions,
-        survey_message=request.prompts.user_message,
+    prompts = request._review(
+        answer=answer, instructions=step.config.advanced.survey.instructions
     )
     retry_rule: RetryRule[SurveyCheckName] = RetryRule()
     agent = create_verifier_agent(
         check_retries=step.config.advanced.survey.check_retries,
         checks=request.checks,
         instructions=prompts.system_message,
-        model=request.ledger(step.model, agent=VERIFIER),
+        model=request.ledger(step.model, agent=VERIFIER)._reviewing(answer),
         retry_rule=retry_rule,
     )
+    pdf = request.pdf(step)
+    if attachment._expired():
+        attachment = await attach(pdf=pdf, step=step)
     result, attachment = await _run_with_upload(
         agent=agent,
         agent_name=VERIFIER,
         attachment=attachment,
-        pdf=request.pdf(step),
+        pdf=pdf,
         prompts=prompts,
         step=step,
     )
@@ -454,7 +566,7 @@ async def ask_verifier(
     )
 
 
-async def attach(step: SurveyStep, *, pdf: PdfInfo) -> PdfAttachment:
+async def attach(step: SurveyStep, *, pdf: PdfInfo | PdfRange) -> PdfAttachment:
     """Reuse the PDF's upload, upload it, or fall back to sending it in each request.
 
     Parameters

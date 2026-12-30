@@ -795,6 +795,45 @@ def test_a_one_page_pdf_is_assembled_without_page_breaks(
     assert (statuses["page_breaks"], statuses["assembly"]) == ("skipped", "completed")
 
 
+def test_a_plain_version_answer_for_an_unknown_text_is_listed_without_a_page(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+) -> None:
+    """A plain version for an ID that was not sent is listed on its batch.
+
+    Every answer gives the one text its plain version and adds one for ``t9``, which
+    is not in the batch. The last answer is kept. The issue names ``t9`` and the
+    answer file, and no page or item, since the document holds no such text.
+    """
+
+    answer = {
+        "texts": [
+            {"id": "t1", "plain": "Read f aloud.", "styles": []},
+            {"id": "t9", "plain": "Say it twice.", "styles": []},
+        ]
+    }
+
+    _, document = assemble_pdf(
+        [page_answer(page_item(text="Read /f/ aloud."))], plain_answers=[answer]
+    )
+
+    (unit,) = document.units
+    assert unit.text is not None
+    assert unit.text.plain == "Read f aloud."
+    (unknown,) = [issue for issue in document.issues if issue.check == "plain_versions"]
+    (path,) = Path("out/assembly").glob("plain-*.json")
+    assert (unknown.item_id, unknown.page_index, unknown.step) == (
+        None,
+        None,
+        "assembly",
+    )
+    assert (unknown.details["file"], unknown.details["id"]) == (
+        f"assembly/{path.name}",
+        "t9",
+    )
+
+
 def test_a_plain_version_answer_missing_a_text_is_sent_back_then_listed(
     assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
     page_answer: Callable[..., dict[str, object]],
@@ -978,6 +1017,7 @@ def test_a_verifier_correction_that_passes_every_check_is_used(  # noqa: PLR0913
                     "kind": "table",
                     "table": {
                         "header_rows": header_rows,
+                        "readings": [],
                         "rows": [{"cells": None, "source": row} for row in rows],
                     },
                     "text": None,

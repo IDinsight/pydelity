@@ -8,8 +8,7 @@ instructions, then the window's text, the answer with the checks it still fails,
 cache point. Both go through assembly's `run_agent` with projection's model and
 settings, so they stream and their errors are projection's.
 
-The verifier's correction is used only when it passes every check, and a correction
-holding ``NaN`` or an infinity, which JSON cannot hold, fails the ``shape`` check.
+The verifier's correction is used only when it passes every check.
 """
 
 # Standard Library
@@ -18,12 +17,16 @@ from dataclasses import dataclass
 
 # Third Party Library
 from pydantic import JsonValue
-from pydantic_ai.messages import CachePoint
+from pydantic_ai.messages import CachePoint, UserContent
 
 # Package Library
 from pydelity.assembling.llm import StepModel, run_agent
-from pydelity.assembling.prompts import review_text
-from pydelity.assembling.schemas import AnswerVerification, ProjectionCheckResult
+from pydelity.assembling.schemas import (
+    AnswerVerification,
+    ProjectionCheckResult,
+    RejectedCorrection,
+)
+from pydelity.pipeline import current as publication
 from pydelity.projecting.agents import (
     PROJECTOR,
     VERIFIER,
@@ -31,25 +34,31 @@ from pydelity.projecting.agents import (
     create_verifier_agent,
     window_label,
 )
+from pydelity.projecting.decoding import _RejectedVerdict
 from pydelity.projecting.places import Place, Window
 from pydelity.projecting.schemas import (
     SentBackAnswer,
     WindowAnswer,
+    WindowInputs,
     WindowVerifierVerdict,
 )
 from pydelity.projecting.validators import check_results, run_projection_checks
+from pydelity.providers.factory import _decoder_proof
+from pydelity.providers.ledger_model import _plan_request, _Signature
+from pydelity.providers.profiles import _AnswerFormat, parse_model
 from pydelity.review import CheckFailure, ProjectionCheckName
+from pydelity.utils.answers import _DecoderProof
 from pydelity.utils.check_retries import RetryRule
-from pydelity.utils.fingerprints import canonical_json
+from pydelity.utils.fingerprints import _RequestInputs
 from pydelity.utils.prompts import PromptPair
 
 
 def _verification(
-    verdict: WindowVerifierVerdict,
+    verdict: WindowVerifierVerdict | _RejectedVerdict,
     *,
     attempts: int,
     checks: Sequence[ProjectionCheckResult],
-) -> AnswerVerification[WindowVerifierVerdict]:
+) -> AnswerVerification[WindowVerifierVerdict] | RejectedCorrection:
     """Record the verifier's review, using its correction when it passes every check.
 
     Parameters
@@ -63,9 +72,19 @@ def _verification(
 
     Returns
     -------
-    AnswerVerification[WindowVerifierVerdict]
+    AnswerVerification[WindowVerifierVerdict] | RejectedCorrection
         The review, with the checks a correction that is not used still fails.
     """
+
+    if isinstance(verdict, _RejectedVerdict):
+        return RejectedCorrection(
+            attempts=attempts,
+            correction_applied=False,
+            correction_failures=[*checks],
+            passed=False,
+            problems=verdict.problems,
+            rejected_correction=verdict.problem,
+        )
 
     applied = verdict.corrected is not None and all(check.passed for check in checks)
     return AnswerVerification[WindowVerifierVerdict](
@@ -84,8 +103,8 @@ class WindowRequest:
 
     Attributes
     ----------
-    markers
-        The list markers ``document.json`` records, for the ``verbatim`` check.
+    pdf_sha256
+        The source document digest for this text request.
     places
         Every place of ``document.json``, by reference.
     prompts
@@ -100,12 +119,58 @@ class WindowRequest:
         The window.
     """
 
-    markers: tuple[str, ...]
+    pdf_sha256: str
     places: Mapping[str, Place]
     prompts: PromptPair
     schema: Mapping[str, JsonValue]
     verifier_instructions: str
     window: Window
+
+    def _content(self, review: str | None) -> list[UserContent]:
+        """Keep the complete window and the optional review in dispatch order."""
+
+        content: list[UserContent] = [self.prompts.user_message]
+        if review is not None:
+            content.append(review)
+        content.append(CachePoint())
+        return content
+
+    def _signature(self, *, inputs: WindowInputs, review: str | None) -> _Signature:
+        """Recreate the actual streamed request without opening a provider client."""
+
+        choice = parse_model(inputs.model)
+        settings = inputs.settings
+        identity = _RequestInputs(
+            agent=PROJECTOR if review is None else VERIFIER,
+            bounds=None,
+            check_retries=settings.check_retries,
+            model=inputs.model,
+            page_index=None,
+            pdf_sha256=self.pdf_sha256,
+            recover_obscured=publication.authorized(),
+            step="projection",
+            target=self.window.id,
+        )
+        return _plan_request(
+            answer=_AnswerFormat(
+                check_retries=settings.check_retries,
+                instructions=self.prompts.system_message
+                if review is None
+                else self.verifier_instructions,
+                output_type=WindowAnswer if review is None else WindowVerifierVerdict,
+                strict=False,
+            ),
+            choice=choice,
+            content=self._content(review),
+            inputs=identity,
+            pdf=None,
+            settings=choice._settings(
+                effort=settings.effort,
+                max_output_tokens=settings.max_output_tokens,
+                step=identity.step,
+            ),
+            streamed=True,
+        )
 
     def checks(self, value: JsonValue) -> dict[ProjectionCheckName, list[CheckFailure]]:
         """Run every check on an answer's value.
@@ -118,32 +183,15 @@ class WindowRequest:
         Returns
         -------
         dict[ProjectionCheckName, list[CheckFailure]]
-            Each check's failures, in the order the checks run, with one more
-            ``shape`` failure when the value holds ``NaN`` or an infinity.
+            Each check's failures, in the order the checks run.
         """
 
-        failures = run_projection_checks(
+        return run_projection_checks(
             value,
-            markers=self.markers,
             places=self.places,
             schema=self.schema,
             window=self.window,
         )
-        try:
-            canonical_json(value)
-        except ValueError:
-            failures["shape"] = [
-                *failures["shape"],
-                CheckFailure(
-                    details={"pointer": "", "window": self.window.id},
-                    left_because=None,
-                    message="shape: the value holds NaN or an infinity, which JSON "
-                    "does not allow",
-                    page_index=None,
-                    strict=True,
-                ),
-            ]
-        return failures
 
 
 @dataclass(frozen=True)
@@ -156,6 +204,10 @@ class WindowResult:
         The accepted answer.
     attempts
         How many answers the model gave: 1 plus the retries used.
+    decoder
+        The decoding checks on the accepted answer, when applicable.
+    exhausted_strict
+        One digest for each strict failure kept on the last allowed attempt.
     failures
         Each check's failures on the accepted answer, in the order the checks run,
         each with its ``left_because``.
@@ -165,6 +217,8 @@ class WindowResult:
 
     answer: WindowAnswer
     attempts: int
+    decoder: _DecoderProof | None
+    exhausted_strict: list[str]
     failures: dict[ProjectionCheckName, list[CheckFailure]]
     sent_back: list[SentBackAnswer]
 
@@ -175,14 +229,17 @@ class WindowReview:
 
     Attributes
     ----------
+    decoder
+        Evidence for this verdict or checked rejection alone.
     sent_back
         Each correction sent back for failing a check, in the order given.
     verification
         The review, with whether its correction is used.
     """
 
+    decoder: _DecoderProof | None
     sent_back: list[SentBackAnswer]
-    verification: AnswerVerification[WindowVerifierVerdict]
+    verification: AnswerVerification[WindowVerifierVerdict] | RejectedCorrection
 
 
 async def ask_projector(request: WindowRequest, *, model: StepModel) -> WindowResult:
@@ -206,7 +263,7 @@ async def ask_projector(request: WindowRequest, *, model: StepModel) -> WindowRe
     ------
     ProjectionError
         If the model refuses, runs out of output tokens, or never gives an answer
-        that matches the answer format and holds only finite numbers.
+        that matches the answer format and preserves its JSON values.
     ProviderError
         If a request fails after the provider retries.
     """
@@ -227,20 +284,24 @@ async def ask_projector(request: WindowRequest, *, model: StepModel) -> WindowRe
     )
     result = await run_agent(
         created,
-        content=[request.prompts.user_message, CachePoint()],
+        content=request._content(None),
         model=model,
         where=label,
     )
     return WindowResult(
         answer=result.output,
         attempts=result.usage.requests,
+        decoder=_decoder_proof(agent=created, result=result),
+        exhausted_strict=retry_rule._exhausted_strict(
+            check_retries=model.settings.check_retries, result=result
+        ),
         failures=retry_rule.kept,
         sent_back=sent_back,
     )
 
 
 async def verify_window(
-    request: WindowRequest, *, answer: WindowAnswer, model: StepModel
+    request: WindowRequest, *, answer: WindowAnswer, model: StepModel, shown: str
 ) -> WindowReview:
     """Ask the verifier to review a window's answer, with the checks enforced.
 
@@ -253,6 +314,8 @@ async def verify_window(
     model
         Projection's model and settings. Requests are recorded for the verifier,
         with no page and the window's ID as the target.
+    shown
+        The submitted answer and its current findings as shown to the verifier.
 
     Returns
     -------
@@ -278,28 +341,28 @@ async def verify_window(
         label=label,
         model=model.model.for_target(
             agent=VERIFIER, page_index=None, target=request.window.id
-        ),
+        )._reviewing(answer),
         retry_rule=retry_rule,
         sent_back=sent_back,
     )
     result = await run_agent(
         created,
-        content=[
-            request.prompts.user_message,
-            review_text(answer, failures=request.checks(answer.value)),
-            CachePoint(),
-        ],
+        content=request._content(shown),
         model=model,
         where=label,
     )
     verdict, attempts = result.output, result.usage.requests
+    has_correction = (
+        isinstance(verdict, _RejectedVerdict) or verdict.corrected is not None
+    )
     return WindowReview(
+        decoder=_decoder_proof(agent=created, result=result),
         sent_back=sent_back,
         verification=_verification(
             verdict,
             attempts=attempts,
             checks=check_results(
-                {} if verdict.corrected is None else retry_rule.kept,
+                retry_rule.kept if has_correction else {},
                 attempts=attempts,
             ),
         ),

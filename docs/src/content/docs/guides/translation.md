@@ -51,6 +51,7 @@ For example:
   "language": "en",
   "plain": "Digraphs that make the f sound (e.g. 'ph' as in elephant, 'gh' as in laugh) come next.",
   "plain_styles": [],
+  "source_languages": ["en"],
   "styles": [],
   "text": "Digraphs that make the /f/ sound (e.g. 'ph' as in elephant, 'gh' as in laugh) come next.",
   "translation": "Les digrammes qui font le son /f/ (par ex. « ph » comme dans éléphant, « gh » comme dans laugh) viennent ensuite.",
@@ -79,7 +80,9 @@ translation is a copy of the text, with the text's runs. While `plain_text` is
 on, that copy still goes out for its plain version, as every translation does.
 pydelity compares the text's language, from page extraction, with `translate_to`
 by language and script, so `fr-CA` text counts as `fr`, and Serbian in Cyrillic
-doesn't count as `sr-Latn`. A text with no language is always sent.
+doesn't count as `sr-Latn`. A text joined from several page items is copied only
+when every part is in that language. A text with an unknown language is always
+sent.
 
 Each text is compared on its own language. A figure's description has the
 language page extraction gave the description, which can differ from the
@@ -165,14 +168,13 @@ instructions. With `styles` on, each translation goes with its styled stretches.
 
 ## How an answer is checked
 
-Code checks that every text sent gets one translation, and no other text does.
-Nothing in code checks what a translation says. A batch that fails the check
-goes back to the model with the failures listed, up to
-`advanced.translation.check_retries` times (2 by default). Then the last answer
-is used, and each failure about a text the document holds goes on the review
-list. Any other failure, such as a translation for an ID the batch didn't send,
-stays only in the answer's `checks` in `translation.answers`. A text the model
-misses has no translation (`null`). The plain versions of translations get
+Code checks that every text sent gets one translation, that no other text does,
+and that no translation is blank when its text has words. Nothing in code checks
+what a translation says. A batch that fails the check goes back to the model
+with the failures listed, up to `advanced.translation.check_retries` times (2 by
+default). Then the last answer is used, and its failures go on the review list.
+A failure about an ID the batch didn't send is listed with no page. A text the
+model misses has no translation (`null`). The plain versions of translations get
 assembly's `plain_versions` check. See the
 [translation checks](../../reference/translation-checks/) reference.
 
@@ -193,9 +195,9 @@ language stay in `translation/`, so going back to it reuses them.
 Turning translation off, by leaving `translate_to` unset, keeps the translations
 `document.json` already holds. Assembly carries them over to each text that has
 not changed, also when it assembles the document again, unless `overwrite` is
-on. `translation` then records the language with no fingerprint and no answers,
-and a later run with the same `translate_to` finds them again from the answers
-saved in `translation/`.
+on. This needs the answer files in `translation/`, so don't delete that folder.
+While translations are carried over, `translation.fingerprint` is `null`. A
+later run with the same `translate_to` reuses the saved answers.
 
 Turning `plain_text` off keeps the plain versions of translations that
 `document.json` already holds, as it keeps those of the printed text.
@@ -209,12 +211,13 @@ run reuses each saved translation for the same text, language and `translate_to`
 while translation's model, settings and instructions are unchanged, so a
 document assembled again sends only its new or changed texts. `document.json` is
 written again, in one step, once every answer is in. With `overwrite` on,
-translation empties `translation/` and asks for every answer again.
+translation deletes the answer files it wrote in `translation/` and asks for
+every answer again.
 
 pydelity sends up to 8 of translation's requests at the same time. Set
 `advanced.translation.concurrent_requests` (1 to 32) to change that. A request
 fails, and the run stops, only when no usable answer comes back: the model
 refuses, its answer runs out of output tokens, or the provider keeps returning
 errors. The run then raises a `TranslationError` or a `ProviderError`, and the
-command exits with code 1. The answers already saved stay, and the next run asks
-only for the rest.
+command exits with code 1. The answers already saved stay, and the next run
+without `overwrite` asks only for the rest.

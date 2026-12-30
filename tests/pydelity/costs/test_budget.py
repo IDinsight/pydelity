@@ -120,6 +120,76 @@ def test_a_cache_price_of_zero_is_priced_as_zero() -> None:
     assert priced["unset"] == (Decimal(6), "config")
 
 
+def test_a_page_about_to_be_sent_leaves_only_the_other_page_in_the_forecast(
+    blank_pdf: Callable[..., Path],
+    mock_providers: Callable[..., MockProviders],
+    monkeypatch: pytest.MonkeyPatch,
+    survey_answer: Callable[..., dict],
+) -> None:
+    """The check before a page is sent adds the price of the page still to come.
+
+    At the prices set, an image costs $1 of input. The middle page of three sends
+    three images and the last page two. Before the middle page is sent, its highest
+    possible cost takes the place of its own $3 in the forecast, which adds about the
+    $0.13 of a full output limit. That is over a ``max_cost`` set $0.05 above the
+    forecast, so nothing is sent. Taking the last page's $2 out instead would put the
+    projected spend $1 higher.
+    """
+
+    pdf = blank_pdf(3)
+    mock = mock_providers(answers=[survey_answer()])
+    monkeypatch.setitem(
+        PROFILES,
+        "anthropic",
+        dataclasses.replace(PROFILES["anthropic"], image_tokens=1_000_000),
+    )
+    settings: dict[str, object] = {
+        "advanced": {
+            "extraction": {"concurrent_pages": 1},
+            "models": {
+                "anthropic:claude-opus-5-5": {
+                    "input_usd_per_mtok": "1",
+                    "output_usd_per_mtok": "1",
+                }
+            },
+        },
+        "output_dir": "out",
+        "pages": "2-3",
+        "pause": False,
+    }
+    pydelity.survey(pdf, config=settings)
+    requests_before = len(mock.requests)
+    estimate = pydelity.estimate(pdf, config=settings)
+    assert estimate.expected_usd is not None
+    forecast = estimate.spent_usd + estimate.expected_usd
+    asked: list[MaxCostWarning] = []
+
+    def decide(warning: MaxCostWarning) -> bool:
+        """Record the question and answer no."""
+
+        asked.append(warning)
+        return False
+
+    with (
+        pytest.raises(BudgetExceededError),
+        pytest.warns(PydelityWarning, match="could go over max_cost"),
+    ):
+        asyncio.run(
+            arun_with_questions(
+                pdf,
+                config=settings,
+                confirm=lambda _: True,
+                decide_over_max_cost=decide,
+                max_cost=forecast + Decimal("0.05"),
+            )
+        )
+
+    assert len(mock.requests) == requests_before
+    (warning,) = asked
+    assert warning.projected_usd is not None
+    assert Decimal("0.05") < warning.projected_usd - forecast < Decimal("0.2")
+
+
 def test_a_possible_chain_counts_at_a_quarter_expected_and_in_full_in_requests(
     pdf_path: Callable[[str], Path],
 ) -> None:
@@ -154,20 +224,20 @@ def test_a_possible_chain_counts_at_a_quarter_expected_and_in_full_in_requests(
     assert possible_chain.expected_usd is not None
     assert possible_chain.expected_usd > 0
     assert possible_chain.expected_usd * 4 == chain.expected_usd
-    assert possible_chain.requests_max == chain.requests_max
+    assert possible_chain.planned_requests == chain.planned_requests == 6
+    assert (chain.requests_max, possible_chain.requests_max) == (None, None)
     assert not possible_chain.reused
 
 
-@pytest.mark.parametrize(("verify", "requests"), [(False, (3, 12)), (True, (6, 24))])
-def test_a_possible_decision_counts_in_requests_and_not_in_the_expected_cost(
-    pdf_path: Callable[[str], Path], requests: tuple[int, int], verify: bool
+@pytest.mark.parametrize(("verify", "requests"), [(False, 3), (True, 6)])
+def test_a_possible_decision_is_a_condition_and_not_in_the_count_or_expected_cost(
+    pdf_path: Callable[[str], Path], requests: int, verify: bool
 ) -> None:
-    """Before the verdicts exist, a possible decision adds requests and no cost.
+    """Before the verdicts exist, a possible decision is named and not counted.
 
-    With one possible chain, three possible decisions add their first requests and
-    check retries to the request count, and as many again for their verifier
-    requests while assembly's verifier is on. The expected cost stays the possible
-    chain's.
+    With one possible chain, three possible decisions add only the reason that
+    could add requests. The planned count and the expected cost stay the possible
+    chain's, and the estimate gives no most requests.
     """
 
     config = Config(pdf=pdf_path(_SCAN), verify=verify)
@@ -186,7 +256,15 @@ def test_a_possible_decision_counts_in_requests_and_not_in_the_expected_cost(
         for count in (0, 3)
     )
 
-    assert (without.requests_max, with_decisions.requests_max) == requests
+    assert (without.planned_requests, with_decisions.planned_requests) == (
+        requests,
+        requests,
+    )
+    assert (without.requests_max, with_decisions.requests_max) == (None, None)
+    assert with_decisions.conditions == [
+        *without.conditions,
+        "A disagreement between break judgments can require arbitration.",
+    ]
     assert without.expected_usd is not None
     assert without.expected_usd > 0
     assert with_decisions.expected_usd == without.expected_usd
@@ -326,8 +404,11 @@ def test_an_estimate_and_a_run_s_confirmation_hold_no_maximum_cost(
     (passed,) = asked
     assert passed == estimated
     assert set(passed.model_dump()) == {
+        "accounting",
+        "cache_assumptions",
         "expected_usd",
         "max_cost",
+        "output_folder_unpriced_requests",
         "over_max_cost",
         "priced",
         "spent_usd",
@@ -337,10 +418,12 @@ def test_an_estimate_and_a_run_s_confirmation_hold_no_maximum_cost(
     assert [set(step.model_dump()) for step in passed.steps] == [
         {
             "breaks",
+            "conditions",
             "expected_usd",
             "model",
             "name",
             "pages",
+            "planned_requests",
             "requests_max",
             "reused",
             "verifier",
@@ -447,6 +530,7 @@ def test_each_page_image_counts_toward_a_request_s_highest_cost(
 
 
 def test_earlier_spend_counts_and_a_disallowed_run_stops_resumably(
+    log_messages: list[tuple[str, str]],
     mock_providers: Callable[..., MockProviders],
     monkeypatch: pytest.MonkeyPatch,
     pdf_path: Callable[[str], Path],
@@ -457,8 +541,10 @@ def test_earlier_spend_counts_and_a_disallowed_run_stops_resumably(
     Before the run, the spend so far plus the run's expected cost is compared with
     ``max_cost``. Without ``allow_over_max_cost`` the run raises
     `BudgetExceededError` before any upload or request, records ``stopped`` and
-    never reads stdin. The same call with ``allow_over_max_cost=True`` then runs
-    the survey, pauses after it as usual, and keeps the earlier spend.
+    never reads stdin. The run has ``overwrite`` on, so the error and the log say how
+    to resume without paying for the survey again. The same call with
+    ``allow_over_max_cost=True`` then runs the survey, pauses after it as usual, and
+    keeps the earlier spend.
     """
 
     mock = mock_providers(answers=[survey_answer()], input_tokens=1_000_000)
@@ -473,13 +559,23 @@ def test_earlier_spend_counts_and_a_disallowed_run_stops_resumably(
     requests_before = len(mock.requests)
 
     with (
-        pytest.raises(BudgetExceededError, match="allow_over_max_cost=True"),
+        pytest.raises(
+            BudgetExceededError, match="allow_over_max_cost=True only if"
+        ) as raised,
         pytest.warns(PydelityWarning, match="could go over max_cost"),
     ):
         pydelity.run(
             pdf_path(_SCAN), max_cost=max_cost, output_dir="out", overwrite=True
         )
 
+    assert "resume with overwrite=False" in str(raised.value)
+    assert any(
+        "With overwrite on, paid work starts again at the survey" in message
+        and "set overwrite to false in your config file (overwrite=False in Python)"
+        in message
+        and "including earlier results" in message
+        for _, message in log_messages
+    )
     assert len(mock.requests) == requests_before
     stopped = pydelity.load("out").record
     assert stopped is not None
@@ -530,7 +626,9 @@ def test_estimate_writes_nothing_and_a_reusable_survey_costs_nothing(
     assert mock.requests == []
     assert before.over_max_cost is True
     assert [step.name for step in before.steps] == ["survey"]
-    assert before.steps[0].requests_max == 3
+    assert before.steps[0].planned_requests == 3
+    assert before.steps[0].requests_max is None
+    assert before.steps[0].conditions
     assert before.expected_usd is not None
     assert before.expected_usd > 0
 
@@ -714,7 +812,7 @@ def test_the_estimate_adds_translation_only_with_translate_to_and_its_verifier_w
     ]
     without, with_verifier = (estimate.steps[4] for estimate in estimates[1:])
     assert [
-        (step.model, step.pages, step.breaks, step.requests_max, step.verifier)
+        (step.model, step.pages, step.breaks, step.planned_requests, step.verifier)
         for step in (without, with_verifier)
     ] == [
         ("anthropic:claude-opus-5-5", None, None, 6, False),
@@ -737,8 +835,10 @@ def test_the_estimate_covers_the_later_steps_and_their_verifiers_only_when_they_
     Each page counts its extraction requests with their check retries, each break
     its page-break requests with theirs, and assembly a chain for the break, the
     outline and the plain versions with theirs, with each step's verifier requests
-    only when the verifier is on, which the step's estimate says. With the
-    verifiers on, assembly also counts a decision for the break. The domain schema
+    only when the verifier is on, which the step's estimate says. The page steps'
+    counts are the most they can send. The other steps give none and name what
+    could add requests, for assembly a decision for the break only with the
+    verifiers on. The domain schema
     counts its proposal with its check retries, and a verifier request for each
     attempt only with its verifier on. Projection counts a request for each window
     with its check retries, and a verifier request for each attempt only with its
@@ -799,20 +899,22 @@ def test_the_estimate_covers_the_later_steps_and_their_verifiers_only_when_they_
         ("anthropic:claude-opus-5-5", None, 1, 6, True),
     ]
     assembly = [estimate.steps[3] for estimate in estimates[:2]]
-    # Three answers with three attempts each, and with the verifiers on a decision
-    # too and a verifier request for each attempt of each of the four.
+    # Three answers with three attempts each, and with the verifiers on a verifier
+    # request for each attempt.
     assert [
-        (step.model, step.pages, step.breaks, step.requests_max, step.verifier)
+        (step.model, step.pages, step.breaks, step.planned_requests, step.verifier)
         for step in assembly
     ] == [
         ("anthropic:claude-opus-5-5", None, None, 9, False),
-        ("anthropic:claude-opus-5-5", None, None, 24, True),
+        ("anthropic:claude-opus-5-5", None, None, 18, True),
     ]
+    arbitration = "A disagreement between break judgments can require arbitration."
+    assert [arbitration in step.conditions for step in assembly] == [False, True]
     schema = [estimate.steps[4] for estimate in estimates[:2]]
     # One proposal with three attempts, and with the verifier on a verifier request
     # for each attempt.
     assert [
-        (step.model, step.pages, step.breaks, step.requests_max, step.verifier)
+        (step.model, step.pages, step.breaks, step.planned_requests, step.verifier)
         for step in schema
     ] == [
         ("anthropic:claude-opus-5-5", None, None, 3, False),
@@ -822,12 +924,17 @@ def test_the_estimate_covers_the_later_steps_and_their_verifiers_only_when_they_
     # Before any run, the scan, which has no text layer, counts as one window with
     # three attempts, and with the verifier on a verifier request for each attempt.
     assert [
-        (step.model, step.pages, step.breaks, step.requests_max, step.verifier)
+        (step.model, step.pages, step.breaks, step.planned_requests, step.verifier)
         for step in projection
     ] == [
         ("anthropic:claude-opus-5-5", None, None, 3, False),
         ("anthropic:claude-opus-5-5", None, None, 6, True),
     ]
+    for estimate in estimates:
+        for step in estimate.steps:
+            fixed = step.name in {"extraction", "page_breaks"}
+            assert step.requests_max == (step.planned_requests if fixed else None)
+            assert bool(step.conditions) is not fixed
     for without, with_verifier in (
         pages[:2],
         pages[2:],
@@ -861,11 +968,11 @@ def test_the_estimate_leaves_plain_versions_out_with_plain_text_off(
     )
 
     assert mock.requests == []
-    assert [(step.name, step.requests_max) for step in plain.steps[3:5]] == [
+    assert [(step.name, step.planned_requests) for step in plain.steps[3:5]] == [
         ("assembly", 9),
         ("translation", 6),
     ]
-    assert [(step.name, step.requests_max) for step in no_plain.steps[3:5]] == [
+    assert [(step.name, step.planned_requests) for step in no_plain.steps[3:5]] == [
         ("assembly", 6),
         ("translation", 3),
     ]
@@ -891,7 +998,8 @@ def test_the_extraction_estimate_before_the_survey_counts_the_neighbor_pages_set
     At the prices set, an image costs $1 of input. Of five pages, at 0 each page's
     requests carry only its own image, 5 in all, and at 2 they carry 3, 4, 5, 4 and
     3, 19 in all. The expected cost of a run through page extraction prices those
-    images for the extractor and the verifier. A run whose ``max_cost`` is too low
+    images for the extractor and the verifier, and one marked copy of each page for
+    the verifier, 5 more. A run whose ``max_cost`` is too low
     stops before the survey with the same projection as the estimate. Nothing is
     sent.
     """
@@ -939,7 +1047,7 @@ def test_the_extraction_estimate_before_the_survey_counts_the_neighbor_pages_set
     without, with_images = steps
     assert without.expected_usd is not None
     assert with_images.expected_usd is not None
-    assert with_images.expected_usd - without.expected_usd == 2 * images
+    assert with_images.expected_usd - without.expected_usd == 2 * images + 5
     record = pydelity.load("out").record
     assert record is not None
     (warning,) = record.warnings
@@ -966,8 +1074,9 @@ def test_the_extraction_estimate_prices_every_page_image_its_requests_carry(  # 
     At the prices set, an image costs $1 of input. Of three pages, the first and the
     last send their own image and one neighboring page's, and the middle page its
     own and two. Before the survey, all three pages cost $7 more with images than
-    without for each of the extractor and the verifier. After the survey, the middle
-    page alone costs $3 more for each. Nothing is sent.
+    without for each of the extractor and the verifier, and the verifier's one marked
+    copy of each page adds $3. After the survey, the middle page alone costs $3 more
+    for each and $1 for its marked copy. Nothing is sent.
     """
 
     pdf = blank_pdf(3)
@@ -1005,12 +1114,14 @@ def test_the_extraction_estimate_prices_every_page_image_its_requests_carry(  # 
     ] * 2
     assert without.expected_usd is not None
     assert with_images.expected_usd is not None
-    assert with_images.expected_usd - without.expected_usd == 2 * images
+    assert with_images.expected_usd - without.expected_usd == 2 * images + int(
+        without.pages or 0
+    )
 
 
 @pytest.mark.parametrize(
     ("verify", "expected", "requests"),
-    [(False, Decimal("0.143"), 9), (True, Decimal("0.404"), 21)],
+    [(False, Decimal("0.149"), 9), (True, Decimal("0.4235"), 21)],
 )
 def test_the_projection_estimate_reads_the_shared_part_from_the_cache_after_the_first(
     expected: Decimal, pdf_path: Callable[[str], Path], requests: int, verify: bool
@@ -1020,7 +1131,7 @@ def test_the_projection_estimate_reads_the_shared_part_from_the_cache_after_the_
     With two requests at once, 10 dollars per million input tokens, 1 per million
     read from the cache and 20 per million output tokens, four windows each share
     1,000 tokens of instructions and answer form. The second window's answer is
-    saved. Each answer is its window's printed characters plus 1,000 tokens, up to
+    saved. Each answer is its window's printed characters plus 1,150 tokens, up to
     ``max_output_tokens``, which caps the third window's. The first two windows
     asked pay the full input price, and the third asked reads the shared part from
     the cache. With the verifier on, each window's review adds the answer to its own
@@ -1091,8 +1202,9 @@ def test_the_survey_estimate_prices_its_verifier_only_when_it_runs(
 
     (without,) = off.steps
     (with_verifier,) = on.steps
-    assert (without.verifier, without.requests_max) == (False, 3)
-    assert (with_verifier.verifier, with_verifier.requests_max) == (True, 6)
+    assert (without.verifier, without.planned_requests) == (False, 3)
+    assert (with_verifier.verifier, with_verifier.planned_requests) == (True, 6)
+    assert (without.requests_max, with_verifier.requests_max) == (None, None)
     assert without.expected_usd is not None
     assert with_verifier.expected_usd is not None
     per_token = Decimal(1) / 1_000_000

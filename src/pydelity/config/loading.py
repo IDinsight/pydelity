@@ -12,6 +12,7 @@ import os
 
 from collections.abc import Mapping
 from pathlib import Path
+from stat import S_ISREG
 
 # Third Party Library
 import yaml
@@ -155,20 +156,23 @@ def _load_file(path: Path) -> dict[str, object]:
         raise ConfigError(
             f"config file {path}: use a .json, .yaml or .yml file, "
             f"not {path.suffix or 'a file with no extension'}"
-        )
+        )._for_display()
     try:
-        text = path.read_text(encoding="utf-8")
+        if not S_ISREG(path.stat().st_mode):
+            raise OSError
+        text = path.read_bytes().decode("utf-8")
     except FileNotFoundError as error:
-        raise ConfigError(f"config file {path}: no such file") from error
-    except (OSError, UnicodeDecodeError) as error:
-        raise ConfigError(f"config file {path}: cannot be read ({error})") from error
+        raise ConfigError(f"config file {path}: no such file")._for_display() from error
+    except (OSError, UnicodeDecodeError):
+        raise ConfigError(
+            f"config file {path}: cannot be read"
+        )._for_display() from None
 
     data = _parse_file_text(path=path, text=text)
-    folder = path.expanduser().absolute().parent
     for key in _PATH_SETTINGS:
         value = data.get(key)
         if isinstance(value, str) and value:
-            data[key] = str(folder / Path(value).expanduser())
+            data[key] = str(path.parent / Path(value).expanduser())
     return data
 
 
@@ -224,10 +228,14 @@ def _parse_file_text(*, path: Path, text: str) -> dict[str, object]:
             data = json.loads(text)
         else:
             data = yaml.safe_load(text)
-    except json.JSONDecodeError as error:
-        raise ConfigError(f"config file {path}: not valid JSON ({error})") from error
-    except yaml.YAMLError as error:
-        raise ConfigError(f"config file {path}: not valid YAML ({error})") from error
+    except json.JSONDecodeError:
+        raise ConfigError(
+            f"config file {path}: not valid JSON"
+        )._for_display() from None
+    except yaml.YAMLError:
+        raise ConfigError(
+            f"config file {path}: not valid YAML"
+        )._for_display() from None
 
     if data is None:
         return {}
@@ -235,7 +243,7 @@ def _parse_file_text(*, path: Path, text: str) -> dict[str, object]:
         raise ConfigError(
             f"config file {path}: must hold settings by name, "
             f"not a {type(data).__name__}"
-        )
+        )._for_display()
     return data
 
 
@@ -320,8 +328,10 @@ def _setting_path(location: tuple[int | str, ...]) -> str:
     return path
 
 
-def _source_settings(config: ConfigSource | None) -> dict[str, object]:
-    """Turn the ``config`` argument into a dictionary of settings.
+def _source_settings(
+    config: ConfigSource | None,
+) -> tuple[dict[str, object], Path | None]:
+    """Read settings and retain the source file for output checks.
 
     Parameters
     ----------
@@ -330,18 +340,19 @@ def _source_settings(config: ConfigSource | None) -> dict[str, object]:
 
     Returns
     -------
-    dict[str, object]
-        The settings it holds. A `Config` gives only the settings it was given, so
-        its defaults do not override a keyword.
+    tuple[dict[str, object], Path | None]
+        The settings and the path of the configuration file, if any.
+        A `Config` gives only the settings it was given.
     """
 
     if config is None:
-        return {}
+        return {}, None
     if isinstance(config, Config):
-        return config.model_dump(exclude_unset=True)
+        return config.model_dump(exclude_unset=True), config._config_path
     if isinstance(config, Mapping):
-        return dict(config)
-    return _load_file(Path(config))
+        return dict(config), None
+    path = Path(config).expanduser().absolute()
+    return _load_file(path), path
 
 
 def read_api_key(provider: ProviderName) -> SecretStr:
@@ -377,7 +388,7 @@ def read_api_key(provider: ProviderName) -> SecretStr:
         variable = _API_KEY_VARIABLES[provider]
         raise MissingApiKeyError(
             f"{variable} is not set; pydelity needs it to use {provider} models"
-        )
+        )._for_display()
     return key
 
 
@@ -423,14 +434,24 @@ def resolve_config(
     overrides = dict(settings or {})
     if pdf is not None:
         overrides["pdf"] = os.fspath(pdf)
-    data = _merge(_source_settings(config), overrides)
+    base, config_path = _source_settings(config)
+    data = _merge(base=base, overrides=overrides)
 
     problems: list[tuple[str, str]] = []
+    locations: list[tuple[str, str]] = []
     resolved: Config | None = None
     try:
         resolved = Config.model_validate(data)
     except ValidationError as error:
         problems = _problems(error)
+        for detail in error.errors(include_input=False, include_url=False):
+            # Both unknown keys and the model price table can have arbitrary names.
+            location = detail["loc"]
+            if detail["type"] in {"extra_forbidden", "invalid_key"}:
+                location = location[:-1]
+            if location[:2] == ("advanced", "models"):
+                location = location[:2]
+            locations.append((_setting_path(location) or "(settings)", "invalid"))
 
     # The allowed expiry range depends on the provider, so Pydantic cannot check it.
     # Check it here against the survey's model, using the raw values if validation
@@ -448,7 +469,11 @@ def resolve_config(
         )
     if expiry is not None and expiry_path not in {path for path, _ in problems}:
         problems.append((expiry_path, expiry))
+        locations.append((expiry_path, "invalid"))
 
     if problems or resolved is None:
-        raise ConfigError(_format_problems(problems))
+        raise ConfigError(_format_problems(problems))._for_display(
+            _format_problems(locations)
+        )
+    resolved._config_path = config_path
     return resolved

@@ -42,10 +42,14 @@ from datetime import datetime
 from typing import Literal, Self
 
 # Third Party Library
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # Package Library
-from pydelity.extracting.schemas import FieldItemType, RenderingSettings
+from pydelity.extracting.schemas import (
+    ContainerStatus,
+    FieldItemType,
+    RenderingSettings,
+)
 from pydelity.providers.profiles import Effort
 from pydelity.review import (
     AssemblyCheckName,
@@ -82,6 +86,35 @@ type LeftOutReason = Literal["repeated_item", "repeated_header_row", "repeat_cel
 # What goes between two neighboring texts of a slot that no verdict joins: a space,
 # nothing, or a line break.
 type Separator = Literal["space", "no_space", "newline"]
+
+
+class _CorrectionProblem(BaseModel):
+    """Describe an unreadable correction without retaining its keys or values."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    location: str = Field(
+        pattern=r"^corrected(?:\.value)?(?:, (?:field|item) [1-9]\d*)*$"
+    )
+    reason: Literal[
+        "a field name is repeated",
+        "a fraction loses precision",
+        "a number exceeds the finite range",
+        "a number is not finite",
+        "an integer exceeds the supported size",
+        "the correction cannot be saved and read unchanged",
+    ]
+
+    def failure(self, *, kept: bool) -> CheckFailure:
+        """Describe the strict failure on a retry or the final review."""
+
+        return CheckFailure(
+            details=self.model_dump(),
+            left_because="retries_ran_out" if kept else None,
+            message=f"shape: {self.reason} at {self.location}.",
+            page_index=None,
+            strict=True,
+        )
 
 
 class _Output(BaseModel):
@@ -123,6 +156,48 @@ def _projection_results(data: dict[str, object], *, field: str) -> dict[str, obj
             for result in results
         ],
     }
+
+
+def _verifier_outcome(
+    verification: "AnswerVerification | RejectedCorrection | None",
+) -> "VerifierOutcome | None":
+    """Summarize a review for an output file or the HTML report.
+
+    Parameters
+    ----------
+    verification
+        The review from the answer file, or ``None`` if no verifier ran.
+
+    Returns
+    -------
+    VerifierOutcome | None
+        The review summary, or ``None`` for an unreviewed answer. A rejected
+        correction already contains the summary and its reason and location.
+    """
+
+    if verification is None or isinstance(verification, RejectedCorrection):
+        return verification
+    verdict: AnswerVerdict = verification.verdict
+    return VerifierOutcome(
+        attempts=verification.attempts,
+        correction_applied=verification.correction_applied,
+        correction_failures=verification.correction_failures,
+        passed=verdict.passed,
+        problems=verdict.problems,
+    )
+
+
+def _window_review(data: dict[str, object]) -> dict[str, object]:
+    """Read the same projection review in the window file and its summary."""
+
+    verification = data.get("verification")
+    if not isinstance(verification, dict):
+        return data
+    review = _projection_results(verification, field="correction_failures")
+    # A malformed rejection must not load as an ordinary failed review.
+    if "rejected_correction" in review:
+        return {**data, "verification": RejectedCorrection.model_validate(review)}
+    return {**data, "verification": review}
 
 
 class AnswerProblem(_Output):
@@ -301,8 +376,37 @@ class VerifierOutcome(_Output):
     """Whether the verifier passed the answer."""
 
     problems: list[AnswerProblem]
-    """The problems the verifier found; empty when it passed the answer. Those its
-    correction did not fix are review issues."""
+    """The problems the verifier found. A partial batch lists only problems
+    relevant to the texts in use. The answer file keeps the full verdict."""
+
+
+class RejectedCorrection(VerifierOutcome):
+    """A failed window review whose correction could not be decoded safely."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    rejected_correction: _CorrectionProblem
+    """The reason and location of the first error in the proposed correction."""
+
+    @model_validator(mode="after")
+    def _check_rejection(self) -> Self:
+        """Require a failed review and the matching strict shape failure."""
+
+        expected = ProjectionCheckResult(
+            attempts=self.attempts,
+            failures=[self.rejected_correction.failure(kept=True)],
+            name="shape",
+            passed=False,
+        )
+        if (
+            self.attempts < 1
+            or self.passed
+            or self.correction_applied
+            or not self.problems
+            or self.correction_failures != [expected]
+        ):
+            raise ValueError("Inconsistent rejected correction.")
+        return self
 
 
 class AnswerRecord(_Output):
@@ -342,9 +446,43 @@ class AnswerRecord(_Output):
     """What the answer is about besides its page: a chain's unit ID, a window's ID,
     or ``None``, as for a batch of plain versions."""
 
-    verification: VerifierOutcome | None
+    verification: RejectedCorrection | VerifierOutcome | None
     """What the step's verifier made of the answer, or ``None`` when no verifier
     reviewed it."""
+
+    def _without_texts(self, omitted: set[str]) -> Self:
+        """Limit a batch summary to texts in use while preserving the verdict."""
+
+        if not omitted:
+            return self
+        checks = []
+        for check in self.checks:
+            failures = [
+                failure
+                for failure in check.failures
+                if str(failure.details.get("id")) not in omitted
+            ]
+            checks.append(
+                check.model_copy(update={"failures": failures, "passed": not failures})
+            )
+        review = self.verification
+        if review is not None:
+            problems = [
+                problem for problem in review.problems if problem.ref not in omitted
+            ]
+            failed = []
+            for result in review.correction_failures:
+                remaining = [
+                    failure
+                    for failure in result.failures
+                    if str(failure.details.get("id")) not in omitted
+                ]
+                if remaining:
+                    failed.append(result.model_copy(update={"failures": remaining}))
+            review = review.model_copy(
+                update={"correction_failures": failed, "problems": problems}
+            )
+        return self.model_copy(update={"checks": checks, "verification": review})
 
     @model_validator(mode="before")
     @classmethod
@@ -366,13 +504,7 @@ class AnswerRecord(_Output):
         if not isinstance(data, dict) or data.get("kind") != "window":
             return data
 
-        data = _projection_results(dict(data), field="checks")
-        verification = data.get("verification")
-        if isinstance(verification, dict):
-            data["verification"] = _projection_results(
-                verification, field="correction_failures"
-            )
-        return data
+        return _window_review(_projection_results(data, field="checks"))
 
 
 class AssemblySettings(_Output):
@@ -589,7 +721,7 @@ class ChainPage(_Output):
 
 
 class ChainInputs(_Output):
-    """What a chain's answer depends on, which its fingerprint covers."""
+    """The page links, verdicts and settings used for a chain."""
 
     instructions: str | None
     """The user's assembly instructions, if any."""
@@ -638,6 +770,12 @@ class ChainWindow(_Output):
     before it ends.
     """
 
+    answer: ChainAnswer
+    """The window's original answer, before any correction."""
+
+    fingerprint: str
+    """Fingerprint of the prepared joiner request including the units shown."""
+
     attempts: int
     """How many answers the joiner gave for the window: 1 plus the retries used."""
 
@@ -674,7 +812,7 @@ class ChainAnswerFile(_Output):
     that still fails one is not used, and the chain stays split."""
 
     fingerprint: str
-    """``sha256:`` fingerprint of ``inputs``; a matching file is reused."""
+    """Fingerprint of the whole joiner request used to find the chain."""
 
     inputs: ChainInputs
     """What the answer depends on."""
@@ -711,18 +849,30 @@ class ChainAnswerFile(_Output):
 class ContainerPiece(_Output):
     """One page's part of a document container."""
 
+    bbox_valid: bool
+    """Whether the box identifies a real extent on the displayed page."""
+
     bbox: list[float]
     """The container's ``[x0, y0, x1, y1]`` in points on the displayed page."""
 
     container: str
     """The container's ID in the page file, such as ``p0003-c01``."""
 
+    fill: str | None
+    """The background recorded on this page when styles are enabled."""
+
     page_index: int
     """The page (0-based)."""
 
+    parent: str | None
+    """The enclosing box's ID on this page, when identified."""
+
+    status: ContainerStatus
+    """The status of this page's parent link."""
+
 
 class DecisionInputs(_Output):
-    """What a decision on a break depends on, which its fingerprint covers."""
+    """The assembly settings, two page links and break used for a decision."""
 
     break_file_sha256: str
     """``sha256:`` digest of the break's verdict file, which holds both judgments
@@ -782,7 +932,7 @@ class DecisionAnswerFile(_Output):
     run. A decision that still fails one is used and its failures are listed."""
 
     fingerprint: str
-    """``sha256:`` fingerprint of ``inputs``; a matching file is reused."""
+    """Fingerprint of the arbiter's prepared request, independent of its review."""
 
     inputs: DecisionInputs
     """What the decision depends on."""
@@ -814,7 +964,7 @@ class DocumentContainer(_Output):
     """A bordered or shaded box in the document, which can span pages."""
 
     container: str | None
-    """The ID of the document container this one sits inside, or ``None``."""
+    """The direct parent shared by all pieces, if established."""
 
     fill: str | None
     """The color printed behind its first page container as ``#rrggbb``, or ``None``
@@ -884,8 +1034,8 @@ class MarkerRecord(_Output):
     """The marker, as printed."""
 
     unit: str | None
-    """The ID of the unit that holds the marker's item, or ``None`` when the item is
-    left out."""
+    """The ID of the unit holding the marker. For a split item, the marker's
+    cell identifies that unit. ``None`` when no single unit can be identified."""
 
 
 class OutlineLeftOut(_Output):
@@ -991,7 +1141,7 @@ class OutlineAnswerFile(_Output):
     that still fails one is used and its failures are listed."""
 
     fingerprint: str
-    """``sha256:`` fingerprint of ``inputs``; a matching file is reused."""
+    """Fingerprint of the outliner's prepared request in its actual form."""
 
     inputs: OutlineInputs
     """What the answer depends on."""
@@ -1190,6 +1340,10 @@ class Text(_Output):
     plain_styles: list[StyleRun]
     """The runs of ``plain``; empty when it is ``None`` or has no style."""
 
+    source_languages: list[str | None]
+    """The BCP-47 tag of each source that contributed nonblank text, in order,
+    including repeated tags and ``None`` for each unknown language."""
+
     styles: list[StyleRun]
     """The runs of ``text``; empty when it has no style."""
 
@@ -1209,6 +1363,21 @@ class Text(_Output):
     translation_styles: list[StyleRun]
     """The runs of ``translation``; empty when it is ``None`` or has no style."""
 
+    @property
+    def _batch_language(self) -> str | None:
+        """Give the request a single tag only when it describes every source."""
+
+        key = self._language_key
+        return key if isinstance(key, str) else None
+
+    @property
+    def _language_key(self) -> str | tuple[str | None, ...] | None:
+        """Share answers for one common tag and distinguish mixed sources in order."""
+
+        if len(set(self.source_languages)) == 1:
+            return self.source_languages[0]
+        return tuple(self.source_languages)
+
 
 class UnitCell(_Output):
     """One cell of a table unit. A cell covered by another cell's span is left out."""
@@ -1217,9 +1386,8 @@ class UnitCell(_Output):
     """How many columns the cell spans: 1 for one column."""
 
     figures: list[str]
-    """The IDs of the figure units shown in the cell: those the chain's answer
-    gives, then those page extraction placed in the page cells it holds, in reading
-    order."""
+    """The figure unit IDs in reading order, including pictures on repeated
+    labels that a break links to this cell."""
 
     fill: str | None
     """The color printed behind its first source cell as ``#rrggbb``, or ``None``
@@ -1282,7 +1450,7 @@ class UnitField(_Output):
 class UnitFigure(_Output):
     """A figure's content."""
 
-    crop: str
+    crop: str | None
     """The figure's image, cut from the page: its path relative to the output folder,
     such as ``figures/p0003-004.png``."""
 
@@ -1296,6 +1464,9 @@ class UnitFigure(_Output):
 
 class UnitPiece(_Output):
     """One page item a unit was made from."""
+
+    bbox_valid: bool
+    """Whether the box identifies a real extent on the displayed page."""
 
     bbox: list[float]
     """The item's ``[x0, y0, x1, y1]`` in points on the displayed page."""
@@ -1313,12 +1484,49 @@ class UnitPiece(_Output):
     page_index: int
     """The page (0-based)."""
 
+    status: ContainerStatus
+    """The status of the item's link to its enclosing box on this page."""
+
+
+class UnitReadingPiece(_Output):
+    """A page source and the retained range in an assembled cell."""
+
+    cell: int
+    end: int
+    row: int
+    separator: str
+    source: Source
+    start: int
+    styles: list[StyleRun]
+    text: str
+
+    def place(self, table: str) -> str:
+        """Name the final listed cell containing this slice."""
+
+        return f"{table}/r{self.row}/c{self.cell}"
+
+
+class UnitReading(_Output):
+    """One ordered sequence of ranges, numbered from zero within its table."""
+
+    ordinal: int
+    pages: list[int]
+    pieces: list[UnitReadingPiece]
+
+    @property
+    def text(self) -> str:
+        """Read the surviving fragments in the order given on the page."""
+
+        return "".join(piece.separator + piece.text for piece in self.pieces)
+
 
 class UnitTable(_Output):
     """A table unit's content: rows of cells, with spans as in HTML."""
 
     header_rows: int
     """How many rows at the top are header rows."""
+
+    readings: list[UnitReading]
 
     rows: list[list[UnitCell]]
     """The rows from top to bottom, each with its cells in reading order."""
@@ -1329,13 +1537,12 @@ class Unit(_Output):
 
     caption_of: list[str] | None
     """For a caption, the IDs of the units that hold the items it captions, each
-    once. The items on its own page come first, in the order the caption lists
-    them, then the tables and figures it names on the page before or after, as the
-    page-break verdicts link them. ``None`` for other units, and when no unit holds
-    any of those items."""
+    once. A split target lists all its units in reading order. Each piece's local
+    targets come first, followed by the tables and figures linked across page
+    breaks. ``None`` for other units and when no unit holds any of those items."""
 
     container: str | None
-    """The ID of the document container its first piece sits inside, or ``None``."""
+    """The direct container shared by all pieces, if established."""
 
     entries: list[UnitEntry] | None
     """A list's entries in reading order; ``None`` for other kinds."""
@@ -1391,6 +1598,16 @@ class Unit(_Output):
     text: Text | None
     """The text of a text, code or formula unit; ``None`` for other kinds."""
 
+    @model_validator(mode="after")
+    def _check_crop(self) -> Self:
+        """Match a figure's crop to its source item's geometry."""
+        if self.figure is not None and (
+            not self.pieces
+            or self.pieces[0].bbox_valid != (self.figure.crop is not None)
+        ):
+            raise ValueError("The figure crop must match the source box validity.")
+        return self
+
 
 class TranslationInputs(_Output):
     """What the translations depend on, which their fingerprint covers."""
@@ -1426,17 +1643,15 @@ class TranslationRecord(_Output):
 
     answers: list[AnswerRecord]
     """The model answers the translations and their plain versions were taken from,
-    batches of translations first, each in the order of its first text; empty while
-    the translations are held from an earlier run, or when no model answer was
-    needed."""
+    including answers for retained wording. Translation batches come first,
+    each in the order of its first text. Local copies need no answer."""
 
     fingerprint: str | None
     """``sha256:`` fingerprint of ``inputs``; ``None`` while the translations are held
     from an earlier run."""
 
-    inputs: TranslationInputs | None
-    """What the translations depend on; ``None`` while they are held from an earlier
-    run."""
+    inputs: TranslationInputs
+    """The inputs that produced the translations, including held translations."""
 
     language: str
     """The language of the translations, as a BCP-47 tag."""
@@ -1446,6 +1661,16 @@ class TranslationRecord(_Output):
 
     verified: bool
     """Whether translation's verifier was on and reviewed every model answer used."""
+
+
+class UnresolvedFigure(_Output):
+    """A picture whose original cell has no proven destination after assembly."""
+
+    figure: str
+    """The ID of the independent picture unit."""
+
+    source: Source
+    """The original page cell, even when its text was left out as a repeat."""
 
 
 class DocumentFile(_Output):
@@ -1494,6 +1719,9 @@ class DocumentFile(_Output):
 
     units: list[Unit]
     """The reading flow: the document's units in reading order."""
+
+    unresolved_figures: list[UnresolvedFigure]
+    """Picture links without a surviving cell, in page reading order."""
 
 
 # The text-only plain-version classes, which the simplifier and its verifier answer

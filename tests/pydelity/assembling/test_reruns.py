@@ -185,6 +185,65 @@ def test_a_damaged_document_is_made_again_from_the_saved_answers(
     assert reloaded.units == first.units
 
 
+def test_a_damaged_joined_text_and_outline_are_each_warned_about_once(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+) -> None:
+    """Saved chain and outline answers that do not load give one warning each.
+
+    The first run joins a sentence across a break and makes an outline. Both answer
+    files are then damaged. The next run uses another effort for assembly, so it asks
+    each of its agents again and saves their answers under new names. It warns about
+    each damaged file once and writes the same units and outline.
+    """
+
+    outline = {
+        "left_out": [],
+        "nodes": [{"parent": None, "unit": "u-p0000-001"}],
+        "unmatched": [],
+    }
+    mock, first = assemble_pdf(
+        _two_sentences(page_answer, page_item)[:2],
+        {
+            0: continuing(
+                piece("continue_text", "p0000-002", "p0001-001", text_join="space")
+            )
+        },
+        chain_answers={"u-p0000-002": _text_chain("p0000-002", "p0001-001")},
+        outline_answers=[outline],
+    )
+    (chain,) = Path("out/assembly").glob("chain-*.json")
+    (contents,) = Path("out/assembly").glob("outline-*.json")
+    for path in (chain, contents):
+        path.write_text("{not json", encoding="utf-8")
+    before = len(mock.requests)
+
+    with pytest.warns(PydelityWarning, match="Cannot validate"):
+        result = pydelity.run(
+            _PDF, config=_SETTINGS | {"advanced": {"assembly": {"effort": "low"}}}
+        )
+
+    assert _asked(mock.requests[before:]) == [
+        "joiner u-p0000-002",
+        "outliner outline",
+        "simplifier batch 1",
+    ]
+    assert result.record is not None
+    assert sorted(
+        (warning.code, warning.details["file"], warning.step)
+        for warning in result.record.warnings
+    ) == [
+        ("damaged_output", f"assembly/{path.name}", "assembly")
+        for path in (chain, contents)
+    ]
+    assert result.document is not None
+    assert result.document.units == first.units
+    assert result.document.outline == first.outline
+
+
 def test_a_failed_chain_request_stops_the_run_and_the_next_run_asks_only_for_it(  # noqa: PLR0913, PLR0917 - fixtures
     assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
     continuing: Callable[..., dict[str, object]],
@@ -222,7 +281,7 @@ def test_a_failed_chain_request_stops_the_run_and_the_next_run_asks_only_for_it(
     }
     one_at_a_time = {"advanced": {"assembly": {"concurrent_requests": 1}}}
 
-    with pytest.raises(ProviderError, match="No joiner answer for u-p0002-001"):
+    with pytest.raises(ProviderError, match=r"HTTP 400 .* joiner, u-p0002-001\."):
         assemble_pdf(
             pages,
             verdicts,

@@ -9,6 +9,7 @@ page and three lines of their own.
 # Standard Library
 import asyncio
 import base64
+import hashlib
 import json
 import re
 
@@ -26,7 +27,12 @@ import pydelity
 from pydelity.config.loading import resolve_config
 from pydelity.errors import ExtractionError, ProviderError, PydelityWarning
 from pydelity.extracting.extraction import page_context as make_page_context
-from pydelity.extracting.prompts import extract_page, verify_page
+from pydelity.extracting.prompts import (
+    SUPPLEMENT,
+    VISIBLE_TARGET,
+    extract_page,
+    verify_page,
+)
 from pydelity.extracting.rendering import RENDERING_SETTINGS, PdfWorker
 from pydelity.extracting.schemas import (
     AnswerItem,
@@ -87,6 +93,11 @@ _LACKING_SYMBOL_RULE = (
     "a graphic, is still written, with the character the image shows."
 )
 
+# How the legend before the verifier's marked copies of the page starts.
+_LEGEND = (
+    "Proposal legend in answer order. Each position starts at 1 within its kind.\n"
+)
+
 # The rest of the paragraph on neighboring pages, after its first sentence.
 _NEIGHBORING_PAGES_REST = (
     "The text right before each image says which page it shows, and each image is "
@@ -108,6 +119,13 @@ _NEIGHBORING_PAGES_TWO = (
     "Neighboring pages. The image of the page to extract comes between images of up "
     "to two pages before it and up to two pages after it, where the PDF has them, in "
     f"page order. {_NEIGHBORING_PAGES_REST}"
+)
+
+# How the text about the page ends in an extraction request that shows one page on
+# each side of it.
+_ONE_EACH_SIDE = (
+    " The image before this text shows the page before it, and the last image the "
+    "page after it, both for context only."
 )
 
 # The verdict of a verifier that finds nothing wrong.
@@ -156,6 +174,13 @@ _VERIFIER_CHECKS = "Checks it still fails, which a correction must pass:\n"
 
 # The heading of the hint differences section in a page verifier's request.
 _VERIFIER_HINTS = "Differences from the hints, which the page image overrides:\n"
+
+# How the text about the page ends in a verifier's request that shows neighboring
+# pages, before the legend and the marked copies.
+_VERIFIER_NEIGHBORS = (
+    " Use the labeled neighboring pages for context only. Any marked copies after "
+    "the legend show the target."
+)
 
 
 def _answer(
@@ -232,6 +257,90 @@ def _boxes_pdf(*, pages: int) -> Path:
             )
         document.save(path)
     return path
+
+
+def _covered_scan_pdf() -> Path:
+    """Write a 2-page PDF of placed scans, the first partly under a gray box.
+
+    Each page places a raster with two black rules across the middle of the page.
+    The first page then draws an opaque gray box over part of both rules. Neither
+    page has a text layer.
+
+    Returns
+    -------
+    Path
+        The PDF, ``covered.pdf`` in the current folder.
+    """
+
+    scan = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 400, 200), False)
+    scan.set_rect(scan.irect, (255, 255, 255))
+    for x in range(40, 360):
+        for y in (80, 81, 82, 83, 120, 121, 122, 123):
+            scan.set_pixel(x, y, (0, 0, 0))
+    path = Path("covered.pdf")
+    with pymupdf.open() as document:
+        for index in range(2):
+            page = document.new_page(height=792, width=612)
+            page.insert_image(pymupdf.Rect(106, 296, 506, 496), pixmap=scan)
+            if index == 0:
+                page.draw_rect(
+                    pymupdf.Rect(200, 350, 400, 450), color=None, fill=(0.5, 0.5, 0.5)
+                )
+        document.save(path)
+    return path
+
+
+def _evidence_parts(
+    request: RecordedRequest, *, image: bytes, legend: str, provider: str
+) -> list[str | bytes]:
+    """Give a request's parts that come before any legend and marked copies.
+
+    A verifier's request must end with a legend that starts as given, then the label
+    and image of each marked copy of the page to extract, numbered from 1. Each copy
+    has the size of the page image but is not the same image. Any other request's
+    parts are given whole.
+
+    Parameters
+    ----------
+    request
+        The extraction model's or the verifier's request.
+    image
+        The image of the page to extract, as the request sends it unmarked.
+    legend
+        How the verifier's legend starts.
+    provider
+        The provider the request went to.
+
+    Returns
+    -------
+    list[str | bytes]
+        The parts before the legend.
+    """
+
+    parts = _parts(request, provider=provider)
+    if request.agent != "verifier":
+        return parts
+
+    start = next(
+        index
+        for index, part in enumerate(parts)
+        if isinstance(part, str) and part.startswith(_LEGEND)
+    )
+    assert str(parts[start]).startswith(legend)
+    sheets = parts[start + 1 :]
+    count = len(sheets) // 2
+    assert count >= 1
+    assert sheets[::2] == [
+        f"Marked copy of the target, sheet {number} of {count}."
+        for number in range(1, count + 1)
+    ]
+    page = pymupdf.Pixmap(image)
+    for sheet in sheets[1::2]:
+        assert isinstance(sheet, bytes)
+        assert sheet != image
+        marked = pymupdf.Pixmap(sheet)
+        assert (marked.width, marked.height) == (page.width, page.height)
+    return parts[:start]
 
 
 def _figure_page(answer_item: Callable[..., AnswerItem]) -> dict[str, object]:
@@ -616,7 +725,9 @@ def test_a_failed_page_stops_the_run_and_the_next_run_extracts_only_what_is_miss
     )
     advanced = {"extraction": {"concurrent_pages": 1}}
 
-    with pytest.raises(ProviderError, match="No extractor answer for page index 1"):
+    with pytest.raises(
+        ProviderError, match=r"HTTP 400 .* page 2 \(index 1\), extractor"
+    ):
         pydelity.run(pdf, advanced=advanced, output_dir="out", pause=False)
 
     failed = pydelity.load("out")
@@ -759,9 +870,10 @@ def test_a_one_page_pdf_s_requests_carry_only_its_page(
 ) -> None:
     """A one-page PDF's extractor and verifier requests send no neighboring page.
 
-    Each request sends the text about the page and its image alone, and the text
-    ends by naming that image as the page to extract, with nothing about other
-    pages.
+    Each request sends the text about the page and its image, and the text ends by
+    naming that image as the page to extract, with nothing about other pages. The
+    verifier's request then adds the legend of the proposed figure and one marked
+    copy of the page.
     """
 
     pdf = _blank_pdf(pages=1)
@@ -778,7 +890,12 @@ def test_a_one_page_pdf_s_requests_carry_only_its_page(
     assert [request.agent for request in requests] == ["extractor", "verifier"]
     (image,) = _page_images(pdf, rotations=[0])
     for request in requests:
-        text, sent_image = _parts(request, provider="anthropic")
+        text, sent_image = _evidence_parts(
+            request,
+            image=image,
+            legend=f'{_LEGEND}I1 item 1 ref="f1" on sheet 1',
+            provider="anthropic",
+        )
         assert sent_image == image
         assert isinstance(text, str)
         assert text.startswith("Page index 0 (page 1 of 1)\n")
@@ -787,16 +904,15 @@ def test_a_one_page_pdf_s_requests_carry_only_its_page(
     assert page.issues == []
 
 
-def test_a_page_file_naming_a_missing_crop_is_extracted_again(
+def test_a_missing_crop_is_cut_again_from_the_pdf_without_a_request(
     answer_item: Callable[..., AnswerItem],
     mock_providers: Callable[..., MockProviders],
     profile_labels: list[dict[str, object]],
 ) -> None:
-    """A page file whose figure image is gone is damaged; the page is extracted again.
+    """A figure image that is gone is cut again, and the page's answer is reused.
 
-    The warning names the missing image, and the page's crop is written again.
-    Temporary files that an interrupted write left beside the page files and the
-    crops are removed.
+    The new crop has the same bytes as the first. Files that only look like
+    leftovers of an interrupted write are left alone.
     """
 
     pdf = _blank_pdf(pages=1)
@@ -804,9 +920,11 @@ def test_a_page_file_naming_a_missing_crop_is_extracted_again(
         answers=[_survey_answer(profile_labels, artifacts=[])],
         page_answers={0: {"extractor": _figure_page(answer_item)}},
     )
-    pydelity.extract(pdf, output_dir="out")
+    first = pydelity.extract(pdf, output_dir="out")
     crop = Path("out/figures/p0000-001.png")
+    image = crop.read_bytes()
     crop.unlink()
+    sent = len(mock.requests)
     leftovers = [
         Path("out/pages/0000.json.tmp-0123456789abcdef"),
         Path("out/figures/p0000-001.png.tmp-0123456789abcdef"),
@@ -814,12 +932,13 @@ def test_a_page_file_naming_a_missing_crop_is_extracted_again(
     for leftover in leftovers:
         leftover.write_bytes(b"partial")
 
-    with pytest.warns(PydelityWarning, match=r"figures/p0000-001\.png, which is miss"):
-        pydelity.extract(pdf, output_dir="out")
+    second = pydelity.extract(pdf, output_dir="out")
 
-    assert _page_requests(mock)[2:] == [(0, "extractor")]
-    assert crop.read_bytes().startswith(b"\x89PNG")
-    assert not any(leftover.exists() for leftover in leftovers)
+    assert len(mock.requests) == sent
+    assert image.startswith(b"\x89PNG")
+    assert crop.read_bytes() == image
+    assert [page.items for page in second] == [page.items for page in first]
+    assert all(leftover.read_bytes() == b"partial" for leftover in leftovers)
 
 
 def test_a_page_file_whose_figure_has_no_cell_is_extracted_again(
@@ -1104,6 +1223,7 @@ def test_a_picture_left_out_of_a_table_is_listed_or_shown_to_the_verifier(
         ref="t1",
         table={
             "header_rows": 1,
+            "readings": [],
             "rows": [
                 [
                     {
@@ -1223,6 +1343,7 @@ def test_a_styled_answer_s_pieces_become_runs_and_its_fills_are_kept(
             ref="tb",
             table={
                 "header_rows": 0,
+                "readings": [],
                 "rows": [
                     [
                         {
@@ -1340,6 +1461,62 @@ def test_a_styled_answer_s_pieces_become_runs_and_its_fills_are_kept(
         if hint.name in {"fills_differ", "styles_differ"}
     } == {"fills_differ": [], "styles_differ": []}
     assert all(check.passed for check in page.checks)
+
+
+def test_a_turned_page_s_marked_copy_outlines_its_box_where_the_upright_image_shows_it(
+    answer_item: Callable[..., AnswerItem],
+    mock_providers: Callable[..., MockProviders],
+    profile_labels: list[dict[str, object]],
+) -> None:
+    """A page the survey turns gets marked copies of its upright image.
+
+    The survey turns the one page by 90 degrees, so its upright image is wider than
+    tall. The verifier gets that image unmarked, then one marked copy of the same
+    size. The proposed box from 100 to 400 across and 200 to 500 down the 0-1000
+    grid is outlined there on the upright image, with no second turn, so the copy
+    changes along the box's left and top edges and not in its middle or the far
+    corner.
+    """
+
+    pdf = _blank_pdf(pages=1)
+    mock = mock_providers(
+        answers=[
+            _survey_answer(
+                profile_labels,
+                rotation=[{"degrees": 90, "first_page_index": 0, "last_page_index": 0}],
+            )
+        ],
+        page_answers={
+            0: {
+                "extractor": _answer(answer_item(box=[100, 200, 400, 500])),
+                "verifier": _PASSED,
+            }
+        },
+    )
+
+    pydelity.extract(pdf, advanced={"extraction": {"verify": True}}, output_dir="out")
+
+    (verifier,) = [request for request in mock.requests if request.agent == "verifier"]
+    (image,) = _page_images(pdf, rotations=[90])
+    parts = _parts(verifier, provider="anthropic")
+    assert parts[1] == image
+    assert parts[-2] == "Marked copy of the target, sheet 1 of 1."
+    clean = pymupdf.Pixmap(image)
+    marked = pymupdf.Pixmap(parts[-1])
+    assert (marked.width, marked.height) == (clean.width, clean.height)
+    assert clean.width > clean.height
+
+    def changed(x: float, y: float) -> bool:
+        """Tell whether the copy differs from the image at a fraction of its size."""
+
+        before = clean.pixel(int(x * clean.width), int(y * clean.height))
+        after = marked.pixel(int(x * clean.width), int(y * clean.height))
+        return any(abs(a - b) > 40 for a, b in zip(before, after, strict=True))
+
+    assert all(changed(0.1, y / 100) for y in range(25, 46, 5))
+    assert all(changed(x / 100, 0.2) for x in range(15, 36, 5))
+    assert not changed(0.25, 0.35)
+    assert not changed(0.95, 0.95)
 
 
 def test_a_verifier_correction_repeating_a_non_strict_failure_is_not_used_or_resent(
@@ -1461,6 +1638,7 @@ def test_an_answer_becomes_a_page_file_with_ids_points_and_links(
             ref="tb",
             table={
                 "header_rows": 1,
+                "readings": [],
                 "rows": [
                     [
                         {
@@ -1675,6 +1853,76 @@ def test_an_answer_giving_a_non_strict_failure_again_is_kept_with_a_retry_left(
         for issue in page.issues
         if issue.check == "boxes"
     ] == [("boxes", "model_kept")]
+
+
+def test_an_authorized_page_sends_its_supplement_after_the_clean_page_to_both_models(
+    answer_item: Callable[..., AnswerItem],
+    mock_providers: Callable[..., MockProviders],
+    profile_labels: list[dict[str, object]],
+) -> None:
+    """With recovery on, a covered page's two requests add the supplementary view.
+
+    The first page draws a gray box over part of a placed scan, and the second
+    covers nothing. With ``recover_obscured=True``, the verifier on and no
+    neighboring pages, both of the first page's requests send the text about the
+    page, ending by naming the displayed target, then its clean image, the
+    supplementary view's label and the view itself, which has the clean image's
+    size but is not the same image. Its
+    page file records the view as present with the digest of the bytes sent. The
+    second page's requests send its clean image alone, and its page file records
+    the view as absent.
+    """
+
+    pdf = _covered_scan_pdf()
+    answer = _answer(answer_item(box=[150, 350, 850, 650]))
+    mock = mock_providers(
+        answers=[_survey_answer(profile_labels)],
+        page_answers={
+            index: {"extractor": answer, "verifier": _PASSED} for index in (0, 1)
+        },
+    )
+
+    pages = pydelity.extract(
+        pdf,
+        advanced={"extraction": {"neighbor_pages": 0, "verify": True}},
+        output_dir="out",
+        recover_obscured=True,
+    )
+
+    images = _page_images(pdf, rotations=[0, 0])
+    by_page = {
+        (request.page_index, request.agent): request
+        for request in mock.requests
+        if request.page_index is not None
+    }
+    sent = []
+    for agent in ("extractor", "verifier"):
+        text, image, label, view = _evidence_parts(
+            by_page[0, agent], image=images[0], legend=_LEGEND, provider="anthropic"
+        )
+        assert isinstance(text, str)
+        assert text.endswith(f"\n{VISIBLE_TARGET}")
+        assert (image, label) == (images[0], SUPPLEMENT)
+        assert isinstance(view, bytes)
+        assert view != images[0]
+        clean = pymupdf.Pixmap(images[0])
+        shown = pymupdf.Pixmap(view)
+        assert (shown.width, shown.height) == (clean.width, clean.height)
+        sent.append(view)
+        other_text, other_image = _evidence_parts(
+            by_page[1, agent], image=images[1], legend=_LEGEND, provider="anthropic"
+        )
+        assert isinstance(other_text, str)
+        assert VISIBLE_TARGET not in other_text
+        assert other_image == images[1]
+    assert sent[0] == sent[1]
+    first, second = (page.inputs.supplement for page in pages)
+    assert (first.status, first.sha256) == (
+        "present",
+        hashlib.sha256(sent[0]).hexdigest(),
+    )
+    assert (first.width_px, first.height_px) == (shown.width, shown.height)
+    assert (second.status, second.sha256) == ("absent", None)
 
 
 def test_an_inconsistent_survey_still_gives_every_page_a_context(
@@ -1892,8 +2140,11 @@ def test_each_page_request_sends_its_page_between_its_neighbors_and_own_instruct
     images = _page_images(pdf, rotations=[0, 0, 90])
     for request in (extractor, verifier):
         sent = json.dumps(request.body, ensure_ascii=False)
-        before, before_image, text, image, after, after_image = _parts(
-            request, provider=provider
+        before, before_image, text, image, after, after_image = _evidence_parts(
+            request,
+            image=images[1],
+            legend=f'{_LEGEND}I1 item 1 ref="',
+            provider=provider,
         )
         assert (before_image, image, after_image) == tuple(images)
         assert before == (
@@ -1908,8 +2159,8 @@ def test_each_page_request_sends_its_page_between_its_neighbors_and_own_instruct
         assert isinstance(text, str)
         assert text.startswith("Page index 1 (page 2 of 3)\n")
         assert text.endswith(
-            f"\n\n{_IMAGES_LINE} The image before this text shows the page before "
-            "it, and the last image the page after it, both for context only."
+            f"\n\n{_IMAGES_LINE}"
+            + (_VERIFIER_NEIGHBORS if request is verifier else _ONE_EACH_SIDE)
         )
         assert re.findall(r"Page index \d+ \(", sent) == ["Page index 1 ("]
         assert "application/pdf" not in sent
@@ -2066,12 +2317,20 @@ def test_each_request_shows_the_neighboring_pages_the_setting_asks_for(
         assert index is not None
         before = range(max(0, index - neighbor_pages), index)
         after = range(index + 1, min(5, index + neighbor_pages + 1))
-        parts = _parts(request, provider=provider)
+        parts = _evidence_parts(
+            request,
+            image=images[index],
+            legend=f'{_LEGEND}I1 item 1 ref="f1" on sheet 1',
+            provider=provider,
+        )
+        ending = _IMAGES_ENDINGS[neighbor_pages, index]
+        verifier_ending = _VERIFIER_NEIGHBORS if ending else ""
         text = parts[2 * len(before)]
         assert isinstance(text, str)
         assert text.startswith(f"Page index {index} (page {index + 1} of 5)\n")
         assert text.endswith(
-            f"\n\n{_IMAGES_LINE}{_IMAGES_ENDINGS[neighbor_pages, index]}"
+            f"\n\n{_IMAGES_LINE}"
+            + (verifier_ending if request.agent == "verifier" else ending)
         )
         assert parts[1::2] == [images[other] for other in [*before, index, *after]]
         labels = [*parts[: 2 * len(before) : 2], *parts[2 * len(before) + 2 :: 2]]
@@ -2092,7 +2351,9 @@ def test_each_request_shows_the_neighboring_pages_the_setting_asks_for(
         sent = json.dumps(request.body, ensure_ascii=False)
         assert re.findall(r"Page index \d+ \(", sent) == [f"Page index {index} ("]
         if provider == "openai":
-            assert sent.count('"detail": "original"') == 1 + len(before) + len(after)
+            assert sent.count('"detail": "original"') == (
+                1 + len(before) + len(after) + (request.agent == "verifier")
+            )
         instructions = _instructions(request, provider=provider)
         assert "When a box or table carries on from or onto a neighboring page" in (
             instructions
@@ -2404,6 +2665,7 @@ def test_style_pieces_that_miss_their_text_or_a_color_not_in_hex_are_sent_back(
             ref="tb",
             table={
                 "header_rows": 0,
+                "readings": [],
                 "rows": [
                     [
                         {
@@ -2737,3 +2999,51 @@ def test_turning_the_verifier_on_extracts_again_only_pages_it_has_not_reviewed(
         "the page is extracted again with the verifier"
         for index in range(2)
     ]
+
+
+def test_without_permission_a_covered_page_sends_no_supplement(
+    answer_item: Callable[..., AnswerItem],
+    mock_providers: Callable[..., MockProviders],
+    profile_labels: list[dict[str, object]],
+) -> None:
+    """With recovery off, the same covered page sends only its clean image.
+
+    With the verifier on and no neighboring pages, both of the first page's
+    requests send the text about the page and its clean image, with no
+    supplementary label or view and no mention of a displayed target, and its page
+    file records the view as off.
+    """
+
+    pdf = _covered_scan_pdf()
+    mock = mock_providers(
+        answers=[_survey_answer(profile_labels)],
+        page_answers={
+            0: {
+                "extractor": _answer(answer_item(box=[150, 350, 850, 650])),
+                "verifier": _PASSED,
+            }
+        },
+    )
+
+    (page,) = pydelity.extract(
+        pdf,
+        advanced={"extraction": {"neighbor_pages": 0, "verify": True}},
+        output_dir="out",
+        pages="1",
+    )
+
+    (image,) = _page_images(pdf, rotations=[0])
+    requests = [request for request in mock.requests if request.page_index == 0]
+    assert [request.agent for request in requests] == ["extractor", "verifier"]
+    for request in requests:
+        text, sent_image = _evidence_parts(
+            request, image=image, legend=_LEGEND, provider="anthropic"
+        )
+        assert isinstance(text, str)
+        assert sent_image == image
+        assert SUPPLEMENT not in request.texts
+        assert VISIBLE_TARGET not in text
+    assert (page.inputs.recover_obscured, page.inputs.supplement.status) == (
+        False,
+        "off",
+    )

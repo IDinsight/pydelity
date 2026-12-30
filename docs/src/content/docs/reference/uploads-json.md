@@ -25,13 +25,14 @@ The contents of `uploads.json`: at most one upload per provider and PDF.
 One PDF uploaded to one provider.
 
 - `bytes` (integer; required): The PDF's size in bytes.
-- `expires_at` (date and time (ISO 8601) or null; required): When the provider
-  deletes the file (UTC), or `None` when it sets no expiry.
+- `expires_at` (AwareDatetime or null; required): When the provider deletes the
+  file (UTC), or `None` when it sets no expiry.
 - `file_id` (string; required): The provider's ID for the file; for Google, the
   file's URI, which requests name it by.
 - `pdf_name` (string; required): The PDF's file name.
 - `pdf_sha256` (string; required): The PDF's SHA-256 hex digest.
 - `provider` (one of `anthropic`, `google`, `openai`; required): The provider,
   `anthropic`, `google` or `openai`.
-- `uploaded_at` (date and time (ISO 8601); required): When the upload finished
-  (UTC).
+- `snapshot_sha256` (string; required): Fingerprint of the verified PDF,
+  provider, file ID and lifetime.
+- `uploaded_at` (AwareDatetime; required): When the upload finished (UTC).

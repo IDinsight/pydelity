@@ -23,6 +23,8 @@ with the same major ``schema_version`` still loads.
 """
 
 # Standard Library
+import unicodedata
+
 from datetime import datetime
 from typing import Literal
 
@@ -30,10 +32,16 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 # Package Library
-from pydelity.extracting.schemas import RenderingSettings
+from pydelity.extracting.schemas import (
+    _MARKED_FIELD_TYPES,
+    FieldContent,
+    Item,
+    PageFile,
+    RenderingSettings,
+)
 from pydelity.providers.profiles import Effort
 from pydelity.review import BreakCheckName, BreakHintName, CheckFailure, ReviewIssue
-from pydelity.surveying.schemas import StartMarker
+from pydelity.surveying.schemas import ItemKind, StartMarker
 
 # How a continuing piece joins the later page's content to the earlier page's.
 # ``continue_text`` joins a text item to a text item, or a code item to a code item.
@@ -61,6 +69,141 @@ type Judgment = Literal["model", "no_content"]
 # split row: the later cell only repeats the text of the cell above it, so the text
 # is kept once.
 type TextJoin = Literal["space", "no_space", "dehyphenate", "newline", "repeat"]
+
+
+def _field_prompt(field: FieldContent) -> str:
+    """Compare prompts across line breaks, preserving numbers and symbols."""
+
+    text = unicodedata.normalize("NFKC", field.prompt or "")
+    return " ".join(text.casefold().split())
+
+
+def _repeat_content(item: Item) -> tuple[object, ...]:
+    """Keep the printed parts of one item together for comparison.
+
+    An empty tuple means there is no recorded content to compare. A
+    figure's description says what a model saw in the image and cannot
+    establish that the same picture was printed twice.
+    """
+
+    if item.field is not None:
+        field = item.field
+        prompt = _field_prompt(field)
+        value = _repeat_text(field.value)
+        options = tuple(_repeat_text(option) for option in field.options)
+        if field.checked is None and not (prompt or value or options):
+            return ()
+        return field.field_type, prompt, field.checked, value, options
+    if item.entries is not None:
+        return tuple(
+            (entry.level, _repeat_text(entry.marker), _repeat_text(entry.text))
+            for entry in item.entries
+        )
+    if item.table is not None:
+        rows = tuple(
+            tuple(
+                (cell.row_span, cell.col_span, _repeat_text(cell.text)) for cell in row
+            )
+            for row in item.table.rows
+        )
+        readings = tuple(
+            tuple(
+                (part.row, part.cell, part.occurrence, part.text, part.separator)
+                for part in reading.pieces
+            )
+            for reading in item.table.readings
+        )
+        return item.table.header_rows, rows, readings
+    if item.kind == ItemKind.FORMULA:
+        return _repeat_text(item.text), _repeat_text(item.latex)
+    text = _repeat_text(item.figure.text if item.figure is not None else item.text)
+    return (text,) if text else ()
+
+
+def _repeat_content_problem(item: Item, *, earlier: PageFile) -> tuple[str, str] | None:
+    """Give the checked part and reason for an unsupported whole-item repeat.
+
+    Require a single earlier counterpart. A matching label in one field
+    and a matching value in another cannot establish a repeated answer.
+    """
+
+    # Ordinary text has its own matching rule. A standalone symbol needs
+    # a literal comparison because that rule discards symbols.
+    if item.kind in {ItemKind.TEXT, ItemKind.CODE} and any(
+        char.isalnum() for char in item.text or ""
+    ):
+        return None
+    problem = _repeat_state_problem(earlier=earlier, item=item)
+    if problem is not None:
+        return "checked", problem
+    content = _repeat_content(item)
+    if not content:
+        return "content", f"this {item.kind} has no printed content to compare"
+    if any(
+        candidate.kind == item.kind and _repeat_content(candidate) == content
+        for candidate in earlier.items
+    ):
+        return None
+    return "content", f"no {item.kind} on the earlier page matches its content"
+
+
+def _repeat_state_problem(item: Item, *, earlier: PageFile) -> str | None:
+    """Compare a claimed repeat with recorded marks of the same type and prompt.
+
+    Two unlabeled controls can still have comparable states. A missing state
+    provides no evidence for either a checked or an unchecked control.
+    """
+
+    field = item.field
+    if field is None or field.field_type not in _MARKED_FIELD_TYPES:
+        return None
+    if field.checked is None:
+        return "it has no recorded checked state to compare"
+
+    prompt = _field_prompt(field)
+    comparable = False
+    for candidate in earlier.items:
+        other = candidate.field
+        if (
+            other is None
+            or other.field_type != field.field_type
+            or other.checked is None
+            or _field_prompt(other) != prompt
+        ):
+            continue
+        if other.checked == field.checked:
+            return None
+        comparable = True
+
+    if not comparable:
+        return "the earlier page has no comparable checked state"
+    return "its checked state is opposite to every comparable state on the earlier page"
+
+
+def _repeat_text(text: str | None) -> str:
+    """Allow line wrapping while preserving signs, case and superscripts."""
+
+    return " ".join(unicodedata.normalize("NFC", text or "").split())
+
+
+def _repeats_after_start(
+    *, later: PageFile, verdict: "BreakVerdict"
+) -> set[tuple[str, str]]:
+    """Pair each continuation start with repeats that follow it in reading order.
+
+    A page can have several continuations. A repeat belongs to the piece
+    that names it. Missing IDs and items that are themselves starts have
+    separate checks.
+    """
+
+    positions = {item.id: index for index, item in enumerate(later.items)}
+    return {
+        (piece.later_item, item)
+        for piece in verdict.pieces
+        if piece.later_item in positions
+        for item in piece.repeated_items
+        if item in positions and positions[item] > positions[piece.later_item]
+    }
 
 
 class _Output(BaseModel):
@@ -139,7 +282,7 @@ class BreakSettings(_Output):
 
 
 class BreakInputs(_Output):
-    """What a break's verdict depends on, which its fingerprint covers."""
+    """The request settings, context and both page files used for publication."""
 
     context: BreakContext
     """What the break's requests are made from besides its two pages."""
@@ -367,7 +510,7 @@ class BreakFile(_Output):
     """The page before the break (0-based)."""
 
     fingerprint: str
-    """``sha256:`` fingerprint of ``inputs``; a matching file is reused."""
+    """Fingerprint of the first prepared request or the local no-content inputs."""
 
     hints: list[BreakHintResult]
     """Each hint's differences on the kept verdict, in the order the hints run,

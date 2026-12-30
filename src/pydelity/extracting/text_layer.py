@@ -55,8 +55,8 @@ from pydelity.extracting.rendering import points_box_to_grid
 from pydelity.extracting.schemas import PageContext
 from pydelity.styles import StyleRun, colors_alike, normalize_runs
 from pydelity.surveying.probe import line_boxes
-from pydelity.utils.pdf import TEXT_FLAGS
 from pydelity.utils.text import normalize_line
+from pydelity.utils.visibility import _visible_graphics, visible_blocks
 
 # The share of a page's area a filled shape must cover to be taken as the page's
 # background rather than a fill.
@@ -99,10 +99,6 @@ _PRESENTATION_FORMS = (range(0xFB00, 0xFE00), range(0xFE70, 0xFF00))
 # The character a PDF's text gives for a glyph with no known character.
 _REPLACEMENT = "�"
 
-# How the text layer is read for its styles: as page text is read, with each span's
-# marks for a drawn line under or through it.
-_STYLE_FLAGS = TEXT_FLAGS | pymupdf.TEXT_COLLECT_STYLES
-
 # Where a drawn line must sit to count as a strikethrough: how far below the
 # baseline, in font sizes, from the first value to the second. A negative value is
 # above the baseline.
@@ -143,6 +139,15 @@ class _Style(NamedTuple):
 
     underline: bool
     """Whether a drawn line underlines the character."""
+
+
+def _clear_of_controls(rect: pymupdf.Rect, *, controls: Sequence[pymupdf.Rect]) -> bool:
+    """Exclude uncertain marks, including horizontal strokes with zero height."""
+
+    return all(
+        rect.x1 < box.x0 or rect.x0 > box.x1 or rect.y1 < box.y0 or rect.y0 > box.y1
+        for box in controls
+    )
 
 
 def _color(values: Sequence[float] | None) -> str | None:
@@ -355,6 +360,35 @@ def _fills(
     ]
 
 
+def _graphics(
+    page: pymupdf.Page, *, measured: bool
+) -> tuple[list[pymupdf.Rect], list[dict[str, Any]]]:
+    """Use only placements and drawings backed by displayed paint."""
+
+    images = [pymupdf.Rect(info["bbox"]) for info in page.get_image_info()]
+    drawings = page.get_drawings() if measured else []
+    if not images and not drawings:
+        return [], []
+
+    # Drawings carry a paint sequence number. Images have only a placement,
+    # so count the displayed operations at that position.
+    controls, paint = _visible_graphics(page)
+    placements = set(images)
+    return [
+        rect
+        for kind, rect in paint.values()
+        if kind in {"fill-image", "fill-imgmask"}
+        and rect in placements
+        and _clear_of_controls(rect, controls=controls)
+    ], [
+        drawing
+        for drawing in drawings
+        if drawing["seqno"] in paint
+        and paint[drawing["seqno"]][0] in {"fill-path", "stroke-path"}
+        and _clear_of_controls(drawing["rect"], controls=controls)
+    ]
+
+
 def _grid_box(
     rect: pymupdf.Rect, *, context: PageContext, page: pymupdf.Page
 ) -> tuple[int, int, int, int]:
@@ -434,7 +468,7 @@ def _line_styles(
     Parameters
     ----------
     line
-        The line, from ``page.get_text("rawdict")`` read with `_STYLE_FLAGS`.
+        The line, from ``page.get_text("rawdict")`` read with style collection enabled.
     drawn
         The page's drawn lines, from `_drawn_lines`.
     main
@@ -507,7 +541,7 @@ def _mostly_drawn(blocks: Iterable[dict[str, Any]]) -> bool:
     ----------
     blocks
         The page's text blocks, from ``page.get_text("rawdict")`` read with
-        `_STYLE_FLAGS`, which gives each span's marks in ``char_flags``.
+        style collection enabled, which gives each span's marks in ``char_flags``.
 
     Returns
     -------
@@ -621,7 +655,7 @@ def _styled_lines(
     ----------
     blocks
         The page's text blocks, from ``page.get_text("rawdict")`` read with
-        `_STYLE_FLAGS`.
+        style collection enabled.
     context
         The page's context: its size and rotation.
     drawings
@@ -850,7 +884,7 @@ def read_lines(document: pymupdf.Document, *, context: PageContext) -> list[Stor
     page = document[context.page_index]
     lines: list[StoredLine] = []
     seen: set[StoredLine] = set()
-    for block in page.get_text("dict", flags=TEXT_FLAGS)["blocks"]:
+    for block in visible_blocks(page):
         for pieces in _visual_lines(block.get("lines", [])):
             text = "".join(span["text"] for piece in pieces for span in piece["spans"])
             if not text.strip():
@@ -910,10 +944,15 @@ def read_page_text(document: pymupdf.Document, *, context: PageContext) -> PageT
                     width_pt=context.width_pt,
                 )
                 furniture[line_id].append(tuple(box))
+    blocks = (
+        visible_blocks(page, styles=True)
+        if context.styles and context.text_quality == "good"
+        else []
+    )
+    measured = _mostly_drawn(blocks)
+    placements, drawings = _graphics(page, measured=measured)
     images = []
-    for info in page.get_image_info():
-        # PyMuPDF gives the box on the unrotated page.
-        rect = pymupdf.Rect(info["bbox"])
+    for rect in placements:
         displayed = rect * page.rotation_matrix
         if (
             displayed.is_empty
@@ -921,13 +960,6 @@ def read_page_text(document: pymupdf.Document, *, context: PageContext) -> PageT
         ):
             continue
         images.append(_grid_box(rect, context=context, page=page))
-    blocks = (
-        page.get_text("rawdict", flags=_STYLE_FLAGS)["blocks"]
-        if context.styles and context.text_quality == "good"
-        else []
-    )
-    measured = _mostly_drawn(blocks)
-    drawings = page.get_drawings() if measured else []
     return PageText(
         fills=tuple(_fills(drawings, context=context, page=page)),
         furniture={line_id: tuple(boxes) for line_id, boxes in furniture.items()},

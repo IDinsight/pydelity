@@ -6,7 +6,6 @@ leaves them on disk. A valid file with a matching fingerprint is reused.
 """
 
 # Standard Library
-import asyncio
 import json
 
 from collections import Counter
@@ -19,6 +18,9 @@ from pathlib import Path
 from loguru import logger
 
 # Package Library
+from pydelity.errors import PdfError
+from pydelity.extracting.rendering import PdfWorker
+from pydelity.pipeline import current as publication
 from pydelity.schema_versions import FACTS_SCHEMA_VERSION
 from pydelity.surveying.probe import PROBE_VERSION, probe_pdf
 from pydelity.surveying.schemas import (
@@ -26,11 +28,12 @@ from pydelity.surveying.schemas import (
     PageFacts,
     PdfFacts,
     PdfIdentity,
+    PdfSurvey,
 )
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import load_model, write_model_atomic
-from pydelity.utils.fingerprints import fingerprint
 from pydelity.utils.pdf import PdfInfo
+from pydelity.utils.visibility import _visibility_sha256
 
 # How much of a repeated line the summary quotes.
 _QUOTED_CHARS = 60
@@ -84,6 +87,32 @@ def _count(number: int, noun: str) -> str:
     """
 
     return f"{number:,} {noun}" + ("" if number == 1 else "s")
+
+
+def _current_facts(measured: PdfFacts, *, digest: str) -> bool:
+    """Check the facts used by both full and clipped survey requests."""
+
+    count = measured.pdf.page_count
+    if not (
+        measured.pdf.sha256 == digest
+        and measured.pdf.bytes > 0
+        and count > 0
+        and measured.fingerprint == facts_fingerprint(digest)
+        and measured.probe_version == PROBE_VERSION
+        and measured.schema_version == FACTS_SCHEMA_VERSION
+        and _same_pages(facts=measured.facts, page_count=count)
+    ):
+        return False
+    for number, line in enumerate(measured.facts.repeated_lines, start=1):
+        if (
+            line.id != f"R{number}"
+            or not line.pages
+            or sorted(set(line.pages)) != line.pages
+            or line.pages[0] < 0
+            or line.pages[-1] >= count
+        ):
+            return False
+    return measured.summary == summarize(measured.facts)
 
 
 def _direction_lines(pages: list[PageFacts]) -> list[str]:
@@ -220,17 +249,16 @@ def _page_line(page: PageFacts) -> str:
     Returns
     -------
     str
-        The page's text quality, orientation, direction and printed number.
+        The page's text quality, orientation and direction.
     """
 
     orientation = page.orientation
     angle = "-" if orientation.dominant is None else str(orientation.dominant)
     sure = "" if orientation.confident else "?"
-    number = page.printed_number.text if page.printed_number else "-"
     return (
         f"page {page.index}: {page.text.chars} characters ({page.text.quality}), "
         f"orientation {angle}{sure}, direction {page.direction.inline}, "
-        f"vertical {page.direction.vertical_share:.0%}, printed number {number}"
+        f"vertical {page.direction.vertical_share:.0%}"
     )
 
 
@@ -310,6 +338,89 @@ def _repeated_line_lines(facts: Facts) -> list[str]:
             f"usually in the {line.band} band."
         )
     return lines
+
+
+def _same_pages(facts: Facts, *, page_count: int) -> bool:
+    """Check the count and order used to address pages in later requests.
+
+    Parameters
+    ----------
+    facts
+        The measured pages.
+    page_count
+        The count from the open PDF.
+
+    Returns
+    -------
+    bool
+        Whether each PDF page has measurements in its own position.
+    """
+
+    return len(facts.pages) == page_count and all(
+        page.index == index for index, page in enumerate(facts.pages)
+    )
+
+
+def _same_survey_source(survey: PdfSurvey, *, facts: PdfFacts | None) -> bool:
+    """Check that the survey used the current measurements of the same PDF.
+
+    Parameters
+    ----------
+    survey
+        The saved survey to check.
+    facts
+        The measurements for this PDF, if available.
+
+    Returns
+    -------
+    bool
+        Whether the identity, page order and measurements agree.
+    """
+
+    return (
+        facts is not None
+        and survey.inputs.facts_fingerprint == facts.fingerprint
+        and survey.inputs.pdf_sha256 == facts.pdf.sha256
+        and survey.inputs.pdf_bytes == facts.pdf.bytes
+        and survey.inputs.page_count == facts.pdf.page_count
+        and survey.facts == facts.facts
+        and _same_pages(facts=survey.facts, page_count=facts.pdf.page_count)
+    )
+
+
+def _saved_facts(
+    *, expected: str, path: Path, pdf: PdfInfo, save: bool
+) -> PdfFacts | None:
+    """Check the facts and hide pages whose hints still need to be checked."""
+
+    source = publication.prerequisite(path)
+    saved = load_model(model_type=PdfFacts, path=source)
+    current = (
+        saved.model is not None
+        and saved.model.fingerprint == expected
+        and _current_facts(digest=pdf.sha256, measured=saved.model)
+        and saved.model.pdf.bytes == pdf.bytes
+        and saved.model.pdf.page_count == pdf.page_count
+    )
+    if save and (source != path or not current):
+        # A refreshed survey can reach disk before its pages are checked.
+        # Keep the old files available to the planner during that interval.
+        publication.suspend_pages(path.parent)
+    if saved.damage is not None:
+        warn(
+            f"{saved.damage}; measuring the PDF again",
+            code="damaged_output",
+            details={"file": FACTS_FILE_NAME},
+        )
+        # Replacing facts withdraws the dependent survey before it can warn.
+        survey = path.parent / "pdf_survey.json"
+        if save and publication.damaged(survey):
+            warn(
+                "The saved survey is damaged",
+                code="damaged_output",
+                details={"file": survey.name},
+            )
+    return saved.model if current else None
 
 
 def _structure_line(facts: Facts) -> list[str]:
@@ -396,16 +507,18 @@ def facts_fingerprint(pdf_sha256: str) -> str:
     Returns
     -------
     str
-        The ``sha256:`` fingerprint of the PDF's SHA-256, `PROBE_VERSION` and the
-        facts schema version.
+        The ``sha256:`` fingerprint of the snapshot, visibility rule,
+        `PROBE_VERSION` and facts schema version.
     """
 
-    return fingerprint(
-        {
+    return publication.request(
+        inputs={
             "pdf_sha256": pdf_sha256,
             "probe_version": PROBE_VERSION,
             "schema_version": FACTS_SCHEMA_VERSION,
-        }
+        },
+        prompt=None,
+        visibility_sha256=_visibility_sha256(),
     )
 
 
@@ -435,27 +548,31 @@ async def measure_facts(
     -------
     PdfFacts
         The facts, as saved in ``pdf_facts.json`` or as they would be.
+
+    Raises
+    ------
+    PdfError
+        If the worker cannot open the same PDF or measure its pages in order.
     """
 
     path = output_folder / FACTS_FILE_NAME
     expected = facts_fingerprint(pdf.sha256)
-    saved = load_model(model_type=PdfFacts, path=path)
-    if saved.damage is not None:
-        warn(
-            f"{saved.damage}; measuring the PDF again",
-            code="damaged_output",
-            details={"file": FACTS_FILE_NAME},
-        )
-
-    if (
-        saved.model is not None
-        and saved.model.fingerprint == expected
-        and not overwrite
-    ):
-        result = saved.model
+    saved = _saved_facts(expected=expected, path=path, pdf=pdf, save=save)
+    if saved is not None and not overwrite:
+        result = saved
+        if save:
+            publication.snapshot(path)
+            publication.select_outputs(
+                expected={FACTS_FILE_NAME: expected}, folder=output_folder
+            )
         logger.info("Facts reused from {path}", path=path)
     else:
-        facts = await asyncio.to_thread(probe_pdf, pdf.path)
+        async with PdfWorker(digest=pdf.sha256, path=pdf.path) as worker:
+            facts = await worker.call(probe_pdf)
+        if not _same_pages(facts=facts, page_count=pdf.page_count):
+            raise PdfError(
+                "The measured pages do not match the opened PDF."
+            )._for_display()
         result = PdfFacts(
             facts=facts,
             fingerprint=expected,
@@ -475,13 +592,15 @@ async def measure_facts(
             write_model_atomic(model=result, path=path)
             logger.info("Facts measured and saved to {path}", path=path)
         else:
+            publication._preview_facts(result)
             logger.info("Facts measured, not saved")
 
-    for line in result.summary:
+    # The saved summary includes source lines for the survey request.
+    for line in _text_lines(result.facts.pages):
         logger.info("  {line}", line=line)
     for error in result.facts.probe_errors:
         warn(
-            f"Could not read the PDF's {error.fact}: {error.message}",
+            f"Could not read the PDF's {error.fact}.",
             code="probe_unavailable",
             details={"fact": error.fact},
         )
@@ -561,10 +680,9 @@ def range_facts(facts: Facts, *, first: int, last: int, lines_through: int) -> F
 def summarize(facts: Facts) -> list[str]:
     """Describe the facts as plain-text lines.
 
-    The same facts always give the same lines. They are logged, sent to the model with
-    the survey request and placed at the top of the report's facts section. The facts
-    of a range of pages, from `range_facts`, give the lines sent with a request about
-    the range.
+    The survey request and the report's facts section use these lines. They
+    include source text, so the log uses separate counts and page locations.
+    `range_facts` supplies the facts for a request about a page range.
 
     Parameters
     ----------

@@ -12,17 +12,11 @@ The contents of `schema_notes.json`.
 It holds the domain schema in use, and where the document's content goes in it.
 A schema node is named by its JSON Pointer, `""` for the root.
 
-Each unit of `document.json` goes where the most specific entry puts it. A
-section's heading unit goes with its section. Any other unit goes where its own
-entry in `parts` puts it. Without one, it goes where the entry of the innermost
-box holding it puts it, among the boxes with an entry in `parts`. A box holds
-the units whose `container` is that box or a box inside it. Without such a box,
-a unit goes where the entry of its section, the last ID of its `section_path`,
-puts it, and with an empty `section_path`, where `before_first_heading` puts it.
-A unit whose section is left out goes nowhere unless it or a box holding it has
-an entry. Page furniture outside the reading flow follows the same rule by its
-own `section_path`. With an empty one and no `before_first_heading` entry, it
-goes nowhere.
+A section's heading goes with its section. Other units use their own entry in
+`parts` when present. Otherwise each piece uses the nearest mapped box on its
+page. A complete path without a mapped box uses the unit's section or
+`before_first_heading`. Furniture outside the reading flow can use only an entry
+for itself or a box. All pieces must agree on one destination.
 
 ## `schema_notes.json`
 
@@ -93,9 +87,11 @@ A model answer that an output file was built from.
 - `target` (string or null; required): What the answer is about besides its
   page: a chain's unit ID, a window's ID, or `None`, as for a batch of plain
   versions.
-- `verification` (object ([`answer.verification`](#answerverification)) or null;
-  required): What the step's verifier made of the answer, or `None` when no
-  verifier reviewed it.
+- `verification` (object ([`answer.verification`](#answerverification)) or
+  object
+  ([`answer.verification` (VerifierOutcome)](#answerverification-verifieroutcome))
+  or null; required): What the step's verifier made of the answer, or `None`
+  when no verifier reviewed it.
 
 ## `before_first_heading`
 
@@ -170,22 +166,23 @@ A problem a person should review.
 
 - `check` (one of `references`, `kinds`, `coverage`, `verdict_joins`, `tree`,
   `order`, `headings`, `navigation`, `plain_versions` or one of `chain_split`,
-  `contents_unmatched`, `heading_left_out`, `verdict_not_applied` or one of
-  `ids`, `continues`, `duplicates`, `joins`, `caption_links`, `furniture`,
-  `header_rows`, `repeats`, `markers` or `verdicts_differ` or `start_markers` or
-  `box_forms_differ` or one of `labels`, `content`, `languages`, `boxes`,
-  `containers`, `captions` or one of `reading_order`, `artifacts`,
-  `form_fields`, `text_dropped`, `text_added`, `text_outside_box`,
-  `images_dropped`, `styles_differ`, `fills_differ` or `no_matching_label` or
-  one of `shape`, `places`, `citations`, `verbatim` or one of `values_differ`,
-  `domain_invalid`, `window_uncited`, `section_uncited` or one of `keywords`,
-  `keys`, `printed_keys`, `verbatim`, `enums`, `other_text`, `sections`,
-  `parts`, `paths`, `reach` or `section_left_out` or one of `labels`, `regions`,
-  `rotation`, `page_numbering`, `artifacts`, `writing_direction`, `languages`,
-  `artifact_label` or one of `rotation_differs`, `page_number_differs` or
-  `pages_as_text` or one of `translations`, `plain_versions` or `verifier`;
-  required): What found the problem: a check, a hint or another source. `step`
-  says whose, since two steps can have checks and hints of the same name.
+  `container_ancestry`, `contents_unmatched`, `heading_left_out`,
+  `verdict_not_applied` or one of `ids`, `continues`, `duplicates`, `joins`,
+  `caption_links`, `furniture`, `header_rows`, `repeats`, `markers` or
+  `verdicts_differ` or `start_markers` or `box_forms_differ` or one of `labels`,
+  `content`, `languages`, `boxes`, `containers`, `captions` or one of
+  `reading_order`, `artifacts`, `form_fields`, `text_dropped`, `text_added`,
+  `text_outside_box`, `images_dropped`, `styles_differ`, `fills_differ` or
+  `no_matching_label` or one of `shape`, `places`, `citations`, `verbatim` or
+  one of `values_differ`, `domain_invalid`, `window_uncited`, `section_uncited`
+  or one of `keywords`, `keys`, `printed_keys`, `verbatim`, `enums`,
+  `other_text`, `sections`, `parts`, `paths`, `reach` or `section_left_out` or
+  one of `labels`, `regions`, `rotation`, `page_numbering`, `artifacts`,
+  `writing_direction`, `languages`, `artifact_label` or one of
+  `rotation_differs`, `page_number_differs` or `pages_as_text` or one of
+  `translations`, `plain_versions` or `verifier`; required): What found the
+  problem: a check, a hint or another source. `step` says whose, since two steps
+  can have checks and hints of the same name.
 - `details` (map of string to any value; required): The values the problem is
   about. A survey hint gives values such as `{"measured": 90, "profile": 0}`,
   and a check gives its failure's `details`, such as `{"item_ref": "t3"}` on a
@@ -210,10 +207,10 @@ A problem a person should review.
   it, other than those left out (`places`, `pages`).
 - `item_id` (string or null; required): The item the problem is about, or `None`
   when no single item applies.
-- `left_because` (one of `model_kept`, `retries_ran_out` or null; required): Why
-  the kept answer still has the check failure this issue comes from, as the
-  failure's `left_because` gives it. `None` for an issue that does not come from
-  a check failure on a kept answer.
+- `left_because` (one of `model_kept`, `rechecked`, `retries_ran_out` or null;
+  required): Why the kept answer still has the check failure this issue comes
+  from, as the failure's `left_because` gives it. `None` for an issue that does
+  not come from a check failure on a kept answer.
 - `message` (string; required): What is wrong.
 - `page_index` (integer or null; required): The page the problem is on, or
   `None` when no single page applies. For page-break verification, it is the
@@ -304,6 +301,33 @@ The result of one of projection's checks on a model answer.
 
 ## `answer.verification`
 
+A failed window review whose correction could not be decoded safely.
+
+- `attempts` (integer; required): How many verdicts the verifier gave: 1 plus
+  the retries its correction used.
+- `correction_applied` (boolean; required): Whether the verifier's correction is
+  used in place of the answer.
+- `correction_failures` (list of (objects ([`answer.checks[]`](#answerchecks))
+  or object
+  ([`answer.checks[]` (BreakCheckResult)](#answerchecks-breakcheckresult)) or
+  object ([`checks[]`](#checks)) or object
+  ([`answer.checks[]` (TranslationCheckResult)](#answerchecks-translationcheckresult))
+  or object
+  ([`answer.checks[]` (ProjectionCheckResult)](#answerchecks-projectioncheckresult)));
+  required): The checks a correction that is not used still failed; empty when
+  it is used or there is none.
+- `passed` (boolean; required): Whether the verifier passed the answer.
+- `problems` (list of objects
+  ([`answer.verification.problems[]`](#answerverificationproblems)); required):
+  The problems the verifier found. A partial batch lists only problems relevant
+  to the texts in use. The answer file keeps the full verdict.
+- `rejected_correction` (object
+  ([`answer.verification.rejected_correction`](#answerverificationrejected_correction));
+  required): The reason and location of the first error in the proposed
+  correction.
+
+## `answer.verification` (VerifierOutcome)
+
 What the verifier made of a model answer that an output file was built from.
 
 - `attempts` (integer; required): How many verdicts the verifier gave: 1 plus
@@ -322,8 +346,8 @@ What the verifier made of a model answer that an output file was built from.
 - `passed` (boolean; required): Whether the verifier passed the answer.
 - `problems` (list of objects
   ([`answer.verification.problems[]`](#answerverificationproblems)); required):
-  The problems the verifier found; empty when it passed the answer. Those its
-  correction did not fix are review issues.
+  The problems the verifier found. A partial batch lists only problems relevant
+  to the texts in use. The answer file keeps the full verdict.
 
 ## `checks[].failures[]`
 
@@ -357,12 +381,11 @@ A problem a check found in a model's answer, or a difference from a hint.
   the value in the answer as `pointer` and, where it applies, the places it is
   about as `places`, such as
   `{"places": ["u-p0003-007.2"], "pointer": "/grades/0", "window": "section:u-p0002-001"}`.
-- `left_because` (one of `model_kept`, `retries_ran_out` or null; required): Why
-  the kept answer still has this failure. `model_kept` means the model gave this
-  failure again after being told about it, so its answer was kept.
-  `retries_ran_out` means the answer was kept because no retries were left.
-  `None` for a hint difference, a difference between two verdicts, and a failure
-  on an answer that was sent back.
+- `left_because` (one of `model_kept`, `rechecked`, `retries_ran_out` or null;
+  required): Why this failure remains. `model_kept` records a repeated
+  non-strict failure. `retries_ran_out` records a failure kept at the retry
+  limit. `rechecked` identifies a finding from a local check on retained work.
+  Hints, verdict differences and failures sent back to the model use `None`.
 - `message` (string; required): What is wrong or differs, starting with the name
   of the check, hint or comparison.
 - `page_index` (integer or null; required): The page the problem is on, or
@@ -392,3 +415,13 @@ A problem the verifier found in a model answer.
   names it: an item, list entry, row, cell, unit, box or text ID,
   `before_first_heading`, a JSON Pointer into the answer, or a place; null when
   it is about none in particular.
+
+## `answer.verification.rejected_correction`
+
+Describe an unreadable correction without retaining its keys or values.
+
+- `location` (string; required):
+- `reason` (one of `a field name is repeated`, `a fraction loses precision`,
+  `a number exceeds the finite range`, `a number is not finite`,
+  `an integer exceeds the supported size`,
+  `the correction cannot be saved and read unchanged`; required):

@@ -21,7 +21,7 @@ from loguru import logger
 # Package Library
 from pydelity import __version__
 from pydelity.api import arun_with_questions
-from pydelity.costs.budget import SpendDeclinedError
+from pydelity.costs.budget import SUMMARY_LOG_KEY, SpendDeclinedError
 from pydelity.costs.schemas import CostEstimate, MaxCostWarning
 from pydelity.errors import (
     BudgetExceededError,
@@ -32,7 +32,6 @@ from pydelity.errors import (
     PydelityError,
     PydelityWarning,
 )
-from pydelity.pipeline.runner import SUMMARY_LOG_KEY
 from pydelity.providers.profiles import (
     DEFAULT_ASSEMBLY_MODEL,
     DEFAULT_EXTRACTION_MODEL,
@@ -78,11 +77,18 @@ def _ask(*, question: str, yes: bool) -> bool:
         return True
     if not sys.stdin.isatty():
         logger.error(
-            "Input is not a terminal, so pydelity cannot ask; pass --yes to go ahead "
-            "without asking"
+            "Input is not a terminal, so pydelity cannot ask for confirmation. "
+            "Only pass --yes if you accept the full plan, including repeated work "
+            "and spending over max_cost."
         )
         return False
-    return typer.confirm(question, default=False, err=True)
+    try:
+        return typer.confirm(question, default=False, err=True)
+    except typer.Abort as error:
+        # Typer translates both Ctrl+C and the end of input to Abort.
+        if isinstance(error.__context__, KeyboardInterrupt):
+            raise KeyboardInterrupt from None
+        return False
 
 
 def _confirm_spend(estimate: CostEstimate, *, yes: bool) -> bool:
@@ -101,7 +107,10 @@ def _confirm_spend(estimate: CostEstimate, *, yes: bool) -> bool:
         Whether to go ahead.
     """
 
-    return _ask(question="Go ahead with the model requests?", yes=yes)
+    question = "Go ahead with the model requests?"
+    if any(step.conditions for step in estimate.steps):
+        question = f"This includes the conditional work shown for this run. {question}"
+    return _ask(question=question, yes=yes)
 
 
 def _decide_over_max_cost(warning: MaxCostWarning, *, yes: bool) -> bool:
@@ -121,7 +130,9 @@ def _decide_over_max_cost(warning: MaxCostWarning, *, yes: bool) -> bool:
     """
 
     return _ask(
-        question="Go ahead, even though this run could go over max_cost?", yes=yes
+        question="The limit change applies only to this plan. "
+        "Go ahead, even though this run could go over max_cost?",
+        yes=yes,
     )
 
 
@@ -129,8 +140,7 @@ def _enable_logging(*, verbose: bool) -> None:
     """Send pydelity's log messages to stderr.
 
     By default only warnings, errors, the cost estimate and the end-of-run summary
-    are shown. With ``--verbose`` every message is shown, including progress and
-    details such as the settings and the prompt.
+    are shown. With ``--verbose`` the log also shows progress and check counts.
 
     Parameters
     ----------
@@ -263,6 +273,22 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
             show_default=False,
         ),
     ] = None,
+    recover_obscured: Annotated[
+        bool,
+        typer.Option(
+            "--recover-obscured",
+            "-ro",
+            help="Allow recovery even of deliberately concealed content in this PDF.",
+        ),
+    ] = False,
+    no_recover_obscured: Annotated[
+        bool,
+        typer.Option(
+            "--no-recover-obscured",
+            "-nro",
+            help="Forbid recovery even if the config grants permission.",
+        ),
+    ] = False,
     no_pause: Annotated[
         bool | None,
         typer.Option(
@@ -353,7 +379,7 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
         typer.Option(
             "--yes",
             "-y",
-            help="Go ahead without asking, even over max_cost (after its warning).",
+            help="Accept the displayed plan and allow going over max_cost.",
         ),
     ] = False,
     verbose: Annotated[
@@ -361,7 +387,7 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
         typer.Option(
             "--verbose",
             "-v",
-            help="Also show progress and details, such as the settings in use.",
+            help="Also show progress, request counts and check outcomes.",
         ),
     ] = False,
     version: Annotated[
@@ -397,6 +423,10 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
         The spending limit in US dollars, checked when settings are validated.
     overwrite
         Whether to redo steps whose outputs could be reused.
+    recover_obscured
+        Permit recovery for this PDF.
+    no_recover_obscured
+        Veto any permission in the configuration.
     no_pause
         Whether to run every step without stopping after a step that wrote new
         output.
@@ -453,27 +483,37 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
     }
     settings = {name: value for name, value in given.items() if value is not None}
     try:
+        if recover_obscured and no_recover_obscured:
+            raise ConfigError(
+                "Choose only one of --recover-obscured and --no-recover-obscured"
+            )._for_display()
         asyncio.run(
             arun_with_questions(
                 pdf,
                 config=config,
                 confirm=partial(_confirm_spend, yes=yes),
                 decide_over_max_cost=partial(_decide_over_max_cost, yes=yes),
+                recover_obscured=recover_obscured
+                if recover_obscured or no_recover_obscured
+                else None,
                 **settings,
             )
         )
     except (ConfigError, MissingApiKeyError, PdfError) as error:
-        logger.error(str(error))
-        raise typer.Exit(code=ExitCode.INVALID_INPUT) from error
+        logger.error(error._diagnostic)
+        raise typer.Exit(code=ExitCode.INVALID_INPUT) from None
     except (BudgetExceededError, SpendDeclinedError) as error:
-        logger.error(str(error))
-        raise typer.Exit(code=ExitCode.STOPPED) from error
+        logger.error(error._diagnostic)
+        raise typer.Exit(code=ExitCode.STOPPED) from None
     except PydelityError as error:
-        logger.error(str(error))
-        raise typer.Exit(code=ExitCode.FAILED) from error
-    except KeyboardInterrupt as error:
+        logger.error(error._diagnostic)
+        raise typer.Exit(code=ExitCode.FAILED) from None
+    except KeyboardInterrupt:
         logger.error("Interrupted")
-        raise typer.Exit(code=ExitCode.INTERRUPTED) from error
+        raise typer.Exit(code=ExitCode.INTERRUPTED) from None
+    except Exception:
+        logger.error("The run failed unexpectedly.")
+        raise typer.Exit(code=ExitCode.FAILED) from None
 
 
 def main() -> None:

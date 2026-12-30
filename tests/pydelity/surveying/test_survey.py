@@ -30,9 +30,10 @@ from pydelity.surveying.schemas import (
     PdfFacts,
     PdfSurvey,
     SurveyAnswer,
+    SurveyOriginal,
 )
 from pydelity.surveying.survey import build_survey
-from pydelity.surveying.validators import run_checks
+from pydelity.surveying.validators import check_results, run_checks
 from pydelity.utils.check_retries import failure_groups
 from tests.fixtures.mock_providers import MockProviders, RecordedRequest
 
@@ -245,7 +246,7 @@ def test_a_failed_verifier_request_stops_the_run_and_leaves_the_saved_survey(
 ) -> None:
     """A verifier request the provider rejects fails the run with exit code 1.
 
-    The command shows the provider's message. The survey made earlier without a
+    The command shows the provider's status. The survey made earlier without a
     verifier stays as it was, though the new survey answer differs from it.
     ``run.json`` records the survey step as failed, and the ledger keeps the paid
     survey request.
@@ -265,7 +266,8 @@ def test_a_failed_verifier_request_stops_the_run_and_leaves_the_saved_survey(
     result = run_cli([str(pdf_path(_SCAN)), "-d", "out", "-y", "--verify"])
 
     assert result.exit_code == ExitCode.FAILED, result.output
-    assert "No survey verdict (mock provider)" in result.stderr
+    assert "The request failed with HTTP 400 (Bad Request)." in result.stderr
+    assert "No survey verdict (mock provider)" not in result.stderr
     sent = [(r.agent, r.status) for r in mock.requests[before:]]
     assert sent == [("surveyor", 200), ("verifier", 400)]
     assert Path("out/pdf_survey.json").read_bytes() == saved
@@ -503,7 +505,8 @@ def test_an_answer_that_fails_a_check_is_sent_back_with_each_failure(
         survey_answer,
         rotation=[{"degrees": 90, "first_page_index": 0, "last_page_index": 3}],
     )
-    missing = dict(complete, non_artifact_lines=complete["non_artifact_lines"][:-1])
+    *kept, left_out = complete["non_artifact_lines"]
+    missing = dict(complete, non_artifact_lines=kept)
     mock = mock_providers(answers=[missing, complete])
 
     result = pydelity.run(pdf_path(_CAPS), output_dir="out")
@@ -512,7 +515,7 @@ def test_an_answer_that_fails_a_check_is_sent_back_with_each_failure(
     assert len(requests) == 2
     assert _RETRY_FEEDBACK.findall(requests[0]) == []
     (retry,) = _RETRY_FEEDBACK.findall(requests[1])
-    assert "artifacts: repeated line R8" in retry
+    assert f"artifacts: repeated line {left_out['repeated_line_id']}" in retry
     assert "rotation_differs" not in retry
     assert result.survey is not None
     assert {(check.passed, check.attempts) for check in result.survey.checks} == {
@@ -659,15 +662,17 @@ def test_checks_still_failing_after_the_retries_are_listed_for_review(  # noqa: 
 ) -> None:
     """After the last allowed answer, each failure is a review issue in both files.
 
-    The command summary counts the issues by check and lists each with its step and
-    its page numbered from 1, as a PDF viewer shows it.
+    The command summary counts the issues by check and lists each with its step, its
+    check and its page numbered from 1, as a PDF viewer shows it. The messages, which
+    can quote the PDF, are only in the files.
     """
 
     facts = facts_of(_CAPS)
     complete = _caps_answer(facts, survey_answer)
+    *kept, left_out = complete["non_artifact_lines"]
     flawed = dict(
         complete,
-        non_artifact_lines=complete["non_artifact_lines"][:-1],
+        non_artifact_lines=kept,
         regions=[
             {
                 "bbox": {"x0": 0.1, "x1": 0.9, "y0": 0.1, "y1": 0.2},
@@ -697,8 +702,12 @@ def test_checks_still_failing_after_the_retries_are_listed_for_review(  # noqa: 
     ]
     assert record.review == survey.issues
     assert "Review issues by check: labels 1, artifacts 1" in result.stderr
-    assert "survey, page 3: labels: a region on page index 2" in result.stderr
-    assert "survey: artifacts: repeated line R8" in result.stderr
+    assert "  survey, page 3, labels\n" in result.stderr
+    assert "  survey, artifacts\n" in result.stderr
+    labels, artifacts = survey.issues
+    assert "a region on page index 2" in labels.message
+    assert f"repeated line {left_out['repeated_line_id']}" in artifacts.message
+    assert not [issue for issue in survey.issues if issue.message in result.stderr]
 
 
 def test_profile_owns_other_dedupes_kinds_and_converts_region_boxes(
@@ -712,7 +721,13 @@ def test_profile_owns_other_dedupes_kinds_and_converts_region_boxes(
     kinds may be given to every kind, and each label keeps exactly one role.
     """
 
-    config = resolve_config(pdf=pdf_path(_SCAN), settings={"output_dir": tmp_path})
+    config = resolve_config(
+        pdf=pdf_path(_SCAN),
+        settings={
+            "advanced": {"survey": {"check_retries": 0}},
+            "output_dir": tmp_path,
+        },
+    )
     facts: PdfFacts = pydelity.measure(config=config)
     labels = [
         {
@@ -734,11 +749,29 @@ def test_profile_owns_other_dedupes_kinds_and_converts_region_boxes(
     ]
     answer = SurveyAnswer.model_validate(survey_answer(labels=labels, regions=regions))
 
+    # With no retries left, the one answer is kept with the failures it has.
+    failures = {
+        name: [
+            failure.model_copy(update={"left_because": "retries_ran_out"})
+            for failure in found
+        ]
+        for name, found in run_checks(answer, facts.facts).items()
+    }
+
     survey = build_survey(
         answer=answer,
         attempts=1,
         config=config,
         facts=facts,
+        originals=[
+            SurveyOriginal(
+                answer=answer,
+                attempts=1,
+                checks=check_results(attempts=1, failures=failures),
+                first_page_index=0,
+                last_page_index=facts.pdf.page_count - 1,
+            )
+        ],
         ranges=[],
         verification=None,
     )

@@ -35,6 +35,7 @@ from pydelity.errors import (
     PydelityWarning,
 )
 from pydelity.pipeline.schemas import BreakCounts
+from pydelity.verifying.schemas import BreakFile
 from tests.fixtures.mock_providers import (
     OUTPUT_LIMIT,
     REFUSAL,
@@ -389,13 +390,14 @@ def test_a_box_in_two_forms_both_judgments_record_is_listed_once_and_drawn(
         "role": "body",
         "table": {
             "header_rows": 0,
+            "readings": [],
             "rows": [[cell("Reading")], [cell("Reads aloud with expression")]],
         },
         "text": None,
     }
     listed = item | {
         "container": "c1",
-        "entries": [{"level": 0, "marker": "-", "text": "Builds a sight vocabulary"}],
+        "entries": [{"level": 0, "marker": None, "text": "Builds a sight vocabulary"}],
         "kind": "list",
         "table": None,
     }
@@ -404,9 +406,11 @@ def test_a_box_in_two_forms_both_judgments_record_is_listed_once_and_drawn(
         "reason": "The box carries on, as a table on page 1 and a container on page 2.",
     }
     # Assembly joins the box into one table: the first page's two rows, then a row
-    # whose one cell holds the list entry inside the container.
+    # whose one cell holds the list entry inside the container. The entry has no
+    # printed marker, which a table cell could not keep.
     table = {
         "header_rows": 0,
+        "readings": [],
         "rows": [
             {"cells": None, "source": "p0000-001/r0"},
             {"cells": None, "source": "p0000-001/r1"},
@@ -499,14 +503,16 @@ def test_a_box_in_two_forms_both_judgments_record_is_listed_once_and_drawn(
     assert [
         issue for issue in result.record.review if issue.step == "page_breaks"
     ] == break_file.issues
-    # The stand-in's projection answer cites nothing, so its window and the section
+    # The joined table's second piece is in a container and its first is not. The
+    # stand-in's projection answer cites nothing, so its window and the section
     # whose places nothing cites are listed too.
     assert (
         "INFO",
-        "Review issues by check: box_forms_differ 1, window_uncited 1, "
-        "section_uncited 1",
+        "Review issues by check: box_forms_differ 1, container_ancestry 1, "
+        "window_uncited 1, section_uncited 1",
     ) in log_messages
-    assert ("INFO", f"  page_breaks, item p0000-001: {message}") in log_messages
+    assert ("INFO", "  page_breaks, page 1, box_forms_differ") in log_messages
+    assert not [text for _, text in log_messages if message in text]
     html = Path("out/report.html").read_text(encoding="utf-8")
     card = html[html.index('<article class="break" id="break-0000">') :]
     card = card[: card.index("</article>")]
@@ -563,8 +569,8 @@ def test_a_failed_check_is_sent_back_then_the_last_verdict_is_kept_for_review(
 
     With one retry, the judge says twice that content continues but names no
     piece. The second request carries the retry message, the run completes, and
-    the failure is on the verdict file, in ``run.json``'s review list and in the
-    summary's lines.
+    the failure is on the verdict file and in ``run.json``'s review list. The
+    summary gives its step and check without the message.
     """
 
     pdf = blank_pdf(2)
@@ -603,7 +609,8 @@ def test_a_failed_check_is_sent_back_then_the_last_verdict_is_kept_for_review(
         for issue in result.record.review
         if issue.step == "page_breaks"
     ] == [("continues", message)]
-    assert ("INFO", f"  page_breaks: {message}") in log_messages
+    assert ("INFO", "  page_breaks, page 1, continues") in log_messages
+    assert not [text for _, text in log_messages if message in text]
 
 
 def test_a_verdict_giving_a_non_strict_failure_again_is_kept_with_a_retry_left(
@@ -677,7 +684,7 @@ def test_a_failed_request_stops_the_run_and_the_next_run_judges_only_the_rest(
     )
 
     with pytest.raises(
-        ProviderError, match=r"No answer for the break after page index 1"
+        ProviderError, match=r"HTTP 400 .* page_breaks, page 2 \(index 1\), judge\."
     ):
         pydelity.run(
             pdf, advanced={"page_breaks": settings}, output_dir="out", pause=False
@@ -1014,8 +1021,9 @@ def test_a_refused_verifier_request_keeps_the_judge_s_verdict_for_the_next_run(
 
     The verifier's request is refused, so the run fails with `PageBreakError`
     naming the verifier, and the verdict file keeps the judge's verdict with no
-    verification. The next run with the verifier on sends the verifier's request
-    alone and keeps the judge's verdict and checks.
+    verification. `load` leaves out the verdict that still needs its review. The
+    next run with the verifier on sends the verifier's request alone and keeps the
+    judge's verdict and checks.
     """
 
     pdf = blank_pdf(2)
@@ -1040,7 +1048,10 @@ def test_a_refused_verifier_request_keeps_the_judge_s_verdict_for_the_next_run(
         "failed",
         "failed",
     )
-    (saved,) = loaded.breaks
+    assert loaded.breaks == []
+    saved = BreakFile.model_validate_json(
+        Path("out/page_breaks/0000-0001.json").read_text(encoding="utf-8")
+    )
     assert saved.verdict.model_dump(mode="json") == _joined(0)
     assert saved.verification is None
     before, ledger = len(mock.requests), len(loaded.ledger)
@@ -1203,8 +1214,8 @@ def test_break_requests_sent_at_once_are_held_to_max_cost_together(
     ``max_cost`` and two do not. The stand-in holds each break request for a
     second, so the first is still in flight when the next is checked. Three breaks
     at once stop with the warning, which counts the request in flight and the
-    next, before the second is sent. One break at a time completes with no
-    warning.
+    next, before the second is sent. In a folder of its own, one break at a time
+    completes with no warning.
     """
 
     pdf = blank_pdf(4)
@@ -1214,9 +1225,10 @@ def test_break_requests_sent_at_once_are_held_to_max_cost_together(
         break_answers=dict.fromkeys(range(3), _NOTHING_CONTINUES),
         pages=_text(4),
     )
-    pydelity.extract(pdf, output_dir="out")
+    for folder in ("together", "alone"):
+        pydelity.extract(pdf, output_dir=folder)
     spent = sum(
-        (entry.cost_usd or Decimal(0) for entry in pydelity.load("out").ledger),
+        (entry.cost_usd or Decimal(0) for entry in pydelity.load("together").ledger),
         start=Decimal(0),
     )
     prices = {
@@ -1236,7 +1248,7 @@ def test_break_requests_sent_at_once_are_held_to_max_cost_together(
             pdf,
             advanced={"models": prices, "page_breaks": {"concurrent_breaks": 3}},
             max_cost=spent + 40,
-            output_dir="out",
+            output_dir="together",
         )
     held = len(_sent(mock, start=before))
     mock.delay_seconds = 0
@@ -1246,19 +1258,26 @@ def test_break_requests_sent_at_once_are_held_to_max_cost_together(
             pdf,
             advanced={"models": prices, "page_breaks": {"concurrent_breaks": 1}},
             max_cost=spent + 40,
-            output_dir="out",
+            output_dir="alone",
         )
 
     # Each request's highest cost is its 32,000 output tokens at $1,000 per
     # million: $32. The warning counts the request in flight and the next one on
-    # top of what is already spent.
-    (warning,) = issued
-    found = re.search(
-        r"\$([0-9.,]+) already spent .* makes \$([0-9.,]+)", str(warning.message)
-    )
-    assert found is not None
+    # top of what is already spent. The stop cancels the first request, and a second
+    # warning says so when it had already left.
+    found = [
+        match
+        for warning in issued
+        if (
+            match := re.search(
+                r"\$([0-9.,]+) already spent .* makes \$([0-9.,]+)",
+                str(warning.message),
+            )
+        )
+    ]
+    assert len(found) == 1
     already, projected = (
-        Decimal(found[group].rstrip(",").replace(",", "")) for group in (1, 2)
+        Decimal(found[0][group].rstrip(",").replace(",", "")) for group in (1, 2)
     )
     assert abs(already - spent) < Decimal("0.01")
     assert abs(projected - already - 64) < Decimal("0.01")
@@ -1266,14 +1285,17 @@ def test_break_requests_sent_at_once_are_held_to_max_cost_together(
     assert [verdict.earlier_page_index for verdict in verdicts] == [0, 1, 2]
 
 
-def test_extracting_one_page_again_judges_only_the_two_breaks_beside_it(
+def test_changing_one_page_s_text_judges_only_the_two_breaks_beside_it_again(
     blank_pdf: Callable[..., Path],
     mock_providers: Callable[..., MockProviders],
     survey_answer: Callable[..., dict[str, object]],
 ) -> None:
-    """A new page file for the second of four pages re-judges breaks 1 and 2 only.
+    """Only the breaks beside a page whose text changed are judged again.
 
-    The third break's verdict is reused, and the survey is not asked again.
+    The second of four pages is extracted again twice. The first new answer is the
+    same as before, so the two verdict files beside the page are written again with
+    no request. The second gives other text, so breaks 1 and 2 are judged again. The
+    third break's verdict is reused both times, and the survey is not asked again.
     """
 
     pdf = blank_pdf(4)
@@ -1290,9 +1312,28 @@ def test_extracting_one_page_again_judges_only_the_two_breaks_beside_it(
     Path("out/pages/0001.json").unlink()
     before = len(mock.requests)
 
+    same = pydelity.run(pdf, output_dir="out", pause=False)
+
+    assert _sent(mock, start=before) == [("extractor", 1)]
+    assert same.record is not None
+    assert same.record.steps[2].breaks == BreakCounts(judged=2, reused=1, total=3)
+    assert [one.verdict for one in same.breaks] == [one.verdict for one in first.breaks]
+    changed = _text(4)
+    changed[1] = ["Another line."]
+    mock = _start(
+        mock_providers,
+        survey_answer,
+        break_answers={index: _joined(index) for index in range(3)},
+        chain_answers={
+            "u-p0000-001": _chain(*(f"p{index:04d}-001" for index in range(4)))
+        },
+        pages=changed,
+    )
+    Path("out/pages/0001.json").unlink()
+
     second = pydelity.run(pdf, output_dir="out", pause=False)
 
-    assert _sent(mock, start=before) == [("break", 0), ("break", 1), ("extractor", 1)]
+    assert _sent(mock) == [("break", 0), ("break", 1), ("extractor", 1)]
     assert second.record is not None
     assert second.record.steps[2].breaks == BreakCounts(judged=2, reused=1, total=3)
     assert second.breaks[2] == first.breaks[2]

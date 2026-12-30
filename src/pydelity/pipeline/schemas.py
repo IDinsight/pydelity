@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict
 
 # Package Library
 from pydelity.assembling.schemas import DocumentFile
-from pydelity.costs.schemas import LedgerEntry, Money
+from pydelity.costs.schemas import Accounting, LedgerEntry, Money
 from pydelity.errors import WarningCode
 from pydelity.extracting.schemas import PageFile
 from pydelity.projecting.schemas import DomainCoverageFile, DomainFile
@@ -85,8 +85,14 @@ class PdfRecord(_Output):
 class RunCost(_Output):
     """What a run's model requests cost, from ``cost.jsonl``."""
 
+    accounting: Accounting
+    """Confirmed subtotals and outstanding evidence across the output folder."""
+
     by_step: dict[str, Money]
     """This run's priced requests, summed by step."""
+
+    output_folder_unpriced_requests: int
+    """Requests without a known price across all runs in the output folder."""
 
     output_folder_usd: Money
     """Every priced request recorded in the output folder, from every run."""
@@ -137,6 +143,9 @@ class StepRecord(_Output):
 
     status: StepStatus
     """How the step ended."""
+
+    unpriced_requests: int
+    """Requests in this step for which the cost is unknown."""
 
 
 class WarningItem(_Output):
@@ -206,6 +215,9 @@ class RunResult(BaseModel):
 
     model_config = ConfigDict(use_attribute_docstrings=True)
 
+    accounting: Accounting
+    """Current output folder accounting, also available without ``run.json``."""
+
     breaks: list[BreakFile]
     """Verdict files, in break order. A run returns its verdicts, none when
     page-break verification was skipped. `pydelity.load` returns the verdict files
@@ -238,7 +250,8 @@ class RunResult(BaseModel):
     """The output folder."""
 
     pages: list[PageFile]
-    """Page files, in page order. A run returns its selected pages that have one.
+    """Page files, in page order. A run returns every page file that is current after
+    it, including those of pages it did not select.
     `pydelity.load` returns the page files made from the PDF in ``pdf_facts.json``,
     and none when the folder has no ``pdf_facts.json``."""
 

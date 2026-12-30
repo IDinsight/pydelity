@@ -19,88 +19,76 @@ from pydantic_ai.exceptions import (
     OutputTokenLimitExceeded,
     UnexpectedModelBehavior,
 )
-from pydantic_ai.messages import BinaryContent, CachePoint, UserContent
-from pydantic_ai.models.anthropic import AnthropicModelSettings
-from pydantic_ai.settings import ModelSettings
+from pydantic_ai.messages import CachePoint, UserContent
 
 # Package Library
 from pydelity.config.schemas import PageBreaksConfig
 from pydelity.errors import PageBreakError
 from pydelity.extracting.rendering import UprightImage
 from pydelity.extracting.schemas import PageFile
-from pydelity.providers.ledger_model import LedgerModel
-from pydelity.providers.profiles import ModelChoice
+from pydelity.pipeline import current as publication
+from pydelity.providers.factory import _run_model
+from pydelity.providers.ledger_model import LedgerModel, _page_prompt, _Picture
+from pydelity.providers.profiles import ModelChoice, _AnswerFormat, parse_model
 from pydelity.review import BreakCheckName, CheckFailure
 from pydelity.utils.check_retries import RetryRule
+from pydelity.utils.fingerprints import _ImagePart, _RequestInputs
 from pydelity.verifying.agents import create_break_agent
 from pydelity.verifying.prompts import BreakPrompts, judge_break
-from pydelity.verifying.schemas import BreakContext, BreakVerdict
+from pydelity.verifying.schemas import BreakContext, BreakInputs, BreakVerdict
 
 # The name of each of page-break verification's agents, in the ledger and in errors.
 JUDGE = "judge"
 VERIFIER = "verifier"
 
 
-def _content(
-    *, choice: ModelChoice, prompts: BreakPrompts, request: "BreakInput"
-) -> list[UserContent]:
-    """Put together a request's content: both pages' texts and images, a cache point.
+def _break_prompt(
+    *,
+    agent: str,
+    images: tuple[_ImagePart, _ImagePart],
+    inputs: BreakInputs,
+    prompts: BreakPrompts,
+) -> str:
+    """Rebuild one independent request with the two proven visible views."""
 
-    Parameters
-    ----------
-    choice
-        The step's model, whose provider decides the images' detail value.
-    prompts
-        The request's prompts, for its text parts.
-    request
-        The break, for its two upright images.
-
-    Returns
-    -------
-    list[UserContent]
-        The earlier page's text and image, the later page's text and image, and a
-        cache point. Each image carries the provider's detail value, if it takes
-        one.
-    """
-
-    detail = choice.profile.image_detail
-    metadata = None if detail is None else {"detail": detail}
-    return [
-        prompts.earlier_text,
-        BinaryContent(
-            data=request.earlier_image.data,
-            media_type="image/jpeg",
-            vendor_metadata=metadata,
+    choice = parse_model(inputs.model)
+    settings = inputs.settings
+    request = _RequestInputs(
+        agent=agent,
+        bounds=None,
+        check_retries=settings.check_retries,
+        model=inputs.model,
+        page_index=inputs.earlier.page_index,
+        pdf_sha256=inputs.pdf_sha256,
+        recover_obscured=publication.authorized(),
+        step="page_breaks",
+        target=None,
+    )
+    return _page_prompt(
+        answer=_AnswerFormat(
+            check_retries=settings.check_retries,
+            instructions=prompts.system_message,
+            output_type=BreakVerdict,
+            strict=None,
         ),
-        prompts.later_text,
-        BinaryContent(
-            data=request.later_image.data,
-            media_type="image/jpeg",
-            vendor_metadata=metadata,
+        choice=choice,
+        content=_content(earlier=images[0], later=images[1], prompts=prompts),
+        inputs=request,
+        settings=choice._settings(
+            effort=settings.effort,
+            max_output_tokens=settings.max_output_tokens,
+            step=request.step,
         ),
-        CachePoint(),
-    ]
+        streamed=False,
+    )
 
 
-def _model_settings(choice: ModelChoice) -> ModelSettings | None:
-    """Return the request settings that cache the instructions, where needed.
+def _content[ImageT](
+    *, earlier: ImageT, later: ImageT, prompts: BreakPrompts
+) -> list[str | ImageT | CachePoint]:
+    """Interleave the same text and image order on dispatch and replay."""
 
-    Parameters
-    ----------
-    choice
-        The step's model.
-
-    Returns
-    -------
-    ModelSettings | None
-        Anthropic's instruction caching for Anthropic models, and ``None`` for
-        Google and OpenAI, which cache such prefixes themselves.
-    """
-
-    if choice.provider != "anthropic":
-        return None
-    settings: AnthropicModelSettings = {"anthropic_cache_instructions": True}
-    return settings
+    return [prompts.earlier_text, earlier, prompts.later_text, later, CachePoint()]
 
 
 async def _run(
@@ -143,20 +131,20 @@ async def _run(
     number = request.earlier.page_index + 1
     where = f"Break after page {number} (pages {number} and {number + 1}), {agent_name}"
     try:
-        return await agent.run(content, model_settings=_model_settings(model.choice))
-    except ContentFilterError as error:
-        raise PageBreakError(f"{where}: the model refused. {error.message}") from error
-    except OutputTokenLimitExceeded as error:
+        return await _run_model(agent=agent, content=content, streamed=False)
+    except ContentFilterError:
+        raise PageBreakError(f"{where}: the model refused.")._for_display() from None
+    except OutputTokenLimitExceeded:
         raise PageBreakError(
             f"{where}: the model used all {model.settings.max_output_tokens:,} output "
             "tokens before finishing its answer. Raise "
             "advanced.page_breaks.max_output_tokens, or lower "
             "advanced.page_breaks.effort."
-        ) from error
-    except UnexpectedModelBehavior as error:
+        )._for_display() from None
+    except UnexpectedModelBehavior:
         raise PageBreakError(
-            f"{where}: the model gave no usable answer: {error.message}"
-        ) from error
+            f"{where}: the model gave no usable answer."
+        )._for_display() from None
 
 
 @dataclass(frozen=True)
@@ -167,6 +155,8 @@ class BreakAnswer:
     ----------
     attempts
         How many verdicts the model gave: 1 plus the retries used.
+    exhausted_strict
+        One digest for each strict failure kept on the last allowed attempt.
     failures
         Each check's failures on the accepted verdict, in the order the checks run,
         each with its ``left_because``.
@@ -175,6 +165,7 @@ class BreakAnswer:
     """
 
     attempts: int
+    exhausted_strict: list[str]
     failures: dict[BreakCheckName, list[CheckFailure]]
     verdict: BreakVerdict
 
@@ -217,14 +208,11 @@ class StepModel:
         agent gets its own ledger wrapper of it.
     settings
         Page-break verification's settings.
-    verify
-        Whether the verifier judges each break a second time.
     """
 
     choice: ModelChoice
     model: LedgerModel
     settings: PageBreaksConfig
-    verify: bool
 
 
 async def ask_model(
@@ -274,12 +262,29 @@ async def ask_model(
     result = await _run(
         created,
         agent_name=agent,
-        content=_content(choice=model.choice, prompts=prompts, request=request),
+        content=[
+            *_content(
+                earlier=_Picture(
+                    choice=model.choice,
+                    image=request.earlier_image,
+                    target=(earlier.page_index, earlier.rotation),
+                ),
+                later=_Picture(
+                    choice=model.choice,
+                    image=request.later_image,
+                    target=(later.page_index, later.rotation),
+                ),
+                prompts=prompts,
+            )
+        ],
         model=model,
         request=request,
     )
     return BreakAnswer(
         attempts=result.usage.requests,
+        exhausted_strict=retry_rule._exhausted_strict(
+            check_retries=model.settings.check_retries, result=result
+        ),
         failures=retry_rule.kept,
         verdict=result.output,
     )

@@ -30,6 +30,9 @@ from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
 
+# Third Party Library
+from pydantic import ValidationError
+
 # Package Library
 from pydelity.assembling.chains import unit_texts
 from pydelity.assembling.schemas import (
@@ -48,11 +51,14 @@ from pydelity.assembling.schemas import (
     UnitField,
     UnitFigure,
     UnitTable,
+    UnresolvedFigure,
     VerifierOutcome,
+    _verifier_outcome,
 )
-from pydelity.costs.budget import format_usd
+from pydelity.costs.budget import _format_accounting
 from pydelity.extracting.schemas import (
     Container,
+    ContainerStatus,
     Entry,
     FieldContent,
     Figure,
@@ -62,8 +68,12 @@ from pydelity.extracting.schemas import (
     Table,
     TableCell,
 )
+from pydelity.pipeline import current as publication
 from pydelity.pipeline.schemas import RunRecord
 from pydelity.projecting.schemas import (
+    Citation,
+    ConflictValue,
+    CoverageComponent,
     CoveragePlace,
     CoverageSection,
     DomainCoverageFile,
@@ -74,6 +84,11 @@ from pydelity.projecting.schemas import (
     VerbatimRetry,
 )
 from pydelity.proposing.schemas import SchemaNotesFile
+from pydelity.proposing.validators import (
+    _exclusion_reason,
+    _section_exclusions,
+    schema_nodes,
+)
 from pydelity.report.schemas import PageImage, ReportManifest
 from pydelity.review import LeftBecause, ReviewIssue
 from pydelity.surveying.schemas import (
@@ -108,6 +123,7 @@ _BREAKS_STEP = "page_breaks"
 # it stayed.
 _MARK_LABELS: dict[LeftBecause, str] = {
     "model_kept": "kept as the model gave it",
+    "rechecked": "found on local recheck",
     "retries_ran_out": "kept with no retries left",
 }
 
@@ -150,7 +166,7 @@ _TEXT_COMPARISON = {
 # Why the coverage report lists a place, for projection's counts.
 _UNCITED_REASONS: dict[UncitedReason, str] = {
     "left_out": "left out by the notes",
-    "not_placed": "placed by no entry",
+    "not_placed": "no agreed placement",
     "partly_cited": "sent in a window and cited in part",
     "uncited": "sent in a window and not cited",
     "unknown_path": "placed at a path the schema lacks",
@@ -190,6 +206,12 @@ def _answer_verifier_text(outcome: VerifierOutcome | None) -> str:
     if outcome.passed:
         return "passed"
     count = len(outcome.problems)
+    if not count:
+        return (
+            "correction kept"
+            if outcome.correction_applied
+            else "no problem with the texts in use"
+        )
     problems = f"{count} problem{'' if count == 1 else 's'}"
     if outcome.correction_applied:
         return f"found {problems} and its correction was kept"
@@ -246,7 +268,7 @@ def _answers_table(
                     str(first + 1),
                     f"{answer.target}, {_page_span(first, last)}",
                     "failed: " + ", ".join(failed) if failed else "passed",
-                    _answer_verifier_text(_window_outcome(window)),
+                    _answer_verifier_text(_verifier_outcome(window.verification)),
                     answer.file,
                 ]
             )
@@ -285,7 +307,7 @@ def _answers_verifier(
     for answer in answers:
         joined = (windows or {}).get(answer.file)
         if joined:
-            every += [_window_outcome(window) for window in joined]
+            every += [_verifier_outcome(window.verification) for window in joined]
         else:
             every.append(answer.verification)
     outcomes = [outcome for outcome in every if outcome is not None]
@@ -293,10 +315,15 @@ def _answers_verifier(
         return "no verifier ran"
     corrected = sum(outcome.correction_applied for outcome in outcomes)
     passed = sum(outcome.passed for outcome in outcomes)
+    omitted = sum(
+        not outcome.passed and not outcome.correction_applied and not outcome.problems
+        for outcome in outcomes
+    )
+    listed = len(outcomes) - passed - corrected - omitted
+    other = f", {omitted} with problems only in unused texts" if omitted else ""
     return (
         f"{len(outcomes)} of {len(every)} answers reviewed: {passed} passed, "
-        f"{corrected} corrected, {len(outcomes) - passed - corrected} listed for "
-        "review"
+        f"{corrected} corrected, {listed} listed for review{other}"
     )
 
 
@@ -641,7 +668,7 @@ def _break_page(
 
     boxes = []
     for shape in [*page_file.containers, *page_file.items]:
-        if shape.id not in labels:
+        if shape.id not in labels or not shape.bbox_valid:
             continue
         style = _box_style(
             shape.bbox, height_pt=page_file.height_pt, width_pt=page_file.width_pt
@@ -727,13 +754,57 @@ def _breaks_section(
     return _section("page-breaks", "Page breaks", "".join(cards))
 
 
-def _conflicts_table(conflicts: list[MergeConflict]) -> str:
+def _component(part: CoverageComponent) -> str:
+    """Name the affected component and its source offsets or cell."""
+
+    if part.cell is not None:
+        return f"{part.component} ({part.cell})"
+    if part.start is not None:
+        return f"{part.component} [{part.start}, {part.end})"
+    return part.component
+
+
+def _conflict_links(citations: Sequence[Citation]) -> str:
+    """Show the pages of each source beside its link to the unit."""
+
+    links = []
+    for citation in citations:
+        link = _place_links([citation.place])
+        if citation.pages:
+            noun = "page" if len(citation.pages) == 1 else "pages"
+            link += f" ({noun} {_page_numbers(citation.pages)})"
+        links.append(link)
+    return ", ".join(links) or "-"
+
+
+def _conflict_review(values: object) -> str:
+    """Keep each window beside its own sources in the review row."""
+
+    if not isinstance(values, list):
+        return ""
+    rows = []
+    for value in values:
+        try:
+            given = ConflictValue.model_validate(value, strict=True)
+        except ValidationError:
+            rows.append("Invalid conflict details")
+            continue
+        links = _conflict_links(given.citations)
+        rows.append(f"<code>{_escape(given.window)}</code> {links}")
+    return "<br>".join(rows)
+
+
+def _conflicts_table(
+    conflicts: list[MergeConflict], *, anchors: Mapping[str, str]
+) -> str:
     """List the fields that answers gave different values, each value on its row.
 
     Parameters
     ----------
     conflicts
         The coverage report's conflicts.
+    anchors
+        The report anchor for each published object ID.
 
     Returns
     -------
@@ -743,15 +814,18 @@ def _conflicts_table(conflicts: list[MergeConflict]) -> str:
 
     rows: list[list[str]] = []
     for conflict in conflicts:
+        field = _object_field(
+            conflict.pointer, anchors=anchors, object_id=conflict.object
+        )
         for number, given in enumerate(conflict.values):
             value = json.dumps(given.value, ensure_ascii=False)
             rows.append(
                 [
-                    _Html(_schema_path(conflict.pointer)),
+                    _Html(field),
                     "kept" if number == 0 else "not kept",
                     given.window,
                     _Html(f'<code dir="auto">{_escape(value)}</code>'),
-                    _Html(_place_links([cited.place for cited in given.citations])),
+                    _Html(_conflict_links(given.citations)),
                 ]
             )
     return _table(
@@ -809,6 +883,18 @@ def _container_link(container_id: str) -> str:
     return f'<a class="ref" href="#container-{escaped}">{escaped}</a>'
 
 
+def _container_parent(
+    *, boxed: set[int], page_index: int, parent: str | None, status: ContainerStatus
+) -> str:
+    """Show a local parent or distinguish a known root from a failed link."""
+
+    if status == "broken":
+        return "broken box link"
+    if parent is None:
+        return "root"
+    return "inside " + _page_item_link(parent, boxed=boxed, page_index=page_index)
+
+
 def _containers_table(containers: list[DocumentContainer], *, boxed: set[int]) -> str:
     """List the document's containers, each with the page containers it joins.
 
@@ -838,6 +924,14 @@ def _containers_table(containers: list[DocumentContainer], *, boxed: set[int]) -
                     _page_item_link(
                         piece.container, boxed=boxed, page_index=piece.page_index
                     )
+                    + " "
+                    + _container_parent(
+                        boxed=boxed,
+                        page_index=piece.page_index,
+                        parent=piece.parent,
+                        status=piece.status,
+                    )
+                    + (f" (fill {_escape(piece.fill)})" if piece.fill else "")
                     for piece in container.pieces
                 )
             ),
@@ -851,7 +945,7 @@ def _containers_table(containers: list[DocumentContainer], *, boxed: set[int]) -
     ]
     return _table(
         caption=None,
-        headers=["ID", "Label", "Pages", "Page containers", "Inside"],
+        headers=["ID", "Label", "Pages", "Page containers", "Shared parent"],
         rows=rows,
     )
 
@@ -905,17 +999,21 @@ def _cost_section(record: RunRecord) -> str:
         The section's HTML.
     """
 
-    cost = record.cost
+    history = record.cost.accounting
+    run = history.by_run.get(record.run_id)
     rows = [
-        [step.name, step.status, str(step.requests), format_usd(step.cost_usd)]
+        [
+            step.name,
+            step.status,
+            str(step.requests),
+            _format_accounting(run.by_step.get(step.name) if run else None),
+        ]
         for step in record.steps
     ]
     lines = [
-        ("This run", format_usd(cost.run_usd)),
-        ("Output folder, every run", format_usd(cost.output_folder_usd)),
+        ("This run", _format_accounting(run)),
+        ("Output folder, every run", _format_accounting(history, folder=True)),
     ]
-    if cost.unpriced_requests:
-        lines.append(("Requests without a known price", str(cost.unpriced_requests)))
     return _section(
         "cost",
         "Cost",
@@ -947,17 +1045,19 @@ def _coverage_reason(place: CoveragePlace) -> str:
 
     path = place.path or "the root"
     if place.reason == "left_out":
-        return f"left out: {place.entry_reason or ''}"
+        return f"left out by the notes ({place.entry_reason or ''})"
+    if place.destinations:
+        return " / ".join(
+            f"page {route.page_index + 1}, {route.status.replace('_', ' ')}"
+            + (f" at {route.path or 'the root'}" if route.path is not None else "")
+            + (f" ({route.reason})" if route.reason else "")
+            for route in place.destinations
+        )
     if place.reason == "not_placed":
         return "no entry of the notes places it"
     if place.reason == "unknown_path":
         return f"its entry names {path}, which is no node of the domain schema"
-    if place.reason == "partly_cited":
-        return (
-            f"sent in window {place.window} to fill {path}, and the values that cite "
-            "it leave out some of its words"
-        )
-    return f"sent in window {place.window} to fill {path}, and nothing cites it"
+    return f"{place.reason} in window {place.window} at {path}"
 
 
 def _coverage_tables(sections: list[CoverageSection]) -> str:
@@ -978,11 +1078,12 @@ def _coverage_tables(sections: list[CoverageSection]) -> str:
     tables = [
         _table(
             caption=" / ".join(section.heading_path) or "Before the first heading",
-            headers=["Place", "Pages", "Text", "Why"],
+            headers=["Place", "Pages", "Component", "Text", "Why"],
             rows=[
                 [
                     _Html(_place_links([place.place])),
                     _page_numbers(place.pages),
+                    _component(place),
                     _Html(f'<span dir="auto">{_escape(place.text)}</span>'),
                     _coverage_reason(place),
                 ]
@@ -992,7 +1093,7 @@ def _coverage_tables(sections: list[CoverageSection]) -> str:
         for section in sections
         if section.places
     ]
-    return "".join(tables) or "<p>Everything in the reading flow is cited.</p>"
+    return "".join(tables) or "<p>No gaps found in the reading flow.</p>"
 
 
 def _decisions_table(decisions: list[BreakDecision], *, boxed: set[int]) -> str:
@@ -1222,6 +1323,11 @@ def _document_section(
             "<h3>Left out as repeats</h3>",
             _left_out_table(document.left_out, boxed=boxed),
         ]
+    if document.unresolved_figures:
+        parts += [
+            "<h3>Unresolved picture links</h3>",
+            _unresolved_figures(document.unresolved_figures, boxed=boxed),
+        ]
     parts += _document_answers(document, windows=windows)
     return _section("document", "Document", "".join(parts))
 
@@ -1305,9 +1411,11 @@ def _extracted_page_card(
     boxes = [
         _container_box(container, flagged=container.id in by_item, page_file=page_file)
         for container in page_file.containers
+        if container.bbox_valid
     ] + [
         _item_box(item, flagged=item.id in by_item, number=number, page_file=page_file)
         for number, item in enumerate(page_file.items, start=1)
+        if item.bbox_valid
     ]
     heading = _page_heading(page_file.page_index)
     figure = (
@@ -1327,7 +1435,13 @@ def _extracted_page_card(
     other_list = (
         "<h4>Review issues about the page</h4>" + _issue_list(others) if others else ""
     )
-    details = f"{_definitions(findings)}<h4>Items</h4>{items}{other_list}"
+    invalid = "".join(
+        f'<p id="box-{_escape(shape.id)}">{_escape(shape.id)} has an invalid box. '
+        "No highlight is available.</p>"
+        for shape in [*page_file.containers, *page_file.items]
+        if not shape.bbox_valid
+    )
+    details = f"{_definitions(findings)}{invalid}<h4>Items</h4>{items}{other_list}"
     return (
         f'<article class="page" id="page-{page_file.page_index}"><h3>{heading}</h3>'
         f'<div class="page-layout">{figure}<div class="page-details">{details}</div>'
@@ -1460,11 +1574,13 @@ def _figure_content(figure: Figure) -> str:
         if figure.text
         else ""
     )
-    return (
-        f'<img class="crop" src="{_escape(figure.crop)}" '
+    crop = (
+        "<p>Invalid figure box. No crop is available.</p>"
+        if figure.crop is None
+        else f'<img class="crop" src="{_escape(figure.crop)}" '
         f'alt="{_escape(figure.description)}" loading="lazy">'
-        f'<p dir="auto">{_escape(figure.description)}</p>{text}'
     )
+    return crop + f'<p dir="auto">{_escape(figure.description)}</p>{text}'
 
 
 def _issue_list(issues: list[ReviewIssue]) -> str:
@@ -1625,7 +1741,9 @@ def _item_entry(item: Item, *, issues: list[ReviewIssue]) -> str:
     if item.language is not None:
         about.append(item.language)
     meta = f'<a href="#box-{item_id}">{item_id}</a>, {_escape(", ".join(about))}'
-    if item.container is not None:
+    if item.container_status == "broken":
+        meta += ", broken box link"
+    elif item.container is not None:
         meta += f", in container {_item_link(item.container)}"
     if item.caption_of is not None:
         meta += ", caption of " + ", ".join(map(_item_link, item.caption_of))
@@ -1836,13 +1954,26 @@ def _markers_table(markers: list[MarkerRecord], *, boxed: set[int]) -> str:
     )
 
 
-def _objects_table(objects: list[DomainObject]) -> str:
+def _object_field(
+    pointer: str, *, anchors: Mapping[str, str], object_id: object
+) -> str:
+    """Link a field to the object that holds it when the report includes it."""
+
+    field = _schema_path(pointer)
+    if isinstance(object_id, str) and object_id in anchors:
+        return f'<a class="ref" href="#{anchors[object_id]}">{field}</a>'
+    return field
+
+
+def _objects_table(objects: list[DomainObject], *, anchors: Mapping[str, str]) -> str:
     """List the objects of the filled domain, with the places each cites.
 
     Parameters
     ----------
     objects
         The objects, in pre-order.
+    anchors
+        The report anchor for each published object ID.
 
     Returns
     -------
@@ -1854,6 +1985,9 @@ def _objects_table(objects: list[DomainObject]) -> str:
     rows = [
         [
             _Html(_schema_path(found.pointer)),
+            _Html(
+                f'<code dir="ltr" id="{anchors[found.id]}">{_escape(found.id)}</code>'
+            ),
             "-"
             if found.schema_path is None
             else _Html(_schema_path(found.schema_path)),
@@ -1866,7 +2000,7 @@ def _objects_table(objects: list[DomainObject]) -> str:
     ]
     return _table(
         caption=None,
-        headers=["Object", "Schema node", "Cites", "Pages"],
+        headers=["Object", "Object ID", "Schema node", "Cites", "Pages"],
         rows=rows,
     )
 
@@ -2359,20 +2493,23 @@ def _profile_section(survey: PdfSurvey) -> str:
     return _section("profile", "Profile", labels + details + notes + markers + other)
 
 
-def _projection_place(issue: ReviewIssue) -> str:
+def _projection_place(issue: ReviewIssue, *, anchors: Mapping[str, str]) -> str:
     """Show the window, value and places a projection issue names.
 
     A check's issue names them in ``details`` as ``window``, ``pointer`` and
     ``places``, a ``window_uncited`` issue its ``window`` and the window's units as
     ``places``, a ``section_uncited`` issue the places the coverage report lists as
-    ``places``, and a ``values_differ`` or ``domain_invalid`` issue names a
-    ``pointer`` into ``domain.json``'s value. A verifier issue names its ``window``
-    and, in ``ref``, a JSON Pointer into that window's answer, or a place.
+    ``places``, and a ``values_differ`` issue each window's sources. Both it and
+    ``domain_invalid`` name a ``pointer`` into ``domain.json``'s value.
+    A verifier issue names its ``window`` and, in ``ref``, a JSON Pointer into
+    that window's answer, or a place.
 
     Parameters
     ----------
     issue
         The issue, from projection.
+    anchors
+        The report anchor for each published object ID.
 
     Returns
     -------
@@ -2391,7 +2528,12 @@ def _projection_place(issue: ReviewIssue) -> str:
     if isinstance(window, str):
         parts.append(f"<code>{_escape(window)}</code>")
     if isinstance(pointer, str):
-        parts.append(_schema_path(pointer))
+        parts.append(
+            _object_field(pointer, anchors=anchors, object_id=details.get("object"))
+        )
+    if issue.check == "values_differ":
+        parts.append(_conflict_review(details.get("values")))
+        return "<br>".join(parts)
     ref = details.get("ref")
     if isinstance(ref, str) and (ref == "" or ref.startswith("/")):
         parts.append(f"{_schema_path(ref)} in its answer")
@@ -2404,13 +2546,17 @@ def _projection_place(issue: ReviewIssue) -> str:
     return " ".join(parts) or "-"
 
 
-def _projection_section(domain: DomainFile, *, coverage: DomainCoverageFile) -> str:
+def _projection_section(
+    domain: DomainFile, *, anchors: Mapping[str, str], coverage: DomainCoverageFile
+) -> str:
     """Show the filled domain, its windows and objects, and the coverage report.
 
     Parameters
     ----------
     domain
         The filled domain.
+    anchors
+        The report anchor for each published object ID.
     coverage
         Its coverage report.
 
@@ -2435,7 +2581,7 @@ def _projection_section(domain: DomainFile, *, coverage: DomainCoverageFile) -> 
         ("Windows", str(len(domain.answers))),
         ("Objects", str(len(domain.objects))),
         ("Verbatim strings", str(len(domain.strings))),
-        ("Uncited places", reasons or "none"),
+        ("Missing or excluded components", reasons or "none"),
         ("Review issues", f"{issues} issue{'' if issues == 1 else 's'}"),
         ("Verifier", _answers_verifier(domain.answers)),
     ]
@@ -2449,7 +2595,28 @@ def _projection_section(domain: DomainFile, *, coverage: DomainCoverageFile) -> 
         if domain.answers
         else "<p>No unit was placed, so no window was filled.</p>",
         "<h3>Objects</h3>",
-        _objects_table(domain.objects) if domain.objects else "<p>None.</p>",
+        _objects_table(domain.objects, anchors=anchors)
+        if domain.objects
+        else "<p>None.</p>",
+        "<h3>Source support</h3>",
+        "<p>Attribution does not establish accuracy. Ranges use zero-based "
+        "character positions and exclude the end position.</p>",
+        _table(
+            caption="Sources of final values",
+            headers=["Pointer", "Basis", "Place", "Pages", "Component"],
+            rows=[
+                [
+                    part.pointer,
+                    part.basis,
+                    _Html(_place_links([part.place])),
+                    _page_numbers(part.pages),
+                    _component(part),
+                ]
+                for part in coverage.support
+            ],
+        )
+        if coverage.support
+        else "<p>No attributed values.</p>",
         "<h3>Uncited places</h3>",
         _coverage_tables(coverage.sections),
     ]
@@ -2461,7 +2628,7 @@ def _projection_section(domain: DomainFile, *, coverage: DomainCoverageFile) -> 
     if coverage.conflicts:
         parts += [
             "<h3>Fields given different values</h3>",
-            _conflicts_table(coverage.conflicts),
+            _conflicts_table(coverage.conflicts, anchors=anchors),
         ]
     return _section("projection", "Projection", "".join(parts))
 
@@ -2534,7 +2701,9 @@ def _retries_table(retries: list[VerbatimRetry]) -> str:
     )
 
 
-def _review_row(issue: ReviewIssue, *, item_units: dict[str, str]) -> list[str]:
+def _review_row(
+    issue: ReviewIssue, *, anchors: Mapping[str, str], item_units: dict[str, str]
+) -> list[str]:
     """Write a review issue's row in the review section, linked to where it is.
 
     A break's issue links to the break's card, and an assembly or translation issue
@@ -2547,6 +2716,8 @@ def _review_row(issue: ReviewIssue, *, item_units: dict[str, str]) -> list[str]:
     ----------
     issue
         The issue.
+    anchors
+        The report anchor for each published object ID.
     item_units
         The ID of the unit that holds each page item, by the item's ID.
 
@@ -2560,7 +2731,11 @@ def _review_row(issue: ReviewIssue, *, item_units: dict[str, str]) -> list[str]:
     if issue.step == _SCHEMA_STEP:
         return [issue.check, _Html(_schema_place(issue)), _issue_text(issue)]
     if issue.step == _PROJECTION_STEP:
-        return [issue.check, _Html(_projection_place(issue)), _issue_text(issue)]
+        return [
+            issue.check,
+            _Html(_projection_place(issue, anchors=anchors)),
+            _issue_text(issue),
+        ]
     index, item_id = issue.page_index, issue.item_id
     if issue.step == _BREAKS_STEP and index is not None:
         place = _Html(
@@ -2581,13 +2756,17 @@ def _review_row(issue: ReviewIssue, *, item_units: dict[str, str]) -> list[str]:
     return [issue.check, page, item, _issue_text(issue)]
 
 
-def _review_section(review: list[ReviewIssue], *, item_units: dict[str, str]) -> str:
+def _review_section(
+    review: list[ReviewIssue], *, anchors: Mapping[str, str], item_units: dict[str, str]
+) -> str:
     """Show the review issues, counted by check, then by step and page.
 
     Parameters
     ----------
     review
         The run's review issues.
+    anchors
+        The report anchor for each published object ID.
     item_units
         The ID of the unit that holds each page item, by the item's ID.
 
@@ -2621,7 +2800,10 @@ def _review_section(review: list[ReviewIssue], *, item_units: dict[str, str]) ->
             + _table(
                 caption=None,
                 headers=headers,
-                rows=[_review_row(issue, item_units=item_units) for issue in issues],
+                rows=[
+                    _review_row(issue, anchors=anchors, item_units=item_units)
+                    for issue in issues
+                ],
             )
         )
     return _section("review", "Review issues", "".join(parts))
@@ -2664,6 +2846,8 @@ def _run_header(
     items += [
         ("PDF", f"{pdf.path} ({pdf.page_count} pages, {pdf.bytes:,} bytes)"),
         ("SHA-256", pdf.sha256),
+        ("Selected pages", str(record.settings.get("pages") or "all")),
+        ("Verification requested", _verification_choices(record)),
         ("Run", record.run_id),
         ("Started", f"{record.started_at:%Y-%m-%d %H:%M:%S} UTC"),
     ]
@@ -2675,24 +2859,30 @@ def _run_header(
     return f"<header><h1>{_escape(name)}</h1>{_definitions(items)}</header>"
 
 
-def _schema_entry(path: str | None, *, reason: str | None) -> str:
+def _schema_entry(path: str | None, *, nodes: set[str], reason: str | None) -> str:
     """Show where an entry of the domain schema's notes puts its content.
 
     Parameters
     ----------
     path
         The entry's schema path, or ``None`` when it is left out.
+    nodes
+        The schema's actual node paths, including the root.
     reason
         Why the entry is left out, or ``None``.
 
     Returns
     -------
     str
-        The path as code, or ``left out:`` and the reason.
+        The schema path, a deliberate exclusion or a missing decision.
     """
 
     if path is None:
-        return f"left out: {reason or ''}"
+        if not _exclusion_reason(path=path, reason=reason):
+            return "not placed (no single exclusion with a nonblank reason)"
+        return f"left out ({reason})"
+    if path not in nodes:
+        return _Html(f"unknown path {_schema_path(path)}")
     return _Html(_schema_path(path))
 
 
@@ -2779,20 +2969,32 @@ def _schema_section(notes: SchemaNotesFile) -> str:
         the review section.
     """
 
-    mapped = sum(section.path is not None for section in notes.sections)
-    left = len(notes.sections) - mapped
+    nodes = {path for path, _ in schema_nodes(notes.domain_schema)}
+    exclusions = _section_exclusions([s for s in notes.sections if s.heading_path])
+    mapped = sum(section.path in nodes for section in notes.sections)
+    left = len(exclusions)
+    summary = f"{mapped} mapped, {left} left out"
+    unknown = sum(s.path is not None and s.path not in nodes for s in notes.sections)
+    if unknown:
+        summary += f", {unknown} with unknown paths"
+    if unplaced := len(notes.sections) - mapped - left - unknown:
+        summary += f", {unplaced} not placed"
     issues = len(notes.issues)
     before = notes.before_first_heading
     if before is None:
         before_text = "none"
+    elif before.path is not None:
+        before_text = "mapped" if before.path in nodes else "unknown path"
+    elif _exclusion_reason(path=before.path, reason=before.reason):
+        before_text = "left out"
     else:
-        before_text = "mapped" if before.path is not None else "left out"
+        before_text = "not placed"
     placed = len(notes.parts)
     counts = [
         ("Source", _SCHEMA_SOURCES[notes.schema_source]),
         ("Schema file", notes.schema_file),
         ("Model", notes.inputs.model),
-        ("Sections", f"{mapped} mapped, {left} left out"),
+        ("Sections", summary),
         ("Before the first heading", before_text),
         (
             "Units and boxes",
@@ -2813,14 +3015,16 @@ def _schema_section(notes: SchemaNotesFile) -> str:
             [
                 "Before the first heading",
                 "-",
-                _schema_entry(before.path, reason=before.reason),
+                _schema_entry(before.path, nodes=nodes, reason=before.reason),
             ]
         )
     rows += [
         [
             " / ".join(section.heading_path),
             _Html(_unit_link(section.unit)),
-            _schema_entry(section.path, reason=section.reason),
+            _schema_entry(
+                section.path, nodes=nodes, reason=exclusions.get(section.unit)
+            ),
         ]
         for section in notes.sections
     ]
@@ -2835,7 +3039,7 @@ def _schema_section(notes: SchemaNotesFile) -> str:
             [
                 where,
                 _Html(_unit_or_box(part.id)),
-                _schema_entry(part.path, reason=None),
+                _schema_entry(part.path, nodes=nodes, reason=None),
             ]
         )
     parts = [
@@ -3053,6 +3257,13 @@ def _unit_card(
         meta += ", in section " + " / ".join(map(_unit_link, unit.section_path))
     pieces = ", ".join(
         _page_item_link(piece.item, boxed=boxed, page_index=piece.page_index)
+        + " "
+        + _container_parent(
+            boxed=boxed,
+            page_index=piece.page_index,
+            parent=piece.container,
+            status=piece.status,
+        )
         for piece in unit.pieces
     )
     flags = (
@@ -3183,10 +3394,15 @@ def _unit_figure(figure: UnitFigure) -> str:
         if figure.text is not None
         else ""
     )
-    return (
-        f'<img class="crop" src="{_escape(figure.crop)}" '
+    crop = (
+        "<p>Invalid figure box. No crop is available.</p>"
+        if figure.crop is None
+        else f'<img class="crop" src="{_escape(figure.crop)}" '
         f'alt="{_escape(description.text)}" loading="lazy">'
-        f"<p{_text_attributes(description)}>{_escape(description.text)}</p>{text}"
+    )
+    return (
+        crop
+        + f"<p{_text_attributes(description)}>{_escape(description.text)}</p>{text}"
     )
 
 
@@ -3338,6 +3554,43 @@ def _unit_translation(unit: Unit, *, language: str | None) -> str:
     )
 
 
+def _unresolved_figures(links: list[UnresolvedFigure], *, boxed: set[int]) -> str:
+    """Link each picture to its original page item without naming a new cell."""
+
+    rows = []
+    for link in links:
+        source = link.source
+        item = _page_item_link(source.item, boxed=boxed, page_index=source.page_index)
+        rows.append(
+            [
+                str(source.page_index + 1),
+                _Html(item),
+                str(source.row),
+                str(source.cell),
+                _Html(_unit_link(link.figure)),
+            ]
+        )
+    return _table(
+        caption="Original placements without an identified cell in the joined table",
+        headers=["Page", "Page item", "Row index", "Cell index", "Picture"],
+        rows=rows,
+    )
+
+
+def _verification_choices(record: RunRecord) -> str:
+    """Show each step's effective setting independently of its review outcome."""
+    default = record.settings.get("verify")
+    advanced = record.settings.get("advanced")
+    choices = []
+    for step in record.steps:
+        settings = advanced.get(step.name) if isinstance(advanced, dict) else None
+        override = settings.get("verify") if isinstance(settings, dict) else None
+        enabled = default if override is None else override
+        label = _STEP_TITLES.get(step.name, step.name)
+        choices.append(f"{label} {'on' if enabled else 'off'}")
+    return ", ".join(choices)
+
+
 def _verifier_text(verification: PageVerification | SurveyVerification | None) -> str:
     """Say what the verifier made of the survey or a page.
 
@@ -3389,34 +3642,6 @@ def _warnings_section(record: RunRecord) -> str:
     )
 
 
-def _window_outcome(window: ChainWindow) -> VerifierOutcome | None:
-    """Summarize the verifier's review of one window of a chain's pages.
-
-    Parameters
-    ----------
-    window
-        The window, from its chain's answer file.
-
-    Returns
-    -------
-    VerifierOutcome | None
-        Whether the verifier passed the window's answer, its problems, and whether
-        its correction is used, or ``None`` when no verifier reviewed it.
-    """
-
-    verification = window.verification
-    if verification is None:
-        return None
-    verdict = verification.verdict
-    return VerifierOutcome(
-        attempts=verification.attempts,
-        correction_applied=verification.correction_applied,
-        correction_failures=verification.correction_failures,
-        passed=verdict.passed,
-        problems=verdict.problems,
-    )
-
-
 @dataclass(frozen=True)
 class ReportInputs:
     """What a report is written from: the run's record and the files it has."""
@@ -3451,7 +3676,8 @@ class ReportInputs:
     """The output folder, where the report is written."""
 
     pages: list[PageFile]
-    """The page files of the selected pages, in page order."""
+    """The current page files, in page order. They can include pages the run did not
+    select."""
 
     record: RunRecord
     """The run's record, as written to ``run.json``."""
@@ -3478,6 +3704,13 @@ def write_report(inputs: ReportInputs) -> Path:
     """
 
     record, survey, document = inputs.record, inputs.survey, inputs.document
+    domain, coverage = inputs.domain, inputs.domain_coverage
+    # Object IDs can contain arbitrary text. Keep it out of URL fragments.
+    anchors = {}
+    if domain is not None and coverage is not None:
+        anchors = {
+            obj.id: f"domain-object-{index}" for index, obj in enumerate(domain.objects)
+        }
     item_units = (
         {}
         if document is None
@@ -3490,9 +3723,10 @@ def write_report(inputs: ReportInputs) -> Path:
     parts = [
         _run_header(record, breaks=inputs.breaks, pages=inputs.pages, survey=survey),
         "<main>",
+        f"<p>{_escape(publication.notice())}</p>",
         _cost_section(record),
         _warnings_section(record),
-        _review_section(record.review, item_units=item_units),
+        _review_section(record.review, anchors=anchors, item_units=item_units),
     ]
     if survey is not None:
         parts.append(_profile_section(survey))
@@ -3536,9 +3770,8 @@ def write_report(inputs: ReportInputs) -> Path:
         )
     if inputs.schema_notes is not None:
         parts.append(_schema_section(inputs.schema_notes))
-    domain, coverage = inputs.domain, inputs.domain_coverage
     if domain is not None and coverage is not None:
-        parts.append(_projection_section(domain, coverage=coverage))
+        parts.append(_projection_section(domain, anchors=anchors, coverage=coverage))
     parts.append("</main>")
 
     stylesheet = files("pydelity.report").joinpath("report.css").read_text("utf-8")

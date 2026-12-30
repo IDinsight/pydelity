@@ -4,15 +4,15 @@ Money is a `decimal.Decimal` in US dollars. In JSON files it is written as a num
 """
 
 # Standard Library
+from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
 # Third Party Library
-from pydantic import BaseModel, ConfigDict, PlainSerializer
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, PrivateAttr
 
-# Which ``max_cost`` check failed: ``plan``, before the run starts spending, or
-# ``request``, before one model request.
+# Check the initial or revised plan, or the reservation for one model request.
 type MaxCostCheck = Literal["plan", "request"]
 
 # A sum of money in US dollars, written as a JSON number.
@@ -21,18 +21,98 @@ type Money = Annotated[
 ]
 
 
+@dataclass(frozen=True)
+class _Job:
+    """One producer or reviewer invocation within a step."""
+
+    agent: str
+    page_index: int | None = None
+    target: str | None = None
+
+
 class _Record(BaseModel):
     """Base for the cost records."""
 
     model_config = ConfigDict(use_attribute_docstrings=True)
 
 
+@dataclass(frozen=True, kw_only=True)
+class _RequestCost:
+    """A first attempt, possibly forecast before its target is known."""
+
+    # A revised estimate can change targets without changing the disclosed
+    # amounts or conditions. Admission always uses the job itself as the key.
+    expected_usd: Decimal | None
+    job: _Job | None = field(compare=False)
+    reason: str = ""
+    deferred: bool = field(compare=False, default=False)
+
+
+class AccountingSummary(_Record):
+    """Confirmed responses and separate evidence of possible or missing charges."""
+
+    cost_usd: Money
+    """Known subtotal of the confirmed responses, including zero charges."""
+
+    history_incomplete: bool
+    """Whether some response history is missing or cannot be verified."""
+
+    missing_cost_usd: Money
+    """Previously recorded charges for missing responses, excluded from the subtotal."""
+
+    missing_responses: int
+    """How many missing responses can be established from surviving records."""
+
+    missing_unpriced_requests: int
+    """Missing responses previously recorded without a known price."""
+
+    requests: int
+    """Complete, distinct responses in the ledger."""
+
+    unpriced_requests: int
+    """Confirmed responses without a known price."""
+
+    unresolved_attempts: int
+    """Possible charges with neither a confirmed response nor a definitive rejection."""
+
+    def _incomplete(self) -> bool:
+        """Return whether confirmed responses can leave out charges."""
+
+        return self.history_incomplete or self.unresolved_attempts > 0
+
+    def _uncertain(self) -> bool:
+        """Return whether a spending limit requires a decision for new work."""
+
+        return self._incomplete() or self.unpriced_requests > 0
+
+
+class _RunAccounting(AccountingSummary):
+    """Attribute one run's responses and outstanding evidence to its steps."""
+
+    by_step: dict[str, AccountingSummary]
+    """Amounts and counts for each identifiable step."""
+
+
+class Accounting(_RunAccounting):
+    """Output folder accounting, including earlier runs and standalone requests."""
+
+    by_run: dict[str, _RunAccounting]
+    """Amounts and counts by run ID, with step details within each run."""
+
+
 class StepEstimate(_Record):
     """The cost estimate for one step."""
+
+    # Execution keeps the priced jobs in the spending grant. Public estimates
+    # and the confirmation callback receive only the summary.
+    _work: tuple[_RequestCost, ...] = PrivateAttr(default=())
 
     breaks: int | None
     """How many page breaks the step would judge, for page-break verification;
     ``None`` for the other steps."""
+
+    conditions: list[str]
+    """What could add requests to the current plan. Empty for a fixed count."""
 
     expected_usd: Money | None
     """The likely cost: one request per agent that runs (and per page or break, for
@@ -49,19 +129,42 @@ class StepEstimate(_Record):
     """How many pages the step would send requests about, for a page step; ``None``
     for a step that reads the whole PDF at once, such as the survey."""
 
-    requests_max: int
-    """The most model requests the step can make (provider retries aside)."""
+    planned_requests: int
+    """One request plus its allowed check retries for each planned invocation.
+    Producers and reviewers count separately. Provider retries are excluded."""
+
+    requests_max: int | None
+    """The planned count when no invocations can be added, otherwise ``None``."""
 
     reused: bool
-    """Whether the step's saved output will be reused, so it costs nothing."""
+    """Whether the step definitely needs no model requests."""
 
     verifier: bool
-    """Whether ``expected_usd`` and ``requests_max`` include the step's verifier
-    requests; ``False`` for a reused step."""
+    """Whether the verifier is enabled for planned or conditional work."""
+
+    def _conditional(self, *, reasons: list[str], verify: bool) -> Self:
+        """Keep the current count and price when later decisions can add work."""
+
+        if not reasons:
+            return self
+        return self.model_copy(
+            update={
+                "conditions": list(dict.fromkeys([*self.conditions, *reasons])),
+                "requests_max": None,
+                "reused": False,
+                "verifier": verify,
+            }
+        )
 
 
 class CostEstimate(_Record):
     """A run's likely cost, estimated before it spends anything."""
+
+    accounting: Accounting
+    """Earlier responses and unresolved charges in the shared output folder."""
+
+    cache_assumptions: list[str]
+    """How pending requests count cache reads, writes and retention."""
 
     expected_usd: Money | None
     """The steps' likely cost; ``None`` when a model is unpriced."""
@@ -70,15 +173,17 @@ class CostEstimate(_Record):
     """The ``max_cost`` setting."""
 
     over_max_cost: bool
-    """Whether ``max_cost`` is set and either the folder's spend plus
-    ``expected_usd`` exceeds it or a model has no known price. Each request is still
-    checked against its own maximum before it is sent."""
+    """Whether pending work needs a spending decision under ``max_cost``.
+    The total can exceed the limit or include unknown prior or pending charges."""
+
+    output_folder_unpriced_requests: int
+    """Earlier responses with unknown prices, in addition to the known spend."""
 
     priced: bool
-    """Whether a price is known for every model the run uses."""
+    """Whether every pending request has an estimated price."""
 
     spent_usd: Money
-    """What the output folder's ledger has recorded so far, from earlier runs."""
+    """The known subtotal of earlier runs in the output folder."""
 
     steps: list[StepEstimate]
     """The estimate for each step."""
@@ -96,6 +201,9 @@ class LedgerEntry(_Record):
     ``arbiter``, ``joiner``, ``outliner`` or ``simplifier`` for assembly,
     ``translator`` or ``simplifier`` for translation, ``proposer`` or ``mapper`` for
     the domain schema, and ``verifier`` for a verifier's requests in any step."""
+
+    attempt_id: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
+    """The unique dispatch identified by this response and its root receipt."""
 
     cache_read_tokens: int
     """Input tokens read from the provider's prompt cache (included in
@@ -165,17 +273,16 @@ class MaxCostWarning(_Record):
     """Whether the run was allowed to go over ``max_cost``; ``None`` until decided."""
 
     check: MaxCostCheck
-    """Which check failed: before the run (``plan``) or before a request
-    (``request``)."""
+    """Whether the initial or revised forecast (``plan``) or one reservation
+    (``request``) could exceed the limit."""
 
     max_cost: Money
     """The ``max_cost`` setting."""
 
     projected_usd: Money | None
-    """The spend the run could reach: the folder's spend so far, plus the most that
-    requests still waiting for an answer can cost, plus the run's expected cost
-    (``plan``) or the request's maximum (``request``); ``None`` when no price is known
-    for the model."""
+    """Prior spend and live holds, including the proposed reservation for a
+    request check. A plan check also includes the expected cost of unsent jobs.
+    The projection is ``None`` when history is incomplete or a charge is unknown."""
 
     spent_usd: Money
     """What the output folder's ledger had recorded before the check."""

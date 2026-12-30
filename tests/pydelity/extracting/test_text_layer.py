@@ -158,6 +158,8 @@ def test_a_thin_line_drawn_alone_under_text_underlines_it_without_pymupdf_s_mark
     text's start to its end with nothing else drawn there, so the whole line is
     underlined. The second line's rectangle meets a rule drawn down from its right
     end, as a table's rules meet, so without the mark its line is not underlined.
+    Neither line has a letter that reaches below its baseline, so neither rectangle
+    is drawn over a letter's ink.
     """
 
     get_text = pymupdf.Page.get_text
@@ -175,7 +177,7 @@ def test_a_thin_line_drawn_alone_under_text_underlines_it_without_pymupdf_s_mark
         return read
 
     monkeypatch.setattr(pymupdf.Page, "get_text", unmarked)
-    texts = [("Infant formula:", 120.0), ("Cow milk portion", 200.0)]
+    texts = [("Infant formula:", 120.0), ("Cow milk ration", 200.0)]
     with pymupdf.open() as document:
         page = document.new_page(height=792, width=612)
         for text, baseline in texts:
@@ -203,7 +205,7 @@ def test_a_thin_line_drawn_alone_under_text_underlines_it_without_pymupdf_s_mark
                 underline=True,
             ),
         ),
-        "Cow milk portion": (),
+        "Cow milk ration": (),
     }
 
 

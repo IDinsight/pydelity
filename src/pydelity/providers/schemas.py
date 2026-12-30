@@ -4,11 +4,8 @@ Output models accept fields they do not know, so a file written by a newer pydel
 with the same major ``schema_version`` still loads. The file holds no secrets.
 """
 
-# Standard Library
-from datetime import datetime
-
 # Third Party Library
-from pydantic import BaseModel, ConfigDict
+from pydantic import AwareDatetime, BaseModel, ConfigDict, OnErrorOmit
 
 # Package Library
 from pydelity.providers.profiles import ProviderName
@@ -26,7 +23,7 @@ class Upload(_Output):
     bytes: int
     """The PDF's size in bytes."""
 
-    expires_at: datetime | None
+    expires_at: AwareDatetime | None
     """When the provider deletes the file (UTC), or ``None`` when it sets no expiry."""
 
     file_id: str
@@ -42,7 +39,10 @@ class Upload(_Output):
     provider: ProviderName
     """The provider, ``anthropic``, ``google`` or ``openai``."""
 
-    uploaded_at: datetime
+    snapshot_sha256: str
+    """Fingerprint of the verified PDF, provider, file ID and lifetime."""
+
+    uploaded_at: AwareDatetime
     """When the upload finished (UTC)."""
 
 
@@ -55,5 +55,5 @@ class Uploads(_Output):
     schema_version: str
     """The version of this file's schema, ``"MAJOR.MINOR"``."""
 
-    uploads: list[Upload]
+    uploads: list[OnErrorOmit[Upload]]
     """The uploads, one per provider and PDF SHA-256."""

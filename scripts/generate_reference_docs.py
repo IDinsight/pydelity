@@ -89,7 +89,6 @@ _CHECK_REFERENCES = {
     " (`place_units`)": "",
     " (`empty_values`)": "",
     " (`walk_answer`)": "",
-    "one of ``markers``": "a list entry's marker that ``document.json`` records",
 }
 
 # The reference page that describes each exported class, by class name.
@@ -138,6 +137,7 @@ _SIMPLE_TYPES: dict[object, str] = {
     int: "integer",
     object: "any value",
     str: "string",
+    type(None): "null",
 }
 
 # Where the pages are written.
@@ -591,6 +591,8 @@ def _models_page_body(
     ordered = []
     while queue:
         path, model = queue.popleft()
+        # A nested model can refer to a class defined later in its module.
+        model.model_rebuild()
         ordered.append((path, model))
         # A nested model's path continues its parent's, without the class name.
         prefix = "" if model is root else f"{path.partition(' (')[0]}."
@@ -1536,7 +1538,7 @@ def projection_checks_page() -> _Page:
         name, text = item.removeprefix("- `").split("`: ", 1)
         checks.append(f"### `{name}`\n\n{text[:1].upper() + text[1:]}")
     _, comparison = _entries(
-        _docstring_parts(projection_checks.comparison_form.__doc__)[1]["Returns"]
+        _docstring_parts(projection_places.whitespace_free_form.__doc__)[1]["Returns"]
     )[0]
     validation = _check_text(projection_checks.validate_value.__doc__).split("\n\n")[1]
     body = "\n\n".join(
@@ -1589,8 +1591,8 @@ def projection_checks_page() -> _Page:
             _prose(failures),
             "### Comparison form",
             _prose(
-                "A quote and the text of its places are compared in this form: "
-                + _check_text(comparison[:1].lower() + comparison[1:])
+                "Projection normalizes the quote and its source to Unicode NFC, "
+                "then compares " + comparison[:1].lower() + comparison[1:]
             ),
             "## How the answers are merged",
             _prose(merge_intro),
@@ -1794,10 +1796,9 @@ def schema_checks_page() -> _Page:
             _prose(
                 "The file the ``schema`` setting names, or an edited "
                 "``schema_proposed.json``, is read before the checks, without "
-                "being changed. "
-                # The summary line is left out, since the reading rules follow it.
-                + _check_text(schema_checks.read_schema_file.__doc__).split("\n\n")[1]
+                "being changed."
             ),
+            _prose(_check_text(schema_checks._schema_object.__doc__)),
             "## Other review issues",
             "### `section_left_out`",
             _prose(

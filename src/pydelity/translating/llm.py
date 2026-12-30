@@ -17,19 +17,15 @@ The plain versions of translations are reviewed with assembly's `verify_plain`.
 # Standard Library
 from dataclasses import dataclass
 
-# Third Party Library
-from pydantic_ai.messages import CachePoint
-
 # Package Library
 from pydelity.assembling.agents import create_verifier_agent
 from pydelity.assembling.llm import VERIFIER, StepModel, run_agent
-from pydelity.assembling.prompts import PlainBatch, review_text, verifier_instructions
+from pydelity.assembling.prompts import PlainBatch
 from pydelity.assembling.schemas import AnswerVerification
+from pydelity.assembling.wording import batch_messages
 from pydelity.review import CheckFailure, TranslationCheckName
 from pydelity.translating.agents import create_translation_agent, translation_label
-from pydelity.translating.prompts import translation_request, translator_instructions
 from pydelity.translating.schemas import (
-    TextOnlyTranslationAnswer,
     TextOnlyTranslationVerifierVerdict,
     TranslationAnswer,
     TranslationVerifierVerdict,
@@ -51,6 +47,8 @@ class BatchResult:
         The accepted answer.
     attempts
         How many answers the model gave: 1 plus the retries used.
+    exhausted_strict
+        One digest for each strict failure kept on the last allowed attempt.
     failures
         The check's failures on the accepted answer, each with its
         ``left_because``.
@@ -58,6 +56,7 @@ class BatchResult:
 
     answer: TranslationAnswer
     attempts: int
+    exhausted_strict: list[str]
     failures: dict[TranslationCheckName, list[CheckFailure]]
 
 
@@ -90,29 +89,39 @@ async def ask_translator(
         that matches the answer format.
     """
 
-    prompts = translation_request(
-        batch, instructions=model.settings.instructions, translate_to=translate_to
+    instructions, content = batch_messages(
+        batch=batch,
+        instructions=model.settings.instructions,
+        review=None,
+        step=model.step,
+        translate_to=translate_to,
     )
     retry_rule: RetryRule[TranslationCheckName] = RetryRule()
     created = create_translation_agent(
         batch=batch,
         check_retries=model.settings.check_retries,
-        instructions=prompts.system_message,
+        instructions=instructions,
         model=model.model.for_target(
-            agent=TRANSLATOR, page_index=None, target=f"batch {batch.number}"
+            agent=TRANSLATOR,
+            batch=(batch.number, batch.total, batch._target),
+            page_index=None,
+            target=f"batch {batch.number}",
         ),
         retry_rule=retry_rule,
         translate_to=translate_to,
     )
     result = await run_agent(
         created,
-        content=[prompts.user_message, CachePoint()],
+        content=content,
         model=model,
         where=f"{translation_label(batch, translate_to=translate_to)}, {TRANSLATOR}",
     )
     return BatchResult(
         answer=result.output,
         attempts=result.usage.requests,
+        exhausted_strict=retry_rule._exhausted_strict(
+            check_retries=model.settings.check_retries, result=result
+        ),
         failures=retry_rule.kept,
     )
 
@@ -122,6 +131,7 @@ async def verify_translations(
     *,
     answer: TranslationAnswer,
     model: StepModel,
+    shown: str,
     translate_to: str,
 ) -> AnswerVerification[TranslationVerifierVerdict]:
     """Ask the verifier to review a batch's translations, with the check enforced.
@@ -137,6 +147,8 @@ async def verify_translations(
     model
         Translation's model and settings. Requests are recorded for the verifier
         with no page and the target ``batch <n>``.
+    shown
+        The submitted answer with its current failures.
     translate_to
         The language translated into, as a BCP-47 tag.
 
@@ -161,45 +173,39 @@ async def verify_translations(
         """Run the check on the verdict's correction, if it has one."""
 
         corrected = verdict.corrected
-        return {} if corrected is None else run_checks(corrected, batch.texts)
+        if corrected is None:
+            return {}
+        return run_checks(answer=corrected, original=answer, texts=batch.texts)
 
     label = f"{translation_label(batch, translate_to=translate_to)}, {VERIFIER}"
     retry_rule: RetryRule[TranslationCheckName] = RetryRule()
+    instructions, content = batch_messages(
+        batch=batch,
+        instructions=model.settings.instructions,
+        review=shown,
+        step=model.step,
+        translate_to=translate_to,
+    )
     created = create_verifier_agent(
         check_retries=model.settings.check_retries,
         correction_failures=check_correction,
-        instructions=verifier_instructions(
-            translator_instructions(
-                None, styles=batch.styles, translate_to=translate_to
-            ),
-            instructions=model.settings.instructions,
-            subject=model.step,
-        ),
+        instructions=instructions,
         label=label,
         model=model.model.for_target(
-            agent=VERIFIER, page_index=None, target=f"batch {batch.number}"
-        ),
+            agent=VERIFIER,
+            batch=(batch.number, batch.total, batch._target),
+            page_index=None,
+            target=f"batch {batch.number}",
+        )._reviewing(answer),
         retry_rule=retry_rule,
         shown="the texts",
         verdict_type=TranslationVerifierVerdict
         if batch.styles
         else TextOnlyTranslationVerifierVerdict,
     )
-    request = translation_request(batch, instructions=None, translate_to=translate_to)
-    # A saved answer reads back with its style fields as null, so it is shown as the
-    # answer format of the request.
-    shown = (
-        answer
-        if batch.styles
-        else TextOnlyTranslationAnswer.model_validate(answer.model_dump())
-    )
     result = await run_agent(
         created,
-        content=[
-            request.user_message,
-            review_text(shown, failures=run_checks(answer, batch.texts)),
-            CachePoint(),
-        ],
+        content=content,
         model=model,
         where=label,
     )

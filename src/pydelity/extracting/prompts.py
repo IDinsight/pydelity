@@ -33,13 +33,18 @@ No prompt names a document type, a language or a writing direction as a default.
 import json
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
 
 # Package Library
 from pydelity.extracting.rendering import GRID, points_box_to_grid
-from pydelity.extracting.schemas import PageAnswer, PageContext
+from pydelity.extracting.schemas import Neighbor, PageAnswer, PageContext
 from pydelity.review import CheckFailure, ExtractionCheckName, ExtractionHintName
 from pydelity.surveying.schemas import Angle, FormField, ItemKind, ItemRole, Label
+from pydelity.utils.fingerprints import (
+    _PageMessage,
+    _TextPart,
+    fingerprint,
+    prompt_hash,
+)
 from pydelity.utils.prompts import PromptPair
 
 # How the writing direction the survey found is given to the models.
@@ -150,15 +155,14 @@ ends this page and names the chart that starts the next, or a source line that \
 starts this page and names the table that ends the previous one, set its \
 caption_of_page to before or after, the page that item is on. Then list in \
 caption_of only the items it also names on this page, or set it to null when it \
-names none. Every other item sets caption_of_page to null. Tell a caption from a \
-heading by what it does, not by how it looks. A line that names a specific \
-nearby item is a caption even when it is bold, centered or numbered; a line that \
-organizes the page's content is a heading. A line that titles a section of the \
-document, one that takes its place in the document's run of sections beside or under \
-other headings, is a heading even when all its section holds is one table or figure \
-and the line names it. Such a heading sets caption_of to null. A line that only names \
-a nearby item inside a section, such as a numbered table or figure title or a source \
-line, is a caption.
+names none. Every other item sets caption_of_page to null. Judge a line by its \
+purpose regardless of formatting. Give each section title its own item with role \
+heading before the figure, table or form it introduces. A line that titles a \
+section of the document, one that takes its place in the document's run of sections \
+beside or under other headings, is a heading even when all its section holds is one \
+table or figure and the line names it. Such a heading sets caption_of to null. A \
+line that only names a nearby item inside a section, such as a numbered table or \
+figure title or a source line, is a caption.
 
 Page furniture. Running headers and footers, page numbers and other content that \
 repeats from page to page to frame the content are items with role \
@@ -166,13 +170,12 @@ repeats from page to page to frame the content are items with role \
 with what the survey found each one to be. Decide from the image whether each one is \
 page furniture, part of the content, or not on this page at all.
 
-Forms. Each form field on the page is one field item. When the page has fillable \
-form fields, they are given with the page as hints, with the values the PDF stores. \
-When a field item is one of them, set fillable_name to its name, and give the value \
-or mark the image shows. A radio button or checkbox that appears several times is one \
-field item each time. On a form that is only printed or scanned, and for a field that \
-is not one of those given, give what is written or marked on it, with fillable_name \
-null.
+Forms. Give each independent place to write, mark or sign one field item each time \
+it appears, even when several share a line or box. Keep marks and answers that \
+belong to a table cell or list entry in its text without repeating them as fields. \
+Use field_type signature for a space meant for signing, even without a ruled line. \
+Never infer a blank field from a completed signature or a printed name and title \
+alone. Set fillable_name to the matching field hint's name or null if none.
 
 Containers. A bordered or shaded box that holds items is a container. Give it a ref, \
 a box and a label, and set container to its ref on each item inside it. A box inside \
@@ -197,9 +200,9 @@ item has a box of its own. Field boxes given with the page use the same grid.
 
 The whole page. Scan the whole page, every margin included, before you answer. \
 Ignore drawn lines and rules, such as the line above footnotes; a separator made of \
-characters may be an item with role {ItemRole.ARTIFACT.value}. A page that is one \
-figure, such as a page made of a single picture, is one figure item, with a box that \
-may cover the whole page."""
+characters may be an item with role {ItemRole.ARTIFACT.value}. When the page is a \
+single figure, give it one item whose box may cover the page. Keep accompanying \
+headings and captions out of figure.text."""
 
 # The rules on text, which both models get, after the paragraph on neighboring pages
 # and before the paragraph on styles, or before the last rules when the rules have no
@@ -228,22 +231,31 @@ Content. Fill only the fields an item's kind uses, and set the others to null:
 - list items fill entries: one entry per list item, in order, with its bullet or \
 number exactly as printed in marker (null when there is none; never invent one), and \
 its nesting level, 0 for the top level.
-- table items fill table: its rows from the top down, each row's cells in reading \
-order. Give each cell's row_span and col_span as in HTML and leave out the cells that \
-another cell's span covers. Use spans only for merged cells you can see. An empty \
-cell has null text. Numbered or bulleted lines inside a cell stay in that cell. \
-header_rows counts the header rows at the top. The table ends where its grid ends: a \
-heading or paragraph outside the grid is an item of its own.
-- figure items fill figure: what the figure shows, in description, and any text \
-inside it, as printed, in text. A picture shown inside a table cell is a figure item \
-of its own, after its table in reading order, with its description, its \
-description's language and the text printed in it: set its cell to the table's ref \
-and the positions, from 0, of the row and of the cell in that row's cells. Every \
-other figure has cell null.
-- field items fill field: its type, its printed label or question as prompt, and \
-what is filled in, written or marked on it: value, or checked for a checkbox or radio \
-button. The prompt keeps the symbols printed with it, such as a pointer to the entry \
-space. A choice field lists its options."""
+- table items fill table with rows from the top down and each row's cells in \
+reading order. Give each distinct record aligned across columns its own row, even \
+without horizontal rules. Keep a cell's wrapped text, paragraphs and lists together. \
+Give each cell's row_span and col_span as in HTML. Use spans only for visibly merged \
+cells. Omit positions covered by another cell's span. Empty cells have null text. \
+header_rows counts the header rows at the top. End the table at its grid. A heading \
+or paragraph outside it is a separate item.
+If one handwritten answer crosses printed rules, keep the grid and transcribe each \
+fragment in its physical cell. Give one entry in readings with pieces in writing \
+order, returning to a cell if needed. Each piece gives row and listed cell from 0, \
+exact nonempty text and its occurrence from 0 among matching starts in that cell, \
+including overlapping matches. Give the separator before it as empty, one space \
+or one newline, always empty first. Use at least two distinct cells. Never reuse \
+characters. Keep options, marks, blanks and separate answers distinct and out of \
+the sequence. Give [] for readings when no writing crosses cells.
+- figure items use figure.description for what the figure shows. In figure.text, \
+transcribe all legible text as printed in every panel, including internal titles, \
+legends, inset labels, axis labels and tick values. Never guess. Use null if none \
+is legible. A picture in a table cell gets its own figure item after the table. Set \
+figure.cell to the table's ref and the zero-based positions of the row and the \
+listed cell within that row. Otherwise set figure.cell to null.
+- field items fill field with field_type and the printed label or question as \
+prompt. Include its symbols and measurement units on either side of the entry space. \
+Give checked for a checkbox or radio button, otherwise the visible value (null if \
+blank). A choice field lists its options."""
 
 # The paragraph on the spelling guide, which the rules end with when the request
 # sends a spelling guide.
@@ -316,6 +328,17 @@ with the hints."""
 # so a saved page file made with the older prompts is made again.
 PROMPT_VERSION = 1
 
+SUPPLEMENT = (
+    "Authorized supplementary view of the same target. The preceding clean target "
+    "shows the displayed page and controls visible marks, additions and amendments. "
+    "Compare both aligned views. Read obscured material only where it is legible. "
+    "Do not invent missing strokes, duplicate readings or treat this as a neighbor."
+)
+VISIBLE_TARGET = "Displayed target page with visible annotations."
+
+
+type _Section = str | tuple[_TextPart, str | None]
+
 
 def _form_field_line(field: FormField, context: PageContext) -> str:
     """Describe one fillable form field for the models.
@@ -353,7 +376,7 @@ def _form_field_line(field: FormField, context: PageContext) -> str:
     return "- " + ", ".join(parts)
 
 
-def _images_line(context: PageContext) -> str:
+def _images_line(context: PageContext, *, review: bool) -> str:
     """Say which of the request's images is the page to extract.
 
     Parameters
@@ -361,6 +384,8 @@ def _images_line(context: PageContext) -> str:
     context
         The page's context, for its index, the PDF's page count and how many pages
         before and after the page its requests show.
+    review
+        Whether a legend and any marked copies follow the page images.
 
     Returns
     -------
@@ -374,6 +399,12 @@ def _images_line(context: PageContext) -> str:
     after = min(context.neighbor_pages, context.page_count - 1 - context.page_index)
     if not before and not after:
         return line
+
+    if review:
+        return (
+            f"{line} Use the labeled neighboring pages for context only. "
+            "Any marked copies after the legend show the target."
+        )
 
     parts = []
     if before:
@@ -429,7 +460,23 @@ def _listed(found: Iterable[Sequence[CheckFailure]]) -> str:
     return "\n".join(lines) if lines else "none"
 
 
-def _page_text(context: PageContext, *, guide: Sequence[str]) -> list[str]:
+def _message(sections: list[_Section]) -> _PageMessage:
+    """Hash each reproducible section and retain only omitted section digests."""
+
+    parts = tuple(item[0] for item in sections if isinstance(item, tuple))
+    content = [item if isinstance(item, str) else item[1] for item in sections]
+    return _PageMessage(
+        "\n\n".join(text for text in content if text is not None),
+        parts=parts,
+        sha256=prompt_hash(
+            "\n\n", [item if isinstance(item, str) else item[0] for item in sections]
+        ),
+    )
+
+
+def _page_text(
+    context: PageContext, *, guide: Sequence[str] | _TextPart
+) -> list[_Section]:
     """Write what is sent about a page with its image, in sections.
 
     Parameters
@@ -447,7 +494,7 @@ def _page_text(context: PageContext, *, guide: Sequence[str]) -> list[str]:
     """
 
     index = context.page_index
-    sections = [
+    sections: list[_Section] = [
         f"Page index {index} (page {index + 1} of {context.page_count})\n"
         f"{_DIRECTIONS[context.writing_direction]} {_turn(context.rotation)}"
     ]
@@ -474,12 +521,17 @@ def _page_text(context: PageContext, *, guide: Sequence[str]) -> list[str]:
             "Fillable form fields on this page, with the values the PDF stores:\n"
             + "\n".join(_form_field_line(field, context) for field in fields)
         )
-    if guide:
+    if isinstance(guide, _TextPart):
+        sections.append((guide, None))
+    elif guide:
         lines = [json.dumps(line, ensure_ascii=False) for line in guide]
-        sections.append(
+        rendered = (
             "Spelling guide from the PDF's stored text, which the image overrides. "
             "The page's stored lines, in the order the PDF stores them, one JSON "
             "string per line:\n" + "\n".join(lines)
+        )
+        sections.append(
+            (_TextPart(kind="guide", sha256=fingerprint(rendered)), rendered)
         )
     return sections
 
@@ -518,15 +570,61 @@ edges and in the margins.
 several.
 5. Kinds, roles and labels: a table given as a figure, text or a container, a \
 container given as a table, a caption given as a heading, a section title given as a \
-caption, page furniture given as content, and the like; labels that do not fit.
+caption or merged into another item, page furniture given as content, and labels \
+that do not fit.
 6. Reading order: items out of the order a reader reads the page in, for its writing \
 direction and layout.
-7. Tables: rows or columns missing or merged, a grid read as a single column, wrong \
-spans or header rows, blank cells filled in{cell_fills}.
+7. Tables: missing or merged rows or columns, a multiline cell split into rows, a \
+grid read as a single column, wrong spans or header rows, blank cells filled \
+in{cell_fills}. Check crossing handwriting, its fragments and order against the \
+image, keeping marks and options separate.
 8. Boxes on the wrong content, or far larger or smaller than it.
-9. Figures without a description or without the text inside them; form fields with \
-the wrong value or mark; containers or captions that point at the wrong \
-items{container_fills}."""
+9. Missing figure descriptions, omitted or guessed text in any panel, fields with \
+the wrong type, value or mark, prompts missing units, and containers or captions \
+that point at the wrong items{container_fills}."""
+
+
+def _review_size(*, context: PageContext, guide: Sequence[str]) -> int:
+    """Count the known verifier text while the proposal is still pending."""
+
+    instructions = _with_user_instructions(
+        instructions=context.instructions,
+        system_message=review_instructions(context=context, guided=bool(guide)),
+    )
+    details = _review_text(
+        context=context, differences={}, extraction="", failures={}, guide=guide
+    )
+    return len(instructions) + len(details)
+
+
+def _review_text(
+    *,
+    context: PageContext,
+    differences: Mapping[ExtractionHintName, list[CheckFailure]] | _TextPart,
+    extraction: str,
+    failures: Mapping[ExtractionCheckName, list[CheckFailure]],
+    guide: Sequence[str] | _TextPart,
+) -> _PageMessage:
+    """Render the submission and its two comparisons in the displayed order."""
+
+    sections: list[_Section] = [
+        *_page_text(context=context, guide=guide),
+        "The extraction to review:\n" + extraction,
+        "Checks it still fails, which a correction must pass:\n"
+        + _listed(failures.values()),
+    ]
+    if isinstance(differences, _TextPart):
+        sections.append((differences, None))
+    else:
+        rendered = (
+            "Differences from the hints, which the page image overrides:\n"
+            + _listed(differences.values())
+        )
+        sections.append(
+            (_TextPart(kind="differences", sha256=fingerprint(rendered)), rendered)
+        )
+    sections.append(_images_line(context=context, review=True))
+    return _message(sections)
 
 
 def _rules(context: PageContext, *, guided: bool) -> str:
@@ -628,24 +726,9 @@ def _with_user_instructions(system_message: str, instructions: str | None) -> st
     )
 
 
-@dataclass(frozen=True)
-class Neighbor:
-    """A page near the page to extract, which its requests show for context only.
-
-    Attributes
-    ----------
-    page_index
-        The neighboring page (0-based), one or two pages before or after the page to
-        extract.
-    rotation
-        The clockwise rotation that makes the neighboring page's content upright.
-    """
-
-    page_index: int
-    rotation: Angle
-
-
-def extract_page(context: PageContext, *, guide: Sequence[str]) -> PromptPair:
+def extract_page(
+    context: PageContext, *, guide: Sequence[str] | _TextPart
+) -> PromptPair:
     """Write the extraction model's messages for one page.
 
     Parameters
@@ -675,8 +758,8 @@ def extract_page(context: PageContext, *, guide: Sequence[str]) -> PromptPair:
     )
     return PromptPair(
         system_message=_with_user_instructions(system_message, context.instructions),
-        user_message="\n\n".join(
-            [*_page_text(context, guide=guide), _images_line(context)]
+        user_message=_message(
+            [*_page_text(context, guide=guide), _images_line(context, review=False)]
         ),
     )
 
@@ -709,13 +792,33 @@ def neighbor_label(neighbor: Neighbor, *, context: PageContext) -> str:
     )
 
 
+def review_instructions(context: PageContext, *, guided: bool) -> str:
+    """Return the rules shared by the review request and its fingerprint."""
+
+    return (
+        "You review one page's extraction, made by another model, against an image "
+        "of the page. You are not extracting the page from scratch: you are checking "
+        "someone else's work and correcting it where it is wrong.\n\n"
+        "Use the clean target to check the actual ink. Numbered copies show "
+        "the submitted boxes, including on retries. Blue solid I outlines mark "
+        "items and orange dashed C outlines mark containers. Use the legend's "
+        "kind and position to identify each proposal even if refs repeat or "
+        "are blank. Labels and leaders are review aids. Compare all four edges "
+        "with the full extent of the intended content. Correct displaced or "
+        "cut-off boxes, omitted invalid boxes and ambiguous refs.\n\n"
+        f"{_review(styles=context.styles)}\n\n{_VERDICT}\n\n"
+        f"The rules the extraction follows, which a correction follows too:\n\n"
+        f"{_rules(context, guided=guided)}\n\n{_labels(context.labels)}"
+    )
+
+
 def verify_page(
     context: PageContext,
     *,
     answer: PageAnswer,
-    differences: Mapping[ExtractionHintName, list[CheckFailure]],
+    differences: Mapping[ExtractionHintName, list[CheckFailure]] | _TextPart,
     failures: Mapping[ExtractionCheckName, list[CheckFailure]],
-    guide: Sequence[str],
+    guide: Sequence[str] | _TextPart,
 ) -> PromptPair:
     """Write the verifier's messages for one page's extraction.
 
@@ -745,25 +848,14 @@ def verify_page(
         from the hints, and which image is the page to extract.
     """
 
-    system_message = (
-        "You review one page's extraction, made by another model, against an image "
-        "of the page. You are not extracting the page from scratch: you are checking "
-        "someone else's work and correcting it where it is wrong.\n\n"
-        f"{_review(styles=context.styles)}\n\n{_VERDICT}\n\n"
-        f"The rules the extraction follows, which a correction follows too:\n\n"
-        f"{_rules(context, guided=bool(guide))}\n\n{_labels(context.labels)}"
-    )
-    sections = [
-        *_page_text(context, guide=guide),
-        "The extraction to review:\n"
-        + json.dumps(answer.model_dump(mode="json"), ensure_ascii=False),
-        "Checks it still fails, which a correction must pass:\n"
-        + _listed(failures.values()),
-        "Differences from the hints, which the page image overrides:\n"
-        + _listed(differences.values()),
-        _images_line(context),
-    ]
+    system_message = review_instructions(context, guided=bool(guide))
     return PromptPair(
         system_message=_with_user_instructions(system_message, context.instructions),
-        user_message="\n\n".join(sections),
+        user_message=_review_text(
+            context=context,
+            differences=differences,
+            extraction=json.dumps(answer.model_dump(mode="json"), ensure_ascii=False),
+            failures=failures,
+            guide=guide,
+        ),
     )

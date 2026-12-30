@@ -10,21 +10,41 @@ import os
 import re
 import secrets
 
+from collections.abc import Generator
 from dataclasses import dataclass
 from pathlib import Path
 
 # Third Party Library
 from pydantic import BaseModel, ValidationError
 
-# How many validation problems a damage message names before counting the rest.
+# Package Library
+from pydelity.errors import OutputError
+from pydelity.pipeline import current as publication
+
+# Limit the schema field names listed for a damaged output.
 _MAX_PROBLEMS_SHOWN = 3
 
 # A temporary file is named `<target name>.tmp-<16 hex digits>`.
 _TEMP_INFIX = ".tmp-"
 
-# Matches only the temporary files that `write_bytes_atomic` creates, so cleanup does
-# not delete a user's file that happens to have ".tmp-" in its name.
+# This pattern identifies possible collisions. Cleanup requires a matching
+# temporary path, destination and digest in the selected index.
 _TEMP_NAME = re.compile(rf"{re.escape(_TEMP_INFIX)}[0-9a-f]{{16}}$")
+
+
+class _DamagedFile(ValueError):
+    """The file differs from the write recorded for this path."""
+
+
+def _checked_bytes(path: Path) -> bytes:
+    """Read an independent regular file at its resolved path."""
+
+    if (
+        not publication._single_file(path.lstat())
+        or path.resolve(strict=True) != path.absolute()
+    ):
+        raise OSError("The selected path requires an independent regular file.")
+    return path.read_bytes()
 
 
 def _describe(error: ValidationError) -> str:
@@ -38,18 +58,34 @@ def _describe(error: ValidationError) -> str:
     Returns
     -------
     str
-        Up to `_MAX_PROBLEMS_SHOWN` problems as ``location: message``, separated by
-        semicolons, then how many more there are.
+        The number of problems and any missing fields declared by the model.
     """
 
-    problems = error.errors(include_input=False, include_url=False)
-    parts = [
-        f"{'.'.join(str(key) for key in problem['loc']) or '(file)'}: {problem['msg']}"
-        for problem in problems[:_MAX_PROBLEMS_SHOWN]
-    ]
-    if len(problems) > _MAX_PROBLEMS_SHOWN:
-        parts.append(f"and {len(problems) - _MAX_PROBLEMS_SHOWN} more")
-    return "; ".join(parts)
+    count = error.error_count()
+    parts = [f"{count} validation problem{'' if count == 1 else 's'}"]
+    # A missing field's final key comes from the model. Other location parts
+    # and validator messages can contain keys or values from the document.
+    for problem in error.errors(include_input=False, include_url=False):
+        if problem["type"] == "missing" and problem["loc"]:
+            parts.append(f"{problem['loc'][-1]}: Field required")
+            if len(parts) > _MAX_PROBLEMS_SHOWN:
+                break
+    return ". ".join(parts)
+
+
+def _model_bytes(model: BaseModel) -> bytes:
+    """Serialize once so the recorded hash covers the exact bytes written."""
+
+    return (model.model_dump_json(indent=2) + "\n").encode("utf-8")
+
+
+def _temporary_paths(folder: Path) -> Generator[Path]:
+    """Visit direct temporary names when checking for input conflicts."""
+
+    if folder.is_dir():
+        for path in folder.iterdir():
+            if _TEMP_NAME.search(path.name):
+                yield path
 
 
 @dataclass(frozen=True)
@@ -95,14 +131,17 @@ def load_model[ModelT: BaseModel](
     """
 
     try:
-        text = path.read_text(encoding="utf-8")
+        content = publication._read_result(path=path, validate=True)
+        text = content.data.decode("utf-8")
+        model = model_type.model_validate_json(text)
+        if not publication.matches(content=content, model=model, path=path):
+            return LoadResult()
     except FileNotFoundError:
         return LoadResult()
-    except UnicodeDecodeError as error:
-        return LoadResult(damage=f"{path.name} is not UTF-8 text ({error.reason})")
-
-    try:
-        model = model_type.model_validate_json(text)
+    except _DamagedFile:
+        return LoadResult(damage=f"{path.name} differs from its recorded write")
+    except UnicodeDecodeError:
+        return LoadResult(damage=f"{path.name} is not UTF-8 text")
     except ValidationError as error:
         return LoadResult(damage=f"{path.name} is not valid: {_describe(error)}")
     return LoadResult(model=model)
@@ -111,8 +150,9 @@ def load_model[ModelT: BaseModel](
 def remove_stale_temp_files(folder: Path) -> list[Path]:
     """Delete temporary files that an interrupted write left in a folder.
 
-    Only the folder itself is searched, not its subfolders, and only names that
-    `write_bytes_atomic` creates are removed.
+    At the selected root, check the exact recorded paths across the tree.
+    In a subfolder, check only that folder. Leave unrecorded files in place,
+    including any left before the index could be updated.
 
     Parameters
     ----------
@@ -125,47 +165,47 @@ def remove_stale_temp_files(folder: Path) -> list[Path]:
         The files removed, sorted by path.
     """
 
-    if not folder.is_dir():
-        return []
-
-    removed = []
-    for candidate in sorted(folder.iterdir()):
-        if _TEMP_NAME.search(candidate.name) and candidate.is_file():
-            candidate.unlink(missing_ok=True)
-            removed.append(candidate)
-    return removed
+    return publication._clean_writes(folder)
 
 
-def write_bytes_atomic(*, data: bytes, path: Path) -> None:
-    """Write bytes to a file atomically.
-
-    The bytes go to a temporary file in the same folder, which is flushed, synced to
-    disk and then moved over the target with `os.replace`. If anything fails, the
-    temporary file is removed and the target is left as it was.
+def replace_bytes(*, data: bytes, path: Path) -> None:
+    """Flush a complete file beside the target before replacing it atomically.
 
     Parameters
     ----------
     data
         The bytes to write.
     path
-        The file to write; its folder must exist.
+        The destination in an existing folder.
     """
 
-    temp_path = path.with_name(f"{path.name}{_TEMP_INFIX}{secrets.token_hex(8)}")
-    # O_EXCL never reuses an existing file; O_BINARY (Windows only) stops the C runtime
-    # from turning "\n" into "\r\n". Mode 0o666 lets the umask set the permissions, as
-    # for any newly created file.
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
-    descriptor = os.open(temp_path, flags, 0o666)
+    previous = publication._check_replacement(path=path)
+    temporary = path.with_name(f"{path.name}{_TEMP_INFIX}{secrets.token_hex(8)}")
+    publication._check_destination(temporary)
+    handle = temporary.open("xb")
     try:
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(data)
+        with handle:
+            if handle.write(data) != len(data):
+                raise OutputError("Incomplete output write.")._for_display()
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temp_path, path)
     except BaseException:
-        temp_path.unlink(missing_ok=True)
+        # Exclusive creation succeeded and no pending write refers to this file.
+        temporary.unlink(missing_ok=True)
         raise
+
+    # Once recorded, the temporary file can distinguish an interrupted
+    # rename from a completed one even when both versions have equal bytes.
+    with publication._commit_write(
+        data=data, path=path, previous=previous, temporary=temporary
+    ):
+        os.replace(dst=path, src=temporary)
+
+
+def write_bytes_atomic(*, data: bytes, path: Path) -> None:
+    """Atomically replace and publish the output in the current call."""
+
+    publication.write(data=data, path=path)
 
 
 def write_model_atomic(*, model: BaseModel, path: Path) -> None:
@@ -179,7 +219,7 @@ def write_model_atomic(*, model: BaseModel, path: Path) -> None:
         The file to write; its folder must exist.
     """
 
-    write_text_atomic(path=path, text=model.model_dump_json(indent=2) + "\n")
+    write_bytes_atomic(data=_model_bytes(model), path=path)
 
 
 def write_text_atomic(*, path: Path, text: str) -> None:

@@ -20,6 +20,7 @@ from pydantic.main import IncEx
 from pydelity.review import CheckFailure, SurveyCheckName, SurveyHintName
 from pydelity.surveying.schemas import ItemKind, ItemRole, RepeatedLine, SurveyAnswer
 from pydelity.utils.prompts import PromptPair
+from pydelity.utils.visibility import VISIBLE_PAGE
 
 # How page indexes, page ranges and positions are given, which both prompts use.
 _CONVENTIONS = """\
@@ -48,6 +49,8 @@ survey is wrong about the PDF."""
 
 # The rules a survey answer follows, which both models get.
 _RULES = f"""\
+{VISIBLE_PAGE}
+
 Labels. Make labels for the kinds of content in this PDF. Give each label a short \
 name, a description, one role and the kinds of item it may be given to. Use as few \
 labels as it takes to tell the content apart. Do not make a label named "other": \
@@ -66,7 +69,7 @@ running headers, footers and page numbers
 Kinds:
 - {ItemKind.CODE.value}: code and other preformatted text, whose spacing and line \
 breaks must be kept
-- {ItemKind.FIELD.value}: a form field, with its label and value
+- {ItemKind.FIELD.value}: one form field, blank or filled, including a place to sign
 - {ItemKind.FIGURE.value}: an image, chart or diagram
 - {ItemKind.FORMULA.value}: a mathematical or chemical formula
 - {ItemKind.LIST.value}: a list of items
@@ -399,6 +402,20 @@ def survey_range(  # noqa: PLR0913 - one argument per part of the request's text
     )
 
 
+def review_instructions() -> str:
+    """Return the rules shared by the review request and its fingerprint."""
+
+    return (
+        "You review a survey of a PDF, made by another model, against the PDF and "
+        "facts measured from it without a model. You are not surveying the PDF from "
+        "scratch: you are checking someone else's work and correcting it where it is "
+        "wrong.\n\n"
+        f"{_REVIEW}\n\n{_VERDICT}\n\n"
+        "The rules the survey follows, which a correction follows too:\n\n"
+        f"{_CONVENTIONS}\n\n{_RULES}"
+    )
+
+
 def verify_survey(
     *,
     answer: SurveyAnswer,
@@ -454,15 +471,7 @@ def verify_survey(
     none
     """
 
-    system_message = (
-        "You review a survey of a PDF, made by another model, against the PDF and "
-        "facts measured from it without a model. You are not surveying the PDF from "
-        "scratch: you are checking someone else's work and correcting it where it is "
-        "wrong.\n\n"
-        f"{_REVIEW}\n\n{_VERDICT}\n\n"
-        "The rules the survey follows, which a correction follows too:\n\n"
-        f"{_CONVENTIONS}\n\n{_RULES}"
-    )
+    system_message = review_instructions()
     sections = [
         survey_message,
         "The survey answer to review:\n"

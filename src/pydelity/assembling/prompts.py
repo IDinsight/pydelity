@@ -59,6 +59,7 @@ No prompt names a language, a document type or a writing direction as a default.
 # Standard Library
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 # Third Party Library
 from pydantic import BaseModel
@@ -71,7 +72,9 @@ from pydelity.extracting.schemas import PageFile
 from pydelity.review import CheckFailure
 from pydelity.styles import stretches, without_styles
 from pydelity.surveying.schemas import ItemKind
+from pydelity.utils.fingerprints import _batch_target
 from pydelity.utils.prompts import PromptPair
+from pydelity.utils.visibility import VISIBLE_PAGE
 from pydelity.verifying.prompts import (
     VERDICT_RULES,
     break_page_text,
@@ -84,6 +87,27 @@ from pydelity.verifying.prompts import (
 )
 from pydelity.verifying.schemas import BreakFile
 
+if TYPE_CHECKING:
+    # Package Library
+    from pydelity.assembling.schemas import (
+        ChainAnswerFile,
+        DecisionAnswerFile,
+        OutlineAnswerFile,
+        PlainAnswerFile,
+    )
+    from pydelity.proposing.schemas import MappingAnswerFile, ProposalAnswerFile
+    from pydelity.translating.schemas import TranslationAnswerFile
+
+type _SavedAnswer = (
+    ChainAnswerFile
+    | DecisionAnswerFile
+    | OutlineAnswerFile
+    | PlainAnswerFile
+    | TranslationAnswerFile
+    | MappingAnswerFile
+    | ProposalAnswerFile
+)
+
 # What a decision request's instructions say after page-break verification's rules.
 _DECISION_PARAGRAPH = """\
 Two judgments of this break differ. Each came from a model that judged the break from \
@@ -94,6 +118,8 @@ Your verdict can follow either judgment, take parts of both, or differ from both
 
 # What the outline's request gets, with the PDF.
 _OUTLINE_EVIDENCE = f"""\
+{VISIBLE_PAGE}
+
 What you get. The PDF comes first. The text after it lists the document's heading \
 units, its contents-page units and the PDF's bookmarks, one per line as JSON, and the \
 survey's profile of the PDF. A heading unit comes with its ID, page index, page \
@@ -119,7 +145,8 @@ text. A contents-page unit comes with its ID, kind, page index, page number and 
 text, list entries or table rows. A unit of the document comes with its ID, kind, \
 role, label and page indexes, the ID of the box it sits in when it has one, and its \
 content as printed: its text, a list's entries, a table's rows of cells, a figure's \
-description and printed text, or a form field's prompt, value and options. Boxes are \
+description and printed text, or a form field's type, prompt, value, options \
+and checked state. Boxes are \
 [x0, y0, x1, y1] on a grid of {GRID} units across and {GRID} down the upright page, \
 from its top-left corner. Page indexes start at 0. All of the text is hints: it comes \
 from other steps and can be wrong, and the document comes only as these lines.
@@ -257,6 +284,9 @@ row and the later table's merged row together with its cells on the other pages,
 its rows include the merged row, and the merged row's other cells hold the rest of \
 the split row. When the verdicts leave out a continuing cell's earlier cell, such \
 as a split row's repeat cell, the spanning cell holds its later cell.
+Table readings relate fragments across cells. Preserve each sequence in one \
+table, with the same grid and marks. Never name a reading as a source.
+
 Line up the columns of tables whose rows have different numbers of cells with \
 col_span and row_span.
 
@@ -416,16 +446,26 @@ def _cell(cell: UnitCell, *, styles: bool) -> dict[str, object]:
     return content
 
 
-def _content(unit: Unit, *, styles: bool) -> dict[str, object]:
+def _content(
+    unit: Unit,
+    *,
+    figures: Mapping[str, list[dict[str, object]]] | None,
+    places: bool,
+    styles: bool,
+) -> dict[str, object]:
     """Give a unit's content for its line, leaving out what it does not hold.
 
-    Only the field of the unit's kind is set, so each key comes from the one field
-    that holds it.
+    A retained unit can have both its own text and text inside a picture.
+    Keep the two on separate lines with their styled stretches in order.
 
     Parameters
     ----------
     unit
         The unit.
+    figures
+        Indexed picture links for each listed cell.
+    places
+        Include explicit references for projection.
     styles
         Whether to give the styled stretches of its printed texts and the fills of
         its cells.
@@ -440,15 +480,14 @@ def _content(unit: Unit, *, styles: bool) -> dict[str, object]:
     """
 
     content: dict[str, object] = {}
-    if unit.latex is not None:
+    if not places and unit.latex is not None:
         content["latex"] = unit.latex
     if unit.text is not None:
-        content["text"] = unit.text.text
-        content |= _stretches(unit.text, key="styles", styles=styles)
+        content |= _printed_lines(unit, styles=styles)
     if unit.entries is not None:
         content["entries"] = [
             {
-                "id": entry.id,
+                ("place" if places else "id"): entry.id,
                 "level": entry.level,
                 "marker": entry.marker,
                 "text": entry.text.text,
@@ -459,13 +498,19 @@ def _content(unit: Unit, *, styles: bool) -> dict[str, object]:
     if unit.table is not None:
         content["header_rows"] = unit.table.header_rows
         content["rows"] = [
-            [_cell(cell, styles=styles) for cell in row] for row in unit.table.rows
+            _row(
+                row,
+                figures=figures,
+                place=f"{unit.id}/r{i}",
+                places=places,
+                styles=styles,
+            )
+            for i, row in enumerate(unit.table.rows)
         ]
     if unit.figure is not None:
         content["description"] = unit.figure.description.text
-        if unit.figure.text is not None:
-            content["text"] = unit.figure.text.text
-            content |= _stretches(unit.figure.text, key="styles", styles=styles)
+        if unit.text is None and unit.figure.text is not None:
+            content |= _printed_lines(unit, styles=styles)
     if unit.field is not None:
         content |= _field_content(unit.field, styles=styles)
     return content
@@ -491,7 +536,7 @@ def _field_content(field: UnitField, *, styles: bool) -> dict[str, object]:
         style.
     """
 
-    content: dict[str, object] = {}
+    content: dict[str, object] = {"field_type": field.field_type}
     if field.prompt is not None:
         content["prompt"] = field.prompt.text
         content |= _stretches(field.prompt, key="prompt_styles", styles=styles)
@@ -533,7 +578,9 @@ def _heading_line(unit: Unit, *, page: PageFile) -> str:
             "unit": unit.id,
             "page_index": page.page_index,
             "page": page.page_number,
-            "box": points_box_to_grid(
+            "box": None
+            if not piece.bbox_valid
+            else points_box_to_grid(
                 piece.bbox,
                 height_pt=page.height_pt,
                 rotation=page.rotation,
@@ -635,15 +682,18 @@ def _page_text(context: ChainContext, *, page: PageFile) -> str:
         per line.
     """
 
-    parents = {container.id: container.container for container in page.containers}
     holding: set[str] = set()
     items = [item for item in page.items if item.id in context.chain.items]
+    limits = []
     for item in items:
-        container = item.container
-        # Every container around an item holds it, nested ones included.
-        while container is not None and container not in holding:
-            holding.add(container)
-            container = parents.get(container)
+        path = context.chain._paths.get(item.id)
+        if path is None:
+            continue
+        boxes = [box.container for _, box in path.boxes]
+        holding.update(boxes)
+        # A local parent can be valid for another item on this page.
+        if path.status == "broken" and boxes and path.boxes[-1][1].status == "linked":
+            limits.append(json_line({"item": item.id, "boxes": boxes}))
     containers = [
         container_line(container, page)
         for container in page.containers
@@ -658,11 +708,64 @@ def _page_text(context: ChainContext, *, page: PageFile) -> str:
         + page_about(page)
         + "\nContainers that hold the chain's items, one per line:\n"
         + ("\n".join(containers) or "none")
+        + (
+            "\nFor these items, use only the boxes listed here, innermost first. "
+            "The next parent link is broken.\n" + "\n".join(limits)
+            if limits
+            else ""
+        )
         + "\nThe chain's items on this page in reading order, one per line:\n"
         + ("\n".join(item_line(item, page) for item in items) or "none")
         + "\nFigures offered to the chain on this page, one per line:\n"
         + ("\n".join(offered) or "none")
     )
+
+
+def _printed_lines(unit: Unit, *, styles: bool) -> dict[str, object]:
+    """Keep all printed lines that share a unit's text field.
+
+    Parameters
+    ----------
+    unit
+        A unit with its own text, printed picture text or both.
+    styles
+        Whether to include styled stretches.
+
+    Returns
+    -------
+    dict[str, object]
+        The text and any requested stretches in the same order.
+    """
+
+    lines = [] if unit.text is None else [unit.text]
+    if unit.figure is not None and unit.figure.text is not None:
+        lines.append(unit.figure.text)
+    content: dict[str, object] = {"text": "\n".join(line.text for line in lines)}
+    if styles and any(line.styles for line in lines):
+        content["styles"] = [
+            part for line in lines for part in stretches(line.text, runs=line.styles)
+        ]
+    return content
+
+
+def _row(
+    row: list[UnitCell],
+    *,
+    figures: Mapping[str, list[dict[str, object]]] | None,
+    place: str,
+    places: bool,
+    styles: bool,
+) -> object:
+    """Attach the listed cell's own links, without expanding spans."""
+
+    cells = [_cell(cell, styles=styles) for cell in row]
+    for index, cell in enumerate(cells):
+        key = f"{place}/c{index}"
+        if figures is not None:
+            cell["figures"] = figures.get(key, [])
+        if places:
+            cell["place"] = key
+    return {"place": place, "cells": cells} if places else cells
 
 
 def _stretches(text: Text | None, *, key: str, styles: bool) -> dict[str, object]:
@@ -760,6 +863,12 @@ class PlainBatch:
     styles: bool
     texts: list[PlainSent]
     total: int
+
+    @property
+    def _target(self) -> str:
+        """Bind dispatch and completion to this ordered set of text keys."""
+
+        return _batch_target(number=self.number, texts=self.texts, total=self.total)
 
 
 def arbiter_instructions(instructions: str | None) -> str:
@@ -1033,7 +1142,11 @@ def outline_request(
     )
     if as_text:
         text += "\nThe document's units in reading order, one per line:\n" + (
-            "\n".join(unit_line(unit, styles=False) for unit in context.units) or "none"
+            "\n".join(
+                json_line(unit_details(unit, places=False, styles=False))
+                for unit in context.units
+            )
+            or "none"
         )
     return PromptPair(
         system_message=outliner_instructions(instructions, as_text=as_text),
@@ -1118,7 +1231,7 @@ def plain_batches(
                 PlainSent(
                     id=f"t{place}",
                     key=key,
-                    language=text.language,
+                    language=text._batch_language,
                     styles=text.styles,
                     text=text.text,
                 )
@@ -1160,6 +1273,40 @@ def plain_request(
         ),
         user_message=f"Plain versions, batch {batch.number} of {batch.total}.\n\n"
         f"The texts, one per line:\n{lines}",
+    )
+
+
+def review_chars(
+    saved: _SavedAnswer | None,
+    *,
+    text_only: type[BaseModel] | None = None,
+) -> int | None:
+    """Count the review text for a saved answer.
+
+    Parameters
+    ----------
+    saved
+        The original answer file, if available.
+    text_only
+        The request's answer type when a batch omits styles.
+
+    Returns
+    -------
+    int | None
+        The length of the answer and outstanding failures as shown to the
+        verifier, or None for an answer that has yet to be requested.
+    """
+
+    if saved is None:
+        return None
+    answer = saved.answer
+    shown = (
+        answer if text_only is None else text_only.model_validate(answer.model_dump())
+    )
+    return len(
+        review_text(
+            shown, failures={check.name: check.failures for check in saved.checks}
+        )
     )
 
 
@@ -1273,24 +1420,14 @@ def text_line(sent: PlainSent, *, styles: bool) -> str:
     return json_line(line)
 
 
-def unit_line(unit: Unit, *, styles: bool) -> str:
-    """Write a unit's line, as the evidence pack and the outline's text form give it.
-
-    Parameters
-    ----------
-    unit
-        The unit.
-    styles
-        Whether to give the styled stretches of its printed texts and the fills of
-        its cells, as the evidence pack does and the outline's text form does not.
-
-    Returns
-    -------
-    str
-        The unit's ID, kind, role, label and pages, then the box it sits in, the
-        section it sits under and the units it captions when it has them, then its
-        content.
-    """
+def unit_details(
+    unit: Unit,
+    *,
+    figures: Mapping[str, list[dict[str, object]]] | None = None,
+    places: bool,
+    styles: bool,
+) -> dict[str, object]:
+    """Give the unit and its content, with part references for projection."""
 
     line: dict[str, object] = {
         "unit": unit.id,
@@ -1305,7 +1442,7 @@ def unit_line(unit: Unit, *, styles: bool) -> str:
         line["section"] = unit.section_path[-1]
     if unit.caption_of is not None:
         line["caption_of"] = unit.caption_of
-    return json_line(line | _content(unit, styles=styles))
+    return line | _content(unit, figures=figures, places=places, styles=styles)
 
 
 def verifier_instructions(rules: str, *, instructions: str | None, subject: str) -> str:

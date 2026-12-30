@@ -15,7 +15,8 @@ of the ``run.json`` contract.
 """
 
 # Standard Library
-from typing import Literal
+from functools import cached_property
+from typing import Literal, NamedTuple, Self
 
 # Third Party Library
 from pydantic import BaseModel, ConfigDict
@@ -36,11 +37,12 @@ type AssemblyCheckName = Literal[
     "plain_versions",
 ]
 
-# Assembly's other review issues, which never send an answer back: a chain left
-# split, a contents-page entry or bookmark that matches no heading in the outline, a
-# heading the outline leaves out, and a verdict value assembly could not apply.
+# Assembly also reports split chains, broken or inconsistent physical paths,
+# unmatched titles, omitted headings and verdicts it could not apply. These
+# issues never send an answer back.
 type AssemblyIssueName = Literal[
     "chain_split",
+    "container_ancestry",
     "contents_unmatched",
     "heading_left_out",
     "verdict_not_applied",
@@ -159,9 +161,8 @@ type IssueName = (
     | VerifierIssueName
 )
 
-# Why a kept answer still has a check failure. The model gave the failure again after
-# being told about it, or no retries were left.
-type LeftBecause = Literal["model_kept", "retries_ran_out"]
+# Why a failure remains on a retained answer or its review.
+type LeftBecause = Literal["model_kept", "rechecked", "retries_ran_out"]
 
 # The steps whose problems go on the review list.
 type StepName = Literal[
@@ -211,6 +212,18 @@ class _Output(BaseModel):
     model_config = ConfigDict(use_attribute_docstrings=True)
 
 
+class _Reason(NamedTuple):
+    """Keep a stable condition alongside the explanation shown to the model."""
+
+    condition: str
+    message: str
+
+    def __str__(self) -> str:
+        """Show only the explanation in a diagnostic."""
+
+        return self.message
+
+
 class CheckFailure(_Output):
     """A problem a check found in a model's answer, or a difference from a hint."""
 
@@ -245,11 +258,10 @@ class CheckFailure(_Output):
     "window": "section:u-p0002-001"}``."""
 
     left_because: LeftBecause | None
-    """Why the kept answer still has this failure. ``model_kept`` means the model gave
-    this failure again after being told about it, so its answer was kept.
-    ``retries_ran_out`` means the answer was kept because no retries were left.
-    ``None`` for a hint difference, a difference between two verdicts, and a failure
-    on an answer that was sent back."""
+    """Why this failure remains. ``model_kept`` records a repeated non-strict
+    failure. ``retries_ran_out`` records a failure kept at the retry limit.
+    ``rechecked`` identifies a finding from a local check on retained work.
+    Hints, verdict differences and failures sent back to the model use ``None``."""
 
     message: str
     """What is wrong or differs, starting with the name of the check, hint or
@@ -262,6 +274,22 @@ class CheckFailure(_Output):
     """Whether the failure goes back to the model while retries remain even when the
     model gives it again, because no document makes it right. False for a hint
     difference and a difference between two verdicts."""
+
+    @cached_property
+    def _condition(self) -> str | None:
+        """Keep validator distinctions separate from the displayed failure.
+
+        Pydantic copies cached values with a marked failure and excludes them
+        from its fields, equality and serialized output.
+        """
+
+        return None
+
+    def _with_condition(self, condition: str | None) -> Self:
+        """Identify different causes that can have the same check and details."""
+
+        self._condition = condition
+        return self
 
 
 class ReviewIssue(_Output):

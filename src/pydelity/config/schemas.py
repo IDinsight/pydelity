@@ -23,6 +23,7 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    PrivateAttr,
     SecretStr,
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -188,6 +189,16 @@ def _check_output_dir(path: Path) -> Path:
     if absolute.exists() and not absolute.is_dir():
         raise ValueError(f"not a folder: {path}")
     return absolute
+
+
+def _check_recovery(value: object) -> Literal[False] | str:
+    """Accept a denial or a digest that identifies a single PDF."""
+
+    if value is False:
+        return False
+    if isinstance(value, str) and re.fullmatch(r"[0-9a-fA-F]{64}", value):
+        return value.lower()
+    raise ValueError("use false or the PDF's 64-hex SHA-256 digest")
 
 
 def _check_pages(text: str) -> str:
@@ -639,6 +650,9 @@ with warnings.catch_warnings():
 
         model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True)
 
+        # Protect a file used to load these settings without persisting its path.
+        _config_path: Path | None = PrivateAttr(default=None)
+
         advanced: AdvancedConfig = Field(default_factory=AdvancedConfig)
         """Settings most runs never need to change."""
 
@@ -696,6 +710,11 @@ with warnings.catch_warnings():
         words without the marks and notation that annotate them. The text itself stays
         as printed. Turning it off keeps the plain versions ``document.json`` already
         holds for text that has not changed."""
+
+        recover_obscured: Annotated[
+            Literal[False] | str, BeforeValidator(_check_recovery)
+        ] = False
+        """Permit recovery only for the PDF with this SHA-256 digest."""
 
         schema: (  # ty: ignore[incompatible-attribute-override]
             Annotated[Path, AfterValidator(_check_file)] | None

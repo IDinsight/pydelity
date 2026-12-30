@@ -8,8 +8,8 @@ section is cut into several, and gives its context (the headings above its first
 that it does not hold, then the page furniture printed on its pages) and its units in
 reading order. Each heading and unit is one line of JSON, as in the domain schema's
 evidence pack, with ``place`` on each list entry, table row and cell, its printed text
-with its styled stretches, each cell's fill, the fill of the box it sits in as
-``container_fill``, and a figure's description. A formula's LaTeX is left out. A unit of
+with its styled stretches, each cell's fill, the physical paths of the pieces
+and a figure's description. A formula's LaTeX is left out. A unit of
 page furniture is a line like any other, with the role ``artifact``. A unit's line gives
 the schema node its content goes at as ``node``, unless that is the root. A verifier
 request's instructions hold the projector's, answer form included, and its text is the
@@ -23,36 +23,45 @@ from a deep copy of the schema, so the schema itself never changes:
 - Each object node gains the citation property, a list of the places its values come
   from, in ``properties`` and in ``required``. An object node is one whose ``type``
   includes ``object``, or one with no ``type`` that has ``properties``, ``required``
-  or ``additionalProperties``, ``anyOf`` choices and ``$defs`` entries included. The
-  property's name is ``$cites``, or when the schema names a property ``$cites``, the
-  first of ``$cites2``, ``$cites3`` and so on that it does not name.
+  or ``additionalProperties``, ``anyOf`` choices and ``$defs`` entries included.
+  When a record and a copied string are both possible, only the record
+  needs its properties and citations. The citation property is ``$cites``,
+  or the first of ``$cites2``, ``$cites3`` and so on the schema does not name.
 - Each string copied word for word (a node with ``"x-verbatim": true``) becomes a
   choice of ``{"copy": "<place>"}``, whose value is that place's printed text, or
   ``{"quote": "<text>", "from": ["<place>", ...]}`` for part of the places' text. The
   node's other types, such as ``null``, stay. An ``enum`` on such a node applies to
   the text the copy or quote gives, so its values are written in the node's
-  ``description``.
+  ``description``. Choices and references constraining that text are described
+  there too. When overlapping declarations constrain the same child, a copy
+  or quote can satisfy its string constraints. Ordinary uses of a shared
+  definition retain their plain form.
 - Each array with ``x-key`` gets a sentence in its ``description`` that names the
   fields its items are told apart by, or says that they are told apart by the places
   they cite.
-- Every annotation whose name starts with ``x-`` is removed. Every other keyword,
-  ``$ref`` and ``$defs`` stays, so recursion and ``anyOf`` reach the model as
-  written.
+- Every annotation whose name starts with ``x-`` is removed. Other references,
+  definitions and choices stay in the form, including recursive references.
 """
 
 # Standard Library
 import copy
 
 from collections.abc import Mapping
+from itertools import product
 
 # Third Party Library
 from pydantic import JsonValue
 
 # Package Library
-from pydelity.assembling.schemas import Text, Unit, UnitCell, UnitField
+from pydelity.assembling.evidence import CONTEXT_RULES, Evidence
 from pydelity.projecting.places import Window
-from pydelity.proposing.validators import POSITION_KEY, node_types, schema_nodes
-from pydelity.styles import stretches
+from pydelity.proposing.validators import (
+    POSITION_KEY,
+    escape,
+    node_types,
+    ref_pointer,
+    schema_nodes,
+)
 from pydelity.utils.prompts import PromptPair
 from pydelity.verifying.prompts import json_line, with_user_instructions
 
@@ -95,12 +104,28 @@ _CITATIONS: dict[str, JsonValue] = {
 
 # How the answer says where its values come from.
 _CITING = """\
-Citations. Every object has the citation property that the answer form names, \
-listing the places its own values come from. Every object other than the root cites \
-at least one place. Code matches an item of an array whose items are told apart by \
-the places they cite with the same item in other answers by those places, so cite \
-the place that holds the whole record, such as its heading, table row, list entry or \
-unit, along with any others."""
+Citations. List the places supplying each object's own values in the form's citation \
+property. Each non-root object cites at least one. For array items matched by \
+citation across answers, also cite the whole record's place, such as its heading, \
+table row, list entry or unit.
+
+For ambiguous pairings or multiple states, use the form's optional attribution \
+array on the object holding the value. Set pointer to the JSON Pointer \
+from that object to its own non-null scalar or indexed scalar array element, never \
+inside another object, copy or quote. Give the specific visible place, never a whole \
+row or table. For a mark or fragment, give just its exact text and zero-based \
+occurrence among matches of that text in that place. Use checked only for structured \
+field states, including false. For a picture give its figure place and linked cell \
+when the association is unclear. Cite only visible endpoints. Omit qualifiers when \
+the place suffices.
+
+For a printed mark, give its boolean an entry only if the whole mark is one \
+symbol in the place's own text, including any combining marks. Do this for each \
+such mark mixed with words, even for false or when quoting the words. A direct \
+citation suffices for one unambiguous standalone mark. Keep the boolean and \
+citation but omit the entry for letters, digits, multi-symbol marks, separate \
+list markers, punctuation joined to words or digits, and signs, separators or \
+units beside numbers, even across spaces."""
 
 # The answer form's choice for a string that is one place's whole printed text.
 _COPY: dict[str, JsonValue] = {
@@ -145,8 +170,9 @@ A text printed with styles also has its styled stretches, under styles, or \
 prompt_styles, value_styles or option_styles for a form field (one entry per option, \
 null for an option with none): each stretch's characters as text and only the styles \
 it has, from bold, italic, underline, strikethrough, and color as #rrggbb. A table \
-cell printed on a colored background also has that color as fill, and a unit in a box \
-printed on one has the box's color as container_fill, as #rrggbb."""
+cell or box on a colored background gives that color as fill in #rrggbb. Use \
+the fill of the innermost holder on the cited pages only when those fills agree. \
+Never use an outer box's color for an unfilled holder."""
 
 # How the answer fills the form, after the sentence that says where values come from.
 _FILLING = """\
@@ -157,9 +183,10 @@ places they cite, when every place it cites is in the window's units and none is
 its context. No other window's answer completes such an item, so give it every field \
 the answer form marks required, such as the heading it falls under, copied or quoted \
 as printed. Always give the key fields of each item of an array whose items are told \
-apart by their key fields. Never guess or make up a value. Follow each node's \
-description and enum. Give each piece of the window's content once, in the most \
-specific place the schema has for it."""
+apart by their key fields. Never guess a value. Follow each node's description and \
+enum. Give each detail once in the most specific field the schema offers. Keep \
+printed measurement units with their prompts, even in running text or beside a \
+blank, unless the schema gives units a separate field."""
 
 # What a place is, and which places an answer may name.
 _PLACES = """\
@@ -187,6 +214,34 @@ _QUOTE: dict[str, JsonValue] = {
     "additionalProperties": False,
 }
 
+# The only quote allowed to follow a sequence outside ordinary place order.
+_READING: dict[str, JsonValue] = {
+    "type": "object",
+    "properties": {
+        "reading": {
+            "type": "object",
+            "properties": {
+                "table": {"type": "string"},
+                "ordinal": {"type": "integer", "minimum": 0},
+            },
+            "required": ["table", "ordinal"],
+            "additionalProperties": False,
+        },
+        "quote": {
+            "type": "string",
+            "description": "The complete reading with its separators.",
+        },
+        "from": {
+            "type": "array",
+            "items": {"type": "string"},
+            "minItems": 1,
+            "description": "Its contributing cells once each in first-use order.",
+        },
+    },
+    "required": ["reading", "quote", "from"],
+    "additionalProperties": False,
+}
+
 # How the verifier reviews an answer, after the instructions the answer was given.
 _REVIEW = """\
 How to review. Check the answer to review against what the request shows and the \
@@ -198,8 +253,8 @@ in particular; and a description that says what is wrong and where, so that a pe
 can find it. Then set corrected to the whole answer again with every problem fixed, \
 in the answer's format and following the same instructions. Start from the answer, \
 fix what is wrong and keep what is right. List only problems that change what the \
-answer says, not matters of taste. Set corrected to null only when you cannot correct \
-the answer.
+answer says or which sources it links to each value. Set corrected to null only \
+when you cannot correct the answer.
 
 The checks the answer still fails come after it. Code runs them to test the answer \
 against the answer form and the document's text, and a correction must pass them. \
@@ -216,15 +271,36 @@ document prints for it, such as the label a legend gives a color. Cite the place
 whose style or fill gives the value. A copy or quote gives only printed text, never \
 a style or fill."""
 
+_SUPPORTS: dict[str, JsonValue] = {
+    "type": "array",
+    "description": "Optional attribution of individual values in this object.",
+    "items": {
+        "type": "object",
+        "properties": {
+            "pointer": {"type": "string"},
+            "place": {"type": "string"},
+            "text": {"type": "string", "minLength": 1},
+            "occurrence": {"type": "integer", "minimum": 0},
+            "checked": {"type": "boolean"},
+            "cell": {"type": "string"},
+        },
+        "required": ["pointer", "place"],
+        "additionalProperties": False,
+        "dependentRequired": {"text": ["occurrence"], "occurrence": ["text"]},
+    },
+}
+
+
 # How a table's rows are given, cell by cell.
 _TABLE_ROWS = """\
 Table rows. Where the answer form gives a table row as a list of cells, give one \
 cell for every column of the table, left to right, so that each value sits under its \
 own column headers. An empty cell is null, never left out. A cell whose col_span or \
 row_span is more than 1 is given once on the window's line, in its first row and \
-column. Repeat it in every column and row it covers, in header rows and body rows \
-alike. A row whose only cell spans the whole table, such as a group label, stays one \
-cell."""
+column. Repeat its text in each covered position, including headers. Cite each \
+picture itself and its single source cell on the picture or enclosing cell record. \
+Keep the picture once, even if its node is elsewhere. A row whose only cell \
+spans the whole table, such as a group label, stays one cell."""
 
 # How strings copied word for word are given.
 _VERBATIM = """\
@@ -233,53 +309,27 @@ is the document's text, word for word. Give {"copy": "<place>"} when the value i
 the whole printed text of a place that prints one text, such as a list entry, a cell \
 or a unit with one text. Otherwise give {"quote": "<text>", "from": ["<place>", \
 ...]}, with the text exactly as the places print it. A quote may run across places in \
-reading order. Code compares a quote with its places' text leaving out spaces, line \
-breaks and the list markers that start lines, and nothing else. A quote of a list \
-entry may keep the marker that starts it, leave it out, or be the marker alone. When \
-an array of strings is filled from a place whose lines start with list markers, such \
-as a table cell that holds a bulleted list, give each of those lines as its own \
-quote, without its marker, and never the whole place as one string. Never fix \
+reading order. Citing a row and one of its cells still gives that cell's text \
+only once. Spaces and line breaks may differ. For a cited list entry, you may \
+quote its marker alone, keep it with the text or leave it out. Only the separate \
+marker of that entry is optional. Never add a sign, check mark or number. When \
+filling an array of strings from a list or bulleted lines in a table cell, give \
+each entry or line as its own quote. Keep symbols printed in the text. Never fix \
 spelling, case or punctuation, and never shorten or summarize. A figure's \
 description says what the figure shows and is not printed text. It may fill a field \
-that describes the figure, but it is never copied or quoted."""
+that describes the figure, but it is never copied or quoted.
+
+For a crossing reading only, give {"reading": {"table": "<unit ID>", "ordinal": 0}, \
+"quote": "<complete reading>", "from": ["<cell place>", ...]}. Use its listed \
+zero-based ordinal and exact text including separators. Give every contributing \
+cell once in first-use order, even when the writing returns to a cell. Never join \
+other fragments this way or include the surrounding options in the answer."""
 
 # The version of projection's prompts, which answers' fingerprints cover.
 PROMPT_VERSION = 1
 
 
-def _cell(cell: UnitCell, *, place: str, styles: bool) -> dict[str, object]:
-    """Give a table cell's content for its unit's line.
-
-    Parameters
-    ----------
-    cell
-        The cell.
-    place
-        The cell's place, ``<unit id>/r<row>/c<cell>``.
-    styles
-        Whether to give the cell's styled stretches and fill.
-
-    Returns
-    -------
-    dict[str, object]
-        The cell's place, its printed text, or ``None`` when it is empty, its styled
-        stretches when asked for and it has any, its spans, and its fill when asked
-        for and it has one.
-    """
-
-    content: dict[str, object] = {
-        "place": place,
-        "text": None if cell.text is None else cell.text.text,
-        **_stretches(cell.text, key="styles", styles=styles),
-        "col_span": cell.col_span,
-        "row_span": cell.row_span,
-    }
-    if styles and cell.fill is not None:
-        content["fill"] = cell.fill
-    return content
-
-
-def _cite(node: dict[str, JsonValue], *, name: str) -> None:
+def _cite(node: dict[str, JsonValue], *, name: str, support: str) -> None:
     """Add the citation property to an object node, first in its properties.
 
     Parameters
@@ -294,72 +344,94 @@ def _cite(node: dict[str, JsonValue], *, name: str) -> None:
     required = node.get("required")
     node["properties"] = {
         name: copy.deepcopy(_CITATIONS),
+        support: copy.deepcopy(_SUPPORTS),
         **(properties if isinstance(properties, dict) else {}),
     }
     node["required"] = [name, *(required if isinstance(required, list) else [])]
 
 
-def _content(unit: Unit, *, styles: bool) -> dict[str, object]:
-    """Give a unit's content for its line, leaving out what it does not hold.
+def _copy_form(
+    node: dict[str, JsonValue], *, copies: Mapping[str, bool], name: str, path: str
+) -> None:
+    """Keep the rules for a record separate from the forms for copied text.
 
-    Parameters
-    ----------
-    unit
-        The unit.
-    styles
-        Whether to give the styled stretches of its printed texts and the fills of
-        its cells.
-
-    Returns
-    -------
-    dict[str, object]
-        The text of a text, code or formula unit, a list's entries, a table's rows of
-        cells, a figure's description and the text printed in it, or a field's
-        prompt, value, options and check mark. Each entry, row and cell gives its
-        place. When asked for, each printed text gives its styled stretches when it
-        has any, and each cell its fill when it has one.
+    A copy or quote is an object only in the answer. The referenced or
+    alternative form checks its structure. A cited record can itself have
+    fields called ``copy`` or ``quote`` and still needs its own properties.
     """
 
-    content: dict[str, object] = {}
-    if unit.text is not None:
-        content["text"] = unit.text.text
-        content |= _stretches(unit.text, key="styles", styles=styles)
-    if unit.entries is not None:
-        content["entries"] = [
-            {
-                "place": entry.id,
-                "level": entry.level,
-                "marker": entry.marker,
-                "text": entry.text.text,
-                **_stretches(entry.text, key="styles", styles=styles),
-            }
-            for entry in unit.entries
-        ]
-    if unit.table is not None:
-        content["header_rows"] = unit.table.header_rows
-        content["rows"] = [
-            {
-                "place": f"{unit.id}/r{row_index}",
-                "cells": [
-                    _cell(
-                        cell,
-                        place=f"{unit.id}/r{row_index}/c{cell_index}",
-                        styles=styles,
-                    )
-                    for cell_index, cell in enumerate(row)
-                ],
-            }
-            for row_index, row in enumerate(unit.table.rows)
-        ]
-    if unit.figure is not None:
-        # The description is not printed, so it is never a place's text.
-        content["description"] = unit.figure.description.text
-        if unit.figure.text is not None:
-            content["text"] = unit.figure.text.text
-            content |= _stretches(unit.figure.text, key="styles", styles=styles)
-    if unit.field is not None:
-        content |= _field_content(unit.field, styles=styles)
-    return content
+    if "type" in node and "string" not in node_types(node):
+        return
+
+    fields = ("properties", "required", "additionalProperties")
+    record = object_node(node)
+    properties = {key: node.pop(key) for key in fields if key in node}
+    if _verbatim_node(node):
+        _verbatim(node)
+        return
+
+    # Keep the declaration offering a copy in force for the wrapper.
+    # Apply the other constraints to the resolved text and retain them
+    # in the form for any ordinary record at the same location.
+    ref = node.get("$ref")
+    other = "anyOf" if isinstance(ref, str) and ref_pointer(ref) in copies else "$ref"
+    keys = ("enum", other) if record else ("type", "enum", other)
+    ordinary = properties if record else {}
+    if copies[path]:
+        ordinary.update({key: node[key] for key in keys if key in node})
+    _text_constraints(keys=keys, node=node)
+
+    if ordinary:
+        node["if"] = {
+            "type": "object",
+            "not": {"required": [name]},
+            "anyOf": [{"required": ["copy"]}, {"required": ["quote", "from"]}],
+        }
+        node["else"] = ordinary
+
+
+def _copy_paths(schema: _Node) -> tuple[dict[str, bool], set[str]]:
+    """Find copy forms and child constraints that can apply alongside one.
+
+    Each copy path maps to whether its declarations include a record.
+    The second result holds paths that can share a child's copy form.
+
+    A reference, the local declaration and a selected choice all apply at
+    once. Two different alternatives of the same choice need not agree.
+    Compare children across declarations that can apply together, following
+    matching properties and array items through any further choices.
+    """
+
+    nodes = dict(schema_nodes(schema))
+    copies = {path for path, node in nodes.items() if _verbatim_node(node)}
+    if not copies:
+        return {}, set()
+    fields = {path: _fields(node=node, path=path) for path, node in nodes.items()}
+    declarations = {path: _linked(nodes=nodes, path=path) for path in nodes}
+    copies = {path for path, group in declarations.items() if group & copies}
+
+    pending: list[tuple[str, str]] = []
+    for path, group in declarations.items():
+        pending.extend((path, other) for other in group if other != path)
+        ref = nodes[path].get("$ref")
+        if isinstance(ref, str) and "anyOf" in nodes[path]:
+            targets = declarations.get(ref_pointer(ref), set())
+            pending.extend(product(targets, group - targets - {path}))
+
+    shared: set[str] = set()
+    seen: set[tuple[str, str]] = set()
+    while pending:
+        first, second = pending.pop()
+        if (first, second) in seen or first == second:
+            continue
+        seen.add((first, second))
+        for name in fields[first].keys() & fields[second].keys():
+            left, right = fields[first][name], fields[second][name]
+            if left in copies or right in copies:
+                shared.update({left, right} - copies)
+            pending.extend(product(declarations[left], declarations[right]))
+    records = {path for path, node in nodes.items() if object_node(node)}
+    return {path: not declarations[path].isdisjoint(records) for path in copies}, shared
 
 
 def _describe(node: dict[str, JsonValue], sentence: str) -> None:
@@ -379,42 +451,18 @@ def _describe(node: dict[str, JsonValue], sentence: str) -> None:
     node["description"] = sentence
 
 
-def _field_content(field: UnitField, *, styles: bool) -> dict[str, object]:
-    """Give a form field's content for its unit's line, leaving out what is empty.
+def _fields(node: _Node, *, path: str) -> dict[str | None, str]:
+    """Index the direct children of a container, using None for array items."""
 
-    Parameters
-    ----------
-    field
-        The field.
-    styles
-        Whether to give the styled stretches of its prompt, value and options.
-
-    Returns
-    -------
-    dict[str, object]
-        The printed prompt, the value, the options of a choice field, and whether a
-        checkbox or radio button is marked, each only when the field has it, and the
-        styled stretches of each text that has any when asked for. The options'
-        stretches are one entry per option, ``None`` for an option with no style.
-    """
-
-    content: dict[str, object] = {}
-    if field.prompt is not None:
-        content["prompt"] = field.prompt.text
-        content |= _stretches(field.prompt, key="prompt_styles", styles=styles)
-    if field.value is not None:
-        content["value"] = field.value.text
-        content |= _stretches(field.value, key="value_styles", styles=styles)
-    if field.options:
-        content["options"] = [option.text for option in field.options]
-        if styles and any(option.styles for option in field.options):
-            content["option_styles"] = [
-                stretches(option.text, runs=option.styles) if option.styles else None
-                for option in field.options
-            ]
-    if field.checked is not None:
-        content["checked"] = field.checked
-    return content
+    children: dict[str | None, str] = {}
+    props = node.get("properties")
+    if isinstance(props, dict):
+        for name, child in props.items():
+            if isinstance(child, dict):
+                children[name] = f"{path}/properties/{escape(name)}"
+    if isinstance(node.get("items"), dict):
+        children[None] = f"{path}/items"
+    return children
 
 
 def _filling(*, styles: bool) -> str:
@@ -474,75 +522,72 @@ def _key_sentence(key: JsonValue) -> str | None:
     return f"Items are told apart by their {listed} {noun}."
 
 
-def _unit_line(
-    unit: Unit, *, fills: Mapping[str, str], node: str | None, styles: bool
-) -> str:
-    """Write a unit's line of a window's request.
+def _linked(path: str, *, nodes: Mapping[str, _Node]) -> set[str]:
+    """Follow references and choices without descending into a child value."""
 
-    Parameters
-    ----------
-    unit
-        The unit.
-    fills
-        The fill of each box that has one, by the box's ID.
-    node
-        The JSON Pointer of the schema node the unit's content goes at, or ``None``
-        for the root and for a line of the context.
-    styles
-        Whether to give the styled stretches of its printed texts and the fills of
-        its cells and of its box.
-
-    Returns
-    -------
-    str
-        The unit's ID, kind, role, label and pages, then the box it sits in and, when
-        asked for, that box's fill, the section it sits under, the units it captions
-        and its node when it has them, then its content: its printed text, with its
-        styled stretches and fills when asked for, and a figure's description.
-    """
-
-    line: dict[str, object] = {
-        "unit": unit.id,
-        "kind": unit.kind.value,
-        "role": unit.role.value,
-        "label": unit.label,
-        "pages": unit.pages,
-    }
-    if unit.container is not None:
-        line["container"] = unit.container
-        if styles and unit.container in fills:
-            line["container_fill"] = fills[unit.container]
-    if unit.section_path:
-        line["section"] = unit.section_path[-1]
-    if unit.caption_of is not None:
-        line["caption_of"] = unit.caption_of
-    if node is not None:
-        line["node"] = node
-    return json_line(line | _content(unit, styles=styles))
+    found: set[str] = set()
+    pending = [path]
+    while pending:
+        current = pending.pop()
+        if current in found or current not in nodes:
+            continue
+        found.add(current)
+        node = nodes[current]
+        ref = node.get("$ref")
+        if isinstance(ref, str):
+            pending.append(ref_pointer(ref))
+        choices = node.get("anyOf")
+        if isinstance(choices, list):
+            pending.extend(f"{current}/anyOf/{i}" for i in range(len(choices)))
+    return found
 
 
-def _stretches(text: Text | None, *, key: str, styles: bool) -> dict[str, object]:
-    """Give a printed text's styled stretches under a key, for a unit's line.
+def _property_name(schema: _Node, *, base: str) -> str:
+    """Choose a metadata name absent from every object in the schema."""
 
-    Parameters
-    ----------
-    text
-        The text, or ``None`` when there is none.
-    key
-        The line's key for the stretches, such as ``styles`` or ``prompt_styles``.
-    styles
-        Whether styles are asked for.
+    names = set()
+    for _, node in schema_nodes(schema):
+        properties = node.get("properties")
+        if isinstance(properties, Mapping):
+            names.update(properties)
+    name, number = base, 1
+    while name in names:
+        number += 1
+        name = f"{base}{number}"
+    return name
 
-    Returns
-    -------
-    dict[str, object]
-        The text's stretches from `stretches` under ``key``, or nothing when styles
-        are not asked for or the text has none.
-    """
 
-    if not styles or text is None or not text.styles:
-        return {}
-    return {key: stretches(text.text, runs=text.styles)}
+def _shared_form(node: dict[str, JsonValue]) -> None:
+    """Keep this field's ordinary form when the other declaration is absent."""
+
+    if "type" in node and "string" not in node_types(node):
+        return
+    ordinary = node.copy()
+    node.clear()
+    node["anyOf"] = [
+        ordinary,
+        {
+            "description": "Only when another applicable declaration requires a copy "
+            "or quote, give it here. Its text must satisfy the first choice.",
+            "type": "object",
+            "anyOf": [{"required": ["copy"]}, {"required": ["quote", "from"]}],
+        },
+    ]
+
+
+def _text_constraints(node: dict[str, JsonValue], *, keys: tuple[str, ...]) -> None:
+    """Keep constraints on the resolved value off the copy and quote objects."""
+
+    constraints = {key: copy.deepcopy(node.pop(key)) for key in keys if key in node}
+    if not constraints:
+        return
+    for _, part in schema_nodes(constraints):
+        if isinstance(part, dict):
+            for key in [key for key in part if key.startswith("x-")]:
+                del part[key]
+    _describe(
+        node=node, sentence=f"The resolved value must satisfy {json_line(constraints)}."
+    )
 
 
 def _verbatim(node: dict[str, JsonValue]) -> None:
@@ -552,12 +597,17 @@ def _verbatim(node: dict[str, JsonValue]) -> None:
     ----------
     node
         A node with ``"x-verbatim": true`` whose ``type`` includes ``string``,
-        changed in place. Its other types stay as a third choice, and its ``enum`` is
+        changed in place. Its other types stay as a separate choice. Its ``enum`` is
         written in its ``description``.
     """
 
+    _text_constraints(keys=("$ref", "anyOf"), node=node)
     others = [name for name in node_types(node) if name != "string"]
-    choices: list[JsonValue] = [copy.deepcopy(_COPY), copy.deepcopy(_QUOTE)]
+    choices: list[JsonValue] = [
+        copy.deepcopy(_COPY),
+        copy.deepcopy(_QUOTE),
+        copy.deepcopy(_READING),
+    ]
     if others:
         listed: list[JsonValue] = [*others]
         choices.append({"type": others[0] if len(others) == 1 else listed})
@@ -567,6 +617,12 @@ def _verbatim(node: dict[str, JsonValue]) -> None:
     if isinstance(enum, list):
         values = ", ".join(json_line(value) for value in enum)
         _describe(node, f"The text the copy or quote gives is one of {values}.")
+
+
+def _verbatim_node(node: _Node) -> bool:
+    """Tell whether this node explicitly requires a copy or quote for strings."""
+
+    return node.get("x-verbatim") is True and "string" in node_types(node)
 
 
 def answer_form(schema: _Node) -> dict[str, JsonValue]:
@@ -590,28 +646,31 @@ def answer_form(schema: _Node) -> dict[str, JsonValue]:
     ... }
     >>> form = answer_form(schema)
     >>> list(form["properties"])
-    ['$cites', 'name']
+    ['$cites', '$supports', 'name']
     >>> [choice.get("required") for choice in form["properties"]["name"]["anyOf"]]
-    [['copy'], ['quote', 'from'], None]
+    [['copy'], ['quote', 'from'], ['reading', 'quote', 'from'], None]
     >>> "anyOf" in schema["properties"]["name"]
     False
     """
 
     form = copy.deepcopy(dict(schema))
     name = citation_property(schema)
-    for _, node in schema_nodes(form):
+    support = support_property(schema)
+    copies, shared = _copy_paths(schema)
+    for pointer, node in schema_nodes(form):
         if not isinstance(node, dict):
             continue
-        types = node_types(node)
-        if node.get("x-verbatim") is True and "string" in types:
-            _verbatim(node)
-        elif object_node(node):
-            _cite(node, name=name)
+        if object_node(node):
+            _cite(node, name=name, support=support)
+        if pointer in copies:
+            _copy_form(copies=copies, name=name, node=node, path=pointer)
         sentence = _key_sentence(node["x-key"]) if "x-key" in node else None
         if sentence is not None:
             _describe(node, sentence)
         for key in [key for key in node if key.startswith("x-")]:
             del node[key]
+        if pointer in shared:
+            _shared_form(node)
     return form
 
 
@@ -635,16 +694,7 @@ def citation_property(schema: _Node) -> str:
     '$cites2'
     """
 
-    names = set()
-    for _, node in schema_nodes(schema):
-        properties = node.get("properties")
-        if isinstance(properties, Mapping):
-            names.update(properties)
-    name, number = _CITATION_PROPERTY, 1
-    while name in names:
-        number += 1
-        name = f"{_CITATION_PROPERTY}{number}"
-    return name
+    return _property_name(schema, base=_CITATION_PROPERTY)
 
 
 def object_node(node: _Node) -> bool:
@@ -722,6 +772,7 @@ def projector_instructions(
         "into the schema, from its root, and say where each value comes from. You "
         "never change the schema.\n\n"
         f"{evidence}\n\n"
+        f"{CONTEXT_RULES}\n\n"
         f"{_PLACES}\n\n"
         f"{_ANSWER}\n\n"
         f"{_filling(styles=styles)}\n\n"
@@ -734,6 +785,12 @@ def projector_instructions(
         f"{json_line(citation)}.\n{json_line(form)}"
     )
     return with_user_instructions(system_message, instructions, subject="projection")
+
+
+def support_property(schema: _Node) -> str:
+    """Name the optional attribution list without shadowing a user property."""
+
+    return _property_name(schema, base="$supports")
 
 
 def verifier_instructions(
@@ -777,47 +834,18 @@ def verifier_instructions(
 def window_request(
     window: Window,
     *,
-    fills: Mapping[str, str],
-    styles: bool,
+    evidence: Evidence,
     system_message: str,
-    units: Mapping[str, Unit],
 ) -> PromptPair:
-    """Write the messages of a window's projector request.
+    """Send full unit lines and only their boxes and ancestors."""
 
-    Parameters
-    ----------
-    window
-        The window.
-    fills
-        The fill of each box that has one, by the box's ID.
-    styles
-        Whether the lines give the styled stretches of printed texts and the fills
-        of cells and boxes.
-    system_message
-        The projector's instructions, from `projector_instructions`, the same for
-        every window of a run.
-    units
-        Every unit, page furniture included, by ID.
-
-    Returns
-    -------
-    PromptPair
-        The instructions, and the window's text: ``Projection window <window id>.``,
-        which window of its section it is when the section is cut, its context and
-        its units, one JSON line each, a unit's line giving its node unless that is
-        the root. A list with nothing in it says ``none``.
-    """
-
-    context = [
-        _unit_line(units[unit_id], fills=fills, node=None, styles=styles)
-        for unit_id in window.context
-    ]
+    units = evidence.units
+    context = [evidence.line(units[key], places=True) for key in window.context]
     lines = [
-        _unit_line(
-            units[unit_id], fills=fills, node=window.nodes.get(unit_id), styles=styles
-        )
-        for unit_id in window.units
+        evidence.line(units[key], node=window.nodes.get(key), places=True)
+        for key in window.units
     ]
+    metadata = evidence.metadata((*window.context, *window.units))
     part = ""
     if window.chunks > 1:
         part = (
@@ -828,7 +856,9 @@ def window_request(
         system_message=system_message,
         user_message=(
             f"Projection window {window.id}.\n"
-            f"{part}"
+            f"{part}Boxes and additional picture ancestry, metadata only.\n"
+            + ("\n".join(metadata) or "none")
+            + "\n"
             "The window's context, the headings above its first unit, then the page "
             "furniture printed on its pages, one per line:\n"
             + ("\n".join(context) or "none")

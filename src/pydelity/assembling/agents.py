@@ -14,6 +14,8 @@ accepted as it is, and the caller keeps the answer.
 """
 
 # Standard Library
+import re
+
 from collections.abc import Callable, Mapping, Sequence
 
 # Third Party Library
@@ -39,7 +41,7 @@ from pydelity.assembling.validators import (
     run_plain_checks,
 )
 from pydelity.proposing.schemas import MappingVerifierVerdict, ProposalVerifierVerdict
-from pydelity.providers.factory import structured_output
+from pydelity.providers.factory import _agent
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.review import AssemblyCheckName, CheckFailure
 from pydelity.translating.schemas import TranslationVerifierVerdict
@@ -99,10 +101,10 @@ def chain_label(context: ChainContext) -> str:
     """
 
     chain = context.chain
-    return (
-        f"Chain {chain.unit_id} across pages {chain.pages[0] + 1} to "
-        f"{chain.pages[-1] + 1}"
-    )
+    pages = f"across pages {chain.pages[0] + 1} to {chain.pages[-1] + 1}"
+    if re.fullmatch(r"u-p[0-9]{4,}-[0-9]{3,}", chain.unit_id):
+        return f"Chain {chain.unit_id} {pages}"
+    return f"Chain {pages}"
 
 
 def create_chain_agent(  # noqa: PLR0913 - the request's parts and checks
@@ -140,11 +142,12 @@ def create_chain_agent(  # noqa: PLR0913 - the request's parts and checks
         The agent, to be run once.
     """
 
-    created: Agent[None, ChainAnswer] = Agent(
-        model,
+    created: Agent[None, ChainAnswer] = _agent(
+        check_retries=check_retries,
         instructions=instructions,
-        output_type=structured_output(model, ChainAnswer),
-        retries={"output": check_retries},
+        model=model,
+        output_type=ChainAnswer,
+        retry_rule=retry_rule,
     )
 
     @created.output_validator
@@ -211,11 +214,12 @@ def create_outline_agent(
         The agent, to be run once.
     """
 
-    created: Agent[None, OutlineAnswer] = Agent(
-        model,
+    created: Agent[None, OutlineAnswer] = _agent(
+        check_retries=check_retries,
         instructions=instructions,
-        output_type=structured_output(model, OutlineAnswer),
-        retries={"output": check_retries},
+        model=model,
+        output_type=OutlineAnswer,
+        retry_rule=retry_rule,
     )
 
     @created.output_validator
@@ -283,13 +287,12 @@ def create_plain_agent(
         The agent, to be run once.
     """
 
-    created: Agent[None, PlainAnswer] = Agent(
-        model,
+    created: Agent[None, PlainAnswer] = _agent(
+        check_retries=check_retries,
         instructions=instructions,
-        output_type=structured_output(
-            model, PlainAnswer if batch.styles else TextOnlyPlainAnswer
-        ),
-        retries={"output": check_retries},
+        model=model,
+        output_type=PlainAnswer if batch.styles else TextOnlyPlainAnswer,
+        retry_rule=retry_rule,
     )
     label = f"{plain_label(batch)}, simplifier"
 
@@ -380,11 +383,11 @@ def create_verifier_agent[  # noqa: PLR0913 - the request's parts and checks
         The agent, to be run once.
     """
 
-    created: Agent[None, VerdictT] = Agent(
-        model,
+    created: Agent[None, VerdictT] = _agent(
+        check_retries=check_retries,
         instructions=instructions,
-        output_type=structured_output(model, verdict_type),
-        retries={"output": check_retries},
+        model=model,
+        output_type=verdict_type,
     )
 
     @created.output_validator

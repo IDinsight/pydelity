@@ -78,23 +78,31 @@ def _save_outline(*, cycle: bool, dangling: str, path: Path) -> None:
     document.close()
 
 
-def _save_radio_group(*, path: Path, shown: tuple[str, str]) -> None:
+def _save_radio_group(*, drawn: bool, path: Path) -> None:
     """Save a one-page PDF with a radio group of two buttons whose value is ``B``.
+
+    The first button shows its on state, ``A``, and the second its off state.
 
     Parameters
     ----------
+    drawn
+        Whether each state draws something: a box, filled when the button is on.
+        Otherwise every state is empty.
     path
         Where to save the PDF.
-    shown
-        The state each button shows (its ``AS``): ``A`` or ``Off`` for the first,
-        ``B`` or ``Off`` for the second. Each button has an on state named ``A``
-        or ``B`` and an off state.
     """
 
     document = pymupdf.open()
     page = document.new_page()
-    appearance = _new_object(document=document, source="<<>>")
-    document.update_stream(appearance, b"")
+    off, on = (
+        _new_object(
+            document=document, source="<</Type/XObject/Subtype/Form/BBox [0 0 18 18]>>"
+        )
+        for _ in range(2)
+    )
+    box = b"1 w 1 1 16 16 re S " if drawn else b""
+    document.update_stream(off, box)
+    document.update_stream(on, box + b"5 5 8 8 re f" if drawn else b"")
     group = _new_object(document=document, source="<<>>")
     buttons = [
         _new_object(
@@ -102,12 +110,12 @@ def _save_radio_group(*, path: Path, shown: tuple[str, str]) -> None:
             source=(
                 f"<</Type/Annot/Subtype/Widget/Parent {group} 0 R/P {page.xref} 0 R"
                 f"/Rect [72 {top} 90 {top + 18}]/F 4/AS/{state_shown}"
-                f"/AP <</N <</{state} {appearance} 0 R/Off {appearance} 0 R>>>>>>"
+                f"/AP <</N <</{state} {on} 0 R/Off {off} 0 R>>>>>>"
             ),
         )
         for state, state_shown, top in (
-            ("A", shown[0], 72),
-            ("B", shown[1], 112),
+            ("A", "A", 72),
+            ("B", "Off", 112),
         )
     ]
     kids = " ".join(f"{button} 0 R" for button in buttons)
@@ -356,13 +364,13 @@ def test_bookmarks_and_printed_page_numbers_are_read(
     assert facts.structure.quality == "good"
 
 
-def test_checked_checkbox_without_appearances_is_read_as_checked(
+def test_checkbox_without_appearances_gives_no_state_or_value(
     tmp_path: Path,
 ) -> None:
-    """A checkbox with no appearances is checked when its entries say it is on.
+    """A checkbox that draws nothing gives no checked state and no value.
 
     The widget's shown state (``AS``) and its field's value (``V``) are both
-    ``Yes``, and the widget has no appearance streams that name an on state.
+    ``Yes``, but the widget has no appearance streams, so the page shows no state.
     """
 
     document = pymupdf.open()
@@ -384,7 +392,7 @@ def test_checked_checkbox_without_appearances_is_read_as_checked(
     assert [
         (field.name, field.type, field.checked, field.value)
         for field in facts.form_fields
-    ] == [("agree", "checkbox", True, "Yes")]
+    ] == [("agree", "checkbox", None, None)]
     assert facts.probe_errors == []
 
 
@@ -573,24 +581,23 @@ def test_outline_with_a_cycle_keeps_the_bookmarks_before_it(tmp_path: Path) -> N
 
 
 @pytest.mark.parametrize(
-    ("shown", "checked"),
-    [(("Off", "Off"), [False, True]), (("A", "Off"), [True, False])],
-    ids=["all-off", "first-on"],
+    ("drawn", "checked"),
+    [(True, [True, False]), (False, [None, None])],
+    ids=["drawn", "empty"],
 )
-def test_radio_group_value_turns_on_its_button_only_when_none_shows_on(
-    checked: list[bool], shown: tuple[str, str], tmp_path: Path
+def test_radio_buttons_report_only_the_states_the_page_shows(
+    checked: list[bool | None], drawn: bool, tmp_path: Path
 ) -> None:
-    """A radio group's value turns on the button it names only if none shows on.
+    """Each radio button reports the state it shows, never the group's value.
 
-    The group's value is the second button's on state. When both buttons show
-    their off state, as a group can be saved, the second button is on. When the
-    first button shows on, as a filler leaves it after setting the value without
-    updating the appearances, the page shows the first button on, and only it is
-    read as checked. Both buttons report the group's value.
+    The group's value names the second button, but the page shows the first one on
+    and the second one off. A button whose state draws nothing has no known state,
+    on or off. Neither button reports the group's value, which the page never
+    displays.
     """
 
     path = tmp_path / "radio_group.pdf"
-    _save_radio_group(path=path, shown=shown)
+    _save_radio_group(drawn=drawn, path=path)
 
     facts = probe_pdf(path)
 
@@ -598,7 +605,7 @@ def test_radio_group_value_turns_on_its_button_only_when_none_shows_on(
     assert [
         (field.name, field.type, field.checked, field.value)
         for field in facts.form_fields
-    ] == [("choice", "radio", checked[0], "B"), ("choice", "radio", checked[1], "B")]
+    ] == [("choice", "radio", checked[0], None), ("choice", "radio", checked[1], None)]
     assert facts.probe_errors == []
 
 

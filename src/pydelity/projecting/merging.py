@@ -4,38 +4,32 @@ Code merges the answers in window order and decides no content:
 
 - Each value is read as the walk of the answer with the schema finds it
   (`walk_answer`). Each record becomes an object, its citation property removed and
-  kept as its own citations. Each copy resolves to its place's printed text and each
-  quote to its ``quote``. A copy of a place that is not in ``document.json``, and an
-  object given for a verbatim string that is neither a copy nor a quote, resolve to
-  ``null``. Places that are not in ``document.json`` are dropped from citations.
+  kept as its own citations. A copy requires one printed text. A quote must match
+  the cited positions in the window. Unresolved forms yield ``null`` without
+  citations or credit.
   Each record remembers the windows whose answers gave it.
-- Each verbatim string keeps the styles of the characters it copies, as runs. A copy's
-  runs are its place's texts' runs, moved to where each text starts in the copy, and
-  each line break between two texts takes their style when both have the same one. A
+- Each verbatim string keeps the styles of the characters it copies, as runs. A
   quote's characters other than whitespace are matched with the printed lines of its
   places, in reading order, as the ``verbatim`` check compares them without whitespace,
   and each takes the style of the character it matches (`pydelity.styles.quote_runs`).
   Whitespace in the quote takes the style of the characters on both sides of it when the
-  two have the same style. A quote that matches nothing there, such as one kept after
-  failing the check, has no runs. A string's fill is the fill of the innermost table
+  two have the same style. A string's fill is the fill of the innermost table
   cell or box that holds every place it cites, or ``None`` when that holder has none or
   no box holds them all. A string that copies a whole text also gets the runs of that
   text's plain version, translation and translation's plain version. When
   ``document.json`` was made with the ``styles`` setting off, every string has no runs
   and no fill.
 - Objects at the same location merge property by property.
-- Two arrays at one location merge item by item when either holds a record,
-  whatever schema node describes the items. An item that is not a record stays an
-  item of its own. Two arrays that hold no record are combined: the kept array's
-  items, then each of the other's items that equals no kept item not yet matched,
-  as JSON and, for a verbatim string, by the places it cites. Each kept item
-  matches at most one of the other's items, and the other's items never match each
-  other, so ``[]`` and ``[a, null, null]`` combine to ``[a, null, null]``. Arrays
-  never conflict.
-- The arrays merged at one location are told apart by key fields only when each one
-  that holds a record is told apart by the same key fields in its answer's walk.
-  Otherwise all their items, the kept ones included, are told apart by places from
-  then on. An array that holds no record does not change this.
+- Collect all original arrays at a location before combining their items. If
+  any array contains a record at any depth, only direct records can join.
+  Keep other items separate, including nested arrays and all their contents.
+  The direct records use key fields when every array containing direct records
+  gives the same valid key in its answer's walk. Otherwise use places.
+- When no array at that location contains a record, match items one to one
+  against the items kept from earlier answers. Equal items must also cite the
+  same places for every verbatim string, including those in nested arrays.
+  Append each unmatched item. For example, ``[]`` and ``[a, null, null]`` combine
+  to ``[a, null, null]``. Arrays never conflict.
 - Items that one answer gives are never one item, whatever tells them apart, since
   the model gave them apart. So the items of an answer's array join nothing until
   another answer gives the same array.
@@ -44,13 +38,14 @@ Code merges the answers in window order and decides no content:
   order, the kept ones first, a record joins the first group whose key fields equal
   its own and that holds no item from a window it came from, else it starts a group.
   So two records one answer gives with equal key fields stay two, and a later
-  answer's record with those key fields joins the first of them. A string key
-  compares in key form: NFC, each run of whitespace as one space, and no whitespace
-  at the ends. Other values compare as JSON.
-- The records of any other array, and the records of an array told apart by key
-  fields that lack a key field, are told apart by places. An item's own places are
-  its citations and its verbatim strings'. The places that can identify it are those
-  in its window's units and in the heading units of its window's context. A place of
+  answer's record with those key fields joins the first of them. Strings inside
+  a key use NFC with whitespace collapsed and trimmed. Numbers compare by
+  value, booleans keep their type and array order matters.
+- Every key field must be supplied, resolved and valid before merging.
+  An explicit null counts when permitted. Other records can join only by
+  place with records that also lack a usable key. An item's own places are
+  its citations and resolved strings through arrays up to the next record.
+  The window's units and its context headings can identify the item. A place of
   page furniture never identifies an item. Its identifying places are those of its
   own places that can identify it and that no other item of the array in its answer
   has among its own. So a record continued in a later window joins the earlier
@@ -72,9 +67,10 @@ Code merges the answers in window order and decides no content:
   earlier one at that one's place. An item's ordering places are, for each answer
   that gave it or an item merged into it, its own places there that lie in that
   window's units, page furniture included, for records and verbatim strings alike.
-  Its ordering unit is the earliest unit, in reading order, that holds one of them,
-  or with none, the earliest unit that holds one of its citations. An item's sort
-  key is its ordering unit's position. An item with no ordering unit, such as
+  Its ordering unit is the earliest of those units in reading order. A key
+  field's arrays are ordered from the inside out before matching the record.
+  Later matches add support at those positions and leave the order intact.
+  An item with no ordering unit, such as
   ``null``, a plain value or a record that cites nothing, takes the key of the
   nearest item before it in merge order that has one, or with none before it, of
   the first item after it that has one. Each array is sorted, stably from its merge
@@ -85,63 +81,73 @@ Code merges the answers in window order and decides no content:
   model gave, and an item never moves for a heading it copies from the context or
   for a page tab its window does not hold.
 
-Each object's ID is its key path as JSON with sorted keys and no spaces: each
-property name from the root, and for an array item, its key fields in key form,
-``{"$place": <its earliest identifying place>}`` for an item told apart by places,
-or ``{"$place": <its earliest own place>}`` when it has no identifying place, or
-``{"$index": <n>}`` for one with no place. Items of one array with the same key
-object each get ``"$n"``, their position among them from 1. The filled value is
+Each object's ID is its key path as compact Unicode JSON with sorted keys.
+The path contains literal property names and one segment per array item.
+Before filling missing fields, take the key used for grouping, else the earliest
+identifying or own place (``$place``), then the final zero-based index
+(``$index``). Number all occurrences of a repeated base from one in final
+order. Use ``$n`` when every numbered object is distinct from all sibling
+bases. If ``$n`` already belongs to the key or a numbered object would
+collide, use ``[base, ordinal]`` throughout that group. The filled value is
 then validated against the domain schema, and each problem is a ``domain_invalid``
 issue. Each object's schema node comes from that validation, where ``required``
 holds. The merge never raises on an answer that fails its checks.
 
-The coverage report lists each place of the reading flow that nothing in
-``domain.json`` cites, or cites only in part, by section. A place is covered when a
-verbatim string cites it or a place that holds it, or when an object cites it or a
-place that holds it and it is not a table, a table row or a table cell. So a table's
-rows and cells count only through a copy or a quote. A covered place is cited in
-part when one of its words (`comparison_words`) is in none of the texts that cite
-it, a place inside it or a place holding it. Those texts are the strings and numbers
-of ``domain.json``'s ``value``: a verbatim string cites its own citations, and any
-other string or number its holding object's own citations. Words keep only their
-letters, marks and numbers, so punctuation never makes a word missing. The texts'
-words are joined in pre-order before a word is looked for, so two quotes that split
-one unspaced run cover it. A place cited in part is listed, and its parts are not.
+Coverage compares surviving scalar contributions with each source component.
+Object citations inherited from children do not establish support.
 """
 
 # Standard Library
-import json
 import re
 import unicodedata
 
-from collections import Counter
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 # Third Party Library
 from pydantic import JsonValue
 
 # Package Library
-from pydelity.assembling.schemas import DocumentFile, Text
-from pydelity.projecting.places import Place, Placement, Window
-from pydelity.projecting.prompts import citation_property
+from pydelity.assembling.evidence import unresolved_links
+from pydelity.assembling.schemas import DocumentFile, Text, UnitReading
+from pydelity.projecting.places import (
+    Place,
+    Placement,
+    Window,
+    local_places,
+    ordering_position,
+    whitespace_free_form,
+)
+from pydelity.projecting.positions import _Partial, _Portions
+from pydelity.projecting.prompts import citation_property, support_property
 from pydelity.projecting.schemas import (
     Citation,
     ConflictValue,
+    CoverageComponent,
     CoveragePlace,
     CoverageSection,
+    CoverageSupport,
     DomainObject,
     DomainString,
     MergeConflict,
     VerbatimRetry,
     WindowAnswerFile,
+    _Destination,
+    _ItemSegment,
+)
+from pydelity.projecting.support import (
+    _Origin,
+    contributions,
+    final_support,
+    reading_support,
+    split_support,
+    unsupported,
+    verbatim_support,
 )
 from pydelity.projecting.validators import (
     AnswerWalk,
     ArrayItems,
     Cited,
-    comparison_form,
-    comparison_words,
     empty_values,
     validate_value,
     walk_answer,
@@ -149,8 +155,8 @@ from pydelity.projecting.validators import (
 from pydelity.proposing.prompts import heading_paths
 from pydelity.proposing.validators import escape
 from pydelity.review import ReviewIssue
-from pydelity.styles import StyledText, StyleRun, quote_runs
-from pydelity.utils.fingerprints import canonical_json
+from pydelity.styles import StyledText, StyleRun
+from pydelity.utils.fingerprints import canonical_json, comparison_value, same_json
 
 # A JSON Schema node: a JSON object of a domain schema.
 type _Node = Mapping[str, JsonValue]
@@ -177,11 +183,20 @@ class _Array:
         What the array asks of its items.
     window
         The window whose answer gave it.
+    pending
+        Later arrays at this location, in window order, until grouping.
+    record
+        The enclosing record's citations in the original answer.
+    segments
+        One path segment per item after sorting and before filling.
     """
 
     items: list[_Value]
     rule: ArrayItems
     window: str
+    pending: list["_Array"] = field(default_factory=list)
+    record: tuple[str, ...] = ()
+    segments: list[_ItemSegment] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -190,15 +205,12 @@ class _Context:
 
     Attributes
     ----------
+    candidates
+        Records with all key fields present in the submitted answer.
     cite
         The citation property's name.
-    identifying
-        The units whose places can identify an item: the window's units and the
-        heading units of its context, page furniture left out.
-    markers
-        The list markers ``document.json`` records, longest first.
     places
-        Every place of ``document.json``, by reference.
+        The window's visible places, by reference.
     units
         The window's units, page furniture included.
     walk
@@ -208,42 +220,13 @@ class _Context:
     """
 
     cite: str
-    identifying: frozenset[str]
-    markers: Sequence[str]
+    support: str
+    origins: Mapping[str, list[_Origin]]
     places: Mapping[str, Place]
     units: frozenset[str]
     walk: AnswerWalk
     window: str
-
-
-@dataclass(frozen=True)
-class _Coverage:
-    """What finding the uncited places needs.
-
-    Attributes
-    ----------
-    children
-        The parts directly inside each place: a list's entries, a table's rows and a
-        row's cells, in reading order.
-    citing
-        The positions in ``forms`` of the texts that cite each place, in pre-order.
-    covering
-        Each place that counts toward coverage, from `MergedAnswers.covering`.
-    forms
-        The words of each string and number of ``domain.json``'s ``value``, from
-        `comparison_words`, joined, in pre-order.
-    markers
-        The list markers ``document.json`` records, longest first.
-    touched
-        Each covering place and each place that holds one.
-    """
-
-    children: Mapping[str, Sequence[Place]]
-    citing: Mapping[str, Sequence[int]]
-    covering: Collection[str]
-    forms: Sequence[str]
-    markers: Sequence[str]
-    touched: Collection[str]
+    candidates: dict[str, "_Object"] = field(default_factory=dict)
 
 
 @dataclass
@@ -264,23 +247,24 @@ class _Emit:
         in pre-order.
     objects
         Each object of the value, with its JSON Pointer and key path, in pre-order.
+    partials
+        Pieces of printed characters quoted at the surviving pointers.
     strings
         Each verbatim string of the value, in pre-order.
-    texts
-        Each string and number of the value as text, in pre-order, with the places
-        that cite it: a verbatim string's own citations, any other value's holding
-        object's own citations.
+    support
+        Surviving contributions at their final pointers.
     """
 
     places: Mapping[str, Place]
     styles: bool
     citations: dict[int, list[str]] = field(default_factory=dict)
     holders: "list[tuple[_Object, str, str]]" = field(default_factory=list)
-    objects: "list[tuple[_Object, str, list[str | dict[str, JsonValue]]]]" = field(
+    objects: "list[tuple[_Object, str, list[str | _ItemSegment]]]" = field(
         default_factory=list
     )
+    partials: list[tuple[str, _Partial]] = field(default_factory=list)
+    support: list[CoverageSupport] = field(default_factory=list)
     strings: list[DomainString] = field(default_factory=list)
-    texts: list[tuple[str, tuple[str, ...]]] = field(default_factory=list)
 
 
 @dataclass
@@ -317,16 +301,25 @@ class _Object:
     conflicts
         For each property, the values other answers gave that differ from the kept
         one.
+    fallback
+        An array record's original places when none can identify it.
+        Keep direct copies and quotes even when another spelling is retained.
     identifying
         For an item of an array, its identifying places: those of its own places
         that can identify it and that no other item of the array in its answer has
         among its own, in the order first given. Those of the items merged into it
         are added.
+    key
+        The ordered key used for grouping and publication, when applicable.
+    key_valid
+        Whether the original answer supplied and resolved a valid key.
+        The other contributors still have to agree on its fields.
     ordering
-        For an item of an array, its ordering places, in the order first given.
-        Those of the items merged into it are added.
+        The first owned unit position among the record's contributors.
     properties
         Its properties, the citation property left out.
+    record
+        The first answer's own citations before combining records.
     window
         The window whose answer gave it first.
     windows
@@ -336,10 +329,14 @@ class _Object:
     citations: dict[str, None]
     conflicts: dict[str, list[_Value]]
     identifying: dict[str, None]
-    ordering: dict[str, None]
+    key: dict[str, JsonValue] | None
+    ordering: tuple[int, ...] | None
     properties: dict[str, _Value]
     window: str
     windows: set[str]
+    fallback: dict[str, None] = field(default_factory=dict)
+    key_valid: bool = False
+    record: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -350,6 +347,12 @@ class _Plain:
     ----------
     citations
         The own citations of the object that holds it in its answer.
+    matched
+        Support from equal values in later answers.
+    origins
+        This window's verified sources for the value.
+    portions
+        Positions used by matching verbatim answers, by leaf.
     value
         The value as the answer gives it.
     window
@@ -359,6 +362,9 @@ class _Plain:
     citations: tuple[str, ...]
     value: JsonValue
     window: str
+    matched: tuple[_Origin, ...] = ()
+    origins: tuple[_Origin, ...] = ()
+    portions: _Portions = ()
 
 
 @dataclass(frozen=True)
@@ -369,8 +375,16 @@ class _String:
     ----------
     citations
         The places it copies or quotes that are in ``document.json``.
+    matched
+        Support from equal values in later answers.
     ordering
-        For an item of an array, its ordering places, in the order first given.
+        The first owned unit position when the string is an array item.
+    origins
+        This window's verified sources for the text.
+    portions
+        Positions used by this string and matching verbatim answers, by leaf.
+    reading
+        Table and ranges of an accepted crossing quote, in writing order.
     runs
         The runs of ``text``, from the printed characters it copies or quotes.
     text
@@ -383,15 +397,19 @@ class _String:
     """
 
     citations: tuple[str, ...]
-    ordering: tuple[str, ...]
+    ordering: tuple[int, ...] | None
+    reading: tuple[str, UnitReading] | None
     runs: tuple[StyleRun, ...]
     text: str | None
     whole: Text | None
     window: str
+    matched: tuple[_Origin, ...] = ()
+    origins: tuple[_Origin, ...] = ()
+    portions: _Portions = ()
 
 
 def _array_citations(value: _Array, *, emit: _Emit) -> list[str]:
-    """Collect the citations of an array's items, for a conflict.
+    """Collect child citations when the enclosing object has none.
 
     Parameters
     ----------
@@ -410,32 +428,6 @@ def _array_citations(value: _Array, *, emit: _Emit) -> list[str]:
     for item in value.items:
         found.update(dict.fromkeys(_value_citations(item, emit=emit)))
     return _in_order(found, places=emit.places)
-
-
-def _as_text(value: JsonValue) -> str | None:
-    """Give a string or a number as text, for coverage.
-
-    Parameters
-    ----------
-    value
-        The value.
-
-    Returns
-    -------
-    str | None
-        A string as it is, a number as JSON, or ``None`` for any other value.
-
-    Examples
-    --------
-    >>> _as_text("2 ml"), _as_text(2.5), _as_text(True), _as_text(None)
-    ('2 ml', '2.5', None, None)
-    """
-
-    if isinstance(value, str):
-        return value
-    if isinstance(value, int | float) and not isinstance(value, bool):
-        return json.dumps(value)
-    return None
 
 
 def _citations(
@@ -485,16 +477,16 @@ def _combine(kept: _Value, given: _Value) -> _Value | None:
     if _null(kept):
         return given
     if isinstance(kept, _Object) and isinstance(given, _Object):
-        _merge_objects(kept, given)
+        _merge_objects(given=given, kept=kept)
         return kept
     if isinstance(kept, _Array) and isinstance(given, _Array):
-        if _holds_records(kept) or _holds_records(given):
-            kept.rule = _merged_rule(kept, given)
-            kept.items = _merge_items([*kept.items, *given.items], rule=kept.rule)
-        else:
-            kept.items = _combined(kept.items, given.items)
+        # A later answer can change both whether records occur and which
+        # fields identify them. Keep every original item until then.
+        kept.pending.append(given)
         return kept
-    return kept if _same(_json(kept), _json(given)) else None
+    if not same_json(other=_json(given), value=_json(kept)):
+        return None
+    return _with_support(given=given, kept=kept)
 
 
 def _combined(kept: Sequence[_Value], given: Sequence[_Value]) -> list[_Value]:
@@ -525,7 +517,7 @@ def _combined(kept: Sequence[_Value], given: Sequence[_Value]) -> list[_Value]:
             (
                 index
                 for index, other in enumerate(kept)
-                if index not in matched and _same_item(item, other)
+                if index not in matched and _same_item(item=item, other=other)
             ),
             None,
         )
@@ -533,11 +525,27 @@ def _combined(kept: Sequence[_Value], given: Sequence[_Value]) -> list[_Value]:
             combined.append(item)
             continue
         matched.add(index)
-        other = combined[index]
-        if isinstance(item, _String) and isinstance(other, _String):
-            ordering = dict.fromkeys([*other.ordering, *item.ordering])
-            combined[index] = replace(other, ordering=tuple(ordering))
+        combined[index] = _with_support(given=item, kept=kept[index])
     return combined
+
+
+def _conflict_citations(
+    value: _Value, *, places: Mapping[str, Place]
+) -> list[Citation]:
+    """Locate the contents of one alternative in reading order."""
+
+    pages: dict[str, set[int]] = {}
+    for key, indices in _conflict_sources(value, places=places):
+        pages.setdefault(key, set()).update(indices)
+    if not pages:
+        record = (
+            value.record if isinstance(value, _Array | _Object) else value.citations
+        )
+        return _citations(_in_order(record, places=places), places=places)
+    return [
+        Citation(pages=sorted(pages[key]), place=key)
+        for key in _in_order(pages, places=places)
+    ]
 
 
 def _conflict_issue(conflict: MergeConflict) -> ReviewIssue:
@@ -557,6 +565,12 @@ def _conflict_issue(conflict: MergeConflict) -> ReviewIssue:
 
     windows = ", ".join(value.window for value in conflict.values)
     where = conflict.pointer or "the root"
+    kept = conflict.values[0]
+    if isinstance(kept.value, list | dict):
+        kind = "array" if isinstance(kept.value, list) else "record"
+        selection = f"The kept {kind} starts in {kept.window}"
+    else:
+        selection = f"The value from {kept.window} is kept"
     return ReviewIssue(
         check="values_differ",
         details={
@@ -569,11 +583,46 @@ def _conflict_issue(conflict: MergeConflict) -> ReviewIssue:
         left_because=None,
         message=(
             f"values_differ: at {where}, the answers of {windows} give different "
-            f"values. The value from {conflict.values[0].window} is kept"
+            f"values. {selection}"
         ),
         page_index=None,
         step="projection",
     )
+
+
+def _conflict_sources(
+    value: _Value, *, places: Mapping[str, Place]
+) -> Iterator[tuple[str, Sequence[int]]]:
+    """Find the original sources of the leaves shown in one alternative.
+
+    The first window selects an array or record. Other windows can supply
+    its items or fields. Follow those children, using each scalar's own
+    origins without the extra support from later equal answers.
+    """
+
+    if isinstance(value, _Array | _Object):
+        children = (
+            value.items if isinstance(value, _Array) else value.properties.values()
+        )
+        for child in children:
+            yield from _conflict_sources(child, places=places)
+        return
+
+    if isinstance(value, _String) and not value.origins:
+        # A quote can identify a cell even when repeated text leaves
+        # no character position certain enough for coverage.
+        for citation in _string_citations(value, places=places):
+            yield citation.place, citation.pages
+        return
+
+    for origin in value.origins:
+        if isinstance(origin, CoverageSupport):
+            # A reading can use just one page of a continued cell.
+            yield origin.place, origin.pages
+            if origin.cell is not None:
+                yield origin.cell, places[origin.cell].pages
+        else:
+            yield origin.place, places[origin.place].pages
 
 
 def _conflict_value(value: _Value, *, emit: _Emit) -> ConflictValue:
@@ -593,7 +642,7 @@ def _conflict_value(value: _Value, *, emit: _Emit) -> ConflictValue:
     """
 
     return ConflictValue(
-        citations=_citations(_value_citations(value, emit=emit), places=emit.places),
+        citations=_conflict_citations(value, places=emit.places),
         value=_json(value),
         window=value.window,
     )
@@ -636,7 +685,11 @@ def _conflicts(
             for name, values in holder.conflicts.items()
         )
     for kept, values, object_id, pointer, name in fields:
-        others = [value for value in values if not _same(_json(value), _json(kept))]
+        others = [
+            value
+            for value in values
+            if not same_json(other=_json(value), value=_json(kept))
+        ]
         if others:
             found.append(
                 MergeConflict(
@@ -652,38 +705,24 @@ def _conflicts(
 
 
 def _coverage_place(
-    place: Place, *, partly: bool, placement: Placement, window: str | None
+    gap: CoverageComponent,
+    *,
+    partly: bool,
+    placement: Placement,
+    text: str,
+    window: str | None,
 ) -> CoveragePlace:
-    """Describe an uncited place, or one cited in part, for the coverage report.
-
-    Parameters
-    ----------
-    place
-        The place.
-    partly
-        Whether values cite it and leave out one of its words.
-    placement
-        Where its unit goes.
-    window
-        The window its unit was sent in, if any.
-
-    Returns
-    -------
-    CoveragePlace
-        The place, its pages and text, and why it is listed: ``partly_cited`` when
-        it is cited in part, else ``uncited`` for a place sent to be filled, else
-        its unit's placement outcome.
-    """
+    """Keep placement decisions even when a heading also supplied context."""
 
     outcome = placement.outcome
     reason = "uncited" if outcome == "placed" else outcome
     return CoveragePlace(
+        **gap.model_dump(),
+        destinations=list(placement.destinations),
         entry_reason=placement.reason if outcome == "left_out" else None,
-        pages=list(place.pages),
         path=placement.path if outcome in ("placed", "unknown_path") else None,
-        place=place.id,
-        reason="partly_cited" if partly else reason,
-        text=place.text,
+        reason="partly_cited" if partly and outcome == "placed" else reason,
+        text=text,
         window=window if outcome == "placed" else None,
     )
 
@@ -723,8 +762,16 @@ def _domain_objects(emit: _Emit, *, walk: AnswerWalk) -> list[DomainObject]:
     return found
 
 
+def _earliest(positions: Iterable[tuple[int, ...] | None]) -> tuple[int, ...] | None:
+    """Find the earliest owned position, ignoring items without one."""
+
+    return min(
+        (position for position in positions if position is not None), default=None
+    )
+
+
 def _emit(
-    emit: _Emit, value: _Value, *, at: str, key_path: list[str | dict[str, JsonValue]]
+    emit: _Emit, value: _Value, *, at: str, key_path: list[str | _ItemSegment]
 ) -> JsonValue:
     """Write a merged value out as JSON, and record its objects and strings.
 
@@ -756,33 +803,31 @@ def _emit(
             for name, child in value.properties.items()
         }
     if isinstance(value, _Array):
-        value.items = _sorted(value.items, emit=emit)
-        segments = _numbered(
-            [
-                _segment(item, index=index, rule=value.rule, emit=emit)
-                for index, item in enumerate(value.items)
-            ]
-        )
         return [
             _emit(emit, item, at=f"{at}/{index}", key_path=[*key_path, segment])
             for index, (item, segment) in enumerate(
-                zip(value.items, segments, strict=True)
+                zip(value.items, value.segments, strict=True)
             )
         ]
-    if isinstance(value, _String):
-        if value.text is not None:
-            emit.strings.append(
-                _string_record(value, at=at, places=emit.places, styles=emit.styles)
-            )
-            emit.texts.append((value.text, tuple(_value_citations(value, emit=emit))))
-        return value.text
-    text = _as_text(value.value)
-    if text is not None:
-        emit.texts.append((text, tuple(_value_citations(value, emit=emit))))
-    return value.value
+    scalar = value.text if isinstance(value, _String) else value.value
+    origins = value.origins + value.matched
+    for part in final_support(
+        origins, places=emit.places, portions=value.portions, value=scalar
+    ):
+        if isinstance(part, _Partial):
+            emit.partials.append((at, part))
+        else:
+            emit.support.append(part.model_copy(update={"pointer": at}))
+    if isinstance(value, _String) and value.text is not None:
+        emit.strings.append(
+            _string_record(value, at=at, places=emit.places, styles=emit.styles)
+        )
+    return scalar
 
 
-def _fill(root: _Value | None, *, schema: _Node) -> _Value | None:
+def _fill(
+    root: _Value | None, *, holders: Mapping[str, _Object], schema: _Node
+) -> _Value | None:
     """Give each property a record needs and no answer gave its empty value.
 
     Parameters
@@ -790,6 +835,8 @@ def _fill(root: _Value | None, *, schema: _Node) -> _Value | None:
     root
         The merged root, changed in place, or ``None`` when no answer fills
         anything.
+    holders
+        The merged records by final pointer.
     schema
         The domain schema in use.
 
@@ -800,7 +847,6 @@ def _fill(root: _Value | None, *, schema: _Node) -> _Value | None:
         it has one other than ``null``, else ``root``.
     """
 
-    holders = {} if root is None else _records(root, at="")
     for empty in empty_values(None if root is None else _json(root), schema=schema):
         if empty.holder is None or empty.name is None:
             root = _from_json(empty.value)
@@ -829,7 +875,8 @@ def _from_json(value: JsonValue) -> _Value:
             citations={},
             conflicts={},
             identifying={},
-            ordering={},
+            key=None,
+            ordering=None,
             properties={name: _from_json(child) for name, child in value.items()},
             window=_NO_WINDOW,
             windows=set(),
@@ -843,15 +890,13 @@ def _from_json(value: JsonValue) -> _Value:
     return _Plain(citations=(), value=value, window=_NO_WINDOW)
 
 
-def _groups(items: Sequence[_Value], *, rule: ArrayItems) -> list[list[int]]:
+def _groups(items: Sequence[_Value]) -> list[list[int]]:
     """Group the records of an array that are one item.
 
     Parameters
     ----------
     items
         The items, the kept ones first.
-    rule
-        What the array asks of its items.
 
     Returns
     -------
@@ -875,15 +920,13 @@ def _groups(items: Sequence[_Value], *, rule: ArrayItems) -> list[list[int]]:
     ...         citations={},
     ...         conflicts={},
     ...         identifying={},
-    ...         ordering={},
+    ...         key={"title": "Week 4 overview"},
+    ...         ordering=None,
     ...         properties={"title": title},
     ...         window=window,
     ...         windows={window},
     ...     )
-    >>> _groups(
-    ...     [card("section:a"), card("section:a"), card("section:b")],
-    ...     rule=ArrayItems(keys=("title",)),
-    ... )
+    >>> _groups([card("section:a"), card("section:a"), card("section:b")])
     [[0, 2], [1]]
     """
 
@@ -891,8 +934,8 @@ def _groups(items: Sequence[_Value], *, rule: ArrayItems) -> list[list[int]]:
     keyed: dict[str, list[_Group]] = {}
     for index, item in enumerate(items):
         key = (
-            _item_key(item, keys=rule.keys)
-            if isinstance(item, _Object) and rule.keys
+            canonical_json(item.key)
+            if isinstance(item, _Object) and item.key is not None
             else None
         )
         if isinstance(item, _Object) and key is not None:
@@ -938,37 +981,39 @@ def _holder_fill(
         cell or box holds every place, or when no place is given.
     """
 
-    if not references:
+    paths = [path for ref in references for path in places[ref].holders]
+    if not paths or not all(paths):
         return None
-    others = [
-        {holder for holder, _ in places[reference].holders}
-        for reference in references[1:]
-    ]
-    for holder, fill in places[references[0]].holders:
-        if all(holder in held for held in others):
-            return fill
-    return None
+    # A cell has one assembled fill, copied from its first source.
+    first, fill = paths[0][0]
+    if all(ref == first for ref in references):
+        return fill
+
+    common = set.intersection(*({key for key, _ in path} for path in paths))
+    if not common:
+        return None
+    # A shared ID is insufficient when two pieces reverse the nesting order.
+    orders = {tuple(key for key, _ in path if key in common) for path in paths}
+    if len(orders) != 1:
+        return None
+    order = orders.pop()
+    if len(order) != len(common):
+        return None
+    colors = {color for path in paths for key, color in path if key == order[0]}
+    return colors.pop() if len(colors) == 1 else None
 
 
 def _holds_records(value: _Array) -> bool:
-    """Tell whether an array holds a record.
+    """Tell whether an array contains a record at any depth."""
 
-    Parameters
-    ----------
-    value
-        The array.
-
-    Returns
-    -------
-    bool
-        Whether one of its items is an object.
-    """
-
-    return any(isinstance(item, _Object) for item in value.items)
+    return any(
+        isinstance(item, _Object) or (isinstance(item, _Array) and _holds_records(item))
+        for item in value.items
+    )
 
 
 def _identify(items: list[_Value], *, at: str, context: _Context) -> None:
-    """Find the identifying and ordering places of the items of an array of one answer.
+    """Collect candidate keys and keep identification separate from ordering.
 
     A place of an item can identify it when it is in one of the window's units or a
     heading unit of the window's context, and is not page furniture. Its ordering
@@ -978,31 +1023,28 @@ def _identify(items: list[_Value], *, at: str, context: _Context) -> None:
     ----------
     items
         The array's items. Each record is changed in place, and each verbatim string
-        is replaced by one with its ordering places.
+        is replaced by one with its ordering position.
     at
         The array's JSON Pointer in the answer.
     context
         What reading the answer needs.
     """
 
-    owned = [_item_places(item) for item in items]
-    counts = Counter(place for places in owned for place in places)
-    for index, (item, places) in enumerate(zip(items, owned, strict=True)):
-        able = {
-            place: None
-            for place in places
-            if _place_unit(place, places=context.places) in context.identifying
-        }
-        ordering = {
-            place: None
-            for place in places
-            if _place_unit(place, places=context.places) in context.units
-        }
+    for index, item in enumerate(items):
+        references = _item_places(item)
+        ordering = ordering_position(
+            places=context.places, references=references, units=context.units
+        )
         if isinstance(item, _Object):
-            item.identifying = {place: None for place in able if counts[place] == 1}
+            pointer = f"{at}/{index}"
+            item.identifying = dict.fromkeys(context.walk.identifying.get(pointer, ()))
+            if not item.identifying:
+                item.fallback = references
+            if pointer in context.walk.key_fields:
+                context.candidates[pointer] = item
             item.ordering = ordering
         elif isinstance(item, _String):
-            items[index] = replace(item, ordering=tuple(ordering))
+            items[index] = replace(item, ordering=ordering)
 
 
 def _in_order(references: Collection[str], *, places: Mapping[str, Place]) -> list[str]:
@@ -1024,51 +1066,43 @@ def _in_order(references: Collection[str], *, places: Mapping[str, Place]) -> li
     return sorted(references, key=lambda reference: places[reference].position)
 
 
-def _in_tables(places: Mapping[str, Place]) -> frozenset[str]:
-    """Give the places that are tables, table rows or table cells.
+def _index_records(
+    value: _Value, *, at: str, places: Mapping[str, Place]
+) -> dict[str, _Object]:
+    """Index the sorted records and fix each array's segments before filling.
 
     Parameters
     ----------
+    value
+        The merged value.
+    at
+        Its JSON Pointer.
     places
         Every place of ``document.json``, by reference.
 
     Returns
     -------
-    frozenset[str]
-        Each row and cell, whose reference holds ``/r``, and each unit that holds
-        one.
+    dict[str, _Object]
+        The records that can receive missing properties, by final pointer.
     """
 
-    parts = [place for place in places.values() if "/r" in place.id]
-    return frozenset(
-        [*(place.id for place in parts), *(place.within[0] for place in parts)]
-    )
-
-
-def _item_key(item: _Object, *, keys: Sequence[str]) -> str | None:
-    """Give the values of an item's key fields, for comparing items.
-
-    Parameters
-    ----------
-    item
-        The item.
-    keys
-        The array's key fields.
-
-    Returns
-    -------
-    str | None
-        The key fields' values in key form, as JSON; ``None`` when the item lacks
-        one.
-    """
-
-    if any(name not in item.properties for name in keys):
-        return None
-    return json.dumps(
-        [_key_form(_json(item.properties[name])) for name in keys],
-        ensure_ascii=False,
-        sort_keys=True,
-    )
+    found: dict[str, _Object] = {}
+    if isinstance(value, _Object):
+        found[at] = value
+        for name, child in value.properties.items():
+            found.update(
+                _index_records(child, at=f"{at}/{escape(name)}", places=places)
+            )
+    elif isinstance(value, _Array):
+        value.segments = _numbered(
+            [
+                _segment(item, index=index, places=places)
+                for index, item in enumerate(value.items)
+            ]
+        )
+        for index, item in enumerate(value.items):
+            found.update(_index_records(item, at=f"{at}/{index}", places=places))
+    return found
 
 
 def _item_places(item: _Value) -> dict[str, None]:
@@ -1116,8 +1150,8 @@ def _json(value: _Value) -> JsonValue:
     return value.value
 
 
-def _key_form(value: JsonValue) -> JsonValue:
-    r"""Give a key field's value in key form.
+def _key_form(value: str) -> str:
+    r"""Normalize a string inside a record key.
 
     Parameters
     ----------
@@ -1126,9 +1160,9 @@ def _key_form(value: JsonValue) -> JsonValue:
 
     Returns
     -------
-    JsonValue
+    str
         A string after NFC normalization, with each run of whitespace as one space and
-        none at the ends; any other value as it is.
+        none at the ends.
 
     Examples
     --------
@@ -1136,20 +1170,150 @@ def _key_form(value: JsonValue) -> JsonValue:
     'Grade 3'
     """
 
-    if not isinstance(value, str):
-        return value
     return _WHITESPACE.sub(" ", unicodedata.normalize("NFC", value)).strip()
 
 
-def _merge_items(items: list[_Value], *, rule: ArrayItems) -> list[_Value]:
+def _link_gap(
+    figure: str,
+    *,
+    owner: Placement | None,
+    places: Mapping[str, Place],
+    routes: Mapping[str, Placement],
+    source: tuple[str, Sequence[int]],
+) -> tuple[CoverageComponent, Placement] | None:
+    """Keep the source cell and both endpoints' placement failures together."""
+
+    cell, pages = source
+    target = places.get(figure)
+    picture = target if target and target.unit and target.unit.figure else None
+    route = routes.get(figure) if picture else None
+    endpoints = [p for p in (owner, route) if p is not None]
+    if any(p.outcome == "left_out" for p in endpoints):
+        return None
+
+    gap = CoverageComponent(
+        cell=cell,
+        component="figure_link",
+        pages=sorted(set(pages).union(picture.pages if picture else ())),
+        place=figure,
+    )
+    if picture is None:
+        # A missing picture has no node or window of its own. The table's
+        # mapping cannot place it, even when its ID names a different unit.
+        missing = tuple(
+            _Destination(
+                page_index=page,
+                path=None,
+                reason="The cell names a missing picture.",
+                status="not_placed",
+            )
+            for page in pages
+        )
+        route = Placement(
+            destinations=missing,
+            outcome="not_placed",
+            path=None,
+            reason=None,
+            section=owner.section if owner else None,
+            unit=owner.unit if owner else figure,
+        )
+        endpoints.append(route)
+    if not endpoints:
+        return None
+    failed = [p for p in endpoints if p.outcome != "placed"]
+    if not failed:
+        return gap, endpoints[-1]
+    destinations = tuple(piece for p in failed for piece in p.destinations)
+    return gap, replace(failed[0], destinations=destinations)
+
+
+def _link_gaps(
+    place: Place,
+    *,
+    credited: Mapping[str, list[CoverageSupport]],
+    places: Mapping[str, Place],
+    routes: Mapping[str, Placement],
+) -> list[tuple[CoverageComponent, Placement]]:
+    """Require each assembled edge unless either endpoint was deliberately excluded."""
+
+    unit = place.unit
+    if not unit or not unit.table:
+        return []
+    found = []
+    for i, row in enumerate(unit.table.rows):
+        for j, source in enumerate(row):
+            cell = f"{unit.id}/r{i}/c{j}"
+            for figure in dict.fromkeys(source.figures):
+                link = _link_gap(
+                    figure,
+                    owner=routes[unit.id],
+                    places=places,
+                    routes=routes,
+                    source=(cell, places[cell].pages),
+                )
+                if link is None:
+                    continue
+                _, route = link
+                if route.outcome == "placed" and any(
+                    part.component == "figure_link" and part.cell == cell
+                    for part in credited.get(figure, ())
+                ):
+                    continue
+                found.append(link)
+    return found
+
+
+def _merge_arrays(value: _Value) -> None:
+    """Order keys before grouping and other arrays after their parents join.
+
+    Each key field has already reached its final order when its record
+    joins a group. Visit only the remaining fields of that record.
+    """
+
+    if isinstance(value, _Object):
+        for name, child in value.properties.items():
+            if value.key is None or name not in value.key:
+                _merge_arrays(child)
+    elif isinstance(value, _Array):
+        if value.pending:
+            _merge_contributors(value)
+        elif value.rule.keys:
+            _prepare_keys(items=value.items, keys=value.rule.keys)
+        for item in value.items:
+            _merge_arrays(item)
+        value.items = _sorted(value.items)
+
+
+def _merge_contributors(kept: _Array) -> None:
+    """Combine the original arrays at one location in window order."""
+
+    arrays = [kept, *kept.pending]
+    kept.pending.clear()
+    if not any(_holds_records(array) for array in arrays):
+        for other in arrays[1:]:
+            kept.items = _combined(given=other.items, kept=kept.items)
+        return
+
+    # A nested record rules out multiset combination, but only the
+    # records directly in this array use its key.
+    rule = ArrayItems.common(
+        array.rule.keys
+        for array in arrays
+        if any(isinstance(item, _Object) for item in array.items)
+    )
+    items = [item for array in arrays for item in array.items]
+    if rule.keys:
+        _prepare_keys(items=items, keys=rule.keys)
+    kept.items = _merge_items(items)
+
+
+def _merge_items(items: list[_Value]) -> list[_Value]:
     """Merge the records of an array that are one item.
 
     Parameters
     ----------
     items
         The items, the kept ones first.
-    rule
-        What the array asks of its items.
 
     Returns
     -------
@@ -1157,23 +1321,15 @@ def _merge_items(items: list[_Value], *, rule: ArrayItems) -> list[_Value]:
         One item for each group of `_groups`, the group's first item with the others
         merged into it, in the order of the groups' first items. Items that one
         answer gives are never merged with each other. Items grouped by their key
-        fields are equal in key form there, so the first item's key values are kept
-        and the others' are not compared.
+        fields keep the first spelling of each key and the support from every
+        matching key.
     """
 
     merged = []
-    for group in _groups(items, rule=rule):
+    for group in _groups(items):
         base = items[group[0]]
         for index in group[1:]:
-            other = items[index]
-            if (
-                isinstance(other, _Object)
-                and rule.keys
-                and _item_key(other, keys=rule.keys) is not None
-            ):
-                for name in rule.keys:
-                    del other.properties[name]
-            _combine(base, other)
+            _combine(given=items[index], kept=base)
         merged.append(base)
     return merged
 
@@ -1189,15 +1345,17 @@ def _merge_objects(kept: _Object, given: _Object) -> None:
         The object another answer, or another item, gives.
     """
 
-    kept.citations.update(given.citations)
-    kept.identifying.update(given.identifying)
-    kept.ordering.update(given.ordering)
-    kept.windows.update(given.windows)
+    _merge_sources(given=given, kept=kept)
     for name, value in given.properties.items():
         if name not in kept.properties:
             kept.properties[name] = value
             continue
-        merged = _combine(kept.properties[name], value)
+        if kept.key is not None and name in kept.key:
+            kept.properties[name] = _with_support(
+                given=value, kept=kept.properties[name]
+            )
+            continue
+        merged = _combine(given=value, kept=kept.properties[name])
         if merged is None:
             kept.conflicts.setdefault(name, []).append(value)
         else:
@@ -1206,31 +1364,23 @@ def _merge_objects(kept: _Object, given: _Object) -> None:
         kept.conflicts.setdefault(name, []).extend(values)
 
 
-def _merged_rule(kept: _Array, given: _Array) -> ArrayItems:
-    """Tell how the items of two arrays merged at one location are told apart.
+def _merge_sources(*, given: _Object, kept: _Object) -> None:
+    """Keep the sources of both records, including matches inside a key.
 
-    Parameters
-    ----------
-    kept
-        The array kept.
-    given
-        The array another answer gives.
-
-    Returns
-    -------
-    ArrayItems
-        The rule of the one that holds a record when the other holds none. The kept
-        rule when both are told apart by the same key fields. Otherwise the items
-        are told apart by places.
+    A parent key fixes the positions of its nested records. Their own
+    identifiers still need the same ordered fields from every contributor.
+    Falling back to places here leaves the parent and its order intact.
     """
 
-    if not _holds_records(given):
-        return kept.rule
-    if not _holds_records(kept):
-        return given.rule
-    if kept.rule.keys and kept.rule.keys == given.rule.keys:
-        return kept.rule
-    return ArrayItems(by_places=True)
+    kept.citations.update(given.citations)
+    kept.identifying.update(given.identifying)
+    kept.fallback.update(given.fallback)
+    kept.ordering = _earliest((kept.ordering, given.ordering))
+    kept.windows.update(given.windows)
+    if kept.key is not None and (
+        given.key is None or tuple(kept.key) != tuple(given.key)
+    ):
+        kept.key = None
 
 
 def _null(value: _Value) -> bool:
@@ -1253,34 +1403,43 @@ def _null(value: _Value) -> bool:
     )
 
 
-def _numbered(segments: Sequence[dict[str, JsonValue]]) -> list[dict[str, JsonValue]]:
-    """Tell apart the items of one array that have the same key object.
+def _numbered(segments: Sequence[dict[str, JsonValue]]) -> list[_ItemSegment]:
+    """Distinguish repeated bases without overwriting user fields or sibling IDs.
 
     Parameters
     ----------
     segments
-        Each item's part of the key path, in the sorted array's order.
+        The base for every item, in final order.
 
     Returns
     -------
-    list[dict[str, JsonValue]]
-        The parts, each one that another item shares with ``"$n"`` added: its
-        position among the items that share it, from 1.
+    list[_ItemSegment]
+        One segment per item. Use a pair for the entire group if any
+        occurrence cannot safely use ``$n``.
 
     Examples
     --------
     >>> _numbered([{"$place": "u1"}, {"$index": 1}, {"$place": "u1"}])
     [{'$place': 'u1', '$n': 1}, {'$index': 1}, {'$place': 'u1', '$n': 2}]
+    >>> _numbered([{"$n": 1}, {"$n": 1}, {"$n": 2}])
+    [[{'$n': 1}, 1], [{'$n': 1}, 2], {'$n': 2}]
     """
 
-    counts = Counter(canonical_json(segment) for segment in segments)
-    seen: Counter[str] = Counter()
-    numbered = []
-    for segment in segments:
-        key = canonical_json(segment)
-        if counts[key] > 1:
-            seen[key] += 1
-        numbered.append(segment | {"$n": seen[key]} if counts[key] > 1 else segment)
+    groups: dict[str, list[int]] = {}
+    for index, base in enumerate(segments):
+        groups.setdefault(canonical_json(base), []).append(index)
+
+    numbered: list[_ItemSegment] = list(segments)
+    for positions in groups.values():
+        if len(positions) == 1:
+            continue
+        base = segments[positions[0]]
+        use_pair = "$n" in base or any(
+            canonical_json(base | {"$n": ordinal}) in groups
+            for ordinal in range(1, len(positions) + 1)
+        )
+        for ordinal, index in enumerate(positions, start=1):
+            numbered[index] = [base, ordinal] if use_pair else base | {"$n": ordinal}
     return numbered
 
 
@@ -1313,34 +1472,22 @@ def _object_citations(value: _Object, *, emit: _Emit) -> list[str]:
     return found
 
 
-def _ordering_unit(item: _Value, *, emit: _Emit) -> tuple[int, ...] | None:
-    """Give the position of an array item's ordering unit.
+def _ordering_unit(item: _Value) -> tuple[int, ...] | None:
+    """Use only the item's own places in the units its answers held.
 
-    Parameters
-    ----------
-    item
-        The item.
-    emit
-        What writing the value out has collected.
-
-    Returns
-    -------
-    tuple[int, ...] | None
-        The reading-order position of the earliest unit that holds one of the
-        item's ordering places, or with none, one of its citations. ``None`` for an
-        item that is neither an object nor a verbatim string, or that cites nothing.
+    Direct copies and quotes can occur inside arrays. A nested record
+    has its own places and cannot supply its parent's position.
     """
 
-    if not isinstance(item, _Object | _String):
-        return None
-    references = list(item.ordering) or _value_citations(item, emit=emit)
-    if not references:
-        return None
-    places = emit.places
-    return min(
-        places[_place_unit(reference, places=places)].position
-        for reference in references
-    )
+    if isinstance(item, _Object | _String):
+        return item.ordering
+    if isinstance(item, _Array):
+        return _earliest(
+            _ordering_unit(child)
+            for child in item.items
+            if not isinstance(child, _Object)
+        )
+    return None
 
 
 def _own_places(value: _Object) -> dict[str, None]:
@@ -1360,43 +1507,8 @@ def _own_places(value: _Object) -> dict[str, None]:
 
     found = dict(value.citations)
     for child in value.properties.values():
-        strings = child.items if isinstance(child, _Array) else [child]
-        for string in strings:
-            if isinstance(string, _String):
-                found.update(dict.fromkeys(string.citations))
+        found.update(dict.fromkeys(_string_places(child)))
     return found
-
-
-def _partly_cited(place: Place, *, coverage: _Coverage) -> bool:
-    """Tell whether a covering place has a word that no text citing it holds.
-
-    Parameters
-    ----------
-    place
-        The place.
-    coverage
-        What finding the uncited places needs.
-
-    Returns
-    -------
-    bool
-        Whether one of the place's words (`comparison_words`) is not part of the
-        joined words, in pre-order, of the texts that cite the place, a place inside
-        it or a place holding it.
-    """
-
-    related = [place.id, *place.within]
-    pending = list(coverage.children.get(place.id, ()))
-    while pending:
-        child = pending.pop()
-        related.append(child.id)
-        pending.extend(coverage.children.get(child.id, ()))
-    positions = sorted(
-        {position for found in related for position in coverage.citing.get(found, ())}
-    )
-    joined = "".join(coverage.forms[position] for position in positions)
-    words = comparison_words("\n".join(place.lines), markers=coverage.markers)
-    return any(word not in joined for word in words)
 
 
 def _place_group(item: _Value, *, groups: Sequence[_Group]) -> _Group | None:
@@ -1430,58 +1542,25 @@ def _place_group(item: _Value, *, groups: Sequence[_Group]) -> _Group | None:
     )
 
 
-def _place_unit(reference: str, *, places: Mapping[str, Place]) -> str:
-    """Give the unit a place is in.
+def _prepare_keys(*, items: Sequence[_Value], keys: tuple[str, ...]) -> None:
+    """Order each valid key's descendants before comparing the records.
 
-    Parameters
-    ----------
-    reference
-        The place, which is in ``document.json``.
-    places
-        Every place of ``document.json``, by reference.
-
-    Returns
-    -------
-    str
-        The unit's ID: the place itself for a unit, else the unit that holds it.
+    Wait for a common rule so arrays in a rejected candidate retain
+    their original merge order. Each accepted key belongs to one answer
+    here, even when several records will later contribute support.
     """
 
-    place = places[reference]
-    return place.within[0] if place.within else place.id
-
-
-def _printed_lines(sources: Sequence[Place]) -> StyledText:
-    """Give places' printed lines with their runs, as a quote of them is checked.
-
-    Parameters
-    ----------
-    sources
-        The places.
-
-    Returns
-    -------
-    StyledText
-        Their printed lines, in reading order, joined by line breaks. Each line keeps
-        its text's runs after the list marker that starts it, and a line that does
-        not end with its text has none.
-    """
-
-    lines = []
-    for place in sorted(sources, key=lambda place: place.position):
-        texts = place.texts if len(place.texts) == len(place.lines) else ()
-        for number, line in enumerate(place.lines):
-            printed = texts[number] if texts else None
-            if printed is None or not line.endswith(printed.text):
-                lines.append(StyledText(line))
-                continue
-            marker = StyledText(line[: len(line) - len(printed.text)])
-            lines.append(
-                StyledText.join(
-                    [marker, StyledText(runs=tuple(printed.styles), text=printed.text)],
-                    separator="",
-                )
+    for item in items:
+        if not isinstance(item, _Object) or not item.key_valid:
+            continue
+        for name in keys:
+            _merge_arrays(item.properties[name])
+        item.key = {
+            name: comparison_value(
+                strings=_key_form, value=_json(item.properties[name])
             )
-    return StyledText.join(lines, separator="\n")
+            for name in keys
+        }
 
 
 def _read(
@@ -1511,16 +1590,11 @@ def _read(
     found = context.walk.cited.get(at)
     if found is not None and found.kind != "object":
         return _resolve(found, context=context)
-    if at in context.walk.bad_forms:
-        return _String(
-            citations=(),
-            ordering=(),
-            runs=(),
-            text=None,
-            whole=None,
-            window=context.window,
-        )
     if isinstance(value, dict):
+        # A malformed wrapper has no resolved value. Keep bare scalars
+        # as submitted even when they cannot supply verbatim evidence.
+        if found is None and at in context.walk.bad_forms:
+            return _unresolved(context)
         own = tuple(
             reference
             for reference in dict.fromkeys(found.places if found is not None else ())
@@ -1530,14 +1604,16 @@ def _read(
             citations=dict.fromkeys(own),
             conflicts={},
             identifying={},
-            ordering={},
+            key=None,
+            ordering=None,
             properties={
                 name: _read(
                     child, at=f"{at}/{escape(name)}", context=context, holder=own
                 )
                 for name, child in value.items()
-                if name != context.cite
+                if name not in (context.cite, context.support)
             },
+            record=own,
             window=context.window,
             windows={context.window},
         )
@@ -1549,128 +1625,111 @@ def _read(
         _identify(items, at=at, context=context)
         return _Array(
             items=items,
+            record=holder,
             rule=context.walk.arrays.get(at, ArrayItems()),
             window=context.window,
         )
-    return _Plain(citations=holder, value=value, window=context.window)
+    return _Plain(
+        citations=holder,
+        origins=tuple(context.origins.get(at, ())),
+        value=value,
+        window=context.window,
+    )
 
 
-def _records(value: _Value, *, at: str) -> dict[str, _Object]:
-    """Map each object inside a value by its JSON Pointer.
+def _reading_string(cited: Cited, *, context: _Context) -> _String:
+    """Use the checked cell slices, including on replay of a saved answer."""
 
-    Parameters
-    ----------
-    value
-        The value.
-    at
-        Its JSON Pointer.
-
-    Returns
-    -------
-    dict[str, _Object]
-        Each object, the value included, by its JSON Pointer in the value's JSON as
-        `_json` gives it, in pre-order.
-    """
-
-    found: dict[str, _Object] = {}
-    if isinstance(value, _Object):
-        found[at] = value
-        for name, child in value.properties.items():
-            found.update(_records(child, at=f"{at}/{escape(name)}"))
-    elif isinstance(value, _Array):
-        for index, item in enumerate(value.items):
-            found.update(_records(item, at=f"{at}/{index}"))
-    return found
+    reading = cited.sequence
+    if reading is None or cited.reading is None:
+        return _unresolved(context)
+    table, _ = cited.reading
+    text = StyledText(text="")
+    portions = []
+    start = 0
+    for piece in reading.pieces:
+        source = context.places[piece.place(table)].texts[0]
+        part = StyledText(text=source.text, runs=tuple(source.styles)).slice(
+            end=piece.end, start=piece.start
+        )
+        text = StyledText.join([text, part], separator=piece.separator)
+        end = start + len(whitespace_free_form(piece.text))
+        portions.append((piece.place(table), range(start, end)))
+        start = end
+    # Pieces joined without a space can compose into one character.
+    # Keep their source ranges without assigning uncertain scalar offsets.
+    if start != len(whitespace_free_form(text.text)):
+        portions.clear()
+    return _String(
+        citations=cited.places,
+        ordering=None,
+        origins=tuple(
+            part
+            for piece in reading.pieces
+            for part in reading_support(
+                context.places[piece.place(table)],
+                end=piece.end,
+                page=piece.source.page_index,
+                start=piece.start,
+            )
+        ),
+        portions=tuple(portions),
+        reading=(table, reading),
+        runs=text.runs,
+        text=text.text,
+        whole=None,
+        window=context.window,
+    )
 
 
 def _resolve(cited: Cited, *, context: _Context) -> _String:
-    """Resolve a copy or a quote to its text.
+    """Resolve a copy or quote against the same printed positions as the check.
 
     Parameters
     ----------
     cited
         The copy or quote.
     context
-        What reading the answer needs.
+        The window's visible places.
 
     Returns
     -------
     _String
-        A copy's place's printed text, or ``None`` when the place is not in
-        ``document.json``, or a quote's text as given, with the places that are and
-        the text's runs. It copies a whole text when it is a copy of a place with one
-        printed text, or a quote of one such place that equals its text in the
-        comparison form.
+        The resolved text and its sources. An invalid reference, copy or quote
+        supplies no text, styles, citations or support.
     """
 
-    places = context.places
-    references = tuple(
-        reference for reference in dict.fromkeys(cited.places) if reference in places
-    )
-    sources = [places[reference] for reference in references]
-    single = (
-        sources[0].texts[0]
-        if len(sources) == 1 and len(sources[0].texts) == 1
-        else None
-    )
-    if cited.kind == "copy":
-        copied = (
-            StyledText.join(
-                [
-                    StyledText(runs=tuple(printed.styles), text=printed.text)
-                    for printed in sources[0].texts
-                ],
-                separator="\n",
-            )
-            if sources
-            else None
-        )
-        text = None if copied is None else copied.text
-        runs = () if copied is None else copied.runs
-        whole = single
+    if cited.reading is not None:
+        return _reading_string(cited, context=context)
+
+    source = cited.passage
+    if source is None or source.offsets is None:
+        return _unresolved(context)
+
+    references = tuple(dict.fromkeys(cited.places))
+    if cited.quote is None:
+        printed = source.parts[0].text
+        text = printed.text
+        runs = tuple(printed.styles)
     else:
         text = cited.quote
-        runs = (
-            tuple(quote_runs(text, source=_printed_lines(sources)))
-            if text and sources
-            else ()
-        )
-        whole = (
-            single
-            if single is not None
-            and len(set(cited.places)) == 1
-            and comparison_form(text or "", markers=context.markers)
-            == comparison_form(single.text, markers=context.markers)
-            else None
-        )
+        runs = source.runs
+
     return _String(
         citations=references,
-        ordering=(),
+        ordering=None,
+        origins=(
+            *verbatim_support(
+                source.offsets, copy=cited.quote is None, places=context.places
+            ),
+            *source.partials,
+        ),
+        portions=source.portions,
+        reading=None,
         runs=runs,
         text=text,
-        whole=whole,
+        whole=source.whole,
         window=context.window,
-    )
-
-
-def _same(value: JsonValue, other: JsonValue) -> bool:
-    """Tell whether two values are equal as JSON.
-
-    Parameters
-    ----------
-    value
-        A value.
-    other
-        Another value.
-
-    Returns
-    -------
-    bool
-        Whether their JSON, keys sorted, is the same.
-    """
-
-    return json.dumps(value, ensure_ascii=False, sort_keys=True) == json.dumps(
-        other, ensure_ascii=False, sort_keys=True
     )
 
 
@@ -1687,19 +1746,24 @@ def _same_item(item: _Value, other: _Value) -> bool:
     Returns
     -------
     bool
-        Whether they are equal as JSON and, when either is a verbatim string, both
-        are verbatim strings that cite the same places.
+        Whether their JSON values match and each verbatim string has
+        the same cited places at the corresponding position.
     """
 
+    if isinstance(item, _Array) and isinstance(other, _Array):
+        return len(item.items) == len(other.items) and all(
+            _same_item(item=left, other=right)
+            for left, right in zip(item.items, other.items, strict=True)
+        )
     places = [
         frozenset(found.citations) if isinstance(found, _String) else None
         for found in (item, other)
     ]
-    return places[0] == places[1] and _same(_json(item), _json(other))
+    return places[0] == places[1] and same_json(other=_json(other), value=_json(item))
 
 
 def _segment(
-    item: _Value, *, index: int, rule: ArrayItems, emit: _Emit
+    item: _Value, *, index: int, places: Mapping[str, Place]
 ) -> dict[str, JsonValue]:
     """Give an array item's part of the key path.
 
@@ -1709,15 +1773,13 @@ def _segment(
         The item.
     index
         Its place in the sorted array.
-    rule
-        What the array asks of its items.
-    emit
-        What writing the value out has collected.
+    places
+        Every place of ``document.json``, by reference.
 
     Returns
     -------
     dict[str, JsonValue]
-        The item's key fields in key form. For an item told apart by places,
+        The key used to group this item if it had one. Otherwise,
         ``{"$place": <its earliest identifying place>}``, else ``{"$place": <its
         earliest own place>}``. ``{"$index": <n>}`` for an item with no place or
         that is not an object.
@@ -1725,23 +1787,19 @@ def _segment(
 
     if not isinstance(item, _Object):
         return {"$index": index}
-    if rule.keys and all(name in item.properties for name in rule.keys):
-        return {name: _key_form(_json(item.properties[name])) for name in rule.keys}
-    found = _in_order(item.identifying, places=emit.places) or _in_order(
-        _own_places(item), places=emit.places
-    )
+    if item.key is not None:
+        return item.key
+    found = _in_order(item.identifying or item.fallback, places=places)
     return {"$place": found[0]} if found else {"$index": index}
 
 
-def _sorted(items: Sequence[_Value], *, emit: _Emit) -> list[_Value]:
+def _sorted(items: Sequence[_Value]) -> list[_Value]:
     """Sort an array's items by their ordering units in reading order.
 
     Parameters
     ----------
     items
         The items, in merge order.
-    emit
-        What writing the value out has collected.
 
     Returns
     -------
@@ -1755,13 +1813,37 @@ def _sorted(items: Sequence[_Value], *, emit: _Emit) -> list[_Value]:
         order.
     """
 
-    units = [_ordering_unit(item, emit=emit) for item in items]
+    units = [_ordering_unit(item) for item in items]
     key = next((unit for unit in units if unit is not None), ())
     keys: list[tuple[int, ...]] = []
     for unit in units:
         key = key if unit is None else unit
         keys.append(key)
     return [items[index] for index in sorted(range(len(items)), key=keys.__getitem__)]
+
+
+def _string_citations(value: _String, *, places: Mapping[str, Place]) -> list[Citation]:
+    """Limit a reading's citations to the actual pages of its contributing pieces."""
+
+    if value.reading is None:
+        return _citations(_in_order(value.citations, places=places), places=places)
+    table, reading = value.reading
+    pages: dict[str, set[int]] = {}
+    for piece in reading.pieces:
+        pages.setdefault(piece.place(table), set()).add(piece.source.page_index)
+    return [
+        Citation(pages=sorted(indices), place=place) for place, indices in pages.items()
+    ]
+
+
+def _string_places(value: _Value) -> Iterator[str]:
+    """Give the resolved strings' citations through arrays up to the next record."""
+
+    if isinstance(value, _String):
+        yield from value.citations
+    elif isinstance(value, _Array):
+        for item in value.items:
+            yield from _string_places(item)
 
 
 def _string_record(
@@ -1790,7 +1872,7 @@ def _string_record(
 
     whole = value.whole
     record = DomainString(
-        citations=_citations(_in_order(value.citations, places=places), places=places),
+        citations=_string_citations(value, places=places),
         fill=None,
         plain=whole.plain if whole else None,
         plain_styles=[],
@@ -1817,55 +1899,79 @@ def _string_record(
     )
 
 
-def _uncited(place: Place, *, coverage: _Coverage) -> list[tuple[Place, bool]]:
-    """List the uncited places of a unit, or of a part of one, and those cited in part.
+def _supplied(value: _Value) -> bool:
+    """Tell whether a key contains only values supplied before the fill.
 
     Parameters
     ----------
-    place
-        The unit or part.
-    coverage
-        What finding the uncited places needs.
+    value
+        A key field or one of its descendants.
 
     Returns
     -------
-    list[tuple[Place, bool]]
-        Each place listed, with whether it is cited in part. For a covering place,
-        the place when it is cited in part, else nothing. For a place that holds no
-        covering place, the place. Else the places listed among its parts, in
-        reading order. Places with no printed text are left out.
+    bool
+        True for a supplied value, including an explicit null or empty array,
+        unless a copy or quote failed or the fill added a value inside it.
     """
 
-    if place.id in coverage.covering:
-        return [(place, True)] if _partly_cited(place, coverage=coverage) else []
-    if place.id not in coverage.touched:
-        return [(place, False)] if place.texts else []
-    return [
-        found
-        for child in coverage.children.get(place.id, ())
-        for found in _uncited(child, coverage=coverage)
-    ]
+    if value.window == _NO_WINDOW:
+        return False
+    if isinstance(value, _String):
+        return value.text is not None
+    if isinstance(value, _Object):
+        return all(_supplied(child) for child in value.properties.values())
+    if isinstance(value, _Array):
+        return all(_supplied(child) for child in value.items)
+    return True
 
 
-def _unit_ids(units: Sequence[str], *, places: Mapping[str, Place]) -> frozenset[str]:
-    """Give the units of a window that are in ``document.json`` and not page furniture.
+def _unresolved(context: _Context) -> _String:
+    """Keep a failed form from supplying text or citations during merge."""
 
-    Parameters
-    ----------
-    units
-        The units' IDs.
-    places
-        Every place of ``document.json``, by reference.
-
-    Returns
-    -------
-    frozenset[str]
-        The IDs of the units of the reading flow among them.
-    """
-
-    return frozenset(
-        unit for unit in units if unit in places and not places[unit].furniture
+    return _String(
+        citations=(),
+        ordering=None,
+        reading=None,
+        runs=(),
+        text=None,
+        whole=None,
+        window=context.window,
     )
+
+
+def _unresolved_gaps(
+    document: DocumentFile,
+    *,
+    places: Mapping[str, Place],
+    routes: Mapping[str, Placement],
+) -> dict[str, list[tuple[CoverageComponent, Placement]]]:
+    """Keep an omitted cell's picture link open even if the picture is cited."""
+
+    gaps: dict[str, list[tuple[CoverageComponent, Placement]]] = {}
+    for table, cell, link in unresolved_links(document):
+        missing = _link_gap(
+            link.figure,
+            owner=routes.get(table) if table is not None else None,
+            places=places,
+            routes=routes,
+            source=(cell, [link.source.page_index]),
+        )
+        if missing is not None:
+            _, route = missing
+            gaps.setdefault(route.unit, []).append(missing)
+    return gaps
+
+
+def _validate_keys(value: _Value, *, context: _Context) -> None:
+    """Check the resolved keys of one original answer before merging or filling."""
+
+    if not context.candidates:
+        return
+    for at in context.walk.resolved_keys(_json(value)):
+        item = context.candidates[at]
+        item.key_valid = all(
+            _supplied(item.properties[name]) for name in context.walk.key_fields[at]
+        )
 
 
 def _value_citations(value: _Value, *, emit: _Emit) -> list[str]:
@@ -1892,6 +1998,42 @@ def _value_citations(value: _Value, *, emit: _Emit) -> list[str]:
     return _in_order(value.citations, places=emit.places)
 
 
+def _with_support(*, given: _Value, kept: _Value) -> _Value:
+    """Carry support between values the merge has already matched.
+
+    A matched key or array item can contain nested values. Follow the matched
+    structure so each contribution stays with its scalar. For a key,
+    both sides are already in their final order. Ordinary arrays still
+    need the positions from all matching strings.
+    """
+
+    if isinstance(kept, _String) and isinstance(given, _String):
+        kept = replace(kept, ordering=_earliest((kept.ordering, given.ordering)))
+    if isinstance(kept, _Plain | _String) and isinstance(given, _Plain | _String):
+        known = kept.origins + kept.matched
+        extra = tuple(
+            part for part in given.origins + given.matched if part not in known
+        )
+        # Two quotes can share a heading and end on different lines.
+        # A shared source range appears once in support, but its position
+        # in each quote must survive independently of that deduplication.
+        portions = tuple(dict.fromkeys(kept.portions + given.portions))
+        if extra or portions != kept.portions:
+            return replace(kept, matched=kept.matched + extra, portions=portions)
+    elif isinstance(kept, _Array) and isinstance(given, _Array):
+        kept.items = [
+            _with_support(given=right, kept=left)
+            for left, right in zip(kept.items, given.items, strict=True)
+        ]
+    elif isinstance(kept, _Object) and isinstance(given, _Object):
+        _merge_sources(given=given, kept=kept)
+        for name, child in given.properties.items():
+            kept.properties[name] = _with_support(
+                given=child, kept=kept.properties[name]
+            )
+    return kept
+
+
 @dataclass(frozen=True)
 class MergedAnswers:
     """The kept window answers merged into ``domain.json``'s content.
@@ -1900,10 +2042,6 @@ class MergedAnswers:
     ----------
     conflicts
         Each field that answers gave different values.
-    covering
-        Each place that counts toward coverage: each place a verbatim string of
-        ``value`` cites, and each place an object cites that is not a table, a table
-        row or a table cell.
     issues
         A ``values_differ`` issue for each conflict, then a ``domain_invalid`` issue
         for each part of ``value`` that fails validation against the schema.
@@ -1911,10 +2049,8 @@ class MergedAnswers:
         Each object of ``value``, in pre-order.
     strings
         Each verbatim string of ``value``, in pre-order.
-    texts
-        Each string and number of ``value`` as text, in pre-order, with the places
-        that cite it: a verbatim string's own citations, any other value's holding
-        object's own citations.
+    support
+        Source components of surviving values at their final pointers.
     value
         The domain schema filled with the document's content and the empty values
         of required properties no answer gave; ``None`` when no answer fills
@@ -1922,89 +2058,66 @@ class MergedAnswers:
     """
 
     conflicts: list[MergeConflict]
-    covering: frozenset[str]
     issues: list[ReviewIssue]
     objects: list[DomainObject]
     strings: list[DomainString]
-    texts: list[tuple[str, tuple[str, ...]]]
+    support: list[CoverageSupport]
     value: JsonValue
 
 
-def coverage_sections(  # noqa: PLR0913 - each input coverage is found from
+def coverage_sections(
     document: DocumentFile,
     *,
-    covering: Collection[str],
-    markers: Sequence[str],
     placements: Sequence[Placement],
     places: Mapping[str, Place],
-    texts: Sequence[tuple[str, Sequence[str]]],
+    support: Sequence[CoverageSupport],
     windows: Sequence[Window],
 ) -> list[CoverageSection]:
-    """List the places of the reading flow that ``domain.json`` cites not or in part.
-
-    Parameters
-    ----------
-    document
-        The contents of ``document.json``.
-    covering
-        Each place that counts toward coverage, from `MergedAnswers.covering`.
-    markers
-        The list markers ``document.json`` records, from `entry_markers`.
-    placements
-        Where each unit of the reading flow goes, from `place_units`.
-    places
-        Every place of ``document.json``, by reference, from `document_places`.
-    texts
-        Each string and number of ``domain.json``'s ``value`` with the places that
-        cite it, in pre-order, from `MergedAnswers.texts`.
-    windows
-        The windows sent, from `make_windows`.
-
-    Returns
-    -------
-    list[CoverageSection]
-        Each section with listed places, by its heading unit's place in reading
-        order, then the text before the first heading. A covering unit is listed
-        when it is cited in part. For any other unit, the unit is listed when
-        nothing in it is covering, else its entries, rows and cells by the same
-        rule.
-    """
+    """List gaps in source order, including every unsupported cell and link."""
 
     window_of = {unit: window.id for window in windows for unit in window.units}
-    children: dict[str, list[Place]] = {}
-    touched = set()
-    for place in sorted(places.values(), key=lambda found: found.position):
-        if place.within:
-            children.setdefault(place.within[-1], []).append(place)
-        if place.id in covering:
-            touched.update([place.id, *place.within])
-    citing: dict[str, list[int]] = {}
-    for position, (_, references) in enumerate(texts):
-        for reference in references:
-            citing.setdefault(reference, []).append(position)
-    coverage = _Coverage(
-        children=children,
-        citing=citing,
-        covering=covering,
-        forms=["".join(comparison_words(text, markers=markers)) for text, _ in texts],
-        markers=markers,
-        touched=touched,
-    )
+    routes = {route.unit: route.for_coverage() for route in placements}
+    unresolved = _unresolved_gaps(document=document, places=places, routes=routes)
+    credited: dict[str, list[CoverageSupport]] = {}
+    for item in support:
+        credited.setdefault(item.place, []).append(item)
+
     listed: dict[str | None, list[CoveragePlace]] = {}
-    for placement in placements:
-        unit = places.get(placement.unit)
-        if unit is None:
+    for place in places.values():
+        if place.furniture:
             continue
-        found = _uncited(unit, coverage=coverage)
-        if found:
-            listed.setdefault(placement.section, []).extend(
+        unit = place.within[0] if place.within else place.id
+        placement = routes[unit]
+        parts = credited.get(place.id, []) if placement.outcome == "placed" else []
+        for gap in unsupported(place, support=parts):
+            listed.setdefault(placement.section, []).append(
                 _coverage_place(
-                    place,
-                    partly=partly,
+                    gap,
+                    partly=bool(parts),
                     placement=placement,
-                    window=window_of.get(placement.unit),
+                    text=place.text,
+                    window=window_of.get(unit),
                 )
-                for place, partly in found
+            )
+        links = _link_gaps(place, credited=credited, places=places, routes=routes)
+        links.extend(unresolved.pop(place.id, ()))
+        for gap, route in links:
+            listed.setdefault(route.section, []).append(
+                _coverage_place(
+                    gap,
+                    partly=bool(credited.get(gap.place)),
+                    placement=route,
+                    text="",
+                    window=window_of.get(route.unit),
+                )
+            )
+    # A page cell can lose both its table and its picture during assembly.
+    for links in unresolved.values():
+        for gap, route in links:
+            listed.setdefault(route.section, []).append(
+                _coverage_place(
+                    gap, partly=False, placement=route, text="", window=None
+                )
             )
     order = {unit.id: index for index, unit in enumerate(document.units)}
     headings = heading_paths(document)
@@ -2025,7 +2138,6 @@ def coverage_sections(  # noqa: PLR0913 - each input coverage is found from
 def merge_answers(
     answers: Sequence[tuple[Window, JsonValue]],
     *,
-    markers: Sequence[str],
     places: Mapping[str, Place],
     schema: _Node,
     styles: bool,
@@ -2037,8 +2149,6 @@ def merge_answers(
     answers
         Each window and the ``value`` of its kept answer, in window order. A ``None``
         value fills nothing.
-    markers
-        The list markers ``document.json`` records, from `entry_markers`.
     places
         Every place of ``document.json``, by reference, from `document_places`.
     schema
@@ -2055,31 +2165,43 @@ def merge_answers(
     """
 
     cite = citation_property(schema)
+    support = support_property(schema)
     root: _Value | None = None
     root_values: list[_Value] = []
     for window, value in answers:
         if value is None:
             continue
+        allowed = local_places(window, places=places)
+        walk = walk_answer(places=allowed, schema=schema, styles=styles, value=value)
+        origins = contributions(
+            walk, cite=cite, infer=True, name=support, places=allowed
+        )
         context = _Context(
             cite=cite,
-            identifying=_unit_ids([*window.units, *window.context], places=places),
-            markers=markers,
-            places=places,
+            origins=origins.values,
+            places=allowed,
+            support=support,
             units=frozenset(window.units),
-            walk=walk_answer(value, schema=schema),
+            walk=walk,
             window=window.id,
         )
         given = _read(value, at="", context=context, holder=())
-        merged = given if root is None else _combine(root, given)
+        _validate_keys(context=context, value=given)
+        merged = given if root is None else _combine(given=given, kept=root)
         if merged is None:
             root_values.append(given)
         else:
             root = merged
-    root = _fill(root, schema=schema)
+    holders = {}
+    if root is not None:
+        _merge_arrays(root)
+        holders = _index_records(root, at="", places=places)
+    root = _fill(holders=holders, root=root, schema=schema)
     emit = _Emit(places=places, styles=styles)
     merged = None
     if root is not None:
         merged = _emit(emit, root, at="", key_path=[])
+        emit.support.extend(split_support(emit.partials, places=places))
     conflicts = _conflicts(emit, root=root, root_values=root_values)
     validation = validate_value(merged, schema=schema)
     objects = _domain_objects(emit, walk=validation)
@@ -2097,22 +2219,12 @@ def merge_answers(
         )
         for problem in validation.problems
     ]
-    tables = _in_tables(places)
-    covering = {
-        citation.place for record in emit.strings for citation in record.citations
-    } | {
-        citation.place
-        for record in objects
-        for citation in record.citations
-        if citation.place not in tables
-    }
     return MergedAnswers(
         conflicts=conflicts,
-        covering=frozenset(covering),
         issues=[*map(_conflict_issue, conflicts), *invalid],
         objects=objects,
         strings=emit.strings,
-        texts=emit.texts,
+        support=emit.support,
         value=merged,
     )
 

@@ -93,6 +93,7 @@
   "pause": true,
   "pdf": "document.pdf",
   "plain_text": true,
+  "recover_obscured": false,
   "schema": null,
   "schema_only": false,
   "styles": false,

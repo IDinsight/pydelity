@@ -422,6 +422,7 @@ def _plan_pages(
             kind="table",
             table={
                 "header_rows": 1,
+                "readings": [],
                 "rows": [
                     [
                         {
@@ -1394,6 +1395,7 @@ def test_a_repeated_item_the_earlier_page_did_not_print_fails_repeats(
 ) -> None:
     """Naming the Arabic sentence as a repeat of the table's title fails ``repeats``.
 
+    It comes after the continuation starts, and its text is not on the earlier page.
     The repeated title itself, whose text holds the earlier title, passes.
     """
 
@@ -1405,6 +1407,15 @@ def test_a_repeated_item_the_earlier_page_did_not_print_fails_repeats(
     assert failures == _NO_FAILURES | {
         "repeats": [
             CheckFailure(
+                details={"item": "p0004-004", "later_item": "p0004-003"},
+                left_because=None,
+                message="repeats: piece 1 (p0003-003 to p0004-003) names p0004-004 as "
+                "a repeated item, but it follows p0004-003. Repeated items must come "
+                "before the continuation starts",
+                page_index=4,
+                strict=True,
+            ),
+            CheckFailure(
                 details={"item": "p0004-004"},
                 left_because=None,
                 message="repeats: piece 1 (p0003-003 to p0004-003) names p0004-004 as "
@@ -1412,7 +1423,7 @@ def test_a_repeated_item_the_earlier_page_did_not_print_fails_repeats(
                 "page",
                 page_index=4,
                 strict=False,
-            )
+            ),
         ]
     }
 

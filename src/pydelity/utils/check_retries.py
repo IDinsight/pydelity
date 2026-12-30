@@ -22,34 +22,109 @@ The message that sends an answer back lists its strict failures and its failures
 that were not on the answer before. A non-strict failure the model gives again is not
 listed again.
 
-A kept answer's failures are marked. ``model_kept``: the failure is not strict and
-was on the answer before. ``retries_ran_out``: any other failure, which stays on a
-kept answer only when no retries were left.
+The live rule marks a repeated non-strict failure ``model_kept``. Other
+failures can remain only at the retry limit and receive ``retries_ran_out``.
+A local check on retained work records new findings as ``rechecked``.
 """
 
 # Standard Library
 import json
+import re
 
+from collections import Counter, deque
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol, Self
 
 # Third Party Library
 from loguru import logger
-from pydantic_ai import RunContext
+from pydantic import TypeAdapter, ValidationError
+from pydantic_ai import AgentRunResult, RunContext
 
 # Package Library
-from pydelity.review import CheckFailure
+from pydelity.review import CheckFailure, IssueName, LeftBecause
+from pydelity.utils.fingerprints import fingerprint
+
+if TYPE_CHECKING:
+    # Package Library
+    from pydelity.extracting.schemas import PageVerification
+    from pydelity.surveying.schemas import SurveyVerification
+
+# Only structured evidence identifies a failure. Extra descriptions and
+# diagnostic values may change when a check is run again.
+_FAILURE_DETAILS = frozenset(
+    {
+        "artifacts",
+        "atoms",
+        "before_first_heading",
+        "cell",
+        "container",
+        "earlier",
+        "earlier_page_index",
+        "entry",
+        "field",
+        "id",
+        "item",
+        "item_ref",
+        "items",
+        "kind",
+        "later",
+        "later_item",
+        "other",
+        "page_count",
+        "pages",
+        "parent",
+        "part",
+        "path",
+        "places",
+        "pointer",
+        "position",
+        "proposed",
+        "ref",
+        "reference",
+        "repeated_line_id",
+        "row",
+        "section",
+        "unit",
+        "units",
+        "window",
+    }
+)
+
+# Only the project's check names can appear in diagnostic output.
+_ISSUE_NAME = TypeAdapter(IssueName)
+
+# Extract only generated locations. A caller's full label may carry data.
+_LOCATION = re.compile(
+    r"Projection window (?:section:u-p[0-9]{4,}-[0-9]{3,}|before_first_heading)"
+    r"(?:#[0-9]+)?|Projection window [0-9]+ of [0-9]+"
+    r"|Page [0-9]+|Break after page [0-9]+"
+    r"|Chain (?:u-p[0-9]{4,}-[0-9]{3,} )?across pages [0-9]+ to [0-9]+"
+    r"|Plain versions, batch [0-9]+ of [0-9]+"
+    r"|Survey|The survey verifier|Domain schema|Outline|Translation"
+)
 
 # What makes two failures the same: the check's name, the page index and the
 # details as canonical JSON.
 type _Key = tuple[str, int | None, str]
+
+# A local check can distinguish causes that share the live retry key.
+type _MarkKey = tuple[_Key, bool, str | None]
 
 # What the rule decided about one answer. ``accepted``: it fails no check.
 # ``model_kept``: it gives only non-strict failures the model was told about, so it
 # is kept. ``retries_ran_out``: it fails a check on the last allowed attempt, so it
 # is kept. ``sent_back``: it goes back to the model.
 type Outcome = Literal["accepted", "model_kept", "retries_ran_out", "sent_back"]
+
+
+@dataclass(frozen=True)
+class _Attempt:
+    """The validator's actual retry position when it kept an answer."""
+
+    last: bool
+    number: int
+    retries: int
 
 
 class _Checked(Protocol):
@@ -62,6 +137,90 @@ class _Checked(Protocol):
     @property
     def name(self) -> str:
         """The check's name."""
+
+
+class _Disposition(Protocol):
+    """The part of a review that identifies which answer supplied a result."""
+
+    @property
+    def correction_applied(self) -> bool:
+        """Whether the review replaced the original."""
+
+
+class _RecordedCheck(_Checked, Protocol):
+    """A check saved with an original or a selected answer."""
+
+    @property
+    def attempts(self) -> int:
+        """The number of answers from the model that supplied this one."""
+
+    def model_copy(self, *, update: dict[str, object]) -> Self:
+        """Copy the check with the current findings."""
+
+    @property
+    def passed(self) -> bool:
+        """Whether the check found no failures."""
+
+
+def _check_results(
+    *,
+    attempts: int,
+    checks: Sequence[_RecordedCheck],
+    names: tuple[str, ...],
+    retries: int | None = None,
+) -> None:
+    """Require a complete set of checks for one answer.
+
+    Only an original has a producer retry limit. A joined survey can cover
+    several calls and a selected answer can come from a correction.
+    """
+
+    if tuple(check.name for check in checks) != names:
+        raise ValueError("The answer needs each check once in order.")
+    if any(
+        check.attempts != attempts or check.passed == bool(check.failures)
+        for check in checks
+    ):
+        raise ValueError("The check results disagree with the answer.")
+    if retries is None:
+        return
+
+    if not 1 <= attempts <= retries + 1:
+        raise ValueError("The original attempt count is outside its retry limit.")
+    for check in checks:
+        for failure in check.failures:
+            if failure.left_because == "model_kept":
+                if failure.strict or attempts == 1:
+                    raise ValueError("Only a repeated non-strict failure can be kept.")
+            elif failure.left_because != "retries_ran_out" or attempts != retries + 1:
+                raise ValueError("The original failure needs a valid retry decision.")
+
+
+def _covered[NameT: str](
+    *, exhausted_strict: Sequence[str], failures: Mapping[NameT, Sequence[CheckFailure]]
+) -> bool:
+    """Require a separate live occurrence for each current strict failure."""
+
+    return Counter(_strict_digests(failures)) <= Counter(exhausted_strict)
+
+
+def _kept_attempts(
+    *,
+    attempts: int,
+    retries: int,
+    verification: "PageVerification | SurveyVerification | None",
+) -> int:
+    """Return the attempt count of the model that supplied the selected answer."""
+
+    if verification is None:
+        return attempts
+    if not 1 <= verification.attempts <= retries + 1:
+        raise ValueError("The review attempt count is outside its retry limit.")
+    if verification.correction_applied:
+        if verification.verdict.corrected is None or verification.correction_failures:
+            raise ValueError("An applied correction needs a complete passing answer.")
+        return verification.attempts
+    return attempts
 
 
 def _key(name: str, failure: CheckFailure) -> _Key:
@@ -85,6 +244,80 @@ def _key(name: str, failure: CheckFailure) -> _Key:
         failure.details, ensure_ascii=False, separators=(",", ":"), sort_keys=True
     )
     return name, failure.page_index, details
+
+
+def _log_failures[NameT: str](failures: Mapping[NameT, Sequence[CheckFailure]]) -> None:
+    """Count failures by check and page without reading their evidence.
+
+    Parameters
+    ----------
+    failures
+        The failures of one attempt, grouped by check.
+    """
+
+    for name, listed in failures.items():
+        if not listed:
+            continue
+        try:
+            check = _ISSUE_NAME.validate_python(name)
+        except ValidationError:
+            check = "unknown"
+        for index, count in Counter(f.page_index for f in listed).items():
+            logger.debug(
+                "  {check}{page} failures: {count}",
+                check=check,
+                count=count,
+                page="" if index is None else f" on page {index + 1}",
+            )
+
+
+def _strict_digests[NameT: str](
+    failures: Mapping[NameT, Sequence[CheckFailure]],
+) -> list[str]:
+    """Identify strict occurrences independently of prose and reporting order.
+
+    The same cause can occur twice at one location. Sorting retains both
+    occurrences so each can cover only one finding on a later check.
+    """
+
+    return sorted(
+        fingerprint(
+            {
+                "check": name,
+                "condition": failure._condition,
+                "details": {
+                    key: value
+                    for key, value in failure.details.items()
+                    if key in _FAILURE_DETAILS
+                },
+                "page_index": failure.page_index,
+            }
+        )
+        for name, listed in failures.items()
+        for failure in listed
+        if failure.strict
+    )
+
+
+def _valid_exhaustion(
+    *, attempts: int, check_retries: int, exhausted_strict: list[str]
+) -> bool:
+    """Check a matched producer's terminal record before considering its review.
+
+    An explicit empty list records that the producer exhausted no strict failures.
+    """
+
+    if type(attempts) is not int or type(check_retries) is not int:
+        return False
+    limit = check_retries + 1
+    if not 1 <= attempts <= limit or not isinstance(exhausted_strict, list):
+        return False
+    if not exhausted_strict:
+        return True
+    return attempts == limit and all(
+        isinstance(digest, str) and re.fullmatch("sha256:[0-9a-f]{64}", digest)
+        for digest in exhausted_strict
+    )
 
 
 def failure_groups[NameT: str](
@@ -149,25 +382,32 @@ def failure_groups[NameT: str](
 
 
 def mark_kept[NameT: str](
-    failures: Mapping[NameT, Sequence[CheckFailure]], *, saved: Sequence[_Checked]
+    failures: Mapping[NameT, Sequence[CheckFailure]],
+    *,
+    review: _Disposition | None = None,
+    saved: Sequence[_Checked],
 ) -> dict[NameT, list[CheckFailure]]:
-    """Mark the failures found again on a kept answer, such as one loaded from a file.
+    """Describe the findings on an answer already selected for use.
 
-    Each failure takes the mark of the same failure in ``saved``. Any other failure
-    is marked ``retries_ran_out``, as the rule marks a failure that was not on the
-    answer before.
+    Each saved occurrence supplies at most one mark. A local check can find
+    another problem without the model having seen it. This function labels
+    retained work only. Producer eligibility requires the live strict record.
 
     Parameters
     ----------
     failures
-        Each check's failures on the kept answer, from running the checks again.
+        The findings from the current checks.
+    review
+        The review of the original, when marking the selected answer. An
+        applied correction cannot inherit the producer's retry decisions.
     saved
-        Each check's result as the answer's file saved it, with its marks.
+        The original checks, or an empty sequence for a local result.
+        When rechecking a correction itself, use only its own saved failures.
 
     Returns
     -------
     dict[NameT, list[CheckFailure]]
-        The failures, each with its mark, in check order.
+        Copies in check order with the reason for each finding.
 
     Examples
     --------
@@ -185,25 +425,38 @@ def mark_kept[NameT: str](
     >>> marked["containers"][0].left_because
     'model_kept'
     >>> mark_kept({"containers": [failure]}, saved=[])["containers"][0].left_because
-    'retries_ran_out'
+    'rechecked'
     """
 
-    marks = {
-        _key(check.name, failure): failure.left_because
-        for check in saved
-        for failure in check.failures
-    }
-    return {
-        name: [
-            failure.model_copy(
-                update={
-                    "left_because": marks.get(_key(name, failure)) or "retries_ran_out"
-                }
+    if review is not None and review.correction_applied:
+        saved = ()
+
+    marks: dict[_MarkKey, deque[LeftBecause]] = {}
+    for check in saved:
+        for failure in check.failures:
+            reason = failure.left_because
+            if reason is None or (reason == "model_kept" and failure.strict):
+                continue
+            key = (
+                _key(failure=failure, name=check.name),
+                failure.strict,
+                failure._condition,
             )
-            for failure in listed
-        ]
-        for name, listed in failures.items()
-    }
+            marks.setdefault(key, deque()).append(reason)
+
+    marked: dict[NameT, list[CheckFailure]] = {}
+    for name, listed in failures.items():
+        marked[name] = []
+        for failure in listed:
+            location = _key(failure=failure, name=name)
+            previous = marks.get((location, failure.strict, failure._condition))
+            if not previous and failure._condition is not None:
+                # Serialized checks omit the private condition. They can supply
+                # a display label but never authorize reuse of a strict failure.
+                previous = marks.get((location, failure.strict, None))
+            reason = previous.popleft() if previous else "rechecked"
+            marked[name].append(failure.model_copy(update={"left_because": reason}))
+    return marked
 
 
 @dataclass(frozen=True)
@@ -255,9 +508,48 @@ class RetryRule[NameT: str]:
     def __init__(self) -> None:
         """Start a run with no answer before."""
 
+        self._attempt: _Attempt | None = None
         self._before: set[_Key] = set()
         self._kept: dict[NameT, list[CheckFailure]] | None = None
         self._run_id: str | None = None
+
+    def _exhausted_strict[OutputT](
+        self, *, check_retries: int, result: AgentRunResult[OutputT]
+    ) -> list[str]:
+        """Return the strict failures the producer kept at its retry limit.
+
+        Only the successful run that produced the checked original can supply
+        this evidence. Format retries count even though they skip the validator.
+
+        Parameters
+        ----------
+        check_retries
+            The retry allowance of this invocation.
+        result
+            The completed producer run.
+
+        Returns
+        -------
+        list[str]
+            One digest per strict occurrence, empty for a pass or an early stop.
+
+        Raises
+        ------
+        RuntimeError
+            If the run, attempt count or retry limit disagrees with the decision.
+        """
+
+        attempt = self._attempt
+        if (
+            attempt is None
+            or self._run_id != result.run_id
+            or attempt.retries != check_retries
+            or attempt.number != result.usage.requests
+            or not 1 <= attempt.number <= check_retries + 1
+            or attempt.last != (attempt.number == check_retries + 1)
+        ):
+            raise RuntimeError("The producer run does not match its retry decision.")
+        return _strict_digests(self.kept) if attempt.last else []
 
     @property
     def kept(self) -> dict[NameT, list[CheckFailure]]:
@@ -296,14 +588,12 @@ class RetryRule[NameT: str]:
         failures
             Each check's failures on the answer, in check order.
         kept
-            What happens to an answer kept with check failures, for the log, such
-            as ``keeping it and recording each failure for review``.
+            How the caller handles failures left on an answer.
         run
             The run's context. An answer from another run than the last answer
             judged has no answer before.
         subject
-            What the answer is, for the log, before its number from 1, such as
-            ``Page 4 (index 3): answer``.
+            The caller's label for the answer or verdict.
 
         Returns
         -------
@@ -315,25 +605,34 @@ class RetryRule[NameT: str]:
         if run.run_id != self._run_id:
             self._before, self._kept, self._run_id = set(), None, run.run_id
         ruling = self.judge(failures, last_attempt=run.last_attempt)
+        if ruling.outcome != "sent_back":
+            self._attempt = _Attempt(
+                last=run.last_attempt, number=run.retry + 1, retries=run.max_retries
+            )
         count = sum(len(listed) for listed in failures.values())
-        for listed in failures.values():
-            for failure in listed:
-                logger.debug("  {message}", message=failure.message)
+        _log_failures(failures)
         sent = sum(len(listed) for listed in ruling.send_back.values())
-        text = {
+
+        location = _LOCATION.match(subject)
+        kind = "verdict" if subject.endswith(": verdict") else "answer"
+        action = "keeping the answer for review"
+        if kept == "the correction is not applied":
+            kind, action = "correction", "leaving the original answer in place"
+        elif kept == "the chain stays split":
+            action = "leaving the chain split"
+        outcome = {
             "accepted": "passed the checks",
-            "model_kept": f"has {count} check failures, each non-strict and given "
-            f"again after the model was told about it; {kept}",
-            "retries_ran_out": f"has {count} check failures and no retries are left; "
-            f"{kept}",
-            "sent_back": f"has {count} check failures; sending it back with the "
-            f"{sent} that are strict or new",
+            "model_kept": f"only repeated non-strict failures, {action}",
+            "retries_ran_out": f"no retries left, {action}",
+            "sent_back": f"sending back {sent} strict or new",
         }[ruling.outcome]
         logger.info(
-            "{subject} {number} {text}",
+            "{where}{kind} {number}, check failures {count}, {outcome}",
+            count=count,
+            kind=kind,
             number=run.retry + 1,
-            subject=subject,
-            text=text,
+            outcome=outcome,
+            where=f"{location.group()}, " if location else "",
         )
         return ruling
 
@@ -356,6 +655,7 @@ class RetryRule[NameT: str]:
             kept becomes the one `kept` gives.
         """
 
+        self._attempt = None
         before = self._before
         found = [
             (name, failure) for name, listed in failures.items() for failure in listed

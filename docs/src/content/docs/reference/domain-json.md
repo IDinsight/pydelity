@@ -83,8 +83,10 @@ A model answer that an output file was built from.
   page: a chain's unit ID, a window's ID, or `None`, as for a batch of plain
   versions.
 - `verification` (object ([`answers[].verification`](#answersverification)) or
-  null; required): What the step's verifier made of the answer, or `None` when
-  no verifier reviewed it.
+  object
+  ([`answers[].verification` (VerifierOutcome)](#answersverification-verifieroutcome))
+  or null; required): What the step's verifier made of the answer, or `None`
+  when no verifier reviewed it.
 
 ## `inputs`
 
@@ -92,9 +94,15 @@ What `domain.json` depends on, which its fingerprint covers.
 
 - `document_sha256` (string; required): `sha256:` and the hex digest of
   `document.json`'s bytes.
+- `instructions` (string or null; required): The user's projection instructions,
+  including when no window was sent.
+- `model` (string; required): The effective projection model in
+  provider:model-id form.
 - `notes_fingerprint` (string; required): The `fingerprint` of the
   `schema_notes.json` filled.
 - `prompt_version` (integer; required): The version of projection's prompts.
+- `settings` (object ([`inputs.settings`](#inputssettings)); required): The
+  settings used to cut windows and prepare each request.
 - `windows` (list of strings; required): The fingerprint of each window's answer
   file, in window order.
 
@@ -104,22 +112,23 @@ A problem a person should review.
 
 - `check` (one of `references`, `kinds`, `coverage`, `verdict_joins`, `tree`,
   `order`, `headings`, `navigation`, `plain_versions` or one of `chain_split`,
-  `contents_unmatched`, `heading_left_out`, `verdict_not_applied` or one of
-  `ids`, `continues`, `duplicates`, `joins`, `caption_links`, `furniture`,
-  `header_rows`, `repeats`, `markers` or `verdicts_differ` or `start_markers` or
-  `box_forms_differ` or one of `labels`, `content`, `languages`, `boxes`,
-  `containers`, `captions` or one of `reading_order`, `artifacts`,
-  `form_fields`, `text_dropped`, `text_added`, `text_outside_box`,
-  `images_dropped`, `styles_differ`, `fills_differ` or `no_matching_label` or
-  one of `shape`, `places`, `citations`, `verbatim` or one of `values_differ`,
-  `domain_invalid`, `window_uncited`, `section_uncited` or one of `keywords`,
-  `keys`, `printed_keys`, `verbatim`, `enums`, `other_text`, `sections`,
-  `parts`, `paths`, `reach` or `section_left_out` or one of `labels`, `regions`,
-  `rotation`, `page_numbering`, `artifacts`, `writing_direction`, `languages`,
-  `artifact_label` or one of `rotation_differs`, `page_number_differs` or
-  `pages_as_text` or one of `translations`, `plain_versions` or `verifier`;
-  required): What found the problem: a check, a hint or another source. `step`
-  says whose, since two steps can have checks and hints of the same name.
+  `container_ancestry`, `contents_unmatched`, `heading_left_out`,
+  `verdict_not_applied` or one of `ids`, `continues`, `duplicates`, `joins`,
+  `caption_links`, `furniture`, `header_rows`, `repeats`, `markers` or
+  `verdicts_differ` or `start_markers` or `box_forms_differ` or one of `labels`,
+  `content`, `languages`, `boxes`, `containers`, `captions` or one of
+  `reading_order`, `artifacts`, `form_fields`, `text_dropped`, `text_added`,
+  `text_outside_box`, `images_dropped`, `styles_differ`, `fills_differ` or
+  `no_matching_label` or one of `shape`, `places`, `citations`, `verbatim` or
+  one of `values_differ`, `domain_invalid`, `window_uncited`, `section_uncited`
+  or one of `keywords`, `keys`, `printed_keys`, `verbatim`, `enums`,
+  `other_text`, `sections`, `parts`, `paths`, `reach` or `section_left_out` or
+  one of `labels`, `regions`, `rotation`, `page_numbering`, `artifacts`,
+  `writing_direction`, `languages`, `artifact_label` or one of
+  `rotation_differs`, `page_number_differs` or `pages_as_text` or one of
+  `translations`, `plain_versions` or `verifier`; required): What found the
+  problem: a check, a hint or another source. `step` says whose, since two steps
+  can have checks and hints of the same name.
 - `details` (map of string to any value; required): The values the problem is
   about. A survey hint gives values such as `{"measured": 90, "profile": 0}`,
   and a check gives its failure's `details`, such as `{"item_ref": "t3"}` on a
@@ -144,10 +153,10 @@ A problem a person should review.
   it, other than those left out (`places`, `pages`).
 - `item_id` (string or null; required): The item the problem is about, or `None`
   when no single item applies.
-- `left_because` (one of `model_kept`, `retries_ran_out` or null; required): Why
-  the kept answer still has the check failure this issue comes from, as the
-  failure's `left_because` gives it. `None` for an issue that does not come from
-  a check failure on a kept answer.
+- `left_because` (one of `model_kept`, `rechecked`, `retries_ran_out` or null;
+  required): Why the kept answer still has the check failure this issue comes
+  from, as the failure's `left_because` gives it. `None` for an issue that does
+  not come from a check failure on a kept answer.
 - `message` (string; required): What is wrong.
 - `page_index` (integer or null; required): The page the problem is on, or
   `None` when no single page applies. For page-break verification, it is the
@@ -164,13 +173,19 @@ An object in `domain.json`'s `value`, with its identity and citations.
   required): The places the object's content came from, in reading order: its
   own, those of its verbatim strings, or, when it has none, those of the objects
   inside it.
-- `id` (string; required): The object's ID: its key path as JSON with sorted
-  keys and no spaces, such as `["grades",{"grade":"Grade 3"}]`; `[]` for the
-  root.
-- `key_path` (list of (string or map of string to any JSON value); required):
-  The path from the root to the object: each property name, and for an array
-  item, its key fields and values, `{"$place": <place>}` for an item told apart
-  by the places it cites, or `{"$index": <n>}` for an item that cites none.
+- `id` (string; required): The key path as compact Unicode JSON with sorted
+  keys. The root has ID `[]`. A grade might have ID
+  `["grades",{"grade":"Grade 3"}]`.
+- `key_path` (list of (string or map of string to any JSON value or list of (map
+  of string to any JSON value or integer)); required): Literal property names
+  and one segment per array item from the root.
+
+  An item's base holds its normalized key fields, its earliest identifying or
+  own place as `{"$place": place}`, or its zero-based final index as
+  `{"$index": index}`. Repeated bases include a one-based `$n` in final order.
+  If that would overwrite a field or match another base, each occurrence uses
+  `[base, ordinal]` as one segment instead.
+
 - `pointer` (string; required): The JSON Pointer of the object in `value`, `""`
   for the root.
 - `schema_path` (string or null; required): The JSON Pointer of the object's
@@ -183,9 +198,9 @@ A verbatim string in `domain.json`'s `value`, with its citations and styles.
 
 - `citations` (list of objects ([`objects[].citations[]`](#objectscitations));
   required): The places whose printed text the string copies, in reading order.
-- `fill` (string or null; required): The fill, as `#rrggbb`, of the innermost
-  table cell or box that holds every place the string cites; `None` when that
-  holder has no fill or no box holds them all.
+- `fill` (string or null; required): The innermost common cell's fill, or the
+  common box's fill as `#rrggbb` when its cited pieces agree. Absent or
+  ambiguous fills are null.
 - `plain` (string or null; required): The plain version of the copied text, as
   `document.json` holds it, when the string copies a whole text; else `None`.
 - `plain_styles` (list of objects
@@ -280,6 +295,35 @@ The result of one of projection's checks on a model answer.
 
 ## `answers[].verification`
 
+A failed window review whose correction could not be decoded safely.
+
+- `attempts` (integer; required): How many verdicts the verifier gave: 1 plus
+  the retries its correction used.
+- `correction_applied` (boolean; required): Whether the verifier's correction is
+  used in place of the answer.
+- `correction_failures` (list of (objects
+  ([`answers[].checks[]`](#answerschecks)) or object
+  ([`answers[].checks[]` (BreakCheckResult)](#answerschecks-breakcheckresult))
+  or object
+  ([`answers[].checks[]` (SchemaCheckResult)](#answerschecks-schemacheckresult))
+  or object
+  ([`answers[].checks[]` (TranslationCheckResult)](#answerschecks-translationcheckresult))
+  or object
+  ([`answers[].checks[]` (ProjectionCheckResult)](#answerschecks-projectioncheckresult)));
+  required): The checks a correction that is not used still failed; empty when
+  it is used or there is none.
+- `passed` (boolean; required): Whether the verifier passed the answer.
+- `problems` (list of objects
+  ([`answers[].verification.problems[]`](#answersverificationproblems));
+  required): The problems the verifier found. A partial batch lists only
+  problems relevant to the texts in use. The answer file keeps the full verdict.
+- `rejected_correction` (object
+  ([`answers[].verification.rejected_correction`](#answersverificationrejected_correction));
+  required): The reason and location of the first error in the proposed
+  correction.
+
+## `answers[].verification` (VerifierOutcome)
+
 What the verifier made of a model answer that an output file was built from.
 
 - `attempts` (integer; required): How many verdicts the verifier gave: 1 plus
@@ -300,8 +344,19 @@ What the verifier made of a model answer that an output file was built from.
 - `passed` (boolean; required): Whether the verifier passed the answer.
 - `problems` (list of objects
   ([`answers[].verification.problems[]`](#answersverificationproblems));
-  required): The problems the verifier found; empty when it passed the answer.
-  Those its correction did not fix are review issues.
+  required): The problems the verifier found. A partial batch lists only
+  problems relevant to the texts in use. The answer file keeps the full verdict.
+
+## `inputs.settings`
+
+The projection settings its answers depend on.
+
+- `check_retries` (integer; required): How many times a model could answer again
+  after failing the checks.
+- `effort` (one of `low`, `medium`, `high`; required): How hard the model
+  thought before answering.
+- `max_output_tokens` (integer; required): The most tokens one model answer
+  could contain, thinking included.
 
 ## `objects[].citations[]`
 
@@ -361,12 +416,11 @@ A problem a check found in a model's answer, or a difference from a hint.
   the value in the answer as `pointer` and, where it applies, the places it is
   about as `places`, such as
   `{"places": ["u-p0003-007.2"], "pointer": "/grades/0", "window": "section:u-p0002-001"}`.
-- `left_because` (one of `model_kept`, `retries_ran_out` or null; required): Why
-  the kept answer still has this failure. `model_kept` means the model gave this
-  failure again after being told about it, so its answer was kept.
-  `retries_ran_out` means the answer was kept because no retries were left.
-  `None` for a hint difference, a difference between two verdicts, and a failure
-  on an answer that was sent back.
+- `left_because` (one of `model_kept`, `rechecked`, `retries_ran_out` or null;
+  required): Why this failure remains. `model_kept` records a repeated
+  non-strict failure. `retries_ran_out` records a failure kept at the retry
+  limit. `rechecked` identifies a finding from a local check on retained work.
+  Hints, verdict differences and failures sent back to the model use `None`.
 - `message` (string; required): What is wrong or differs, starting with the name
   of the check, hint or comparison.
 - `page_index` (integer or null; required): The page the problem is on, or
@@ -385,3 +439,13 @@ A problem the verifier found in a model answer.
   names it: an item, list entry, row, cell, unit, box or text ID,
   `before_first_heading`, a JSON Pointer into the answer, or a place; null when
   it is about none in particular.
+
+## `answers[].verification.rejected_correction`
+
+Describe an unreadable correction without retaining its keys or values.
+
+- `location` (string; required):
+- `reason` (one of `a field name is repeated`, `a fraction loses precision`,
+  `a number exceeds the finite range`, `a number is not finite`,
+  `an integer exceeds the supported size`,
+  `the correction cannot be saved and read unchanged`; required):

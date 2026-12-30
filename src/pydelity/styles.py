@@ -64,7 +64,6 @@ Examples
 # Standard Library
 import itertools
 import re
-import unicodedata
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -171,43 +170,6 @@ def _character_styles(
         if start < end:
             styles[start:end] = [_style(run)] * (end - start)
     return styles
-
-
-def _clusters(text: str) -> list[tuple[int, int, str]]:
-    r"""Split a text into its characters that are not whitespace.
-
-    Each combining mark stays with the character before it, so that each part can be
-    put in Unicode NFC form on its own, as the whitespace-free form of the ``verbatim``
-    check puts the whole text.
-
-    Parameters
-    ----------
-    text
-        The text.
-
-    Returns
-    -------
-    list[tuple[int, int, str]]
-        For each part, in order, its start and end in the text and its NFC form.
-
-    Examples
-    --------
-    >>> _clusters("ca\u0301 b")
-    [(0, 1, 'c'), (1, 3, 'á'), (4, 5, 'b')]
-    """
-
-    bounds: list[list[int]] = []
-    for index, character in enumerate(text):
-        if character.isspace():
-            continue
-        if bounds and bounds[-1][1] == index and unicodedata.combining(character):
-            bounds[-1][1] = index + 1
-        else:
-            bounds.append([index, index + 1])
-    return [
-        (start, end, unicodedata.normalize("NFC", text[start:end]))
-        for start, end in bounds
-    ]
 
 
 def _runs(styles: Sequence[_Style | None]) -> list["StyleRun"]:
@@ -650,61 +612,49 @@ def parse_fill(value: str | None) -> str | None:
     return None if color == _WHITE else color
 
 
-def quote_runs(quote: str, *, source: StyledText) -> list[StyleRun]:
-    r"""Give a quote the styles of the text it quotes.
-
-    The quote and the source are compared without whitespace, each character in
-    Unicode NFC form, as the ``verbatim`` check compares them. Each character of the
-    quote that is not whitespace takes the style of the source character it matches,
-    at the first place in the source where the whole quote matches. Whitespace in the
-    quote takes the style of the characters on both sides of it when the two have the
-    same style.
+def quote_runs(
+    quote: str, *, positions: Iterable[tuple[int, int]], sources: Iterable[StyledText]
+) -> list[StyleRun]:
+    r"""Copy styles through a verified match into the quote's original spelling.
 
     Parameters
     ----------
     quote
-        The quote.
-    source
-        The text it quotes.
+        The string in the answer.
+    positions
+        Pairs of quote and printed character offsets. Printed offsets count
+        through the source texts in order, excluding separate entry markers.
+    sources
+        The printed texts in the same order as the match.
 
     Returns
     -------
     list[StyleRun]
-        The quote's runs, or no runs when the quote does not match the source.
+        The quote's styles. Whitespace between like styles shares their style.
 
     Examples
     --------
     >>> bold = StyleRun(
     ...     bold=True,
     ...     color=None,
-    ...     end=14,
+    ...     end=1,
     ...     italic=False,
     ...     start=0,
     ...     strikethrough=False,
     ...     underline=False,
     ... )
-    >>> source = StyledText("URGENTLY\nrefer to hospital", (bold,))
-    >>> quote = "URGENTLY refer to"
-    >>> [quote[run.start : run.end] for run in quote_runs(quote, source=source)]
-    ['URGENTLY refer']
+    >>> source = StyledText("é!", (bold,))
+    >>> runs = quote_runs(
+    ...     "e\u0301!", positions=[(0, 0), (1, 0), (2, 1)], sources=[source]
+    ... )
+    >>> [(run.start, run.end, run.bold) for run in runs]
+    [(0, 2, True)]
     """
 
-    quoted = _clusters(quote)
-    printed = _clusters(source.text)
-    quoted_form = "".join(form for _, _, form in quoted)
-    found = "".join(form for _, _, form in printed).find(quoted_form)
-    if not quoted_form or found < 0:
-        return []
-
-    # The style of each character of the source's whitespace-free form.
-    source_styles = _character_styles(source.runs, length=len(source.text))
-    form_styles = [source_styles[start] for start, _, form in printed for _ in form]
-
+    printed = [style for source in sources for style in source._styles()]
     styles: list[_Style | None] = [None] * len(quote)
-    position = found
-    for start, end, form in quoted:
-        styles[start:end] = [form_styles[position]] * (end - start)
-        position += len(form)
+    for target, origin in positions:
+        styles[target] = printed[origin]
     return _runs(_style_whitespace(styles, text=quote))
 
 

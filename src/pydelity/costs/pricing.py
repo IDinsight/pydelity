@@ -109,6 +109,10 @@ def price_response(
     """
 
     usage = response.usage
+    if usage.unmeasured_requests or (
+        response.state in ("incomplete", "interrupted") and not usage.has_values()
+    ):
+        return None, None
     if model in overrides:
         cost = _config_price(
             cache_read_tokens=usage.cache_read_tokens,
@@ -126,9 +130,10 @@ def price_response(
         return None, None
 
 
-def price_usage(
+def price_usage(  # noqa: PLR0913 - model, prices and four token counts
     *,
     cache_read_tokens: int = 0,
+    cache_write_tokens: int = 0,
     input_tokens: int,
     model: str,
     output_tokens: int,
@@ -136,15 +141,17 @@ def price_usage(
 ) -> Decimal | None:
     """Price token counts for a model, as a cost estimate does.
 
-    Input tokens read from the prompt cache are priced at the model's cache-read
-    price, and every other input token in full, with no cache write.
+    Input includes both cache reads and writes. The provider selects the price
+    tier from all input tokens in this request.
 
     Parameters
     ----------
     cache_read_tokens
         Input tokens read from the prompt cache, counted in `input_tokens` too.
+    cache_write_tokens
+        Input tokens written to the prompt cache, counted in ``input_tokens`` too.
     input_tokens
-        All input tokens, cache reads included.
+        All input tokens, including reads and writes.
     model
         The model setting, ``<provider>:<model-id>``.
     output_tokens
@@ -179,7 +186,7 @@ def price_usage(
     if model in overrides:
         return _config_price(
             cache_read_tokens=cache_read_tokens,
-            cache_write_tokens=0,
+            cache_write_tokens=cache_write_tokens,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             prices=overrides[model],
@@ -187,6 +194,7 @@ def price_usage(
     choice = parse_model(model)
     usage = Usage(
         cache_read_tokens=cache_read_tokens,
+        cache_write_tokens=cache_write_tokens,
         input_tokens=input_tokens,
         output_tokens=output_tokens,
     )

@@ -32,7 +32,7 @@ content, and that schema filled with the content. It works in steps:
   `domain.json`, which a program can read on its own. Each object in it cites
   the places in `document.json`, and the pages, that its content came from. The
   model names the text to copy, and code copies it. A coverage report lists the
-  content that nothing in `domain.json` cites.
+  content that `domain.json` leaves out or holds only in part.
 
 Each step has an optional verifier, a second request to the same model. For the
 survey and page extraction, it reviews the step's answer against the PDF and may
@@ -44,6 +44,20 @@ on, because each one adds cost.
 
 pydelity saves the results as JSON, with a list of things a person should check,
 and an HTML report you can open in a browser.
+
+The model decides what the content means, how it is grouped, its reading order
+and its schema. Code keeps the text and sources of the answers it accepts and
+checks that they are consistent. It can't tell whether the model read the PDF
+correctly, and two runs with the same settings can differ. Verifiers and an
+empty coverage report don't guarantee a complete or correct result either. Where
+accuracy matters, compare the original PDF with the extracted content, the
+citations and the review issues. See
+[How far to trust the results](https://idinsight.github.io/pydelity/guides/outputs/#how-far-to-trust-the-results).
+
+pydelity sends the original PDF to the model's provider, with anything hidden in
+it. It doesn't find or remove redactions, so take out content the provider must
+not receive before you run it. See
+[Covered and concealed content](https://idinsight.github.io/pydelity/guides/page-extraction/#covered-and-concealed-content).
 
 - Docs: <https://idinsight.github.io/pydelity/>
 - Source code: <https://github.com/IDinsight/pydelity>
@@ -157,7 +171,7 @@ Run it a fifth time to make the domain schema. It writes `schema_proposed.json`,
 a JSON Schema for the PDF's content, and `schema_notes.json`, which says where
 the document's content goes in it, and stops so you can check them. If you edit
 `schema_proposed.json`, later runs keep your edit and use it, until you delete
-the file or rerun with `--overwrite --no-pause`:
+the file or rerun every page with `--overwrite --no-pause`:
 
 ```sh
 pydelity document.pdf
@@ -165,7 +179,7 @@ pydelity document.pdf
 
 Run it a sixth time to fill the domain schema. It writes `domain.json`, the
 schema filled with the document's content, and `domain_coverage.json`, which
-lists the content that nothing in `domain.json` cites:
+lists the content that `domain.json` leaves out or holds only in part:
 
 ```sh
 pydelity document.pdf
@@ -234,7 +248,8 @@ async def main() -> None:
         for entry in result.domain.objects:
             print(entry.id, [citation.place for citation in entry.citations])
 
-    # The content that nothing in domain.json cites, by section, and why.
+    # The content domain.json leaves out or holds only in part, by section,
+    # and why.
     if result.domain_coverage is not None:
         for section in result.domain_coverage.sections:
             for place in section.places:

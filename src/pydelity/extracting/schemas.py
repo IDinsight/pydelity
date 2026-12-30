@@ -26,11 +26,20 @@ with the same major ``schema_version`` still loads.
 """
 
 # Standard Library
+from collections.abc import Mapping
 from datetime import datetime
-from typing import Annotated, Literal, Self
+from typing import Annotated, Literal, Self, get_args
 
 # Third Party Library
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictInt,
+    model_validator,
+)
 from pydantic.json_schema import SkipJsonSchema
 
 # Package Library
@@ -51,9 +60,14 @@ from pydelity.surveying.schemas import (
     Label,
     TextQuality,
 )
+from pydelity.utils.check_retries import _check_results, _kept_attempts
+
+_MARKED_FIELD_TYPES = frozenset({"checkbox", "radio"})
 
 # The order in which a page's columns of vertical text are read.
 type ColumnOrder = Literal["left_to_right", "right_to_left"]
+
+type ContainerStatus = Literal["root", "linked", "broken"]
 
 # The type of a field item: a text box or line, a checkbox, a radio button, a choice
 # among options, or a signature.
@@ -89,16 +103,64 @@ type TextComparison = Literal[
 ]
 
 
+def _caption_page(
+    item: "AnswerItem | Item", *, context: "PageContext"
+) -> Literal["before", "after"] | None:
+    """Keep a caption's direction only if that page exists in the PDF."""
+
+    direction = item.caption_of_page
+    if item.role != ItemRole.CAPTION or direction is None:
+        return None
+    neighbor = context.page_index + (-1 if direction == "before" else 1)
+    return direction if 0 <= neighbor < context.page_count else None
+
+
+def _caption_targets(
+    item: "AnswerItem | Item", *, items: Mapping[str, "AnswerItem | Item"]
+) -> list[str]:
+    """Keep each local target once, using page refs on answers and IDs on files."""
+
+    if item.role != ItemRole.CAPTION:
+        return []
+    return [
+        ref
+        for ref in dict.fromkeys(item.caption_of or [])
+        if ref in items and items[ref].role != ItemRole.CAPTION
+    ]
+
+
+def _field_values(
+    field: "AnswerField | FieldContent",
+) -> tuple[bool | None, list[str]]:
+    """Keep only the mark or choices that the declared field type supports."""
+
+    checked = field.checked if field.field_type in _MARKED_FIELD_TYPES else None
+    options = field.options if field.field_type == "choice" else []
+    return checked, options
+
+
 class _Output(BaseModel):
     """Base for the models the model answers and the files pydelity writes."""
 
     model_config = ConfigDict(use_attribute_docstrings=True)
 
 
+class _MistypedFigureCell(_Output):
+    """Retain Boolean coordinates for the content check on a proposed link.
+
+    The agent schema asks for integers. Keeping a bad proposal through the last
+    retry lets the verifier's correction fail without losing the original page.
+    """
+
+    cell: StrictInt | StrictBool
+    row: StrictInt | StrictBool
+    table: str
+
+
 class AnswerContainer(_Output):
     """A bordered or shaded box on the page that holds items."""
 
-    box: list[int]
+    box: list[StrictInt]
     """The box's ``[x0, y0, x1, y1]`` on the 0-1000 grid of the page image."""
 
     container: str | None
@@ -136,7 +198,7 @@ class AnswerEntry(_Output):
 class AnswerField(_Output):
     """A form field: a place on a form for a value, a mark or a signature."""
 
-    checked: bool | None
+    checked: StrictBool | None
     """Whether a checkbox or radio button is marked; null for other fields."""
 
     field_type: FieldItemType
@@ -173,10 +235,10 @@ class AnswerField(_Output):
 class AnswerFigureCell(_Output):
     """The table cell a figure is shown inside."""
 
-    cell: int
+    cell: StrictInt
     """The cell's position in its row, from 0, counting the cells the row lists."""
 
-    row: int
+    row: StrictInt
     """The row's position in the table, from 0."""
 
     table: str
@@ -186,7 +248,7 @@ class AnswerFigureCell(_Output):
 class AnswerFigure(_Output):
     """A picture, chart, diagram, photo or other image on the page."""
 
-    cell: AnswerFigureCell | None
+    cell: AnswerFigureCell | SkipJsonSchema[_MistypedFigureCell] | None
     """The table cell the figure is shown inside, or null when no table cell shows
     it."""
 
@@ -227,11 +289,30 @@ class AnswerTableCell(_Output):
     """The cell's text as printed; null when the cell is empty."""
 
 
+class AnswerReadingPiece(_Output):
+    """A literal fragment in a listed cell, in reading order."""
+
+    cell: StrictInt
+    occurrence: StrictInt
+    row: StrictInt
+    separator: str
+    text: str
+
+
+class AnswerReading(_Output):
+    """One continuous handwritten answer crossing a printed boundary."""
+
+    pieces: list[AnswerReadingPiece]
+
+
 class AnswerTable(_Output):
     """A table: rows of cells, with spans as in HTML."""
 
     header_rows: int
     """How many rows at the top are header rows."""
+
+    readings: list[AnswerReading]
+    """Crossing answers, empty for ordinary tables."""
 
     rows: list[list[AnswerTableCell]]
     """The rows from top to bottom, each with its cells in reading order."""
@@ -240,7 +321,7 @@ class AnswerTable(_Output):
 class AnswerItem(_Output):
     """One item on the page, such as a paragraph, a heading, a list or a table."""
 
-    box: list[int]
+    box: list[StrictInt]
     """The item's ``[x0, y0, x1, y1]`` on the 0-1000 grid of the page image."""
 
     caption_of: list[str] | None
@@ -299,11 +380,17 @@ class AnswerItem(_Output):
 class Container(_Output):
     """A bordered or shaded box on the page that holds items."""
 
+    bbox_valid: bool
+    """Whether the box identifies a real extent on the displayed page."""
+
     bbox: list[float]
     """The box's ``[x0, y0, x1, y1]`` in points on the displayed page."""
 
     container: str | None
     """The ID of the container this box sits inside, or ``None``."""
+
+    container_status: ContainerStatus
+    """Whether the parent is absent, identified or unresolved on this page."""
 
     fill: str | None
     """The color printed behind the box as ``#rrggbb``, or ``None`` when it is white
@@ -338,20 +425,20 @@ class Entry(_Output):
 
 
 class ExtractionCheckResult(_Output):
-    """The result of one check on the page's kept answer."""
+    """The result of one check on a page answer."""
 
-    attempts: int
+    attempts: StrictInt
     """How many answers were checked: 1 plus the retries used."""
 
     failures: list[CheckFailure]
-    """The problems the check found in the kept answer. A review issue made from a
+    """The problems the check found in the answer. A review issue made from a
     failure names its item by ID in ``item_id``."""
 
     name: ExtractionCheckName
     """The check."""
 
-    passed: bool
-    """Whether the kept answer passed: ``failures`` is empty."""
+    passed: StrictBool
+    """Whether the check found no failures."""
 
 
 class ExtractionHintResult(_Output):
@@ -382,7 +469,7 @@ class ExtractionSettings(_Output):
 class FieldContent(_Output):
     """A form field: a place on a form for a value, a mark or a signature."""
 
-    checked: bool | None
+    checked: StrictBool | None
     """Whether a checkbox or radio button is marked; ``None`` for other fields."""
 
     field_type: FieldItemType
@@ -415,10 +502,10 @@ class FieldContent(_Output):
 class FigureCell(_Output):
     """The table cell a figure is shown inside."""
 
-    cell: int
+    cell: StrictInt
     """The cell's position in its row, from 0, counting the cells the row lists."""
 
-    row: int
+    row: StrictInt
     """The row's position in the table, from 0."""
 
     table: str
@@ -429,12 +516,10 @@ class Figure(_Output):
     """A picture, chart, diagram, photo or other image."""
 
     cell: FigureCell | None
-    """The table cell the figure is shown inside, or ``None`` when no table cell
-    shows it or the extractor's answer named a table that is not an item. Its row
-    and cell are as the answer gave them, so a page file whose answer failed the
-    ``content`` check can name a cell its table does not have."""
+    """The table cell the figure is shown inside, or ``None`` when the answer
+    gives no cell or the link failed the content check."""
 
-    crop: str
+    crop: str | None
     """The figure's image, cut from the page: its path relative to the output folder,
     such as ``figures/p0003-004.png``."""
 
@@ -473,11 +558,27 @@ class TableCell(_Output):
     """The cell's text as printed; ``None`` when the cell is empty."""
 
 
+class ReadingPiece(AnswerReadingPiece):
+    """A fragment with half-open offsets in the cell and styles in the fragment."""
+
+    end: int
+    start: int
+    styles: list[StyleRun]
+
+
+class Reading(_Output):
+    """A checked sequence of fragments of the physical cells."""
+
+    pieces: list[ReadingPiece]
+
+
 class Table(_Output):
     """A table: rows of cells, with spans as in HTML."""
 
     header_rows: int
     """How many rows at the top are header rows."""
+
+    readings: list[Reading]
 
     rows: list[list[TableCell]]
     """The rows from top to bottom, each with its cells in reading order."""
@@ -485,6 +586,9 @@ class Table(_Output):
 
 class Item(_Output):
     """One item on the page, in the page file."""
+
+    bbox_valid: bool
+    """Whether the box identifies a real extent on the displayed page."""
 
     bbox: list[float]
     """The item's ``[x0, y0, x1, y1]`` in points on the displayed page."""
@@ -501,6 +605,9 @@ class Item(_Output):
 
     container: str | None
     """The ID of the container the item sits inside, or ``None``."""
+
+    container_status: ContainerStatus
+    """Whether the enclosing box is absent, identified or unresolved."""
 
     entries: list[Entry] | None
     """A list's entries in reading order; ``None`` for other kinds."""
@@ -540,6 +647,15 @@ class Item(_Output):
     text: str | None
     """The text of a text, code or formula item, as printed; ``None`` for other
     kinds."""
+
+    @model_validator(mode="after")
+    def _check_crop(self) -> Self:
+        """Require a figure crop precisely when its geometry is usable."""
+        if self.figure is not None and self.bbox_valid != (
+            self.figure.crop is not None
+        ):
+            raise ValueError("The figure crop must match the box validity.")
+        return self
 
 
 class PageAnswer(_Output):
@@ -663,11 +779,41 @@ class RenderingSettings(_Output):
     """The highest resolution of a page image, in dots per inch."""
 
 
+class Neighbor(_Output):
+    """A page near the page to extract, which its requests show for context only.
+
+    Attributes
+    ----------
+    page_index
+        The neighboring page (0-based), one or two pages before or after the page to
+        extract.
+    rotation
+        The clockwise rotation that makes the neighboring page's content upright.
+    """
+
+    page_index: int
+    rotation: Angle
+
+
+class Supplement(_Output):
+    """Identify the supplementary page evidence without storing its pixels."""
+
+    status: Literal["off", "absent", "present", "failed"]
+    sha256: str | None
+    width_px: int | None
+    height_px: int | None
+
+
 class PageInputs(_Output):
-    """What a page's extraction depends on, which its fingerprint covers."""
+    """Keep the inputs used to produce the page and its original figures."""
 
     context: PageContext
     """The page's context."""
+
+    hints_sha256: str
+    neighbors: list[Neighbor]
+    recover_obscured: bool
+    supplement: Supplement
 
     model: str
     """The model, as ``<provider>:<model-id>``."""
@@ -679,10 +825,26 @@ class PageInputs(_Output):
     """The version of the extraction and verifier prompts."""
 
     rendering: RenderingSettings
-    """How the page image and the figure crops were made."""
+    """How the page and figures were first rendered. The page fingerprint
+    excludes crop settings. Rebuilt figures have their own current records."""
 
     settings: ExtractionSettings
     """The page extraction settings used."""
+
+
+class PageOriginal(_Output):
+    """The extractor's accepted answer before review and page ID assignment."""
+
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True, strict=True)
+
+    answer: "PageAnswer | TextOnlyPageAnswer" = Field(repr=False)
+    """The unmodified proposal with the extractor's refs and grid coordinates."""
+
+    attempts: StrictInt = Field(ge=1)
+    """The number of extractor answers, including format retries."""
+
+    checks: list[ExtractionCheckResult] = Field(repr=False)
+    """All checks on that proposal with their original retry decisions."""
 
 
 class VerifierProblem(_Output):
@@ -740,10 +902,10 @@ class VerifierVerdict(_Output):
 class PageVerification(_Output):
     """The verifier's review of the page's extraction."""
 
-    attempts: int
+    attempts: StrictInt
     """How many verdicts the verifier gave: 1 plus the retries its correction used."""
 
-    correction_applied: bool
+    correction_applied: StrictBool
     """Whether the verifier's corrected extraction replaced the extraction model's.
     A correction replaces it when it passes every check, whatever its hint
     differences."""
@@ -758,6 +920,8 @@ class PageVerification(_Output):
 
 class PageFile(_Output):
     """The contents of ``pages/<NNNN>.json``: one page's items, checks and hints."""
+
+    model_config = ConfigDict(hide_input_in_errors=True)
 
     checks: list[ExtractionCheckResult]
     """The result of each check on the kept answer, in the order the checks run."""
@@ -798,6 +962,9 @@ class PageFile(_Output):
     items: list[Item]
     """The page's items, in reading order."""
 
+    original: PageOriginal = Field(repr=False)
+    """The extractor's answer, even when a correction supplied the page's items."""
+
     page_index: int
     """The page (0-based)."""
 
@@ -825,6 +992,43 @@ class PageFile(_Output):
 
     writing_direction: Direction
     """The page's writing direction."""
+
+    @model_validator(mode="after")
+    def _check_original(self) -> Self:
+        """Check the page identity and separate producer and review counts."""
+
+        context = self.inputs.context
+        if not (
+            self.page_index == context.page_index
+            and 0 <= self.page_index < context.page_count
+            and self.page_number == self.page_index + 1
+        ):
+            raise ValueError("The extraction and its context must name the same page.")
+        original = self.original
+        answer = original.answer
+        if (answer.items or answer.containers) and (
+            isinstance(answer, TextOnlyPageAnswer) == context.styles
+        ):
+            raise ValueError("The original must use the requested page format.")
+        retries = self.inputs.settings.check_retries
+        names = get_args(ExtractionCheckName.__value__)
+        _check_results(
+            attempts=original.attempts,
+            checks=original.checks,
+            names=names,
+            retries=retries,
+        )
+        if any(
+            failure.page_index != self.page_index
+            for check in original.checks
+            for failure in check.failures
+        ):
+            raise ValueError("An original check belongs to a different page.")
+        attempts = _kept_attempts(
+            attempts=original.attempts, retries=retries, verification=self.verification
+        )
+        _check_results(attempts=attempts, checks=self.checks, names=names)
+        return self
 
 
 # The text-only answer classes, which the models answer with while the ``styles``

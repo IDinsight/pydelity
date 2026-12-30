@@ -21,6 +21,7 @@ import pytest
 # Package Library
 import pydelity
 
+from pydelity.assembling.evidence import Evidence
 from pydelity.assembling.schemas import DocumentFile
 from pydelity.errors import BudgetExceededError, ProjectionError, PydelityWarning
 from pydelity.projecting.schemas import (
@@ -901,8 +902,10 @@ def test_lists_of_values_from_several_windows_are_combined_in_reading_order(
     section's printed characters, so each section is a window of its own. The first
     window's answer gives an empty list, and the other three each give their own
     line. Two of them also copy the first heading, which is in their context.
-    The list holds the heading once and the three lines, ordered as printed, with no
-    conflict. Only the first window is listed, as citing none of its units.
+    The list holds the heading once and the three lines in the order printed, with
+    no conflict. A heading copied from the context has no place of its own in the
+    list, so it stays beside the line the same answer gave. Only the first window
+    is listed, as citing none of its units.
     """
 
     Path("schema.json").write_text(
@@ -965,10 +968,10 @@ def test_lists_of_values_from_several_windows_are_combined_in_reading_order(
     )
 
     domain, coverage = _loaded()
-    assert domain.value == {"lines": ["Part 1", "Line 2.", "Line 3.", "Line 4."]}
+    assert domain.value == {"lines": ["Line 2.", "Part 1", "Line 3.", "Line 4."]}
     assert [(string.pointer, _citations(string)) for string in domain.strings] == [
-        ("/lines/0", [("u-p0000-001", [0])]),
-        ("/lines/1", [("u-p0001-002", [1])]),
+        ("/lines/0", [("u-p0001-002", [1])]),
+        ("/lines/1", [("u-p0000-001", [0])]),
         ("/lines/2", [("u-p0002-002", [2])]),
         ("/lines/3", [("u-p0003-002", [3])]),
     ]
@@ -977,6 +980,84 @@ def test_lists_of_values_from_several_windows_are_combined_in_reading_order(
         (issue.check, issue.details["window"])
         for issue in _issues_before_sections(domain, coverage)
     ] == [("window_uncited", "section:u-p0000-001#1")]
+
+
+def test_an_equal_value_from_two_windows_keeps_the_support_of_both_places(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+) -> None:
+    """A title two windows give equal keeps the support each window gives it.
+
+    Two top-level sections, each a heading and a line, are windows of their own.
+    The first window copies the heading "Part 1" as the title. The second quotes
+    "Part 1" as the title from its line "Part 1 returns.". The domain holds the
+    title once, with no conflict, and both places as its support. The coverage
+    report lists the quoted line as partly cited, not uncited, since the quote is
+    kept as support for the title.
+    """
+
+    Path("schema.json").write_text(
+        json.dumps(
+            {
+                "additionalProperties": False,
+                "properties": {"title": _COPIED},
+                "type": "object",
+            }
+        ),
+        encoding="utf-8",
+    )
+    headings = ["u-p0000-001", "u-p0001-001"]
+    assemble_pdf(
+        [
+            page_answer(
+                page_item(label="Heading", role="heading", text=f"Part {page + 1}"),
+                page_item(text=line),
+            )
+            for page, line in enumerate(["Line 1.", "Part 1 returns."])
+        ],
+        mapping_answers=[
+            {
+                "before_first_heading": None,
+                "parts": [],
+                "sections": [
+                    {"path": "", "reason": None, "unit": unit} for unit in headings
+                ],
+            }
+        ],
+        outline_answers=[
+            {
+                "left_out": [],
+                "nodes": [{"parent": None, "unit": unit} for unit in headings],
+                "unmatched": [],
+            }
+        ],
+        projection_answers={
+            "section:u-p0000-001": {"value": {"title": {"copy": "u-p0000-001"}}},
+            "section:u-p0001-001": {
+                "value": {"title": {"from": ["u-p0001-002"], "quote": "Part 1"}}
+            },
+        },
+        run={"schema": "schema.json"},
+    )
+
+    domain, coverage = _loaded()
+    assert domain.value == {"title": "Part 1"}
+    assert coverage.conflicts == []
+    assert sorted(
+        (one.pointer, one.place, one.basis, one.start, one.end)
+        for one in coverage.support
+    ) == [
+        ("/title", "u-p0000-001", "copy", 0, 6),
+        ("/title", "u-p0001-002", "quote", 0, 6),
+    ]
+    listed = {
+        place.place: place.reason
+        for section in coverage.sections
+        for place in section.places
+    }
+    assert listed["u-p0001-002"] == "partly_cited"
+    assert "u-p0000-001" not in listed
 
 
 def test_items_that_cite_nothing_keep_their_place_and_one_answer_s_nulls_are_kept(
@@ -1060,7 +1141,7 @@ def test_coverage_lists_a_cell_no_copy_cites_and_a_line_quoted_only_in_part(
     The table's answer gives Grade 3 citing the whole table, with only its grade
     copied, and Grade 4 with both of its cells copied. The notes' answer quotes
     "Grade 4" from "Grade 4 starts in May." and copies Grade 3's note whole. The
-    coverage report lists the header row and Grade 3's subject cell as uncited,
+    coverage report lists each header cell and Grade 3's subject cell as uncited,
     though the record cites the whole table, and the Grade 4 note as partly cited,
     since "starts in May" is in no value that cites it. Each section with listed
     places gets one ``section_uncited`` issue that names it.
@@ -1108,7 +1189,8 @@ def test_coverage_lists_a_cell_no_copy_cites_and_a_line_quoted_only_in_part(
             ["Grades"],
             [
                 ("u-p0000-001", "uncited", "Grades"),
-                ("u-p0000-002/r0", "uncited", "Grade\nSubject"),
+                ("u-p0000-002/r0/c0", "uncited", "Grade"),
+                ("u-p0000-002/r0/c1", "uncited", "Subject"),
                 ("u-p0000-002/r1/c1", "uncited", "Reading"),
             ],
         ),
@@ -1121,11 +1203,254 @@ def test_coverage_lists_a_cell_no_copy_cites_and_a_line_quoted_only_in_part(
         ),
     ]
     assert [issue.message for issue in domain.issues] == [
-        "section_uncited: domain_coverage.json lists 3 places of the section "
+        "section_uncited: domain_coverage.json lists 4 places of the section "
         "'Grades' on page 1 that domain.json cites in part or not at all",
         "section_uncited: domain_coverage.json lists 2 places of the section 'Notes' "
         "on page 2 that domain.json cites in part or not at all",
     ]
+
+
+def test_a_number_cited_from_a_cell_of_two_numbers_leaves_the_other_one_uncited(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    table: Callable[..., dict[str, object]],
+) -> None:
+    """An amount of 100 cited from a cell printing "10 100" covers only "100".
+
+    The page holds a one-cell table that prints two amounts. The answer gives the
+    amount 100 and cites the cell. The digits "10" inside "100" do not count as the
+    first amount, so the coverage report credits only the second amount and lists
+    the cell as partly cited, with "10" missing.
+    """
+
+    schema = {
+        "additionalProperties": False,
+        "properties": {"amount": {"type": "integer"}, "other_text": OTHER_TEXT_SCHEMA},
+        "type": "object",
+    }
+    cell = "u-p0000-001/r0/c0"
+
+    assemble_pdf(
+        [page_answer(page_item("table", table=table([["10 100"]], header_rows=0)))],
+        projection_answers={
+            "before_first_heading": {"value": {"$cites": [cell], "amount": 100}}
+        },
+        proposal_answers=[
+            {
+                "before_first_heading": {"path": "", "reason": None},
+                "domain_schema": schema,
+                "parts": [],
+                "sections": [],
+            }
+        ],
+    )
+
+    domain, coverage = _loaded()
+    assert domain.value == {"amount": 100}
+    assert [
+        (one.pointer, one.place, one.start, one.end) for one in coverage.support
+    ] == [("/amount", cell, 3, 6)]
+    assert [
+        (gap.place, gap.reason, gap.start, gap.end)
+        for section in coverage.sections
+        for gap in section.places
+    ] == [(cell, "partly_cited", 0, 2)]
+    assert [issue.message for issue in domain.issues] == [
+        "section_uncited: domain_coverage.json lists 1 place of the text before the "
+        "first heading on page 1 that domain.json cites in part or not at all"
+    ]
+
+
+@pytest.mark.parametrize("link", ["attribution", "field state", "quote", "string"])
+def test_a_mark_whose_value_lost_a_conflict_is_listed_and_supports_no_other_value(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    link: str,
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+) -> None:
+    """A box read for one value is not counted for a yes-or-no value beside it.
+
+    Each of two pages prints a box for blue, ticked on the first page and empty on
+    the second, and "Red" with no box. Each answer cites both lines. Only the second
+    gives red, as false, and it names no mark for it. Blue names the box by an
+    attribution, a checkbox field's state, a quote or the same string. The two values
+    for blue differ, so the first is kept. The coverage report lists the second box as
+    uncited, and nothing says that red comes from it.
+    """
+
+    field = {"field_type": "checkbox", "fillable_name": None, "options": []}
+    component = "checked" if link == "field state" else "mark"
+    given = link in ("attribution", "field state")
+    blue = {
+        "attribution": {"type": "boolean"},
+        "field state": {"type": "boolean"},
+        "quote": _COPIED,
+        "string": {"type": "string"},
+    }[link]
+    schema = {
+        "additionalProperties": False,
+        "properties": {
+            "blue": blue,
+            "other_text": OTHER_TEXT_SCHEMA,
+            "red": {"type": "boolean"},
+        },
+        "type": "object",
+    }
+    answers, pages, sections = {}, [], []
+    for index, (mark, ticked) in enumerate((("☑", True), ("☐", False))):
+        heading, box, red = (f"u-p{index:04}-{number:03}" for number in (1, 2, 3))
+        printed = (
+            page_item(
+                "field",
+                field=field | {"checked": ticked, "prompt": "Blue", "value": None},
+            )
+            if link == "field state"
+            else page_item(text=mark)
+        )
+        pages.append(
+            page_answer(
+                page_item(label="Heading", role="heading", text=f"Page {index + 1}"),
+                printed,
+                page_item(text="Red"),
+            )
+        )
+        value: dict[str, object] = {"$cites": [box, red]}
+        if index:
+            value["red"] = False
+        value["blue"] = {
+            "attribution": ticked,
+            "field state": ticked,
+            "quote": {"from": [box], "quote": mark},
+            "string": mark,
+        }[link]
+        if given:
+            source = (
+                {"checked": ticked}
+                if link == "field state"
+                else {"occurrence": 0, "text": mark}
+            )
+            value["$supports"] = [{"place": box, "pointer": "/blue"} | source]
+        answers[f"section:{heading}"] = {"value": value}
+        sections.append({"path": "", "reason": None, "unit": heading})
+
+    assemble_pdf(
+        pages,
+        outline_answers=[
+            {
+                "left_out": [],
+                "nodes": [
+                    {"parent": None, "unit": section["unit"]} for section in sections
+                ],
+                "unmatched": [],
+            }
+        ],
+        projection_answers=answers,
+        proposal_answers=[
+            {
+                "before_first_heading": None,
+                "domain_schema": schema,
+                "parts": [],
+                "sections": sections,
+            }
+        ],
+    )
+
+    domain, coverage = _loaded()
+    assert domain.value == {"blue": True if given else "☑", "red": False}
+    assert [
+        (one.pointer, one.place)
+        for one in coverage.support
+        if one.component == component
+    ] == [("/blue", "u-p0000-002")]
+    assert [
+        gap.place
+        for section in coverage.sections
+        for gap in section.places
+        if gap.component == component
+    ] == ["u-p0001-002"]
+    assert "values_differ" in {issue.check for issue in domain.issues}
+
+
+@pytest.mark.parametrize(
+    ("printed", "wrong", "right", "covered", "uncovered"),
+    [
+        ("3.0", 30, 3.0, (0, 3), []),
+        (".50 2.0", 2.0, 0.5, (0, 3), [(4, 7)]),
+        ("3,0", 30, 3.0, (0, 3), []),
+    ],
+    ids=["zero after the point", "no zero before the point", "decimal comma"],
+)
+def test_a_correction_to_a_number_printed_with_decimals_is_kept_and_cites_the_cell(  # noqa: PLR0913, PLR0917 - fixtures
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    covered: tuple[int, int],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    printed: str,
+    right: float,
+    table: Callable[..., dict[str, object]],
+    uncovered: list[tuple[int, int]],
+    wrong: float,
+) -> None:
+    """JSON spells a number differently from the page, and its citation still holds.
+
+    The page holds a one-cell table. The projector gives the wrong amount, and the
+    verifier corrects it to the amount printed in the cell. The saved number has no
+    trailing zero, and always has a zero before its point. The first correction is
+    kept, and the coverage report credits every printed character of the amount.
+    Another amount in the cell stays uncited.
+    """
+
+    cell = "u-p0000-001/r0/c0"
+    schema = {
+        "additionalProperties": False,
+        "properties": {"amount": {"type": "number"}, "other_text": OTHER_TEXT_SCHEMA},
+        "type": "object",
+    }
+
+    def answer(amount: float) -> dict[str, object]:
+        """Give this amount and cite the cell for it."""
+
+        supports = [{"place": cell, "pointer": "/amount"}]
+        return {"value": {"$supports": supports, "amount": amount}}
+
+    mock, _ = assemble_pdf(
+        [page_answer(page_item("table", table=table([[printed]], header_rows=0)))],
+        answer_verdicts={
+            "projector": [
+                {
+                    "corrected": answer(right),
+                    "passed": False,
+                    "problems": [{"description": "Another amount.", "ref": None}],
+                }
+            ]
+        },
+        projection_answers={"before_first_heading": answer(wrong)},
+        proposal_answers=[
+            {
+                "before_first_heading": {"path": "", "reason": None},
+                "domain_schema": schema,
+                "parts": [],
+                "sections": [],
+            }
+        ],
+        run={"advanced": {"projection": {"verify": True}}},
+    )
+
+    assert _projection_requests(mock) == [
+        "projector before_first_heading",
+        "verifier before_first_heading",
+    ]
+    domain, coverage = _loaded()
+    assert domain.value == {"amount": right}
+    assert [
+        (one.pointer, one.place, one.start, one.end) for one in coverage.support
+    ] == [("/amount", cell, *covered)]
+    assert [
+        (gap.place, gap.start, gap.end)
+        for section in coverage.sections
+        for gap in section.places
+    ] == [(cell, *gap) for gap in uncovered]
 
 
 def test_items_keyed_by_position_join_only_by_places_no_other_item_of_their_answer_has(
@@ -2068,6 +2393,45 @@ def test_a_null_from_one_window_gives_way_to_a_value_from_the_other(
     assert coverage.conflicts == []
 
 
+def test_the_reason_a_correction_could_not_be_read_is_in_the_domain_record(
+    grades_pdf: Callable[..., MockProviders],
+) -> None:
+    """A review whose correction cannot be read keeps its problem and the reason.
+
+    The verifier fails the table's answer with a correction that holds ``NaN``. It
+    gives the same correction on every retry, so the projector's answer is used. The
+    window's record in ``domain.json`` holds the verifier's problem and says where
+    the correction could not be read and why.
+    """
+
+    problem = {"description": "Copy the whole cell.", "ref": None}
+    passing = {"corrected": None, "passed": True, "problems": []}
+    unreadable = {
+        "corrected": {"value": {"grades": float("nan")}},
+        "passed": False,
+        "problems": [problem],
+    }
+    grades_pdf(
+        answer_verdicts={"projector": [unreadable] * 3 + [passing]},
+        projection_answers={_FIRST: _FIRST_ANSWER, _SECOND: _SECOND_ANSWER},
+        run={"advanced": {"projection": {"concurrent_requests": 1, "verify": True}}},
+    )
+
+    domain, _ = _loaded()
+    first, second = (answer.verification for answer in domain.answers)
+    assert first is not None
+    assert (first.attempts, first.passed, first.correction_applied) == (3, False, False)
+    assert [each.model_dump() for each in first.problems] == [problem]
+    (check,) = first.correction_failures
+    (failure,) = check.failures
+    assert failure.details == {
+        "location": "corrected.value, field 1",
+        "reason": "a number is not finite",
+    }
+    assert second is not None
+    assert second.passed
+
+
 def test_the_verifier_s_correction_is_kept_only_when_it_passes_every_check(
     grades_pdf: Callable[..., MockProviders],
 ) -> None:
@@ -2263,6 +2627,439 @@ def test_a_quote_may_be_a_list_marker_or_a_leading_number_with_or_without_the_re
         ("/grade/steps/1/text", True),
     ]
     assert _section_issues(domain.issues) == _uncited_sections(coverage)
+
+
+def test_a_crossing_answer_is_quoted_once_in_order_beside_both_option_states(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    table: Callable[..., dict[str, object]],
+) -> None:
+    """A reading's quote becomes one domain string cited by the cells it reads.
+
+    One row prints a checked box, an answer written as "go go home" and an
+    unchecked option "no" with "now" written after it. The page's reading is "go
+    now home": the second "go", then "now" in the next cell, then "home". The
+    projection answer quotes that reading by its table and ordinal and cites the
+    two checkbox states with their marks. With the verifier on, ``domain.json``
+    holds the quote once, cited by the two cells in first-use order, and both
+    states as given. The coverage report credits only the quoted ranges and the two
+    marks, so the unquoted first "go" and the option's own "no" leave both answer
+    cells partly cited.
+    """
+
+    crossing = table([["☑", "go go home", "☐ no now"]], header_rows=0)
+    crossing["readings"] = [
+        {
+            "pieces": [
+                {"cell": 1, "occurrence": 1, "row": 0, "separator": "", "text": "go"},
+                {"cell": 2, "occurrence": 0, "row": 0, "separator": " ", "text": "now"},
+                {
+                    "cell": 1,
+                    "occurrence": 0,
+                    "row": 0,
+                    "separator": " ",
+                    "text": "home",
+                },
+            ]
+        }
+    ]
+    schema = {
+        "additionalProperties": False,
+        "properties": {
+            "answer": {"type": ["string", "null"], "x-verbatim": True},
+            "no": {"type": "boolean"},
+            "other_text": OTHER_TEXT_SCHEMA,
+            "yes": {"type": "boolean"},
+        },
+        "type": "object",
+    }
+    unit = "u-p0000-001"
+    cells = [f"{unit}/r0/c{index}" for index in range(3)]
+    answer = {
+        "value": {
+            "$cites": [cells[0], cells[2]],
+            "$supports": [
+                {"occurrence": 0, "place": cells[0], "pointer": "/yes", "text": "☑"},
+                {"occurrence": 0, "place": cells[2], "pointer": "/no", "text": "☐"},
+            ],
+            "answer": {
+                "from": cells[1:],
+                "quote": "go now home",
+                "reading": {"ordinal": 0, "table": unit},
+            },
+            "no": False,
+            "yes": True,
+        }
+    }
+
+    assemble_pdf(
+        [page_answer(page_item("table", table=crossing))],
+        projection_answers={"before_first_heading": answer},
+        proposal_answers=[
+            {
+                "before_first_heading": {"path": "", "reason": None},
+                "domain_schema": schema,
+                "parts": [],
+                "sections": [],
+            }
+        ],
+        run={"advanced": {"projection": {"verify": True}}},
+    )
+
+    domain, coverage = _loaded()
+    assert domain.value == {"answer": "go now home", "no": False, "yes": True}
+    assert domain.verified
+    (quoted,) = domain.strings
+    assert [(citation.place, citation.pages) for citation in quoted.citations] == [
+        (cells[1], [0]),
+        (cells[2], [0]),
+    ]
+    assert sorted(
+        (one.pointer, one.place, one.component, one.basis, one.start, one.end)
+        for one in coverage.support
+    ) == [
+        ("/answer", cells[1], "text", "quote", 3, 5),
+        ("/answer", cells[1], "text", "quote", 6, 10),
+        ("/answer", cells[2], "text", "quote", 5, 8),
+        ("/no", cells[2], "mark", "value", 0, 1),
+        ("/yes", cells[0], "mark", "value", 0, 1),
+    ]
+    assert [
+        (gap.place, gap.reason)
+        for section in coverage.sections
+        for gap in section.places
+    ] == [(cells[1], "partly_cited"), (cells[2], "partly_cited")]
+
+
+def test_a_checkbox_and_a_radio_button_alike_in_print_reach_each_later_model_by_type(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+) -> None:
+    """Two fields with the same prompt and state keep their own types downstream.
+
+    A page with no PDF widgets has a checkbox and a radio button, both printed as
+    "Smoker" and both unchecked. With verification on, the schema proposer, the
+    projector and both of their verifiers each see the two fields with the same
+    prompt and false state but different types, so the models can tell them apart.
+    """
+
+    def field(field_type: str) -> dict[str, object]:
+        """Write an unchecked field printed as "Smoker" with the given type."""
+
+        return {
+            "checked": False,
+            "field_type": field_type,
+            "fillable_name": None,
+            "option_styles": None,
+            "options": [],
+            "prompt": "Smoker",
+            "prompt_styles": None,
+            "value": None,
+            "value_styles": None,
+        }
+
+    schema = {
+        "additionalProperties": False,
+        "properties": {
+            "box": {"type": "boolean"},
+            "other_text": OTHER_TEXT_SCHEMA,
+            "radio": {"type": "boolean"},
+        },
+        "type": "object",
+    }
+    mock, _ = assemble_pdf(
+        [
+            page_answer(
+                page_item("field", field=field("checkbox"), label="Form item"),
+                page_item("field", field=field("radio"), label="Form item"),
+            )
+        ],
+        projection_answers={
+            "before_first_heading": {
+                "value": {
+                    "$cites": ["u-p0000-001", "u-p0000-002"],
+                    "box": False,
+                    "radio": False,
+                }
+            }
+        },
+        proposal_answers=[
+            {
+                "before_first_heading": {"path": "", "reason": None},
+                "domain_schema": schema,
+                "parts": [],
+                "sections": [],
+            }
+        ],
+        run={"advanced": {"projection": {"verify": True}, "schema": {"verify": True}}},
+    )
+
+    # Each request's unit lines are JSON objects that start with the unit's ID.
+    seen = {}
+    for request in mock.requests:
+        if request.route != "model" or request.agent in {"extractor", "surveyor"}:
+            continue
+        lines = [
+            json.loads(line)
+            for text in request.texts
+            for line in text.splitlines()
+            if line.startswith('{"unit": ')
+        ]
+        fields = [line for line in lines if line["kind"] == "field"]
+        seen[(request.agent, request.reviews)] = [
+            (line["unit"], line["field_type"], line["prompt"], line["checked"])
+            for line in fields
+        ]
+    expected = [
+        ("u-p0000-001", "checkbox", "Smoker", False),
+        ("u-p0000-002", "radio", "Smoker", False),
+    ]
+    assert {key: lines for key, lines in seen.items() if lines} == {
+        ("proposer", None): expected,
+        ("verifier", "proposer"): expected,
+        ("projector", None): expected,
+        ("verifier", "projector"): expected,
+    }
+    domain, _ = _loaded()
+    assert domain.value == {"box": False, "radio": False}
+
+
+def test_a_picture_the_mapping_leaves_out_shows_in_its_cell_as_left_out_with_why(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    table: Callable[..., dict[str, object]],
+) -> None:
+    """A cell's picture that the mapping leaves out is shown as left out, not missing.
+
+    The table sits under "Animals" and the picture placed in its cell sits under
+    "Decorations", which the proposal leaves out as decoration. The only window is
+    the animals section's. Its table line lists the picture in that cell as
+    ``left_out`` with the proposal's reason, and the picture itself is in no window.
+    """
+
+    pictures = table([["Animal", "Picture"], ["Cat", ""]])
+    page = page_answer(
+        page_item(label="Heading", role="heading", text="Animals"),
+        page_item("table", box=[100, 180, 900, 400], table=pictures),
+        page_item(label="Heading", role="heading", text="Decorations"),
+        page_item(
+            "figure",
+            box=[500, 300, 900, 400],
+            figure={
+                "cell": {"cell": 1, "row": 1, "table": "t2"},
+                "description": "A cat.",
+                "description_language": "en",
+                "text": None,
+            },
+            label="Figure",
+        ),
+    )
+    schema = {
+        "additionalProperties": False,
+        "properties": {"animals": {"items": _COPIED, "type": "array"}},
+        "type": "object",
+    }
+    mock, _ = assemble_pdf(
+        [page],
+        outline_answers=[
+            {
+                "left_out": [],
+                "nodes": [
+                    {"parent": None, "unit": "u-p0000-001"},
+                    {"parent": None, "unit": "u-p0000-003"},
+                ],
+                "unmatched": [],
+            }
+        ],
+        projection_answers={"section:u-p0000-001": {"value": {"animals": []}}},
+        proposal_answers=[
+            {
+                "before_first_heading": None,
+                "domain_schema": schema,
+                "parts": [],
+                "sections": [
+                    {
+                        "path": "/properties/animals",
+                        "reason": None,
+                        "unit": "u-p0000-001",
+                    },
+                    {"path": None, "reason": "Decoration only.", "unit": "u-p0000-003"},
+                ],
+            }
+        ],
+    )
+
+    (request,) = (request for request in mock.requests if request.agent == "projector")
+    assert request.target == "section:u-p0000-001"
+    context, units = _window_lines(request)
+    assert context == []
+    assert [line["unit"] for line in units] == ["u-p0000-001", "u-p0000-002"]
+    picture_cell = units[1]["rows"][1]["cells"][1]
+    assert picture_cell["figures"] == [
+        {"place": "u-p0000-004", "reason": "Decoration only.", "status": "left_out"}
+    ]
+
+
+def test_a_cell_naming_no_figure_is_broken_and_a_figure_two_cells_name_is_a_conflict(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    table: Callable[..., dict[str, object]],
+) -> None:
+    """A link to nothing and a picture claimed twice are flagged, never guessed.
+
+    The assembled table's picture cell lists its figure. Then its header cell is
+    made to name a figure the document lacks, and a second cell also names the
+    real figure. The evidence marks the first link ``broken`` on both sides. It
+    marks the real figure's links ``conflict`` from both cells and from the figure,
+    and gives the figure no table to travel with, so neither cell owns it.
+    """
+
+    _, document = assemble_pdf(
+        [
+            page_answer(
+                page_item(
+                    "table",
+                    box=[100, 100, 900, 240],
+                    table=table([["Animal", "Picture"], ["Cat", ""]]),
+                ),
+                page_item(
+                    "figure",
+                    box=[500, 180, 900, 240],
+                    figure={
+                        "cell": {"cell": 1, "row": 1, "table": "t1"},
+                        "description": "A cat.",
+                        "description_language": "en",
+                        "text": None,
+                    },
+                    label="Figure",
+                ),
+            )
+        ]
+    )
+    # Change the stored links: a header cell names a missing figure, and the cell
+    # beside the picture names the same figure as the picture's own cell.
+    data = document.model_dump(mode="json")
+    (unit,) = (unit for unit in data["units"] if unit["id"] == "u-p0000-001")
+    assert unit["table"]["rows"][1][1]["figures"] == ["u-p0000-002"]
+    unit["table"]["rows"][0][1]["figures"] = ["u-p0000-009"]
+    unit["table"]["rows"][1][0]["figures"] = ["u-p0000-002"]
+
+    evidence = Evidence(DocumentFile.model_validate(data))
+
+    assert evidence.figures == {
+        "u-p0000-001/r0/c1": [{"place": "u-p0000-009", "status": "broken"}],
+        "u-p0000-001/r1/c0": [{"place": "u-p0000-002", "status": "conflict"}],
+        "u-p0000-001/r1/c1": [{"place": "u-p0000-002", "status": "conflict"}],
+    }
+    assert evidence.cells == {
+        "u-p0000-009": [{"place": "u-p0000-001/r0/c1", "status": "broken"}],
+        "u-p0000-002": [
+            {"place": "u-p0000-001/r1/c0", "status": "conflict"},
+            {"place": "u-p0000-001/r1/c1", "status": "conflict"},
+        ],
+    }
+    assert evidence.owners == {}
+
+
+def test_a_table_and_its_picture_share_one_window_and_a_spanning_cell_lists_it_once(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+) -> None:
+    """A tight window limit cuts around a table and its picture, never between them.
+
+    A paragraph, a table, the picture placed in the table's cell that spans two
+    rows, and another paragraph come before any heading. Half of
+    ``max_output_tokens`` is below each paragraph's printed length, so each
+    paragraph gets its own window. The table and the picture share the middle
+    window, the spanning cell lists the picture once, the picture lists that one
+    cell, and no other window holds the picture.
+    """
+
+    def cell(text: str, *, row_span: int = 1) -> dict[str, object]:
+        """Write one table cell spanning one column."""
+
+        return {
+            "col_span": 1,
+            "fill": None,
+            "row_span": row_span,
+            "styles": None,
+            "text": text,
+        }
+
+    pictures = {
+        "header_rows": 1,
+        "readings": [],
+        "rows": [
+            [cell("Animal"), cell("Picture")],
+            [cell("Cat"), cell("", row_span=2)],
+            [cell("Kitten")],
+        ],
+    }
+    mock, _ = assemble_pdf(
+        [
+            page_answer(
+                page_item(text="A long opening paragraph about animals and pets."),
+                page_item("table", box=[100, 180, 900, 320], table=pictures),
+                page_item(
+                    "figure",
+                    box=[500, 220, 900, 320],
+                    figure={
+                        "cell": {"cell": 1, "row": 1, "table": "t2"},
+                        "description": "A cat.",
+                        "description_language": "en",
+                        "text": None,
+                    },
+                    label="Figure",
+                ),
+                page_item(text="A long closing paragraph about animals and pets."),
+            )
+        ],
+        proposal_answers=[
+            {
+                "before_first_heading": {"path": "", "reason": None},
+                "domain_schema": {
+                    "additionalProperties": False,
+                    "properties": {"other_text": OTHER_TEXT_SCHEMA},
+                    "type": "object",
+                },
+                "parts": [],
+                "sections": [],
+            }
+        ],
+        run={"advanced": {"projection": {"max_output_tokens": 40}}},
+    )
+
+    windows = {}
+    for request in mock.requests:
+        if request.agent == "projector":
+            context, units = _window_lines(request)
+            windows[request.target] = (context, units)
+    # Each window's unit IDs, and whether any window names the picture as context.
+    assert {
+        key: [line["unit"] for line in units] for key, (_, units) in windows.items()
+    } == {
+        "before_first_heading#1": ["u-p0000-001"],
+        "before_first_heading#2": ["u-p0000-002", "u-p0000-003"],
+        "before_first_heading#3": ["u-p0000-004"],
+    }
+    assert not any(
+        line.get("unit") == "u-p0000-003"
+        for context, _ in windows.values()
+        for line in context
+    )
+    table_line, picture_line = windows["before_first_heading#2"][1]
+    assert [[one["figures"] for one in row["cells"]] for row in table_line["rows"]] == [
+        [[], []],
+        [[], [{"place": "u-p0000-003", "status": "placed"}]],
+        [[]],
+    ]
+    assert table_line["rows"][1]["cells"][1]["row_span"] == 2
+    assert picture_line["cells"] == [{"place": "u-p0000-002/r1/c1", "status": "placed"}]
 
 
 def test_a_unit_placed_inside_its_section_s_record_joins_the_section_s_window(
@@ -3906,7 +4703,11 @@ def test_styled_texts_show_their_stretches_and_fills_and_copies_keep_their_runs(
     }
     assert '"styles": [{"text": "3", "bold": true}]' in windows[_FIRST]
     assert '"fill": "#f4b6c2"' in windows[_FIRST]
-    assert '"container_fill": "#ffff00"' in windows[_SECOND]
+    assert '"container": "c-p0001-c01"' in windows[_SECOND]
+    assert (
+        '{"id": "c-p0001-c01", "parent": null, "label": "Body", "pages": [1], '
+        '"fill": "#ffff00"}'
+    ) in windows[_SECOND]
     assert '"styles": [{"text": "aloud", "underline": true}]' in windows[_SECOND]
     domain, _ = _loaded()
     assert all(

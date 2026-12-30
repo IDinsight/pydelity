@@ -21,6 +21,8 @@ One model request that returned a response, as a line of `cost.jsonl`.
   verification, `arbiter`, `joiner`, `outliner` or `simplifier` for assembly,
   `translator` or `simplifier` for translation, `proposer` or `mapper` for the
   domain schema, and `verifier` for a verifier's requests in any step.
+- `attempt_id` (string; required): The unique dispatch identified by this
+  response and its root receipt.
 - `cache_read_tokens` (integer; required): Input tokens read from the provider's
   prompt cache (included in `input_tokens`).
 - `cache_write_tokens` (integer; required): Input tokens written to the
@@ -60,20 +62,52 @@ One model request that returned a response, as a line of `cost.jsonl`.
 
 A run's likely cost, estimated before it spends anything.
 
+- `accounting` (object ([`accounting`](#accounting)); required): Earlier
+  responses and unresolved charges in the shared output folder.
+- `cache_assumptions` (list of strings; required): How pending requests count
+  cache reads, writes and retention.
 - `expected_usd` (number or null; required): The steps' likely cost; `None` when
   a model is unpriced.
 - `max_cost` (number or null; required): The `max_cost` setting.
-- `over_max_cost` (boolean; required): Whether `max_cost` is set and either the
-  folder's spend plus `expected_usd` exceeds it or a model has no known price.
-  Each request is still checked against its own maximum before it is sent.
-- `priced` (boolean; required): Whether a price is known for every model the run
-  uses.
-- `spent_usd` (number; required): What the output folder's ledger has recorded
-  so far, from earlier runs.
+- `over_max_cost` (boolean; required): Whether pending work needs a spending
+  decision under `max_cost`. The total can exceed the limit or include unknown
+  prior or pending charges.
+- `output_folder_unpriced_requests` (integer; required): Earlier responses with
+  unknown prices, in addition to the known spend.
+- `priced` (boolean; required): Whether every pending request has an estimated
+  price.
+- `spent_usd` (number; required): The known subtotal of earlier runs in the
+  output folder.
 - `steps` (list of objects ([`steps[]`](#steps)); required): The estimate for
   each step.
 - `warnings` (list of strings; required): Problems with the estimate, such as a
   model with no known price.
+
+## `accounting`
+
+Output folder accounting, including earlier runs and standalone requests.
+
+- `cost_usd` (number; required): Known subtotal of the confirmed responses,
+  including zero charges.
+- `history_incomplete` (boolean; required): Whether some response history is
+  missing or cannot be verified.
+- `missing_cost_usd` (number; required): Previously recorded charges for missing
+  responses, excluded from the subtotal.
+- `missing_responses` (integer; required): How many missing responses can be
+  established from surviving records.
+- `missing_unpriced_requests` (integer; required): Missing responses previously
+  recorded without a known price.
+- `requests` (integer; required): Complete, distinct responses in the ledger.
+- `unpriced_requests` (integer; required): Confirmed responses without a known
+  price.
+- `unresolved_attempts` (integer; required): Possible charges with neither a
+  confirmed response nor a definitive rejection.
+- `by_step` (map of string to object
+  ([`accounting.by_step.<key>`](#accountingby_stepkey)); required): Amounts and
+  counts for each identifiable step.
+- `by_run` (map of string to object
+  ([`accounting.by_run.<key>`](#accountingby_runkey)); required): Amounts and
+  counts by run ID, with step details within each run.
 
 ## `steps[]`
 
@@ -81,6 +115,8 @@ The cost estimate for one step.
 
 - `breaks` (integer or null; required): How many page breaks the step would
   judge, for page-break verification; `None` for the other steps.
+- `conditions` (list of strings; required): What could add requests to the
+  current plan. Empty for a fixed count.
 - `expected_usd` (number or null; required): The likely cost: one request per
   agent that runs (and per page or break, for a step that sends requests about
   each) with a typical answer; `None` when unpriced.
@@ -89,12 +125,58 @@ The cost estimate for one step.
 - `pages` (integer or null; required): How many pages the step would send
   requests about, for a page step; `None` for a step that reads the whole PDF at
   once, such as the survey.
-- `requests_max` (integer; required): The most model requests the step can make
-  (provider retries aside).
-- `reused` (boolean; required): Whether the step's saved output will be reused,
-  so it costs nothing.
-- `verifier` (boolean; required): Whether `expected_usd` and `requests_max`
-  include the step's verifier requests; `False` for a reused step.
+- `planned_requests` (integer; required): One request plus its allowed check
+  retries for each planned invocation. Producers and reviewers count separately.
+  Provider retries are excluded.
+- `requests_max` (integer or null; required): The planned count when no
+  invocations can be added, otherwise `None`.
+- `reused` (boolean; required): Whether the step definitely needs no model
+  requests.
+- `verifier` (boolean; required): Whether the verifier is enabled for planned or
+  conditional work.
+
+## `accounting.by_step.<key>`
+
+Confirmed responses and separate evidence of possible or missing charges.
+
+- `cost_usd` (number; required): Known subtotal of the confirmed responses,
+  including zero charges.
+- `history_incomplete` (boolean; required): Whether some response history is
+  missing or cannot be verified.
+- `missing_cost_usd` (number; required): Previously recorded charges for missing
+  responses, excluded from the subtotal.
+- `missing_responses` (integer; required): How many missing responses can be
+  established from surviving records.
+- `missing_unpriced_requests` (integer; required): Missing responses previously
+  recorded without a known price.
+- `requests` (integer; required): Complete, distinct responses in the ledger.
+- `unpriced_requests` (integer; required): Confirmed responses without a known
+  price.
+- `unresolved_attempts` (integer; required): Possible charges with neither a
+  confirmed response nor a definitive rejection.
+
+## `accounting.by_run.<key>`
+
+Attribute one run's responses and outstanding evidence to its steps.
+
+- `cost_usd` (number; required): Known subtotal of the confirmed responses,
+  including zero charges.
+- `history_incomplete` (boolean; required): Whether some response history is
+  missing or cannot be verified.
+- `missing_cost_usd` (number; required): Previously recorded charges for missing
+  responses, excluded from the subtotal.
+- `missing_responses` (integer; required): How many missing responses can be
+  established from surviving records.
+- `missing_unpriced_requests` (integer; required): Missing responses previously
+  recorded without a known price.
+- `requests` (integer; required): Complete, distinct responses in the ledger.
+- `unpriced_requests` (integer; required): Confirmed responses without a known
+  price.
+- `unresolved_attempts` (integer; required): Possible charges with neither a
+  confirmed response nor a definitive rejection.
+- `by_step` (map of string to object
+  ([`accounting.by_step.<key>`](#accountingby_stepkey)); required): Amounts and
+  counts for each identifiable step.
 
 ## Estimate constants
 
@@ -102,6 +184,8 @@ The figures the cost estimate and the `max_cost` checks use.
 
 - `PROMPT_CHARS_PER_TOKEN` = `4`: Characters of prompt text per input token, for
   the estimate.
+- `SUMMARY_LOG_KEY` = `'summary'`: Mark estimates and the run summary for
+  display even with progress hidden.
 - `TEXT_CHARS_PER_OUTPUT_TOKEN` = `2`: Characters of a page's text layer per
   output token of its extraction, beyond `TYPICAL_PAGE_OUTPUT_TOKENS`, for the
   estimate. The answer repeats the text with an item's fields around it.
@@ -130,14 +214,14 @@ The figures the cost estimate and the `max_cost` checks use.
   model gave 200 to 1,480 tokens an outline.
 - `TYPICAL_OUTPUT_TOKENS` = `8000`: The output tokens of a typical survey
   answer, thinking included, for the estimate.
-- `TYPICAL_PACK_CHARS_PER_PAGE` = `5000`: The characters each page adds to the
+- `TYPICAL_PACK_CHARS_PER_PAGE` = `6200`: The characters each page adds to the
   domain schema's evidence pack beyond its text layer, for unit IDs, structure,
   styled stretches and fills, when the pack is sized before `document.json`
   exists. Stretches and fills add a few hundred to a few thousand characters on
-  a typical page.
-- `TYPICAL_PAGE_OUTPUT_TOKENS` = `4000`: The output tokens of a typical page
+  a typical page. Allow for outline reasons, box paths, readings and cell links.
+- `TYPICAL_PAGE_OUTPUT_TOKENS` = `4100`: The output tokens of a typical page
   extraction, thinking included, before the page's text is counted, for the
-  estimate.
+  estimate. Include a short reading and its source coordinates.
 - `TYPICAL_PDF_TOKENS_PER_PAGE` = `3000`: The input tokens of a typical PDF page
   in assembly's outline request, for the expected cost. Six real runs with
   Anthropic's model gave about 1,900 to 6,100 tokens a page, 2,700 on average.
@@ -159,13 +243,14 @@ The figures the cost estimate and the `max_cost` checks use.
   it is set to the same value as a survey answer.
 - `TYPICAL_VERDICT_OUTPUT_TOKENS` = `3000`: The output tokens of a typical
   verdict on a page, thinking included, for the estimate.
-- `TYPICAL_WINDOW_OUTPUT_TOKENS` = `1000`: The output tokens of a window answer
+- `TYPICAL_WINDOW_OUTPUT_TOKENS` = `1150`: The output tokens of a window answer
   beyond one per printed character of the window, thinking included, for the
   estimate. An answer repeats the window's printed text inside the schema's
   structure, with the places each value cites. On 11 real documents, windows
   over 10,000 printed characters took from 0.33 to 1.8 output tokens per printed
   character, and small windows more, since an answer's structure costs tokens
-  whatever its text.
+  whatever its text. Include several support references with pointers and source
+  details.
 
 - `anthropic`: 4,784 image and 3,000 text input tokens per PDF page; uploads
   kept 1 to 2,160 hours.

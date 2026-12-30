@@ -48,13 +48,18 @@ items are listed for review as `no_matching_label` instead.
 
 Check that refs are unique and each item holds the content its kind needs.
 
-Each text's style pieces join to the text, a null text has no pieces, a field
-has one `option_styles` entry per option, and every style color and cell fill is
-`#rrggbb`. A figure shown in a table cell names a table item on the page and a
-cell that table has. A table of two or more columns fails when a row is one cell
-across every column that holds a heading line followed directly by at least two
-lines that start with list markers, since a box whose content runs down the page
-as headings and lists is a container.
+Only checkboxes and radio buttons have a checked state, and each needs one. Only
+choices can have options. Each text's style pieces join to the text, a null text
+has no pieces, a field has one `option_styles` entry per option, and every style
+color and cell fill is `#rrggbb`. A figure shown in a table cell names a table
+item on the page and a listed cell by integer positions. Valid figure and table
+boxes must not be separated. A table's cells fill its grid, with valid spans,
+rows of one width and header rows within its rows. Each of its `readings` quotes
+text exactly as its cells hold it, and no two use the same characters. A table
+of two or more columns fails when a row is one cell across every column that
+holds a heading line followed directly by at least two lines that start with
+list markers, since a box whose content runs down the page as headings and lists
+is a container.
 
 The failures for a table with no text in any cell and for such a row are not
 strict. The others are strict.
@@ -87,7 +92,8 @@ A caption's `caption_of` lists at least one ref and each ref once, and names
 only items on the page that are not captions, so not the caption itself. A table
 or figure printed in parts can have each part named by one caption. A caption
 that names a table or figure on the page before or after sets `caption_of_page`
-instead, and lists in `caption_of` only what it also names on its own page.
+and lists in `caption_of` only what it also names on its own page. The
+neighboring page must exist in the PDF.
 
 The failure for a caption that names no item on its page and sets no
 `caption_of_page` is not strict. The others are strict.
@@ -122,7 +128,8 @@ Compare the page's fillable form fields with the field items that name them.
 
 This is a hint. A field the PDF has more than once on the page, such as a group
 of radio buttons, agrees when as many field items name it, with the same checked
-states or values. Values are compared with whitespace collapsed.
+states or values. Values are compared with whitespace collapsed. A stored value
+or state that does not show on the page is not compared.
 
 ### `text_dropped`
 

@@ -5,6 +5,8 @@ server. Questions on the terminal are answered through the runner's input.
 """
 
 # Standard Library
+import hashlib
+import html
 import json
 import re
 
@@ -33,6 +35,16 @@ _CONFIRM = "Go ahead with the model requests?"
 # The question asked when the run could go over max_cost.
 _OVER = "Go ahead, even though this run could go over max_cost?"
 
+# The notice a run without permission to recover concealed content logs and reports.
+_RECOVERY_OFF = (
+    "Recovery of intentionally concealed content is off. Some steps still send the "
+    "original PDF to their providers. pydelity neither identifies redactions nor "
+    "sanitizes the PDF."
+)
+
+# How the notice of a run with permission to recover concealed content starts.
+_RECOVERY_ON = "Recovery of intentionally concealed content is on."
+
 # The 2-page scanned test PDF, with no text layer.
 _SCAN = "irs_form_1040a_1965_scan.pdf"
 
@@ -58,6 +70,23 @@ def _log_line(log: str, start: str) -> str:
 
     (line,) = [line for line in log.splitlines() if start in line]
     return line[line.index(start) :]
+
+
+def _pdf_digest(path: Path) -> str:
+    """Give a PDF's SHA-256 digest, which a grant to recover its content names.
+
+    Parameters
+    ----------
+    path
+        The PDF.
+
+    Returns
+    -------
+    str
+        The digest as 64 lowercase hexadecimal digits.
+    """
+
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def _record(folder: str = "out") -> pydelity.RunRecord:
@@ -96,6 +125,64 @@ def _sent(mock: MockProviders) -> list[str]:
     return [str(request.route) for request in mock.requests]
 
 
+def test_a_config_grant_for_another_pdf_stops_before_any_request(
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    run_cli: Callable[..., Result],
+    survey_answer: Callable[..., dict],
+    tmp_path: Path,
+) -> None:
+    """A config file granting recovery for a different PDF cannot enable it.
+
+    The grant names the digest of another fixture, so the run stops as invalid
+    input, sends nothing and writes no ``recovered`` folder.
+    """
+
+    mock = mock_providers(answers=[survey_answer()])
+    config_file = tmp_path / "pydelity.yaml"
+    other = _pdf_digest(pdf_path("irs_form_w9.pdf"))
+    config_file.write_text(f"recover_obscured: '{other}'\n", encoding="utf-8")
+
+    result = run_cli(
+        [str(pdf_path(_SCAN)), "--config", str(config_file), "-y", "-d", "out"]
+    )
+
+    assert result.exit_code == ExitCode.INVALID_INPUT, result.output
+    assert "recover_obscured must match the SHA-256 of the selected PDF" in (
+        result.stderr
+    )
+    assert _sent(mock) == []
+    assert not Path("out/recovered").exists()
+
+
+def test_a_default_run_says_recovery_is_off_and_keeps_results_in_the_folder(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    run_cli: Callable[..., Result],
+) -> None:
+    """Without permission, the log and the report both say recovery is off.
+
+    The notice also says some steps still send the original PDF and that pydelity
+    neither identifies redactions nor sanitizes the PDF. The results stay in the
+    output folder, with no ``recovered`` folder, and every page file records that
+    recovery was off.
+    """
+
+    mock_providers(**canned_answers(_SCAN))
+
+    result = run_cli([str(pdf_path(_SCAN)), "-y", "-d", "out", "-do", "-np"])
+
+    assert result.exit_code == ExitCode.COMPLETED, result.output
+    assert _RECOVERY_OFF in " ".join(result.stderr.split())
+    report = Path("out/report.html").read_text(encoding="utf-8")
+    assert html.escape(_RECOVERY_OFF, quote=True) in report
+    assert not Path("out/recovered").exists()
+    pages = pydelity.load("out").pages
+    assert pages
+    assert {page.inputs.recover_obscured for page in pages} == {False}
+
+
 def test_a_failing_user_schema_stops_the_run_before_any_request(
     canned_answers: Callable[[str], dict[str, object]],
     mock_providers: Callable[..., MockProviders],
@@ -131,8 +218,8 @@ def test_a_failing_user_schema_stops_the_run_before_any_request(
     assert result.exit_code == ExitCode.INVALID_INPUT, result.output
     assert mock.requests == []
     assert f"The domain schema in {path.absolute()} cannot be used:" in result.stderr
-    assert "- keys: at /properties/lines, " in result.stderr
-    assert "- verbatim: at /properties/count, " in result.stderr
+    assert "2 validation problems. Failed checks: keys, verbatim." in result.stderr
+    assert "/properties/" not in result.stderr
     assert (path.read_bytes(), path.stat().st_mtime_ns) == written
 
 
@@ -146,7 +233,8 @@ def test_a_final_proposal_failing_a_check_is_kept_and_its_issue_listed(
 
     It is asked again within the check retries, then kept as
     ``schema_proposed.json``. Its failure is a review issue that names the step, the
-    check and the schema path, in ``run.json``, the summary and the report.
+    check and the schema path in ``run.json`` and the report. The summary gives only
+    the step and the check.
     """
 
     answers = canned_answers(_SCAN)
@@ -176,7 +264,8 @@ def test_a_final_proposal_failing_a_check_is_kept_and_its_issue_listed(
         "schema completed (proposed schema; 2 sections mapped, 0 left out; 0 units and "
         "boxes placed on their own; 1 issue)" in (result.stderr)
     )
-    assert f"  schema: {issue.message}" in result.stderr
+    assert _log_line(result.stderr, "  schema, ") == "  schema, keys"
+    assert issue.message not in result.stderr
     report = Path("out/report.html").read_text(encoding="utf-8")
     assert '<code dir="ltr">/properties/lines</code>' in report
 
@@ -201,18 +290,21 @@ def test_a_gemini_model_s_steps_are_priced_in_their_estimate_lines(
     )
 
     assert result.exit_code == ExitCode.COMPLETED, result.output
-    for step, pages in [
-        ("Survey", ""),
-        ("Extraction", "2 pages, "),
-        ("Page-break verification", "1 break, "),
-        ("Assembly", ""),
-        ("Domain schema", ""),
-        ("Projection", ""),
+    for step, requests in [
+        ("Survey", "3 planned requests to google:gemini-4-neon, conditional"),
+        ("Extraction", "2 pages, up to 6 requests to google:gemini-4-neon"),
+        (
+            "Page-break verification",
+            "1 break, up to 3 requests to google:gemini-4-neon",
+        ),
+        ("Assembly", "9 planned requests to google:gemini-4-neon, conditional"),
+        ("Domain schema", "3 planned requests to google:gemini-4-neon, conditional"),
+        ("Projection", "3 planned requests to google:gemini-4-neon, conditional"),
     ]:
         line = _log_line(result.stderr, f"{step} cost estimate: ")
         found = re.fullmatch(
             rf"{step} cost estimate: about \$([\d,]+\.\d{{2}}) "
-            rf"\({pages}up to \d+ requests? to google:gemini-4-neon\)",
+            rf"\({re.escape(requests)}\)",
             line,
         )
         assert found is not None, line
@@ -293,7 +385,7 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
     ]
     assert re.fullmatch(
         r"Survey cost estimate: about \$[\d,]+\.\d{2} "
-        r"\(up to 3 requests to anthropic:claude-opus-5-5\)",
+        r"\(3 planned requests to anthropic:claude-opus-5-5, conditional\)",
         _log_line(result.stderr, "Survey cost estimate: "),
     )
     assert "Extraction cost estimate" not in result.stderr
@@ -388,16 +480,13 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
     ]
     assert re.fullmatch(
         r"Assembly cost estimate: about \$[\d,]+\.\d{2} "
-        r"\(up to 6 requests to anthropic:claude-opus-5-5\)",
+        r"\(6 planned requests to anthropic:claude-opus-5-5, conditional\)",
         _log_line(assembled.stderr, "Assembly cost estimate: "),
     )
     assert "assembly completed (31 units in the reading flow" in assembled.stderr
     assert "document.json" in assembled.stderr
     assert "Review issues by check: heading_left_out 1" in assembled.stderr
-    assert (
-        "assembly, unit u-p0000-002, item p0000-002: page 1: heading_left_out"
-        in assembled.stderr
-    )
+    assert "  assembly, page 1, heading_left_out\n" in assembled.stderr
     assert (
         "Paused after assembly wrote a new document. Check document.json and "
         "report.html, then run pydelity again to make the domain schema"
@@ -419,7 +508,7 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
     ]
     assert re.fullmatch(
         r"Domain schema cost estimate: about \$[\d,]+\.\d{2} "
-        r"\(up to 3 requests to anthropic:claude-opus-5-5\)",
+        r"\(3 planned requests to anthropic:claude-opus-5-5, conditional\)",
         _log_line(schemed.stderr, "Domain schema cost estimate: "),
     )
     assert (
@@ -452,22 +541,28 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
         _log_line(projected.stderr, "Projection cost estimate: "),
     )
     assert (
-        "projection completed (1 window, 1 asked, 0 reused; 14 objects; 18 uncited "
+        "projection completed (1 window, 1 asked, 0 reused; 14 objects; 25 uncited "
         "places; 2 issues)" in projected.stderr
     )
     assert "domain.json, domain_coverage.json" in projected.stderr
     assert "projection: window_uncited" not in projected.stderr
-    assert projected.stderr.count("section_uncited: domain_coverage.json lists") == 2
+    assert (
+        "Review issues by check: heading_left_out 1, section_uncited 2"
+        in projected.stderr
+    )
     assert "Paused" not in projected.stderr
 
 
-def test_a_pdf_the_provider_rejects_ends_with_its_message(
+def test_a_pdf_the_provider_rejects_ends_with_the_status_and_not_its_message(
     mock_providers: Callable[..., MockProviders],
     pdf_path: Callable[[str], Path],
     run_cli: Callable[..., Result],
     survey_answer: Callable[..., dict],
 ) -> None:
-    """A provider rejecting the PDF ends the run with exit code 1 and its message."""
+    """A provider rejecting the PDF ends the run with exit code 1 and the status.
+
+    The provider's own message could quote the PDF, so the log leaves it out.
+    """
 
     mock = mock_providers(answers=[survey_answer()])
     rejection = "The PDF has more pages than this model accepts."
@@ -477,9 +572,10 @@ def test_a_pdf_the_provider_rejects_ends_with_its_message(
 
     assert result.exit_code == ExitCode.FAILED, result.output
     assert (
-        f"anthropic:claude-opus-5-5: {rejection} The request carried {_SCAN} "
-        "(2 pages, 85,909 bytes)." in result.stderr
+        "anthropic:claude-opus-5-5: The request failed with HTTP 400 (Bad Request). "
+        f"The request carried {_SCAN} (2 pages, 85,909 bytes)." in result.stderr
     )
+    assert rejection not in result.output + result.stderr
     assert _record().status == "failed"
 
 
@@ -555,6 +651,103 @@ def test_a_request_that_would_go_over_max_cost_asks_before_it_is_sent(
     assert (warning.details["check"], warning.details["allowed"]) == ("request", False)
 
 
+def test_a_run_without_permission_never_reuses_recovered_results(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    run_cli: Callable[..., Result],
+) -> None:
+    """A run with recovery off pays for its own answers after an authorized run.
+
+    The first run, with ``-ro``, keeps its results under ``recovered``. The second,
+    without it, reuses only the survey and its upload, which both runs make under
+    the same visible-only rules. It sends every later request again, in any order,
+    writes its results in the output folder and records recovery as off on every
+    page.
+    """
+
+    mock = mock_providers(**canned_answers(_SCAN))
+    pdf = pdf_path(_SCAN)
+    run_cli([str(pdf), "-y", "-d", "out", "-do", "-np", "-ro"])
+    first = [(request.route, request.agent) for request in mock.requests]
+
+    result = run_cli([str(pdf), "-y", "-d", "out", "-do", "-np"])
+
+    assert result.exit_code == ExitCode.COMPLETED, result.output
+    second = [(request.route, request.agent) for request in mock.requests][len(first) :]
+    assert sorted(second, key=str) == sorted(first[2:], key=str)
+    assert first[:2] == [("upload", None), ("model", "surveyor")]
+    pages = pydelity.load("out").pages
+    assert pages
+    assert {page.inputs.recover_obscured for page in pages} == {False}
+    assert pydelity.load("out").document is not None
+    assert (Path("out/recovered") / _pdf_digest(pdf) / "document.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("edited", "selection"),
+    [(True, ["-c", "pages.yaml"]), (False, ["-p", "1"])],
+    ids=["rejected_edit", "unknown_origin"],
+)
+def test_a_schema_error_with_pages_selected_says_a_new_proposal_needs_all_pages(  # noqa: PLR0913, PLR0917 - fixtures and parameters
+    canned_answers: Callable[[str], dict[str, object]],
+    edited: bool,
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    run_cli: Callable[..., Result],
+    selection: list[str],
+) -> None:
+    """With pages selected, a schema error says how to clear them before overwriting.
+
+    ``schema_proposed.json`` is a broken edit or a file that no saved run wrote, and
+    page 1 is selected in a config file or with ``-p``. The run stops before any
+    request. The error says to copy the file, then that a new proposal needs all
+    pages and how to clear the selection, and only then names
+    ``--overwrite --no-pause``. A run that follows it surveys the PDF once, extracts
+    both pages and replaces the file.
+    """
+
+    answers = canned_answers(_SCAN)
+    (proposal,) = answers["proposal_answers"]  # ty: ignore[not-iterable]
+    mock = mock_providers(**answers)
+    pdf = str(pdf_path(_SCAN))
+    Path("pages.yaml").write_text('pages: "1"\n', encoding="utf-8")
+    path = Path("out/schema_proposed.json")
+
+    if edited:
+        run_cli([pdf, "-y", "-d", "out", "--no-pause"])
+        path.write_text("{", encoding="utf-8")
+    else:
+        path.parent.mkdir()
+        path.write_text('{"type": "object", "properties": {}}', encoding="utf-8")
+
+    placed = path.read_bytes()
+    sent = len(mock.requests)
+
+    stopped = run_cli([pdf, "-y", "-d", "out", *selection])
+
+    assert stopped.exit_code == ExitCode.INVALID_INPUT, stopped.output
+    before, command, _ = stopped.stderr.partition("--overwrite --no-pause")
+    assert command
+    copying, needs, clearing = before.partition(
+        "A new proposal with overwrite requires all pages."
+    )
+    assert needs
+    assert "Copy schema_proposed.json outside the output folder" in copying
+    assert "Omit --pages (-p) and remove pages from your config file" in clearing
+    assert len(mock.requests) == sent
+    assert path.read_bytes() == placed
+
+    replaced = run_cli([pdf, "-y", "-d", "out", "--overwrite", "--no-pause"])
+
+    assert replaced.exit_code == ExitCode.COMPLETED, replaced.output
+    agents = [
+        request.agent for request in mock.requests[sent:] if request.route == "model"
+    ]
+    assert (agents.count("surveyor"), agents.count("extractor")) == (1, 2)
+    assert json.loads(path.read_text(encoding="utf-8")) == proposal["domain_schema"]
+
+
 def test_an_unpriced_model_s_estimate_line_gives_only_its_request_count(
     mock_providers: Callable[..., MockProviders],
     pdf_path: Callable[[str], Path],
@@ -563,8 +756,8 @@ def test_an_unpriced_model_s_estimate_line_gives_only_its_request_count(
 ) -> None:
     """For a model with no known price, the estimate line gives no cost.
 
-    The line says that no price is known and gives the most requests the step can
-    send. Without a terminal or ``--yes`` the run then stops with nothing sent.
+    The line says that no price is known and gives the step's planned requests.
+    Without a terminal or ``--yes`` the run then stops with nothing sent.
     """
 
     mock = mock_providers(answers=[survey_answer()])
@@ -573,8 +766,8 @@ def test_an_unpriced_model_s_estimate_line_gives_only_its_request_count(
 
     assert result.exit_code == ExitCode.STOPPED, result.output
     assert _log_line(result.stderr, "Survey cost estimate: ") == (
-        "Survey cost estimate: unknown, no price is known for "
-        f"{_UNPRICED_MODEL} (at most 3 requests)"
+        "Survey cost estimate: unknown, no price is known "
+        f"(3 planned requests to {_UNPRICED_MODEL}, conditional)"
     )
     assert mock.requests == []
 
@@ -755,8 +948,9 @@ def test_no_plain_text_makes_no_plain_versions_and_leaves_them_out_of_the_estima
     agents = [request.agent for request in mock.requests if request.route == "model"]
     assert agents[-3:] == ["outliner", "proposer", "projector"]
     assert "simplifier" not in agents
-    assert "Assembly cost estimate: about $" in result.stderr
-    assert "(up to 6 requests to anthropic:claude-opus-5-5)" in result.stderr
+    assert _log_line(result.stderr, "Assembly cost estimate: about $").endswith(
+        " (6 planned requests to anthropic:claude-opus-5-5, conditional)"
+    )
     assert "plain version" not in result.stderr
     document = pydelity.load("out").document
     assert document is not None
@@ -764,6 +958,35 @@ def test_no_plain_text_makes_no_plain_versions_and_leaves_them_out_of_the_estima
     texts = [text for unit in document.units for text in unit_texts(unit)]
     assert texts
     assert all(text.plain is None for text in texts)
+
+
+def test_no_recover_obscured_wins_over_a_config_grant(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    run_cli: Callable[..., Result],
+    tmp_path: Path,
+) -> None:
+    """``-nro`` denies recovery that the config file grants for this PDF.
+
+    The config names the PDF's own digest. With ``-nro`` the run logs that recovery
+    is off and keeps its results in the output folder.
+    """
+
+    mock_providers(**canned_answers(_SCAN))
+    pdf = pdf_path(_SCAN)
+    config_file = tmp_path / "pydelity.yaml"
+    config_file.write_text(
+        f"recover_obscured: '{_pdf_digest(pdf)}'\n", encoding="utf-8"
+    )
+
+    options = ["-y", "-d", "out", "-do", "-np", "-nro"]
+    result = run_cli([str(pdf), "--config", str(config_file), *options])
+
+    assert result.exit_code == ExitCode.COMPLETED, result.output
+    assert _RECOVERY_OFF in " ".join(result.stderr.split())
+    assert not Path("out/recovered").exists()
+    assert Path("out/document.json").exists()
 
 
 def test_over_max_cost_and_a_no_stops_with_nothing_sent(
@@ -841,7 +1064,11 @@ def test_over_max_cost_without_a_terminal_or_yes_stops(
     run_cli: Callable[..., Result],
     survey_answer: Callable[..., dict],
 ) -> None:
-    """Over ``max_cost`` with no terminal and no ``--yes``, the run stops resumably."""
+    """Over ``max_cost`` with no terminal and no ``--yes``, the run stops resumably.
+
+    The error says what ``--yes`` would accept. With ``overwrite`` off, the summary
+    says to run again.
+    """
 
     mock = mock_providers(answers=[survey_answer()])
 
@@ -850,7 +1077,12 @@ def test_over_max_cost_without_a_terminal_or_yes_stops(
     assert result.exit_code == ExitCode.STOPPED, result.output
     assert mock.requests == []
     assert _record().status == "stopped"
-    assert "Run pydelity again to continue" in result.stderr
+    assert (
+        "Only pass --yes if you accept the full plan, including repeated work and "
+        "spending over max_cost." in result.stderr
+    )
+    assert "Run pydelity again to continue with overwrite off." in result.stderr
+    assert "paid work starts again" not in result.stderr
 
 
 def test_overwrite_with_no_pause_replaces_a_proposed_schema_that_is_not_json(
@@ -861,9 +1093,9 @@ def test_overwrite_with_no_pause_replaces_a_proposed_schema_that_is_not_json(
 ) -> None:
     """The error for a broken ``schema_proposed.json`` gives options that replace it.
 
-    A run stops before any request with exit code 2 and names
-    ``--overwrite --no-pause``. A run with those options redoes every step and
-    writes a new proposal in place of the file, then fills it.
+    A run stops before any request with exit code 2. It says to copy the file first,
+    then names ``--overwrite --no-pause``. A run with those options redoes every step
+    and writes a new proposal in place of the file, then fills it.
     """
 
     answers = canned_answers(_SCAN)
@@ -878,7 +1110,10 @@ def test_overwrite_with_no_pause_replaces_a_proposed_schema_that_is_not_json(
     stopped = run_cli([pdf, "-y", "-d", "out"])
 
     assert stopped.exit_code == ExitCode.INVALID_INPUT, stopped.output
-    assert "(--overwrite --no-pause)" in stopped.stderr
+    assert "This run left your edit unchanged." in stopped.stderr
+    before, command, _ = stopped.stderr.partition("(--overwrite --no-pause)")
+    assert command
+    assert "Copy schema_proposed.json outside the output folder" in before
     assert len(mock.requests) == sent
 
     replaced = run_cli([pdf, "-y", "-d", "out", "--overwrite", "--no-pause"])
@@ -954,11 +1189,37 @@ def test_pages_and_no_pause_extract_only_those_pages_in_one_run(
         "skipped, projection skipped; cost $0.10 this run (survey $0.02, extraction "
         "$0.07)"
     ) in result.stderr
-    assert (
-        "extraction, page 2, item p0001-001: labels: item 'f1' has the label "
-        "'Not a label'"
-    ) in result.stderr
+    assert _log_line(result.stderr, "  extraction, ") == "  extraction, page 2, labels"
+    assert "Not a label" not in result.stderr
     assert [path.name for path in Path("out/pages").iterdir()] == ["0001.json"]
+
+
+def test_recover_obscured_keeps_results_in_a_folder_named_by_the_pdf_s_digest(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    run_cli: Callable[..., Result],
+) -> None:
+    """``-ro`` grants recovery for this PDF and keeps its results apart.
+
+    The log says recovery is on. The results go under ``recovered`` in a folder
+    named by the PDF's SHA-256 digest, and none reach the output folder itself.
+    Loading them needs that digest, and every page file records the permission.
+    """
+
+    mock_providers(**canned_answers(_SCAN))
+    pdf = pdf_path(_SCAN)
+
+    result = run_cli([str(pdf), "-y", "-d", "out", "-do", "-np", "-ro"])
+
+    assert result.exit_code == ExitCode.COMPLETED, result.output
+    assert _RECOVERY_ON in " ".join(result.stderr.split())
+    digest = _pdf_digest(pdf)
+    assert (Path("out/recovered") / digest / "document.json").exists()
+    assert not Path("out/document.json").exists()
+    pages = pydelity.load("out", recover_obscured=digest).pages
+    assert pages
+    assert {page.inputs.recover_obscured for page in pages} == {True}
 
 
 @pytest.mark.parametrize("option", ["--styles", "-st"])
@@ -998,14 +1259,17 @@ def test_styles_turns_on_styles_and_fills_for_the_run(
     assert record["settings"]["styles"] is True
 
 
-def test_temporary_failures_past_the_retries_end_with_the_providers_message(
+def test_temporary_failures_past_the_retries_end_with_the_status_and_retry_count(
     mock_providers: Callable[..., MockProviders],
     pdf_path: Callable[[str], Path],
     run_cli: Callable[..., Result],
     survey_answer: Callable[..., dict],
     tmp_path: Path,
 ) -> None:
-    """A request failing more times than the retry setting ends with exit code 1."""
+    """A request failing more times than the retry setting ends with exit code 1.
+
+    The log gives the status and the retries, and leaves out the provider's message.
+    """
 
     mock = mock_providers(answers=[survey_answer()])
     mock.add_fault(
@@ -1018,7 +1282,8 @@ def test_temporary_failures_past_the_retries_end_with_the_providers_message(
 
     assert result.exit_code == ExitCode.FAILED, result.output
     assert _sent(mock) == ["upload", "model", "model"]
-    assert "Overloaded right now." in result.stderr
+    assert "The request failed with HTTP 529." in result.stderr
+    assert "Overloaded right now." not in result.output + result.stderr
     assert "It still failed after 1 retry (advanced.provider_retries)." in result.stderr
 
 
@@ -1176,8 +1441,9 @@ def test_verify_adds_a_verifier_request_for_each_step_and_to_the_estimate(  # no
         in result.stderr
     )
     assert "(1 break, up to 6 requests to anthropic:claude-opus-5-5)" in result.stderr
-    assert "Assembly with its verifier cost estimate: about $" in result.stderr
-    assert "(up to 24 requests to anthropic:claude-opus-5-5)" in result.stderr
+    assert _log_line(
+        result.stderr, "Assembly with its verifier cost estimate: about $"
+    ).endswith(" (18 planned requests to anthropic:claude-opus-5-5, conditional)")
     assert "Domain schema with its verifier cost estimate: about $" in result.stderr
     assert "Projection with its verifier cost estimate: about $" in result.stderr
     assert "2 answers reviewed by the verifier" in result.stderr
@@ -1253,7 +1519,10 @@ def test_verify_counts_the_survey_s_verifier_in_the_estimate_and_the_question(
 
     assert result.exit_code == ExitCode.STOPPED, result.output
     assert "Survey with its verifier cost estimate: about $" in result.stderr
-    assert "(up to 6 requests to anthropic:claude-opus-5-5)" in result.stderr
+    assert (
+        "(6 planned requests to anthropic:claude-opus-5-5, conditional)"
+        in result.stderr
+    )
     assert result.output.count(_OVER) == 1
     assert mock.requests == []
 

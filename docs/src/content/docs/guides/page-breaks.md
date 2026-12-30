@@ -127,11 +127,11 @@ summary ends like this:
 Paused after page extraction wrote new page files. Check pages/ and report.html, then run pydelity again to verify the page breaks, or pass --no-pause (pause=False in Python) to run every step at once.
 ```
 
-Each verdict rests on the two page files of its break, and a page extracted
-again has both of its breaks judged again. So check the extracted pages in
-`report.html` before you pay for verdicts on them. Then run the same command
-again. The next run reuses the survey and the page files and goes on to
-page-break verification.
+Each verdict rests on the two page files of its break. When a page is extracted
+again and reads differently, the breaks next to it are judged again. So check
+the extracted pages in `report.html` before you pay for verdicts on them. Then
+run the same command again. The next run reuses the survey and the page files
+and goes on to page-break verification.
 
 A new PDF therefore takes six runs: the survey, page extraction, page-break
 verification, assembly, the domain schema, then projection. A run in which
@@ -170,9 +170,13 @@ for every page you leave out, a run with `pages` set judges every break in the
 PDF. For example, after `--pages 1-10` and then `--pages 11-20` on a 20-page PDF
 with the pause off, the second run judges all 19 breaks.
 
-With `overwrite`, only the pages extracted in this run are current, so
-`overwrite` with `pages` set never judges breaks. A PDF with one page has no
-breaks, so the step makes no request, and assembly comes next.
+With `overwrite`, only the pages extracted in this run are current, so a run
+with `overwrite` and only some pages selected never judges breaks. Its warning
+says to turn `overwrite` off and leave `pages` out next time. See
+[Redo everything](../reruns/#redo-everything).
+
+A PDF with one page has no breaks, so the step makes no request, and assembly
+comes next.
 
 To try page-break verification on part of a long PDF, make a shorter copy of the
 PDF that holds only those pages, and run pydelity on the copy.
@@ -318,17 +322,18 @@ piece starts in a list entry with its own number or bullet, that each
 `new_entry` piece's `level_change` fits the entry it ends in, that each caption
 link joins a caption to tables or figures on the other page, that no piece ends
 or starts in page furniture, that the header rows a verdict counts as repeated
-match the earlier table's header, that each repeated item matches text printed
-on the earlier page, that each `repeat` cell matches a cell of the split row on
-the earlier page, and that each marker's text is in the item or cell that
-carries it. For each cell that goes on past the break, they test that its rows
-reach the earlier table's last row, that its later cell is in the later table's
-first row after the repeated header rows, that it has no text join without a
-later cell, that no earlier or later cell is named twice, that a split row gives
-its later cell `null` in `cell_joins`, and that a later cell joined by `repeat`
-matches the earlier cell's text. A verdict that fails a check goes back to the
-model with the failures listed, up to `advanced.page_breaks.check_retries` times
-(2 by default), under the rule in
+match the earlier table's header, that each repeated item comes before the place
+where its page's piece starts and matches earlier content of the same kind, that
+each `repeat` cell matches a cell of the split row on the earlier page, and that
+each marker's text is in the item or cell that carries it. For each cell that
+goes on past the break, they test that its rows reach the earlier table's last
+row, that its later cell is in the later table's first row after the repeated
+header rows, that it has no text join without a later cell, that no earlier or
+later cell is named twice, that a split row gives its later cell `null` in
+`cell_joins`, and that a later cell joined by `repeat` matches the earlier
+cell's text. A verdict that fails a check goes back to the model with the
+failures listed, up to `advanced.page_breaks.check_retries` times (2 by
+default), under the rule in
 [When an answer fails a check](../models-and-providers/#when-an-answer-fails-a-check).
 A verdict that gives again only failures that are not strict, such as a
 `continue_entry` into a numbered entry that the model stands by, is kept with no
@@ -491,7 +496,7 @@ A break fails, and the run stops, only when no usable answer comes back: the
 model refuses, its answer runs out of output tokens, it never gives a verdict in
 the form pydelity expects, or the provider keeps returning errors. The breaks
 still in progress are canceled. Verdict files already written stay saved, and
-the next run judges only the rest. When only the verifier's request failed, the
-first verdict is already saved, so the next run with the verifier on asks only
-for the second judgment. See
+the next run without `overwrite` judges only the rest. When only the verifier's
+request failed, the first verdict is already saved, so the next run with the
+verifier on asks only for the second judgment. See
 [When page-break verification fails](../models-and-providers/#when-page-break-verification-fails).

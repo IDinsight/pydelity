@@ -13,10 +13,13 @@ before the first heading, gets the part of the schema it fills or a reason to
 leave it out. A table, list or box that fills a different part from its section
 gets a place of its own.
 
-With no schema of yours, the model proposes one. With your own schema, pydelity
-checks it and the model maps the document to it. If you turn on the domain
-schema's verifier, a second request reviews each answer and can correct it.
-Projection, the step after it, fills the schema with the document's content. See
+With no schema of yours, the model proposes one. Two proposals for the same PDF
+can differ in their record types, field names and grouping, also with the same
+settings. If a program depends on fixed names, give your own schema or keep an
+edited proposal. With your own schema, pydelity checks it and the model maps the
+document to it. If you turn on the domain schema's verifier, a second request
+reviews each answer and can correct it. Projection, the step after it, fills the
+schema with the document's content. See
 [Fill the domain schema](../projection/).
 
 ## Run it
@@ -135,6 +138,11 @@ else where its section's entry puts it. For a unit before the first heading,
 that last entry is `before_first_heading`. A unit whose section is left out goes
 nowhere unless it, or a box holding it, has an entry in `parts`.
 
+A unit made from pieces on several pages follows the boxes on each page. When
+its pieces lead to different places, or a box link is broken before any entry is
+found, the unit isn't placed unless it has an entry of its own. Page furniture
+goes only where its own entry or a box's entry puts it.
+
 `report.html` shows the same in its Domain schema section: where the schema came
 from, what the verifier did, the schema, a table of every entry with its place
 in the schema or the reason it is left out, and the model's answer. See the
@@ -189,6 +197,9 @@ The instructions also ask for these:
 - A section that mixes paragraphs, lists or tables keeps them in one array in
   printed order. Each item is a block with a string field that names its kind,
   such as paragraph, list or table, and fields for its content.
+- Handwriting that runs across table cells gets one field for the whole answer
+  and separate fields for the printed options and their states. Pictures in
+  table cells get records of their own.
 - The printed prompt of a form field, such as a numbered line's label or "Sign
   here", is content. Each fill-in field gets a field for its printed prompt next
   to the field for its value, so a blank form keeps its prompts.
@@ -239,48 +250,109 @@ to it. Its summary line names the schema as edited:
 schema completed (edited schema; 2 sections mapped, 0 left out; 0 units and boxes placed on their own; 0 issues)
 ```
 
-The report gives the source as "edited by you in schema_proposed.json". pydelity
-never writes to an edited file, so your edit stays through later runs, also when
-the document changes. To drop your edit, delete the file. The next run writes
-the proposal again, with no request when its answer is still saved in `schema/`.
-To replace your edit with a new proposal, rerun with `--overwrite --no-pause`
-(`overwrite=True, pause=False` in Python), which redoes every step. With the
-pause on, an `overwrite` run redoes the survey and pauses there, before the
-domain schema, so your edit stays. See
-[Redo everything](../reruns/#redo-everything).
+The report gives the source as "edited by you in schema_proposed.json". Runs
+without `overwrite` never write to an edited file, so your edit stays through
+them, also when the document changes. To drop your edit, delete the file. The
+next run writes the proposal again, with no request when its answer is still
+saved in `schema/`. To replace your edit with a new proposal, rerun with
+`--overwrite --no-pause` (`overwrite=True, pause=False` in Python) and every
+page selected. This redoes every step. See
+[Redo everything](../reruns/#redo-everything) and, before you do,
+[Keep your edit when you use overwrite](#keep-your-edit-when-you-use-overwrite).
 
-pydelity tells its own file from an edit by comparing the file with the schema
-kept from each proposal saved in `schema/`, apart from spacing and key order.
-That is the verifier's correction when it was used, and otherwise the model's
-schema. A file that matches none of them is an edit. So a file in which you undo
-the verifier's correction by hand is an edit too.
+pydelity records the last schema it wrote to `schema_proposed.json` in
+`current.json`. The file counts as your edit when its content differs from that
+record, apart from spacing and key order. Setting the file back to an earlier
+proposal, or undoing the verifier's correction, is therefore an edit too.
+Deleting `schema/` doesn't turn an unedited file into an edit. The next run asks
+for a new proposal and replaces the file.
 
-This comparison has limits:
-
-- If you set the file back by hand to an earlier proposal still saved in
-  `schema/`, pydelity takes it for its own file and replaces it with the
-  proposal for the current inputs. To keep an earlier proposal, copy it to
-  another file and set `schema` to that file.
-- Deleting `schema/`, or a proposal's answer file in it, leaves nothing to
-  compare with. An unedited `schema_proposed.json` then counts as an edit from
-  then on. Delete the file too, or rerun with `--overwrite --no-pause`.
-- If a run is killed while it writes the verifier's correction of a saved
-  proposal, the file can keep the model's schema. The next run then maps it as
-  your edit and says so. Delete the file to get the correction back with no
-  request.
-
-An edited file that is not valid JSON, or that fails a check, stops every run
-that includes the domain schema before anything is sent. The command exits with
-code 2:
+An edit belongs to the PDF it was made for. If the file was edited and the
+folder is then used for another PDF, or `current.json` is missing, the run stops
+before any request:
 
 ```text
-The domain schema in /path/to/pydelity-output/document/schema_proposed.json cannot be used:
-- not valid JSON at line 35, column 13: Expecting ':' delimiter
-pydelity keeps an edited schema_proposed.json as your schema and never replaces it. To go on, fix the file, delete it to drop your edit, or rerun with overwrite and the pause off (--overwrite --no-pause), which redoes every step.
+Cannot confirm that schema_proposed.json belongs to this PDF and recovery setting. Select a schema explicitly or choose a separate output folder. Copy schema_proposed.json outside the output folder before using overwrite. With overwrite on and no schema supplied, pydelity replaces any edits when it writes the new proposal, even if a later step fails. To request a new proposal here, use --overwrite --no-pause.
 ```
 
-Deleting the file costs nothing when the proposal is still saved in `schema/`.
-`--overwrite --no-pause` pays for every step again.
+To use the file for this PDF, copy it out of the output folder and name the copy
+with `--schema`. To get a proposal for this PDF, move the file out and run again
+with `overwrite` off. That run reuses any survey and page files that still fit.
+If the folder's other results are there but `current.json` is missing,
+`--overwrite` can't replace them, so set a new `output_dir`.
+
+To keep an edit safe from `overwrite` and from other PDFs, copy it to a file
+outside the output folder and set `schema` to that file. With
+[recovery](../page-extraction/#covered-and-concealed-content) on, the step reads
+and writes a separate `schema_proposed.json` in `recovered/<SHA-256>/`, so an
+edit to one file doesn't change the other.
+
+An edited file that is not valid JSON, or that fails a check, stops a run that
+would use it as the schema. Nothing is sent, and the file stays as it was. Runs
+with `document_only`, `schema` or `overwrite` set don't read it, so it doesn't
+stop them. The command exits with code 2:
+
+```text
+The domain schema in /path/to/pydelity-output/document/schema_proposed.json cannot be used: 1 validation problem. Failed checks: keywords.
+This run left your edit unchanged. Copy schema_proposed.json outside the output folder before using overwrite. With overwrite on and no schema supplied, pydelity replaces any edits when it writes the new proposal, even if a later step fails. To go on, fix the file, delete it to drop your edit, or rerun with overwrite and the pause off (--overwrite --no-pause), which redoes every step.
+```
+
+The command leaves out the details, since they can quote your schema.
+[Use your own schema](#use-your-own-schema) shows how to get them.
+
+- **To keep your edit**, fix the file and run again with `overwrite` off.
+- **To go back to the proposal**, delete the file, or move it out of the output
+  folder if you may want it later. Then run again with `overwrite` off. This
+  costs nothing when the proposal is still saved in `schema/` and the document
+  hasn't changed.
+- **To pay for every step again and get a new proposal**, copy the file out of
+  the output folder first. Then rerun with `--overwrite --no-pause` and every
+  page selected.
+
+### Keep your edit when you use overwrite
+
+An `overwrite` run that reaches the domain schema writes its new proposal over
+your edited `schema_proposed.json` as soon as the proposal is ready. Projection
+comes after that. What is in the file when a run ends early depends on where it
+ended:
+
+| The `overwrite` run                                             | `schema_proposed.json`      |
+| --------------------------------------------------------------- | --------------------------- |
+| Paused after its new survey, because the pause is on            | Still holds your edit       |
+| Covered only some of the pages                                  | Still holds your edit       |
+| Stopped or failed before the new proposal was written           | Still holds your edit       |
+| Stopped or failed after the new proposal, such as in projection | Holds the new proposal only |
+
+A run that fails in the domain schema and one that fails in projection both exit
+with code 1, so open the file to see what it holds. pydelity keeps no copy of an
+edit it replaced.
+
+With `overwrite` on, a new proposal needs every page extracted in the same run.
+If `pages` leaves some out, you pay for the survey and the selected pages and
+get no new proposal. Leave out `--pages`, and remove `pages` from your config
+file or pass `pages=None` in Python. When `pages` is set, both errors above say
+this too. If you have already paid for such a run, don't repeat it. Fix the
+file, or move it out of the output folder, and run with `overwrite` off and
+every page selected. That run reuses the survey and the pages you paid for.
+
+Copy your edit out of the output folder before you use `overwrite`. To go on
+using it, name the copy with `--schema`:
+
+```sh
+cp pydelity-output/document/schema_proposed.json my_schema.json
+pydelity document.pdf --overwrite --no-pause --schema my_schema.json
+```
+
+With `schema` set, pydelity asks for no new proposal and changes neither the
+copy nor the edited file. You can also leave the first results alone and set a
+new `output_dir`.
+
+If the run stops or fails, leave `overwrite` off on the next one. That run uses
+the schema you name with `--schema`, or otherwise whatever
+`schema_proposed.json` then holds, your edit or the new proposal. If the file
+still holds your edit and you want a new proposal, move it out of the output
+folder or delete it first. See
+[After an overwrite run that stopped or failed](../reruns/#after-an-overwrite-run-that-stopped-or-failed).
 
 ## Use your own schema
 
@@ -379,8 +451,16 @@ schema gets only the `keywords`, `keys` and `verbatim` checks. So its enum
 values need not be printed in the document, its key fields can be any fields the
 items require, and a record type need not be reached by an entry of the notes.
 
-A file that breaks the rules stops the run before anything is sent, with its
-problems listed, and the command exits with code 2:
+A file that breaks the rules stops the run before anything is sent, and the
+command exits with code 2. It gives the number of problems and the checks that
+failed:
+
+```text
+The domain schema in /path/to/bad_schema.json cannot be used: 3 validation problems. Failed checks: keywords, keys, verbatim.
+```
+
+In Python, the `ConfigError` lists each problem with its place, and a JSON
+syntax error with its line and column. `print(error)` for the same file gives:
 
 ```text
 The domain schema in /path/to/bad_schema.json cannot be used:
@@ -391,9 +471,8 @@ The domain schema in /path/to/bad_schema.json cannot be used:
 
 A file that isn't valid JSON, repeats a name in an object, or whose top level
 isn't an object gets only that problem listed, because the other checks don't
-run on it. Fix it, and the next run lists any others. In Python, the error is a
-`ConfigError`. See the [domain schema checks](../../reference/schema-checks/)
-for each rule in full.
+run on it. Fix it, and the next run lists any others. See the
+[domain schema checks](../../reference/schema-checks/) for each rule in full.
 
 ## Choose the model
 
@@ -435,17 +514,18 @@ The proposal request carries the whole PDF, pydelity's instructions, your
 `advanced.schema.instructions` and an evidence pack. pydelity makes the evidence
 pack from `document.json`. It lists the outline's sections, then the boxes, then
 every unit of the reading flow in reading order, then the page furniture, each
-with its ID, kind, role, label, pages, the box it sits in, its section and its
-content. The text is the text as printed. The pack holds no plain versions,
-translations, positions on the page or model answers.
+with its ID, kind, role, label, pages, section, the boxes around it on each page
+and its content. A figure's line names the table cells that show it. The text is
+the text as printed. The pack holds no plain versions, translations, positions
+on the page or model answers.
 
 With the `styles` setting on, each printed text in the pack also has its styled
 stretches, each stretch's characters with only the styles it has, and each table
-cell and box has the color printed behind it as `fill`. A row of a
-classification chart, with each cell's text shortened, reads:
+cell and box has the color printed behind it as `fill`. A row of a stock chart
+reads:
 
 ```text
-{"unit": "u-p0009-014", "kind": "table", "role": "body", "label": "clinical_table", "pages": [9], "container": "c-p0009-c01", "section": "u-p0009-001", "header_rows": 0, "rows": [[{"text": "• Blood in stool", "col_span": 1, "row_span": 1, "figures": [], "fill": "#f47a94"}, {"text": "DYSENTERY", "styles": [{"text": "DYSENTERY", "bold": true}], "col_span": 1, "row_span": 1, "figures": [], "fill": "#f47a94"}, {"text": "► Refer to hospital", "styles": [{"text": "► Refer to hospital", "bold": true}], "col_span": 1, "row_span": 1, "figures": [], "fill": "#f47a94"}]]}
+{"unit": "u-p0009-014", "kind": "table", "role": "body", "label": "Table", "pages": [9], "container": "c-p0009-c01", "section": "u-p0009-001", "header_rows": 0, "rows": [[{"text": "• Under 10 boxes", "col_span": 1, "row_span": 1, "figures": [], "fill": "#f47a94"}, {"text": "LOW STOCK", "styles": [{"text": "LOW STOCK", "bold": true}], "col_span": 1, "row_span": 1, "figures": [], "fill": "#f47a94"}, {"text": "Order today", "styles": [{"text": "Order today", "bold": true}], "col_span": 1, "row_span": 1, "figures": [], "fill": "#f47a94"}]], "section_path": ["u-p0009-001"], "paths": [{"page_index": 9, "container": "p0009-c01", "boxes": ["c-p0009-c01"], "status": "linked"}]}
 ```
 
 The instructions then let a proposal give a field to what a style or fill means,
@@ -460,17 +540,20 @@ The mapping request, for a schema of yours, carries the same PDF and evidence
 pack and your schema. Its answer gives the same three kinds of entry as a
 proposal and never changes the schema.
 
-The PDF goes as an upload to the domain schema's provider. The step reuses the
-survey's upload, recorded in `uploads.json`, when both use the same provider.
-When the provider rejects a request as longer than the model's context window,
-the request goes again with the evidence pack and no PDF. The pack already holds
-every unit's printed text, so the model still gets the whole document's content,
-but not how its pages look. A `pages_as_text` issue on the review list names the
-request's role, `proposer`, `mapper` or `verifier`, and says that it saw the
-pages as text. When even the request with no PDF is too long, the run stops with
-a `SchemaError`. A PDF the provider rejects for its file size or page count
-stops the run with a `ProviderError`. See
-[Large PDFs](../models-and-providers/#large-pdfs).
+The PDF goes as an upload to the domain schema's provider. It is the original
+file, also when recovery is off, so it still holds any hidden or covered
+content. The instructions tell the model to use only what the pages display. See
+[Covered and concealed content](../page-extraction/#covered-and-concealed-content).
+The step reuses the survey's upload, recorded in `uploads.json`, when both use
+the same provider. When the provider rejects a request as longer than the
+model's context window, the request goes again with the evidence pack and no
+PDF. The pack already holds every unit's printed text, so the model still gets
+the whole document's content, but not how its pages look. A `pages_as_text`
+issue on the review list names the request's role, `proposer`, `mapper` or
+`verifier`, and says that it saw the pages as text. When even the request with
+no PDF is too long, the run stops with a `SchemaError`. A PDF the provider
+rejects for its file size or page count stops the run with a `ProviderError`.
+See [Large PDFs](../models-and-providers/#large-pdfs).
 
 ## How an answer is checked
 
@@ -508,10 +591,12 @@ failures are not strict, so an answer that gives them again, and no other
 failure, is kept with no further request. See
 [When an answer fails a check](../models-and-providers/#when-an-answer-fails-a-check).
 Each failure of the kept answer goes on the review list with `schema` as its
-step:
+step. The command's summary names the step and the check, such as
+`schema, enums`. `issues` in `schema_notes.json`, `run.json` and the report hold
+the message:
 
 ```text
-  schema: enums: at /properties/dependents/items/properties/relationship, the enum value "Daughter" is not printed in the document. Copy each enum value word for word from text printed in the document
+  enums: at /properties/dependents/items/properties/relationship, the enum value "Daughter" is not printed in the document. Copy each enum value word for word from text printed in the document
 ```
 
 See the [domain schema checks](../../reference/schema-checks/) reference.
@@ -539,11 +624,13 @@ answer made with the evidence pack and no PDF is saved and reused the same way.
 written again from the saved answer.
 
 When an `overwrite` run reaches the domain schema, the step removes its own
-`schema_proposed.json`, empties `schema/` and asks again. An edited
-`schema_proposed.json` stays until the new proposal replaces it, so an
-`overwrite` run that fails keeps your edit. With the pause on, an `overwrite`
-run pauses after its new survey and doesn't reach the domain schema, so add
-`--no-pause` (`pause=False` in Python).
+`schema_proposed.json`, deletes the answer files it wrote in `schema/` and asks
+again. Unless `schema` is set, an edited `schema_proposed.json` stays only until
+the new proposal is written, and a failure after that doesn't bring it back. See
+[Keep your edit when you use overwrite](#keep-your-edit-when-you-use-overwrite).
+With the pause on, an `overwrite` run pauses after its new survey and doesn't
+reach the domain schema, so add `--no-pause` (`pause=False` in Python). It
+doesn't reach it with only some pages selected either.
 
 The domain schema sends one request at a time. Its requests stream, so
 `advanced.schema.request_timeout_seconds` (3,600 by default) limits each wait

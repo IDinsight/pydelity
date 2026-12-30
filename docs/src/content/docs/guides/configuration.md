@@ -51,8 +51,26 @@ Then run:
 pydelity --config report.yaml
 ```
 
+The same settings as JSON:
+
+```json
+{
+  "pdf": "reports/annual-report-2025.pdf",
+  "languages": ["en", "fr"],
+  "pages": "1-20",
+  "max_cost": 20,
+  "advanced": {
+    "survey": {
+      "instructions": "The appendix tables run sideways on landscape pages."
+    }
+  }
+}
+```
+
 The file must end in `.json`, `.yaml` or `.yml`. A setting pydelity does not
-know, such as a misspelled name, is an error rather than being ignored.
+know, such as a misspelled name, is an error rather than being ignored. Never
+put an API key in the file. Keys come only from the environment. See
+[Models and providers](../models-and-providers/).
 
 ## Which setting wins
 
@@ -66,6 +84,13 @@ For example, `pydelity other.pdf --config report.yaml` runs on `other.pdf`, not
 the PDF named in the file, and keeps the file's other settings. The same holds
 inside `advanced`: a Python keyword argument that sets one advanced setting
 keeps the file's other advanced settings.
+
+`recover_obscured` takes different values in each place. In a config file it is
+`false` or the SHA-256 digest of one PDF, so using the file with another PDF is
+an error. On the command line and in Python it is a yes or no for the PDF the
+call opens. To use a file that names one PDF's digest on another PDF, add
+`--no-recover-obscured`, or `recover_obscured=False` in Python. See
+[Allow recovery for one PDF](../page-extraction/#allow-recovery-for-one-pdf).
 
 ## Relative paths
 
@@ -84,19 +109,30 @@ in the current folder, where `<PDF name>` is the PDF's file name without `.pdf`.
 
 ## Invalid settings
 
-pydelity checks every setting before it opens the PDF or calls a model, and
-lists all the problems at once:
+pydelity checks the settings before it opens the PDF or calls a model, and lists
+every invalid one at once. For a file with `max_cost: -1` and the misspelled
+name `modle`, the command prints:
 
 ```text
 07:05:40 | ERROR    | 2 invalid settings:
+- max_cost: invalid
+- (settings): invalid
+```
+
+It then exits with code 2. The command leaves out what is wrong, since a setting
+can hold private text. For a name pydelity doesn't know, it gives the group that
+holds the name, such as `advanced.survey`, or `(settings)` at the top level. In
+Python, the `pydelity.ConfigError` gives the reasons too:
+
+```text
+2 invalid settings:
 - max_cost: Input should be greater than 0 (got -1)
 - modle: not a setting pydelity knows
 ```
 
-The command then exits with code 2. In Python, the same problems raise
-`pydelity.ConfigError`. A `pages` value that names a page past the end of the
-PDF is caught the same way, just after the PDF is opened and still before
-anything is sent.
+Two settings are checked just after the PDF is opened, and still before anything
+is sent: a `pages` value that names a page past the end of the PDF, and a
+`recover_obscured` digest that belongs to another PDF.
 
 ## Advanced settings
 
@@ -166,7 +202,8 @@ Most runs never need them.
 | `advanced.uploads.expiry_hours`                | not set  | How long the provider keeps the PDF uploaded for the survey, the outline and the domain schema |
 
 Lowering `effort` or `check_retries` makes a run cheaper and faster, and can
-make the answer less reliable. Every step but page-break verification allows
+make the answer less reliable. `check_retries` goes from 0 to 5, and
+`provider_retries` from 0 to 10. Every step but page-break verification allows
 answers of up to 128,000 tokens, since assembly's outline answer lists every
 heading in the PDF, the domain schema's answer holds a whole schema and each of
 projection's answers fills that schema with one window of the document. A window
@@ -174,10 +211,10 @@ holds at most half as many printed characters as projection's
 `max_output_tokens`, so a lower value sends more, smaller windows.
 [Choose the model](../assembly/#choose-the-model) says when to lower
 `advanced.assembly.max_output_tokens`. [Extract pages](../page-extraction/)
-covers page extraction's settings, instructions and `styles`,
-[Verify page breaks](../page-breaks/) covers page-break verification's,
-[Assemble the document](../assembly/) covers assembly's and `plain_text`,
-[Translate the document](../translation/) covers translation's and
+covers page extraction's settings, instructions, `styles` and
+`recover_obscured`, [Verify page breaks](../page-breaks/) covers page-break
+verification's, [Assemble the document](../assembly/) covers assembly's and
+`plain_text`, [Translate the document](../translation/) covers translation's and
 `translate_to`, [Make the domain schema](../domain-schema/) covers the domain
 schema's, `schema` and `document_only`, [Fill the domain schema](../projection/)
 covers projection's and `schema_only`,

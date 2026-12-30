@@ -7,7 +7,10 @@ no repeated lines, so one simple answer fits it.
 # Standard Library
 import asyncio
 import gc
+import hashlib
 import json
+import os
+import shutil
 import time
 import warnings
 
@@ -22,7 +25,7 @@ import pytest
 import pydelity
 
 from pydelity.errors import ConfigError, OutputError, PydelityWarning
-from tests.fixtures.mock_providers import MockProviders
+from tests.fixtures.mock_providers import MockProviders, RequestSize
 
 # The output files that only `run` writes.
 _RUN_ONLY_FILES = ("report", "report.html", "run.json")
@@ -59,6 +62,27 @@ def _never_awaited(caught: list[warnings.WarningMessage]) -> list[str]:
     ]
 
 
+def test_a_recovery_setting_that_is_not_a_boolean_stops_the_call(
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    survey_answer: Callable[..., dict],
+) -> None:
+    """A digest passed straight to a call is refused before any request.
+
+    A call's own ``recover_obscured`` is a yes or no for the PDF it opens. Only a
+    config names a PDF by its digest.
+    """
+
+    mock = mock_providers(answers=[survey_answer()])
+    pdf = pdf_path(_SCAN)
+    digest = hashlib.sha256(pdf.read_bytes()).hexdigest()
+
+    with pytest.raises(ConfigError, match="recover_obscured must be a boolean"):
+        pydelity.extract(pdf, output_dir="out", recover_obscured=digest)  # ty: ignore[invalid-argument-type]
+
+    assert mock.requests == []
+
+
 def test_aassemble_runs_the_earlier_steps_first_and_assemble_reuses_the_document(
     canned_answers: Callable[[str], dict[str, object]],
     mock_providers: Callable[..., MockProviders],
@@ -91,6 +115,40 @@ def test_aassemble_runs_the_earlier_steps_first_and_assemble_reuses_the_document
     assert pydelity.load("out").document == awaited
 
 
+def test_aextract_keeps_authorized_pages_apart_and_a_denial_overrides_a_grant(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """``recover_obscured=True`` keeps page files apart, and ``False`` denies a grant.
+
+    The authorized call writes its page files under ``recovered`` in a folder named
+    by the PDF's digest. A second call passes a config that grants recovery for
+    this PDF along with ``recover_obscured=False``, so it writes its own page files
+    in the output folder, each recording recovery as off.
+    """
+
+    mock_providers(**canned_answers(_SCAN))
+    pdf = pdf_path(_SCAN)
+    digest = hashlib.sha256(pdf.read_bytes()).hexdigest()
+
+    granted = asyncio.run(
+        pydelity.aextract(pdf, output_dir="out", recover_obscured=True)
+    )
+    denied = asyncio.run(
+        pydelity.aextract(
+            pdf,
+            config={"output_dir": "out", "recover_obscured": digest},
+            recover_obscured=False,
+        )
+    )
+
+    assert {page.inputs.recover_obscured for page in granted} == {True}
+    assert (Path("out/recovered") / digest / "pages").is_dir()
+    assert {page.inputs.recover_obscured for page in denied} == {False}
+    assert [page.page_index for page in pydelity.load("out").pages] == [0, 1]
+
+
 def test_aextract_runs_the_survey_first_and_load_reads_the_page_files(
     canned_answers: Callable[[str], dict[str, object]],
     mock_providers: Callable[..., MockProviders],
@@ -109,6 +167,8 @@ def test_aextract_runs_the_survey_first_and_load_reads_the_page_files(
     names = sorted(path.name for path in Path("out").iterdir())
     assert names == [
         "cost.jsonl",
+        "cost_state.json",
+        "current.json",
         "figures",
         "pages",
         "pdf_facts.json",
@@ -371,8 +431,9 @@ def test_load_leaves_out_the_page_files_of_another_pdf(
     """`load` returns only the page files made from the PDF in ``pdf_facts.json``.
 
     Two page files from another PDF are left out, even the one naming a figure image
-    that is missing. A page file of the folder's own PDF naming a missing figure
-    image still raises `OutputError`.
+    that is missing. A page file of the folder's own PDF changed by hand to name a
+    missing figure image no longer matches what extraction wrote, so it is left out
+    too instead of raising.
     """
 
     mock_providers(**canned_answers(_SCAN))
@@ -399,8 +460,29 @@ def test_load_leaves_out_the_page_files_of_another_pdf(
     assert [page.page_index for page in loaded.pages] == [0, 1]
     own["items"][0] |= {"figure": figure, "kind": "figure"}
     Path("out/pages/0000.json").write_text(json.dumps(own), "utf-8")
-    with pytest.raises(OutputError, match=r"p0003-001\.png"):
-        pydelity.load("out")
+    assert [page.page_index for page in pydelity.load("out").pages] == [1]
+
+
+def test_load_of_a_copied_folder_gives_the_results_of_the_original(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """A copy of an output folder loads the same results, without the original.
+
+    After a run, the folder is copied and the original is deleted. `load` returns
+    everything the run returned, apart from the folder's own path.
+    """
+
+    mock_providers(**canned_answers(_SCAN))
+    result = pydelity.run(pdf_path(_SCAN), output_dir="out", pause=False)
+    assert result.domain is not None
+
+    shutil.copytree("out", "copied")
+    shutil.rmtree("out")
+
+    copied = pydelity.load("copied")
+    assert copied == result.model_copy(update={"output_dir": copied.output_dir})
 
 
 def test_load_of_a_damaged_file_raises_naming_it(
@@ -440,7 +522,7 @@ def test_load_of_a_folder_without_facts_gives_no_pages(
 ) -> None:
     """Without ``pdf_facts.json`` the folder's PDF is unknown, so no page is loaded.
 
-    The survey and the ledger still load.
+    The survey made from those facts is not loaded either. The ledger still loads.
     """
 
     mock_providers(**canned_answers(_SCAN))
@@ -450,8 +532,7 @@ def test_load_of_a_folder_without_facts_gives_no_pages(
 
     loaded = pydelity.load("out")
 
-    assert (loaded.facts, loaded.pages) == (None, [])
-    assert loaded.survey is not None
+    assert (loaded.facts, loaded.pages, loaded.survey) == (None, [], None)
     assert len(loaded.ledger) == 3
 
 
@@ -516,8 +597,8 @@ def test_load_returns_the_document_only_while_its_page_files_match(
     """`load` gives ``document.json`` only while the page files it was made from match.
 
     After a run, it reads back the document the run returned. Once a page file it
-    was made from has changed, the page file is still returned but the document is
-    not, since it no longer holds that page's content.
+    was made from has changed by hand, neither that page file nor the document is
+    returned, since neither matches what the run wrote.
     """
 
     mock_providers(**canned_answers(_SCAN))
@@ -534,7 +615,7 @@ def test_load_returns_the_document_only_while_its_page_files_match(
 
     changed = pydelity.load("out")
 
-    assert [page.page_index for page in changed.pages] == [0, 1]
+    assert [page.page_index for page in changed.pages] == [0]
     assert changed.document is None
 
 
@@ -558,7 +639,8 @@ def test_measure_saves_the_facts_with_no_key_and_reuses_them(
 ) -> None:
     """`measure` needs no API key or provider and writes ``pdf_facts.json`` only.
 
-    It returns the saved facts and logs their summary; a second call reuses them.
+    It returns the saved facts and logs the text layer's quality. The log leaves out
+    the running lines, which quote the PDF. A second call reuses the facts.
     """
 
     monkeypatch.delenv("ANTHROPIC_API_KEY")
@@ -572,12 +654,16 @@ def test_measure_saves_the_facts_with_no_key_and_reuses_them(
     )
 
     saved = json.loads(Path("out/pdf_facts.json").read_text(encoding="utf-8"))
-    assert sorted(path.name for path in Path("out").iterdir()) == ["pdf_facts.json"]
+    assert sorted(path.name for path in Path("out").iterdir()) == [
+        "current.json",
+        "pdf_facts.json",
+    ]
     assert first == pydelity.PdfFacts.model_validate(saved)
     assert second == first
     info = [text for level, text in log_messages if level == "INFO"]
-    for line in first.summary:
-        assert f"  {line}" in info
+    assert info.count("  Every page has a text layer.") == 2
+    quoted = max((line.text for line in first.facts.repeated_lines), key=len)
+    assert not [text for _, text in log_messages if quoted in text]
     assert (
         info.count(
             "Facts reused from " + str(Path("out").absolute() / "pdf_facts.json")
@@ -707,19 +793,104 @@ def test_propose_schema_with_overwrite_replaces_a_proposed_schema_that_is_not_js
     assert json.loads(path.read_text(encoding="utf-8")) == notes.domain_schema
 
 
+def test_run_continues_from_a_copied_folder_without_new_requests(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """A run on a copy of a finished folder reuses all of its answers.
+
+    After a run, the folder is copied and the original is deleted. Running the same
+    PDF with the copy sends no request and gives the same results.
+    """
+
+    mock = mock_providers(**canned_answers(_SCAN))
+    first = pydelity.run(pdf_path(_SCAN), output_dir="out", pause=False)
+    assert first.domain is not None
+    sent = len(mock.requests)
+
+    shutil.copytree("out", "copied")
+    shutil.rmtree("out")
+
+    second = pydelity.run(pdf_path(_SCAN), output_dir="copied", pause=False)
+    assert len(mock.requests) == sent
+    assert second.document == first.document
+    assert second.domain == first.domain
+
+
+def test_run_continues_when_only_the_times_and_permissions_of_its_files_change(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """New times and permissions on a run's files neither stop it nor cost a request.
+
+    Backup and sync programs change them while a run works. Here the PDF, the settings
+    file and the saved files change at every model request. The run completes with as
+    many requests as an undisturbed run, and running again sends none.
+    """
+
+    def disturb(_: RequestSize) -> bool:
+        """Change the files' times and permissions, and accept the request."""
+
+        for name in (
+            "in.pdf",
+            "config.yaml",
+            "out/pdf_facts.json",
+            "out/cost.jsonl",
+            "out/pages/0000.json",
+        ):
+            path = Path(name)
+
+            if path.exists():
+                path.chmod(0o600)
+                os.utime(path, (disturbed[0], disturbed[0]))
+
+        disturbed[0] += 1
+        return False
+
+    disturbed = [1_000_000_000]
+    shutil.copy(pdf_path(_SCAN), "in.pdf")
+    Path("config.yaml").write_text("pause: false\n", "utf-8")
+
+    mock = mock_providers(**canned_answers(_SCAN))
+    pydelity.run("in.pdf", config="config.yaml", output_dir="undisturbed")
+    expected = len(mock.requests)
+
+    mock = mock_providers(**canned_answers(_SCAN), too_long=disturb)
+    result = pydelity.run("in.pdf", config="config.yaml", output_dir="out")
+    assert result.domain is not None
+    assert disturbed[0] > 1_000_000_000
+    assert len(mock.requests) == expected
+
+    pydelity.run("in.pdf", config="config.yaml", output_dir="out")
+    assert len(mock.requests) == expected
+
+
 def test_survey_writes_the_step_outputs_but_no_run_record_or_report(
     mock_providers: Callable[..., MockProviders],
     pdf_path: Callable[[str], Path],
     survey_answer: Callable[..., dict],
 ) -> None:
-    """`survey` saves the facts, the survey, the ledger and the upload record only."""
+    """`survey` saves only its results and the index of current outputs.
+
+    Its results are the facts, the survey, the ledger with its checkpoint and the
+    upload record.
+    """
 
     mock_providers(answers=[survey_answer()])
 
     survey = pydelity.survey(pdf_path(_SCAN), output_dir="out")
 
     names = sorted(path.name for path in Path("out").iterdir())
-    assert names == ["cost.jsonl", "pdf_facts.json", "pdf_survey.json", "uploads.json"]
+    assert names == [
+        "cost.jsonl",
+        "cost_state.json",
+        "current.json",
+        "pdf_facts.json",
+        "pdf_survey.json",
+        "uploads.json",
+    ]
     assert not set(_RUN_ONLY_FILES) & set(names)
     assert pydelity.load("out").survey == survey
 
@@ -776,9 +947,14 @@ def test_two_async_surveys_on_different_folders_run_in_one_loop(
     pdf_path: Callable[[str], Path],
     survey_answer: Callable[..., dict],
 ) -> None:
-    """Two `asurvey` calls gathered in one loop both finish, each in its folder."""
+    """Two `asurvey` calls gathered in one loop both finish, each in its folder.
 
-    mock = mock_providers(answers=[survey_answer()], delay_seconds=1.0)
+    Each model request waits 2 seconds at the stand-in, longer than either PDF's
+    local checks take, so the two requests overlap only if the surveys run at the
+    same time.
+    """
+
+    mock = mock_providers(answers=[survey_answer()], delay_seconds=2.0)
 
     async def both() -> list[pydelity.PdfSurvey]:
         """Run two surveys at the same time."""
@@ -789,14 +965,10 @@ def test_two_async_surveys_on_different_folders_run_in_one_loop(
         )
         return list(surveys)
 
-    started = time.monotonic()
     one, two = asyncio.run(both())
-    elapsed = time.monotonic() - started
 
     assert one.inputs.pdf_name == _SCAN
     assert two.inputs.pdf_name == "irs_pub1_arabic.pdf"
     assert [len(pydelity.load(f).ledger) for f in ("one", "two")] == [1, 1]
     assert sum(1 for request in mock.requests if request.route == "model") == 2
-    # Each model request waits 1 second at the stand-in, so one after the other they
-    # would take at least 2 seconds.
-    assert elapsed < 1.8
+    assert mock.max_in_flight == 2

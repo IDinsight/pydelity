@@ -36,6 +36,10 @@ pydelity [OPTIONS] [pdf]
 - `--max-cost`, `-mc` `USD`: The most the output folder's model requests may
   cost, in US dollars.
 - `--overwrite`, `-o`: Redo steps whose outputs could be reused.
+- `--recover-obscured`, `-ro`: Allow recovery even of deliberately concealed
+  content in this PDF.
+- `--no-recover-obscured`, `-nro`: Forbid recovery even if the config grants
+  permission.
 - `--no-pause`, `-np`: Run every step without stopping after a step that wrote
   new output.
 - `--verify`, `-vf`: Have a verifier check each step's answer, at extra cost.
@@ -52,10 +56,8 @@ pydelity [OPTIONS] [pdf]
   translated with --translate-to, with no domain schema.
 - `--schema-only`, `-so`: End the run once the domain schema is made, with no
   projection into domain.json.
-- `--yes`, `-y`: Go ahead without asking, even over max_cost (after its
-  warning).
-- `--verbose`, `-v`: Also show progress and details, such as the settings in
-  use.
+- `--yes`, `-y`: Accept the displayed plan and allow going over max_cost.
+- `--verbose`, `-v`: Also show progress, request counts and check outcomes.
 - `--version`, `-V`: Show the version and exit.
 - `-h`, `--help`: Show the options and exit.
 
