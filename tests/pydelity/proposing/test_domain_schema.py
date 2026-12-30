@@ -937,7 +937,8 @@ def test_a_proposed_schema_of_unknown_origin_stops_the_run_and_is_left_as_it_is(
 
     The file is valid, but the output folder has no record of the run that made it.
     The error says to copy the file before it names ``--overwrite``, which would
-    replace it. The file is left as it is.
+    replace it. It says nothing about pages, since none are selected. The file is left
+    as it is.
     """
 
     mock = mock_providers(**canned_answers(_SCAN))
@@ -952,6 +953,7 @@ def test_a_proposed_schema_of_unknown_origin_stops_the_run_and_is_left_as_it_is(
     before, command, _ = str(raised.value).partition("--overwrite --no-pause")
     assert command
     assert "Copy schema_proposed.json outside the output folder" in before
+    assert "requires all pages" not in before
     assert not mock.requests
     assert (path.read_bytes(), path.stat().st_mtime_ns) == placed
 

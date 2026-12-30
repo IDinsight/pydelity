@@ -684,6 +684,70 @@ def test_a_run_without_permission_never_reuses_recovered_results(
     assert (Path("out/recovered") / _pdf_digest(pdf) / "document.json").exists()
 
 
+@pytest.mark.parametrize(
+    ("edited", "selection"),
+    [(True, ["-c", "pages.yaml"]), (False, ["-p", "1"])],
+    ids=["rejected_edit", "unknown_origin"],
+)
+def test_a_schema_error_with_pages_selected_says_a_new_proposal_needs_all_pages(  # noqa: PLR0913, PLR0917 - fixtures and parameters
+    canned_answers: Callable[[str], dict[str, object]],
+    edited: bool,
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    run_cli: Callable[..., Result],
+    selection: list[str],
+) -> None:
+    """With pages selected, a schema error says how to clear them before overwriting.
+
+    ``schema_proposed.json`` is a broken edit or a file that no saved run wrote, and
+    page 1 is selected in a config file or with ``-p``. The run stops before any
+    request. The error says to copy the file, then that a new proposal needs all
+    pages and how to clear the selection, and only then names
+    ``--overwrite --no-pause``. A run that follows it surveys the PDF once, extracts
+    both pages and replaces the file.
+    """
+
+    answers = canned_answers(_SCAN)
+    (proposal,) = answers["proposal_answers"]  # ty: ignore[not-iterable]
+    mock = mock_providers(**answers)
+    pdf = str(pdf_path(_SCAN))
+    Path("pages.yaml").write_text('pages: "1"\n', encoding="utf-8")
+    path = Path("out/schema_proposed.json")
+
+    if edited:
+        run_cli([pdf, "-y", "-d", "out", "--no-pause"])
+        path.write_text("{", encoding="utf-8")
+    else:
+        path.parent.mkdir()
+        path.write_text('{"type": "object", "properties": {}}', encoding="utf-8")
+
+    placed = path.read_bytes()
+    sent = len(mock.requests)
+
+    stopped = run_cli([pdf, "-y", "-d", "out", *selection])
+
+    assert stopped.exit_code == ExitCode.INVALID_INPUT, stopped.output
+    before, command, _ = stopped.stderr.partition("--overwrite --no-pause")
+    assert command
+    copying, needs, clearing = before.partition(
+        "A new proposal with overwrite requires all pages."
+    )
+    assert needs
+    assert "Copy schema_proposed.json outside the output folder" in copying
+    assert "Omit --pages (-p) and remove pages from your config file" in clearing
+    assert len(mock.requests) == sent
+    assert path.read_bytes() == placed
+
+    replaced = run_cli([pdf, "-y", "-d", "out", "--overwrite", "--no-pause"])
+
+    assert replaced.exit_code == ExitCode.COMPLETED, replaced.output
+    agents = [
+        request.agent for request in mock.requests[sent:] if request.route == "model"
+    ]
+    assert (agents.count("surveyor"), agents.count("extractor")) == (1, 2)
+    assert json.loads(path.read_text(encoding="utf-8")) == proposal["domain_schema"]
+
+
 def test_an_unpriced_model_s_estimate_line_gives_only_its_request_count(
     mock_providers: Callable[..., MockProviders],
     pdf_path: Callable[[str], Path],

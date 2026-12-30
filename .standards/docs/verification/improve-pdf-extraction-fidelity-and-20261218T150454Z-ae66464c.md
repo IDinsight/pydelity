@@ -9,14 +9,13 @@ Cycle: improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c
 `REVERIFY` `Status`: `COMPLETE` `User Style`: `tony` `Assessment Purpose`:
 `FULL` `Assessment Target`: `NONE`
 
-Full reverification after Developer corrected two messages: the restart advice
-(final review [F-003](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/final-deliverable.md#F-003), DEV-018) and the
-schema error (final review [F-004](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/final-deliverable.md#F-004), DEV-025),
-in recovery frame 1. The baseline is `62a1478`, whose source passed the last implementation
-review. **Both corrections hold and no major defect is open.** Following each message now
-does what it says. Five existing tests check the new text and one new test covers a third
-message that no test covered. The full Tester gate passes. AC-034 and AC-035 stay with later
-roles.
+Full reverification after Developer corrected the two schema errors for runs with a page
+selection ([F-045](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-045), DEV-025), in recovery frame 2. The baseline is
+`c869c91`, which passed the last full verification. **The correction holds and no major
+defect is open.** With pages selected, both errors now say that a new proposal needs all pages,
+and how to clear the selection, before they name the command. Following them replaces the
+file without paying twice. One new test with two cases covers this. The full Tester gate
+passes. AC-034 and AC-035 stay with later roles.
 
 ## Assessed Inputs
 
@@ -24,21 +23,19 @@ roles.
   AC-001 to AC-035. Spec `.standards/docs/specs/<cycle>.md`
   (`aa5ba83f3892c6d4`). Context `.standards/CONTEXT.md` (`3ca8d32462a98cf7`).
   Tester style `tony.md` (`f30ccc199ae713e5`).
-- Development plan `.standards/docs/development/<cycle>.md` (`73005d8546bd2a85`),
+- Development plan `.standards/docs/development/<cycle>.md` (`0d0c0ef45f665a14`),
   `COMPLETE`, `AFTER_IMPLEMENTATION`, DEV-001 to DEV-095 done. Implementation review
-  `b643dbb3fde4fa44`, passed at `42996ec`, with [F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-001) to [F-044](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-044) resolved. Final review
-  `0e866d1e3c501140`, blocked on the two findings above. Documentation record
-  `9f25ebffedf4e46a`.
-- Source: commit `c869c91` on `tz6/evals`, clean at entry. `git diff 0c8cf6f HEAD -- src`
-  hashes to `a862df01881440d8`, as Developer recorded, and changes four files:
-  `pipeline/runner.py` (`5c79b2a3631a0cd8`), `costs/budget.py` (`db1777e0fb2a4a01`),
-  `cli.py` (`9f845e83a130b23d`) and `proposing/domain_schema.py` (`70cfe175fe235bcf`).
-- Five more files differ from `62a1478` in docstrings and field descriptions only:
-  `api.py`, `extracting/validators.py`, `pipeline/schemas.py`, `projecting/schemas.py` and
-  `report/html.py`. `scripts`, `pyproject.toml`, `uv.lock` and every version constant are
-  unchanged.
-- Tests: `git diff 5500f10 -- tests` hashes to `c9d5b2a42bf7f64c`. It was
-  `8e97e1b9add26c96` at entry. This pass changes `costs/test_budget.py`, `test_cli.py` and
+  `02a70d0e40c173d7`, blocked on [F-045](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-045) only. Final review `0e866d1e3c501140`.
+  Documentation record `9f25ebffedf4e46a`.
+- Source: commit `bd4bad7` on `tz6/evals`, clean at entry. `git diff 47be500 HEAD -- src`
+  hashes to `44016f359b11930d`, as Developer recorded. It changes one file,
+  `proposing/domain_schema.py` (`2c314d898b94160b`). `src` is the same on `c869c91` and
+  `47be500`.
+- Comparing the syntax trees shows a new `_overwrite_warning`, changes in `_unusable` and
+  `resolve_schema_source` that only build the message, and two removed constants. `scripts`,
+  `pyproject.toml`, `uv.lock` and every version constant are unchanged.
+- Tests: `git diff 5500f10 -- tests` hashes to `edbce8aea301e73c`. It was
+  `c9d5b2a42bf7f64c` at entry. This pass changes `test_cli.py` and
   `proposing/test_domain_schema.py` under `tests/pydelity/`, not committed.
 - Environment: macOS Darwin 27.2.0, Python 3.13.9 in `.venv`, Python 3.14.10 in
   a scratch environment made from the lock file.
@@ -51,14 +48,14 @@ roles.
 
 ## Acceptance Evidence
 
-"Suite" means the 716 tests under Execution Evidence. "Recovery tests" means the 10
+"Suite" means the 718 tests under Execution Evidence. "Recovery tests" means the 10
 fixture tests that passed on `481c79e`, reused here for the reason given there. "Same as
 the baseline" means that `dac60c2` and `1d5432b` gave the same result in an earlier pass. "Batch N" refers
 to the catalogue table below. Replays and live checks of earlier passes stay valid because
 those two sources send the same requests and write the same files. Since then three things
 have changed: instructions to the surveyor, extractor, projector and their verifiers, the way
-coverage credits a boolean that has no attribution of its own, and the messages assessed in
-this pass. The messages change no request, saved file or decision.
+coverage credits a boolean that has no attribution of its own, and the restart and schema
+messages. The messages change no request, saved file or decision.
 
 | AC / technical criterion | Tests or checks | Disposition and evidence |
 | --- | --- | --- |
@@ -71,22 +68,22 @@ this pass. The messages change no request, saved file or decision.
 | AC-008, AC-009 | Suite; batch 15 | VERIFIED offline. |
 | AC-010, AC-011 | Suite; batches 7 and 8 | VERIFIED, also on `handwritten` index 1: the crossing answer reaches the domain once, from its two cells, without an option mark and beside both states. |
 | AC-012, AC-013, AC-014, AC-015, AC-016 | Suite; batches 7, 10, 14, 15 and 17; form, table and chart page on three providers | VERIFIED offline, also on `imnci` indexes 55, 56 and 59 and `get_photo` index 6 in the replays on `1d5432b` and earlier, which stay valid. |
-| AC-017 | Suite; batches 10 and 17; rejected and replaced schema edits, below | VERIFIED. A rejected edit keeps its bytes, and the error says to copy it before it names the command that replaces it (final review [F-004](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/final-deliverable.md#F-004) corrected). |
+| AC-017 | Suite; batches 10 and 17; rejected and replaced schema edits, below | VERIFIED. A rejected edit keeps its bytes, and the error says to copy it before it names the command that replaces it. With pages selected it also says that a new proposal needs all pages ([F-045](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-045) corrected; final review [F-004](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/final-deliverable.md#F-004) corrected). |
 | AC-018, AC-020 | Suite; `test_a_correction_to_a_number_printed_with_decimals_is_kept_and_cites_the_cell`; `test_a_mark_whose_value_lost_a_conflict_is_listed_and_supports_no_other_value`; mark forms and conflicts on three providers; 27,000 random documents; six saved runs | VERIFIED. An answer that follows the mark rule is accepted for every way of printing a mark that was tried. A state that lost a merge conflict is listed as a gap, and no other value gets its mark. The six saved runs give the same values, support and gaps as on `036c971`. |
 | AC-019, AC-021 | Suite; batches 9 and 18 | VERIFIED, also on `imnci`: all 60 description-only pictures count as represented, and dropping two exposes those two. |
 | AC-022 | `uv lock --check --offline` | VERIFIED. |
 | AC-023, AC-024 | Suite; wheel smoke check with all three providers | VERIFIED. |
 | AC-025 | Suite; stops at each projected total; killed surveys | VERIFIED. Every response has its ledger row, also after stops. When a kill leaves a charge unknown, the next run sends nothing under `max_cost`. See O-9 and O-12 for answers charged again. |
 | AC-026 | Repricing by hand and through both pricing paths, on `64167c2` | VERIFIED. 14 rows agree, total USD 2.189201. The prices and the pricing code are unchanged. |
-| AC-027 | `test_budget.py`; three tests in `test_context_window.py`; stops under `max_cost`, below | VERIFIED. A stop now says that `--yes` accepts the full plan and spending over the limit, and how to turn `overwrite` off first (final review [F-003](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/final-deliverable.md#F-003) corrected). [F-044](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-044) stays corrected: only two error texts changed in `costs/`, and requests and prices are the same as on `62a1478`. See O-11. |
-| AC-028 | Suite, including the two `test_run_continues_*` tests; resumes after a stop, a pause and a page selection, below; earlier folder, between-call and 239 killed-run checks | VERIFIED. Following the advice resumes without a second survey, and a finished folder sends nothing. Unchanged resumes send nothing, in place and from a copy, also after one damaged file or missing proof at a time (470 cases on an earlier source, whose reuse code is unchanged). A killed run loses answers in flight, and a survey in page ranges loses all of its own (O-12), which the design allows. |
+| AC-027 | `test_budget.py`; three tests in `test_context_window.py`; stops under `max_cost`, below | VERIFIED. A stop now says that `--yes` accepts the full plan and spending over the limit, and how to turn `overwrite` off first (final review [F-003](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/final-deliverable.md#F-003) corrected). [F-044](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-044) stays corrected: only two error texts changed in `costs/`, and requests and prices are the same as on `62a1478`. The advice before a schema refresh no longer leads to a purchase that cannot replace the file ([F-045](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-045) corrected). See O-11. |
+| AC-028 | Suite, including the two `test_run_continues_*` tests; schema refresh with a page selection, below; resumes after a stop, a pause and a page selection, below; earlier folder, between-call and 239 killed-run checks | VERIFIED. Following the advice resumes without a second survey, and a finished folder sends nothing. Unchanged resumes send nothing, in place and from a copy, also after one damaged file or missing proof at a time (470 cases on an earlier source, whose reuse code is unchanged). A killed run loses answers in flight, and a survey in page ranges loses all of its own (O-12), which the design allows. |
 | AC-029 | Suite; batch 6; mark forms as a first answer and as a correction | VERIFIED. A verifier's correction of two swapped states is kept at the first try for all 15 mark forms. See O-16. |
 | AC-030 | Suite; batches 7, 8, 11 and 16 | VERIFIED. A cited `3,0` keeps its support. |
 | AC-031 | Suite; `git diff` of version constants; 108,490 marks checked against the wording | VERIFIED. No version value changed. Point, comma, fullwidth and Arabic decimal marks give the same result, and the mark rule names no document, language or provider. See O-16. |
-| AC-032 | Estimates of the four local documents with verification on and off | VERIFIED. The same requests and costs as on `62a1478`, so the table of 2026-12-27 against the code before the cycle still applies. |
+| AC-032 | Estimates of the four local documents with verification on and off | VERIFIED on `c869c91`, whose planning code is unchanged. The same requests and costs as on `62a1478`, so the table of 2026-12-27 against the code before the cycle still applies. |
 | AC-033 | Suite, doctests, lint, types, build, wheel smoke check on 3.13 and 3.14 | VERIFIED on macOS for this source, on both Python versions. Windows and CI not run (G-3). |
 | AC-034 | Earlier approved live runs | Historical evidence for older source and prompts. No live run has used the new wording. Reviewer to weigh. |
-| AC-035 | Quoted messages compared with the program | PENDING Documenter. The guides were finished for the old messages. Three quotations are now out of date, see Open Findings and Dependencies. |
+| AC-035 | Quoted messages compared with the program | PENDING Documenter. The guides were finished for the old messages. Three quotations and two statements are now out of date, see Open Findings and Dependencies. |
 
 ### Corrective batches and catalogue entries
 
@@ -119,7 +116,32 @@ a call, so that part of I-14 no longer applies.
 
 Controls [F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-001) to [F-011](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-011) held on `7f91f11` and hold in the suite.
 
+### Schema errors with a page selection (DEV-025)
+
+The guarantee under test: advice given before spending must describe a run that can do what it
+promises, whatever the effective settings are. [F-045](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-045) broke it, because a page selection stops
+an `overwrite` run before the proposal. Other settings that could do the same were looked for:
+`document_only` never reads the file, `schema_only` still reaches the proposal, and the message
+turns the pause off itself. **No defect found.**
+
+| Check | What was tried | Result |
+| --- | --- | --- |
+| Both errors in the CLI | Five kinds of broken edit and a file of unknown origin, ten ways to select pages or none (both flags, YAML, JSON, a flag over YAML, a full range, `null`), five option sets | All 300 stop with exit 2 before any request and leave the file as it was. With pages selected the order is copy, risk, all pages, how to clear, command. Without a selection there is no page text. No schema text is shown. |
+| Both errors in Python | Eight functions with YAML, a mapping, a `Config` and a keyword | All 128 rejections agree with the effective setting. `pages=None` clears each source. |
+| The advice followed | Selection cleared from YAML or the flag, then `overwrite` | 8 requests, one survey and both pages, like a control that never had a selection. The new proposal and the domain values are the same, and the copy is intact. |
+| The advice ignored | Selection kept with `overwrite` | 2 requests, the file and the error stay, and the later full run asks 8 more. So the warning is true. |
+| A full range, `1-2`, with `overwrite` | The same command | 8 requests, and the file is replaced |
+| The other ways out, with page 1 still selected | Repair, delete, select a schema, use another folder | Nothing is paid twice. Repair asks the mapper and projector only. |
+| Neighboring errors | A broken supplied schema, a page past the end | No advice to overwrite in either |
+| Three providers, with verifiers and a French translation | The error, then the full refresh | 20 requests each, like the first run, and the same proposal |
+
+On `47be500` 15 of these 18 probe tests fail, all on the missing page text. The three that pass do
+not depend on it.
+
 ### Restart and schema messages (DEV-018 and DEV-025)
+
+This is the assessment on `c869c91`. The runner, budget and CLI messages have not changed
+since, and without a page selection the schema errors have the same text.
 
 The guarantee under test: a user who does exactly what a message says does not pay again for
 finished work and does not lose an edit without being told first. Each message was read from a
@@ -243,7 +265,7 @@ the maintenance table covers that.
 | `utils/visibility.py` | None before | 5: covered paint; invisible mode; fill and outline; Arabic title; white glyphs around dark ink ([F-004](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-004)) | NONE |
 | `utils/pdf.py` | Existing page-range tests | 1: a fillable PDF surveyed in page ranges (T-2) | NONE |
 | `pipeline/current.py` | Updated `test_api.py` current-output cases; `test_turning_the_survey_s_verifier_on_surveys_again_only_what_no_verifier_reviewed` for a new survey that keeps the pages | 14: default; `-ro`; `-nro`; another digest; no reuse; a generated schema left by another PDF ([F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-001)); a correction saved before its schema is written ([F-005](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-005)); a page-break review keeps the saved variants ([F-008](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-008)); a withheld translation regains its plain version with the same wording; a run stopped after a survey that turns the pages ([F-010](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-010)); a run that fails after a new language ([F-011](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-011)); a copied folder loads the original's results (T-3); a run continues from a copied folder without new requests (T-4); new times and permissions on a run's files neither stop it nor cost a request (T-5) | +1 for [F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-001), approved by the user on 2026-12-18 (limit 6); +1 for [F-005](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-005), approved on 2026-12-19 (limit 7); +2 for [F-008](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-008) and [F-009](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-009), approved on 2026-12-19 (limit 9); +1 for [F-010](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-010), approved on 2026-12-19 (limit 10); +1 for [F-011](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-011), approved on 2026-12-19 (limit 11); +1 for T-3, approved on 2026-12-26 (limit 12); +2 for T-4 and T-5, approved on 2026-12-27 (limit 14) |
-| `proposing/domain_schema.py` | Existing schema-source tests | 3: a generated schema left by another PDF ([F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-001)); a correction saved before its schema is written ([F-005](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-005)); both also charged to `current.py`; a `schema_proposed.json` that no saved run wrote stops the run and is kept | NONE |
+| `proposing/domain_schema.py` | Existing schema-source tests | 5, at the limit: a generated schema left by another PDF ([F-001](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-001)); a correction saved before its schema is written ([F-005](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-005)); both also charged to `current.py`; a `schema_proposed.json` that no saved run wrote stops the run and is kept; a rejected edit with pages selected in a config file, and a file of unknown origin with `-p` (two rows, [F-045](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-045)) | NONE |
 | `cli.py` | Existing option tests | 3: default notice; `-ro`; `-nro` | NONE |
 | `api.py` | Existing API tests | 2: async grant and denial; non-boolean refusal | NONE |
 | `config/schemas.py` | Existing config tests | 2: another digest; own digest with `-nro` | NONE |
@@ -279,7 +301,19 @@ the maintenance table covers that.
 | `scripts/generate_reference_docs.py` | CI compares the generated pages with the committed ones | 0 | NONE |
 | Other changed files, including `projecting/projection.py` | Existing suite; scripted old-output resume | 0 | NONE |
 
-**This pass.** One new scenario, for `proposing/domain_schema.py` (3 of 5), and stronger
+**This pass.** Two new scenarios for `proposing/domain_schema.py` (5 of 5), as two rows of
+`test_a_schema_error_with_pages_selected_says_a_new_proposal_needs_all_pages` in `test_cli.py`:
+
+- **Why they were needed.** No test combined a schema error with a page selection, so the 716
+  tests passed with [F-045](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-045) open.
+- **What they check.** The order of the advice, that nothing is sent and the file is kept, and
+  that following the advice surveys once, extracts both pages and replaces the file.
+- **They can fail.** Both rows fail on `47be500` and pass on `bd4bad7`.
+
+`test_a_proposed_schema_of_unknown_origin_stops_the_run_and_is_left_as_it_is` now also checks
+that there is no page advice without a selection. That uses no allocation.
+
+**Previous pass, on `c869c91`.** One new scenario, for `proposing/domain_schema.py`, and stronger
 assertions in five existing scenarios, which use no allocation:
 
 - New: `test_a_proposed_schema_of_unknown_origin_stops_the_run_and_is_left_as_it_is`. No test
@@ -298,7 +332,7 @@ All six fail on the source of `0c8cf6f` and pass on `c869c91`. The missing-pages
 file is at its limit of 9. The probes above cover it, so the gate does not depend on it. One
 more scenario would close it if the user wants one.
 
-**Previous pass, on `62a1478`.** Four scenarios in one test with four rows, for `projecting/support.py`:
+**Earlier pass, on `62a1478`.** Four scenarios in one test with four rows, for `projecting/support.py`:
 `test_a_mark_whose_value_lost_a_conflict_is_listed_and_supports_no_other_value`.
 
 - **Why it was needed.** No existing test noticed when the DEV-016 correction was undone. The
@@ -325,7 +359,39 @@ fault. `pipeline/current.py` stays at its limit of 14 and `pipeline/runner.py` a
 
 ## Execution Evidence
 
-### This pass (source `c869c91`, tests `c9d5b2a42bf7f64c`), 2026-12-30
+### This pass (source `bd4bad7`, tests `edbce8aea301e73c`), 2026-12-30
+
+All runs were offline with loopback stand-ins, from the repository root or on scratch copies of
+`47be500` and `bd4bad7`. macOS Darwin 27.2.0.
+
+- **Entry.** `node .standards/bin/check.mjs` passed.
+- **Suite.** The command of the previous pass, with the same guard and without the 10 recovery
+  tests: 718 passed on 3.13.9. On 3.14.10 it ran against the files of the built wheel: 717
+  passed and 1 failed. The failure was a setup mistake.
+  `test_import_reads_no_settings_opens_no_connection_and_prints_nothing` starts Python with an
+  empty environment, which dropped the path to the wheel. With the wheel's files in the scratch
+  environment, all 4 tests of `test_package.py` pass there.
+- **Recovery tests: not run, evidence reused.** They need the user's approval. All 10 passed
+  on `481c79e` on both versions. Since then the code they reach has changed only in prompt
+  text, messages and docstrings.
+- **Doctests:** 124 passed, 1 skipped, on both versions.
+- **Lint and types** on `examples scripts src tests`: `ruff check`, `ruff format --check`
+  (172 files) and `ty check` pass. `interrogate` gives 100% on `src/pydelity` and `test_cli.py`.
+- **Schema errors.** 18 probe tests pass, see the table of schema errors with a page selection.
+- **Requests, estimates and reference pages** were not compared again. Only code that builds the
+  two messages changed, so the comparisons on `c869c91` stay valid. The three provider runs above
+  gave the same counts and simulated costs as there.
+- **Package,** in a scratch copy: `uv lock --check --offline`, `uv build --offline` and
+  `twine check --strict` pass. The 108 files in the wheel equal the source.
+- **Setup notes.** `uv` ran outside the command sandbox, which blocks its cache. Two drafts of
+  the probes failed on their own mistakes, which were corrected.
+- **Limits.** Stand-ins do not show real provider behavior or charges. Windows and CI were not
+  run (G-3).
+
+### Previous pass (source `c869c91`, tests `c9d5b2a42bf7f64c`), 2026-12-30
+
+The suite, lint and package results are superseded. The message, request, estimate and reference
+page checks stay valid, because the code they cover is unchanged.
 
 All runs were offline with loopback stand-ins, on scratch copies of `62a1478`, `0c8cf6f` and
 `c869c91` or from the repository root. macOS Darwin 27.2.0.
@@ -360,7 +426,7 @@ All runs were offline with loopback stand-ins, on scratch copies of `62a1478`, `
   failed at first on their own mistakes, which were corrected.
 - **Limits.** Stand-ins do not show real provider behavior. Windows and CI were not run (G-3).
 
-### Previous pass (source `62a1478`, tests `8e97e1b9add26c96`), 2026-12-29
+### Earlier pass (source `62a1478`, tests `8e97e1b9add26c96`), 2026-12-29
 
 The suite, lint and package results are superseded. The random documents, saved states and
 request comparison stay valid, because the code they cover is unchanged.
@@ -859,16 +925,24 @@ All runs were offline, from the repository root, with loopback stand-ins only.
 
 No major defect is open.
 
-**For Documenter (AC-035).** Three quotations no longer match the program:
+**For Documenter (AC-035).** Three quotations and two statements no longer match the program:
 
 - `docs/src/content/docs/guides/domain-schema.md:275`, the error for a file of unknown origin.
+  With pages selected it now has three more sentences, as does the error below.
 - `docs/src/content/docs/guides/domain-schema.md:284-292`, the error for a rejected edit. "Stops
   every run that includes the domain schema" should cover only runs that use the edit.
 - `docs/src/content/docs/guides/reruns.md:357-359`, the stop message and the sentence that
   corrects it.
 
+- `docs/src/content/docs/guides/domain-schema.md:297` and `docs/src/content/docs/faq.md:214-217`
+  say that `--overwrite --no-pause` gives a new proposal. That holds only when no page is left
+  out.
+
 ### Corrected
 
+- **[F-045](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-045).** With pages selected, both schema errors say that a new proposal needs all pages, what
+  a partial refresh costs, and how to clear the selection in the command, a config file and
+  Python. This comes after the advice to copy the file and before the command.
 - **Final review [F-003](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/final-deliverable.md#F-003).** The stop, pause and
   missing-pages messages say that paid work starts again with `overwrite` on, and how to turn
   it off, also in a config file. They say what `--yes` accepts.
@@ -952,6 +1026,9 @@ No major defect is open.
   and Chinese forms use as a circle mark, counts as a number in Unicode and is refused too. The
   wording leaves digits out, but a model may take it for a circle. An answer without the entry
   is accepted and the mark is listed as a gap. No saved local run has it.
+- **O-17.** A user who already paid for a partial refresh with a file of unknown origin can move
+  the file away and run without `overwrite`. That asks the 6 requests still missing, against 8
+  for another full refresh. The error does not mention it. Documenter could.
 - **Cautious by design.** Marks such as `[X]` are always listed as gaps, as at the baseline.
   When a value that owns a mark loses a conflict, the mark is a gap even if a boolean in the
   same record says the same thing.
@@ -977,28 +1054,28 @@ pass as DEV-086 to DEV-091. No new follow-up is proposed.
 
 ## Resume or Handoff
 
-The full Tester gate passes for source `c869c91` with the test changes of this pass. The
-workflow goes to Reviewer, review kind `IMPLEMENTATION`, for the changes since `42996ec`: the
-restart messages (DEV-018), the schema errors (DEV-025), the docstring changes and the test
-changes. Frame 1 stays active. After a passing review it continues with `DOCUMENTING` for
-AC-035, and then final review resumes.
+The full Tester gate passes for source `bd4bad7` with the test changes of this pass. Testing is
+the last rerun of frame 2, so that frame closes and implementation review resumes for
+[F-045](../reviews/improve-pdf-extraction-fidelity-and-20261218T150454Z-ae66464c/implementation.md#F-045). Frame 1 stays active. After a passing review it continues with `DOCUMENTING` for AC-035,
+and then final review resumes.
 
 Where to look first:
 
-- `_RESUME_AFTER_OVERWRITE` and its three uses in `pipeline/runner.py`, with `_stopped_error`
-  and `_outside_plan` in `costs/budget.py` and `_ask` in `cli.py`. A user can see several of
-  them after one stop, so they must agree.
-- `_COPY_BEFORE_OVERWRITE` and its two uses in `proposing/domain_schema.py`, against the point
-  where `make_schema` writes the new proposal.
-- The missing-pages warning with `overwrite` on, which only probes cover.
+- `_overwrite_warning` and its two uses in `resolve_schema_source`
+  (`proposing/domain_schema.py`), and `_unusable`, which puts the same advice in the exception
+  and in the CLI summary.
+- Whether any other setting can keep an `overwrite` run from the proposal. Tester found none.
+- The new test in `test_cli.py`.
 
 Still open for later roles:
 
 - The 10 recovery tests were not run on this source. Reviewer should judge the reason for
   reusing their result under Execution Evidence.
+- The missing-pages warning with `overwrite` on has no permanent test, because
+  `pipeline/runner.py` is at its limit of 9 scenarios. Probes on `c869c91` cover it.
 - G-3 stays open until CI runs on a pull request. Q-1, O-9, O-13 and AC-034 stay as the last
   review left them.
-- AC-035 is pending. Documenter owns the three quotations above and its own record.
+- AC-035 is pending. Documenter owns the quotations and statements above and its own record.
 
 ### Suspended Assignment 1
 
