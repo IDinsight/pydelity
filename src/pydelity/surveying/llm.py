@@ -28,6 +28,7 @@ from pydelity.costs.budget import (
     TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS,
 )
 from pydelity.errors import ProviderError, SurveyError
+from pydelity.extracting.rendering import PdfWorker
 from pydelity.providers.factory import _run_model
 from pydelity.providers.ledger_model import (
     LedgerModel,
@@ -421,6 +422,8 @@ class SurveyStep:
         sent the PDF.
     pdf
         The PDF.
+    worker
+        The run's PDF worker, which cuts page ranges from the PDF.
     """
 
     config: Config
@@ -428,6 +431,7 @@ class SurveyStep:
     model: LedgerModel
     on_attached: Callable[[PdfTransport], None]
     pdf: PdfInfo
+    worker: PdfWorker
 
 
 async def ask_model(step: SurveyStep, *, request: SurveyRequest) -> ModelSurvey:

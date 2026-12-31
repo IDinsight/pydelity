@@ -38,7 +38,6 @@ from pydantic import TypeAdapter
 from pydelity.config.schemas import Config, is_language_tag, standard_language_tag
 from pydelity.costs.budget import PageRequestSize, _progress_cost
 from pydelity.costs.schemas import _Job
-from pydelity.errors import PdfError
 from pydelity.extracting import llm, rendering, validators
 from pydelity.extracting.llm import (
     ModelPage,
@@ -148,7 +147,6 @@ from pydelity.utils.fingerprints import (
     fingerprint,
     prompt_hash,
 )
-from pydelity.utils.pdf import PdfInfo
 
 # Instructions and a small profile before the survey is available. Count the
 # answer or verdict format separately, along with each available neighbor.
@@ -511,18 +509,10 @@ async def _extract_page(page: "PlannedPage", *, run: _StepRun) -> PageFile:
     inputs = page.inputs
     supplement = None
     if inputs.recover_obscured:
-        checked = publication.page_prompts()[page_index].supplement_checked
-        # Preflight keeps no pixels. Only a present view needs a second render.
-        if not checked or inputs.supplement.status == "present":
-            metadata, supplement = await run.worker.supplement(
-                page_index=page_index, rotation=context.rotation
-            )
-            if checked and metadata != inputs.supplement:
-                raise PdfError(
-                    f"The supplementary view for page {page_index + 1} changed "
-                    "during extraction. Run again to recheck the page."
-                )._for_display()
-            inputs = inputs.model_copy(update={"supplement": metadata})
+        metadata, supplement = await run.worker.supplement(
+            page_index=page_index, rotation=context.rotation
+        )
+        inputs = inputs.model_copy(update={"supplement": metadata})
         if inputs.supplement.status == "failed":
             logger.warning(
                 "Supplementary view unavailable for page {page}. Resume to retry.",
@@ -535,12 +525,6 @@ async def _extract_page(page: "PlannedPage", *, run: _StepRun) -> PageFile:
         page_text=page_text,
         supplement=supplement,
     )
-
-    if page.producer is not None and evidence.visible != _shown(page_input):
-        raise PdfError(
-            f"The visible images for page {page_index + 1} changed before review. "
-            "Run again to recheck the page."
-        )._for_display()
     extracted = page.producer or await ask_extractor(model=run.model, page=page_input)
     saved = evidence.source.page if evidence.source and page.producer else None
     original = saved.original if saved else _original(extracted)
@@ -828,7 +812,6 @@ async def _measure_views(
     evidence: "PageEvidence",
     inputs: PageInputs,
     verify: bool,
-    views: dict[tuple[int, Angle], tuple[UprightImage, _ImagePart]],
     worker: PdfWorker,
 ) -> None:
     """Compare the ordinary images and, for an enabled review, the submitted sheets."""
@@ -836,16 +819,14 @@ async def _measure_views(
     source = evidence.source
     if source is None:
         return
-    context = inputs.context
-    target = (context.page_index, context.rotation)
-    needed = {target, *((n.page_index, n.rotation) for n in inputs.neighbors)}
-    # Retain at most the current neighborhood and only ordinary visible views.
-    for old in views.keys() - needed:
-        del views[old]
-    for index, rotation in sorted(needed - views.keys()):
-        image = await worker.page_image(page_index=index, rotation=rotation)
-        views[index, rotation] = (image, _view(image))
-    evidence.visible = [views[key][1] for key in sorted(needed)]
+    views = {n.page_index: n.rotation for n in inputs.neighbors}
+    target = inputs.context.page_index
+    views[target] = inputs.context.rotation
+    images = {
+        index: await worker.page_image(page_index=index, rotation=rotation)
+        for index, rotation in sorted(views.items())
+    }
+    evidence.visible = [_view(image) for image in images.values()]
     if (
         verify
         and source.review is not None
@@ -854,7 +835,7 @@ async def _measure_views(
     ):
         sheets = await worker.call(
             lambda _: mark_proposals(
-                answer=source.page.original.answer, image=views[target][0]
+                answer=source.page.original.answer, image=images[target]
             )
         )
         evidence.marked = _marked(sheets)
@@ -1306,7 +1287,7 @@ def _replay(
 
 
 async def _restore_crops(
-    *, folder: Path, pages: Sequence["PlannedPage"], pdf: PdfInfo
+    *, folder: Path, pages: Sequence["PlannedPage"], worker: PdfWorker
 ) -> None:
     """Restore proven figures on selected pages without opening a model client."""
 
@@ -1318,7 +1299,7 @@ async def _restore_crops(
         evidence = publication.page_prompts()[page.page_index]
         evidence.published = page
         if planned.rewrite:
-            await _rewrite(folder=folder, page=page, pdf=pdf)
+            await _rewrite(folder=folder, page=page, worker=worker)
             evidence.plan = replace(planned, rewrite=False)
         for name, crop in _pending_crops(folder=folder, page=page).items():
             owner = _page_file_name(page.page_index)
@@ -1329,17 +1310,16 @@ async def _restore_crops(
 
     publication._check_image_writes(folder / name for _, name, _ in pending)
     publication._make_folder(folder / FIGURES_FOLDER_NAME)
-    async with PdfWorker(digest=pdf.sha256, path=pdf.path) as worker:
-        for page, name, crop in pending:
-            data = await worker.crop(
-                box_pt=crop.box, page_index=page.page_index, rotation=page.rotation
-            )
-            publication._write_image(
-                data=data,
-                page=_page_file_name(page.page_index),
-                path=folder / name,
-                recipe=crop.recipe,
-            )
+    for page, name, crop in pending:
+        data = await worker.crop(
+            box_pt=crop.box, page_index=page.page_index, rotation=page.rotation
+        )
+        publication._write_image(
+            data=data,
+            page=_page_file_name(page.page_index),
+            path=folder / name,
+            recipe=crop.recipe,
+        )
 
 
 def _review_inputs(
@@ -1391,7 +1371,7 @@ def _review_inputs(
     )
 
 
-async def _rewrite(*, folder: Path, page: PageFile, pdf: PdfInfo) -> None:
+async def _rewrite(*, folder: Path, page: PageFile, worker: PdfWorker) -> None:
     """Replace local page fields and only the crops whose recipe changed."""
 
     path = folder / _page_file_name(page.page_index)
@@ -1399,14 +1379,11 @@ async def _rewrite(*, folder: Path, page: PageFile, pdf: PdfInfo) -> None:
     if pending:
         publication._check_image_writes([path, *(folder / name for name in pending)])
         publication._make_folder(folder / FIGURES_FOLDER_NAME)
-        async with PdfWorker(digest=pdf.sha256, path=pdf.path) as worker:
-            for name, crop in pending.items():
-                data = await worker.crop(
-                    box_pt=crop.box, page_index=page.page_index, rotation=page.rotation
-                )
-                publication._write_image(
-                    data=data, path=folder / name, recipe=crop.recipe
-                )
+        for name, crop in pending.items():
+            data = await worker.crop(
+                box_pt=crop.box, page_index=page.page_index, rotation=page.rotation
+            )
+            publication._write_image(data=data, path=folder / name, recipe=crop.recipe)
     write_model_atomic(model=page, path=path)
     publication._remove_old_crops(folder=folder, page_index=page.page_index)
 
@@ -1771,7 +1748,7 @@ async def extract_pages(
     on_written: Callable[[PageFile], None] | None = None,
     output_folder: Path,
     pages: Sequence[PlannedPage],
-    pdf_path: Path,
+    worker: PdfWorker,
 ) -> list[PageFile]:
     """Extract the planned pages that have no page file to reuse.
 
@@ -1793,8 +1770,8 @@ async def extract_pages(
         The output folder.
     pages
         The selected pages, from `plan_pages`.
-    pdf_path
-        The PDF.
+    worker
+        The run's PDF worker.
 
     Returns
     -------
@@ -1808,8 +1785,6 @@ async def extract_pages(
     ExtractionError
         If a model refuses, runs out of output tokens, or never gives a usable
         answer for a page.
-    PdfError
-        If a supplementary view changes between planning and extraction.
     ProviderError
         If a request fails after the provider retries.
     """
@@ -1826,24 +1801,18 @@ async def extract_pages(
     extracted: dict[int, PageFile] = {}
     if to_extract:
         limit = asyncio.Semaphore(model.settings.concurrent_pages)
-        digest = to_extract[0].inputs.pdf_sha256
-        async with PdfWorker(pdf_path, digest=digest) as worker:
-            run = _StepRun(
-                model=model,
-                output_folder=output_folder,
-                worker=worker,
-            )
+        run = _StepRun(model=model, output_folder=output_folder, worker=worker)
 
-            async def limited(page: PlannedPage) -> None:
-                """Extract a page once fewer than the limit are running."""
+        async def limited(page: PlannedPage) -> None:
+            """Extract a page once fewer than the limit are running."""
 
-                async with limit:
-                    page_file = await _extract_page(page, run=run)
-                extracted[page.page_index] = page_file
-                if on_written is not None:
-                    on_written(page_file)
+            async with limit:
+                page_file = await _extract_page(page, run=run)
+            extracted[page.page_index] = page_file
+            if on_written is not None:
+                on_written(page_file)
 
-            await _run_all([limited(page) for page in to_extract])
+        await _run_all([limited(page) for page in to_extract])
 
     return [
         page.saved if page.saved is not None else extracted[page.page_index]
@@ -2114,54 +2083,60 @@ def plan_pages(
     return planned
 
 
-async def prepare_prompts(*, config: Config, execute: bool, survey: PdfSurvey) -> None:
+async def prepare_prompts(
+    *, config: Config, execute: bool, survey: PdfSurvey, worker: PdfWorker
+) -> None:
     """Check filtered hints and ordinary views before planning.
 
     An estimate uses only the bound metadata for any supplementary view.
     """
 
     prompts = publication.page_prompts()
-    views: dict[tuple[int, Angle], tuple[UprightImage, _ImagePart]] = {}
     authorized = publication.authorized()
-    async with PdfWorker(config.pdf, digest=survey.inputs.pdf_sha256) as worker:
-        for index in range(len(survey.facts.pages)):
-            context = page_context(config=config, page_index=index, survey=survey)
-            text = await worker.call(partial(read_page_text, context=context))
-            source = (
-                None
-                if config.overwrite
-                else _saved_page(folder=config.output_folder, index=index)
-            )
-            extra = Supplement(height_px=None, sha256=None, status="off", width_px=None)
-            checked = False
-            if authorized:
-                if source is None:
-                    extra = extra.model_copy(update={"status": "failed"})
-                elif execute:
-                    extra, _ = await worker.supplement(
-                        page_index=index, rotation=context.rotation
-                    )
-                    checked = True
-                else:
-                    extra = source.page.inputs.supplement
-            evidence = PageEvidence(
-                guide=guide_lines(context=context, page_text=text),
-                hints_sha256=prompt_hash(text),
-                source=source,
-                supplement=extra,
-                supplement_checked=checked,
-                text=text,
-            )
-            prompts[index] = evidence
-            if source is not None:
-                inputs = page_inputs(config=config, page_index=index, survey=survey)
-                await _measure_views(
-                    evidence=evidence,
-                    inputs=inputs,
-                    verify=config.verify_extraction,
-                    views=views,
-                    worker=worker,
+    page_count = len(survey.facts.pages)
+    for index in range(page_count):
+        context = page_context(config=config, page_index=index, survey=survey)
+        text = await worker.call(
+            partial(read_page_text, context=context, kept=worker.measurements)
+        )
+        source = (
+            None
+            if config.overwrite
+            else _saved_page(folder=config.output_folder, index=index)
+        )
+        extra = Supplement(height_px=None, sha256=None, status="off", width_px=None)
+        checked = False
+        if authorized:
+            if source is None:
+                extra = extra.model_copy(update={"status": "failed"})
+            elif execute:
+                extra, _ = await worker.supplement(
+                    page_index=index, rotation=context.rotation
                 )
+                checked = True
+            else:
+                extra = source.page.inputs.supplement
+        evidence = PageEvidence(
+            guide=guide_lines(context=context, page_text=text),
+            hints_sha256=prompt_hash(text),
+            source=source,
+            supplement=extra,
+            supplement_checked=checked,
+            text=text,
+        )
+        prompts[index] = evidence
+        if source is not None:
+            inputs = page_inputs(config=config, page_index=index, survey=survey)
+            await _measure_views(
+                evidence=evidence,
+                inputs=inputs,
+                verify=config.verify_extraction,
+                worker=worker,
+            )
+        if not execute:
+            # An estimate draws no page again, so keep only the next pages' neighbors.
+            first = index + 1 - context.neighbor_pages
+            await worker.release_images(keep=range(first, page_count))
 
 
 def request_sizes(

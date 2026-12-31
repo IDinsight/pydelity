@@ -56,7 +56,11 @@ from pydelity.extracting.schemas import PageContext
 from pydelity.styles import StyleRun, colors_alike, normalize_runs
 from pydelity.surveying.probe import line_boxes
 from pydelity.utils.text import normalize_line
-from pydelity.utils.visibility import _visible_graphics, visible_blocks
+from pydelity.utils.visibility import (
+    PageMeasurements,
+    _visible_graphics,
+    visible_blocks,
+)
 
 # The share of a page's area a filled shape must cover to be taken as the page's
 # background rather than a fill.
@@ -361,7 +365,7 @@ def _fills(
 
 
 def _graphics(
-    page: pymupdf.Page, *, measured: bool
+    page: pymupdf.Page, *, kept: PageMeasurements, measured: bool
 ) -> tuple[list[pymupdf.Rect], list[dict[str, Any]]]:
     """Use only placements and drawings backed by displayed paint."""
 
@@ -372,7 +376,7 @@ def _graphics(
 
     # Drawings carry a paint sequence number. Images have only a placement,
     # so count the displayed operations at that position.
-    controls, paint = _visible_graphics(page)
+    controls, paint = _visible_graphics(page, kept=kept)
     placements = set(images)
     return [
         rect
@@ -857,7 +861,12 @@ def guide_lines(page_text: PageText, *, context: PageContext) -> list[str]:
     return [line for line in lines if line.strip()]
 
 
-def read_lines(document: pymupdf.Document, *, context: PageContext) -> list[StoredLine]:
+def read_lines(
+    document: pymupdf.Document,
+    *,
+    context: PageContext,
+    kept: PageMeasurements | None = None,
+) -> list[StoredLine]:
     """Read a page's text-layer lines, in the order the PDF stores them.
 
     Pieces of one visual line that the PDF stores apart, such as each character of
@@ -873,6 +882,8 @@ def read_lines(document: pymupdf.Document, *, context: PageContext) -> list[Stor
         The open PDF.
     context
         The page's context: its index, size and rotation.
+    kept
+        The page measurements to share, or ``None`` to measure the page now.
 
     Returns
     -------
@@ -884,7 +895,7 @@ def read_lines(document: pymupdf.Document, *, context: PageContext) -> list[Stor
     page = document[context.page_index]
     lines: list[StoredLine] = []
     seen: set[StoredLine] = set()
-    for block in visible_blocks(page):
+    for block in (kept or PageMeasurements()).lines(page):
         for pieces in _visual_lines(block.get("lines", [])):
             text = "".join(span["text"] for piece in pieces for span in piece["spans"])
             if not text.strip():
@@ -897,7 +908,12 @@ def read_lines(document: pymupdf.Document, *, context: PageContext) -> list[Stor
     return lines
 
 
-def read_page_text(document: pymupdf.Document, *, context: PageContext) -> PageText:
+def read_page_text(
+    document: pymupdf.Document,
+    *,
+    context: PageContext,
+    kept: PageMeasurements | None = None,
+) -> PageText:
     """Read a page's text-layer lines and find where its page furniture and images sit.
 
     Each line the survey classed as page furniture is looked for among the page's
@@ -918,6 +934,9 @@ def read_page_text(document: pymupdf.Document, *, context: PageContext) -> PageT
     context
         The page's context: its index, size, rotation and repeated lines, and
         whether the run extracts styles and fills.
+    kept
+        The page measurements to share, or ``None`` to measure the page now. They are
+        released here, since no later request needs them.
 
     Returns
     -------
@@ -931,10 +950,11 @@ def read_page_text(document: pymupdf.Document, *, context: PageContext) -> PageT
         for line in context.repeated_lines
         if line.use == "artifact" and line.normalized
     }
+    kept = kept or PageMeasurements()
     page = document[context.page_index]
     furniture: defaultdict[str, list[tuple[int, ...]]] = defaultdict(list)
     if wanted:
-        for text, rect in line_boxes(page):
+        for text, rect in line_boxes(page, kept=kept):
             line_id = wanted.get(normalize_line(text))
             if line_id is not None:
                 box = points_box_to_grid(
@@ -945,12 +965,12 @@ def read_page_text(document: pymupdf.Document, *, context: PageContext) -> PageT
                 )
                 furniture[line_id].append(tuple(box))
     blocks = (
-        visible_blocks(page, styles=True)
+        visible_blocks(page, kept=kept, styles=True)
         if context.styles and context.text_quality == "good"
         else []
     )
     measured = _mostly_drawn(blocks)
-    placements, drawings = _graphics(page, measured=measured)
+    placements, drawings = _graphics(page, kept=kept, measured=measured)
     images = []
     for rect in placements:
         displayed = rect * page.rotation_matrix
@@ -960,11 +980,13 @@ def read_page_text(document: pymupdf.Document, *, context: PageContext) -> PageT
         ):
             continue
         images.append(_grid_box(rect, context=context, page=page))
+    lines = read_lines(document, context=context, kept=kept)
+    kept.release(page)
     return PageText(
         fills=tuple(_fills(drawings, context=context, page=page)),
         furniture={line_id: tuple(boxes) for line_id, boxes in furniture.items()},
         images=tuple(images),
-        lines=tuple(read_lines(document, context=context)),
+        lines=tuple(lines),
         measured=measured,
         styled_lines=tuple(
             _styled_lines(blocks, context=context, drawings=drawings, page=page)

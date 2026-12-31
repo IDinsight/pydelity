@@ -21,7 +21,7 @@ import asyncio
 import hashlib
 import math
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from dataclasses import dataclass, field, replace
@@ -47,7 +47,7 @@ from pydelity.utils.pdf import (
     _Snapshot,
     _snapshot_sha256,
 )
-from pydelity.utils.visibility import _visibility_sha256
+from pydelity.utils.visibility import PageMeasurements, _visibility_sha256
 
 # PDF points per inch.
 _POINTS_PER_INCH = 72
@@ -114,6 +114,36 @@ def _clamp(value: float, *, high: float, low: float) -> float:
     """
 
     return float(max(low, min(high, value)))
+
+
+def _describe_supplement(
+    document: pymupdf.Document, *, page_index: int, pdf_sha256: str, rotation: Angle
+) -> tuple[Supplement, "UprightImage | None"]:
+    """Bind an available supplement to its target, or say why there is none."""
+
+    status: Literal["absent", "failed"] = "absent"
+    try:
+        image = _supplement(document, page_index=page_index, rotation=rotation)
+        if image is not None:
+            image = image._bound(
+                kind="supplement",
+                page_index=page_index,
+                pdf_sha256=pdf_sha256,
+                rotation=rotation,
+            )
+    except Exception:
+        # The ordinary render has its own error path. Retry this one on resume.
+        image, status = None, "failed"
+    if image is None:
+        return Supplement(
+            status=status, sha256=None, height_px=None, width_px=None
+        ), None
+    return Supplement(
+        status="present",
+        sha256=hashlib.sha256(image.data).hexdigest(),
+        height_px=image.height_px,
+        width_px=image.width_px,
+    ), image
 
 
 def _fits_every_provider(*, height_px: int, width_px: int) -> bool:
@@ -483,17 +513,22 @@ class UprightImage:
 
 
 class PdfWorker:
-    """Run every PyMuPDF call of page extraction on one thread, one at a time.
+    """Run every PyMuPDF call of a run on one thread, one at a time.
 
     Use it in an ``async with`` block, which opens the PDF on the worker's thread and
-    closes it when the block ends.
+    closes it when the block ends. Every step of a run shares its worker, which
+    measures and draws a page once and keeps the result while a later step can use
+    it. Nothing is shared between workers or saved.
 
     Parameters
     ----------
     path
         The PDF selected for the call, or a standalone input.
-    digest
-        An expected SHA-256 to check before opening the bytes.
+
+    Attributes
+    ----------
+    measurements
+        What the pages measured so far display, for use on the worker's thread.
 
     Examples
     --------
@@ -503,16 +538,20 @@ class PdfWorker:
             image = await worker.page_image(page_index=0, rotation=90)
     """
 
-    def __init__(self, path: Path, *, digest: str | None = None) -> None:
+    def __init__(self, path: Path) -> None:
         """Hold the PDF path until the block starts."""
 
+        self.measurements = PageMeasurements()
         self._document: pymupdf.Document | None = None
         self._executor = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="pydelity-pymupdf"
         )
+        self._images: dict[tuple[int, Angle], UprightImage] = {}
         self._path = path
-        self._digest = digest
         self._source: _Snapshot | None = None
+        self._supplements: dict[
+            tuple[int, Angle], tuple[Supplement, UprightImage | None]
+        ] = {}
 
     async def __aenter__(self) -> Self:
         """Open the PDF on the worker's thread.
@@ -560,6 +599,9 @@ class PdfWorker:
 
         document, self._document = self._document, None
         self._source = None
+        self.measurements = PageMeasurements()
+        self._images.clear()
+        self._supplements.clear()
         if document is not None:
             document.close()
 
@@ -585,7 +627,7 @@ class PdfWorker:
 
         if source is None:
             source = _read_snapshot(self._path)
-        self._document = source._open(digest=self._digest)
+        self._document = source._open()
         self._source = source
 
     @property
@@ -661,6 +703,8 @@ class PdfWorker:
     async def page_image(self, *, page_index: int, rotation: Angle) -> UprightImage:
         """Render a page turned upright, as large as every provider reads it.
 
+        Later requests for the same view share the image until `release_images`.
+
         Parameters
         ----------
         page_index
@@ -674,55 +718,67 @@ class PdfWorker:
             The JPEG image and its size.
         """
 
-        return await self.call(
-            lambda document: _render_upright(
-                document, page_index=page_index, rotation=rotation
-            )._bound(
-                kind="visible",
-                page_index=page_index,
-                pdf_sha256=self._snapshot.sha256,
-                rotation=rotation,
-            )
-        )
+        def draw(document: pymupdf.Document) -> UprightImage:
+            """Look up and draw in one call, so two requests cannot both draw it."""
+
+            view = (page_index, rotation)
+            if view not in self._images:
+                image = _render_upright(
+                    document, page_index=page_index, rotation=rotation
+                )
+                self._images[view] = image._bound(
+                    kind="visible",
+                    page_index=page_index,
+                    pdf_sha256=self._snapshot.sha256,
+                    rotation=rotation,
+                )
+            return self._images[view]
+
+        return await self.call(draw)
+
+    async def release_images(self, *, keep: Collection[int] = ()) -> None:
+        """Forget the images no later step can use.
+
+        Parameters
+        ----------
+        keep
+            The pages (0-based) whose visible images a later step can still use. No
+            step after page extraction uses a supplementary view.
+        """
+
+        def release(_document: pymupdf.Document) -> None:
+            """Change what is kept on the thread that adds to it."""
+
+            for view in list(self._images):
+                if view[0] not in keep:
+                    del self._images[view]
+            self._supplements.clear()
+
+        await self.call(release)
 
     async def supplement(
         self, *, page_index: int, rotation: Angle
     ) -> tuple[Supplement, UprightImage | None]:
         """Return matching evidence and metadata for a permitted target only."""
-        if self._digest is None or not publication.authorized():
+        if not publication.authorized():
             raise PdfError("Supplementary rendering requires permission for this PDF.")
-        publication.check_identity(digest=self._digest, recovered=True)
+        # Check the permission on every request, including for a view already drawn.
+        publication.check_identity(digest=self._snapshot.sha256, recovered=True)
 
-        def render(document: pymupdf.Document) -> UprightImage | None:
-            """Bind an available supplement to the permitted target only."""
+        def draw(document: pymupdf.Document) -> tuple[Supplement, UprightImage | None]:
+            """Draw the target once and describe the result."""
 
-            image = _supplement(document, page_index=page_index, rotation=rotation)
-            if image is None:
-                return None
-            return image._bound(
-                kind="supplement",
-                page_index=page_index,
-                pdf_sha256=self._snapshot.sha256,
-                rotation=rotation,
-            )
+            view = (page_index, rotation)
+            if view not in self._supplements:
+                self._supplements[view] = _describe_supplement(
+                    document,
+                    page_index=page_index,
+                    pdf_sha256=self._snapshot.sha256,
+                    rotation=rotation,
+                )
+            return self._supplements[view]
 
-        try:
-            view = await self.call(render)
-        except Exception:
-            # The ordinary render has its own error path. Retry this one on resume.
-            return Supplement(
-                status="failed", sha256=None, height_px=None, width_px=None
-            ), None
-        if view is None:
-            return Supplement(
-                status="absent", sha256=None, height_px=None, width_px=None
-            ), None
-        return Supplement(
-            status="present",
-            sha256=hashlib.sha256(view.data).hexdigest(),
-            height_px=view.height_px,
-            width_px=view.width_px,
-        ), view
+        return await self.call(draw)
 
 
 def grid_box_to_points(

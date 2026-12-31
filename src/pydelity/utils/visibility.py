@@ -20,11 +20,13 @@ be measured.
 import math
 import sys
 
+from array import array
 from collections import defaultdict
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import partial, wraps
+from itertools import batched, chain
 from typing import Any, Concatenate, Literal
 
 # Third Party Library
@@ -386,6 +388,27 @@ class _Glyph:
                 text=self.text,
                 **_INK,
             )
+
+
+@dataclass(frozen=True, kw_only=True)
+class _ShownText:
+    """Say which letters show, without the native objects used to find out.
+
+    Another layout of the same page can use it without drawing the page again.
+    """
+
+    bounds: pymupdf.Rect
+    characters: array[float] = field(default_factory=lambda: array("f"))
+    omitted: frozenset[int] = frozenset()
+    remeasured: bool = False
+    runs: tuple[range, ...] = ()
+    spaces: frozenset[int] = frozenset()
+
+    @property
+    def visible(self) -> set[_Character]:
+        """Unpack the characters. MuPDF's positions fit this precision exactly."""
+        triples = batched(self.characters, 3, strict=True)
+        return {(int(code), x, y) for code, x, y in triples}
 
 
 def _guard_callback[Device: "_ClippedPaint | _ControlResources | _PageText", **P](
@@ -1352,7 +1375,7 @@ class _FieldPaint(_Paint):
 class _PageText(mupdf.FzDevice2):
     """Measure the page without letting covered letters change line breaks."""
 
-    def __init__(self, *, device: mupdf.FzDevice, paint: _Paint) -> None:
+    def __init__(self, *, device: mupdf.FzDevice, shown: _ShownText) -> None:
         """Use the same page, transform and order as the visibility check."""
         super().__init__()
         self._mask_depth = 0
@@ -1363,9 +1386,9 @@ class _PageText(mupdf.FzDevice2):
         self.use_virtual_stroke_path()
         self.device = device
         self.failed = False
-        self.runs = iter(paint.runs)
-        self._omit = paint.omitted
-        self._spaces = paint.spaces
+        self.runs = iter(shown.runs)
+        self._omit = shown.omitted
+        self._spaces = shown.spaces
 
     def _letters(self, *, run: range, text: mupdf.fz_text) -> mupdf.FzText:
         """Copy the remaining glyphs with their original advances and direction."""
@@ -1678,7 +1701,7 @@ def _field_blocks(
     return blocks
 
 
-def _field_widgets(page: pymupdf.Page) -> _Fields:
+def _field_widgets(page: pymupdf.Page, *, kept: "PageMeasurements") -> _Fields:
     """Find frontmost text and choice widgets in the page's paint order."""
 
     # Include inline widgets even when they have no object number and
@@ -1708,7 +1731,7 @@ def _field_widgets(page: pymupdf.Page) -> _Fields:
                 front.append((widget, box))
         later.append(box)
     front.reverse()
-    known = visible_controls(page) if controls else {}
+    known = kept.controls(page) if controls else {}
     return _Fields(
         covered=covered,
         excluded=excluded,
@@ -1806,11 +1829,13 @@ def _masked(*, page: pymupdf.Page, widget: mupdf.PdfAnnot) -> bool:
     )
 
 
-def _measure_text(*, flags: int, page: pymupdf.Page, paint: _Paint) -> pymupdf.TextPage:
+def _measure_text(
+    *, flags: int, page: pymupdf.Page, shown: _ShownText
+) -> pymupdf.TextPage:
     """Group displayed runs only after separating coincident layers."""
-    text = mupdf.FzStextPage(mupdf.FzRect(*paint.clips[0]))
+    text = mupdf.FzStextPage(mupdf.FzRect(*shown.bounds))
     device = mupdf.fz_new_stext_device(options=mupdf.FzStextOptions(flags), page=text)
-    layout = _PageText(device=device, paint=paint)
+    layout = _PageText(device=device, shown=shown)
     cookie = mupdf.FzCookie()
     try:
         mupdf.fz_run_page(
@@ -1825,14 +1850,19 @@ def _measure_text(*, flags: int, page: pymupdf.Page, paint: _Paint) -> pymupdf.T
 
 
 def _page_blocks(
-    page: pymupdf.Page, *, styles: bool = False
+    page: pymupdf.Page, *, kept: "PageMeasurements", styles: bool = False
 ) -> tuple[list[dict[str, Any]], pymupdf.TextPage | None] | None:
     """Share the layout with the survey. Withhold it if measurement failed."""
     flags = TEXT_FLAGS | pymupdf.TEXT_IGNORE_ACTUALTEXT
     if styles:
         flags |= pymupdf.TEXT_COLLECT_STYLES
     try:
-        visible, measured = _visible(page, flags=flags)
+        shown = kept._shown(page)
+        measured = (
+            _measure_text(flags=flags, page=page, shown=shown)
+            if shown.remeasured
+            else None
+        )
     except Exception:
         # A failed measurement cannot authorize the original layer's counts.
         return None
@@ -1845,7 +1875,8 @@ def _page_blocks(
         blocks = raw["blocks"]
         if not blocks:
             return [], measured
-        fields = _field_widgets(page)
+        fields = _field_widgets(page, kept=kept)
+        visible = shown.visible
         # MuPDF can merge coincident letters across widgets. Measure the
         # frontmost fields separately, then require ink on the ordinary
         # composite and keep each displayed character just once.
@@ -2090,16 +2121,14 @@ def _visibility_sha256() -> str:
     )
 
 
-def _visible(
-    page: pymupdf.Page, *, flags: int
-) -> tuple[set[_Character], pymupdf.TextPage | None]:
+def _visible(page: pymupdf.Page) -> _ShownText:
     """Match uncovered glyphs to contrast on the ordinary page image."""
     bounds = page.rect * page.derotation_matrix
     if max(bounds.width, bounds.height) > _MAX_SIDE:
-        return set(), None
+        return _ShownText(bounds=bounds)
     paint = _page_glyphs(bounds=bounds, page=page)
     if not paint.glyphs:
-        return set(), None
+        return _ShownText(bounds=bounds)
 
     candidates = _uncovered(paint, bounds=bounds)
     # A narrow stroke can land on whole pixels at 144 dpi. Check its edges
@@ -2124,13 +2153,21 @@ def _visible(
             elif not overlap and dpi == _SAMPLE_DPI and zoom < limit:
                 pending.append((box, index, False))
         candidates = pending
-    if paint.omitted or paint.invisible:
-        return visible, _measure_text(flags=flags, page=page, paint=paint)
-    return visible, None
+    characters = array("f", chain.from_iterable(visible))
+    if not paint.omitted and not paint.invisible:
+        return _ShownText(bounds=bounds, characters=characters)
+    return _ShownText(
+        bounds=bounds,
+        characters=characters,
+        omitted=frozenset(paint.omitted),
+        remeasured=True,
+        runs=tuple(paint.runs),
+        spaces=frozenset(paint.spaces),
+    )
 
 
 def _visible_graphics(
-    page: pymupdf.Page,
+    page: pymupdf.Page, *, kept: "PageMeasurements"
 ) -> tuple[list[pymupdf.Rect], dict[int, tuple[str, pymupdf.Rect]]]:
     """Match graphics to the ordinary paint order, including widget covers."""
     try:
@@ -2139,7 +2176,7 @@ def _visible_graphics(
             for ref, kind, *_ in page.annot_xrefs()
         ):
             return [], {}
-        fields = _field_widgets(page)
+        fields = _field_widgets(page, kept=kept)
         boxes = fields.covered + fields.uncertain
         bounds = page.rect * page.derotation_matrix
         if max(bounds.width, bounds.height) > _MAX_SIDE:
@@ -2160,9 +2197,74 @@ def _visible_graphics(
         return [], {}
 
 
-def visible_blocks(page: pymupdf.Page, *, styles: bool = False) -> list[dict[str, Any]]:
+class PageMeasurements:
+    """Measure what each page of one open PDF displays once, and keep the results.
+
+    They hold no native objects, so they can outlive a page. Only the thread that
+    opened the PDF uses them.
+    """
+
+    def __init__(self) -> None:
+        """Start with no page measured."""
+        self._controls: dict[int | None, dict[int, bool]] = {}
+        self._lines: dict[int | None, list[dict[str, Any]]] = {}
+        self._text: dict[int | None, _ShownText | None] = {}
+
+    def _shown(self, page: pymupdf.Page) -> _ShownText:
+        """Decide once which letters show. Repeat a failure instead of retrying it."""
+        index = page.number
+        if index not in self._text:
+            self._text[index] = None
+            self._text[index] = _visible(page)
+        shown = self._text[index]
+        if shown is None:
+            raise ValueError("Incomplete page paint measurement.")
+        return shown
+
+    def controls(self, page: pymupdf.Page) -> dict[int, bool]:
+        """Return the states of the page's controls, from `visible_controls`."""
+        index = page.number
+        if index not in self._controls:
+            self._controls[index] = visible_controls(page)
+        return self._controls[index]
+
+    def lines(self, page: pymupdf.Page) -> list[dict[str, Any]]:
+        """Return the blocks `measure` keeps, measuring the page if needed."""
+        if page.number not in self._lines:
+            self.measure(page)
+        return self._lines[page.number]
+
+    def measure(
+        self, page: pymupdf.Page
+    ) -> tuple[list[dict[str, Any]], pymupdf.TextPage | None] | None:
+        """Lay out the page's visible text and keep each line's text and position.
+
+        Returns
+        -------
+        tuple[list[dict[str, Any]], pymupdf.TextPage | None] | None
+            The blocks, and the layout they came from when it leaves out hidden
+            letters. ``None`` when the page could not be measured.
+        """
+        result = _page_blocks(page, kept=self)
+        blocks = result[0] if result is not None else []
+        for block in blocks:
+            for line in block["lines"]:
+                # A page's characters take far more memory than its lines.
+                line["spans"] = [{"text": span["text"]} for span in line["spans"]]
+        self._lines[page.number] = blocks
+        return result
+
+    def release(self, page: pymupdf.Page) -> None:
+        """Forget a page after its last use."""
+        for kept in (self._controls, self._lines, self._text):
+            kept.pop(page.number, None)
+
+
+def visible_blocks(
+    page: pymupdf.Page, *, kept: PageMeasurements | None = None, styles: bool = False
+) -> list[dict[str, Any]]:
     """Keep complete measured spans with displayed ink for every printed character."""
-    result = _page_blocks(page, styles=styles)
+    result = _page_blocks(page, kept=kept or PageMeasurements(), styles=styles)
     return result[0] if result is not None else []
 
 

@@ -575,7 +575,7 @@ async def _ask_breaks_and_chains(
     *,
     config: Config,
     model: StepModel | None,
-    pdf_path: Path,
+    worker: PdfWorker,
 ) -> tuple["AssemblyPlan", dict[str, DecisionAnswerFile], dict[str, FinishedChain]]:
     """Make the decisions, find the chains again from them, and join the chains.
 
@@ -592,8 +592,8 @@ async def _ask_breaks_and_chains(
     model
         The step's model and settings, or ``None`` when every decision and chain
         answer is reused as it is.
-    pdf_path
-        The PDF, for the page images.
+    worker
+        The run's PDF worker, for the page images.
 
     Returns
     -------
@@ -618,45 +618,52 @@ async def _ask_breaks_and_chains(
             )
         folder = config.output_folder / ASSEMBLY_FOLDER_NAME
         limit = asyncio.Semaphore(model.concurrent_requests)
-        async with PdfWorker(digest=plan.inputs.pdf_sha256, path=pdf_path) as worker:
-            if plan.decisions_to_send:
-                decision_answers |= await _decide_concurrently(
-                    plan.decisions_to_send,
-                    folder=folder,
-                    limit=limit,
-                    model=model,
-                    pages=plan.pages,
-                    verify=plan.verify,
-                    worker=worker,
-                )
-                plan = _with_decisions(plan, decision_answers=decision_answers)
-                _select_chains(plan, folder=config.output_folder)
-                if plan.chains_to_send:
-                    # Keep the outline and plain text in the forecast while
-                    # only the joins are ready to send.
-                    plan = plan._with_text_requests()
-                    remaining = dataclasses.replace(plan, decisions=[])
-                    remaining._plan_writes(config.output_folder)
-                    await model.model._plan(
-                        chains=_chain_pages(remaining),
-                        estimate=estimate_assembly(
-                            chains=chain_request_sizes(remaining),
-                            config=config,
-                            outline=outline_request_size(remaining),
-                            plain=plain_request_sizes(remaining),
-                        ),
-                        reason="Assembly after resolving the break disagreements",
-                    )
-            for planned in plan.chains:
-                _log_chain(planned.context.chain, reused=planned.saved is not None)
-            new = await _join_concurrently(
-                plan.chains_to_send,
+        if plan.decisions_to_send:
+            decision_answers |= await _decide_concurrently(
+                plan.decisions_to_send,
                 folder=folder,
                 limit=limit,
                 model=model,
+                pages=plan.pages,
                 verify=plan.verify,
                 worker=worker,
             )
+            plan = _with_decisions(plan, decision_answers=decision_answers)
+            _select_chains(plan, folder=config.output_folder)
+            if plan.chains_to_send:
+                # Keep the outline and plain text in the forecast while
+                # only the joins are ready to send.
+                plan = plan._with_text_requests()
+                remaining = dataclasses.replace(plan, decisions=[])
+                remaining._plan_writes(config.output_folder)
+                await model.model._plan(
+                    chains=_chain_pages(remaining),
+                    estimate=estimate_assembly(
+                        chains=chain_request_sizes(remaining),
+                        config=config,
+                        outline=outline_request_size(remaining),
+                        plain=plain_request_sizes(remaining),
+                    ),
+                    reason="Assembly after resolving the break disagreements",
+                )
+        for planned in plan.chains:
+            _log_chain(planned.context.chain, reused=planned.saved is not None)
+        # Nothing after the joins draws a page, and only these pages are joined.
+        await worker.release_images(
+            keep={
+                page.page_index
+                for planned in plan.chains_to_send
+                for page in planned.context.pages
+            }
+        )
+        new = await _join_concurrently(
+            plan.chains_to_send,
+            folder=folder,
+            limit=limit,
+            model=model,
+            verify=plan.verify,
+            worker=worker,
+        )
     else:
         for planned in plan.chains:
             _log_chain(planned.context.chain, reused=True)
@@ -3519,13 +3526,14 @@ class PlannedOutline:
         return self._request.context
 
 
-async def assemble_document(
+async def assemble_document(  # noqa: PLR0913 - the plan and live request resources
     plan: AssemblyPlan,
     *,
     config: Config,
     model: StepModel | None,
     on_attached: Callable[[PdfTransport], None],
     pdf: PdfInfo,
+    worker: PdfWorker,
 ) -> AssemblyResult:
     """Build the document from the saved and newly requested answers.
 
@@ -3551,7 +3559,9 @@ async def assemble_document(
         Called with how the outline's request carries the PDF, each time the PDF is
         attached.
     pdf
-        The PDF, for the page images and the outline's request.
+        The PDF, for the outline's request.
+    worker
+        The run's PDF worker, for the page images.
 
     Returns
     -------
@@ -3585,7 +3595,7 @@ async def assemble_document(
         for path in clear_answers(config.output_folder / ASSEMBLY_FOLDER_NAME):
             logger.debug("Removed {path}, for overwrite", path=path)
     plan, decision_answers, completed = await _ask_breaks_and_chains(
-        plan, config=config, model=model, pdf_path=pdf.path
+        plan, config=config, model=model, worker=worker
     )
     joined = _join(
         plan.chains,

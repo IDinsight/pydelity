@@ -1140,7 +1140,7 @@ async def verify_breaks(
     model: StepModel,
     on_written: Callable[[BreakFile], None],
     output_folder: Path,
-    pdf_path: Path,
+    worker: PdfWorker,
 ) -> None:
     """Run the pending judgments, saving each completed break independently.
 
@@ -1154,23 +1154,18 @@ async def verify_breaks(
         Record a complete result even if a later break fails.
     output_folder
         The selected result directory.
-    pdf_path
-        The source of both upright page images.
+    worker
+        The run's PDF worker, which draws both upright page images.
     """
 
     limit = asyncio.Semaphore(model.settings.concurrent_breaks)
-    async with PdfWorker(digest=breaks[0].inputs.pdf_sha256, path=pdf_path) as worker:
-        run = _StepRun(
-            model=model,
-            output_folder=output_folder,
-            worker=worker,
-        )
+    run = _StepRun(model=model, output_folder=output_folder, worker=worker)
 
-        async def limited(planned: PlannedBreak) -> None:
-            """Judge a break once fewer than the limit are running."""
+    async def limited(planned: PlannedBreak) -> None:
+        """Judge a break once fewer than the limit are running."""
 
-            async with limit:
-                break_file = await _judge_break(planned=planned, run=run)
-            on_written(break_file)
+        async with limit:
+            break_file = await _judge_break(planned=planned, run=run)
+        on_written(break_file)
 
-        await _run_all([limited(planned) for planned in breaks])
+    await _run_all([limited(planned) for planned in breaks])

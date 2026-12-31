@@ -130,9 +130,13 @@ class _Snapshot:
         object.__setattr__(self, "snapshot_sha256", _snapshot_sha256(self.sha256))
 
     def _check_document(self, document: pymupdf.Document) -> None:
-        """Require a clean handle over the same immutable bytes."""
+        """Require a handle over the same immutable bytes.
 
-        if document.stream is not self.data or document.is_dirty:
+        Drawing a form field marks the open PDF as changed, because MuPDF makes the
+        appearance the file leaves out. The bytes and later drawings stay the same.
+        """
+
+        if document.stream is not self.data:
             raise PdfError("The open PDF differs from the snapshot.")._for_display()
 
     def _checked_bytes(self, pdf: "PdfInfo") -> bytes:
@@ -154,7 +158,7 @@ class _Snapshot:
         Parameters
         ----------
         document
-            An open handle over these bytes.
+            A handle just opened over these bytes.
 
         Returns
         -------
@@ -163,6 +167,8 @@ class _Snapshot:
         """
 
         self._check_document(document)
+        if document.is_dirty:
+            raise PdfError("The open PDF differs from the snapshot.")._for_display()
         return PdfInfo(
             bytes=len(self.data),
             page_count=_count_pages(document=document, path=self.path),
@@ -170,13 +176,8 @@ class _Snapshot:
             sha256=self.sha256,
         )
 
-    def _open(self, *, digest: str | None = None) -> pymupdf.Document:
-        """Open a separate handle after verifying any expected identity.
-
-        Parameters
-        ----------
-        digest
-            The SHA-256 expected by the consumer, if already known.
+    def _open(self) -> pymupdf.Document:
+        """Open a separate handle over these bytes.
 
         Returns
         -------
@@ -186,13 +187,9 @@ class _Snapshot:
         Raises
         ------
         PdfError
-            If the digest differs or the bytes cannot be opened as a PDF.
+            If the bytes cannot be opened as a PDF.
         """
 
-        if digest is not None and self.sha256 != digest:
-            raise PdfError(
-                "The PDF changed after permission was checked."
-            )._for_display()
         try:
             return pymupdf.open(filetype="pdf", stream=self.data)
         except (pymupdf.FileDataError, pymupdf.FileNotFoundError):
@@ -519,7 +516,7 @@ def cut_pages(
     --------
     ::
 
-        async with PdfWorker(digest=pdf.sha256, path=pdf.path) as worker:
+        async with PdfWorker(pdf.path) as worker:
             pages = await worker.call(
                 partial(
                     cut_pages, first=2, last=4, snapshot=worker._snapshot, source=pdf

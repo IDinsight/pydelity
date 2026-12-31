@@ -22,8 +22,8 @@ reviews in order, and the answer is not asked for again.
 # Standard Library
 import json
 
-from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
-from contextlib import AbstractContextManager, asynccontextmanager
+from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
@@ -163,19 +163,11 @@ class _InRanges:
     ----------
     step
         The survey's settings, facts, model and PDF.
-    cut
-        Cuts pages from the PDF into a PDF of their own, from `_page_cutter`.
     """
 
-    def __init__(
-        self,
-        step: SurveyStep,
-        *,
-        cut: Callable[[int, int], Awaitable[PdfRange]],
-    ) -> None:
+    def __init__(self, step: SurveyStep) -> None:
         """Start with no range asked."""
 
-        self.cut = cut
         self.originals: list[_Original] = []
         self.ranges: list[SurveyRange] = []
         self.so_far: SurveyAnswer | None = None
@@ -341,7 +333,7 @@ class _InRanges:
         )
         while pending:
             start, end, original = pending.pop(0)
-            pages = await self.cut(start, end)
+            pages = await _cut_range(self.step, first=start, last=end)
             error = (
                 await self.survey(pages=pages, pending=pending)
                 if original is None
@@ -1303,6 +1295,35 @@ def _directions(
     ]
 
 
+async def _cut_range(step: SurveyStep, *, first: int, last: int) -> PdfRange:
+    """Cut pages ``first`` to ``last``, inclusive, into a PDF of their own.
+
+    Parameters
+    ----------
+    step
+        The survey's PDF and the worker that has it open.
+    first
+        The first page (0-based).
+    last
+        The last page, inclusive.
+
+    Returns
+    -------
+    PdfRange
+        The pages, in memory.
+    """
+
+    return await step.worker.call(
+        partial(
+            cut_pages,
+            first=first,
+            last=last,
+            snapshot=step.worker._snapshot,
+            source=step.pdf,
+        )
+    )
+
+
 async def _dispatch(
     job: _Pending,
     *,
@@ -1316,8 +1337,7 @@ async def _dispatch(
     request = job.request
     if _bounds(first=first, inputs=plan.context.inputs, last=last):
         if plan.pages is None or (first, last) != (plan.pages.first, plan.pages.last):
-            async with _page_cutter(step.pdf) as cut:
-                plan.pages = await cut(first, last)
+            plan.pages = await _cut_range(step, first=first, last=last)
             attachment = None
         request = replace(request, pages=plan.pages)
     job.unit.cached = None
@@ -1612,43 +1632,6 @@ def _original(
         last_page_index=last,
     ).model_copy(deep=True)
     return _Original(exhausted_strict=surveyed.exhausted_strict, record=record)
-
-
-@asynccontextmanager
-async def _page_cutter(
-    pdf: PdfInfo,
-) -> AsyncGenerator[Callable[[int, int], Awaitable[PdfRange]]]:
-    """Open the PDF to cut ranges of its pages into PDFs of their own.
-
-    A `PdfWorker` cuts each requested range directly into memory.
-
-    Parameters
-    ----------
-    pdf
-        The PDF.
-
-    Yields
-    ------
-    Callable[[int, int], Awaitable[PdfRange]]
-        Cuts the pages from a first to a last page, inclusive.
-    """
-
-    async with PdfWorker(digest=pdf.sha256, path=pdf.path) as worker:
-
-        async def cut(first: int, last: int) -> PdfRange:
-            """Cut pages ``first`` to ``last`` into a PDF of their own."""
-
-            return await worker.call(
-                partial(
-                    cut_pages,
-                    first=first,
-                    last=last,
-                    snapshot=worker._snapshot,
-                    source=pdf,
-                )
-            )
-
-        yield cut
 
 
 def _producer_size(
@@ -2010,10 +1993,9 @@ async def _review_in_ranges(step: SurveyStep, *, original: _Original) -> _Outcom
     """
 
     last = step.pdf.page_count - 1
-    async with _page_cutter(step.pdf) as cut:
-        in_ranges = _InRanges(step, cut=cut)
-        in_ranges.originals.append(original)
-        await in_ranges.each(first=0, last=last, reviewed=original.record)
+    in_ranges = _InRanges(step)
+    in_ranges.originals.append(original)
+    await in_ranges.each(first=0, last=last, reviewed=original.record)
     return in_ranges.outcome(attempts=original.record.attempts)
 
 
@@ -2097,12 +2079,11 @@ async def _split_pending(job: _Pending, *, plan: _SurveyPlan, step: SurveyStep) 
             for pending in plan.pending
             if pending.unit is job.unit and pending.part is not None
         ]
-    async with _page_cutter(step.pdf) as cut:
-        ranges = _InRanges(step, cut=cut)
-        ranges.so_far = job.earlier
-        await ranges.each(
-            first=first, last=last, review_targets=review_targets, reviewed=reviewed
-        )
+    ranges = _InRanges(step)
+    ranges.so_far = job.earlier
+    await ranges.each(
+        first=first, last=last, review_targets=review_targets, reviewed=reviewed
+    )
     plan.transport = ranges.transport
     parts = [
         _Part(
@@ -2150,9 +2131,8 @@ async def _survey_in_ranges(step: SurveyStep) -> _Outcome:
         Every range's kept answer joined, with each range's entry.
     """
 
-    async with _page_cutter(step.pdf) as cut:
-        in_ranges = _InRanges(step, cut=cut)
-        await in_ranges.each(first=0, last=step.pdf.page_count - 1)
+    in_ranges = _InRanges(step)
+    await in_ranges.each(first=0, last=step.pdf.page_count - 1)
     return in_ranges.outcome(attempts=in_ranges.surveyor_attempts)
 
 
@@ -2559,6 +2539,7 @@ async def run_survey(  # noqa: PLR0913 - selected inputs and live request resour
     on_attached: Callable[[PdfTransport], None],
     pdf: PdfInfo,
     plan: _SurveyPlan | None,
+    worker: PdfWorker,
 ) -> tuple[PdfSurvey, PdfTransport]:
     """Ask the model to survey the PDF and write ``pdf_survey.json`` atomically.
 
@@ -2581,9 +2562,10 @@ async def run_survey(  # noqa: PLR0913 - selected inputs and live request resour
         before any request is sent.
     pdf
         The PDF.
-
     plan
         The intact earlier answers and remaining jobs, if any.
+    worker
+        The run's PDF worker.
 
     Returns
     -------
@@ -2605,7 +2587,12 @@ async def run_survey(  # noqa: PLR0913 - selected inputs and live request resour
     """
 
     step = SurveyStep(
-        config=config, facts=facts, model=model, on_attached=on_attached, pdf=pdf
+        config=config,
+        facts=facts,
+        model=model,
+        on_attached=on_attached,
+        pdf=pdf,
+        worker=worker,
     )
     if plan is not None:
         survey, transport = await _finish_survey(plan, step=step)

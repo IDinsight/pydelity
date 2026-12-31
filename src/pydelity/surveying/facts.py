@@ -10,7 +10,7 @@ import json
 
 from collections import Counter
 from datetime import UTC, datetime
-from functools import cache
+from functools import cache, partial
 from importlib.metadata import version
 from pathlib import Path
 
@@ -523,7 +523,12 @@ def facts_fingerprint(pdf_sha256: str) -> str:
 
 
 async def measure_facts(
-    *, output_folder: Path, overwrite: bool, pdf: PdfInfo, save: bool = True
+    *,
+    output_folder: Path,
+    overwrite: bool,
+    pdf: PdfInfo,
+    worker: PdfWorker,
+    save: bool = True,
 ) -> PdfFacts:
     """Measure the PDF, or reuse its saved facts, and log the summary.
 
@@ -540,6 +545,8 @@ async def measure_facts(
         Whether to measure again even when the saved facts match.
     pdf
         The PDF, already opened and checked.
+    worker
+        The run's PDF worker, which keeps the page measurements for later steps.
     save
         Whether to write new facts to ``pdf_facts.json``. A cost estimate measures
         the PDF without writing anything.
@@ -552,7 +559,7 @@ async def measure_facts(
     Raises
     ------
     PdfError
-        If the worker cannot open the same PDF or measure its pages in order.
+        If the measured pages do not match the PDF's.
     """
 
     path = output_folder / FACTS_FILE_NAME
@@ -567,8 +574,7 @@ async def measure_facts(
             )
         logger.info("Facts reused from {path}", path=path)
     else:
-        async with PdfWorker(digest=pdf.sha256, path=pdf.path) as worker:
-            facts = await worker.call(probe_pdf)
+        facts = await worker.call(partial(probe_pdf, kept=worker.measurements))
         if not _same_pages(facts=facts, page_count=pdf.page_count):
             raise PdfError(
                 "The measured pages do not match the opened PDF."

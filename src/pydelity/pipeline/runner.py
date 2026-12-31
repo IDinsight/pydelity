@@ -402,6 +402,8 @@ class _Run:
         The run's ID.
     started_at
         When the run started (UTC).
+    worker
+        The run's PDF worker, which every step shares. It is open until the run ends.
     warnings
         The warnings issued so far, in order, each with the step that issued it.
     break_pages
@@ -477,6 +479,7 @@ class _Run:
     pdf: PdfInfo
     run_id: str
     started_at: datetime
+    worker: PdfWorker
     warnings: list[IssuedWarning] = field(default_factory=list)
     break_pages: dict[int, PageFile] = field(default_factory=dict)
     breaks: dict[int, BreakFile] = field(default_factory=dict)
@@ -911,6 +914,7 @@ async def _assembly(
                 model=None,
                 on_attached=step.record_transport,
                 pdf=run.pdf,
+                worker=run.worker,
             )
         run.document = _publish_assembly(result.document, config=config, plan=plan)
         run.chains_asked = result.chains_asked
@@ -1168,6 +1172,7 @@ async def _ask_assembly_model(  # noqa: PLR0913 - the run and pause boundary
             ),
             on_attached=step.record_transport,
             pdf=run.pdf,
+            worker=run.worker,
         )
 
 
@@ -1808,6 +1813,7 @@ async def _document_steps(
     """
 
     await _assembly(run, confirm=confirm, follows=later, pause=pause)
+    await run.worker.release_images()
     # New plain versions or reviews alone do not pause the run.
     new_document = bool(run.decisions_asked or run.chains_asked or run.outline_asked)
     if pause and new_document and later:
@@ -1924,7 +1930,7 @@ async def _extraction(
             page_indexes=run.selected,
             survey=survey,
         )
-        await _restore_crops(folder=config.output_folder, pages=plan, pdf=run.pdf)
+        await _restore_crops(folder=config.output_folder, pages=plan, worker=run.worker)
         run.pages = {
             page.page_index: page.saved for page in plan if page.saved is not None
         }
@@ -2019,7 +2025,7 @@ async def _extraction(
                 on_written=written,
                 output_folder=config.output_folder,
                 pages=plan,
-                pdf_path=run.pdf.path,
+                worker=run.worker,
             )
     step.end("completed")
 
@@ -2198,7 +2204,7 @@ async def _judge_breaks(
             ),
             on_written=written,
             output_folder=config.output_folder,
-            pdf_path=run.pdf.path,
+            worker=run.worker,
         )
 
 
@@ -2805,6 +2811,7 @@ def _new_run(
     decide_over_max_cost: OverMaxCostDecision,
     pdf: PdfInfo,
     selected: list[int],
+    worker: PdfWorker,
 ) -> _Run:
     """Suspend unchecked results and start a run with its ``max_cost`` guard.
 
@@ -2819,6 +2826,8 @@ def _new_run(
         The opened PDF.
     selected
         The selected pages' indexes.
+    worker
+        The run's open PDF worker.
 
     Returns
     -------
@@ -2840,6 +2849,7 @@ def _new_run(
         run_id=f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{secrets.token_hex(4)}",
         selected=selected,
         started_at=datetime.now(UTC),
+        worker=worker,
     )
 
 
@@ -2861,10 +2871,13 @@ def _new_translations_planned(plan: TranslationPlan) -> bool:
     return any(batch.saved is None for batch in plan.translation_batches)
 
 
+@asynccontextmanager
 async def _open(
     config: Config, *, read_only: bool = False, select_pages: bool = True
-) -> tuple[PdfInfo, list[int]]:
+) -> AsyncGenerator[tuple[PdfInfo, list[int], PdfWorker]]:
     """Check the PDF and page bounds before preparing any output.
+
+    The PDF stays open for every step in the block, on one worker.
 
     Parameters
     ----------
@@ -2876,10 +2889,10 @@ async def _open(
         Whether the operation selects pages for extraction. Measurement and
         survey always cover the whole PDF.
 
-    Returns
-    -------
-    tuple[PdfInfo, list[int]]
-        The opened PDF and the page indexes selected for extraction.
+    Yields
+    ------
+    tuple[PdfInfo, list[int], PdfWorker]
+        The opened PDF, the page indexes selected for extraction and the worker.
 
     Raises
     ------
@@ -2894,42 +2907,43 @@ async def _open(
     )
     async with PdfWorker(config.pdf) as worker:
         pdf = await worker.call(source._identity)
-    del source
-    # Even ledger repair can change a file. Reject invalid pages first.
-    selected = _selected_pages(config=config, pdf=pdf) if select_pages else []
-    config.output_dir = await _wait_for_worker(
-        asyncio.to_thread(
-            publication.bind,
-            digest=pdf.sha256,
-            grant=config.recover_obscured,
-            overwrite=config.overwrite,
-            root=config.output_folder,
-            schema=config.schema,
+        del source
+        # Even ledger repair can change a file. Reject invalid pages first.
+        selected = _selected_pages(config=config, pdf=pdf) if select_pages else []
+        config.output_dir = await _wait_for_worker(
+            asyncio.to_thread(
+                publication.bind,
+                digest=pdf.sha256,
+                grant=config.recover_obscured,
+                overwrite=config.overwrite,
+                root=config.output_folder,
+                schema=config.schema,
+            )
         )
-    )
-    logger.info("Settings OK")
-    # Validate the ledger before any folder preparation, cleanup or spend.
-    ledger_path = publication.root(config.output_folder) / LEDGER_FILE_NAME
-    await _wait_for_worker(
-        asyncio.to_thread(_prepare_ledger, path=ledger_path, repair=not read_only)
-    )
-    logger.bind(**{SUMMARY_LOG_KEY: True}).info(publication.notice())
-    logger.info(
-        "Opened {name}: {pages}, {size:,} bytes, SHA-256 {sha256}",
-        name=pdf.name,
-        pages=f"{pdf.page_count} page" + ("" if pdf.page_count == 1 else "s"),
-        sha256=pdf.sha256,
-        size=pdf.bytes,
-    )
-    return pdf, selected
+        logger.info("Settings OK")
+        # Validate the ledger before any folder preparation, cleanup or spend.
+        ledger_path = publication.root(config.output_folder) / LEDGER_FILE_NAME
+        await _wait_for_worker(
+            asyncio.to_thread(_prepare_ledger, path=ledger_path, repair=not read_only)
+        )
+        logger.bind(**{SUMMARY_LOG_KEY: True}).info(publication.notice())
+        logger.info(
+            "Opened {name}: {pages}, {size:,} bytes, SHA-256 {sha256}",
+            name=pdf.name,
+            pages=f"{pdf.page_count} page" + ("" if pdf.page_count == 1 else "s"),
+            sha256=pdf.sha256,
+            size=pdf.bytes,
+        )
+        yield pdf, selected, worker
 
 
+@asynccontextmanager
 async def _open_run(
     *,
     config: Config,
     decide_over_max_cost: OverMaxCostDecision,
     with_schema: bool = False,
-) -> _Run:
+) -> AsyncGenerator[_Run]:
     """Open the PDF, prepare the output folder and start a run that writes no record.
 
     Parameters
@@ -2942,10 +2956,11 @@ async def _open_run(
     with_schema
         Settle the schema source before preparing any outputs.
 
-    Returns
-    -------
+    Yields
+    ------
     _Run
-        The run, with the selected pages and nothing done yet.
+        The run, with the selected pages and nothing done yet. Its PDF is open until
+        the block ends.
 
     Raises
     ------
@@ -2955,18 +2970,19 @@ async def _open_run(
         If the PDF is empty, password-protected or cannot be opened.
     """
 
-    pdf, selected = await _open(config)
-    source = _schema_selection(config) if with_schema else None
-    _prepare_folder(config.output_folder)
-    _warn_other_pdf(folder=config.output_folder, sha256=pdf.sha256)
-    run = _new_run(
-        config=config,
-        decide_over_max_cost=decide_over_max_cost,
-        pdf=pdf,
-        selected=selected,
-    )
-    run.schema_source = source
-    return run
+    async with _open(config) as (pdf, selected, worker):
+        source = _schema_selection(config) if with_schema else None
+        _prepare_folder(config.output_folder)
+        _warn_other_pdf(folder=config.output_folder, sha256=pdf.sha256)
+        run = _new_run(
+            config=config,
+            decide_over_max_cost=decide_over_max_cost,
+            pdf=pdf,
+            selected=selected,
+            worker=worker,
+        )
+        run.schema_source = source
+        yield run
 
 
 async def _page_breaks(
@@ -4146,10 +4162,14 @@ async def _steps(
         if new_survey and pause:
             _skip_steps(run, later)
             return "paused"
-        await prepare_prompts(config=run.config, execute=True, survey=survey)
+        await prepare_prompts(
+            config=run.config, execute=True, survey=survey, worker=run.worker
+        )
         await _extraction(
             run, confirm=confirm, extract_only=last == _EXTRACTION_STEP, follows=follows
         )
+        # Page breaks and joins can still need any page's visible image.
+        await run.worker.release_images(keep=range(run.pdf.page_count))
         if last == _EXTRACTION_STEP:
             return "completed"
         new_pages = run.steps[-1].status == "completed"
@@ -4203,7 +4223,10 @@ async def _survey(
     run.steps.append(step)
     with running_step(_SURVEY_STEP):
         run.facts = await measure_facts(
-            output_folder=config.output_folder, overwrite=config.overwrite, pdf=run.pdf
+            output_folder=config.output_folder,
+            overwrite=config.overwrite,
+            pdf=run.pdf,
+            worker=run.worker,
         )
         step.outputs.append(FACTS_FILE_NAME)
         plan = plan_survey(config=config, facts=run.facts)
@@ -4254,6 +4277,7 @@ async def _survey(
                 on_attached=step.record_transport,
                 pdf=run.pdf,
                 plan=plan,
+                worker=run.worker,
             )
     step.outputs.append(SURVEY_FILE_NAME)
     step.end("completed")
@@ -4527,19 +4551,18 @@ async def _write_report(record: RunRecord, *, run: _Run) -> Path | None:
     """
 
     try:
-        async with PdfWorker(digest=run.pdf.sha256, path=run.pdf.path) as worker:
-            manifest = await worker.call(
-                partial(
-                    render_pages,
-                    output_folder=run.config.output_folder,
-                    snapshot=worker._snapshot,
-                )
+        manifest = await run.worker.call(
+            partial(
+                render_pages,
+                output_folder=run.config.output_folder,
+                snapshot=run.worker._snapshot,
             )
-            # The worker waits for pending writes on exit, even on cancellation.
-            # Keep the HTML and index writes in the same session as the images.
-            path = await worker.call(
-                lambda _: _report_files(manifest=manifest, record=record, run=run)
-            )
+        )
+        # The worker waits for pending writes on exit, even on cancellation.
+        # Keep the HTML and index writes in the same session as the images.
+        path = await run.worker.call(
+            lambda _: _report_files(manifest=manifest, record=record, run=run)
+        )
     except (OSError, OutputError, PdfError, RuntimeError, ValueError):
         logger.error("The report could not be written.")
         return None
@@ -4639,9 +4662,11 @@ async def run_assembly_step(
         answer that matches the survey's answer format.
     """
 
-    run = await _open_run(config=config, decide_over_max_cost=decide_over_max_cost)
-    await _steps(run, confirm=None, last=_ASSEMBLY_STEP, pause=False)
-    return run.document
+    async with _open_run(
+        config=config, decide_over_max_cost=decide_over_max_cost
+    ) as run:
+        await _steps(run, confirm=None, last=_ASSEMBLY_STEP, pause=False)
+        return run.document
 
 
 async def run_estimate(*, config: Config) -> CostEstimate:
@@ -4675,64 +4700,75 @@ async def run_estimate(*, config: Config) -> CostEstimate:
         If the PDF is empty, password-protected or cannot be opened.
     """
 
-    pdf, selected = await _open(config=config, read_only=True)
-    source = None if config.document_only else resolve_schema_source(config)
-    facts = await measure_facts(
-        output_folder=config.output_folder,
-        overwrite=config.overwrite,
-        pdf=pdf,
-        save=False,
-    )
-    survey_plan = plan_survey(config=config, facts=facts, quiet=True)
-    survey = None if survey_plan is None else survey_plan.result
-    steps = [
-        _survey_estimate(config=config, facts=facts, reused=False)
-        if survey_plan is None
-        else survey_plan.estimate(config)
-    ]
-    if survey is not None:
-        await prepare_prompts(config=config, execute=False, survey=survey)
-        plan = plan_pages(
-            config=config,
+    async with _open(config=config, read_only=True) as (pdf, selected, worker):
+        source = None if config.document_only else resolve_schema_source(config)
+        facts = await measure_facts(
             output_folder=config.output_folder,
-            page_indexes=selected,
-            quiet=True,
-            survey=survey,
+            overwrite=config.overwrite,
+            pdf=pdf,
+            worker=worker,
+            save=False,
         )
-        to_extract = [page for page in plan if page.saved is None]
-        extraction = estimate_extraction(
-            config=config, pages=request_sizes(to_extract, survey=survey)
-        )
-        if publication.authorized() and any(
-            publication.page_prompts()[page.page_index].source is not None
-            for page in plan
-        ):
-            extraction = extraction._conditional(
-                reasons=[
-                    "Rechecking a saved supplementary view can change the page "
-                    "evidence and require a new extraction."
-                ],
-                verify=config.verify_extraction,
+        survey_plan = plan_survey(config=config, facts=facts, quiet=True)
+        survey = None if survey_plan is None else survey_plan.result
+        steps = [
+            _survey_estimate(config=config, facts=facts, reused=False)
+            if survey_plan is None
+            else survey_plan.estimate(config)
+        ]
+        if survey is not None:
+            await prepare_prompts(
+                config=config, execute=False, survey=survey, worker=worker
             )
-        steps.append(extraction)
-        if not (config.pause and (to_extract or any(page.rewrite for page in plan))):
-            other = _unselected_pages(config=config, selected=selected, survey=survey)
-            _preview_pages(folder=config.output_folder, pages=[*plan, *other])
+            plan = plan_pages(
+                config=config,
+                output_folder=config.output_folder,
+                page_indexes=selected,
+                quiet=True,
+                survey=survey,
+            )
+            to_extract = [page for page in plan if page.saved is None]
+            extraction = estimate_extraction(
+                config=config, pages=request_sizes(to_extract, survey=survey)
+            )
+            if publication.authorized() and any(
+                publication.page_prompts()[page.page_index].source is not None
+                for page in plan
+            ):
+                extraction = extraction._conditional(
+                    reasons=[
+                        "Rechecking a saved supplementary view can change the page "
+                        "evidence and require a new extraction."
+                    ],
+                    verify=config.verify_extraction,
+                )
+            steps.append(extraction)
+            if not (
+                config.pause and (to_extract or any(page.rewrite for page in plan))
+            ):
+                other = _unselected_pages(
+                    config=config, selected=selected, survey=survey
+                )
+                _preview_pages(folder=config.output_folder, pages=[*plan, *other])
+                steps += _after_pages(
+                    config=config,
+                    facts=facts,
+                    source=source,
+                    survey=survey,
+                    to_extract={page.page_index for page in to_extract},
+                )
+        elif not config.pause:
+            steps.append(
+                _extraction_before_survey(config=config, facts=facts, selected=selected)
+            )
             steps += _after_pages(
                 config=config,
                 facts=facts,
                 source=source,
-                survey=survey,
-                to_extract={page.page_index for page in to_extract},
+                survey=None,
+                to_extract=selected,
             )
-    elif not config.pause:
-        steps.append(
-            _extraction_before_survey(config=config, facts=facts, selected=selected)
-        )
-        steps += _after_pages(
-            config=config, facts=facts, source=source, survey=None, to_extract=selected
-        )
-    return _estimate_cost(config=config, steps=steps)
+        return _estimate_cost(config=config, steps=steps)
 
 
 async def run_extraction_step(
@@ -4777,9 +4813,11 @@ async def run_extraction_step(
         answer that matches the survey's answer format.
     """
 
-    run = await _open_run(config=config, decide_over_max_cost=decide_over_max_cost)
-    await _steps(run, confirm=None, last=_EXTRACTION_STEP, pause=False)
-    return [run.pages[index] for index in run.selected]
+    async with _open_run(
+        config=config, decide_over_max_cost=decide_over_max_cost
+    ) as run:
+        await _steps(run, confirm=None, last=_EXTRACTION_STEP, pause=False)
+        return [run.pages[index] for index in run.selected]
 
 
 async def run_measure(*, config: Config) -> PdfFacts:
@@ -4803,12 +4841,15 @@ async def run_measure(*, config: Config) -> PdfFacts:
         If the PDF is empty, password-protected or cannot be opened.
     """
 
-    pdf, _ = await _open(config=config, select_pages=False)
-    _prepare_folder(config.output_folder)
-    _warn_other_pdf(folder=config.output_folder, sha256=pdf.sha256)
-    return await measure_facts(
-        output_folder=config.output_folder, overwrite=config.overwrite, pdf=pdf
-    )
+    async with _open(config=config, select_pages=False) as (pdf, _, worker):
+        _prepare_folder(config.output_folder)
+        _warn_other_pdf(folder=config.output_folder, sha256=pdf.sha256)
+        return await measure_facts(
+            output_folder=config.output_folder,
+            overwrite=config.overwrite,
+            pdf=pdf,
+            worker=worker,
+        )
 
 
 async def run_page_breaks_step(
@@ -4860,9 +4901,11 @@ async def run_page_breaks_step(
         answer that matches the survey's answer format.
     """
 
-    run = await _open_run(config=config, decide_over_max_cost=decide_over_max_cost)
-    await _steps(run, confirm=None, last=_BREAKS_STEP, pause=False)
-    return [run.breaks[index] for index in sorted(run.breaks)]
+    async with _open_run(
+        config=config, decide_over_max_cost=decide_over_max_cost
+    ) as run:
+        await _steps(run, confirm=None, last=_BREAKS_STEP, pause=False)
+        return [run.breaks[index] for index in sorted(run.breaks)]
 
 
 async def run_pipeline(
@@ -4946,61 +4989,68 @@ async def run_pipeline(
         answer for a batch of texts or translations.
     """
 
-    pdf, selected = await _open(config)
-    folder = config.output_folder
-    source = None if config.document_only else _schema_selection(config)
-    publication._plan_write(folder / RUN_FILE_NAME)
-    for index in range(pdf.page_count):
-        publication._check_destination(path=folder / _image_path(index), planning=True)
-    _prepare_folder(folder)
+    async with _open(config) as (pdf, selected, worker):
+        folder = config.output_folder
+        source = None if config.document_only else _schema_selection(config)
+        publication._plan_write(folder / RUN_FILE_NAME)
+        for index in range(pdf.page_count):
+            publication._check_destination(
+                path=folder / _image_path(index), planning=True
+            )
+        _prepare_folder(folder)
 
-    run = _new_run(
-        config=config,
-        decide_over_max_cost=decide_over_max_cost,
-        pdf=pdf,
-        selected=selected,
-    )
-    run.projects = not (config.document_only or config.schema_only)
-    run.schema_source = source
-    with collect_warnings() as collected:
-        run.warnings = collected
-        _warn_other_pdf(folder=folder, sha256=pdf.sha256)
-        write_model_atomic(
-            model=_record(run, error=None, status="running"),
-            path=folder / RUN_FILE_NAME,
+        run = _new_run(
+            config=config,
+            decide_over_max_cost=decide_over_max_cost,
+            pdf=pdf,
+            selected=selected,
+            worker=worker,
         )
-        try:
-            last = _PROJECTION_STEP if run.projects else _SCHEMA_STEP
-            if config.document_only:
-                last = (
-                    _ASSEMBLY_STEP if config.translate_to is None else _TRANSLATION_STEP
+        run.projects = not (config.document_only or config.schema_only)
+        run.schema_source = source
+        with collect_warnings() as collected:
+            run.warnings = collected
+            _warn_other_pdf(folder=folder, sha256=pdf.sha256)
+            write_model_atomic(
+                model=_record(run, error=None, status="running"),
+                path=folder / RUN_FILE_NAME,
+            )
+            try:
+                last = _PROJECTION_STEP if run.projects else _SCHEMA_STEP
+                if config.document_only:
+                    last = (
+                        _ASSEMBLY_STEP
+                        if config.translate_to is None
+                        else _TRANSLATION_STEP
+                    )
+                status = await _steps(
+                    run, confirm=confirm, last=last, pause=config.pause
                 )
-            status = await _steps(run, confirm=confirm, last=last, pause=config.pause)
-        except (BudgetExceededError, SpendDeclinedError) as error:
-            await _finish(run, error=error, status="stopped")
-            raise
-        except (KeyboardInterrupt, asyncio.CancelledError) as error:
-            await _finish(run, error=error, status="interrupted")
-            raise
-        except Exception as error:
-            await _finish(run, error=error, status="failed")
-            raise
-        record = await _finish(run, error=None, status=status)
+            except (BudgetExceededError, SpendDeclinedError) as error:
+                await _finish(run, error=error, status="stopped")
+                raise
+            except (KeyboardInterrupt, asyncio.CancelledError) as error:
+                await _finish(run, error=error, status="interrupted")
+                raise
+            except Exception as error:
+                await _finish(run, error=error, status="failed")
+                raise
+            record = await _finish(run, error=None, status=status)
 
-        return RunResult(
-            accounting=record.cost.accounting,
-            breaks=[run.breaks[index] for index in sorted(run.breaks)],
-            document=run.document,
-            domain=run.domain,
-            domain_coverage=run.domain_coverage,
-            facts=run.facts,
-            ledger=run.guard._journal._ledger.entries,
-            output_dir=folder.resolve(),
-            pages=[run.pages[index] for index in sorted(run.pages)],
-            record=record,
-            schema_notes=run.schema_notes,
-            survey=run.survey,
-        )
+            return RunResult(
+                accounting=record.cost.accounting,
+                breaks=[run.breaks[index] for index in sorted(run.breaks)],
+                document=run.document,
+                domain=run.domain,
+                domain_coverage=run.domain_coverage,
+                facts=run.facts,
+                ledger=run.guard._journal._ledger.entries,
+                output_dir=folder.resolve(),
+                pages=[run.pages[index] for index in sorted(run.pages)],
+                record=record,
+                schema_notes=run.schema_notes,
+                survey=run.survey,
+            )
 
 
 async def run_projection_step(
@@ -5066,12 +5116,12 @@ async def run_projection_step(
         answer for a batch of texts or translations.
     """
 
-    run = await _open_run(
+    async with _open_run(
         config=config, decide_over_max_cost=decide_over_max_cost, with_schema=True
-    )
-    run.projects = True
-    await _steps(run, confirm=None, last=_PROJECTION_STEP, pause=False)
-    return run.domain
+    ) as run:
+        run.projects = True
+        await _steps(run, confirm=None, last=_PROJECTION_STEP, pause=False)
+        return run.domain
 
 
 async def run_schema_step(
@@ -5137,11 +5187,11 @@ async def run_schema_step(
         answer for a batch of texts or translations.
     """
 
-    run = await _open_run(
+    async with _open_run(
         config=config, decide_over_max_cost=decide_over_max_cost, with_schema=True
-    )
-    await _steps(run, confirm=None, last=_SCHEMA_STEP, pause=False)
-    return run.schema_notes
+    ) as run:
+        await _steps(run, confirm=None, last=_SCHEMA_STEP, pause=False)
+        return run.schema_notes
 
 
 async def run_survey_step(
@@ -5181,14 +5231,18 @@ async def run_survey_step(
         matches the survey's answer format.
     """
 
-    pdf, _ = await _open(config=config, select_pages=False)
-    _prepare_folder(config.output_folder)
-    _warn_other_pdf(folder=config.output_folder, sha256=pdf.sha256)
-    run = _new_run(
-        config=config, decide_over_max_cost=decide_over_max_cost, pdf=pdf, selected=[]
-    )
-    with run.guard._invocation():
-        return await _survey(run, confirm=None, follows=())
+    async with _open(config=config, select_pages=False) as (pdf, _, worker):
+        _prepare_folder(config.output_folder)
+        _warn_other_pdf(folder=config.output_folder, sha256=pdf.sha256)
+        run = _new_run(
+            config=config,
+            decide_over_max_cost=decide_over_max_cost,
+            pdf=pdf,
+            selected=[],
+            worker=worker,
+        )
+        with run.guard._invocation():
+            return await _survey(run, confirm=None, follows=())
 
 
 async def run_translation_step(
@@ -5252,6 +5306,8 @@ async def run_translation_step(
             "1 invalid setting:\n- translate_to: not set; translation needs the "
             'language to translate into, as a BCP-47 tag such as "fr"'
         )._for_display()
-    run = await _open_run(config=config, decide_over_max_cost=decide_over_max_cost)
-    await _steps(run, confirm=None, last=_TRANSLATION_STEP, pause=False)
-    return run.document
+    async with _open_run(
+        config=config, decide_over_max_cost=decide_over_max_cost
+    ) as run:
+        await _steps(run, confirm=None, last=_TRANSLATION_STEP, pause=False)
+        return run.document

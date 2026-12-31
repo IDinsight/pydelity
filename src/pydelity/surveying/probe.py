@@ -49,12 +49,7 @@ from pydelity.surveying.schemas import (
 )
 from pydelity.utils.pdf import TEXT_FLAGS, _quiet_pdf_messages
 from pydelity.utils.text import normalize_line
-from pydelity.utils.visibility import (
-    _TEXT_FIELDS,
-    _page_blocks,
-    visible_blocks,
-    visible_controls,
-)
+from pydelity.utils.visibility import _TEXT_FIELDS, PageMeasurements
 
 # Items of a PDF array as PyMuPDF prints it: references, inline dictionaries and
 # integers (marked-content IDs).
@@ -568,6 +563,7 @@ def _form(
     document: pymupdf.Document,
     *,
     errors: list[ProbeError],
+    kept: PageMeasurements,
     lines_by_page: list[list[_Line]],
 ) -> tuple[list[FormField], FormInfo]:
     """Read the PDF's interactive form fields and which kinds of form it holds.
@@ -584,6 +580,10 @@ def _form(
     errors
         The probe errors so far; each field that cannot be read or is left out adds
         one.
+    kept
+        The page measurements, for the state of each checkbox and radio button.
+    lines_by_page
+        Each page's visible lines.
 
     Returns
     -------
@@ -599,7 +599,7 @@ def _form(
     fields = []
     for index in range(len(document)):
         page = document[index]
-        controls = visible_controls(page)
+        controls = kept.controls(page)
         for xref, annotation_type, *_ in page.annot_xrefs():
             if annotation_type != pymupdf.PDF_ANNOT_WIDGET:
                 continue
@@ -842,9 +842,7 @@ def _label_styles(document: pymupdf.Document) -> list[str] | None:
     return styles
 
 
-def _lines(
-    page: pymupdf.Page, *, blocks: list[dict[str, Any]] | None = None
-) -> list[_Line]:
+def _lines(page: pymupdf.Page, *, blocks: list[dict[str, Any]]) -> list[_Line]:
     """Read a page's text lines, placed on the displayed page.
 
     Parameters
@@ -852,7 +850,7 @@ def _lines(
     page
         The page.
     blocks
-        The measured layout, when the caller already read it.
+        The page's text blocks.
 
     Returns
     -------
@@ -862,8 +860,6 @@ def _lines(
 
     height = page.rect.height
     lines = []
-    if blocks is None:
-        blocks = visible_blocks(page)
     for block in blocks:
         for line in block.get("lines", []):
             text = "".join(span["text"] for span in line["spans"]).strip()
@@ -1038,7 +1034,11 @@ def _orientation(lines: list[_Line]) -> OrientationFacts:
 
 
 def _page(
-    *, index: int, label_style: str | None, page: pymupdf.Page
+    *,
+    index: int,
+    kept: PageMeasurements,
+    label_style: str | None,
+    page: pymupdf.Page,
 ) -> tuple[PageFacts, list[_Line]]:
     """Measure one page.
 
@@ -1046,6 +1046,8 @@ def _page(
     ----------
     index
         The page's index.
+    kept
+        The page measurements, which keep this page's for later requests.
     label_style
         The numbering style of the page's label, or ``None`` when the PDF defines no
         page labels.
@@ -1058,7 +1060,7 @@ def _page(
         The page's facts, and its lines for the repeated-line count.
     """
 
-    result = _page_blocks(page)
+    result = kept.measure(page)
     if result is None:
         visible, lines = [], []
     else:
@@ -1624,7 +1626,9 @@ def _walk_structure(*, document: pymupdf.Document, root: int) -> _StructureWalk:
     return walk
 
 
-def line_boxes(page: pymupdf.Page) -> list[tuple[str, pymupdf.Rect]]:
+def line_boxes(
+    page: pymupdf.Page, *, kept: PageMeasurements | None = None
+) -> list[tuple[str, pymupdf.Rect]]:
     """Read a page's text lines as the probe reads them, each with its box.
 
     Page extraction finds the page furniture the survey found this way, so each
@@ -1634,6 +1638,8 @@ def line_boxes(page: pymupdf.Page) -> list[tuple[str, pymupdf.Rect]]:
     ----------
     page
         The page.
+    kept
+        The page measurements to share, or ``None`` to measure the page now.
 
     Returns
     -------
@@ -1642,11 +1648,14 @@ def line_boxes(page: pymupdf.Page) -> list[tuple[str, pymupdf.Rect]]:
         page, in PyMuPDF's reading order.
     """
 
-    return [(line.text, line.rect) for line in _lines(page)]
+    blocks = (kept or PageMeasurements()).lines(page)
+    return [(line.text, line.rect) for line in _lines(page, blocks=blocks)]
 
 
 @_quiet_pdf_messages
-def probe_pdf(path: Path | pymupdf.Document) -> Facts:
+def probe_pdf(
+    path: Path | pymupdf.Document, *, kept: PageMeasurements | None = None
+) -> Facts:
     """Measure the facts about a PDF that need no model.
 
     Pipeline calls supply their worker's open document. A standalone probe can
@@ -1656,6 +1665,9 @@ def probe_pdf(path: Path | pymupdf.Document) -> Facts:
     ----------
     path
         A path or the open PDF on the calling thread.
+    kept
+        Where to keep the page measurements for later requests, or ``None`` when
+        there are none.
 
     Returns
     -------
@@ -1665,6 +1677,7 @@ def probe_pdf(path: Path | pymupdf.Document) -> Facts:
         could not be read.
     """
 
+    kept = kept or PageMeasurements()
     source = (
         pymupdf.open(filename=path, filetype="pdf")
         if isinstance(path, Path)
@@ -1677,6 +1690,7 @@ def probe_pdf(path: Path | pymupdf.Document) -> Facts:
         for index in range(len(document)):
             facts, lines = _page(
                 index=index,
+                kept=kept,
                 label_style=None if label_styles is None else label_styles[index],
                 page=document[index],
             )
@@ -1691,7 +1705,9 @@ def probe_pdf(path: Path | pymupdf.Document) -> Facts:
         form = _read_fact(
             errors=errors,
             fact="form",
-            read=lambda: _form(document, errors=errors, lines_by_page=lines_by_page),
+            read=lambda: _form(
+                document, errors=errors, kept=kept, lines_by_page=lines_by_page
+            ),
         )
         text_pages = {page.index for page in pages if page.text.quality != "none"}
         structure = _read_fact(

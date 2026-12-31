@@ -255,7 +255,7 @@ Results on 2026-12-31, run from the repository root:
 
 ### DEV-004 — Measure and render each page once per call
 
-`Status`: `PENDING` `Depends On`: `DEV-003` `Acceptance`: `AC-007`, `AC-018`,
+`Status`: `DONE` `Depends On`: `DEV-003` `Acceptance`: `AC-007`, `AC-018`,
 `AC-023`
 
 **Goal**
@@ -285,6 +285,68 @@ places in `pipeline/runner.py` that open workers.
 comparison. Page passes and renders must fall, and image bytes and requests must
 match. Check overlapping and canceled calls and record peak memory at 40 pages.
 `just lint-python`.
+
+Results on 2026-12-31, run from the repository root:
+
+- `compare.py behavior` gave "No difference" over 794 tests and cases, 1,459
+  public calls, 5,310 requests with their images, 39,781 files and 568 loaded
+  folders.
+- `compare.py resources`, 0.11.0 against now, on a first run:
+
+  | PDF             | Page passes | Field passes | Renders   |
+  | --------------- | ----------- | ------------ | --------- |
+  | 40 blank pages  | 80 to 40    | none         | 236 to 80 |
+  | 6-page Form W-9 | 15 to 7     | 30 to 15     | 52 to 22  |
+  | 2-page scan     | 10 to 8     | none         | 8 to 4    |
+
+  An unchanged rerun makes the same number of each as before. Files and bytes
+  written are the same, apart from 12 bytes of `cost_state.json`, whose size
+  varies between runs of one version.
+
+- Times for 20 blank pages, median of two runs: first run 3.11 s against 8.42 s,
+  unchanged rerun 1.66 s against 1.65 s, `load` 0.21 s against 0.21 s.
+- Peak memory at 40 pages taken from the fixture PDFs, one run of each: first
+  run 736 MB against 847 MB, unchanged rerun 436 MB against 421 MB. The kept
+  images reach 19.7 MB, about 0.5 MB a page. `memory.py 40 <folder>` in the
+  comparison folder measures this.
+- In 426 tests of the steps, the report and the API, a pytest plugin counted
+  1,694 draws and measurements. No open PDF drew or measured the same thing
+  twice.
+- A script checked overlapping and canceled calls: eight requests for one view
+  draw it once, two workers share nothing, and closing one leaves the other
+  open. A canceled worker finishes its work and closes on its own thread, and
+  its cancellation doesn't show another worker's MuPDF messages. A kept
+  supplement is refused without permission.
+- All 17 mistakes planted in the changed code were caught. The existing tests
+  miss one of them: marking a review's proposals on a neighbor's image. A rerun
+  of a reviewed six-page Form W-9 catches it.
+- `pages.py --count 1500` and `--count 1000 --first 60000`, with one set of
+  measurements shared as a run does, gave "No difference". Drawing 655 pages
+  from a PDF that was already measured gave the same bytes as from a clean one.
+- `compare.py code`: 57,841 code lines against 57,831 in 0.11.0 and 57,702 after
+  `DEV-003`. The largest import cycle is unchanged at 53 modules.
+- The full suite gave 728 passed, and 68 doctests passed with 1 skipped. Ruff,
+  ty and interrogate passed from `.venv`, since the sandbox still blocks
+  `just lint-python`.
+
+**Implementation Notes**
+
+- `pipeline/runner.py` opens the only `PdfWorker`, in `_open`, and every entry
+  point runs inside it. `PageMeasurements` in `utils/visibility.py` keeps the
+  measurements and holds no MuPDF objects.
+- Measurements of a page are released once its text is read for extraction. An
+  image stays until page breaks and joins can no longer use it, and supplements
+  stay until extraction ends. An estimate keeps only the next pages' neighbors.
+- Two errors for images that "changed during extraction" are gone, because both
+  uses now read the same object.
+- Drawing a fillable page marks the open PDF as changed, since MuPDF makes the
+  field appearances the file leaves out. `_Snapshot._check_document` therefore
+  checks only that the PDF uses the same bytes. `_identity` still refuses a
+  changed PDF when a file is first opened.
+- A failed measurement is remembered for the rest of the call, where 0.11.0
+  tried again at each use.
+- For Tester: no existing test covers the shared worker's overlapping requests,
+  releases, permission on a kept supplement, or marks on the right page.
 
 ### DEV-005 — Give saved answers one selection rule
 
