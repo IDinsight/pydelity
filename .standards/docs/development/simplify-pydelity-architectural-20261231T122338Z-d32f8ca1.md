@@ -183,7 +183,7 @@ Results on 2026-12-31, run from the repository root:
 
 ### DEV-003 — Decide what a page displays in one place
 
-`Status`: `PENDING` `Depends On`: `DEV-001` `Acceptance`: `AC-007`, `AC-011`,
+`Status`: `DONE` `Depends On`: `DEV-001` `Acceptance`: `AC-007`, `AC-011`,
 `AC-018`
 
 **Goal**
@@ -212,6 +212,46 @@ separate.
 graphics between versions on every fixture page and on made-up PDFs covering
 covered text and controls, white on white, soft masks, image and text clips,
 shading, tiles, hidden layers and forced failures. `just lint-python`.
+
+Results on 2026-12-31, run from the repository root:
+
+- `.venv/bin/python .cache/release_comparison/pages.py --count 1500` compares
+  every visible block, control state, graphic and line on the 55 fixture pages
+  and on 1,500 made-up PDFs. It gave "No difference", as did `--first 1500` and
+  `--first 3000`. Of the 4,500 made-up pages, 1,152 had a forced failure. The
+  pages reach 97% of `visibility.py` in both versions.
+- `compare.py behavior` gave "No difference" over 794 tests and cases, 1,459
+  public calls, 5,310 requests, 39,781 files and 568 loaded folders.
+- Of 16 mistakes planted in the changed code, the made-up pages caught 13. The
+  other three needed their own page or failure: a gradient clipped to a circle
+  next to covered text, a gradient that cannot be measured, and an error while a
+  soft mask is replayed. On those, both versions agree and each mistake shows.
+- `compare.py resources`: page passes, field passes, renders and writes are
+  unchanged. Measuring two pages of each fixture PDF took 6.0 s against 6.2 s
+  for 0.11.0, the median of three alternating runs.
+- `compare.py code`: 57,702 code lines against 57,831 in 0.11.0, and 162 fewer
+  than after `DEV-002`. The coupling figures are unchanged.
+- `tests/pydelity/utils/test_visibility.py`, `surveying/test_probe.py` and
+  `extracting/` gave 135 passed, and the 8 doctests of the three modules passed.
+  The full suite gave 728 passed. Ruff, ty and interrogate passed from `.venv`,
+  since the sandbox still blocks `just lint-python`.
+
+**Implementation Notes**
+
+- Only `utils/visibility.py` changed. `surveying/probe.py` and
+  `extracting/text_layer.py` already read its results and needed no edit.
+- `_ClippedPaint` holds the fill, stroke, picture and gradient callbacks.
+  `_PagePaint`, `_Paint`, `_FieldPaint` and `_GraphicPaint` say only what they
+  do with a mark. `_guard_callback` covers every device and `_recording` closes
+  a device and marks an incomplete drawing as failed.
+- A gradient still counts over its whole bounds when it covers text or a
+  control, even inside a clip, as in 0.11.0. Text beside a clipped gradient can
+  therefore be left out of the hints.
+- The inputs of `_visibility_sha256` are unchanged, so saved runs are neither
+  measured nor asked again.
+- `pages.py` calls `_page_blocks`, `visible_controls`, `_visible_graphics` and
+  `line_boxes` by name in both versions. A later step that renames one must
+  update it.
 
 ### DEV-004 — Measure and render each page once per call
 
