@@ -57,11 +57,11 @@ from pydelity.config.schemas import (
     SurveyConfig,
     TranslationConfig,
 )
-from pydelity.projecting.decoding import OPENAI_STREAM_VERSION
+from pydelity.projecting.schemas import OPENAI_STREAM_VERSION
 from pydelity.providers.ledger_model import LedgerContext, LedgerModel
 from pydelity.providers.profiles import ModelChoice, OutputMode, _AnswerFormat
-from pydelity.utils.answers import _DecoderProof
 from pydelity.utils.check_retries import RetryRule
+from pydelity.utils.fingerprints import _DecoderProof
 
 # Milliseconds in a second, for google-genai's timeout.
 _MS_PER_SECOND = 1_000

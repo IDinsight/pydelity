@@ -58,7 +58,7 @@ from pydelity.surveying.schemas import (
     SurveyVerdict,
 )
 from pydelity.utils.check_retries import RetryRule
-from pydelity.utils.fingerprints import _RequestInputs, _Review, prompt_hash
+from pydelity.utils.fingerprints import _RequestInputs, _Review
 from pydelity.utils.pdf import PdfInfo, PdfRange, _pdf_evidence
 from pydelity.utils.prompts import PromptPair
 
@@ -302,8 +302,6 @@ class SurveyRequest:
             return False
         evidence = record.evidence
         if evidence.transport is None or evidence.pdf_sha256 is None:
-            return False
-        if record.proposal_sha256 != (prompt_hash(answer) if answer else None):
             return False
         choice = parse_model(inputs.model)
         target = (

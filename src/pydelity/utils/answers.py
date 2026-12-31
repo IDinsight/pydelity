@@ -5,32 +5,24 @@ names each file by what the answer is about and the first 16 hex digits of its
 fingerprint, such as ``chain-3f2a9c41d07b8e65.json``. A file is written atomically as
 soon as its answer is accepted. Reuse requires evidence for the original request
 and any review, followed by current checks on the saved answers.
+
+One rule decides what can be reused in every step. A step describes the outcomes in
+its own files and tells whether it would still send a recorded request.
 """
 
 # Standard Library
-from collections.abc import Mapping, Sequence
-from dataclasses import InitVar, dataclass, field, replace
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, Self
+from typing import Any, Final, Protocol, Self
 
 # Third Party Library
 from loguru import logger
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel
 
 # Package Library
-from pydelity.assembling.schemas import (
-    PdfAnswerVerification,
-    PlainAnswer,
-    PlainVerifierVerdict,
-    RejectedCorrection,
-)
-from pydelity.extracting.schemas import PageOriginal, VerifierVerdict
 from pydelity.pipeline import current as publication
-from pydelity.projecting import decoding
-from pydelity.projecting.schemas import WindowAnswer, WindowVerifierVerdict
-from pydelity.review import CheckFailure
-from pydelity.surveying.schemas import SurveyOriginal
-from pydelity.translating.schemas import TranslationAnswer, TranslationVerifierVerdict
 from pydelity.utils.check_retries import (
     _check_results,
     _covered,
@@ -40,22 +32,18 @@ from pydelity.utils.check_retries import (
 )
 from pydelity.utils.files import remove_stale_temp_files, write_model_atomic
 from pydelity.utils.fingerprints import (
-    _batch_target,
     _Completed,
     _Evidence,
+    _ImagePart,
+    _Outcome,
+    _outcome_hash,
     _Producer,
     _RequestInputs,
     _Review,
-    _Target,
-    fingerprint,
+    _TextPart,
     prompt_hash,
 )
-from pydelity.utils.pdf import PdfRange, _pdf_evidence, _snapshot_sha256
-
-if TYPE_CHECKING:
-    # Package Library
-    from pydelity.assembling.llm import _OutlineRequest
-    from pydelity.proposing.llm import _SchemaRequest
+from pydelity.utils.pdf import _pdf_evidence, _snapshot_sha256
 
 # How many hex digits of an answer's fingerprint its file name carries.
 _NAME_DIGITS = 16
@@ -64,90 +52,19 @@ _NAME_DIGITS = 16
 _SHARED_FIELDS = {"fingerprint", "schema_version"}
 
 
-_AGENTS = {
-    "chain": "joiner",
-    "decision": "arbiter",
-    "mapping": "mapper",
-    "outline": "outliner",
-    "plain": "simplifier",
-    "proposal": "proposer",
-    "translation": "translator",
-    "window": "projector",
-}
+class _Attempted(Protocol):
+    """A saved review, whether or not its correction could be read."""
 
-
-type _Job = Literal["producer", "reviewer"]
+    @property
+    def attempts(self) -> int:
+        """How many attempts the reviewer used."""
 
 
 class _Checks[AnswerT](Protocol):
-    """Run every live check on one complete answer before normalization."""
+    """Run every live check on a complete correction before normalization."""
 
-    def __call__(
-        self, *, answer: AnswerT, attempts: int, correction: bool
-    ) -> Sequence[_RecordedCheck]:
-        """Check a submission or a correction in its current context."""
-
-
-@dataclass(frozen=True, kw_only=True)
-class _DecoderProof:
-    """Keep the checks observed on one accepted answer or review.
-
-    The request fingerprint already includes the source, target, model and
-    effective output schema. The outcome excludes the decision to apply a
-    correction and any checks that can be run again.
-    """
-
-    agent: str
-    attempts: int
-    compatibility: str = field(init=False)
-    decoder_sha256: str
-    fingerprint: str
-    outcome: InitVar[object]
-    rejected: bool
-    streamed: bool
-
-    def __post_init__(self, outcome: object) -> None:
-        """Keep only the digest once the adapter has checked the typed output."""
-
-        object.__setattr__(self, "compatibility", self._digest(outcome))
-
-    def _digest(self, outcome: object) -> str:
-        """Compare the same safe rejection fields before and after publication."""
-
-        if isinstance(outcome, RejectedCorrection):
-            outcome = {
-                "problem": outcome.rejected_correction,
-                "problems": outcome.problems,
-            }
-        return prompt_hash(
-            self.fingerprint,
-            self.agent,
-            self.attempts,
-            self.streamed,
-            self.decoder_sha256,
-            self.rejected,
-            outcome,
-        )
-
-    def _matches(self, *, attempts: int, decoder_sha256: str, outcome: object) -> bool:
-        """Require the original attempt, decoding rules and immutable output."""
-
-        return (
-            type(attempts) is int
-            and self.attempts == attempts
-            and self.decoder_sha256 == decoder_sha256
-            and self.compatibility == self._digest(outcome)
-        )
-
-
-@dataclass(frozen=True, kw_only=True)
-class _Origin:
-    """Identify the source and the result that owns these requests."""
-
-    fingerprint: str
-    name: str
-    pdf_sha256: str
-    recover_obscured: bool
+    def __call__(self, *, answer: AnswerT, attempts: int) -> Sequence[_RecordedCheck]:
+        """Check a correction in its current context."""
 
 
 class _Original[AnswerT](Protocol):
@@ -166,130 +83,12 @@ class _Original[AnswerT](Protocol):
         """The producer's own checks and retry decisions."""
 
 
-@dataclass(frozen=True, kw_only=True)
-class _Outcome:
-    """Describe one original, independent judgment or review in a typed file."""
-
-    agent: str
-    answer: dict[str, Any]
-    attempts: int
-    first: int | None
-    last: int | None
-    proposal: str | None
-    step: str
-
-    def _decoder(self, *, model: str, streamed: bool) -> str | None:
-        """Compare only historical checks that apply to this output."""
-
-        if self.step == "projection":
-            return decoding._window_decoder(
-                model, streamed=streamed, verifier=self._review
-            )
-        if self.step == "extraction":
-            page = self.answer.get("corrected") if self._review else self.answer
-            if page and any(
-                (item.get("figure") or {}).get("cell") is not None
-                for item in page["items"]
-            ):
-                # The agent owns this version and imports the request wrapper.
-                # Package Library
-                from pydelity.extracting.agents import _coordinate_sha256  # noqa: PLC0415 - the agent uses this module
-
-                return _coordinate_sha256()
-        return None
-
-    def _inputs(
-        self, *, label: str | None, origin: _Origin, value: dict[str, Any]
-    ) -> _RequestInputs:
-        """Rebuild the binding used by the spend guard for this job."""
-
-        inputs = value["inputs"]
-        survey = self.step == "survey"
-        bounds = None
-        if (
-            survey
-            and self.first is not None
-            and self.last is not None
-            and (self.first or self.last != inputs["page_count"] - 1)
-        ):
-            bounds = (self.first, self.last)
-            label = PdfRange._label(first=self.first, last=self.last)
-        return _RequestInputs(
-            agent=self.agent,
-            bounds=bounds,
-            check_retries=inputs["settings"]["check_retries"],
-            model=inputs["model"],
-            page_index=None if survey else self.first,
-            pdf_sha256=origin.pdf_sha256,
-            recover_obscured=None if survey else origin.recover_obscured,
-            step=self.step,
-            target=label,
-        )
-
-    @property
-    def _review(self) -> bool:
-        """Treat the second break judgment as an independent producer."""
-
-        return self.agent == "verifier" and self.step != "page_breaks"
-
-    def _valid(self, *, inputs: _RequestInputs, record: _Producer | _Review) -> bool:
-        """Check role, range, final attempt and the required proof shape."""
-
-        if record.agent != self.agent or self._review != (
-            record.proposal_sha256 is not None
-        ):
-            return False
-        if record.target != _Target(
-            first_page_index=self.first, last_page_index=self.last, name=inputs.target
-        ):
-            return False
-        if self._review:
-            return (
-                not isinstance(record, _Producer)
-                and type(self.attempts) is int
-                and 1 <= self.attempts <= inputs.check_retries + 1
-                and (
-                    "problem" not in self.answer
-                    or self.attempts == inputs.check_retries + 1
-                )
-            )
-        return isinstance(record, _Producer) and _valid_exhaustion(
-            attempts=self.attempts,
-            check_retries=inputs.check_retries,
-            exhausted_strict=record.exhausted_strict,
-        )
-
-    def _with_review(self, review: dict[str, Any]) -> "_Outcome":
-        """Bind the verdict to the submitted answer before any correction."""
-
-        independent = self.step == "page_breaks"
-        answer = review.get("verdict")
-        if answer is None:
-            answer = {
-                "problem": review["rejected_correction"],
-                "problems": review["problems"],
-            }
-        return _Outcome(
-            agent="verifier",
-            answer=answer,
-            attempts=review["attempts"],
-            first=self.first,
-            last=self.last,
-            proposal=None if independent else fingerprint(self.answer),
-            step=self.step,
-        )
-
-
-class _PdfFile[ReviewT](_Original[BaseModel], Protocol):
-    """An outline, proposal or mapping with an independently recorded review."""
+class _Reviewable[ReviewT](_Original[BaseModel], Protocol):
+    """An answer file with the review of the answer in it."""
 
     @property
     def fingerprint(self) -> str:
         """The producer's request in its actual form."""
-
-    @property
-    def inputs(self) -> BaseModel:
-        """The inputs for that request."""
 
     @property
     def verification(self) -> ReviewT | None:
@@ -297,59 +96,33 @@ class _PdfFile[ReviewT](_Original[BaseModel], Protocol):
 
 
 @dataclass(frozen=True, kw_only=True)
-class _PdfSubmission[FileT: _PdfFile]:
-    """An owned answer with checked records for its producer and any review."""
+class _Selection[AnswerT]:
+    """The correction or original to use, with its current checks and review."""
 
-    file: Final[FileT]
-    records: list[_Review | None]
-
-    def holds(self, *, file: _PdfFile, review_key: str | None) -> bool:
-        """Check that this file holds the selected answer and all its proofs."""
-
-        return (
-            self.file == file
-            and all(self.records)
-            and review_key in (None, file.fingerprint)
-        )
-
-    def producer(self, *, inputs: BaseModel, key: str) -> _Producer | None:
-        """Return the producer's retry record for matching inputs and request."""
-
-        record = self.records[0]
-        if (
-            self.file.inputs != inputs
-            or not isinstance(record, _Producer)
-            or record.prompt_sha256 != key
-        ):
-            return None
-        return record
-
-
-class _ReviewText(Protocol):
-    """Render the submission and its ordered findings for a reviewer."""
-
-    def __call__(
-        self, answer: BaseModel, *, failures: Mapping[str, Sequence[CheckFailure]]
-    ) -> str:
-        """Return the part of the request that describes the submitted answer."""
+    answer: AnswerT = field(repr=False)
+    attempts: int
+    checks: Sequence[_RecordedCheck] = field(repr=False)
+    verification: "_Verification[AnswerT] | None" = field(repr=False)
 
 
 @dataclass(frozen=True, kw_only=True)
-class _Selection[AnswerT]:
-    """The retained answer and review, or the jobs that block their use.
+class _Submission[FileT]:
+    """An owned answer file and its proven records, with a gap for each other one."""
 
-    Jobs are per producer target. Resolve a producer first, then match any
-    review again against the actual new submission before requesting it.
-    A pending choice carries no diagnostics from the withdrawn answer.
-    """
+    file: Final[FileT]
+    records: Sequence[_Review | None]
 
-    answer: AnswerT | None = field(default=None, repr=False)
-    attempts: int | None = None
-    checks: Sequence[_RecordedCheck] = field(default=(), repr=False)
-    jobs: tuple[_Job, ...] = ()
-    verification: "_Verification[AnswerT] | RejectedCorrection | None" = field(
-        default=None, repr=False
-    )
+    @property
+    def _producer(self) -> _Review | None:
+        """The record of the request that gave the answer."""
+
+        return self.records[0]
+
+    @property
+    def _reviewer(self) -> _Review | None:
+        """The record of the request that reviewed the answer."""
+
+        return self.records[1] if len(self.records) > 1 else None
 
 
 class _Verdict[AnswerT](Protocol):
@@ -383,206 +156,28 @@ class _Verification[AnswerT](Protocol):
         """Keep the verdict while updating its local disposition."""
 
 
-def _chain_outcomes(value: dict[str, Any]) -> list[_Outcome]:
-    """Check the chain windows against the ordered input pages."""
-
-    pages = [page["page_index"] for page in value["inputs"]["pages"]]
-    windows = value["windows"]
-    if not windows:
-        return _unit_outcomes(
-            agent="joiner", bounds=(pages[0], pages[-1]), item=value, step="assembly"
-        )
-    if value["verification"] is not None:
-        raise ValueError("A windowed chain has no aggregate review.")
-    results = []
-    for window in windows:
-        first, last = window["first_page_index"], window["last_page_index"]
-        if not pages or pages[0] != first or last <= first:
-            raise ValueError("Unexpected chain window.")
-        # The next join needs the previous window's last page.
-        pages = pages[pages.index(last) :]
-        results.extend(
-            _unit_outcomes(
-                agent="joiner", bounds=(first, last), item=window, step="assembly"
-            )
-        )
-    if (
-        len(pages) > 1
-        and value["answer"]["joined"]
-        and all(check["passed"] for check in windows[-1]["checks"])
-    ):
-        raise ValueError("Incomplete chain windows.")
-    return results
-
-
-def _compatibility(
-    *,
-    inputs: _RequestInputs,
-    origin: _Origin,
-    outcome: _Outcome,
-    record: _Producer | _Review,
-    value: dict[str, Any],
-) -> str:
+def _compatibility(*, outcome: _Outcome, record: _Producer | _Review) -> str:
     """Bind the immutable output independently of later review and publication."""
 
-    evidence = record.evidence
-    schema = None
-    if inputs.step == "projection":
-        schema = (
-            WindowVerifierVerdict if outcome._review else WindowAnswer
-        ).model_json_schema()
-    # The saved hint comparison and crop settings belong to the page file.
-    # Each model sees only the sections and views in its own request.
-    context = value["inputs"]
-    key = origin.fingerprint
-    name = origin.name
-    if inputs.step == "survey":
-        key = None
-        context = context["facts_fingerprint"]
-    elif inputs._chain:
-        # A later page can change the parent request. Each proven window
-        # stays bound to its PDF, permission, unit, pages and actual prompt.
-        name = "assembly/chain"
-        key = None
-        context = context["prompt_version"]
-    elif inputs.step == "projection":
-        # Keep the actual retry history with the role that incurred it.
-        # A replacement can still give the reviewer an identical submission.
-        retries = [item for item in value["sent_back"] if item["agent"] == inputs.agent]
-        context = [context["prompt_version"], retries]
-        if outcome._review:
-            name = "projection/window"
-            key = None
-    elif (inputs._outline or inputs.step == "schema") and outcome._review:
-        # The same proposal may survive a new producer request. The reviewer
-        # sees its own form of the document and the current findings.
-        name = "assembly/outline" if inputs._outline else f"schema/{value['kind']}"
-        key = None
-        context = context["prompt_version"]
-    elif inputs._decision:
-        # The filename binds the prepared arbiter request. The page and
-        # break links can change without changing either model's input.
-        context = context["prompt_version"]
-    elif inputs.step == "page_breaks":
-        # A page rewrite changes the published links. Each judgment still
-        # has its own prepared prompt, ordered views and retry decision.
-        key = None
-        context = context["prompt_version"]
-    elif inputs.step == "extraction":
-        key = None
-        page = context["context"]
-        context = [context["prompt_version"], page["rotation"], context["neighbors"]]
+    inputs = outcome.inputs
     return prompt_hash(
-        name,
-        key,
+        outcome.name,
+        outcome.key,
         inputs,
-        context,
+        outcome.context,
         record.model_dump(exclude={"compatibility"}, mode="json"),
         outcome.answer,
         outcome.attempts,
-        None if inputs.step == "survey" else outcome.proposal,
-        schema,
-        outcome._decoder(model=inputs.model, streamed=evidence.streamed),
+        outcome.proposal,
+        outcome.schema,
+        outcome.decoder_sha256,
         _snapshot_sha256(inputs.pdf_sha256),
-        _transport(evidence=evidence, inputs=inputs),
+        _transport(evidence=record.evidence, inputs=inputs),
         publication._visibility(inputs),
     )
 
 
-def _evidence_matches(
-    *, evidence: _Evidence, inputs: _RequestInputs, value: dict[str, Any]
-) -> bool:
-    """Reject evidence for a different transport, batch, or kind of request."""
-
-    if (evidence.transport is None) != (evidence.pdf_sha256 is None):
-        return False
-    if inputs.step == "survey":
-        return (
-            evidence.transport is not None
-            and not evidence.parts
-            and evidence.number is None
-            and evidence.total is None
-        )
-    if inputs._outline or inputs.step == "schema":
-        supplied = (
-            value["verification"] if inputs.agent == "verifier" else value["inputs"]
-        )
-        return (
-            value["kind"]
-            in (("outline",) if inputs._outline else ("proposal", "mapping"))
-            and evidence.streamed
-            and evidence.pdf_sha256 == supplied["pdf_sha256"]
-            and evidence.pdf_sha256 in (None, inputs.pdf_sha256)
-            and not evidence.parts
-            and evidence.number is None
-            and evidence.total is None
-        )
-    if evidence.transport is not None:
-        return False
-    if value.get("kind") in ("plain", "translation"):
-        return (
-            evidence.number is not None
-            and evidence.total is not None
-            and evidence.number <= evidence.total
-            and evidence.streamed
-            and inputs.target
-            == _batch_target(
-                number=evidence.number,
-                texts=value["inputs"]["texts"],
-                total=evidence.total,
-            )
-            and not evidence.parts
-        )
-    return (
-        evidence.number is None
-        and evidence.total is None
-        and _parts_match(evidence=evidence, inputs=inputs, value=value)
-    )
-
-
-def _file_outcomes(*, name: str, value: dict[str, Any]) -> list[_Outcome]:
-    """Enumerate the actual invocation order, excluding local summaries."""
-
-    if name == "pdf_survey.json":
-        return _survey_outcomes(value)
-    if name.startswith("pages/"):
-        index = value["page_index"]
-        if (
-            name != f"pages/{index:04d}.json"
-            or index != value["inputs"]["context"]["page_index"]
-        ):
-            raise ValueError("Page target changed.")
-        return _unit_outcomes(
-            agent="extractor",
-            bounds=(index, index),
-            item=value["original"] | {"verification": value["verification"]},
-            step="extraction",
-        )
-    if name.startswith("page_breaks/"):
-        first, last = value["earlier_page_index"], value["later_page_index"]
-        if last != first + 1 or name != f"page_breaks/{first:04d}-{last:04d}.json":
-            raise ValueError("Break target changed.")
-        if value["judgment"] == "no_content":
-            if value["verification"] is not None:
-                raise ValueError("Unexpected second judgment.")
-            return []
-        item = value | {
-            "answer": value["verdict"],
-            "attempts": value["checks"][0]["attempts"],
-        }
-        return _unit_outcomes(
-            agent="judge", bounds=(first, last), item=item, step="page_breaks"
-        )
-    return _model_outcomes(name=name, value=value)
-
-
-def _live_record(
-    *,
-    completed: _Completed,
-    origin: _Origin,
-    outcome: _Outcome,
-    value: dict[str, Any],
-) -> _Review:
+def _live_record(*, completed: _Completed, outcome: _Outcome) -> _Review:
     """Require evidence from the completed adapter before issuing a record."""
 
     inputs = completed.inputs
@@ -598,7 +193,7 @@ def _live_record(
     expected = (
         outcome.attempts,
         prompt_hash(outcome.answer),
-        outcome._decoder(model=inputs.model, streamed=evidence.streamed),
+        outcome.decoder_sha256,
         _snapshot_sha256(inputs.pdf_sha256),
         _transport(evidence=evidence, inputs=inputs),
         publication._visibility(inputs),
@@ -611,11 +206,7 @@ def _live_record(
         "fingerprint": completed.fingerprint,
         "prompt_sha256": completed.prompt_sha256,
         "proposal_sha256": completed.proposal_sha256,
-        "target": _Target(
-            first_page_index=outcome.first,
-            last_page_index=outcome.last,
-            name=inputs.target,
-        ),
+        "target": outcome._target,
     }
     # The digest omits itself. Validate the complete record before returning it.
     if completed.exhausted_strict is None:
@@ -624,9 +215,7 @@ def _live_record(
         draft = _Producer.model_construct(
             **details, exhausted_strict=completed.exhausted_strict
         )
-    digest = _compatibility(
-        inputs=inputs, origin=origin, outcome=outcome, record=draft, value=value
-    )
+    digest = _compatibility(outcome=outcome, record=draft)
     return type(draft).model_validate(draft.model_dump() | {"compatibility": digest})
 
 
@@ -660,77 +249,91 @@ def _marked_checks(
     return results
 
 
-def _matching_pdf_review[ReviewT: PdfAnswerVerification](
+def _matching_document_review[ReviewT: _Attempted](
     *,
-    original: _PdfFile[ReviewT],
-    render: _ReviewText,
-    request: "_OutlineRequest | _SchemaRequest",
-    sources: Mapping[str, _PdfSubmission[_PdfFile[ReviewT]]],
+    check_retries: int,
+    original: _Reviewable[ReviewT],
+    prompt: Callable[[bool], str],
+    sources: Mapping[str, _Submission[_Reviewable[ReviewT]]],
 ) -> tuple[str | None, ReviewT | None]:
-    """Match the submitted answer and findings in the form the reviewer saw.
+    """Match a review in the form of the document that the reviewer saw.
 
     Prefer the review saved with this answer. A producer that falls back to
     text can repeat a submission whose reviewer saw the PDF, or vice versa.
+    ``prompt`` hashes today's review request with the PDF or, given ``True``,
+    with the document's text.
     """
 
-    proposal = prompt_hash(original.answer)
-    prompts: dict[bool, str] = {}
-    shown = None
-    for key in sorted(sources, key=lambda key: key != original.fingerprint):
-        source = sources[key]
-        review = source.file.verification
-        if review is None:
-            continue
-        record = source.records[1]
-        if record is None or record.proposal_sha256 != proposal:
-            continue
-
-        as_text = review.pdf_sha256 is None
-        if shown is None:
-            shown = render(
-                original.answer, failures={c.name: c.failures for c in original.checks}
-            )
-        if as_text not in prompts:
-            prompts[as_text] = request._prompt(as_text=as_text, review=shown)
-        if record.prompt_sha256 == prompts[as_text]:
-            return key, review
-    return None, None
+    prepared = cache(prompt)
+    found = _matching_review(
+        answer=original.answer,
+        check_retries=check_retries,
+        matches=lambda record, _review: record._repeats(
+            prompt_sha256=prepared(record.evidence.pdf_sha256 is None)
+        ),
+        sources=(
+            (key, sources[key]._reviewer, sources[key].file.verification)
+            for key in sorted(sources, key=lambda key: key != original.fingerprint)
+        ),
+    )
+    return (None, None) if found is None else found
 
 
-def _matching_review[AnswerT](
+def _matching_producer(
+    record: _Review | None,
     *,
-    check_retries: int,
-    review: _Verification[AnswerT] | RejectedCorrection | None,
-    review_matches: bool,
-) -> _Verification[AnswerT] | RejectedCorrection | None:
-    """Require matching evidence and a final attempt for an unsafe correction."""
+    parts: Sequence[_ImagePart | _TextPart] = (),
+    prompt_sha256: str,
+) -> _Producer | None:
+    """Return a producer's record if the step would still send the same request."""
 
-    if not review_matches or review is None:
-        return None
-    if (
-        type(review.attempts) is not int
-        or not 1 <= review.attempts <= check_retries + 1
+    if isinstance(record, _Producer) and record._repeats(
+        parts=parts, prompt_sha256=prompt_sha256
     ):
-        return None
-    if isinstance(review, RejectedCorrection) and review.attempts != check_retries + 1:
-        return None
-    return review
+        return record
+    return None
 
 
-def _model_outcomes(*, name: str, value: dict[str, Any]) -> list[_Outcome]:
-    """Use the producer file key even when only a verifier changes."""
+def _matching_review[SourceT, ReviewT: _Attempted](
+    *,
+    answer: BaseModel,
+    check_retries: int,
+    matches: Callable[[_Review, ReviewT], bool],
+    sources: Iterable[tuple[SourceT, _Review | None, ReviewT | None]],
+) -> tuple[SourceT, ReviewT] | None:
+    """Find a proven review of exactly this answer.
 
-    step, _, filename = name.partition("/")
-    kind = value["kind"]
-    if filename != answer_file_name(fingerprint=value["fingerprint"], kind=kind):
-        raise ValueError("Unexpected answer key.")
-    if kind == "chain":
-        return _chain_outcomes(value)
-    bounds = (None, None)
-    if kind == "decision":
-        inputs = value["inputs"]
-        bounds = (inputs["earlier"]["page_index"], inputs["later"]["page_index"])
-    return _unit_outcomes(agent=_AGENTS[kind], bounds=bounds, item=value, step=step)
+    Parameters
+    ----------
+    answer
+        The answer that the reviewer must have been shown.
+    check_retries
+        The retry allowance for the review.
+    matches
+        Whether the step would still send the recorded request. It is called
+        only for a review of this answer, since it can prepare a long prompt.
+    sources
+        Where each saved review comes from, with its record, in order of
+        preference.
+
+    Returns
+    -------
+    tuple[SourceT, ReviewT] | None
+        The first match and where it comes from.
+    """
+
+    proposal = _outcome_hash(answer)
+    for source, record, review in sources:
+        if (
+            record is not None
+            and review is not None
+            and record.proposal_sha256 == proposal
+            and type(review.attempts) is int
+            and 1 <= review.attempts <= check_retries + 1
+            and matches(record, review)
+        ):
+            return source, review
+    return None
 
 
 def _ordered_records(
@@ -752,64 +355,43 @@ def _ordered_records(
         ): record
         for record in previous
     }
-    records = [retained.get((part.agent, part.first, part.last)) for part in outcomes]
+    records = [
+        retained.get((part.inputs.agent, part.first, part.last)) for part in outcomes
+    ]
     if not writing and [item for item in records if item is not None] != list(previous):
         raise ValueError("Unexpected request order.")
     return records
 
 
-def _outcome_hash(output: object) -> str:
-    """Include null style fields where the saved type restores them."""
+def _proves(*, outcome: _Outcome, record: _Review) -> bool:
+    """Check the role, pages, final attempt, evidence and digest of one record."""
 
-    for schema in (
-        PlainAnswer,
-        PlainVerifierVerdict,
-        TranslationAnswer,
-        TranslationVerifierVerdict,
-        VerifierVerdict,
+    inputs, evidence = outcome.inputs, record.evidence
+    if (
+        record.agent != inputs.agent
+        or record.target != outcome._target
+        or outcome.review != (record.proposal_sha256 is not None)
+        or outcome.review == isinstance(record, _Producer)
     ):
-        if isinstance(output, schema):
-            return prompt_hash(TypeAdapter(schema).dump_python(output, mode="json"))
-    return prompt_hash(output)
-
-
-def _parts_match(
-    *, evidence: _Evidence, inputs: _RequestInputs, value: dict[str, Any]
-) -> bool:
-    """Check the kinds of sections that the agent can receive."""
-
-    kinds = [part.kind for part in evidence.parts]
-    if inputs.step == "extraction":
-        count = len(value["inputs"]["neighbors"]) + 1
-        if (
-            kinds.count("visible") != count
-            or kinds.count("supplement") > int(bool(inputs.recover_obscured))
-            or kinds.count("guide") > 1
-        ):
-            return False
-        if inputs.agent == "verifier":
-            return kinds.count("legend") == kinds.count("differences") == 1 and set(
-                kinds
-            ) <= {
-                "differences",
-                "visible",
-                "supplement",
-                "guide",
-                "legend",
-                "sheet",
-            }
-        return set(kinds) <= {"visible", "supplement", "guide"}
-    if inputs._chain or inputs.step == "page_breaks" or inputs._decision:
-        expected = ["visible"] * len(kinds) if inputs._chain else ["visible", "visible"]
-        return (
-            bool(kinds[1:])
-            and evidence.streamed == (inputs.step == "assembly")
-            and kinds == expected
+        return False
+    attempts, limit = outcome.attempts, inputs.check_retries + 1
+    if isinstance(record, _Producer):
+        valid = _valid_exhaustion(
+            attempts=attempts,
+            check_retries=inputs.check_retries,
+            exhausted_strict=record.exhausted_strict,
         )
-    if inputs.page_index is not None:
-        return "visible" in kinds and set(kinds) <= {"visible", "guide", "differences"}
-    return not kinds and (
-        inputs.step != "projection" or (evidence.streamed and inputs.target is not None)
+    else:
+        valid = (
+            type(attempts) is int
+            and 1 <= attempts <= limit
+            and (not outcome.final or attempts == limit)
+        )
+    return (
+        valid
+        and record.compatibility == _compatibility(outcome=outcome, record=record)
+        and (evidence.transport is None) == (evidence.pdf_sha256 is None)
+        and outcome.accepts(evidence, inputs)
     )
 
 
@@ -817,51 +399,43 @@ def _records(
     *,
     completed: dict[_RequestInputs, _Completed] | None,
     label: str | None,
-    origin: _Origin,
+    outcomes: Sequence[_Outcome],
     previous: Sequence[_Review],
-    value: dict[str, Any],
 ) -> list[_Review | None]:
     """Check each position independently. Only a completed call can supply new proof."""
 
-    outcomes = _file_outcomes(name=origin.name, value=value)
-    if completed is None and len(previous) > len(outcomes):
-        raise ValueError("Unexpected request count.")
-    aligned: Sequence[_Review | None] = previous
-    if origin.name == "pdf_survey.json" or origin.name.startswith(
-        (
-            "pages/",
-            "page_breaks/",
-            "assembly/decision-",
-            "assembly/chain-",
-            "assembly/outline-",
-            "assembly/plain-",
-            "projection/",
-            "schema/",
-            "translation/",
-        )
-    ):
-        aligned = _ordered_records(
-            outcomes=outcomes, previous=previous, writing=completed is not None
-        )
+    aligned = _ordered_records(
+        outcomes=outcomes, previous=previous, writing=completed is not None
+    )
     saved = []
-    for position, outcome in enumerate(outcomes):
-        prior = aligned[position] if position < len(aligned) else None
-        target = _target_label(label=label, outcome=outcome, prior=prior, value=value)
-        inputs = outcome._inputs(label=target, origin=origin, value=value)
-        live = completed.get(inputs) if completed is not None else None
-        if live is not None:
-            prior = _live_record(
-                completed=live, origin=origin, outcome=outcome, value=value
-            )
-        if prior is None or not outcome._valid(inputs=inputs, record=prior):
-            saved.append(None)
-            continue
-        matches = _evidence_matches(evidence=prior.evidence, inputs=inputs, value=value)
-        expected = _compatibility(
-            inputs=inputs, origin=origin, outcome=outcome, record=prior, value=value
+    for part, prior in zip(outcomes, aligned, strict=True):
+        outcome = part._labeled(label=label, record=prior)
+        live = completed.get(outcome.inputs) if completed is not None else None
+        record = (
+            prior if live is None else _live_record(completed=live, outcome=outcome)
         )
-        saved.append(prior if matches and expected == prior.compatibility else None)
+        proven = record is not None and _proves(outcome=outcome, record=record)
+        saved.append(record if proven else None)
     return saved
+
+
+def _retained_checks(
+    *,
+    check_retries: int,
+    checks: Sequence[_RecordedCheck],
+    exhausted_strict: list[str],
+    saved: Sequence[_RecordedCheck],
+) -> list[_RecordedCheck] | None:
+    """Label a producer's failures if its record covers every strict one."""
+
+    if not _covered(
+        exhausted_strict=exhausted_strict,
+        failures={check.name: check.failures for check in checks},
+    ):
+        return None
+    return _marked_checks(
+        check_retries=check_retries, checks=checks, original=True, saved=saved
+    )
 
 
 def _reviewed_answer[AnswerT](
@@ -878,7 +452,7 @@ def _reviewed_answer[AnswerT](
     if correction is None:
         return review, None
 
-    checks = check(answer=correction, attempts=review.attempts, correction=True)
+    checks = check(answer=correction, attempts=review.attempts)
     _check_results(attempts=review.attempts, checks=checks, names=names)
     failed = [result for result in checks if not result.passed]
     if not failed:
@@ -909,88 +483,70 @@ def _select_answer[AnswerT](  # noqa: PLR0913 - one producer and its review
     *,
     check: _Checks[AnswerT],
     check_retries: int,
-    exhausted_strict: list[str] | None,
+    checks: Sequence[_RecordedCheck],
+    exhausted_strict: list[str],
     original: _Original[AnswerT],
-    require_review: bool,
-    review: _Verification[AnswerT] | RejectedCorrection | None,
-    review_matches: bool,
-) -> _Selection[AnswerT]:
+    review: _Verification[AnswerT] | None,
+) -> _Selection[AnswerT] | None:
     """Select a checked answer before building any dependent result.
 
     Parameters
     ----------
     check
-        Run the producer or correction checks on the complete typed answer.
+        Run the checks on the complete correction.
     check_retries
         The retry allowance for each matching request.
+    checks
+        The current results of every check on the producer's answer.
     exhausted_strict
-        Strict digests bound to the live producer. Supply ``None`` if the
-        producer or its record could not be matched.
+        The strict failures that the matching producer had left when its retries
+        ran out.
     original
         The producer's unmodified submission, attempts and checks.
-    require_review
-        Whether the selected work must have a current review.
     review
-        The recorded review, including a rejected correction, if any.
-    review_matches
-        Whether the review request, proposal, verdict and proof match.
+        The matching review of that submission, if any.
 
     Returns
     -------
-    _Selection
-        The checked correction or original with current diagnostics, or the
-        outstanding jobs. No model requests or attempts are made here.
+    _Selection | None
+        The checked correction or original with current diagnostics, or ``None``
+        when the producer must be asked again. No model requests are made here.
     """
 
-    replace = _Selection[AnswerT](
-        jobs=("producer", "reviewer") if require_review else ("producer",)
-    )
-    if exhausted_strict is None or not _valid_exhaustion(
+    if not _valid_exhaustion(
         attempts=original.attempts,
         check_retries=check_retries,
         exhausted_strict=exhausted_strict,
     ):
-        return replace
+        return None
 
-    checks = check(answer=original.answer, attempts=original.attempts, correction=False)
     names = tuple(dict.fromkeys(result.name for result in checks))
     if not names:
         raise ValueError("A producer needs its complete set of checks.")
     _check_results(attempts=original.attempts, checks=checks, names=names)
-    eligible = _covered(
+    retained = _retained_checks(
+        check_retries=check_retries,
+        checks=checks,
         exhausted_strict=exhausted_strict,
-        failures={result.name: result.failures for result in checks},
+        saved=original.checks,
     )
-    current = _matching_review(
-        check_retries=check_retries, review=review, review_matches=review_matches
-    )
-    if current is not None and not isinstance(current, RejectedCorrection):
-        current, selected = _reviewed_answer(
+    if review is not None:
+        review, corrected = _reviewed_answer(
             check=check,
             check_retries=check_retries,
-            eligible=eligible,
+            eligible=retained is not None,
             names=names,
-            review=current,
+            review=review,
         )
-        if selected is not None:
-            return selected
-
-    if not eligible:
-        return replace
-    if require_review and current is None:
-        if review is None and isinstance(original, (PageOriginal, SurveyOriginal)):
-            return replace
-        return _Selection(jobs=("reviewer",))
+        if corrected is not None:
+            return corrected
+    if retained is None:
+        return None
     return _Selection(
         answer=original.answer,
         attempts=original.attempts,
-        checks=_marked_checks(
-            check_retries=check_retries,
-            checks=checks,
-            original=True,
-            saved=original.checks,
-        ),
-        verification=current,
+        checks=retained,
+        verification=review,
     )
 
 
@@ -1012,81 +568,6 @@ def _shared(answer_file: BaseModel) -> tuple[str, str]:
     return fields["fingerprint"], fields["schema_version"]
 
 
-def _survey_outcomes(value: dict[str, Any]) -> list[_Outcome]:
-    """Associate every clipped review with the original that supplied it."""
-
-    results = []
-    ranges = iter(value["ranges"])
-    _survey_shape(value)
-    count = value["inputs"]["page_count"]
-    start = 0
-    for original in value["originals"]:
-        first, last = original["first_page_index"], original["last_page_index"]
-        if first != start or not first <= last < count:
-            raise ValueError("Unexpected survey range.")
-        result = _Outcome(
-            agent="surveyor",
-            answer=original["answer"],
-            attempts=original["attempts"],
-            first=first,
-            last=last,
-            proposal=None,
-            step="survey",
-        )
-        results.append(result)
-        if not value["ranges"]:
-            if value["verification"] is not None:
-                results.append(result._with_review(value["verification"]))
-            start = last + 1
-            continue
-        while start <= last:
-            part = next(ranges, None)
-            if (
-                part is None
-                or part["first_page_index"] != start
-                or not start <= part["last_page_index"] <= last
-            ):
-                raise ValueError("Unexpected survey review range.")
-            start = part["last_page_index"] + 1
-            if part["verification"] is not None:
-                review = result._with_review(part["verification"])
-                results.append(
-                    replace(review, first=part["first_page_index"], last=start - 1)
-                )
-    if start != count or next(ranges, None) is not None:
-        raise ValueError("Incomplete survey.")
-    return results
-
-
-def _survey_shape(value: dict[str, Any]) -> None:
-    """Keep the whole-document and ranged review forms mutually exclusive."""
-
-    if value["ranges"]:
-        if value["verification"] is not None or len(value["ranges"]) == 1:
-            raise ValueError("A split survey needs separate ranges.")
-    elif len(value["originals"]) != 1:
-        raise ValueError("Expected one whole survey.")
-
-
-def _target_label(
-    *,
-    label: str | None,
-    outcome: _Outcome,
-    prior: _Review | None,
-    value: dict[str, Any],
-) -> str | None:
-    """Recover a target only under the compatibility digest of its own record."""
-
-    kind = value.get("kind")
-    if kind not in ("window", "chain", "plain", "translation"):
-        return None
-    if label is None:
-        return None if prior is None else prior.target.name
-    if value.get("windows"):
-        return f"{label}, page indexes {outcome.first} to {outcome.last}"
-    return label
-
-
 def _transport(*, evidence: _Evidence, inputs: _RequestInputs) -> str | None:
     """Compare the actual attachment, including its cut boundaries."""
 
@@ -1098,28 +579,6 @@ def _transport(*, evidence: _Evidence, inputs: _RequestInputs) -> str | None:
         source_sha256=inputs.pdf_sha256,
         transport=evidence.transport,
     ).compatibility
-
-
-def _unit_outcomes(
-    *,
-    agent: str,
-    bounds: tuple[int | None, int | None],
-    item: dict[str, Any],
-    step: str,
-) -> list[_Outcome]:
-    """Keep the original ahead of its review."""
-
-    result = _Outcome(
-        agent=agent,
-        answer=item["answer"],
-        attempts=item["attempts"],
-        first=bounds[0],
-        last=bounds[1],
-        proposal=None,
-        step=step,
-    )
-    review = item["verification"]
-    return [result] if review is None else [result, result._with_review(review)]
 
 
 def answer_file_name(*, fingerprint: str, kind: str) -> str:

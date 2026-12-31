@@ -103,7 +103,12 @@ from pydelity.surveying.validators import (
     run_checks,
     run_range_checks,
 )
-from pydelity.utils.answers import _Checks, _reviewed_answer, _select_answer
+from pydelity.utils.answers import (
+    _Checks,
+    _matching_review,
+    _reviewed_answer,
+    _select_answer,
+)
 from pydelity.utils.check_retries import mark_kept
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import load_model, write_model_atomic
@@ -641,16 +646,21 @@ class _Part:
     ) -> SurveyVerification | None:
         """Check what the verifier saw before considering its verdict."""
 
-        if self.review is None:
-            return None
-        if self.fresh or request._matches(
-            answer=answer,
-            bounds=_bounds(first=self.first, inputs=context.inputs, last=self.last),
-            inputs=context.inputs,
-            record=self.proof,
-        ):
+        if self.fresh:
             return self.review
-        return None
+        inputs = context.inputs
+        found = _matching_review(
+            answer=answer,
+            check_retries=inputs.settings.check_retries,
+            matches=lambda record, _review: request._matches(
+                answer=answer,
+                bounds=_bounds(first=self.first, inputs=inputs, last=self.last),
+                inputs=inputs,
+                record=record,
+            ),
+            sources=[(self, self.proof, self.review)],
+        )
+        return None if found is None else found[1]
 
 
 @dataclass(frozen=True)
@@ -785,21 +795,28 @@ class _Unit:
             )
         )
         exhausted = self._exhausted(context=context, request=request)
-        selected = _select_answer(
-            check=_checker(request),
-            check_retries=context.inputs.settings.check_retries,
-            exhausted_strict=exhausted,
-            original=original,
-            require_review=False,
-            review=None,
-            review_matches=False,
+        check = _checker(request)
+        selected = (
+            None
+            if exhausted is None
+            else _select_answer(
+                check=check,
+                check_retries=context.inputs.settings.check_retries,
+                checks=check(answer=original.answer, attempts=original.attempts),
+                exhausted_strict=exhausted,
+                original=original,
+                review=None,
+            )
         )
         # New findings describe this replay. Keep the surveyor's actual
         # retry decisions with the submitted original.
-        checks = [CheckResult.model_validate(check) for check in selected.checks]
+        checks = [
+            CheckResult.model_validate(item)
+            for item in (() if selected is None else selected.checks)
+        ]
         proposals = self._proposals(context=context, earlier=earlier, request=request)
         replace_original = exhausted is None or (
-            bool(selected.jobs) and not _corrected(proposals, request=request)
+            selected is None and not _corrected(proposals, request=request)
         )
         if verify and self._unreviewed():
             replace_original = True
@@ -1094,7 +1111,7 @@ def _checked_review(
     )
     if not isinstance(current, SurveyVerification):
         raise ValueError("Invalid survey verification.")
-    if chosen is not None and chosen.answer is not None:
+    if chosen is not None:
         return _KeptAnswer(
             answer=chosen.answer, attempts=current.attempts, verification=current
         )
@@ -1104,9 +1121,7 @@ def _checked_review(
 def _checker(request: SurveyRequest) -> _Checks[SurveyAnswer]:
     """Apply the live checks to the original or a proposed correction."""
 
-    def check(
-        *, answer: SurveyAnswer, attempts: int, correction: bool
-    ) -> list[CheckResult]:
+    def check(*, answer: SurveyAnswer, attempts: int) -> list[CheckResult]:
         """Both answers must pass the same checks."""
 
         return check_results(request.checks(answer), attempts=attempts)

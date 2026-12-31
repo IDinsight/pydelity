@@ -32,6 +32,7 @@ from pydelity.extracting.schemas import PageFile
 from pydelity.pipeline import current as publication
 from pydelity.schema_versions import BREAK_SCHEMA_VERSION
 from pydelity.surveying.schemas import Facts, PdfIdentity, PdfSurvey
+from pydelity.utils.answers import _matching_producer
 from pydelity.utils.coroutines import _run_all, warn
 from pydelity.utils.files import load_model, remove_stale_temp_files, write_model_atomic
 from pydelity.utils.fingerprints import _ImagePart, _Producer, _Review, prompt_hash
@@ -465,10 +466,8 @@ def _judgment(
 ) -> _KeptVerdict | None:
     """Require a matching request and recheck just this producer's answer."""
 
-    if not isinstance(record, _Producer) or record.agent != agent:
-        return None
     images = planned._images
-    if images is None or record.evidence.parts != list(images):
+    if record is None or record.agent != agent or images is None:
         return None
     expected = (
         planned.fingerprint
@@ -477,12 +476,13 @@ def _judgment(
             agent=agent, images=images, inputs=planned.inputs, prompts=planned._prompts
         )
     )
-    if record.prompt_sha256 != expected:
+    producer = _matching_producer(record, parts=images, prompt_sha256=expected)
+    if producer is None:
         return None
     checks = _rechecked(
         earlier=planned.earlier.page_file,
         later=planned.later.page_file,
-        record=record,
+        record=producer,
         result=result,
         retries=planned.inputs.settings.check_retries,
     )

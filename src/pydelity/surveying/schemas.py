@@ -14,6 +14,7 @@ the displayed page, which Python converts to points.
 """
 
 # Standard Library
+from dataclasses import replace
 from datetime import datetime
 from enum import StrEnum
 from typing import Literal, Self, get_args
@@ -32,6 +33,8 @@ from pydantic import (
 from pydelity.providers.profiles import Effort
 from pydelity.review import CheckFailure, ReviewIssue, SurveyCheckName, SurveyHintName
 from pydelity.utils.check_retries import _check_results, _kept_attempts
+from pydelity.utils.fingerprints import _Evidence, _Origin, _Outcome, _RequestInputs
+from pydelity.utils.pdf import PdfRange
 
 # A page angle in degrees, counterclockwise.
 type Angle = Literal[0, 90, 180, 270]
@@ -85,6 +88,12 @@ class _Output(BaseModel):
     """Base for the models stored in output files."""
 
     model_config = ConfigDict(use_attribute_docstrings=True)
+
+
+def _sent_pdf(evidence: _Evidence, _request: _RequestInputs) -> bool:
+    """Require the PDF itself, whole or cut to the request's pages."""
+
+    return evidence._whole and evidence.transport is not None
 
 
 class Artifact(_Output):
@@ -959,6 +968,49 @@ class PdfSurvey(_Output):
         _check_results(attempts=attempts, checks=self.checks, names=names)
         return self
 
+    def _outcomes(self, origin: _Origin) -> list[_Outcome]:
+        """List each surveyor answer, then the reviews of its pages, in order."""
+
+        outcomes = []
+        for original in self.originals:
+            first, last = original.first_page_index, original.last_page_index
+            outcomes.append(
+                _Outcome(
+                    accepts=_sent_pdf,
+                    answer=original.answer,
+                    attempts=original.attempts,
+                    context=self.inputs.facts_fingerprint,
+                    first=first,
+                    inputs=self._request(
+                        agent="surveyor", first=first, last=last, origin=origin
+                    ),
+                    last=last,
+                    name=origin.name,
+                )
+            )
+            reviews = [
+                (part.first_page_index, part.last_page_index, part.verification)
+                for part in self.ranges
+                if first <= part.first_page_index <= last
+            ] or [(first, last, self.verification)]
+            # The review's own record keeps the digest of the clipped proposal.
+            outcomes.extend(
+                replace(
+                    outcomes[-1],
+                    answer=review.verdict,
+                    attempts=review.attempts,
+                    first=start,
+                    inputs=self._request(
+                        agent="verifier", first=start, last=end, origin=origin
+                    ),
+                    last=end,
+                    review=True,
+                )
+                for start, end, review in reviews
+                if review is not None
+            )
+        return outcomes
+
     def _range_attempts(self) -> int:
         """Match each kept range to one original and count each surveyor once."""
 
@@ -996,3 +1048,20 @@ class PdfSurvey(_Output):
         if position != len(self.originals):
             raise ValueError("The survey ranges must cover every original.")
         return sum(original.attempts for original in self.originals)
+
+    def _request(
+        self, *, agent: str, first: int, last: int, origin: _Origin
+    ) -> _RequestInputs:
+        """Name the pages only when the request was about part of the PDF."""
+
+        request = replace(
+            origin._request(agent=agent, inputs=self.inputs, step="survey"),
+            recover_obscured=None,
+        )
+        if (first, last) == (0, self.inputs.page_count - 1):
+            return request
+        return replace(
+            request,
+            bounds=(first, last),
+            target=PdfRange._label(first=first, last=last),
+        )

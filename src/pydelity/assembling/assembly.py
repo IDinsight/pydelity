@@ -216,9 +216,11 @@ from pydelity.schema_versions import (
 )
 from pydelity.surveying.schemas import Facts, ItemRole, PdfSurvey
 from pydelity.utils.answers import (
-    _matching_pdf_review,
-    _PdfSubmission,
+    _matching_document_review,
+    _matching_producer,
+    _matching_review,
     _select_answer,
+    _Submission,
     answer_file_name,
     clear_answers,
     save_answer,
@@ -228,7 +230,6 @@ from pydelity.utils.coroutines import _run_all, warn
 from pydelity.utils.files import _model_bytes, load_model
 from pydelity.utils.fingerprints import (
     _ImagePart,
-    _Producer,
     _Review,
     fingerprint,
     prompt_hash,
@@ -311,14 +312,6 @@ class _CurrentBreak:
 
 
 @dataclass(frozen=True)
-class _DecisionSource:
-    """Keep the intact answer and the proof available for each role."""
-
-    file: DecisionAnswerFile
-    records: Sequence[_Review | None]
-
-
-@dataclass(frozen=True)
 class _DecisionRequest:
     """The current pages and the complete input shown to both agents."""
 
@@ -336,41 +329,43 @@ class _DecisionRequest:
         )
 
     def _review(
-        self, *, original: DecisionAnswerFile, source: _DecisionSource
+        self,
+        *,
+        original: DecisionAnswerFile,
+        source: _Submission[DecisionAnswerFile],
     ) -> AnswerVerification[DecisionVerifierVerdict] | None:
         """Match the actual proposal and the failures printed for the reviewer."""
 
-        review = source.file.verification
-        if review is None:
-            return None
-        record = source.records[1]
-        if (
-            record is None
-            or record.proposal_sha256 != prompt_hash(original.answer)
-            or record.evidence.parts != list(self.images)
-        ):
-            return None
-        shown = review_text(
-            original.answer, failures={c.name: c.failures for c in original.checks}
+        def matches(record: _Review, _review: object) -> bool:
+            """Show the reviewer this answer with its current findings."""
+
+            shown = review_text(
+                original.answer, failures={c.name: c.failures for c in original.checks}
+            )
+            return record._repeats(
+                parts=self.images, prompt_sha256=self._fingerprint(shown)
+            )
+
+        found = _matching_review(
+            answer=original.answer,
+            check_retries=self.inputs.settings.check_retries,
+            matches=matches,
+            sources=[(source, source._reviewer, source.file.verification)],
         )
-        return review if record.prompt_sha256 == self._fingerprint(shown) else None
+        return None if found is None else found[1]
 
     def _select(
         self,
         *,
         exhausted_strict: list[str],
         original: DecisionAnswerFile,
-        source: _DecisionSource,
+        source: _Submission[DecisionAnswerFile],
     ) -> DecisionAnswerFile | None:
         """Check the full correction and require proof for any needed original."""
 
-        def check(
-            *, answer: BreakVerdict, attempts: int, correction: bool
-        ) -> list[BreakCheckResult]:
-            """Reuse the current original checks or check the correction."""
+        def check(*, answer: BreakVerdict, attempts: int) -> list[BreakCheckResult]:
+            """Check the correction against the two current pages."""
 
-            if not correction:
-                return original.checks
             return break_check_results(
                 attempts=attempts,
                 failures=run_break_checks(
@@ -378,19 +373,17 @@ class _DecisionRequest:
                 ),
             )
 
-        review = self._review(original=original, source=source)
+        # Select the usable answer first. The assembly plan schedules any
+        # missing review before applying it.
         selected = _select_answer(
             check=check,
             check_retries=self.inputs.settings.check_retries,
+            checks=original.checks,
             exhausted_strict=exhausted_strict,
             original=original,
-            # Select the usable answer first. The assembly plan schedules
-            # any missing review before applying it.
-            require_review=False,
-            review=review,
-            review_matches=review is not None,
+            review=self._review(original=original, source=source),
         )
-        if selected.answer is None:
+        if selected is None:
             return None
         kept = (
             AnswerVerification[DecisionVerifierVerdict].model_validate(
@@ -407,20 +400,17 @@ class _DecisionRequest:
         )
 
     def _stored(
-        self, *, expected: str, source: _DecisionSource | None
+        self, *, expected: str, source: _Submission[DecisionAnswerFile] | None
     ) -> DecisionAnswerFile | None:
         """Recheck a matching producer before considering its review."""
 
         if source is None:
             return None
         file = source.file
-        producer = source.records[0]
-        if (
-            not isinstance(producer, _Producer)
-            or producer.prompt_sha256 != expected
-            or producer.evidence.parts != list(self.images)
-            or file.fingerprint != expected
-        ):
+        producer = _matching_producer(
+            source._producer, parts=self.images, prompt_sha256=expected
+        )
+        if producer is None or file.fingerprint != expected:
             return None
         failures = run_break_checks(
             earlier=self.earlier, later=self.later, verdict=file.answer
@@ -1063,7 +1053,7 @@ def _current_decision(
         break_file=pair,
         inputs=inputs,
         pages=(pages[0], pages[1]),
-        source=_DecisionSource(file=result, records=records),
+        source=_Submission(file=result, records=records),
     )
     return planned.saved == result
 
@@ -1354,7 +1344,9 @@ def _decision_records(
     return decisions, records, issues
 
 
-def _decision_source(*, folder: Path, key: str, quiet: bool) -> _DecisionSource | None:
+def _decision_source(
+    *, folder: Path, key: str, quiet: bool
+) -> _Submission[DecisionAnswerFile] | None:
     """Read only the owned candidate for this arbiter request."""
 
     name = _answer_file(fingerprint=key, kind=_DECISION_KIND)
@@ -1362,7 +1354,7 @@ def _decision_source(*, folder: Path, key: str, quiet: bool) -> _DecisionSource 
     candidate = publication._page_result(model_type=DecisionAnswerFile, path=path)
     if candidate is not None:
         file, records = candidate
-        return _DecisionSource(file=file, records=records)
+        return _Submission(file=file, records=records)
     if not quiet and publication.damaged(path):
         warn(
             f"Cannot validate {name}. Asking for its answer again.",
@@ -2065,11 +2057,11 @@ def _outline_result(
 
 def _outline_sources(
     folder: Path, *, quiet: bool
-) -> dict[str, _PdfSubmission[OutlineAnswerFile]]:
+) -> dict[str, _Submission[OutlineAnswerFile]]:
     """Collect intact submissions, including those awaiting a required review."""
 
     return {
-        file.fingerprint: _PdfSubmission(file=file, records=records)
+        file.fingerprint: _Submission(file=file, records=records)
         for file, records in _saved_assembly_answers(
             folder=folder, model_type=OutlineAnswerFile, quiet=quiet
         )
@@ -2247,7 +2239,7 @@ def _plan_decision(  # noqa: PLR0913 - published source or folder to plan
     inputs: DecisionInputs,
     pages: tuple[PageFile, PageFile],
     quiet: bool = True,
-    source: _DecisionSource | None = None,
+    source: _Submission[DecisionAnswerFile] | None = None,
 ) -> "PlannedDecision":
     """Prepare the request once per pair and reselect when its proof changes.
 
@@ -2436,7 +2428,7 @@ def _plan_document(  # noqa: PLR0913 - recorded or requested selection
 def _plan_outline(
     units: Sequence[Unit],
     *,
-    answers: Mapping[str, _PdfSubmission[OutlineAnswerFile]],
+    answers: Mapping[str, _Submission[OutlineAnswerFile]],
     inputs: AssemblyInputs,
     pages: Sequence[PageFile],
     verify: bool,
@@ -3162,7 +3154,7 @@ class AssemblyPlan:
     inputs: AssemblyInputs
     links: list[BreakLinks]
     outline: "PlannedOutline | None"
-    outline_answers: dict[str, _PdfSubmission[OutlineAnswerFile]]
+    outline_answers: dict[str, _Submission[OutlineAnswerFile]]
     pages: list[PageFile]
     plain_answers: dict[str, CheckedBatch[PlainAnswerFile]]
     plain_batches: list["PlannedBatch"]
@@ -3379,7 +3371,7 @@ class PlannedDecision:
     """A current disagreement and the arbiter answer eligible for reuse."""
 
     _request: _DecisionRequest
-    _source: _DecisionSource | None
+    _source: _Submission[DecisionAnswerFile] | None
     break_file: BreakFile
     fingerprint: str
     saved: DecisionAnswerFile | None
@@ -3413,7 +3405,7 @@ class PlannedOutline:
 
     _keys: tuple[str, str]
     _request: _OutlineRequest
-    _sources: Mapping[str, _PdfSubmission[OutlineAnswerFile]]
+    _sources: Mapping[str, _Submission[OutlineAnswerFile]]
     saved: OutlineAnswerFile | None
     _review_key: str | None = None
 
@@ -3432,8 +3424,11 @@ class PlannedOutline:
         if self.saved is None:
             return False
         source = self._sources.get(self.saved.fingerprint)
-        return source is not None and source.holds(
-            file=self.saved, review_key=self._review_key
+        return (
+            source is not None
+            and source.file == self.saved
+            and all(source.records)
+            and self._review_key in (None, self.saved.fingerprint)
         )
 
     def _select(
@@ -3441,34 +3436,38 @@ class PlannedOutline:
     ) -> "PlannedOutline | None":
         """Check a proposed correction independently of the original's retries."""
 
-        def check(
-            *, answer: OutlineAnswer, attempts: int, correction: bool
-        ) -> list[AssemblyCheckResult]:
-            """Check either submission against the same headings and references."""
+        def check(*, answer: OutlineAnswer, attempts: int) -> list[AssemblyCheckResult]:
+            """Check the correction against the same headings and references."""
 
-            if not correction:
-                return original.checks
             return check_results(
                 attempts=attempts,
                 failures=run_outline_checks(answer=answer, context=self.context),
             )
 
-        key, review = _matching_pdf_review(
+        def prompt(as_text: bool) -> str:
+            """Show the reviewer this answer with its current findings."""
+
+            shown = review_text(
+                original.answer, failures={c.name: c.failures for c in original.checks}
+            )
+            return self._request._prompt(as_text=as_text, review=shown)
+
+        retries = self._request.assembly.settings.check_retries
+        key, review = _matching_document_review(
+            check_retries=retries,
             original=original,
-            render=review_text,
-            request=self._request,
+            prompt=prompt,
             sources=self._sources,
         )
         selected = _select_answer(
             check=check,
-            check_retries=self._request.assembly.settings.check_retries,
+            check_retries=retries,
+            checks=original.checks,
             exhausted_strict=exhausted,
             original=original,
-            require_review=False,
             review=review,
-            review_matches=review is not None,
         )
-        if selected.answer is None:
+        if selected is None:
             return None
         kept = (
             PdfAnswerVerification[OutlineVerifierVerdict].model_validate(
@@ -3493,12 +3492,12 @@ class PlannedOutline:
             source = self._sources.get(key)
             if source is None:
                 continue
-            producer = source.producer(
-                inputs=self._request._inputs(as_text=as_text), key=key
-            )
-            if producer is None:
-                continue
             file = source.file
+            producer = _matching_producer(source._producer, prompt_sha256=key)
+            if producer is None or file.inputs != self._request._inputs(
+                as_text=as_text
+            ):
+                continue
             checks = check_results(
                 attempts=file.attempts,
                 failures=mark_kept(

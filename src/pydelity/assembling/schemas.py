@@ -38,8 +38,9 @@ with the same major ``schema_version`` still loads.
 """
 
 # Standard Library
+from dataclasses import replace
 from datetime import datetime
-from typing import Literal, Self
+from typing import ClassVar, Literal, Protocol, Self
 
 # Third Party Library
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -61,6 +62,15 @@ from pydelity.review import (
 )
 from pydelity.styles import Hidden, StylePiece, StyleRun, described
 from pydelity.surveying.schemas import Bookmark, ItemKind, ItemRole, Profile
+from pydelity.utils.fingerprints import (
+    _batch_target,
+    _Evidence,
+    _Origin,
+    _Outcome,
+    _RequestInputs,
+    _SavedAnswer,
+    _SavedInputs,
+)
 from pydelity.verifying.schemas import BreakCheckResult, BreakPage, BreakVerdict
 
 # What a model answer is about: a chain of items joined across pages, a decision at a
@@ -117,10 +127,79 @@ class _CorrectionProblem(BaseModel):
         )
 
 
+class _DocumentInputs(_SavedInputs, Protocol):
+    """The inputs of a request that sends the PDF or the document's text."""
+
+    @property
+    def pdf_sha256(self) -> str | None:
+        """The PDF the request carried, or ``None`` for the document's text."""
+
+    @property
+    def prompt_version(self) -> int:
+        """The version of the step's prompts."""
+
+
 class _Output(BaseModel):
     """Base for the models stored in output files."""
 
     model_config = ConfigDict(use_attribute_docstrings=True)
+
+
+class _WordingInputs(_SavedInputs, Protocol):
+    """The inputs of a request about a numbered batch of texts."""
+
+    @property
+    def texts(self) -> "list[PlainSent]":
+        """The texts sent, in order."""
+
+
+def _document_outcomes(
+    file: "_SavedAnswer[_DocumentInputs, PdfAnswerVerification]",
+    *,
+    agent: str,
+    origin: _Origin,
+    step: str,
+) -> list[_Outcome]:
+    """List an answer about the PDF or its text, and then its review."""
+
+    inputs, review = file.inputs, file.verification
+
+    def sent(evidence: _Evidence, request: _RequestInputs) -> bool:
+        """Require the form of the document that this agent's record names."""
+
+        named = inputs.pdf_sha256
+        if request.agent == "verifier" and review is not None:
+            named = review.pdf_sha256
+        return (
+            evidence._whole
+            and evidence.streamed
+            and evidence.pdf_sha256 == named
+            and named in (None, origin.pdf_sha256)
+        )
+
+    original = _Outcome(
+        accepts=sent,
+        answer=file.answer,
+        attempts=file.attempts,
+        context=inputs,
+        inputs=origin._request(agent=agent, inputs=inputs, step=step),
+        key=origin.fingerprint,
+        name=origin.name,
+    )
+    # The same proposal may survive a new producer request. The reviewer
+    # sees its own form of the document and the current findings.
+    return [
+        original,
+        *(
+            replace(
+                item,
+                context=inputs.prompt_version,
+                key=None,
+                name=f"{step}/{file.kind}",
+            )
+            for item in original._reviews(review)
+        ),
+    ]
 
 
 def _projection_results(data: dict[str, object], *, field: str) -> dict[str, object]:
@@ -156,6 +235,24 @@ def _projection_results(data: dict[str, object], *, field: str) -> dict[str, obj
             for result in results
         ],
     }
+
+
+def _sent_chain(evidence: _Evidence, _request: _RequestInputs) -> bool:
+    """Require at least two page images."""
+
+    sections = evidence._sections
+    return (
+        evidence.streamed
+        and sections is not None
+        and len(sections) > 1
+        and set(sections) == {"visible"}
+    )
+
+
+def _sent_decision(evidence: _Evidence, _request: _RequestInputs) -> bool:
+    """Require the two pages at the break."""
+
+    return evidence.streamed and evidence._sections == ["visible", "visible"]
 
 
 def _verifier_outcome(
@@ -198,6 +295,46 @@ def _window_review(data: dict[str, object]) -> dict[str, object]:
     if "rejected_correction" in review:
         return {**data, "verification": RejectedCorrection.model_validate(review)}
     return {**data, "verification": review}
+
+
+def _wording_outcomes(
+    file: "_SavedAnswer[_WordingInputs, AnswerVerification]",
+    *,
+    agent: str,
+    origin: _Origin,
+) -> list[_Outcome]:
+    """List an answer about a numbered batch of texts, and then its review."""
+
+    inputs = file.inputs
+
+    def sent(evidence: _Evidence, request: _RequestInputs) -> bool:
+        """Require the batch that the request's label names."""
+
+        number, total = evidence.number, evidence.total
+        return (
+            number is not None
+            and total is not None
+            and number <= total
+            and evidence.streamed
+            and evidence.transport is None
+            and not evidence.parts
+            and request.target
+            == _batch_target(number=number, texts=inputs.texts, total=total)
+        )
+
+    original = _Outcome(
+        accepts=sent,
+        answer=file.answer,
+        attempts=file.attempts,
+        context=inputs,
+        inputs=origin._request(
+            agent=agent, inputs=inputs, step=origin.name.partition("/")[0]
+        ),
+        key=origin.fingerprint,
+        name=origin.name,
+        suffix="",
+    )
+    return [original, *original._reviews(file.verification)]
 
 
 class AnswerProblem(_Output):
@@ -407,6 +544,11 @@ class RejectedCorrection(VerifierOutcome):
         ):
             raise ValueError("Inconsistent rejected correction.")
         return self
+
+    def _submission(self) -> dict[str, object]:
+        """Return the fields read from the response, as the decoder gave them."""
+
+        return {"problem": self.rejected_correction, "problems": self.problems}
 
 
 class AnswerRecord(_Output):
@@ -845,6 +987,60 @@ class ChainAnswerFile(_Output):
             return self.answer
         return verification.verdict.corrected or self.answer
 
+    def _check_windows(self) -> None:
+        """Require windows that overlap on one page and cover the chain."""
+
+        if self.verification is not None:
+            raise ValueError("A windowed chain has no aggregate review.")
+        pages = [page.page_index for page in self.inputs.pages]
+        for window in self.windows:
+            first, last = window.first_page_index, window.last_page_index
+            if not pages or pages[0] != first or last <= first:
+                raise ValueError("Unexpected chain window.")
+            # The next join needs the previous window's last page.
+            pages = pages[pages.index(last) :]
+        if (
+            len(pages) > 1
+            and self.answer.joined
+            and all(check.passed for check in self.windows[-1].checks)
+        ):
+            raise ValueError("Incomplete chain windows.")
+
+    def _outcomes(self, origin: _Origin) -> list[_Outcome]:
+        """List each window's answer and review, or the whole chain's."""
+
+        if self.windows:
+            self._check_windows()
+            parts = [
+                (part, part.first_page_index, part.last_page_index)
+                for part in self.windows
+            ]
+        else:
+            pages = self.inputs.pages
+            parts = [(self, pages[0].page_index, pages[-1].page_index)]
+        outcomes = []
+        for part, first, last in parts:
+            # A later page can change the whole chain's request. Each proven
+            # window stays bound to its PDF, permission, unit, pages and prompt.
+            joined = _Outcome(
+                accepts=_sent_chain,
+                answer=part.answer,
+                attempts=part.attempts,
+                context=self.inputs.prompt_version,
+                first=first,
+                inputs=origin._request(
+                    agent="joiner",
+                    inputs=self.inputs,
+                    page_index=first,
+                    step="assembly",
+                ),
+                last=last,
+                name="assembly/chain",
+                suffix=f", page indexes {first} to {last}" if self.windows else "",
+            )
+            outcomes.extend([joined, *joined._reviews(part.verification)])
+        return outcomes
+
 
 class ContainerPiece(_Output):
     """One page's part of a document container."""
@@ -958,6 +1154,27 @@ class DecisionAnswerFile(_Output):
         if verification is None or not verification.correction_applied:
             return self.answer
         return verification.verdict.corrected or self.answer
+
+    def _outcomes(self, origin: _Origin) -> list[_Outcome]:
+        """List the arbiter's answer and then its review."""
+
+        first = self.inputs.earlier.page_index
+        # The file name binds the prepared arbiter request. The page and
+        # break links can change without changing either model's input.
+        decided = _Outcome(
+            accepts=_sent_decision,
+            answer=self.answer,
+            attempts=self.attempts,
+            context=self.inputs.prompt_version,
+            first=first,
+            inputs=origin._request(
+                agent="arbiter", inputs=self.inputs, page_index=first, step="assembly"
+            ),
+            key=origin.fingerprint,
+            last=self.inputs.later.page_index,
+            name=origin.name,
+        )
+        return [decided, *decided._reviews(self.verification)]
 
 
 class DocumentContainer(_Output):
@@ -1168,6 +1385,13 @@ class OutlineAnswerFile(_Output):
             return self.answer
         return verification.verdict.corrected or self.answer
 
+    def _outcomes(self, origin: _Origin) -> list[_Outcome]:
+        """List the outliner's answer and then its review."""
+
+        return _document_outcomes(
+            self, agent="outliner", origin=origin, step="assembly"
+        )
+
 
 class PlainText(_Output):
     """One text's plain version."""
@@ -1303,6 +1527,11 @@ class PlainAnswerFile(_Output):
         if verification is None or not verification.correction_applied:
             return self.answer
         return verification.verdict.corrected or self.answer
+
+    def _outcomes(self, origin: _Origin) -> list[_Outcome]:
+        """List the simplifier's answer and then its review."""
+
+        return _wording_outcomes(self, agent="simplifier", origin=origin)
 
 
 class Source(_Output):
@@ -1738,6 +1967,8 @@ class TextOnlyPlainText(PlainText):
 class TextOnlyPlainAnswer(PlainAnswer):
     """The plain versions of a batch of texts."""
 
+    _saved_as: ClassVar[type[BaseModel]] = PlainAnswer
+
     texts: list[TextOnlyPlainText] = described(  # ty: ignore[incompatible-attribute-override]
         PlainAnswer, "texts"
     )
@@ -1745,6 +1976,8 @@ class TextOnlyPlainAnswer(PlainAnswer):
 
 class TextOnlyPlainVerifierVerdict(PlainVerifierVerdict):
     """The verifier's verdict on a batch of plain versions."""
+
+    _saved_as: ClassVar[type[BaseModel]] = PlainVerifierVerdict
 
     corrected: TextOnlyPlainAnswer | None = described(  # ty: ignore[incompatible-mutable-override]
         PlainVerifierVerdict, "corrected"

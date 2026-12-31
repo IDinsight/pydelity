@@ -32,6 +32,7 @@ from pydelity.extracting.schemas import (
     TextOnlyPageAnswer,
     TextOnlyVerifierVerdict,
     VerifierVerdict,
+    _figure_decoder,
 )
 from pydelity.extracting.text_layer import PageText
 from pydelity.extracting.validators import retry_message, run_checks
@@ -39,12 +40,6 @@ from pydelity.providers.factory import _agent
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.review import ExtractionCheckName
 from pydelity.utils.check_retries import RetryRule, failure_groups
-from pydelity.utils.fingerprints import fingerprint
-
-# The extractor and a reviewer's correction need the original JSON types
-# of listed row and cell positions. Keep Booleans distinct for the content
-# check so they can never identify an integer position.
-EXTRACTION_DECODER_VERSION = 1
 
 
 class _FigureCoordinates(AbstractCapability[None]):
@@ -70,26 +65,11 @@ class _FigureCoordinates(AbstractCapability[None]):
         # A prebuilt object cannot demonstrate that these checks ran on JSON.
         if ctx.partial_output or not isinstance(output, str):
             return await handler(output)
-        rules = _coordinate_sha256()
         value = await handler(output)
-        if _has_coordinates(value):
+        rules = _figure_decoder(value)
+        if rules is not None:
             self._model._decoded(ctx=ctx, decoder_sha256=rules, outcome=value)
         return value
-
-
-def _coordinate_sha256() -> str:
-    """Identify the integer check separately from later link validation."""
-
-    return fingerprint({"extraction_decoder_version": EXTRACTION_DECODER_VERSION})
-
-
-def _has_coordinates(value: object) -> bool:
-    """Require coordinate evidence only for an actual figure placement."""
-
-    page = value.corrected if isinstance(value, VerifierVerdict) else value
-    return isinstance(page, PageAnswer) and any(
-        item.figure is not None and item.figure.cell is not None for item in page.items
-    )
 
 
 def _page_label(context: PageContext) -> str:

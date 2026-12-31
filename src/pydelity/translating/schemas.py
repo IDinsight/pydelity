@@ -17,7 +17,7 @@ with the same major ``schema_version`` still loads.
 
 # Standard Library
 from datetime import datetime
-from typing import Literal
+from typing import ClassVar, Literal
 
 # Third Party Library
 from pydantic import BaseModel, ConfigDict
@@ -29,8 +29,10 @@ from pydelity.assembling.schemas import (
     PlainSent,
     TranslationCheckResult,
     TranslationSettings,
+    _wording_outcomes,
 )
 from pydelity.styles import Hidden, StylePiece, described
+from pydelity.utils.fingerprints import _Origin, _Outcome
 
 
 class _Output(BaseModel):
@@ -142,6 +144,11 @@ class TranslationAnswerFile(_Output):
             return self.answer
         return verification.verdict.corrected or self.answer
 
+    def _outcomes(self, origin: _Origin) -> list[_Outcome]:
+        """List the translator's answer and then its review."""
+
+        return _wording_outcomes(self, agent="translator", origin=origin)
+
 
 # The text-only translation classes, which the translator and its verifier answer with
 # while the ``styles`` setting is off. Their docstrings are the styled classes'
@@ -157,6 +164,8 @@ class TextOnlyTranslatedText(TranslatedText):
 class TextOnlyTranslationAnswer(TranslationAnswer):
     """The translations of a batch of texts."""
 
+    _saved_as: ClassVar[type[BaseModel]] = TranslationAnswer
+
     texts: list[TextOnlyTranslatedText] = described(  # ty: ignore[incompatible-attribute-override]
         TranslationAnswer, "texts"
     )
@@ -164,6 +173,8 @@ class TextOnlyTranslationAnswer(TranslationAnswer):
 
 class TextOnlyTranslationVerifierVerdict(TranslationVerifierVerdict):
     """The verifier's verdict on a batch of translations."""
+
+    _saved_as: ClassVar[type[BaseModel]] = TranslationVerifierVerdict
 
     corrected: TextOnlyTranslationAnswer | None = described(  # ty: ignore[incompatible-mutable-override]
         TranslationVerifierVerdict, "corrected"

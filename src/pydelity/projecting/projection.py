@@ -39,6 +39,7 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from functools import cache
 from importlib.metadata import version
 from pathlib import Path
 
@@ -65,11 +66,7 @@ from pydelity.costs.schemas import _Job
 from pydelity.errors import ProjectionError
 from pydelity.pipeline import current as publication
 from pydelity.projecting.agents import PROJECTOR
-from pydelity.projecting.decoding import (
-    _correction_matches,
-    _window_decoder,
-    can_publish,
-)
+from pydelity.projecting.decoding import _correction_matches, can_publish
 from pydelity.projecting.llm import (
     WindowRequest,
     ask_projector,
@@ -106,6 +103,7 @@ from pydelity.projecting.schemas import (
     WindowAnswerFile,
     WindowInputs,
     WindowVerifierVerdict,
+    _window_decoder,
 )
 from pydelity.projecting.validators import ResolvedAnswer, check_results
 from pydelity.proposing.schemas import SchemaNotesFile
@@ -118,8 +116,10 @@ from pydelity.schema_versions import (
 )
 from pydelity.surveying.schemas import Facts
 from pydelity.utils.answers import (
-    _DecoderProof,
+    _matching_producer,
+    _matching_review,
     _select_answer,
+    _Submission,
     answer_file_name,
     clear_answers,
     save_answer,
@@ -127,7 +127,11 @@ from pydelity.utils.answers import (
 from pydelity.utils.check_retries import mark_kept
 from pydelity.utils.coroutines import _run_all, warn
 from pydelity.utils.files import load_model
-from pydelity.utils.fingerprints import _Producer, _Review, fingerprint, prompt_hash
+from pydelity.utils.fingerprints import (
+    _DecoderProof,
+    fingerprint,
+    prompt_hash,
+)
 from pydelity.utils.prompts import PromptPair
 from pydelity.utils.text import page_span
 
@@ -153,6 +157,9 @@ _WINDOW_KIND = "window"
 # in the middle, before styles. The styled stretches of the test PDFs add from 0 to
 # 1.6, about 0.3 in the middle.
 _WINDOW_TEXT_CHARS_PER_PRINTED_CHAR = 5
+
+# A window's review, including one whose correction could not be read.
+type _WindowReview = AnswerVerification[WindowVerifierVerdict] | RejectedCorrection
 
 # The coverage report's file name in the output folder.
 DOMAIN_COVERAGE_FILE_NAME = "domain_coverage.json"
@@ -308,14 +315,6 @@ class _Projection:
         )
 
 
-@dataclass(frozen=True)
-class _Submission:
-    """An owned window and the surviving evidence for each invocation."""
-
-    file: WindowAnswerFile
-    records: list[_Review | None]
-
-
 async def _answer_window(
     planned: "PlannedWindow", *, folder: Path, model: StepModel, verify: bool
 ) -> tuple[WindowAnswerFile, bool]:
@@ -468,22 +467,20 @@ def _check_decoding(
 
     verifier = not isinstance(outcome, WindowAnswer)
     agent = "verifier" if verifier else "projector"
+    rejected = isinstance(outcome, RejectedCorrection)
     if (
         proof is None
         or proof.agent != agent
         or proof.fingerprint != expected.fingerprint
         or proof.streamed != expected.streamed
-        or (
-            isinstance(outcome, RejectedCorrection)
-            and attempts != model.settings.check_retries + 1
-        )
-        or proof.rejected != isinstance(outcome, RejectedCorrection)
+        or (rejected and attempts != model.settings.check_retries + 1)
+        or proof.rejected != rejected
         or not proof._matches(
             attempts=attempts,
             decoder_sha256=_window_decoder(
                 model.choice.setting, streamed=proof.streamed, verifier=verifier
             ),
-            outcome=outcome,
+            outcome=outcome._submission() if rejected else outcome,
         )
     ):
         raise ProjectionError(f"Cannot verify the {agent} response.")._for_display()
@@ -746,10 +743,12 @@ def _same_output(
     )
 
 
-def _saved_answers(folder: Path, *, quiet: bool) -> dict[str, list[_Submission]]:
+def _saved_answers(
+    folder: Path, *, quiet: bool
+) -> dict[str, list[_Submission[WindowAnswerFile]]]:
     """Group owned proposals and independent reviews by their proven window ID."""
 
-    sources: dict[str, list[_Submission]] = {}
+    sources: dict[str, list[_Submission[WindowAnswerFile]]] = {}
     for path in publication._answer_paths(
         folder=folder / PROJECTION_FOLDER_NAME, kind=_WINDOW_KIND
     ):
@@ -1127,7 +1126,7 @@ class PlannedWindow:
     _producer: _Signature
     _review_key: str | None = None
     _rewrite: bool = False
-    _sources: tuple[_Submission, ...] = ()
+    _sources: tuple[_Submission[WindowAnswerFile], ...] = ()
 
     def _bind(self) -> None:
         """Carry the matching verdict's independent evidence into the new file."""
@@ -1142,31 +1141,31 @@ class PlannedWindow:
             file=file, path=folder / PROJECTION_FOLDER_NAME / self._name
         )
 
-    def _matching_review(self, original: WindowAnswerFile) -> _Submission | None:
+    def _matching_review(
+        self, original: WindowAnswerFile
+    ) -> tuple[_Submission[WindowAnswerFile], _WindowReview] | None:
         """Match the actual proposal, shown failures, verifier prompt and transport."""
 
-        proposal = prompt_hash(original.answer)
-        expected = None
-        for source in self._sources:
-            review = source.file.verification
-            if review is None:
-                continue
-            record = source.records[1]
-            if record is None or record.proposal_sha256 != proposal:
-                continue
-            if expected is None:
-                expected = self.request._signature(
-                    inputs=self.inputs, review=_shown(original)
-                )
-            if (
-                record.fingerprint == expected.fingerprint
-                and record.prompt_sha256 == expected.prompt_sha256
-                and _correction_matches(
-                    review, check_retries=self.inputs.settings.check_retries
-                )
-            ):
-                return source
-        return None
+        @cache
+        def expected() -> _Signature:
+            """Show the reviewer this answer with its current findings."""
+
+            return self.request._signature(inputs=self.inputs, review=_shown(original))
+
+        retries = self.inputs.settings.check_retries
+        return _matching_review(
+            answer=original.answer,
+            check_retries=retries,
+            matches=lambda record, review: (
+                record.fingerprint == expected().fingerprint
+                and record._repeats(prompt_sha256=expected().prompt_sha256)
+                and _correction_matches(review, check_retries=retries)
+            ),
+            sources=(
+                (source, source._reviewer, source.file.verification)
+                for source in self._sources
+            ),
+        )
 
     @property
     def _name(self) -> str:
@@ -1194,33 +1193,30 @@ class PlannedWindow:
         """Select a passing correction or a producer eligible on its own evidence."""
 
         def check(
-            *, answer: WindowAnswer, attempts: int, correction: bool
+            *, answer: WindowAnswer, attempts: int
         ) -> list[ProjectionCheckResult]:
             """Check a correction separately from the already checked proposal."""
 
-            if not correction:
-                return original.checks
             return check_results(self.request.checks(answer.value), attempts=attempts)
 
-        source = self._matching_review(original)
-        review = None if source is None else source.file.verification
+        source, review = self._matching_review(original) or (None, None)
+        rejected = review if isinstance(review, RejectedCorrection) else None
         chosen = _select_answer(
             check=check,
             check_retries=self.inputs.settings.check_retries,
+            checks=original.checks,
             exhausted_strict=exhausted,
             original=original,
-            require_review=False,
-            review=review,
-            review_matches=review is not None,
+            review=None if isinstance(review, RejectedCorrection) else review,
         )
-        if chosen.answer is None:
+        if chosen is None:
             return None
         checks = original.checks
         if chosen.answer is original.answer:
             checks = [ProjectionCheckResult.model_validate(c) for c in chosen.checks]
         sent = [item for item in original.sent_back if item.agent == "projector"]
         key = None
-        if chosen.verification is not None and source is not None:
+        if source is not None:
             key = source.file.fingerprint
             sent.extend(
                 item for item in source.file.sent_back if item.agent == "verifier"
@@ -1229,7 +1225,8 @@ class PlannedWindow:
             update={
                 "checks": checks,
                 "sent_back": sent,
-                "verification": chosen.verification,
+                # A correction that could not be read cannot replace the original.
+                "verification": rejected or chosen.verification,
             }
         )
         return replace(self, _review_key=key, saved=file)
@@ -1239,13 +1236,14 @@ class PlannedWindow:
 
         for source in self._sources:
             file = source.file
-            producer = source.records[0]
+            producer = _matching_producer(
+                source._producer, prompt_sha256=self._producer.prompt_sha256
+            )
             if (
-                file.fingerprint != self.fingerprint
-                or file.inputs != self.inputs
-                or not isinstance(producer, _Producer)
+                producer is None
                 or producer.fingerprint != self._producer.fingerprint
-                or producer.prompt_sha256 != self._producer.prompt_sha256
+                or file.fingerprint != self.fingerprint
+                or file.inputs != self.inputs
                 or not can_publish(file.answer)
             ):
                 continue

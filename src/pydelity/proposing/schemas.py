@@ -34,9 +34,11 @@ from pydelity.assembling.schemas import (
     AnswerVerdict,
     PdfAnswerVerification,
     SchemaCheckResult,
+    _document_outcomes,
 )
 from pydelity.providers.profiles import Effort
 from pydelity.review import ReviewIssue
+from pydelity.utils.fingerprints import _Origin, _Outcome
 
 
 class _Output(BaseModel):
@@ -238,6 +240,11 @@ class MappingAnswerFile(_Output):
             return self.answer
         return verification.verdict.corrected or self.answer
 
+    def _outcomes(self, origin: _Origin) -> list[_Outcome]:
+        """List the mapper's answer and then its review."""
+
+        return _document_outcomes(self, agent="mapper", origin=origin, step="schema")
+
 
 class ProposalAnswerFile(_Output):
     """The contents of ``schema/proposal-<16 hex digits>.json``."""
@@ -282,6 +289,11 @@ class ProposalAnswerFile(_Output):
         if verification is None or not verification.correction_applied:
             return self.answer
         return verification.verdict.corrected or self.answer
+
+    def _outcomes(self, origin: _Origin) -> list[_Outcome]:
+        """List the proposer's answer and then its review."""
+
+        return _document_outcomes(self, agent="proposer", origin=origin, step="schema")
 
 
 class PartNote(_Output):

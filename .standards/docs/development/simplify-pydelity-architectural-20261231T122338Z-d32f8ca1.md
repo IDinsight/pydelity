@@ -350,7 +350,7 @@ Results on 2026-12-31, run from the repository root:
 
 ### DEV-005 — Give saved answers one selection rule
 
-`Status`: `PENDING` `Depends On`: `DEV-001` `Acceptance`: `AC-005`, `AC-009`,
+`Status`: `DONE` `Depends On`: `DEV-001` `Acceptance`: `AC-005`, `AC-009`,
 `AC-011`, `AC-016`
 
 **Goal**
@@ -381,10 +381,60 @@ of each step and the comparison. Edit saved answers to have missing, extra,
 reordered and misbound proof, a new strict failure and an exhausted one, and
 compare both versions' decisions. `just lint-python`.
 
+Results on 2026-12-31, run from the repository root:
+
+- `compare.py behavior` gave "No difference" over 814 tests and cases, 1,625
+  public calls, 5,789 requests, 44,431 files and 588 loaded folders. Three sets
+  of cases are new, and the last two ran on their own afterwards, also with "No
+  difference":
+  - `test_a_strict_failure` (20) gives each agent a strict failure it can't fix.
+    The rerun reuses the exhausted answer, and one more failure makes the agent
+    answer again.
+  - `test_damaged_proof` (14) spoils the recorded proof of every saved answer:
+    missing, extra, reordered or changed. Only the agents whose proof is spoiled
+    are asked again.
+  - `test_fewer_retries` (7) allows no retries after an agent needed two
+    answers.
+- The committed and new proof code ran side by side in the full suite and agreed
+  on all 8,852 record lists and 8,316 answer digests.
+- About 105,000 damaged versions of 711 saved files gave 211 different
+  decisions, in two groups that the program can't produce. For about 125, the
+  new code refuses a chain record that has no label but a matching digest. The
+  other 86 rename the survey to a file name no survey can have.
+- The committed and new selection rule agreed on 215,025 combinations of
+  failures, recorded exhaustion, reviews and corrections.
+- The two matching rules gave the expected result on 112 combinations.
+- All 19 mistakes planted in the changed code were caught. In the test folders
+  run for each one, existing tests caught only 6.
+- The JSON schemas of all models are the same as before this step.
+- `compare.py resources`: files, bytes, page passes and renders are as after
+  `DEV-004`. For 20 blank pages, first run 3.12 s, unchanged rerun 1.66 s,
+  `load` 0.21 s.
+- `compare.py code`: 57,958 code lines against 57,841 after `DEV-004`. Private
+  names imported across modules rose from 339 to 378. Private attributes read
+  across modules fell from 143 to 139, and imports inside functions from 12
+  to 11. The largest import cycle is unchanged at 53 modules.
+- The full suite gave 728 passed, and 124 doctests passed with 1 skipped. Ruff,
+  ty and interrogate passed from `.venv`, since the sandbox still blocks
+  `just lint-python`.
+
 **Implementation Notes**
 
-Nothing new to see when this is done. The comparison's rerun cases exercise it,
-and its first visible effect is in `DEV-007`.
+- Nothing new to see when this is done. Its first visible effect is in
+  `DEV-007`.
+- Each answer file's model lists its own outcomes in `_outcomes`, in its step's
+  `schemas.py`. `_Outcome`, `_Origin` and `_DecoderProof` are in
+  `utils/fingerprints.py`.
+- `utils/answers.py` went from 1,206 lines to 665 and imports no step. It still
+  imports `pipeline/current.py`, which imports the steps, until `DEV-012`.
+- Saving an answer now reads the written bytes back into their model once more,
+  so the proof is checked on the typed file. The time isn't measurable at 20
+  pages.
+- A correction that could not be read is kept by projection itself and never
+  reaches the shared rule.
+- For Tester: the existing tests never contain damaged proof, a new strict
+  failure on a saved answer, or a review with too many attempts. The new cases
+  are in the git-ignored comparison folder only.
 
 ### DEV-006 — Identify requests and growth reasons by type
 

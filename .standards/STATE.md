@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/simplify-pydelity-architectural-20261231T122338Z-d32f8ca1.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`DEV-004 is done. Continue with DEV-005 (give saved answers one selection rule)?`
+`DEV-005 is done. Continue with DEV-006 (identify requests and growth reasons by type)?`
 `PendingVerificationCadence`: `NONE` `UserStyle`: `tony.md`
 
 `BaselineReconciliation`: `NONE`

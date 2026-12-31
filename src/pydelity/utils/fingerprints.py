@@ -6,9 +6,9 @@ import json
 import sys
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import InitVar, dataclass, field, replace
 from decimal import Decimal
-from typing import TYPE_CHECKING, Annotated, Any, Literal, Self
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol, Self
 
 # Third Party Library
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, PositiveInt, TypeAdapter
@@ -92,6 +92,20 @@ class _Evidence(_Record):
         default=None, exclude_if=lambda value: value is None
     )
 
+    @property
+    def _sections(self) -> list[str] | None:
+        """Name the page sections sent, or None for a PDF or a numbered batch."""
+
+        if (self.number, self.total, self.transport) != (None, None, None):
+            return None
+        return [part.kind for part in self.parts]
+
+    @property
+    def _whole(self) -> bool:
+        """Whether the request sent neither page sections nor a numbered batch."""
+
+        return not self.parts and self.number is None and self.total is None
+
 
 class _Target(_Record):
     """Identify the unit and inclusive page bounds of one outcome."""
@@ -112,11 +126,76 @@ class _Review(_Record):
     proposal_sha256: _Digest | None
     target: _Target
 
+    def _repeats(
+        self, *, parts: Sequence[_ImagePart | _TextPart] = (), prompt_sha256: str
+    ) -> bool:
+        """Whether today's prompt and page sections are the ones recorded."""
+
+        return self.prompt_sha256 == prompt_sha256 and self.evidence.parts == list(
+            parts
+        )
+
 
 class _Producer(_Review):
     """Require an explicit final decision even when no strict failures remain."""
 
     exhausted_strict: list[_Digest]
+
+
+class _RetrySettings(Protocol):
+    """The step setting that limits a request's retries."""
+
+    @property
+    def check_retries(self) -> int:
+        """How many retries failed checks can use."""
+
+
+class _SavedAnswer[InputsT, ReviewT](Protocol):
+    """The fields that every answer file keeps from its producer and reviewer."""
+
+    @property
+    def answer(self) -> BaseModel:
+        """The answer before review."""
+
+    @property
+    def attempts(self) -> int:
+        """How many answers the producer gave."""
+
+    @property
+    def inputs(self) -> InputsT:
+        """What the answer depends on."""
+
+    @property
+    def kind(self) -> str:
+        """What the answer is about."""
+
+    @property
+    def verification(self) -> ReviewT | None:
+        """The saved review, if there is one."""
+
+
+class _SavedInputs(Protocol):
+    """The fields of a saved file's inputs that every request depends on."""
+
+    @property
+    def model(self) -> str:
+        """The model, as ``<provider>:<model-id>``."""
+
+    @property
+    def settings(self) -> _RetrySettings:
+        """The step's settings."""
+
+
+class _SavedReview(Protocol):
+    """The fields that every saved review keeps from its reviewer."""
+
+    @property
+    def attempts(self) -> int:
+        """How many verdicts the reviewer gave."""
+
+    @property
+    def verdict(self) -> BaseModel:
+        """The verdict before any correction was applied."""
 
 
 @dataclass(frozen=True)
@@ -239,10 +318,201 @@ class _Completed:
     visibility_sha256: str | None
 
 
+@dataclass(frozen=True, kw_only=True)
+class _DecoderProof:
+    """Keep the checks observed on one accepted answer or review.
+
+    The request fingerprint already includes the source, target, model and
+    effective output schema. The outcome excludes the decision to apply a
+    correction and any checks that can be run again.
+    """
+
+    agent: str
+    attempts: int
+    compatibility: str = field(init=False)
+    decoder_sha256: str
+    fingerprint: str
+    outcome: InitVar[object]
+    rejected: bool
+    streamed: bool
+
+    def __post_init__(self, outcome: object) -> None:
+        """Keep only the digest once the adapter has checked the typed output."""
+
+        object.__setattr__(self, "compatibility", self._digest(outcome))
+
+    def _digest(self, outcome: object) -> str:
+        """Bind the output to the request, attempt and rules that accepted it."""
+
+        return prompt_hash(
+            self.fingerprint,
+            self.agent,
+            self.attempts,
+            self.streamed,
+            self.decoder_sha256,
+            self.rejected,
+            outcome,
+        )
+
+    def _matches(self, *, attempts: int, decoder_sha256: str, outcome: object) -> bool:
+        """Require the original attempt, decoding rules and immutable output."""
+
+        return (
+            type(attempts) is int
+            and self.attempts == attempts
+            and self.decoder_sha256 == decoder_sha256
+            and self.compatibility == self._digest(outcome)
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Origin:
+    """Identify the source and the result that owns these requests."""
+
+    fingerprint: str
+    name: str
+    pdf_sha256: str
+    recover_obscured: bool
+
+    def _request(
+        self,
+        *,
+        agent: str,
+        inputs: _SavedInputs,
+        page_index: int | None = None,
+        step: str,
+    ) -> _RequestInputs:
+        """Rebuild the request that the spend guard approved, before its label."""
+
+        return _RequestInputs(
+            agent=agent,
+            bounds=None,
+            check_retries=inputs.settings.check_retries,
+            model=inputs.model,
+            page_index=page_index,
+            pdf_sha256=self.pdf_sha256,
+            recover_obscured=self.recover_obscured,
+            step=step,
+            target=None,
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Outcome:
+    """One answer, independent judgment or review, as the step that saved it tells it.
+
+    A step lists its outcomes in the order they were requested. The selection
+    rule can then check each one against its record without knowing the step.
+
+    Attributes
+    ----------
+    accepts
+        Whether this request could have sent the recorded evidence.
+    answer
+        What the agent answered, before any correction.
+    attempts
+        How many answers the agent gave.
+    context
+        The saved inputs that this outcome depends on besides its own request.
+    decoder_sha256
+        The rules that read the answer, when the step has rules of its own.
+    final
+        Whether the outcome is valid only on the last allowed attempt.
+    first, last
+        The inclusive pages the request was about, or ``None``.
+    inputs
+        The request, without the label that ``_labeled`` adds.
+    key
+        The file's key, or ``None`` when the outcome can outlive it.
+    name
+        The file, or the kind of file when the outcome can move to another.
+    proposal
+        The digest of the reviewed answer, when this outcome's record needs it.
+    review
+        Whether the agent reviewed another answer in the same file.
+    schema
+        The JSON schema of the answer, when the outcome depends on it.
+    suffix
+        What follows the planned label in the request's target, or ``None`` when
+        the target has no label.
+    """
+
+    accepts: Callable[[_Evidence, _RequestInputs], bool]
+    answer: BaseModel | dict[str, object]
+    attempts: int
+    context: object
+    decoder_sha256: str | None = None
+    final: bool = False
+    first: int | None = None
+    inputs: _RequestInputs
+    key: str | None = None
+    last: int | None = None
+    name: str
+    proposal: str | None = None
+    review: bool = False
+    schema: dict[str, Any] | None = None
+    suffix: str | None = None
+
+    def _labeled(self, *, label: str | None, record: _Review | None) -> Self:
+        """Add the planned label, or the one its own record can still prove."""
+
+        if self.suffix is None:
+            return self
+        if label is not None:
+            target = label + self.suffix
+        else:
+            target = None if record is None else record.target.name
+        return replace(self, inputs=replace(self.inputs, target=target))
+
+    def _reviewed(
+        self, *, answer: BaseModel | dict[str, object], attempts: int
+    ) -> Self:
+        """Describe the review of this answer, before any correction."""
+
+        return replace(
+            self,
+            answer=answer,
+            attempts=attempts,
+            inputs=replace(self.inputs, agent="verifier"),
+            proposal=fingerprint(to_jsonable_python(self.answer)),
+            review=True,
+        )
+
+    def _reviews(self, review: _SavedReview | None) -> list[Self]:
+        """Describe the one review saved with this answer, if there is one."""
+
+        if review is None:
+            return []
+        return [self._reviewed(answer=review.verdict, attempts=review.attempts)]
+
+    @property
+    def _target(self) -> _Target:
+        """The label and pages that the record must name."""
+
+        return _Target(
+            first_page_index=self.first,
+            last_page_index=self.last,
+            name=self.inputs.target,
+        )
+
+
 def _batch_target(*, number: int, texts: object, total: int) -> str:
     """Separate concurrent requests with the same printed batch number."""
 
     return f"batch {number} of {total} {prompt_hash(texts)}"
+
+
+def _outcome_hash(output: object) -> str:
+    """Hash an answer as its file holds it.
+
+    A text-only class names the styled class that its file field is declared with.
+    That class writes the missing styles as null.
+    """
+
+    saved_as = getattr(output, "_saved_as", None)
+    if saved_as is None:
+        return prompt_hash(output)
+    return prompt_hash(TypeAdapter(saved_as).dump_python(output, mode="json"))
 
 
 def canonical_json(value: Any) -> str:  # noqa: ANN401 - any JSON value is accepted

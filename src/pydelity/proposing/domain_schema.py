@@ -123,9 +123,10 @@ from pydelity.schema_versions import (
     SCHEMA_NOTES_SCHEMA_VERSION,
 )
 from pydelity.utils.answers import (
-    _matching_pdf_review,
-    _PdfSubmission,
+    _matching_document_review,
+    _matching_producer,
     _select_answer,
+    _Submission,
     answer_file_name,
     clear_answers,
     save_answer,
@@ -973,7 +974,7 @@ def _settings(config: Config) -> SchemaSettings:
 
 def _submissions(
     folder: Path, *, mapping: bool, quiet: bool
-) -> dict[str, _PdfSubmission[_SchemaFile]]:
+) -> dict[str, _Submission[_SchemaFile]]:
     """Open owned schema answers with independent producer and review records."""
 
     sources = {}
@@ -997,7 +998,7 @@ def _submissions(
             file.inputs.prompt_version == PROMPT_VERSION
             and file.schema_version == SCHEMA_ANSWER_SCHEMA_VERSION
         ):
-            sources[file.fingerprint] = _PdfSubmission(file=file, records=records)
+            sources[file.fingerprint] = _Submission(file=file, records=records)
     return sources
 
 
@@ -1116,7 +1117,7 @@ class SchemaPlan:
     """
 
     _request: _SchemaRequest
-    _sources: Mapping[str, _PdfSubmission[_SchemaFile]]
+    _sources: Mapping[str, _Submission[_SchemaFile]]
     document: DocumentFile
     notes: SchemaNotesFile | None
     saved: _SchemaFile | None
@@ -1144,8 +1145,11 @@ class SchemaPlan:
         if self.saved is None:
             return not self.asks_answer
         source = self._sources.get(self.saved.fingerprint)
-        return source is not None and source.holds(
-            file=self.saved, review_key=self._review_key
+        return (
+            source is not None
+            and source.file == self.saved
+            and all(source.records)
+            and self._review_key in (None, self.saved.fingerprint)
         )
 
     def _notes(self) -> SchemaNotesFile:
@@ -1199,32 +1203,38 @@ class SchemaPlan:
         """Check the correction separately before deciding whether to ask again."""
 
         def check(
-            *, answer: MappingAnswer | ProposalAnswer, attempts: int, correction: bool
+            *, answer: MappingAnswer | ProposalAnswer, attempts: int
         ) -> list[SchemaCheckResult]:
-            """Reuse the original findings shown to the reviewer."""
+            """Check the correction against the same document and schema."""
 
-            if not correction:
-                return original.checks
             return check_results(
                 attempts=attempts, failures=self._check(answer, correction=True)
             )
 
-        key, review = _matching_pdf_review(
+        def prompt(as_text: bool) -> str:
+            """Show the reviewer this answer with its current findings."""
+
+            shown = review_text(
+                original.answer, failures={c.name: c.failures for c in original.checks}
+            )
+            return self._request._prompt(as_text=as_text, review=shown)
+
+        retries = self.inputs.settings.check_retries
+        key, review = _matching_document_review(
+            check_retries=retries,
             original=original,
-            render=review_text,
-            request=self._request,
+            prompt=prompt,
             sources=self._sources,
         )
         selected = _select_answer(
             check=check,
-            check_retries=self.inputs.settings.check_retries,
+            check_retries=retries,
+            checks=original.checks,
             exhausted_strict=exhausted,
             original=original,
-            require_review=False,
             review=review,
-            review_matches=review is not None,
         )
-        if selected.answer is None:
+        if selected is None:
             return None
         kept: _SchemaReview | None = None
         if selected.verification is not None:
@@ -1251,12 +1261,12 @@ class SchemaPlan:
             source = self._sources.get(key)
             if source is None:
                 continue
-            producer = source.producer(
-                inputs=self.text_inputs if as_text else self.inputs, key=key
-            )
-            if producer is None:
-                continue
             file = source.file
+            producer = _matching_producer(source._producer, prompt_sha256=key)
+            if producer is None or file.inputs != (
+                self.text_inputs if as_text else self.inputs
+            ):
+                continue
             checks = check_results(
                 attempts=file.attempts,
                 failures=mark_kept(

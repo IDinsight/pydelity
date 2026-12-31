@@ -23,6 +23,9 @@ with the same major ``schema_version`` still loads.
 """
 
 # Standard Library
+import sys
+
+from dataclasses import replace
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -46,9 +49,17 @@ from pydelity.assembling.schemas import (
     RejectedCorrection,
     _window_review,
 )
-from pydelity.providers.profiles import Effort
+from pydelity.providers.profiles import Effort, parse_model
 from pydelity.review import CheckFailure, ProjectionCheckName, ReviewIssue
 from pydelity.styles import StyleRun
+from pydelity.utils.fingerprints import (
+    JSON_DECIMAL_LIMIT,
+    _Evidence,
+    _Origin,
+    _Outcome,
+    _RequestInputs,
+    fingerprint,
+)
 
 # Validate position and type with a tuple schema. Keep pairs as JSON
 # lists in Python so the decoded ID matches the key path.
@@ -80,6 +91,18 @@ type UncitedReason = Literal[
     "left_out", "not_placed", "unknown_path", "uncited", "partly_cited"
 ]
 
+# Only streamed Responses requests require agreement between the deltas,
+# finished parts and completed response checked in providers/factory.py.
+OPENAI_STREAM_VERSION = 1
+
+# Projectors and reviewers need the complete text with unique decoded names
+# and numbers that survive the actual JSON writers and readers unchanged.
+PROJECTION_DECODER_VERSION = 1
+
+# A window review needs a genuine Boolean and a consistent envelope, including
+# when the correction was rejected before its value could be retained.
+PROJECTION_VERDICT_VERSION = 1
+
 
 class _Output(BaseModel):
     """Base for the models stored in output files."""
@@ -105,6 +128,21 @@ class _Destination(_Output):
     that is not in the domain schema."""
 
 
+def _decoder_sha256(*, stream_version: int | None, verifier: bool) -> str:
+    """Identify just the checks applicable to a particular projection output."""
+
+    rules = {
+        "finite_limit": str(JSON_DECIMAL_LIMIT),
+        "integer_digits": sys.get_int_max_str_digits(),
+        "projection_decoder_version": PROJECTION_DECODER_VERSION,
+    }
+    if stream_version is not None:
+        rules["openai_stream_version"] = stream_version
+    if verifier:
+        rules["projection_verdict_version"] = PROJECTION_VERDICT_VERSION
+    return fingerprint(rules)
+
+
 def _occurrence(value: object) -> tuple[object, int]:
     """Read a pair before a boolean or numeric string can become a count."""
 
@@ -112,6 +150,23 @@ def _occurrence(value: object) -> tuple[object, int]:
         case [base, int() as ordinal] if not isinstance(ordinal, bool):
             return base, ordinal
     raise ValueError("Expected a base object and its integer occurrence number.")
+
+
+def _sent_window(evidence: _Evidence, request: _RequestInputs) -> bool:
+    """Require a streamed request about a named window, without page images."""
+
+    return evidence.streamed and evidence._sections == [] and request.target is not None
+
+
+def _window_decoder(model: str, *, streamed: bool, verifier: bool) -> str:
+    """Return the checks required for this role and actual response mode."""
+
+    version = (
+        OPENAI_STREAM_VERSION
+        if streamed and parse_model(model).provider == "openai"
+        else None
+    )
+    return _decoder_sha256(stream_version=version, verifier=verifier)
 
 
 class Citation(_Output):
@@ -598,3 +653,53 @@ class WindowAnswerFile(_Output):
         ):
             return self.answer
         return verification.verdict.corrected or self.answer
+
+    def _outcomes(self, origin: _Origin) -> list[_Outcome]:
+        """List the projector's answer and then its review."""
+
+        model = self.inputs.model
+        filled = _Outcome(
+            accepts=_sent_window,
+            answer=self.answer,
+            attempts=self.attempts,
+            context=self._retries("projector"),
+            decoder_sha256=_window_decoder(model, streamed=True, verifier=False),
+            inputs=origin._request(
+                agent="projector", inputs=self.inputs, step="projection"
+            ),
+            key=origin.fingerprint,
+            name=origin.name,
+            schema=WindowAnswer.model_json_schema(),
+            suffix="",
+        )
+        review = self.verification
+        if review is None:
+            return [filled]
+        rejected = isinstance(review, RejectedCorrection)
+        return [
+            filled,
+            replace(
+                filled._reviewed(
+                    answer=review._submission() if rejected else review.verdict,
+                    attempts=review.attempts,
+                ),
+                context=self._retries("verifier"),
+                decoder_sha256=_window_decoder(model, streamed=True, verifier=True),
+                # A correction that can't be read is kept only when no retry is left.
+                final=rejected,
+                key=None,
+                name="projection/window",
+                schema=WindowVerifierVerdict.model_json_schema(),
+            ),
+        ]
+
+    def _retries(self, agent: ProjectionAgent) -> list[object]:
+        """Keep the retry history with the role that incurred it.
+
+        A replacement can still give the reviewer an identical submission.
+        """
+
+        return [
+            self.inputs.prompt_version,
+            [item for item in self.sent_back if item.agent == agent],
+        ]

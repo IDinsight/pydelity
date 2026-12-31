@@ -26,9 +26,11 @@ with the same major ``schema_version`` still loads.
 """
 
 # Standard Library
+from collections import Counter
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import datetime
-from typing import Annotated, Literal, Self, get_args
+from typing import Annotated, ClassVar, Literal, Self, get_args
 
 # Third Party Library
 from pydantic import (
@@ -61,6 +63,13 @@ from pydelity.surveying.schemas import (
     TextQuality,
 )
 from pydelity.utils.check_retries import _check_results, _kept_attempts
+from pydelity.utils.fingerprints import (
+    _Evidence,
+    _Origin,
+    _Outcome,
+    _RequestInputs,
+    fingerprint,
+)
 
 _MARKED_FIELD_TYPES = frozenset({"checkbox", "radio"})
 
@@ -101,6 +110,11 @@ type RepeatedLineUse = Literal["artifact", "content", "unclassified"]
 type TextComparison = Literal[
     "compared", "no_text_layer", "garbled_text_layer", "text_layer_mismatch"
 ]
+
+# The extractor and a reviewer's correction need the original JSON types
+# of listed row and cell positions. Keep Booleans distinct for the content
+# check so they can never identify an integer position.
+EXTRACTION_DECODER_VERSION = 1
 
 
 def _caption_page(
@@ -155,6 +169,17 @@ class _MistypedFigureCell(_Output):
     cell: StrictInt | StrictBool
     row: StrictInt | StrictBool
     table: str
+
+
+def _figure_decoder(answer: object) -> str | None:
+    """Identify the coordinate rules when an answer places a figure in a cell."""
+
+    page = answer.corrected if isinstance(answer, VerifierVerdict) else answer
+    if not isinstance(page, PageAnswer) or not any(
+        item.figure is not None and item.figure.cell is not None for item in page.items
+    ):
+        return None
+    return fingerprint({"extraction_decoder_version": EXTRACTION_DECODER_VERSION})
 
 
 class AnswerContainer(_Output):
@@ -1030,6 +1055,55 @@ class PageFile(_Output):
         _check_results(attempts=attempts, checks=self.checks, names=names)
         return self
 
+    def _outcomes(self, origin: _Origin) -> list[_Outcome]:
+        """List the extractor's answer and then its review."""
+
+        index = self.page_index
+        if origin.name != f"pages/{index:04d}.json":
+            raise ValueError("Page target changed.")
+        inputs = self.inputs
+        # Hint comparisons and crop settings belong to the page file. Each
+        # model sees only the sections and views in its own request.
+        original = _Outcome(
+            accepts=self._sent_views,
+            answer=self.original.answer,
+            attempts=self.original.attempts,
+            context=[inputs.prompt_version, inputs.context.rotation, inputs.neighbors],
+            decoder_sha256=_figure_decoder(self.original.answer),
+            first=index,
+            inputs=origin._request(
+                agent="extractor", inputs=inputs, page_index=index, step="extraction"
+            ),
+            last=index,
+            name=origin.name,
+        )
+        return [
+            original,
+            *(
+                replace(review, decoder_sha256=_figure_decoder(review.answer))
+                for review in original._reviews(self.verification)
+            ),
+        ]
+
+    def _sent_views(self, evidence: _Evidence, request: _RequestInputs) -> bool:
+        """Check the page views and sections that this agent can receive."""
+
+        sections = evidence._sections
+        if sections is None:
+            return False
+        kinds = Counter(sections)
+        allowed = {"guide", "supplement", "visible"}
+        if request.agent == "verifier":
+            if kinds["differences"] != 1 or kinds["legend"] != 1:
+                return False
+            allowed |= {"differences", "legend", "sheet"}
+        return (
+            kinds["visible"] == len(self.inputs.neighbors) + 1
+            and kinds["supplement"] <= int(bool(request.recover_obscured))
+            and kinds["guide"] <= 1
+            and kinds.keys() <= allowed
+        )
+
 
 # The text-only answer classes, which the models answer with while the ``styles``
 # setting is off. Each leaves out the styled class's style and fill fields and holds
@@ -1138,6 +1212,8 @@ class TextOnlyPageAnswer(PageAnswer):
 
 class TextOnlyVerifierVerdict(VerifierVerdict):
     """The verifier's verdict on one page's extraction."""
+
+    _saved_as: ClassVar[type[BaseModel]] = VerifierVerdict
 
     corrected: TextOnlyPageAnswer | None = described(  # ty: ignore[incompatible-mutable-override]
         VerifierVerdict, "corrected"

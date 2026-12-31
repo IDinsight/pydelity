@@ -54,9 +54,8 @@ from pydelity.providers.factory import _decoder_proof
 from pydelity.providers.ledger_model import _plan_request, _Signature
 from pydelity.providers.profiles import _AnswerFormat, parse_model
 from pydelity.review import CheckFailure, ProjectionCheckName
-from pydelity.utils.answers import _DecoderProof
 from pydelity.utils.check_retries import RetryRule
-from pydelity.utils.fingerprints import _RequestInputs
+from pydelity.utils.fingerprints import _DecoderProof, _RequestInputs
 from pydelity.utils.prompts import PromptPair
 
 

@@ -25,6 +25,7 @@ with the same major ``schema_version`` still loads.
 # Standard Library
 import unicodedata
 
+from dataclasses import replace
 from datetime import datetime
 from typing import Literal
 
@@ -42,6 +43,7 @@ from pydelity.extracting.schemas import (
 from pydelity.providers.profiles import Effort
 from pydelity.review import BreakCheckName, BreakHintName, CheckFailure, ReviewIssue
 from pydelity.surveying.schemas import ItemKind, StartMarker
+from pydelity.utils.fingerprints import _Evidence, _Origin, _Outcome, _RequestInputs
 
 # How a continuing piece joins the later page's content to the earlier page's.
 # ``continue_text`` joins a text item to a text item, or a code item to a code item.
@@ -204,6 +206,12 @@ def _repeats_after_start(
         for item in piece.repeated_items
         if item in positions and positions[item] > positions[piece.later_item]
     }
+
+
+def _sent_pages(evidence: _Evidence, _request: _RequestInputs) -> bool:
+    """Require the two pages at the break."""
+
+    return not evidence.streamed and evidence._sections == ["visible", "visible"]
 
 
 class _Output(BaseModel):
@@ -550,3 +558,43 @@ class BreakFile(_Output):
     verification: BreakVerification | None
     """The verifier's second judgment of the break; ``None`` when no verifier judged
     it."""
+
+    def _outcomes(self, origin: _Origin) -> list[_Outcome]:
+        """List both judgments. The second one doesn't see the first."""
+
+        first, last = self.earlier_page_index, self.later_page_index
+        if (
+            last != first + 1
+            or origin.name != f"page_breaks/{first:04d}-{last:04d}.json"
+        ):
+            raise ValueError("Break target changed.")
+        second = self.verification
+        if self.judgment == "no_content":
+            if second is not None:
+                raise ValueError("Unexpected second judgment.")
+            return []
+        # A page rewrite changes the published links. Each judgment still
+        # has its own prepared prompt, ordered views and retry decision.
+        judged = _Outcome(
+            accepts=_sent_pages,
+            answer=self.verdict,
+            attempts=self.checks[0].attempts,
+            context=self.inputs.prompt_version,
+            first=first,
+            inputs=origin._request(
+                agent="judge", inputs=self.inputs, page_index=first, step="page_breaks"
+            ),
+            last=last,
+            name=origin.name,
+        )
+        if second is None:
+            return [judged]
+        return [
+            judged,
+            replace(
+                judged,
+                answer=second.verdict,
+                attempts=second.attempts,
+                inputs=replace(judged.inputs, agent="verifier"),
+            ),
+        ]

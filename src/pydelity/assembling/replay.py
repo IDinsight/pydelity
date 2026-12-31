@@ -15,7 +15,7 @@ from bisect import bisect_left
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from functools import cached_property
+from functools import cache, cached_property
 from importlib.metadata import version
 from pathlib import Path
 
@@ -61,14 +61,19 @@ from pydelity.extracting.rendering import UprightImage
 from pydelity.pipeline import current as publication
 from pydelity.providers.ledger_model import _fallback
 from pydelity.schema_versions import ASSEMBLY_ANSWER_SCHEMA_VERSION
-from pydelity.utils.answers import _select_answer, answer_file_name
+from pydelity.utils.answers import (
+    _matching_producer,
+    _matching_review,
+    _select_answer,
+    answer_file_name,
+)
 from pydelity.utils.check_retries import mark_kept
 from pydelity.utils.coroutines import warn
-from pydelity.utils.fingerprints import _ImagePart, _Producer, _Review, prompt_hash
+from pydelity.utils.fingerprints import _ImagePart, _Review, prompt_hash
 from pydelity.verifying.verification import _visible
 
 type _Bounds = tuple[int, int]
-_Verdict = AnswerVerification[ChainVerifierVerdict]
+_ChainReview = AnswerVerification[ChainVerifierVerdict]
 
 
 @dataclass(frozen=True)
@@ -92,30 +97,38 @@ class _Call:
             target=self.request.target,
         )
 
-    def _matching_review(self, original: ChainWindow) -> _Part | None:
+    def _matching_review(
+        self, original: ChainWindow
+    ) -> tuple[_Part, _ChainReview] | None:
         """Check the proposal and the exact failures shown to the reviewer."""
 
-        expected = None
-        for source in self.sources:
-            if source.reviewer is None:
-                continue
-            record = source.reviewer.record
-            if (
-                record.target.name != self.request.target
-                or record.proposal_sha256 != prompt_hash(original.answer)
-                or record.evidence.parts != list(self.images)
-            ):
-                continue
-            if expected is None:
-                expected = _chain_prompt(
-                    self.request,
-                    images=self.images,
-                    inputs=self.inputs,
-                    review=_shown(original),
+        @cache
+        def prompt() -> str:
+            """Show the reviewer this answer with its current findings."""
+
+            return _chain_prompt(
+                self.request,
+                images=self.images,
+                inputs=self.inputs,
+                review=_shown(original),
+            )
+
+        return _matching_review(
+            answer=original.answer,
+            check_retries=self.inputs.settings.check_retries,
+            matches=lambda record, _review: (
+                record.target.name == self.request.target
+                and record._repeats(parts=self.images, prompt_sha256=prompt())
+            ),
+            sources=(
+                (
+                    source,
+                    source.reviewer.record if source.reviewer is not None else None,
+                    source.original.verification,
                 )
-            if record.prompt_sha256 == expected:
-                return source
-        return None
+                for source in self.sources
+            ),
+        )
 
     def _progress(self) -> tuple[int, int]:
         """Count a producer awaiting review through its last page."""
@@ -148,31 +161,26 @@ class _Call:
     ) -> _Part | None:
         """Choose a usable answer before scheduling any missing review."""
 
-        def check(
-            *, answer: ChainAnswer, attempts: int, correction: bool
-        ) -> list[AssemblyCheckResult]:
-            """Use the same full or partial context on both submissions."""
+        def check(*, answer: ChainAnswer, attempts: int) -> list[AssemblyCheckResult]:
+            """Use the same full or partial context on the correction."""
 
-            if not correction:
-                return original.checks
             return check_results(
                 attempts=attempts, failures=self.request.checks(answer)
             )
 
-        review = self._matching_review(original)
+        source, review = self._matching_review(original) or (None, None)
         selection = _select_answer(
             check=check,
             check_retries=self.inputs.settings.check_retries,
+            checks=original.checks,
             exhausted_strict=exhausted,
             original=original,
-            require_review=False,
-            review=review.original.verification if review is not None else None,
-            review_matches=review is not None,
+            review=review,
         )
-        if selection.answer is None:
+        if selection is None:
             return None
         kept = (
-            _Verdict.model_validate(selection.verification)
+            _ChainReview.model_validate(selection.verification)
             if selection.verification is not None
             else None
         )
@@ -184,9 +192,7 @@ class _Call:
                 update={"checks": checks, "verification": kept}
             ),
             producer=producer,
-            reviewer=review.reviewer
-            if review is not None and kept is not None
-            else None,
+            reviewer=source.reviewer if source is not None else None,
         )
 
     def _size(self) -> AssemblyRequestSize:
@@ -204,13 +210,13 @@ class _Call:
 
         if source.producer is None:
             return None
-        producer = source.producer.record
+        producer = _matching_producer(
+            source.producer.record, parts=self.images, prompt_sha256=self.fingerprint
+        )
         original = source.original
         if (
-            not isinstance(producer, _Producer)
+            producer is None
             or producer.target.name != self.request.target
-            or producer.prompt_sha256 != self.fingerprint
-            or producer.evidence.parts != list(self.images)
             or original.fingerprint != self.fingerprint
         ):
             return None

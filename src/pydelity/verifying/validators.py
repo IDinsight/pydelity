@@ -59,8 +59,8 @@ from pydelity.review import (
     _Reason,
 )
 from pydelity.surveying.schemas import ItemKind, ItemRole
-from pydelity.utils.answers import _marked_checks
-from pydelity.utils.check_retries import _covered, failure_groups
+from pydelity.utils.answers import _retained_checks
+from pydelity.utils.check_retries import failure_groups
 from pydelity.utils.fingerprints import _Producer
 from pydelity.verifying.schemas import (
     BreakCheckResult,
@@ -2964,15 +2964,17 @@ def _rechecked(
         if isinstance(result, BreakVerification)
         else result.checks[0].attempts
     )
-    failures = run_checks(earlier=earlier, later=later, verdict=result.verdict)
-    if not _covered(exhausted_strict=record.exhausted_strict, failures=failures):
-        return None
-    checks = _marked_checks(
+    checks = _retained_checks(
         check_retries=retries,
-        checks=check_results(attempts=attempts, failures=failures),
-        original=True,
+        checks=check_results(
+            attempts=attempts,
+            failures=run_checks(earlier=earlier, later=later, verdict=result.verdict),
+        ),
+        exhausted_strict=record.exhausted_strict,
         saved=result.checks,
     )
+    if checks is None:
+        return None
     return [BreakCheckResult.model_validate(check) for check in checks]
 
 

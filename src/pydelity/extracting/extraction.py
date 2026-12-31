@@ -131,7 +131,7 @@ from pydelity.schema_versions import PAGE_SCHEMA_VERSION
 from pydelity.styles import parse_fill, runs_from_pieces
 from pydelity.surveying.schemas import Angle, Facts, PdfSurvey, TextFacts
 from pydelity.surveying.validators import covering_range
-from pydelity.utils.answers import _select_answer
+from pydelity.utils.answers import _matching_review, _select_answer
 from pydelity.utils.check_retries import mark_kept
 from pydelity.utils.coroutines import _run_all, warn
 from pydelity.utils.files import (
@@ -458,6 +458,32 @@ def _current_page(
         verify=page.verification is not None,
     )
     return plan.saved == page
+
+
+def _current_review(
+    *,
+    evidence: "PageEvidence | None",
+    inputs: PageInputs,
+    original: ModelPage,
+    source: _Source,
+    differences: dict[ExtractionHintName, list[CheckFailure]] | None,
+) -> PageVerification | None:
+    """Return the saved review if this answer would get the same request today."""
+
+    found = _matching_review(
+        answer=original.answer,
+        check_retries=inputs.settings.check_retries,
+        matches=lambda record, _review: _review_matches(
+            differences=differences,
+            evidence=evidence,
+            inputs=inputs,
+            original=original,
+            record=record,
+            source=source,
+        ),
+        sources=[(source, source.review, source.page.verification)],
+    )
+    return None if found is None else found[1]
 
 
 def _damage(page_file: PageFile) -> str | None:
@@ -1218,7 +1244,7 @@ def _replay(
         if text is not None
         else None
     )
-    review_matches = _review_inputs(
+    review = _current_review(
         differences=differences,
         evidence=evidence,
         inputs=inputs,
@@ -1226,36 +1252,36 @@ def _replay(
         source=source,
     )
 
-    def check(
-        *, answer: PageAnswer, attempts: int, correction: bool
-    ) -> list[ExtractionCheckResult]:
-        """Use the current failures for the original or check the full correction."""
+    def check(*, answer: PageAnswer, attempts: int) -> list[ExtractionCheckResult]:
+        """Check the full correction against the same page."""
 
-        found = (
-            validators.run_checks(answer=answer, context=context, page_text=text)
-            if correction
-            else failures
+        return check_results(
+            attempts=attempts,
+            failures=validators.run_checks(
+                answer=answer, context=context, page_text=text
+            ),
         )
-        return check_results(attempts=attempts, failures=found)
 
     selected = _select_answer(
         check=check,
         check_retries=inputs.settings.check_retries,
+        checks=check_results(attempts=original.attempts, failures=failures),
         exhausted_strict=record.exhausted_strict,
         original=original,
-        require_review=verify,
-        review=saved.verification,
-        review_matches=review_matches,
+        review=review,
     )
-    if selected.jobs == ("reviewer",):
+    # When review is first turned on, a page that was never reviewed repeats
+    # both requests. An outdated review needs only the reviewer.
+    unreviewed = verify and review is None
+    if selected is None or (unreviewed and saved.verification is None):
+        return pending
+    if unreviewed:
         current = mark_kept(failures=failures, saved=original.checks)
         return replace(
             pending,
             differences=differences,
             producer=replace(producer, failures=current),
         )
-    if selected.answer is None or selected.attempts is None:
-        return pending
     reviewed = (
         PageVerification.model_validate(selected.verification)
         if selected.verification is not None
@@ -1322,23 +1348,22 @@ async def _restore_crops(
         )
 
 
-def _review_inputs(
+def _review_matches(  # noqa: PLR0913 - the answer, its findings and the page
     *,
+    differences: dict[ExtractionHintName, list[CheckFailure]] | None,
     evidence: "PageEvidence | None",
     inputs: PageInputs,
     original: ModelPage,
+    record: _Review,
     source: _Source,
-    differences: dict[ExtractionHintName, list[CheckFailure]] | None,
 ) -> bool:
-    """Match the actual proposal, checks, differences and marked sheets."""
+    """Match the checks, differences and marked sheets that the reviewer saw."""
 
-    record = source.review
+    saved = source.page.inputs
     if (
-        record is None
-        or source.page.verification is None
-        or source.page.inputs.prompt_version != inputs.prompt_version
-        or source.page.inputs.supplement != inputs.supplement
-        or source.page.inputs.neighbors != inputs.neighbors
+        saved.prompt_version != inputs.prompt_version
+        or saved.supplement != inputs.supplement
+        or saved.neighbors != inputs.neighbors
         or source.page.rotation != inputs.context.rotation
     ):
         return False
@@ -1575,20 +1600,18 @@ async def _verify(  # noqa: PLR0913 - the actual submitted page and review input
             )
         evidence.marked = _marked(overlays)
 
-    if (
-        source is not None
-        and source.page.verification is not None
-        and _review_inputs(
+    review = None
+    if source is not None:
+        review = _current_review(
             differences=differences,
             evidence=evidence,
             inputs=inputs,
             original=extracted,
             source=source,
         )
-    ):
+    if review is not None:
         if run.model.verify:
             await run.model.model._reuse_review(page_index=inputs.context.page_index)
-        review = source.page.verification
         answer = review.verdict.corrected
         failures = (
             validators.run_checks(

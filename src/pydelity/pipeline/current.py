@@ -48,6 +48,8 @@ from pydelity.translating.schemas import TranslationAnswerFile
 from pydelity.utils import answers, coroutines, files
 from pydelity.utils.fingerprints import (
     _Completed,
+    _Origin,
+    _Outcome,
     _Producer,
     _RequestInputs,
     _Review,
@@ -88,7 +90,7 @@ if TYPE_CHECKING:
     from pydelity.verifying.verification import PlannedBreak
 
 _ANSWER_FILE = re.compile(flags=re.IGNORECASE, pattern=r"[a-z]+-[0-9a-f]{16}\.json")
-_ANSWER_TYPES: dict[str, type[BaseModel]] = {
+_ANSWER_TYPES: "dict[str, type[_AnswerFile]]" = {
     "chain": ChainAnswerFile,
     "decision": DecisionAnswerFile,
     "mapping": MappingAnswerFile,
@@ -133,6 +135,19 @@ _RESULT_FILES = (
 )
 _SCHEMA_OUTPUTS = ("schema_notes.json", *_PAIR)
 _SHARED = (_CHECKPOINT, _LEDGER, "uploads.json")
+# The answers that a PDF request can still give when it falls back to text.
+_TEXT_ANSWERS = {"mapper": "mapping", "outliner": "outline", "proposer": "proposal"}
+type _AnswerFile = (
+    ChainAnswerFile
+    | DecisionAnswerFile
+    | MappingAnswerFile
+    | OutlineAnswerFile
+    | PlainAnswerFile
+    | ProposalAnswerFile
+    | TranslationAnswerFile
+    | WindowAnswerFile
+)
+type _Result = _AnswerFile | BreakFile | PageFile | PdfSurvey
 type _Hash = Annotated[str, Field(pattern=r"^sha256:[a-f0-9]{64}$")]
 type _PdfHash = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 type _PlainHashes = dict[_Hash, _Hash]
@@ -195,7 +210,7 @@ class _Output(BaseModel):
 
         return name, fingerprint(self.model_dump(mode="json"))
 
-    def _history(self, *, name: str, value: dict[str, Any]) -> list[_Review | None]:
+    def _history(self, *, name: str, result: _Result) -> list[_Review | None]:
         """Keep unproven reviews separate from proven producers."""
 
         active = _ACTIVE.get()
@@ -211,9 +226,8 @@ class _Output(BaseModel):
             records = answers._records(
                 completed=None,
                 label=label,
-                origin=origin,
+                outcomes=_outcomes(origin=origin, result=result),
                 previous=self.requests,
-                value=value,
             )
             active.histories[key] = tuple(records)
         return list(active.histories[key])
@@ -1374,7 +1388,8 @@ def _entry(*, data: bytes, index: _Index, name: str) -> _Output:
         else {}
     )
     inputs = _entry_inputs(digest=digest, name=name, value=value)
-    requests = _requests(index=index, key=inputs, name=name, value=value)
+    origin = _origin(index=index, key=inputs, name=name)
+    requests = _requests(data=data, index=index, origin=origin, value=value)
     proposal = None
     dependencies = _dependencies(index=index, name=name, value=value)
     if name == "schema_notes.json" and value["schema_source"] == "user":
@@ -2106,8 +2121,11 @@ def _matches_outcomes(
 ) -> bool:
     """Verify every recorded outcome before admitting dependent publications."""
 
-    result, value, history = _recorded_outcomes(data=data, entry=entry, name=name)
-    if not _proven(history=history, name=name, planning=planning, value=value):
+    result, history = _recorded_outcomes(data=data, entry=entry, name=name)
+    origin = _origin(
+        index=active.indexes[active.selected], key=entry.fingerprint, name=name
+    )
+    if not _proven(history=history, origin=origin, planning=planning, result=result):
         return False
     if isinstance(result, PdfSurvey):
         return _matches_survey(active=active, entry=entry, survey=result)
@@ -2301,15 +2319,27 @@ def _notes_key(*, entry: _Output, index: _Index) -> str:
     )
 
 
-def _origin(*, index: _Index, key: str, name: str) -> answers._Origin:
+def _origin(*, index: _Index, key: str, name: str) -> _Origin:
     """Bind shareable surveys to their source independently of the folder."""
 
-    return answers._Origin(
+    return _Origin(
         fingerprint=key,
         name=name,
         pdf_sha256=index.pdf_sha256,
         recover_obscured=index.recover_obscured,
     )
+
+
+def _outcomes(*, origin: _Origin, result: _Result) -> list[_Outcome]:
+    """List a saved file's outcomes once its name matches its own key."""
+
+    if not isinstance(result, BreakFile | PageFile | PdfSurvey) and Path(
+        origin.name
+    ).name != answers.answer_file_name(
+        fingerprint=origin.fingerprint, kind=result.kind
+    ):
+        raise ValueError("Unexpected answer key.")
+    return result._outcomes(origin)
 
 
 def _outline_origin(*, key: str, previous: str) -> None:
@@ -2482,7 +2512,7 @@ def _page_result[
             or not _result_matches(entry=entry, name=name, value=value)
         ):
             return None
-        return result, entry._history(name=name, value=value)
+        return result, entry._history(name=name, result=result)
     except (
         AttributeError,
         FileNotFoundError,
@@ -2608,10 +2638,9 @@ def _plan_text_answer(*, inputs: _RequestInputs, prompt_sha256: str) -> None:
         return
     if inputs.step != "schema" and not inputs._outline:
         return
-    kind = next(
-        kind for kind, agent in answers._AGENTS.items() if agent == inputs.agent
+    name = answers.answer_file_name(
+        fingerprint=prompt_sha256, kind=_TEXT_ANSWERS[inputs.agent]
     )
-    name = answers.answer_file_name(fingerprint=prompt_sha256, kind=kind)
     _plan_write(active.selected / inputs.step / name)
 
 
@@ -2809,17 +2838,17 @@ def _proposal_matches(*, index: _Index, sha256: str | None) -> bool:
 
 
 def _proven(
-    *, history: list[_Review | None], name: str, planning: bool, value: dict[str, Any]
+    *, history: list[_Review | None], origin: _Origin, planning: bool, result: _Result
 ) -> bool:
     """Retain an intact original for the planner when its review fails."""
 
     if all(history):
         return True
-    if not planning or not _is_answer(name):
+    if not planning or not _is_answer(origin.name):
         return False
-    outcomes = answers._file_outcomes(name=name, value=value)
+    outcomes = _outcomes(origin=origin, result=result)
     return all(
-        part._review or record is not None
+        part.review or record is not None
         for part, record in zip(outcomes, history, strict=True)
     )
 
@@ -2983,7 +3012,7 @@ def _rebind_notes(*, entry: _Output, index: _Index) -> _Output:
 
 def _recorded_outcomes(
     *, data: bytes, entry: _Output, name: str
-) -> tuple[BaseModel, dict[str, Any], list[_Review | None]]:
+) -> tuple[_Result, list[_Review | None]]:
     """Check the stored result and its individual proofs before replay."""
 
     if name.startswith(("schema/", "projection/")):
@@ -2998,7 +3027,7 @@ def _recorded_outcomes(
         entry=entry, name=name, value=value
     ):
         raise ValueError("The recorded inputs do not match the saved result.")
-    return result, value, entry._history(name=name, value=value)
+    return result, entry._history(name=name, result=result)
 
 
 def _recover_owner(*, entry: _Pending, index: _Index, path: Path) -> None:
@@ -3299,22 +3328,23 @@ def _report_protected(folder: Path) -> bool:
 
 
 def _requests(
-    *, index: _Index, key: str, name: str, value: dict[str, Any]
+    *, data: bytes, index: _Index, origin: _Origin, value: dict[str, Any]
 ) -> list[_Producer | _Review]:
     """Carry proven originals through local changes and review replacement."""
 
+    key, name = origin.fingerprint, origin.name
     if not _has_model(name):
         return []
     active = _ACTIVE.get()
     if active is None:
         raise RuntimeError("Missing output session.")
     try:
+        result = _typed_result(data=data, name=name, value=value)
         records = answers._records(
             completed=active.completed,
             label=active.targets.get(key),
-            origin=_origin(index=index, key=key, name=name),
+            outcomes=_outcomes(origin=origin, result=result),
             previous=_previous_requests(active=active, index=index, key=key, name=name),
-            value=value,
         )
         if any(record is None for record in records):
             raise ValueError("Unproven request.")
@@ -3880,7 +3910,7 @@ def _surviving_answers(
     partial = []
     for entry in sides:
         try:
-            _, _, history = _recorded_outcomes(data=data, entry=entry, name=name)
+            _, history = _recorded_outcomes(data=data, entry=entry, name=name)
         except (
             AttributeError,
             FileNotFoundError,
@@ -3973,7 +4003,7 @@ def _target(*, key: str, label: str) -> None:
         active.targets[key] = label
 
 
-def _typed_result(*, data: bytes, name: str, value: dict[str, Any]) -> BaseModel:
+def _typed_result(*, data: bytes, name: str, value: dict[str, Any]) -> _Result:
     """Read the strict file shape for the recorded role and path."""
 
     if name == "pdf_survey.json":

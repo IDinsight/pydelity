@@ -53,7 +53,7 @@ from pydelity.translating.schemas import (
 )
 from pydelity.translating.validators import check_results, run_checks
 from pydelity.utils.answers import (
-    _outcome_hash,
+    _matching_review,
     _select_answer,
     answer_file_name,
     save_answer,
@@ -126,8 +126,6 @@ def _matches(
         record.target.name != batch._target
         or record.evidence.number != batch.number
         or record.evidence.total != batch.total
-        or record.proposal_sha256
-        != (None if review is None else _outcome_hash(file.answer))
     ):
         return False
     settings = inputs.settings
@@ -270,44 +268,29 @@ def _select[FileT: (PlainAnswerFile, TranslationAnswerFile)](  # noqa: PLR0913 -
 
     blocked = _blocked(checks=checks, exhausted=exhausted, file=file)
     shown = shown_answer(checks=checks, file=file)
-    matched = reviewer is not None and _matches(
-        batch=batch,
-        file=file,
-        record=reviewer,
-        review=shown,
-        step=step,
+    matched = _matching_review(
+        answer=file.answer,
+        check_retries=file.inputs.settings.check_retries,
+        matches=lambda record, _review: _matches(
+            batch=batch, file=file, record=record, review=shown, step=step
+        ),
+        sources=[(file, reviewer, file.verification)],
     )
 
-    def check(*, answer: _Answer, attempts: int, correction: bool) -> Sequence[_Check]:
-        """Mark only eligible originals while requiring a complete correction."""
+    def check(*, answer: _Answer, attempts: int) -> Sequence[_Check]:
+        """Require a complete correction, whatever the original can keep."""
 
-        if correction:
-            return _checks(answer=answer, attempts=attempts, correction=True, file=file)
-        if not blocked:
-            return checks
-        retained = []
-        for item in checks:
-            failures = [
-                f
-                for f in item.failures
-                if f.details.get("id") not in blocked
-                and (not f.strict or len(blocked) < len(batch.texts))
-            ]
-            retained.append(
-                item.model_copy(update={"failures": failures, "passed": not failures})
-            )
-        return retained
+        return _checks(answer=answer, attempts=attempts, correction=True, file=file)
 
     selected = _select_answer(
         check=check,
         check_retries=file.inputs.settings.check_retries,
+        checks=_unblocked(batch=batch, blocked=blocked, checks=checks),
         exhausted_strict=exhausted,
         original=file,
-        require_review=False,
-        review=file.verification,
-        review_matches=matched,
+        review=None if matched is None else matched[1],
     )
-    if selected.answer is None:
+    if selected is None:
         raise ValueError("Incomplete proof for the original wording.")
     review = selected.verification
     if review is not None and review.correction_applied:
@@ -321,6 +304,27 @@ def _select[FileT: (PlainAnswerFile, TranslationAnswerFile)](  # noqa: PLR0913 -
         original=file,
         shown=shown,
     )
+
+
+def _unblocked(
+    *, batch: PlainBatch, blocked: frozenset[str], checks: Sequence[_Check]
+) -> Sequence[_Check]:
+    """Leave out the failures of members that wait for a replacement."""
+
+    if not blocked:
+        return checks
+    retained = []
+    for item in checks:
+        failures = [
+            f
+            for f in item.failures
+            if f.details.get("id") not in blocked
+            and (not f.strict or len(blocked) < len(batch.texts))
+        ]
+        retained.append(
+            item.model_copy(update={"failures": failures, "passed": not failures})
+        )
+    return retained
 
 
 @dataclass(frozen=True, kw_only=True)

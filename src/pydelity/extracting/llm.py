@@ -30,8 +30,6 @@ from pydantic_ai.messages import CachePoint, UserContent
 from pydelity.config.schemas import ExtractionConfig
 from pydelity.errors import ExtractionError
 from pydelity.extracting.agents import (
-    _coordinate_sha256,
-    _has_coordinates,
     create_extraction_agent,
     create_verifier_agent,
 )
@@ -52,15 +50,16 @@ from pydelity.extracting.schemas import (
     TextOnlyPageAnswer,
     TextOnlyVerifierVerdict,
     VerifierVerdict,
+    _figure_decoder,
 )
 from pydelity.extracting.text_layer import PageText, guide_lines
 from pydelity.providers.factory import _decoder_proof, _run_model
 from pydelity.providers.ledger_model import LedgerModel, _page_prompt, _Picture
 from pydelity.providers.profiles import ModelChoice, _AnswerFormat, parse_model
 from pydelity.review import CheckFailure, ExtractionCheckName, ExtractionHintName
-from pydelity.utils.answers import _DecoderProof
 from pydelity.utils.check_retries import RetryRule
 from pydelity.utils.fingerprints import (
+    _DecoderProof,
     _ImagePart,
     _PageMessage,
     _Producer,
@@ -68,7 +67,6 @@ from pydelity.utils.fingerprints import (
     _Review,
     _TextPart,
     fingerprint,
-    prompt_hash,
 )
 from pydelity.utils.prompts import PromptPair
 
@@ -136,10 +134,11 @@ def _figure_proof[OutputT](
 ) -> _DecoderProof | None:
     """Withhold a figure placement if the raw coordinate check is missing."""
 
-    if not _has_coordinates(result.output):
+    rules = _figure_decoder(result.output)
+    if rules is None:
         return None
     proof = _decoder_proof(agent=agent, result=result)
-    if proof is None or proof.decoder_sha256 != _coordinate_sha256():
+    if proof is None or proof.decoder_sha256 != rules:
         raise ExtractionError("Cannot verify the figure coordinates.")._for_display()
     return proof
 
@@ -241,8 +240,6 @@ def _review_matches(
 ) -> bool:
     """Rebuild the submitted legend and compare the ordered marked copies."""
 
-    if record.proposal_sha256 != prompt_hash(answer):
-        return False
     target = _target_image(inputs=inputs, record=record)
     if target is None:
         return False

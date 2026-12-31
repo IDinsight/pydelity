@@ -78,12 +78,13 @@ from pydelity.pipeline import current as publication
 from pydelity.providers.profiles import ModelChoice, _AnswerFormat, _RequestModel
 from pydelity.providers.uploads import _UploadedPdf
 from pydelity.schema_versions import LEDGER_SCHEMA_VERSION
-from pydelity.utils.answers import _DecoderProof, _outcome_hash
 from pydelity.utils.check_retries import RetryRule
 from pydelity.utils.fingerprints import (
     _Completed,
+    _DecoderProof,
     _Evidence,
     _ImagePart,
+    _outcome_hash,
     _PageMessage,
     _RequestInputs,
     _TextPart,

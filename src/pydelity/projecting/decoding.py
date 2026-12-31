@@ -2,7 +2,6 @@
 
 # Standard Library
 import json
-import sys
 
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
@@ -29,14 +28,12 @@ from pydelity.assembling.schemas import (
     RejectedCorrection,
     _CorrectionProblem,
 )
-from pydelity.projecting.schemas import WindowAnswer, WindowVerifierVerdict
-from pydelity.providers.profiles import parse_model
-from pydelity.utils.fingerprints import (
-    JSON_DECIMAL_LIMIT,
-    canonical_json,
-    fingerprint,
-    json_decimal,
+from pydelity.projecting.schemas import (
+    WindowAnswer,
+    WindowVerifierVerdict,
+    _decoder_sha256,
 )
+from pydelity.utils.fingerprints import canonical_json, json_decimal
 
 if TYPE_CHECKING:
     # Package Library
@@ -48,18 +45,6 @@ _RETRY = (
     "Give the complete JSON object again. Use each field name only once and "
     "only finite numbers that can be written and read without rounding."
 )
-
-# Only streamed Responses requests require agreement between the deltas,
-# finished parts and completed response checked in providers/factory.py.
-OPENAI_STREAM_VERSION = 1
-
-# Projectors and reviewers need the complete text with unique decoded names
-# and numbers that survive the actual JSON writers and readers unchanged.
-PROJECTION_DECODER_VERSION = 1
-
-# A window review needs a genuine Boolean and a consistent envelope, including
-# when the correction was rejected before its value could be retained.
-PROJECTION_VERDICT_VERSION = 1
 
 
 @runtime_checkable
@@ -183,21 +168,6 @@ def _decode(
     return value
 
 
-def _decoder_sha256(*, stream_version: int | None, verifier: bool) -> str:
-    """Identify just the checks applicable to a particular projection output."""
-
-    rules = {
-        "finite_limit": str(JSON_DECIMAL_LIMIT),
-        "integer_digits": sys.get_int_max_str_digits(),
-        "projection_decoder_version": PROJECTION_DECODER_VERSION,
-    }
-    if stream_version is not None:
-        rules["openai_stream_version"] = stream_version
-    if verifier:
-        rules["projection_verdict_version"] = PROJECTION_VERDICT_VERSION
-    return fingerprint(rules)
-
-
 def _fields(pairs: _Members, *, location: str) -> dict[str, object]:
     """Check decoded names before a second occurrence can replace the first."""
 
@@ -254,17 +224,6 @@ def _value(raw: object, *, location: str) -> JsonValue:
     if raw is None or isinstance(raw, str | bool):
         return raw
     raise ValueError("Unexpected JSON token.")
-
-
-def _window_decoder(model: str, *, streamed: bool, verifier: bool) -> str:
-    """Return the checks required for this role and actual response mode."""
-
-    version = (
-        OPENAI_STREAM_VERSION
-        if streamed and parse_model(model).provider == "openai"
-        else None
-    )
-    return _decoder_sha256(stream_version=version, verifier=verifier)
 
 
 class ProjectionOutput(AbstractCapability[None]):
