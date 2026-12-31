@@ -86,7 +86,6 @@ from pydelity.projecting.places import (
     Place,
     Window,
     identifying_places,
-    local_places,
     whitespace_free_form,
 )
 from pydelity.projecting.positions import _Passage, resolve_text
@@ -97,7 +96,7 @@ from pydelity.projecting.prompts import (
     object_node,
     support_property,
 )
-from pydelity.projecting.support import contributions
+from pydelity.projecting.support import Contributions, contributions
 from pydelity.proposing.validators import (
     escape,
     key_fields,
@@ -682,6 +681,60 @@ class Problem:
     schema_path: str
     strict: bool
     text: str
+
+
+@dataclass(frozen=True)
+class ResolvedAnswer:
+    """One answer to a window, with the printed text each part of it came from.
+
+    The checks, the ``window_uncited`` issue and the merge all read this. If each found
+    the sources again, one could accept a quote that another credits elsewhere.
+
+    Attributes
+    ----------
+    cite
+        The citation property's name.
+    given
+        The answer's own attributions, checked.
+    places
+        The places the window shows, by reference.
+    support
+        The attribution property's name.
+    value
+        The answer's ``value``.
+    walk
+        What walking the value with the domain schema found.
+    window
+        The window.
+    """
+
+    cite: str
+    given: Contributions
+    places: Mapping[str, Place]
+    support: str
+    value: JsonValue
+    walk: AnswerWalk
+    window: Window
+
+    def cites_window(self) -> bool:
+        """Tell whether it names one of the window's own units or a part of one.
+
+        Returns
+        -------
+        bool
+            Whether a citation, copy, quote or valid attribution names such a place. A
+            place the window shows only as context does not count.
+        """
+
+        units = set(self.window.units)
+        named = chain(
+            (key for found in self.walk.cited.values() for key in found.places),
+            (part.place for parts in self.given.values.values() for part in parts),
+        )
+        return any(
+            key in self.places and not units.isdisjoint((key, *self.places[key].within))
+            for key in named
+        )
 
 
 def _admits(
@@ -2421,6 +2474,51 @@ def empty_values(value: JsonValue, *, schema: _Node) -> list[EmptyValue]:
     ]
 
 
+def resolve_answer(
+    value: JsonValue,
+    *,
+    places: Mapping[str, Place],
+    schema: _Node,
+    styles: bool,
+    window: Window,
+) -> ResolvedAnswer:
+    """Find the sources of an answer's copies, quotes, citations and attributions.
+
+    Parameters
+    ----------
+    value
+        The answer's ``value``: the domain's root object, or ``None`` when nothing
+        in the window fills the schema.
+    places
+        The places the window shows, by reference, from `local_places`.
+    schema
+        The domain schema in use.
+    styles
+        Whether quotes keep the styles of the characters they match.
+    window
+        The window the answer fills.
+
+    Returns
+    -------
+    ResolvedAnswer
+        The answer with its sources.
+    """
+
+    cite, support = citation_property(schema), support_property(schema)
+    walk = walk_answer(
+        value, places=places, schema=schema, styles=styles, window=window
+    )
+    return ResolvedAnswer(
+        cite=cite,
+        given=contributions(walk, cite=cite, name=support, places=places),
+        places=places,
+        support=support,
+        value=value,
+        walk=walk,
+        window=window,
+    )
+
+
 def retry_message(failures: Mapping[ProjectionCheckName, list[CheckFailure]]) -> str:
     """Write the message that sends an answer back to the model.
 
@@ -2445,25 +2543,17 @@ def retry_message(failures: Mapping[ProjectionCheckName, list[CheckFailure]]) ->
 
 
 def run_projection_checks(
-    value: JsonValue,
-    *,
-    places: Mapping[str, Place],
-    schema: _Node,
-    window: Window,
+    answer: ResolvedAnswer, *, places: Mapping[str, Place]
 ) -> dict[ProjectionCheckName, list[CheckFailure]]:
     """Run every check on a window's answer, in order.
 
     Parameters
     ----------
-    value
-        The answer's ``value``: the domain's root object, or ``None`` when nothing
-        in the window fills the schema, which passes every check.
+    answer
+        The answer and its sources, from `resolve_answer`. An answer that fills
+        nothing passes every check.
     places
         Every place of ``document.json``, by reference, from `document_places`.
-    schema
-        The domain schema in use.
-    window
-        The window the answer fills.
 
     Returns
     -------
@@ -2472,13 +2562,9 @@ def run_projection_checks(
         check that passed.
     """
 
-    cite = citation_property(schema)
-    allowed = local_places(places=places, window=window)
-    walk = walk_answer(places=allowed, schema=schema, value=value, window=window)
+    allowed, walk, window = answer.places, answer.walk, answer.window
+    attributes = answer.given
     cited = list(walk.cited.values())
-    attributes = contributions(
-        walk, cite=cite, infer=False, name=support_property(schema), places=allowed
-    )
     verbatim = [
         (found, _verbatim_problem(found, places=allowed))
         for found in cited
@@ -2529,7 +2615,7 @@ def run_projection_checks(
             _failure(
                 "citations",
                 "the object cites no place. List the places its values come from in "
-                f"{json_line(cite)}",
+                f"{json_line(answer.cite)}",
                 pointer=found.pointer,
                 window=window.id,
             )
@@ -2605,10 +2691,10 @@ def validate_value(value: JsonValue, *, schema: _Node) -> AnswerWalk:
 def walk_answer(
     value: JsonValue,
     *,
-    places: Mapping[str, Place] | None = None,
+    places: Mapping[str, Place],
     schema: _Node,
-    styles: bool = False,
-    window: Window | None = None,
+    styles: bool,
+    window: Window,
 ) -> AnswerWalk:
     """Walk a window's answer with the domain schema in use, as the checks see it.
 
@@ -2618,7 +2704,7 @@ def walk_answer(
         The answer's ``value`` in the answer form; ``None`` when nothing in the
         window fills the schema, which finds nothing.
     places
-        Only places visible to this window. Omit for a structural walk.
+        Only places visible to this window.
     schema
         The domain schema in use.
     styles
@@ -2659,11 +2745,8 @@ def walk_answer(
         return walk
 
     walk = evaluate(frozenset())
-    if places is None:
-        return walk.result()
-
     identifying = _identify(places=places, styles=styles, walk=walk)
-    if window is not None and walk.partial:
+    if walk.partial:
         local = _local_records(
             identifying=identifying, places=places, walk=walk, window=window
         )

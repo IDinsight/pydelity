@@ -45,8 +45,10 @@ import re
 import unicodedata
 
 from collections import Counter
-from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
+from functools import cached_property
+from typing import Any
 
 # Package Library
 from pydelity.assembling.chains import _Ancestry, _BoxPath
@@ -269,6 +271,12 @@ class Place:
     readings: tuple[UnitReading, ...] = ()
     sources: tuple[Source, ...] = ()
 
+    @cached_property
+    def _found(self) -> dict[Callable[["Place"], Any], Any]:
+        """Keep what `once` found, for as long as the place itself is used."""
+
+        return {}
+
     @property
     def chars(self) -> int:
         """How many printed characters the place holds, its line breaks left out."""
@@ -291,6 +299,27 @@ class Place:
             # A child has its own origin, but still occupies space in the parent.
             yield part, offset if part.leaf == self.id else 0
             offset += len(part.text.text) + 1
+
+    def once[Found](self, find: Callable[["Place"], Found]) -> Found:
+        """Give what a function finds in this place, calling it only the first time.
+
+        Many values are compared with the same place. The places are made again for
+        each projection, so nothing found here reaches a later one.
+
+        Parameters
+        ----------
+        find
+            A function defined at module level. No caller may change its result.
+
+        Returns
+        -------
+        Found
+            Its result for this place.
+        """
+
+        if find not in self._found:
+            self._found[find] = find(self)
+        return self._found[find]
 
     @property
     def text(self) -> str:

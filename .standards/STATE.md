@@ -12,8 +12,11 @@
 `.standards/docs/scope/simplify-pydelity-architectural-20261231T122338Z-d32f8ca1.md`
 `Architecture`:
 `.standards/docs/specs/simplify-pydelity-architectural-20261231T122338Z-d32f8ca1.md`
-`Development`: `NONE` `PromotionReason`: `NONE` `AuditTarget`: `NONE`
-`BlockedOn`: `NONE` `PendingVerificationCadence`: `NONE` `UserStyle`: `tony.md`
+`Development`:
+`.standards/docs/development/simplify-pydelity-architectural-20261231T122338Z-d32f8ca1.md`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
+`DEV-002 is done. Continue with DEV-003 (decide what a page displays in one place)?`
+`PendingVerificationCadence`: `NONE` `UserStyle`: `tony.md`
 
 `BaselineReconciliation`: `NONE`
 
@@ -26,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `RESUME` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
-`The design incorporates the four approved verdict rules. Development can start planning. No downstream work needs a rerun.`
+`The integrated review found no further design changes necessary. Developer can plan without downstream reruns.`
 
 ## Recovery
 

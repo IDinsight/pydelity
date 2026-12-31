@@ -1,0 +1,573 @@
+<!-- STANDARDS
+Artifact: DEVELOPMENT
+Cycle: simplify-pydelity-architectural-20261231T122338Z-d32f8ca1
+-->
+
+# Development Plan
+
+`Cycle`: `simplify-pydelity-architectural-20261231T122338Z-d32f8ca1` `Mode`:
+`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
+`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
+`Current Increment`: `NONE`
+
+## Implementation Contract
+
+- `Scope`:
+  `.standards/docs/scope/simplify-pydelity-architectural-20261231T122338Z-d32f8ca1.md`
+- `Architecture`:
+  `.standards/docs/specs/simplify-pydelity-architectural-20261231T122338Z-d32f8ca1.md`
+- `Request`: Simplify pydelity after 0.11.0 while keeping its guarantees, and
+  apply the four approved page-break rules. The eight listed trade-offs stay
+  unapproved.
+
+## Build Steps
+
+### DEV-001 — Compare the working copy with 0.11.0 offline
+
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`: `AC-012`, `AC-013`,
+`AC-014`, `AC-023`
+
+**Goal**
+
+One command runs 0.11.0 and the working copy on the same fixtures with the same
+stand-in answers and reports every difference. Later steps use it to show that
+nothing else changed.
+
+**Affected Area**
+
+`.cache/release_comparison/`, which git ignores. It holds the source of
+`86e174a` from `git archive`, the comparison script and its results. The script
+reuses `tests/fixtures/mock_providers.py`, the fixture PDFs and their canned
+answers. No shipped file changes.
+
+**Expected Outcome**
+
+- Compares published files, review lists, errors and summaries, and each
+  request's content and order on Anthropic, Google and OpenAI. Run IDs, times
+  and paths are normalized. Nothing else is.
+- Covers full, standalone, `document_only`, estimate, load, unchanged rerun,
+  changed setting, verification on and off, failed correction, exhausted retry,
+  pause and refused budget.
+- Reports `current.json` rewrites and bytes, all bytes written, page
+  measurements and renders, answer walks and paired timings on blank 5, 20 and
+  40 page runs.
+- Reports code lines, the largest import cycle, private names shared across
+  modules, function-local imports and session fields, using the audit's counting
+  rules. Reproduces the audit's 57,831 lines, 53 modules, 341 names, 12 imports
+  and 51 fields on 0.11.0, or records why a number differs.
+- Recovery cases use made-up PDFs and stand-ins only.
+
+**Self-Check**
+
+Run it on the unchanged working copy and get no difference. Plant one change in
+a scratch copy for each compared output and confirm it is reported.
+
+Results on 2026-12-31, run from the repository root:
+
+- `.venv/bin/python .cache/release_comparison/compare.py behavior` gave "No
+  difference" over 794 tests and cases, 1,459 public calls, 5,310 requests,
+  39,781 files and 568 loaded folders. It took about 5 minutes for both
+  versions.
+- 13 changes planted in a scratch copy were each reported: request text, sent
+  image, request order, a request paid again, budget error, spending warning,
+  estimate text, recorded cost, a page file, `report.html`, a file not written,
+  a load that fails and command output.
+- `compare.py code` reproduces 57,831 code lines, a cycle of 53 modules, 12
+  imports inside functions and 51 session fields. It counts 340 private names,
+  not 341, because it leaves out `__version__`, which `cli.py` may import.
+- `compare.py resources` gave the same counts for both versions. `current.json`
+  is written 60, 180 and 340 times (0.8, 8.9 and 32.8 MB) on 5, 20 and 40 blank
+  pages. The scan walks its answer 4 times, then 3 on a rerun and 3 on a load.
+  Paired times on 20 pages differed by at most 3% (first run 8.7 s, rerun 1.7 s,
+  load 0.2 s).
+- `.venv/bin/python -m pytest -p no:cacheprovider -n 10 -q tests` gave 728
+  passed. The extracted source is identical to `src/pydelity`.
+
+Limits:
+
+- Run IDs, times, paths, ports, upload IDs, attempt IDs and the IDs PyMuPDF puts
+  in PDFs it writes are fixed or replaced. The order of ledger rows from
+  concurrent requests and of keys in `current.json` is ignored. Every encrypted
+  PDF is recorded as the same marker.
+- The order of requests about different pages or breaks is compared only in the
+  26 cases that send one request at a time.
+- `tests/examples` and `tests/pydelity/test_package.py` start their own
+  processes, and two tests let threads race for the first request:
+  `test_two_async_surveys_on_different_folders_run_in_one_loop` and
+  `test_break_requests_sent_at_once_are_held_to_max_cost_together`. The
+  comparison leaves them out. They still run in the test suite.
+- A time difference under about 3% is noise.
+
+**Implementation Notes**
+
+`PYTHONPATH` pointing at the extracted source makes `.venv/bin/python` import
+0.11.0. `just clean` deletes `.cache/`, including the script. The records of
+0.11.0 are kept until a test, a case, the recorder, `uv.lock` or an example
+changes. Pass test names to compare only those, `--ignore NAME` for a file whose
+layout changes on purpose, and `--source DIR` for another copy.
+
+### DEV-002 — Resolve each projection answer once
+
+`Status`: `DONE` `Depends On`: `DEV-001` `Acceptance`: `AC-008`, `AC-011`,
+`AC-013`, `AC-019`
+
+**Goal**
+
+Checks, `window_uncited` and the merge share one resolved answer, and matching
+computes each place's words, numbers and marks once.
+
+**Affected Area**
+
+`projecting/validators.py`, `projecting/projection.py`, `projecting/merging.py`,
+`projecting/support.py`, `projecting/positions.py`, `projecting/llm.py`,
+`projecting/places.py`.
+
+**Expected Outcome**
+
+- One `AnswerWalk` per distinct answer, with its own walk for a correction. The
+  extra walk and attribution pass for `window_uncited` are gone.
+- Every row of the coverage table in context section 3 still prevents its
+  incorrect result. Each remaining special case has a comment naming it.
+- `domain.json`, `domain_coverage.json`, issues and request counts match 0.11.0.
+
+**Self-Check**
+
+`tests/pydelity/projecting`, doctests of the changed modules and the comparison.
+Also compare both versions on seeded made-up documents with split words,
+repeated quotes, signs, decimals, marks, conflicts and explicit `$supports`,
+since the suite covers little of this code. `just lint-python`.
+
+Results on 2026-12-31, run from the repository root:
+
+- `.venv/bin/python .cache/release_comparison/compare.py behavior` gave "No
+  difference" over 794 tests and cases, 1,459 public calls, 5,310 requests,
+  39,781 files and 568 loaded folders.
+- `.venv/bin/python .cache/release_comparison/documents.py --count 4000` gave
+  "No difference", as did `--first 4000` and `--first 8000`. The documents reach
+  99% of `support.py` and `positions.py`, 93% of `merging.py` and 91% of
+  `validators.py`. They never reach the branch of `_uncertain_positions` that
+  drops excess characters, so `final_support` was called directly with 40,000
+  random quotes and claims. The branch dropped characters 631 times, with the
+  same result in both versions.
+- Of 8 mistakes planted in the changed code, the documents caught 7. The eighth
+  treated near-equal answers as one, which they never produce. A direct check
+  keeps answers apart that differ in property order or in `1`, `1.0`, `true` and
+  `"1"`.
+- `compare.py resources`: on the scan, `walk_answer` runs once on a first run, a
+  rerun and a load, instead of 4, 3 and 3 times, and `contributions` once
+  instead of 3, 2 and 2. Page passes, renders and writes are unchanged, and
+  paired times on 20 pages differ by at most 3%. `cost_state.json` differs by up
+  to 23 bytes in a total of 9.8 MB, because its size varies between runs of the
+  same version.
+- Checking and merging 400 made-up documents took 7.7 to 8.0 s, against 10.7 to
+  11.0 s for 0.11.0, over three alternating runs.
+- `compare.py code`: 57,864 code lines against 57,831, and 102,575 lines against
+  102,391. The coupling figures are unchanged.
+- `tests/pydelity/projecting` and the 17 doctests of `projecting` passed.
+  `.venv/bin/python -m pytest -p no:cacheprovider -n 10 -q tests` gave 728
+  passed. Ruff, ty and interrogate, the tools `just lint-python` runs, passed
+  from `.venv`. The recipe itself could not run because the sandbox blocks uv's
+  cache folder.
+
+**Implementation Notes**
+
+- `WindowRequest.resolve` keeps one `ResolvedAnswer` per distinct value, and
+  `checks`, `_window_uncited` and `merge_answers` read it. The walk's styles and
+  window settings never change what the merge reads from it.
+- `Place.once` keeps what matching finds in a place, and `_Reading` finds a
+  text's words, numbers and marks once. Places are made for each projection. A
+  module-level cache was rejected because the design lets separate calls share
+  no in-memory results.
+- This step adds 33 code lines. It removes repeated work, not code.
+- `documents.py` and its two templates are in `.cache/release_comparison/`.
+
+### DEV-003 — Decide what a page displays in one place
+
+`Status`: `PENDING` `Depends On`: `DEV-001` `Acceptance`: `AC-007`, `AC-011`,
+`AC-018`
+
+**Goal**
+
+Text, fields and graphics share the same clip, mask, opacity and error handling
+in `utils/visibility.py`. Decisions that catch different hidden content stay
+separate.
+
+**Affected Area**
+
+`utils/visibility.py` and its consumers `surveying/probe.py` and
+`extracting/text_layer.py`.
+
+**Expected Outcome**
+
+- One implementation of the shared paint state and of callback failures.
+- The glyph, field and graphics tests, the five-point cover test, the resolution
+  retry and the limits remain, each with a comment on what it catches.
+- A failed measurement withholds the same evidence as in 0.11.0. A failed text
+  pass never falls back to the raw text layer or its counts.
+
+**Self-Check**
+
+`tests/pydelity/utils/test_visibility.py`, `surveying/test_probe.py`,
+`extracting/`, doctests and the comparison. Compare visible blocks, controls and
+graphics between versions on every fixture page and on made-up PDFs covering
+covered text and controls, white on white, soft masks, image and text clips,
+shading, tiles, hidden layers and forced failures. `just lint-python`.
+
+### DEV-004 — Measure and render each page once per call
+
+`Status`: `PENDING` `Depends On`: `DEV-003` `Acceptance`: `AC-007`, `AC-018`,
+`AC-023`
+
+**Goal**
+
+One call keeps a page measurement or encoded image for as long as a later
+request needs it, instead of making it again.
+
+**Affected Area**
+
+`extracting/rendering.py` (`PdfWorker`), `utils/pdf.py`, `surveying/probe.py`,
+`extracting/`, `verifying/verification.py`, `assembling/assembly.py`, and the
+places in `pipeline/runner.py` that open workers.
+
+**Expected Outcome**
+
+- The runner opens one worker for the call and passes it to each step.
+- The survey, extraction, page breaks and joins share matching measurements and
+  views. A lookup and its computation happen in one worker call, so two requests
+  cannot both miss.
+- Images are released after their last use. A supplement still needs permission
+  for its own page. Nothing new is written to disk.
+- Canceling one call doesn't expose another worker's MuPDF messages.
+
+**Self-Check**
+
+`tests/pydelity/extracting`, `verifying`, `assembling`, `test_api.py` and the
+comparison. Page passes and renders must fall, and image bytes and requests must
+match. Check overlapping and canceled calls and record peak memory at 40 pages.
+`just lint-python`.
+
+### DEV-005 — Give saved answers one selection rule
+
+`Status`: `PENDING` `Depends On`: `DEV-001` `Acceptance`: `AC-005`, `AC-009`,
+`AC-011`, `AC-016`
+
+**Goal**
+
+`utils/answers.py` chooses among answers the steps hand it, without importing a
+step or guessing the kind of answer from a file name.
+
+**Affected Area**
+
+`utils/fingerprints.py` (request data, proof types, outcome hashing),
+`utils/answers.py`, `utils/check_retries.py` (failure identity and disposition),
+`providers/ledger_model.py`, and the `llm.py`, `agents.py` and `schemas.py`
+modules of the steps.
+
+**Expected Outcome**
+
+- Steps supply typed outcomes and evidence in request order. `_file_outcomes`,
+  the eight step branches in `_compatibility` and the decoder's local import are
+  gone.
+- One rule covers matching a request, accepting a correction, matching a review
+  and reusing an exhausted strict failure.
+- The files on disk don't change yet.
+
+**Self-Check**
+
+`tests/pydelity/utils`, `providers`, `test_context_window.py`, the reuse tests
+of each step and the comparison. Edit saved answers to have missing, extra,
+reordered and misbound proof, a new strict failure and an exhausted one, and
+compare both versions' decisions. `just lint-python`.
+
+**Implementation Notes**
+
+Nothing new to see when this is done. The comparison's rerun cases exercise it,
+and its first visible effect is in `DEV-007`.
+
+### DEV-006 — Identify requests and growth reasons by type
+
+`Status`: `PENDING` `Depends On`: `DEV-005` `Acceptance`: `AC-010`, `AC-014`,
+`AC-020`
+
+**Goal**
+
+A planned request is named by its step, agent and typed target. Text shown to
+users is written from those values and never read back.
+
+**Affected Area**
+
+`costs/schemas.py`, `costs/budget.py`, `providers/ledger_model.py`, and the
+callers in `surveying/`, `assembling/` and `pipeline/runner.py`.
+
+**Expected Outcome**
+
+- `_CHAIN_WINDOWS`, `_SURVEY_RANGES`, `_PDF_TRANSPORT`, `_TEXT_FALLBACK` and
+  `_JOINED_PLAIN` no longer act as identifiers, and no code parses
+  `", page indexes "`.
+- Estimates, prompts for approval, `cost.jsonl` targets and errors read as they
+  do today.
+
+**Self-Check**
+
+`tests/pydelity/costs`, `providers`, `test_context_window.py`, `test_cli.py` and
+the comparison, including split survey ranges, split chain windows and
+PDF-to-text fallback. `just lint-python`.
+
+### DEV-007 — Read a page-break verdict one way
+
+`Status`: `PENDING` `Depends On`: `DEV-004`, `DEV-005` `Acceptance`: `AC-009`,
+`AC-011`, `AC-013`, `AC-015`, `AC-016`, `AC-021`, `AC-022`
+
+**Goal**
+
+Judging, saved answers, arbitration and assembly use the same reading of markers
+and box links, with the four approved rules.
+
+**Affected Area**
+
+`verifying/validators.py` (owns the shared reading),
+`verifying/verification.py`, `verifying/llm.py`, `assembling/chains.py`,
+`assembling/assembly.py`, `assembling/replay.py`.
+
+**Expected Outcome**
+
+- A marker with only a row or only a cell fails `ids` strictly. If it remains,
+  only the marker is skipped. The whole-row search is gone.
+- A furniture table paired with a container fails `furniture` strictly and is
+  never linked, whatever `keep_page_furniture` says.
+- Two containers under `mismatched_boxes` fail `ids` strictly. If they remain
+  and are unambiguous, the boxes join, their text doesn't, and the failure stays
+  listed.
+- Repeated identical links apply once. Every link touching an endpoint with
+  several partners is skipped, in any order. Independent links survive.
+- Skipped values are listed as `verdict_not_applied` with their source.
+- The second marker and box implementation in `chains.py` is gone. Page breaks
+  select saved answers and build estimates from the same decision.
+
+**Self-Check**
+
+`tests/pydelity/verifying`, `assembling` and the comparison. Every difference
+must trace to one of the four rules. Run each rule on fresh and saved answers,
+before and after retries run out, with both `keep_page_furniture` settings and
+links in different orders. `just lint-python`.
+
+**Implementation Notes**
+
+The only step meant to change results. In real use it can send extra requests
+for answers that newly fail. A saved 0.11.0 answer that now fails is asked for
+again.
+
+### DEV-008 — Decide survey and page work once
+
+`Status`: `PENDING` `Depends On`: `DEV-004`, `DEV-005`, `DEV-006` `Acceptance`:
+`AC-009`, `AC-011`, `AC-015`, `AC-016`, `AC-018`
+
+**Goal**
+
+The survey and page extraction each make one decision per input about what to
+reuse, rebuild or request. Estimates, runs and reruns use it.
+
+**Affected Area**
+
+`surveying/survey.py`, `surveying/llm.py`, `surveying/facts.py`,
+`extracting/extraction.py`, `extracting/agents.py`, and their estimators in
+`pipeline/runner.py`.
+
+**Expected Outcome**
+
+- The planner returns the selected answers with their proof, the local work and
+  the outstanding requests. The step doesn't look them up again.
+- Survey ranges, clipped proposals, corrections, crops and unselected pages
+  behave as in 0.11.0.
+
+**Self-Check**
+
+`tests/pydelity/surveying`, `extracting`, `test_context_window.py` and the
+comparison, including changed settings, verification turned on, a missing or
+edited crop and a page selection. `just lint-python`.
+
+### DEV-009 — Decide joins and text work once
+
+`Status`: `PENDING` `Depends On`: `DEV-006`, `DEV-007` `Acceptance`: `AC-009`,
+`AC-011`, `AC-015`, `AC-016`
+
+**Goal**
+
+Arbitration, chains, outline, plain versions and translations follow the same
+pattern as `DEV-008`.
+
+**Affected Area**
+
+`assembling/assembly.py`, `assembling/replay.py`, `assembling/llm.py`,
+`assembling/wording.py`, `translating/translation.py`, and their estimators in
+`pipeline/runner.py`.
+
+**Expected Outcome**
+
+- Compatible chain windows, partly usable batches and matching reviews are kept.
+  Only outstanding texts are batched, in first-use order.
+- Agent setup, retry order and result building are written once where these
+  steps don't need to differ.
+
+**Self-Check**
+
+`tests/pydelity/assembling`, `translating`, `test_context_window.py` and the
+comparison, including interrupted chains, changed batches, two languages and
+styled text. `just lint-python`.
+
+### DEV-010 — Decide schema and projection work once
+
+`Status`: `PENDING` `Depends On`: `DEV-002`, `DEV-005`, `DEV-006` `Acceptance`:
+`AC-009`, `AC-011`, `AC-015`, `AC-016`, `AC-017`, `AC-019`
+
+**Goal**
+
+Schema proposal and projection follow the same pattern. `domain_schema.py`
+decides once whether the schema is supplied, edited or generated.
+
+**Affected Area**
+
+`proposing/domain_schema.py`, `proposing/llm.py`, `projecting/projection.py`,
+`projecting/llm.py`, and their estimators in `pipeline/runner.py`.
+
+**Expected Outcome**
+
+- The schema source is settled before any request that needs it. An edited
+  proposal survives a pause, a failure and a resume, and is told apart from
+  another PDF's proposal.
+- Domain and coverage are rebuilt once from the selected answers.
+
+**Self-Check**
+
+`tests/pydelity/proposing`, `projecting`, `test_cli.py` and the comparison,
+including an edited, reformatted, foreign, damaged and supplied schema, with and
+without overwrite. `just lint-python`.
+
+### DEV-011 — Keep one plan and one spending history
+
+`Status`: `PENDING` `Depends On`: `DEV-008`, `DEV-009`, `DEV-010` `Acceptance`:
+`AC-010`, `AC-011`, `AC-014`, `AC-020`
+
+**Goal**
+
+One private plan covers approval, reservations and remaining work. One
+reconciled history supplies every total.
+
+**Affected Area**
+
+`costs/budget.py`, `costs/accounting.py`, `costs/ledger.py`,
+`providers/ledger_model.py`, `providers/uploads.py`, `pipeline/runner.py`, and
+the cost figures in `api.py` and `report/`.
+
+**Expected Outcome**
+
+- The runner passes the guard and journal to the sender. A request is compared
+  with its approval once per send, and each immutable part is hashed once.
+- Lost, torn, restored and edited records lead to the same amounts, gaps,
+  warnings and errors as in 0.11.0. Private forms that differ but give the same
+  published result are merged.
+- `Ledger.spent_usd`, `Ledger.unpriced_requests`, the separate charge list and
+  the global ledger lock are gone.
+
+**Self-Check**
+
+`tests/pydelity/costs`, `providers`, `assembling/test_reruns.py`, `test_cli.py`
+and the comparison. Damage made-up folders in each way listed in context section
+5 and compare both versions. Check cancellation, interrupted streams, unpriced
+replies, a failed journal write and nested splits. `just lint-python`.
+
+### DEV-012 — Replace the folder index and the open-run session
+
+`Status`: `PENDING` `Depends On`: `DEV-011` `Acceptance`: `AC-004`, `AC-005`,
+`AC-006`, `AC-009`, `AC-011`, `AC-013`, `AC-015`, `AC-017`, `AC-018`, `AC-023`
+
+**Goal**
+
+`pipeline/current.py` owns bytes and publication only. The runner orders the
+steps and passes each what it needs. `load`, estimates and runs use the same
+step decisions.
+
+**Affected Area**
+
+`pipeline/current.py`, `pipeline/runner.py`, `utils/files.py`,
+`utils/answers.py`, `utils/pdf.py`, `api.py`, `report/`, and every module that
+imports `pipeline.current`.
+
+**Expected Outcome**
+
+- `current.json` holds only `pdf_sha256`, `recover_obscured`, `owned_files`,
+  `outputs` and `pending_writes`. A 0.11.0 folder is refused with an error that
+  says to use a new folder.
+- A replacement saves the index at most twice, identical bytes once, and an
+  unchanged index never.
+- `_Session`, its context variable, plan caches, repeated rereads and the
+  separate `_load_*` checks are gone. `answer_file_name` lives in
+  `utils/files.py`. No step is imported by shared code.
+- A process killed at any write leaves the old or the new result, never a mix,
+  and keeps every paid answer 0.11.0 keeps.
+- The PDF, supplied schemas and files pydelity didn't write stay untouched.
+
+**Self-Check**
+
+The full suite, doctests and the comparison without `current.json`. Kill a
+made-up run at each write, flush, rename and index save, then again during
+recovery. Edit saved files into valid but wrong content and swap in results of
+another PDF or permission. Check links and aliases. Confirm rewrites, bytes and
+timings don't rise. `just lint-python`.
+
+**Implementation Notes**
+
+By far the largest step. The design allows no version that reads both layouts,
+so it can't be split into parts that each work.
+
+### DEV-013 — Remove what is left over and measure the result
+
+`Status`: `PENDING` `Depends On`: `DEV-012` `Acceptance`: `AC-005`, `AC-006`,
+`AC-010`, `AC-011`, `AC-012`, `AC-013`, `AC-014`, `AC-021`, `AC-023`, `AC-025`
+
+**Goal**
+
+Remaining duplication and unused code are gone, and the result is measured
+against 0.11.0.
+
+**Affected Area**
+
+All of `src/pydelity/`, plus `scripts/generate_reference_docs.py` where it
+imports something that moved.
+
+**Expected Outcome**
+
+- No import cycle, function-local import or cross-module private call remains
+  without a recorded reason.
+- Each special case in the audited areas has a comment naming the wrong result
+  it prevents.
+- The plan records before and after figures for code, saved and session state,
+  coupling, repeated work and time. Any area that didn't improve has its reason.
+
+**Self-Check**
+
+Python 3.13 and 3.14 suites, `just test`, `just lint-python`, `just build`,
+`scripts/smoke_installed_wheel.py`, `just docs-build` on the current pages and
+the full comparison. Windows can only be checked in CI after the user pushes.
+
+## Plan Notes
+
+- Project references: `NONE`.
+- Baseline on 2026-12-31 before any change, at `2828d50` with the two
+  uncommitted workflow records:
+  `.venv/bin/python -m pytest -p no:cacheprovider -n 6 -q tests` from the
+  repository root gave 728 passed in 107.70 s.
+- Every step also runs the full test suite and records the result.
+- Formal tests belong to Tester. If an approved change breaks an existing test,
+  record the test and the reason here and leave it unedited. Any other failing
+  test is a defect in the step.
+- The suite covers parts of `support.py`, `accounting.py` and `ledger.py`
+  poorly, so passing tests alone don't complete the steps that change them.
+- Outside this plan: `AC-001` to `AC-003` are met by the design. `AC-024`
+  belongs to Tester. `AC-026` needs the user's approval of documents and spend.
+  `AC-027`, including the generated reference pages, belongs to Documenter.
+- Approving this plan also approves the folder name
+  `.cache/release_comparison/`. No other new setting, option, field, hint,
+  review issue, file or folder name is planned. Ask before adding one.
+- No step sends a live request, commits, or touches `data/` or
+  `pydelity-output/`.

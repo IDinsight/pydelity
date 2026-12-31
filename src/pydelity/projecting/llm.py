@@ -12,8 +12,10 @@ The verifier's correction is used only when it passes every check.
 """
 
 # Standard Library
+import json
+
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 # Third Party Library
 from pydantic import JsonValue
@@ -35,14 +37,19 @@ from pydelity.projecting.agents import (
     window_label,
 )
 from pydelity.projecting.decoding import _RejectedVerdict
-from pydelity.projecting.places import Place, Window
+from pydelity.projecting.places import Place, Window, local_places
 from pydelity.projecting.schemas import (
     SentBackAnswer,
     WindowAnswer,
     WindowInputs,
     WindowVerifierVerdict,
 )
-from pydelity.projecting.validators import check_results, run_projection_checks
+from pydelity.projecting.validators import (
+    ResolvedAnswer,
+    check_results,
+    resolve_answer,
+    run_projection_checks,
+)
 from pydelity.providers.factory import _decoder_proof
 from pydelity.providers.ledger_model import _plan_request, _Signature
 from pydelity.providers.profiles import _AnswerFormat, parse_model
@@ -112,6 +119,8 @@ class WindowRequest:
         window's text, starting ``Projection window <window id>.``.
     schema
         The domain schema in use.
+    styles
+        Whether quotes keep the styles of the characters they match.
     verifier_instructions
         The verifier's instructions, with the user's and the answer form, the same
         for every window of a run.
@@ -123,8 +132,12 @@ class WindowRequest:
     places: Mapping[str, Place]
     prompts: PromptPair
     schema: Mapping[str, JsonValue]
+    styles: bool
     verifier_instructions: str
     window: Window
+    _resolved: dict[str, ResolvedAnswer] = field(
+        compare=False, default_factory=dict, init=False, repr=False
+    )
 
     def _content(self, review: str | None) -> list[UserContent]:
         """Keep the complete window and the optional review in dispatch order."""
@@ -186,12 +199,33 @@ class WindowRequest:
             Each check's failures, in the order the checks run.
         """
 
-        return run_projection_checks(
-            value,
-            places=self.places,
-            schema=self.schema,
-            window=self.window,
-        )
+        return run_projection_checks(self.resolve(value), places=self.places)
+
+    def resolve(self, value: JsonValue) -> ResolvedAnswer:
+        """Find an answer's sources once, for its checks and for the merge.
+
+        Parameters
+        ----------
+        value
+            The answer's ``value``.
+
+        Returns
+        -------
+        ResolvedAnswer
+            The answer with its sources. A retried or corrected answer has its own.
+        """
+
+        # The text keeps the order of properties and tells 1 from 1.0 and true.
+        key = json.dumps(value)
+        if key not in self._resolved:
+            self._resolved[key] = resolve_answer(
+                value,
+                places=local_places(self.window, places=self.places),
+                schema=self.schema,
+                styles=self.styles,
+                window=self.window,
+            )
+        return self._resolved[key]
 
 
 @dataclass(frozen=True)

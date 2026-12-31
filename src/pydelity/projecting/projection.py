@@ -83,9 +83,7 @@ from pydelity.projecting.merging import (
 from pydelity.projecting.places import (
     Place,
     Placement,
-    Window,
     document_places,
-    local_places,
     make_windows,
     place_furniture,
     place_units,
@@ -95,7 +93,6 @@ from pydelity.projecting.prompts import (
     answer_form,
     citation_property,
     projector_instructions,
-    support_property,
     verifier_instructions,
     window_request,
 )
@@ -110,8 +107,7 @@ from pydelity.projecting.schemas import (
     WindowInputs,
     WindowVerifierVerdict,
 )
-from pydelity.projecting.support import contributions
-from pydelity.projecting.validators import check_results, walk_answer
+from pydelity.projecting.validators import ResolvedAnswer, check_results
 from pydelity.proposing.schemas import SchemaNotesFile
 from pydelity.providers.ledger_model import _Signature
 from pydelity.review import CheckFailure, ProjectionCheckName, ReviewIssue
@@ -238,6 +234,7 @@ class _MappedWindows:
                 places=self.places,
                 prompts=prompts,
                 schema=schema,
+                styles=styles,
                 verifier_instructions=verifier_message,
                 window=window,
             )
@@ -393,15 +390,19 @@ def _build_projection(
 
     windows = [planned.request.window for planned in plan.windows]
     schema = plan.notes.domain_schema
+    answers = [
+        planned.request.resolve(file.kept.value)
+        for planned, file in zip(plan.windows, files, strict=True)
+    ]
     merged = merge_answers(
-        _kept_answers(windows, files=files),
+        answers,
         places=plan.places,
         schema=schema,
         styles=plan.document.assembly.inputs.styles,
     )
     records: list[AnswerRecord] = []
     issues: list[ReviewIssue] = []
-    for planned, answer_file in zip(plan.windows, files, strict=True):
+    for planned, answer, answer_file in zip(plan.windows, answers, files, strict=True):
         checks = _kept_checks(answer_file)
         failures = {c.name: c.failures for c in checks}
         record = planned._record(checks=checks, file=answer_file)
@@ -409,12 +410,7 @@ def _build_projection(
         issues += [
             *_issues(failures),
             *_verifier_issues(record),
-            *_window_uncited(
-                planned.request.window,
-                places=plan.places,
-                schema=schema,
-                value=answer_file.kept.value,
-            ),
+            *_window_uncited(answer),
         ]
 
     # Coverage is found first, so each section it lists is a review issue.
@@ -600,17 +596,6 @@ def _issues(
         )
         for name, found in failures.items()
         for failure in found
-    ]
-
-
-def _kept_answers(
-    windows: Sequence[Window], *, files: Sequence[WindowAnswerFile]
-) -> list[tuple[Window, JsonValue]]:
-    """Pair each window with the answer that survived its review."""
-
-    return [
-        (window, answer.kept.value)
-        for window, answer in zip(windows, files, strict=True)
     ]
 
 
@@ -1028,25 +1013,13 @@ def _window_limit(max_output_tokens: int) -> int:
     return max_output_tokens // 2
 
 
-def _window_uncited(
-    window: Window,
-    *,
-    places: Mapping[str, Place],
-    schema: Mapping[str, JsonValue],
-    value: JsonValue,
-) -> list[ReviewIssue]:
+def _window_uncited(answer: ResolvedAnswer) -> list[ReviewIssue]:
     """List a kept answer that cites none of its window's units.
 
     Parameters
     ----------
-    window
-        The window.
-    places
-        Every place of ``document.json``, by reference.
-    schema
-        The domain schema in use.
-    value
-        The kept answer's ``value``, ``None`` when it fills nothing.
+    answer
+        The kept answer with its sources.
 
     Returns
     -------
@@ -1055,26 +1028,9 @@ def _window_uncited(
         answer cites is one of the window's units or inside one, else nothing.
     """
 
-    units = set(window.units)
-    walk = walk_answer(value, schema=schema)
-    for found in walk.cited.values():
-        for reference in found.places:
-            place = places.get(reference)
-            if place is not None and not units.isdisjoint((place.id, *place.within)):
-                return []
-    attributes = contributions(
-        walk,
-        cite=citation_property(schema),
-        infer=False,
-        name=support_property(schema),
-        places=local_places(window, places=places),
-    )
-    if any(
-        not units.isdisjoint((part.place, *places[part.place].within))
-        for parts in attributes.values.values()
-        for part in parts
-    ):
+    if answer.cites_window():
         return []
+    window = answer.window
     count = len(window.units)
     noun = "unit" if count == 1 else f"{count} units"
     return [

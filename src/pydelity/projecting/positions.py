@@ -94,6 +94,8 @@ class _Source:
         self.chunks.append(prefix)
         self.origins.extend([()] * len(prefix))
         body = len(self.origins)
+        # The marker has no printed position, but a quote that includes it must match
+        # it exactly, so an invented sign or checkbox cannot pass as printed.
         # A leading marker can already be left out by starting at the body.
         if start and prefix:
             self.markers[start] = body
@@ -237,7 +239,8 @@ def _quote(
         return _Passage(offsets=None, parts=parts)
 
     # Only markers can be skipped. Every match includes the body
-    # characters between the latest start and the earliest end.
+    # characters between the latest start and the earliest end. For a repeated
+    # quote, crediting more would choose one of its copies.
     offsets: dict[str, set[int]] = {}
     partials = []
     for (key, index), span in source.spans.items():
@@ -294,7 +297,10 @@ def _style_positions(
 
 
 def character_groups(text: str) -> Iterator[tuple[int, int]]:
-    """Keep combining characters with their base, including composed Hangul."""
+    """Keep combining characters with their base, including composed Hangul.
+
+    A box printed with a stroke through it cannot count without its stroke.
+    """
 
     start = 0
     for index in range(1, len(text)):
@@ -373,6 +379,7 @@ def resolve_text(
     sources = sorted(
         (places[key] for key in dict.fromkeys(references)), key=lambda p: p.position
     )
+    # Reading order keeps a quote from reversing a row's cells.
     # A parent sorts before its children and already includes their texts in
     # order. Different parts of a field can share a leaf but have distinct starts.
     distinct: dict[_Position, _Printed] = {}

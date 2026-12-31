@@ -114,12 +114,10 @@ from pydelity.projecting.places import (
     Place,
     Placement,
     Window,
-    local_places,
     ordering_position,
     whitespace_free_form,
 )
 from pydelity.projecting.positions import _Partial, _Portions
-from pydelity.projecting.prompts import citation_property, support_property
 from pydelity.projecting.schemas import (
     Citation,
     ConflictValue,
@@ -137,7 +135,6 @@ from pydelity.projecting.schemas import (
 )
 from pydelity.projecting.support import (
     _Origin,
-    contributions,
     final_support,
     reading_support,
     split_support,
@@ -148,9 +145,9 @@ from pydelity.projecting.validators import (
     AnswerWalk,
     ArrayItems,
     Cited,
+    ResolvedAnswer,
     empty_values,
     validate_value,
-    walk_answer,
 )
 from pydelity.proposing.prompts import heading_paths
 from pydelity.proposing.validators import escape
@@ -221,7 +218,7 @@ class _Context:
 
     cite: str
     support: str
-    origins: Mapping[str, list[_Origin]]
+    origins: Mapping[str, Sequence[_Origin]]
     places: Mapping[str, Place]
     units: frozenset[str]
     walk: AnswerWalk
@@ -809,6 +806,8 @@ def _emit(
                 zip(value.items, value.segments, strict=True)
             )
         ]
+    # Only values that reach the domain account for text. A value that lost a conflict
+    # is kept for review, so the text it came from stays uncovered.
     scalar = value.text if isinstance(value, _String) else value.value
     origins = value.origins + value.matched
     for part in final_support(
@@ -2136,7 +2135,7 @@ def coverage_sections(
 
 
 def merge_answers(
-    answers: Sequence[tuple[Window, JsonValue]],
+    answers: Sequence[ResolvedAnswer],
     *,
     places: Mapping[str, Place],
     schema: _Node,
@@ -2147,8 +2146,8 @@ def merge_answers(
     Parameters
     ----------
     answers
-        Each window and the ``value`` of its kept answer, in window order. A ``None``
-        value fills nothing.
+        Each window's kept answer with its sources, in window order. A ``None`` value
+        fills nothing.
     places
         Every place of ``document.json``, by reference, from `document_places`.
     schema
@@ -2164,28 +2163,21 @@ def merge_answers(
         conflicts and the issues they and validation raise.
     """
 
-    cite = citation_property(schema)
-    support = support_property(schema)
     root: _Value | None = None
     root_values: list[_Value] = []
-    for window, value in answers:
-        if value is None:
+    for answer in answers:
+        if answer.value is None:
             continue
-        allowed = local_places(window, places=places)
-        walk = walk_answer(places=allowed, schema=schema, styles=styles, value=value)
-        origins = contributions(
-            walk, cite=cite, infer=True, name=support, places=allowed
-        )
         context = _Context(
-            cite=cite,
-            origins=origins.values,
-            places=allowed,
-            support=support,
-            units=frozenset(window.units),
-            walk=walk,
-            window=window.id,
+            cite=answer.cite,
+            origins=answer.given.with_inferred(answer.walk),
+            places=answer.places,
+            support=answer.support,
+            units=frozenset(answer.window.units),
+            walk=answer.walk,
+            window=answer.window.id,
         )
-        given = _read(value, at="", context=context, holder=())
+        given = _read(answer.value, at="", context=context, holder=())
         _validate_keys(context=context, value=given)
         merged = given if root is None else _combine(given=given, kept=root)
         if merged is None:
