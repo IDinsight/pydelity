@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/IDinsight/pydelity/compare/v0.10.0...v0.11.0) (2026-12-31)
+
+
+### Features
+
+* improve PDF extraction fidelity, coverage and reruns, and support GPT-6.3 Astra ([7650171](https://github.com/IDinsight/pydelity/commit/765017179ed6e0dda8ab0f9491232ee75c121808))
+
 ## [0.10.0](https://github.com/IDinsight/pydelity/compare/v0.9.0...v0.10.0) (2026-12-18)
 
 
