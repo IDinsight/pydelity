@@ -23,7 +23,7 @@ from pydantic import ValidationError
 # Package Library
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import BreakRequestSize, _progress_cost
-from pydelity.costs.schemas import _Job
+from pydelity.costs.schemas import _Job, _PageTarget
 from pydelity.errors import OutputError
 from pydelity.extracting.extraction import page_file_path, plan_pages
 from pydelity.extracting.llm import _target_image
@@ -1070,7 +1070,11 @@ def request_sizes(breaks: Sequence[PlannedBreak]) -> list[BreakRequestSize]:
     verdict_format = len(json.dumps(BreakVerdict.model_json_schema()))
     return [
         BreakRequestSize(
-            _job=_Job(agent=JUDGE, page_index=planned.earlier_page_index),
+            _job=_Job(
+                agent=JUDGE,
+                step="page_breaks",
+                target=_PageTarget(planned.earlier_page_index),
+            ),
             chars=_text_chars(planned._prompts) + verdict_format,
             judge=JUDGE in planned._jobs,
             verifier=VERIFIER in planned._jobs,

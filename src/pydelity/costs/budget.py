@@ -39,7 +39,11 @@ from pydelity.costs.schemas import (
     MaxCostCheck,
     MaxCostWarning,
     StepEstimate,
+    _ChainTarget,
+    _Growth,
     _Job,
+    _JobTarget,
+    _RangeTarget,
     _RequestCost,
 )
 from pydelity.errors import (
@@ -54,33 +58,9 @@ from pydelity.utils.coroutines import run_in_daemon_thread, warn
 from pydelity.utils.fingerprints import _RequestInputs
 from pydelity.utils.pdf import PdfInfo, PdfRange
 
-_BREAK_DISAGREEMENT = "A disagreement between break judgments can require arbitration."
-_CHANGED_ASSEMBLY = "Changed pages can require new document assembly."
-_CHANGED_BREAKS = "A changed page can require new judgments at adjacent breaks."
-_CHANGED_SCHEMA = "A changed document can require a new schema or mapping."
-_CHAIN_COUNT = "One break can link several independent chains."
-_CHAIN_WINDOWS = "Long chains can split into more windows to fit the context."
 _EXECUTING = ContextVar("pydelity_executing", default=False)
-_JOINED_OUTLINE = "Joins or corrections can change the outline request."
-_JOINED_PLAIN = "Joined text can require new plain-text batches."
 # A split needs two windows that share the page where the chain continues.
 _MIN_CHAIN_PAGES_TO_SPLIT = 3
-_PDF_TRANSPORT = (
-    "A missing upload can require resending the PDF and repeating the request."
-)
-_PROJECTION_WINDOWS = (
-    "A new or corrected schema or mapping can invalidate saved answers "
-    "or split the document into more projection windows."
-)
-_SURVEY_PREFIX = "An earlier answer or correction can change later survey requests."
-_SURVEY_RANGES = "Requests that exceed the context window can split into page ranges."
-_TEXT_FALLBACK = (
-    "If the PDF exceeds the context window, the request can run again as text."
-)
-_TRANSLATED_PLAIN = (
-    "New translations or corrections can require new plain-text batches."
-)
-_TRANSLATION_BATCHES = "Changes to the assembled text can add translation batches."
 
 # Characters of prompt text per input token, for the estimate.
 PROMPT_CHARS_PER_TOKEN = 4
@@ -186,8 +166,8 @@ type OverMaxCostDecision = Callable[[MaxCostWarning], bool]
 class _Replacement:
     """One additional invocation after a disclosed transport or context change."""
 
-    condition: str
     estimate: StepEstimate
+    growth: _Growth
     reason: str
 
 
@@ -204,7 +184,6 @@ class _Request:
     replacement: _Replacement | None
     retry: bool
     run_id: str
-    step: str
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -218,7 +197,7 @@ class _RequestSize:
         expected_usd: Decimal | None,
         *,
         deferred: bool = False,
-        reason: str = "",
+        growth: _Growth | None = None,
         review: bool = False,
     ) -> _RequestCost:
         """Keep a review on the same page and target as its producer."""
@@ -227,7 +206,7 @@ class _RequestSize:
         if review and job is not None:
             job = replace(job, agent="verifier")
         return _RequestCost(
-            deferred=deferred, expected_usd=expected_usd, job=job, reason=reason
+            deferred=deferred, expected_usd=expected_usd, growth=growth, job=job
         )
 
 
@@ -258,8 +237,8 @@ class _Grant:
         self._parts: dict[_Job, Decimal | None] = {}
         self._later: tuple[_RequestCost, ...] = ()
         self._attempts: dict[object, tuple[_Job, str, int]] = {}
-        self._completed: set[tuple[str, _Job, str]] = set()
-        self._started: set[tuple[_Job, str]] = set()
+        self._completed: set[tuple[_Job, str]] = set()
+        self._started: set[tuple[_Job, _Growth | None]] = set()
         self._chains: dict[str, tuple[int, ...]] = {}
 
     def _admit(self, request: _Request) -> None:
@@ -277,12 +256,12 @@ class _Grant:
             or count >= self._limit()
         ):
             raise _outside_plan()
-        if (self._step, job, request.fingerprint) in self._completed:
+        if (job, request.fingerprint) in self._completed:
             raise _outside_plan()
         if not request.retry:
             replacement = request.replacement
-            condition = "" if replacement is None else replacement.condition
-            if (job, condition) in self._started:
+            growth = None if replacement is None else replacement.growth
+            if (job, growth) in self._started:
                 raise _outside_plan()
             if replacement is None:
                 if job not in self._pending:
@@ -292,7 +271,7 @@ class _Grant:
             if job in self._pending:
                 self._used += self._limit()
                 del self._pending[job]
-            self._started.add((job, condition))
+            self._started.add((job, growth))
         self._attempts[request.invocation] = (job, key, count + 1)
 
     def _check(self, request: _Request) -> None:
@@ -302,7 +281,7 @@ class _Grant:
             model=request.model,
             pdf=request.pdf,
             run_id=request.run_id,
-            step=request.step,
+            step=request.job.step,
         )
         if request.job.agent == "verifier" and not self._steps[self._step].verifier:
             raise _outside_plan()
@@ -311,7 +290,7 @@ class _Grant:
             self._step != "survey"
             or pages.source != self._pdf
             or not 0 <= pages.first <= pages.last < self._pdf.page_count
-            or request.job.target != pages.label
+            or request.job.target != _RangeTarget(first=pages.first, last=pages.last)
         ):
             raise _outside_plan()
 
@@ -337,9 +316,9 @@ class _Grant:
 
         # A saved review can replace a producer. Spare calls for one kind of
         # work cannot authorize a different kind, even at the same total.
-        before = Counter(cost.reason for cost in original._work)
-        after = Counter(cost.reason for cost in estimate._work)
-        if any(reason not in original.conditions for reason in after - before):
+        before = Counter(cost.growth for cost in original._work)
+        after = Counter(cost.growth for cost in estimate._work)
+        if any(growth not in original._growth for growth in after - before):
             raise _outside_plan()
 
     def _check_model(
@@ -359,22 +338,22 @@ class _Grant:
     ) -> None:
         """Allow only the disclosed alternatives for this job or its child ranges."""
 
-        condition = replacement.condition
+        growth = replacement.growth
         step = self._steps[self._step]
-        if condition not in step.conditions or step.requests_max is not None:
+        if growth not in step._growth or step.requests_max is not None:
             raise _outside_plan()
         job = request.job
-        if condition in (_PDF_TRANSPORT, _TEXT_FALLBACK):
+        if growth in (_Growth.PDF_TRANSPORT, _Growth.TEXT_FALLBACK):
             if not any(previous == job for previous, _ in self._started):
                 raise _outside_plan()
-        elif condition == _SURVEY_RANGES:
+        elif growth is _Growth.SURVEY_RANGES:
             if (
                 job not in self._parts
                 or request.pages is None
                 or job.agent not in ("surveyor", "verifier")
             ):
                 raise _outside_plan()
-        elif condition == _CHAIN_WINDOWS:
+        elif growth is _Growth.CHAIN_WINDOWS:
             if job not in self._pending and job not in self._parts:
                 raise _outside_plan()
             self._check_window(job)
@@ -394,7 +373,7 @@ class _Grant:
         step = self._steps[self._step]
         selected = set(self._selected)
         for job in jobs:
-            if self._step == "extraction" and job.page_index not in selected:
+            if self._step == "extraction" and job.target.page_index not in selected:
                 raise _outside_plan()
             if job.agent == "verifier" and not step.verifier:
                 raise _outside_plan()
@@ -404,24 +383,25 @@ class _Grant:
     def _check_window(self, job: _Job) -> None:
         """Limit a split to a planned chain and its original pages."""
 
-        if job.agent not in ("joiner", "verifier") or job.target is None:
-            raise _outside_plan()
-        unit, _, interval = job.target.partition(", page indexes ")
-        pages = self._chains.get(unit, ())
-        first = job.page_index
+        window = job.target
         if (
-            first is None
-            or first not in pages
-            or not any(
-                interval == f"{first} to {last}" for last in pages if last > first
-            )
+            job.agent not in ("joiner", "verifier")
+            or not isinstance(window, _ChainTarget)
+            or window.last is None
+        ):
+            raise _outside_plan()
+        pages = self._chains.get(window.unit, ())
+        if (
+            window.first not in pages
+            or window.last not in pages
+            or window.last <= window.first
         ):
             raise _outside_plan()
 
-    def _drop_review(self, *, page_index: int | None, target: str | None) -> None:
+    def _drop_review(self, target: _JobTarget) -> None:
         """Remove only this review from the original or split forecast."""
 
-        review = _Job(agent="verifier", page_index=page_index, target=target)
+        review = _Job(agent="verifier", step=self._step, target=target)
         self._pending.pop(review, None)
         self._parts.pop(review, None)
 
@@ -430,7 +410,12 @@ class _Grant:
 
         for prices in (self._parts, self._pending):
             for job in list(prices):
-                if job.target and job.target.startswith(f"{unit}, page indexes "):
+                target = job.target
+                if (
+                    isinstance(target, _ChainTarget)
+                    and target.unit == unit
+                    and target.last is not None
+                ):
                     del prices[job]
 
     def _expected(self) -> Decimal | None:
@@ -450,7 +435,7 @@ class _Grant:
     ) -> None:
         """Match the accepted result to the actual sends admitted for this job."""
 
-        key = self._step, job, fingerprint
+        key = job, fingerprint
         if key in self._completed or self._attempts.get(invocation) != (
             job,
             fingerprint,
@@ -467,13 +452,13 @@ class _Grant:
             bounds=None if pages is None else (pages.first, pages.last),
             check_retries=self._limit() - 1,
             model=self._steps[self._step].model,
-            page_index=job.page_index,
+            page_index=job.target.page_index,
             pdf_sha256=self._pdf.sha256,
             recover_obscured=None
             if self._step == "survey"
             else publication.authorized(),
-            step=self._step,
-            target=job.target,
+            step=job.step,
+            target=job.target.name,
         )
 
     def _limit(self) -> int:
@@ -562,7 +547,7 @@ class _Grant:
         """Count each completed review once across retries and fallbacks."""
 
         return sum(
-            name == step and job.agent == "verifier" for name, job, _ in self._completed
+            job.step == step and job.agent == "verifier" for job, _ in self._completed
         )
 
     def _revise(self, estimate: StepEstimate) -> bool:
@@ -595,17 +580,19 @@ class _Grant:
         parent: _Job,
         *,
         children: StepEstimate,
-        review_targets: Sequence[str | None] = (),
+        review_targets: Sequence[_JobTarget] = (),
     ) -> StepEstimate:
         """Replace the affected reviews and price the new ranges or windows."""
 
         self._check_scope()
         step = self._steps[self._step]
-        condition = _SURVEY_RANGES if self._step == "survey" else _CHAIN_WINDOWS
+        growth = (
+            _Growth.SURVEY_RANGES if self._step == "survey" else _Growth.CHAIN_WINDOWS
+        )
         if (
             children.name != self._step
             or children.model != step.model
-            or condition not in step.conditions
+            or growth not in step._growth
             or step.requests_max is not None
             or not any(job == parent for job, _ in self._started)
         ):
@@ -615,15 +602,15 @@ class _Grant:
         if later:
             raise _outside_plan()
         for target in review_targets or (parent.target,):
-            self._drop_review(page_index=parent.page_index, target=target)
-        if condition == _CHAIN_WINDOWS and parent.target is not None:
+            self._drop_review(target)
+        if isinstance(parent.target, _ChainTarget):
             # A chain supplies its entire remaining forecast after each
             # change. Replace it under the same lock as the new prices.
-            self._end_windows(parent.target.partition(", page indexes ")[0])
+            self._end_windows(parent.target.unit)
         self._parts.update(prices)
         return _step_estimate(
             check_retries=self._limit() - 1,
-            conditions=[condition],
+            growth=[growth],
             model=step.model,
             name=self._step,
             verify=step.verifier,
@@ -631,30 +618,30 @@ class _Grant:
         )
 
 
-def _assembly_conditions(
+def _assembly_growth(
     *,
     chains: Sequence["AssemblyRequestSize"],
     changing_links: bool,
     outline: bool,
     plain_text: bool,
-) -> list[str]:
-    """Describe how break decisions and joined units can change later requests."""
+) -> list[_Growth]:
+    """List how break decisions and joined units can change later requests."""
 
-    conditions = []
+    growth = []
     if changing_links:
-        conditions.append(_CHAIN_COUNT)
+        growth.append(_Growth.CHAIN_COUNT)
     if changing_links or any(
         chain.images >= _MIN_CHAIN_PAGES_TO_SPLIT for chain in chains
     ):
-        conditions.append(_CHAIN_WINDOWS)
+        growth.append(_Growth.CHAIN_WINDOWS)
     if changing_links or chains:
         if outline:
-            conditions.append(_JOINED_OUTLINE)
+            growth.append(_Growth.JOINED_OUTLINE)
         if plain_text:
-            conditions.append(_JOINED_PLAIN)
+            growth.append(_Growth.JOINED_PLAIN)
     if outline:
-        conditions.extend([_PDF_TRANSPORT, _TEXT_FALLBACK])
-    return conditions
+        growth.extend([_Growth.PDF_TRANSPORT, _Growth.TEXT_FALLBACK])
+    return growth
 
 
 def _cache_assumptions(sending: Sequence[StepEstimate]) -> list[str]:
@@ -701,13 +688,13 @@ def _cache_retention(model: str) -> str | None:
     return None
 
 
-def _conditional_batches(config: Config) -> list[str]:
+def _conditional_batches(config: Config) -> list[_Growth]:
     """Disclose dependent plain requests even when a translation is reused for now."""
 
     return (
-        [_TRANSLATION_BATCHES, _TRANSLATED_PLAIN]
+        [_Growth.TRANSLATION_BATCHES, _Growth.TRANSLATED_PLAIN]
         if config.plain_text
-        else [_TRANSLATION_BATCHES]
+        else [_Growth.TRANSLATION_BATCHES]
     )
 
 
@@ -715,11 +702,7 @@ def _conditional_schema(schema: StepEstimate, *, config: Config) -> StepEstimate
     """Allow for a changed document invalidating a saved proposal or mapping."""
 
     return schema._conditional(
-        reasons=[
-            _CHANGED_SCHEMA,
-            _PDF_TRANSPORT,
-            _TEXT_FALLBACK,
-        ],
+        [_Growth.CHANGED_SCHEMA, _Growth.PDF_TRANSPORT, _Growth.TEXT_FALLBACK],
         verify=config.verify_schema,
     )
 
@@ -740,30 +723,29 @@ def _dependent_estimates(
     assembly = planned.get("assembly")
     if extraction and extraction.conditions and breaks:
         breaks = breaks._conditional(
-            reasons=[_CHANGED_BREAKS],
-            verify=config.verify_page_breaks,
+            [_Growth.CHANGED_BREAKS], verify=config.verify_page_breaks
         )
         planned["page_breaks"] = breaks
 
-    reasons = []
+    growth = []
     if breaks and breaks.verifier:
-        reasons.append(_BREAK_DISAGREEMENT)
+        growth.append(_Growth.BREAK_DISAGREEMENT)
     if extraction and extraction.conditions:
-        reasons.append(_CHANGED_ASSEMBLY)
-    if assembly and reasons:
-        reasons.extend(
-            _assembly_conditions(
+        growth.append(_Growth.CHANGED_ASSEMBLY)
+    if assembly and growth:
+        growth.extend(
+            _assembly_growth(
                 chains=(),
                 changing_links=breaks is not None,
                 outline=True,
                 plain_text=config.plain_text,
             )
         )
-        assembly = assembly._conditional(reasons=reasons, verify=config.verify_assembly)
+        assembly = assembly._conditional(growth, verify=config.verify_assembly)
         planned["assembly"] = assembly
         if translation := planned.get("translation"):
             planned["translation"] = translation._conditional(
-                reasons=_conditional_batches(config), verify=config.verify_translation
+                _conditional_batches(config), verify=config.verify_translation
             )
 
     schema = planned.get("schema")
@@ -773,8 +755,7 @@ def _dependent_estimates(
     projection = planned.get("projection")
     if projection and schema and not schema.reused:
         planned["projection"] = projection._conditional(
-            reasons=[_PROJECTION_WINDOWS],
-            verify=config.verify_projection,
+            [_Growth.PROJECTION_WINDOWS], verify=config.verify_projection
         )
     return list(planned.values())
 
@@ -989,7 +970,7 @@ def _step_estimate(  # noqa: PLR0913 - the step, its pending work and its settin
     *,
     breaks: int | None = None,
     check_retries: int,
-    conditions: list[str],
+    growth: Sequence[_Growth] = (),
     model: str,
     name: str,
     pages: int | None = None,
@@ -1010,7 +991,7 @@ def _step_estimate(  # noqa: PLR0913 - the step, its pending work and its settin
         requests_max=planned,
         reused=planned == 0,
         verifier=verify and planned > 0,
-    )._conditional(reasons=conditions, verify=verify)
+    )._conditional(growth, verify=verify)
     if _EXECUTING.get():
         estimate._work = tuple(work)
     return estimate
@@ -1069,14 +1050,14 @@ def _survey_estimate(
     model = config.survey_model.setting
     settings = config.advanced.survey
     longest = settings.max_output_tokens
-    conditions = [_PDF_TRANSPORT] if requests else []
+    growth = [_Growth.PDF_TRANSPORT] if requests else []
     if any(size.page_count > 1 for size in requests):
-        conditions.append(_SURVEY_RANGES)
+        growth.append(_Growth.SURVEY_RANGES)
     if requests and split:
-        conditions.append(_SURVEY_PREFIX)
+        growth.append(_Growth.SURVEY_PREFIX)
 
     work = []
-    reason = _SURVEY_PREFIX if split else ""
+    kind = _Growth.SURVEY_PREFIX if split else None
     for size in requests:
         pdf_tokens = size.page_count * config.survey_model.profile.pdf_tokens_per_page
         answer = 0
@@ -1089,7 +1070,7 @@ def _survey_estimate(
                 model=model,
                 output_tokens=answer,
             )
-            work.append(size._cost(expected_usd=price, reason=reason))
+            work.append(size._cost(expected_usd=price, growth=kind))
         if size.verifier_chars is not None:
             chars = size.verifier_chars
             price = _price(
@@ -1100,11 +1081,11 @@ def _survey_estimate(
                 model=model,
                 output_tokens=min(longest, TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS),
             )
-            work.append(size._cost(expected_usd=price, reason=reason, review=True))
+            work.append(size._cost(expected_usd=price, growth=kind, review=True))
 
     return _step_estimate(
         check_retries=settings.check_retries,
-        conditions=conditions,
+        growth=growth,
         model=model,
         name="survey",
         verify=config.verify_survey,
@@ -1169,9 +1150,9 @@ class AssemblyRequestSize(_RequestSize):
         cold: bool = True,
         config: Config,
         deferred: bool = False,
+        growth: _Growth,
         input_tokens: int,
         model: str,
-        reason: str,
         share: Decimal | None = None,
         verify: bool,
     ) -> list[_RequestCost]:
@@ -1193,7 +1174,7 @@ class AssemblyRequestSize(_RequestSize):
                 price = _share_of(cost=price, share=share)
             work.append(
                 self._cost(
-                    deferred=deferred, expected_usd=price, reason=reason, review=review
+                    deferred=deferred, expected_usd=price, growth=growth, review=review
                 )
             )
         return work
@@ -1392,7 +1373,7 @@ class SpendGuard:
                         upper_bound_usd=Decimal(0),
                     )
                 attempt = await self._journal._register(
-                    check=check_request, run_id=request.run_id, step=request.step
+                    check=check_request, run_id=request.run_id, step=request.job.step
                 )
             try:
                 yield attempt
@@ -1519,13 +1500,11 @@ class SpendGuard:
                     reason="Rechecking survey ranges after an answer",
                 )
 
-    async def _reuse_review(
-        self, *, page_index: int | None, target: str | None
-    ) -> None:
+    async def _reuse_review(self, target: _JobTarget) -> None:
         """Stop pricing a saved verdict once the fresh answer matches it."""
 
         async with self._lock:
-            self._approved()._drop_review(page_index=page_index, target=target)
+            self._approved()._drop_review(target)
 
     async def _revise(
         self,
@@ -1545,7 +1524,7 @@ class SpendGuard:
         parent: _Job,
         *,
         children: StepEstimate,
-        review_targets: Sequence[str | None] = (),
+        review_targets: Sequence[_JobTarget] = (),
     ) -> None:
         """Check the forecast before sending any new range or window."""
 
@@ -1779,18 +1758,36 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
     defer_text = bool(decisions or chains)
     whole = Decimal(1)
     work = []
-    for sizes, typical, share, reason, deferred in (
-        (decisions, TYPICAL_DECISION_OUTPUT_TOKENS, whole, _BREAK_DISAGREEMENT, False),
-        (chains, TYPICAL_CHAIN_OUTPUT_TOKENS, whole, _CHAIN_COUNT, bool(decisions)),
+    for sizes, typical, share, kind, deferred in (
+        (
+            decisions,
+            TYPICAL_DECISION_OUTPUT_TOKENS,
+            whole,
+            _Growth.BREAK_DISAGREEMENT,
+            False,
+        ),
+        (
+            chains,
+            TYPICAL_CHAIN_OUTPUT_TOKENS,
+            whole,
+            _Growth.CHAIN_COUNT,
+            bool(decisions),
+        ),
         (
             possible_chains,
             TYPICAL_CHAIN_OUTPUT_TOKENS,
             TYPICAL_CHAIN_BREAK_SHARE,
-            _CHAIN_COUNT,
+            _Growth.CHAIN_COUNT,
             True,
         ),
-        (outlines, TYPICAL_OUTLINE_OUTPUT_TOKENS, whole, _JOINED_OUTLINE, defer_text),
-        (plain, TYPICAL_PLAIN_OUTPUT_TOKENS, whole, _JOINED_PLAIN, defer_text),
+        (
+            outlines,
+            TYPICAL_OUTLINE_OUTPUT_TOKENS,
+            whole,
+            _Growth.JOINED_OUTLINE,
+            defer_text,
+        ),
+        (plain, TYPICAL_PLAIN_OUTPUT_TOKENS, whole, _Growth.JOINED_PLAIN, defer_text),
     ):
         for size in sizes:
             work.extend(
@@ -1798,24 +1795,24 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
                     answer=min(longest, typical),
                     config=config,
                     deferred=deferred,
+                    growth=kind,
                     input_tokens=input_tokens(size),
                     model=model,
-                    reason=reason,
                     share=share,
                     verify=verify,
                 )
             )
-    conditions = _assembly_conditions(
+    growth = _assembly_growth(
         chains=chains,
         changing_links=bool(decisions or possible_decisions or possible_chains),
         outline=outline is not None or outline_may_change,
         plain_text=config.plain_text,
     )
     if possible_decisions:
-        conditions.append(_BREAK_DISAGREEMENT)
+        growth.append(_Growth.BREAK_DISAGREEMENT)
     return _step_estimate(
         check_retries=settings.check_retries,
-        conditions=conditions,
+        growth=growth,
         model=model,
         name="assembly",
         verify=verify,
@@ -1900,7 +1897,6 @@ def estimate_extraction(
 
     return _step_estimate(
         check_retries=settings.check_retries,
-        conditions=[],
         model=model,
         name="extraction",
         pages=len(pages),
@@ -1953,16 +1949,17 @@ def estimate_page_breaks(
             output_tokens=min(longest, TYPICAL_BREAK_OUTPUT_TOKENS),
         )
         if size.judge:
-            work.append(size._cost(expected_usd=price, reason=_CHANGED_BREAKS))
+            work.append(size._cost(expected_usd=price, growth=_Growth.CHANGED_BREAKS))
         if size.verifier:
             work.append(
-                size._cost(expected_usd=price, reason=_CHANGED_BREAKS, review=True)
+                size._cost(
+                    expected_usd=price, growth=_Growth.CHANGED_BREAKS, review=True
+                )
             )
 
     return _step_estimate(
         breaks=len(breaks),
         check_retries=settings.check_retries,
-        conditions=[],
         model=model,
         name="page_breaks",
         verify=verify,
@@ -2042,13 +2039,14 @@ def estimate_projection(
             )
             work.append(
                 window._cost(
-                    expected_usd=price, reason=_PROJECTION_WINDOWS, review=review
+                    expected_usd=price,
+                    growth=_Growth.PROJECTION_WINDOWS,
+                    review=review,
                 )
             )
 
     return _step_estimate(
         check_retries=settings.check_retries,
-        conditions=[],
         model=model,
         name="projection",
         verify=verify,
@@ -2176,15 +2174,15 @@ def estimate_schema(
             answer=answer,
             cold=False,
             config=config,
+            growth=_Growth.CHANGED_SCHEMA,
             input_tokens=request,
             model=model,
-            reason=_CHANGED_SCHEMA,
             verify=verify,
         )
 
     return _step_estimate(
         check_retries=settings.check_retries,
-        conditions=[_PDF_TRANSPORT, _TEXT_FALLBACK] if work else [],
+        growth=[_Growth.PDF_TRANSPORT, _Growth.TEXT_FALLBACK] if work else [],
         model=model,
         name="schema",
         verify=verify,
@@ -2237,7 +2235,7 @@ def estimate_survey(
         if reused
         else [
             _SurveyRequestSize(
-                _job=_Job(agent="surveyor"),
+                _job=_Job(agent="surveyor", step="survey"),
                 page_count=page_count,
                 prompt_chars=prompt_chars,
                 verifier_chars=verifier_chars if config.verify_survey else None,
@@ -2290,9 +2288,19 @@ def estimate_translation(
     verify = config.verify_translation
 
     work = []
-    for sizes, typical, reason, deferred in (
-        (translations, TYPICAL_TRANSLATION_OUTPUT_TOKENS, _TRANSLATION_BATCHES, False),
-        (plain, TYPICAL_PLAIN_OUTPUT_TOKENS, _TRANSLATED_PLAIN, bool(translations)),
+    for sizes, typical, kind, deferred in (
+        (
+            translations,
+            TYPICAL_TRANSLATION_OUTPUT_TOKENS,
+            _Growth.TRANSLATION_BATCHES,
+            False,
+        ),
+        (
+            plain,
+            TYPICAL_PLAIN_OUTPUT_TOKENS,
+            _Growth.TRANSLATED_PLAIN,
+            bool(translations),
+        ),
     ):
         for size in sizes:
             work.extend(
@@ -2300,18 +2308,16 @@ def estimate_translation(
                     answer=min(longest, typical),
                     config=config,
                     deferred=deferred,
+                    growth=kind,
                     input_tokens=math.ceil(size.chars / PROMPT_CHARS_PER_TOKEN),
                     model=model,
-                    reason=reason,
                     verify=verify,
                 )
             )
-    conditions = []
-    if translations and config.plain_text:
-        conditions.append(_TRANSLATED_PLAIN)
+    adds_plain = bool(translations) and config.plain_text
     return _step_estimate(
         check_retries=settings.check_retries,
-        conditions=conditions,
+        growth=[_Growth.TRANSLATED_PLAIN] if adds_plain else [],
         model=model,
         name="translation",
         verify=verify,

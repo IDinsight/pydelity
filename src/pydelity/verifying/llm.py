@@ -23,6 +23,7 @@ from pydantic_ai.messages import CachePoint, UserContent
 
 # Package Library
 from pydelity.config.schemas import PageBreaksConfig
+from pydelity.costs.schemas import _PageTarget
 from pydelity.errors import PageBreakError
 from pydelity.extracting.rendering import UprightImage
 from pydelity.extracting.schemas import PageFile
@@ -256,7 +257,9 @@ async def ask_model(
         earlier=earlier,
         instructions=prompts.system_message,
         later=later,
-        model=model.model.for_page(agent=agent, page_index=earlier.page_index),
+        model=model.model.for_agent(
+            agent=agent, target=_PageTarget(earlier.page_index)
+        ),
         retry_rule=retry_rule,
     )
     result = await _run(

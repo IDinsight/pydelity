@@ -28,6 +28,7 @@ from pydantic_ai.messages import CachePoint, UserContent
 
 # Package Library
 from pydelity.config.schemas import ExtractionConfig
+from pydelity.costs.schemas import _PageTarget
 from pydelity.errors import ExtractionError
 from pydelity.extracting.agents import (
     create_extraction_agent,
@@ -506,7 +507,9 @@ async def ask_extractor(*, model: StepModel, page: PageInput) -> ModelPage:
         check_retries=model.settings.check_retries,
         context=context,
         instructions=prompts.system_message,
-        model=model.model.for_page(agent=EXTRACTOR, page_index=context.page_index),
+        model=model.model.for_agent(
+            agent=EXTRACTOR, target=_PageTarget(context.page_index)
+        ),
         page_text=page_text,
         retry_rule=retry_rule,
     )
@@ -585,8 +588,8 @@ async def ask_verifier(  # noqa: PLR0913 - page, model and the submitted evidenc
         check_retries=model.settings.check_retries,
         context=context,
         instructions=prompts.system_message,
-        model=model.model.for_page(
-            agent=VERIFIER, page_index=context.page_index
+        model=model.model.for_agent(
+            agent=VERIFIER, target=_PageTarget(context.page_index)
         )._reviewing(answer),
         page_text=page_text,
         retry_rule=retry_rule,

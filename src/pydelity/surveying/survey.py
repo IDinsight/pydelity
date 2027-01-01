@@ -34,14 +34,13 @@ from loguru import logger
 # Package Library
 from pydelity.config.schemas import Config, is_language_tag, standard_language_tag
 from pydelity.costs.budget import (
-    _SURVEY_RANGES,
     TYPICAL_OUTPUT_TOKENS,
     TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS,
     _progress_cost,
     _survey_estimate,
     _SurveyRequestSize,
 )
-from pydelity.costs.schemas import StepEstimate, _Job
+from pydelity.costs.schemas import StepEstimate, _Growth, _Job, _JobTarget, _RangeTarget
 from pydelity.errors import ProviderError
 from pydelity.extracting.rendering import PdfWorker
 from pydelity.pipeline import current as publication
@@ -200,7 +199,7 @@ class _InRanges:
                 first=start,
                 last=end,
             )
-            target = PdfRange._label(first=start, last=end)
+            target = _RangeTarget(first=start, last=end)
             if reviewed is not None:
                 answer = _clipped_proposal(
                     reviewed, earlier=earlier, first=start, last=end
@@ -208,7 +207,7 @@ class _InRanges:
                 size = _review_size(
                     answer=answer,
                     config=step.config,
-                    job=_Job(agent=VERIFIER, target=target),
+                    job=_Job(agent=VERIFIER, step="survey", target=target),
                     page_count=end - start + 1,
                     request=request,
                 )
@@ -218,7 +217,7 @@ class _InRanges:
             else:
                 size = _producer_size(
                     config=step.config,
-                    job=_Job(agent=SURVEYOR, target=target),
+                    job=_Job(agent=SURVEYOR, step="survey", target=target),
                     page_count=end - start + 1,
                     request=request,
                     verify=step.config.verify_survey,
@@ -283,15 +282,17 @@ class _InRanges:
         first: int,
         last: int,
         reviewed: SurveyOriginal | None,
-        review_targets: Sequence[str | None] = (),
+        review_targets: Sequence[_JobTarget] = (),
     ) -> list[_Cut]:
         """Price both ranges with the context available before the first answer."""
 
         step = self.step
-        target = None
-        if first or last != step.pdf.page_count - 1:
-            target = PdfRange._label(first=first, last=last)
-        parent = _Job(agent=SURVEYOR if reviewed is None else VERIFIER, target=target)
+        inputs = _Context._from_step(step).inputs
+        parent = _Job(
+            agent=SURVEYOR if reviewed is None else VERIFIER,
+            step="survey",
+            target=_pages_target(first=first, inputs=inputs, last=last),
+        )
         halves = [(start, end, reviewed) for start, end in _halves(first, last)]
         await step.model._split(
             children=self._estimate(earlier=self.so_far, pending=halves),
@@ -306,7 +307,7 @@ class _InRanges:
         first: int,
         last: int,
         reviewed: SurveyOriginal | None = None,
-        review_targets: Sequence[str | None] = (),
+        review_targets: Sequence[_JobTarget] = (),
     ) -> None:
         """Ask about pages ``first`` to ``last`` in two ranges, cutting any too long.
 
@@ -516,7 +517,11 @@ class _InRanges:
         review = _review_size(
             answer=surveyed.answer,
             config=step.config,
-            job=_Job(agent=VERIFIER, target=pages.label),
+            job=_Job(
+                agent=VERIFIER,
+                step="survey",
+                target=_RangeTarget(first=pages.first, last=pages.last),
+            ),
             page_count=pages.last - pages.first + 1,
             request=request,
         )
@@ -682,13 +687,13 @@ class _Pending:
         return original.first_page_index, original.last_page_index
 
     def job(self, inputs: SurveyInputs) -> _Job:
-        """Use the same target label as live PDF requests."""
+        """Use the same target as live PDF requests."""
 
         first, last = self._pages()
-        bounds = _bounds(first=first, inputs=inputs, last=last)
         return _Job(
             agent=SURVEYOR if self.part is None else VERIFIER,
-            target=PdfRange._label(first=first, last=last) if bounds else None,
+            step="survey",
+            target=_pages_target(first=first, inputs=inputs, last=last),
         )
 
 
@@ -941,7 +946,7 @@ class _SurveyPlan:
             requests.append(size)
         estimate = _survey_estimate(config=config, requests=requests, split=True)
         if self._can_split_later():
-            return estimate._conditional(reasons=[_SURVEY_RANGES], verify=self.verify)
+            return estimate._conditional([_Growth.SURVEY_RANGES], verify=self.verify)
         return estimate
 
     def forecast_inputs(self) -> list[tuple[_Job, SurveyAnswer | None]]:
@@ -1649,6 +1654,14 @@ def _original(
     return _Original(exhausted_strict=surveyed.exhausted_strict, record=record)
 
 
+def _pages_target(*, first: int, inputs: SurveyInputs, last: int) -> _JobTarget:
+    """Tell a request about some pages from one about the original PDF."""
+
+    if _bounds(first=first, inputs=inputs, last=last) is None:
+        return _JobTarget()
+    return _RangeTarget(first=first, last=last)
+
+
 def _producer_size(
     *, config: Config, job: _Job, page_count: int, request: SurveyRequest, verify: bool
 ) -> _SurveyRequestSize:
@@ -1775,7 +1788,7 @@ def _range_fallback(*, pages: PdfRange, review: bool) -> AbstractContextManager[
     """Price only new cuts. Saved ranges already have jobs in the survey plan."""
 
     return _fallback(
-        condition=_SURVEY_RANGES,
+        growth=_Growth.SURVEY_RANGES,
         reason=f"Survey of {pages.label}",
         typical=(
             TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS if review else TYPICAL_OUTPUT_TOKENS

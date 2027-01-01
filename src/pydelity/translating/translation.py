@@ -485,7 +485,7 @@ async def _ask_translations(
     async def translate(planned: PlannedTranslation) -> None:
         """Ask for or review a batch's translations once fewer than the limit run."""
 
-        publication._target(key=planned.fingerprint, label=planned.batch._target)
+        publication._target(key=planned.fingerprint, label=planned.batch._target.name)
         async with limit:
             if planned.saved is None:
                 result = await ask_translator(
@@ -528,7 +528,7 @@ async def _ask_translations(
                 )
                 _write_answer(answer_file, folder=folder)
             elif config.verify_translation:
-                await model.model._reuse_review(target=planned.batch._target)
+                await model.model._reuse_review(planned.batch._target)
         found[planned.fingerprint] = completed_batch(file=answer_file, folder=folder)
 
     await _run_all([translate(planned) for planned in batches])
@@ -2331,7 +2331,11 @@ def translation_plain_request_sizes(
     answer = PlainAnswer if config.styles else TextOnlyPlainAnswer
     answer_format = len(json.dumps(answer.model_json_schema()))
     batches = [
-        (item.batch, item.saved, _Job(agent=SIMPLIFIER, target=item.batch._target))
+        (
+            item.batch,
+            item.saved,
+            _Job(agent=SIMPLIFIER, step="translation", target=item.batch._target),
+        )
         for item in plan.plain_batches
     ] + [
         (planned.batch, None, None)
@@ -2427,7 +2431,11 @@ def translation_request_sizes(plan: TranslationPlan) -> list[AssemblyRequestSize
                 chars=len(prompts.system_message)
                 + len(prompts.user_message)
                 + answer_formats[planned.batch.styles],
-                job=_Job(agent=TRANSLATOR, target=planned.batch._target),
+                job=_Job(
+                    agent=TRANSLATOR,
+                    step="translation",
+                    target=planned.batch._target,
+                ),
                 review=None if planned.saved is None else len(planned.saved.shown),
             )
         )

@@ -94,8 +94,6 @@ from pydelity.config.schemas import (
 )
 from pydelity.costs import accounting
 from pydelity.costs.budget import (
-    _CHAIN_WINDOWS,
-    _JOINED_PLAIN,
     SUMMARY_LOG_KEY,
     TYPICAL_PACK_CHARS_PER_PAGE,
     AssemblyRequestSize,
@@ -119,7 +117,14 @@ from pydelity.costs.budget import (
     format_usd,
 )
 from pydelity.costs.ledger import LEDGER_FILE_NAME, Ledger
-from pydelity.costs.schemas import Accounting, CostEstimate, StepEstimate, _Job
+from pydelity.costs.schemas import (
+    Accounting,
+    CostEstimate,
+    StepEstimate,
+    _Growth,
+    _Job,
+    _JobTarget,
+)
 from pydelity.errors import (
     BudgetExceededError,
     ConfigError,
@@ -615,15 +620,11 @@ def _after_assembly(
     if not (plan.decisions_to_send or plan.chains_to_send or reviews_outline):
         return estimates
 
-    reason = (
-        "An assembly correction can remove the need for a new answer "
-        "and let the run reach this step without pausing."
-    )
     if config.translate_to is not None and _TRANSLATION_STEP not in included:
         translation = estimate_translation(config=config, plain=(), translations=())
         estimates.append(
             translation._conditional(
-                reasons=[reason, *_conditional_batches(config)],
+                [_Growth.REMOVED_PAUSE, *_conditional_batches(config)],
                 verify=config.verify_translation,
             )
         )
@@ -634,13 +635,15 @@ def _after_assembly(
         schema = estimate_schema(config=config, kind=kind, size=None)
         estimates.append(
             _conditional_schema(schema, config=config)._conditional(
-                reasons=[reason], verify=config.verify_schema
+                [_Growth.REMOVED_PAUSE], verify=config.verify_schema
             )
         )
     if not config.schema_only and _PROJECTION_STEP not in included:
         projection = estimate_projection(config=config, windows=())
         estimates.append(
-            projection._conditional(reasons=[reason], verify=config.verify_projection)
+            projection._conditional(
+                [_Growth.REMOVED_PAUSE], verify=config.verify_projection
+            )
         )
     return estimates
 
@@ -677,7 +680,7 @@ def _after_kept_answers(
         # the units themselves. Only decisions and joins can change those texts.
         if plan.decisions_to_send or plan.chains_to_send:
             estimate = estimate._conditional(
-                reasons=_conditional_batches(config), verify=config.verify_translation
+                _conditional_batches(config), verify=config.verify_translation
             )
         estimates.append(estimate)
         if config.pause and _new_translations_planned(translation):
@@ -800,7 +803,7 @@ async def _ask_before_spending(
             read_api_key(parse_model(step.model).provider)
     grant = _Grant(estimate=estimate, scope=run._scope)
     for step in estimate.steps:
-        step._work = ()
+        step._summarize()
     summary = logger.bind(**{SUMMARY_LOG_KEY: True})
     summary.info(
         "This plan covers PDF {digest} for this run only. "
@@ -960,7 +963,7 @@ def _assembly_before_verdicts(
     )
     if config.plain_text:
         estimate = estimate._conditional(
-            reasons=[_JOINED_PLAIN], verify=config.verify_assembly
+            [_Growth.JOINED_PLAIN], verify=config.verify_assembly
         )
     return [estimate]
 
@@ -1879,7 +1882,7 @@ def _estimate_cost(
     )
     if guard is None:
         for step in estimate.steps:
-            step._work = ()
+            step._summarize()
     _log_estimate(estimate)
     return estimate
 
@@ -3145,12 +3148,7 @@ def _planned_estimate(plan: AssemblyPlan, *, config: Config) -> StepEstimate:
     )
     if any(chain.windowed for chain in chains):
         return estimate._conditional(
-            reasons=[
-                _CHAIN_WINDOWS,
-                "A change to one chain window can require a new answer "
-                "for the next window.",
-            ],
-            verify=plan.verify,
+            [_Growth.CHAIN_WINDOWS, _Growth.CHANGED_WINDOW], verify=plan.verify
         )
     return estimate
 
@@ -3188,7 +3186,7 @@ def _planned_schema_estimate(
         prompts = mapping_request(plan.pack, instructions=instructions, schema=schema)
         answer_format = MappingAnswer.model_json_schema()
     size = AssemblyRequestSize(
-        _job=_Job(agent="proposer" if schema is None else "mapper"),
+        _job=_Job(agent="proposer" if schema is None else "mapper", step=_SCHEMA_STEP),
         answered=not plan.asks_answer,
         chars=len(prompts.system_message)
         + len(prompts.user_message)
@@ -4038,12 +4036,11 @@ async def _step_model(
         agent=None,
         guard=run.guard,
         ledger_path=publication.root(run.config.output_folder) / LEDGER_FILE_NAME,
-        page_index=None,
         pdf=pdf,
         pdf_range=None,
         run_id=run.run_id,
         step=step,
-        target=None,
+        target=_JobTarget(),
     )
     async with build_model(
         choice=choice, config=run.config, context=context, step_settings=step_settings
@@ -4427,10 +4424,7 @@ def _translation_before_document(
             translations=translation_request_sizes_before_document(
                 config=config, facts=facts.facts
             ),
-        )._conditional(
-            reasons=_conditional_batches(config),
-            verify=config.verify_translation,
-        )
+        )._conditional(_conditional_batches(config), verify=config.verify_translation)
     ]
 
 
@@ -4736,11 +4730,7 @@ async def run_estimate(*, config: Config) -> CostEstimate:
                 for page in plan
             ):
                 extraction = extraction._conditional(
-                    reasons=[
-                        "Rechecking a saved supplementary view can change the page "
-                        "evidence and require a new extraction."
-                    ],
-                    verify=config.verify_extraction,
+                    [_Growth.CHANGED_VIEW], verify=config.verify_extraction
                 )
             steps.append(extraction)
             if not (

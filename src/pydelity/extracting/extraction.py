@@ -37,7 +37,7 @@ from pydantic import TypeAdapter
 # Package Library
 from pydelity.config.schemas import Config, is_language_tag, standard_language_tag
 from pydelity.costs.budget import PageRequestSize, _progress_cost
-from pydelity.costs.schemas import _Job
+from pydelity.costs.schemas import _Job, _PageTarget
 from pydelity.extracting import llm, rendering, validators
 from pydelity.extracting.llm import (
     ModelPage,
@@ -1611,7 +1611,7 @@ async def _verify(  # noqa: PLR0913 - the actual submitted page and review input
         )
     if review is not None:
         if run.model.verify:
-            await run.model.model._reuse_review(page_index=inputs.context.page_index)
+            await run.model.model._reuse_review(_PageTarget(inputs.context.page_index))
         answer = review.verdict.corrected
         failures = (
             validators.run_checks(
@@ -2227,7 +2227,11 @@ def request_sizes(
             added += len(VISIBLE_TARGET) + len(SUPPLEMENT) + 1
         sizes.append(
             PageRequestSize(
-                _job=_Job(agent=llm.EXTRACTOR, page_index=page.page_index),
+                _job=_Job(
+                    agent=llm.EXTRACTOR,
+                    step="extraction",
+                    target=_PageTarget(page.page_index),
+                ),
                 extractor_chars=len(extractor.system_message)
                 + len(extractor.user_message)
                 + added

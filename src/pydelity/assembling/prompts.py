@@ -67,12 +67,13 @@ from pydantic import BaseModel
 # Package Library
 from pydelity.assembling.chains import ChainContext, OutlineContext, WindowContext
 from pydelity.assembling.schemas import PlainSent, Text, Unit, UnitCell, UnitField
+from pydelity.costs.schemas import _BatchTarget
 from pydelity.extracting.rendering import GRID, points_box_to_grid
 from pydelity.extracting.schemas import PageFile
 from pydelity.review import CheckFailure
 from pydelity.styles import stretches, without_styles
 from pydelity.surveying.schemas import ItemKind
-from pydelity.utils.fingerprints import _batch_target
+from pydelity.utils.fingerprints import prompt_hash
 from pydelity.utils.prompts import PromptPair
 from pydelity.utils.visibility import VISIBLE_PAGE
 from pydelity.verifying.prompts import (
@@ -865,10 +866,12 @@ class PlainBatch:
     total: int
 
     @property
-    def _target(self) -> str:
+    def _target(self) -> _BatchTarget:
         """Bind dispatch and completion to this ordered set of text keys."""
 
-        return _batch_target(number=self.number, texts=self.texts, total=self.total)
+        return _BatchTarget(
+            number=self.number, texts_sha256=prompt_hash(self.texts), total=self.total
+        )
 
 
 def arbiter_instructions(instructions: str | None) -> str:

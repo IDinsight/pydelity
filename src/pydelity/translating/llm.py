@@ -101,12 +101,7 @@ async def ask_translator(
         batch=batch,
         check_retries=model.settings.check_retries,
         instructions=instructions,
-        model=model.model.for_target(
-            agent=TRANSLATOR,
-            batch=(batch.number, batch.total, batch._target),
-            page_index=None,
-            target=f"batch {batch.number}",
-        ),
+        model=model.model.for_agent(agent=TRANSLATOR, target=batch._target),
         retry_rule=retry_rule,
         translate_to=translate_to,
     )
@@ -191,12 +186,9 @@ async def verify_translations(
         correction_failures=check_correction,
         instructions=instructions,
         label=label,
-        model=model.model.for_target(
-            agent=VERIFIER,
-            batch=(batch.number, batch.total, batch._target),
-            page_index=None,
-            target=f"batch {batch.number}",
-        )._reviewing(answer),
+        model=model.model.for_agent(agent=VERIFIER, target=batch._target)._reviewing(
+            answer
+        ),
         retry_rule=retry_rule,
         shown="the texts",
         verdict_type=TranslationVerifierVerdict

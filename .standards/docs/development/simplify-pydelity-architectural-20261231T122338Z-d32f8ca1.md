@@ -438,7 +438,7 @@ Results on 2026-12-31, run from the repository root:
 
 ### DEV-006 — Identify requests and growth reasons by type
 
-`Status`: `PENDING` `Depends On`: `DEV-005` `Acceptance`: `AC-010`, `AC-014`,
+`Status`: `DONE` `Depends On`: `DEV-005` `Acceptance`: `AC-010`, `AC-014`,
 `AC-020`
 
 **Goal**
@@ -464,6 +464,60 @@ callers in `surveying/`, `assembling/` and `pipeline/runner.py`.
 `tests/pydelity/costs`, `providers`, `test_context_window.py`, `test_cli.py` and
 the comparison, including split survey ranges, split chain windows and
 PDF-to-text fallback. `just lint-python`.
+
+Results on 2026-12-31, run from the repository root:
+
+- `compare.py behavior` gave "No difference" over 933 tests and cases, 2,139
+  public calls, 9,814 requests, 62,010 files and 707 loaded folders. Six sets of
+  cases are new:
+  - `test_a_budget_refused_while_splitting` (8) stops a run at limits inside the
+    survey's page ranges and a chain's windows.
+  - `test_a_survey_split_into_ranges` (27) splits the survey and its review.
+  - `test_a_pdf_sent_as_text` (18) sends text when the PDF is too long, for an
+    answer or its review.
+  - `test_a_lost_upload` (32) loses the uploaded PDF before each request.
+  - `test_a_lost_upload_sent_as_text` (8) does both to one request.
+  - `test_a_reused_review_under_a_limit` (5) asks for a page again and keeps its
+    saved review, under several limits.
+- The committed and new spending guards gave the same answers to 20,000 random
+  plans, both allowed and refused.
+- All 26 mistakes planted in the changed code were caught. The existing tests
+  and the random plans caught 22. The other four show only in the comparison,
+  and two of those needed the last two sets of cases above.
+- The JSON schemas of all models are the same as before this step.
+- `compare.py resources`: files, bytes, page passes and renders are as after
+  `DEV-005`. For 20 blank pages, first run 3.13 s, unchanged rerun 1.67 s,
+  `load` 0.22 s.
+- `compare.py code`: 58,066 code lines against 57,958 after `DEV-005`. Private
+  names imported across modules rose from 378 to 399. The largest import cycle
+  (53 modules), private attributes read across modules (139) and imports inside
+  functions (11) are unchanged.
+- The full suite gave 728 passed, and 124 doctests passed with 1 skipped. Ruff,
+  ty and interrogate passed from `.venv`, since the sandbox still blocks
+  `just lint-python`.
+
+**Implementation Notes**
+
+- Nothing new to see when this is done. Estimates, warnings, `cost.jsonl` and
+  saved proof keep their exact text.
+- `costs/schemas.py` holds the types. `_Growth` lists the 18 reasons a step can
+  need more requests, each with the sentence users see. `_JobTarget` and its
+  subclasses say what a request is about: the document, a page or break, a page
+  range, a chain or window, a batch, or a projection window. A `_Job` is a step,
+  an agent and a target.
+- Each target writes its own text for fingerprints, `cost.jsonl` and errors.
+  These differ in 0.11.0, so they are separate properties. For example, a
+  batch's hash is in the proof but not in the ledger.
+- Every step that sends requests had to change, not only the callers listed
+  above, because each one now names its step and target. `for_page` and
+  `for_target` became one `for_agent`.
+- The code grew by 108 lines. The types are new, and what they replace was
+  mostly text built in place. `DEV-008` to `DEV-011` build on them.
+- `StepEstimate` carries its typed reasons privately during a run. They are
+  cleared with the priced jobs before the estimate reaches the user or a file.
+- For Tester: the existing tests don't cover a lost upload followed by the text
+  fallback, or a reused page review in a run that also needs a new one. The new
+  cases are in the git-ignored comparison folder only.
 
 ### DEV-007 — Read a page-break verdict one way
 

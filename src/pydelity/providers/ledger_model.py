@@ -18,7 +18,6 @@ import asyncio
 import hashlib
 import json
 import math
-import re
 
 from collections.abc import AsyncGenerator, Generator, Sequence
 from contextlib import asynccontextmanager, contextmanager
@@ -72,7 +71,16 @@ from pydelity.costs.budget import (
     format_usd,
 )
 from pydelity.costs.pricing import price_response, price_usage
-from pydelity.costs.schemas import LedgerEntry, StepEstimate, _Job, _RequestCost
+from pydelity.costs.schemas import (
+    LedgerEntry,
+    StepEstimate,
+    _BatchTarget,
+    _Growth,
+    _Job,
+    _JobTarget,
+    _RangeTarget,
+    _RequestCost,
+)
 from pydelity.errors import ProviderError, _http_status
 from pydelity.pipeline import current as publication
 from pydelity.providers.profiles import ModelChoice, _AnswerFormat, _RequestModel
@@ -108,7 +116,9 @@ _COST_QUANTUM = Decimal("0.000001")
 
 # The agent can create its ledger wrapper before an upload fails. Scope the
 # change to the replacement invocation, even when other chains run concurrently.
-_FALLBACK = ContextVar[tuple[str, str, int] | None]("pydelity_fallback", default=None)
+_FALLBACK = ContextVar[tuple[_Growth, str, int] | None](
+    "pydelity_fallback", default=None
+)
 
 # The lowest HTTP status code of a server error, which the SDKs retry.
 _FIRST_SERVER_ERROR_CODE = 500
@@ -404,10 +414,10 @@ def _evidence_parts(
 
 
 @contextmanager
-def _fallback(*, condition: str, reason: str, typical: int) -> Generator[None]:
+def _fallback(*, growth: _Growth, reason: str, typical: int) -> Generator[None]:
     """Price a replacement invocation once its messages and tools exist."""
 
-    token = _FALLBACK.set((condition, reason, typical))
+    token = _FALLBACK.set((growth, reason, typical))
     try:
         yield
     finally:
@@ -837,15 +847,11 @@ class LedgerContext:
     agent
         The step's agent that makes the requests, such as ``extractor``; ``None`` for
         the step's own wrapper, which sends no request itself. Each request goes
-        through a wrapper from `LedgerModel.for_agent`, `LedgerModel.for_page` or
-        `LedgerModel.for_target`.
+        through a wrapper from `LedgerModel.for_agent` or `LedgerModel.for_range`.
     guard
         The run's ``max_cost`` guard.
     ledger_path
         The output folder's ``cost.jsonl``.
-    page_index
-        The page the requests are about (0-based), or ``None`` when they are about
-        the whole PDF.
     pdf
         The PDF the step's requests carry, or ``None`` when they carry none.
     pdf_range
@@ -856,19 +862,17 @@ class LedgerContext:
     step
         The step that makes them, such as ``survey``.
     target
-        What the requests are about within the step and page, such as a unit's ID, or
-        ``None`` when the page, or the whole PDF, says what they are about.
+        What the requests are about, such as a page, a chain or the whole document.
     """
 
     agent: str | None
     guard: SpendGuard
     ledger_path: Path
-    page_index: int | None
     pdf: PdfInfo | None
     pdf_range: PdfRange | None
     run_id: str
     step: str
-    target: str | None
+    target: _JobTarget
 
 
 class LedgerModel(WrapperModel):
@@ -883,7 +887,7 @@ class LedgerModel(WrapperModel):
     config
         The run's settings, for the prices and the retry count.
     context
-        The guard, ledger, PDF, run, step, page and agent the requests belong to.
+        The guard, ledger, PDF, run, step, agent and target the requests belong to.
     """
 
     def __init__(
@@ -901,7 +905,6 @@ class LedgerModel(WrapperModel):
         self._config = config
         self._context = context
         self._answer: _AnswerFormat | None = None
-        self._batch: tuple[int, int, str] | None = None
         self._proposal_sha256: str | None = None
         self._rule: RetryRule[Any] | None = None
         self._decoder: tuple[str, _DecoderProof] | None = None
@@ -922,8 +925,7 @@ class LedgerModel(WrapperModel):
         ------
         RuntimeError
             If the wrapper names no agent, so a request through it could not be
-            recorded with its agent. Requests go through `for_agent`, `for_page` or
-            `for_target`.
+            recorded with its agent. Requests go through `for_agent` or `for_range`.
         """
 
         agent = self._context.agent
@@ -1050,13 +1052,14 @@ class LedgerModel(WrapperModel):
             job=self._job(),
         )
         pdf = request.attachment
-        number, total = self._batch[:2] if self._batch else (None, None)
+        target = self._context.target
+        batch = target if isinstance(target, _BatchTarget) else None
         evidence = _Evidence(
-            number=number,
+            number=batch.number if batch else None,
             parts=_evidence_parts(content=content, inputs=inputs),
             pdf_sha256=pdf.pdf_sha256 if pdf else None,
             streamed=request.streamed,
-            total=total,
+            total=batch.total if batch else None,
             transport=pdf.transport if pdf else None,
         )
         publication._completed(
@@ -1132,7 +1135,6 @@ class LedgerModel(WrapperModel):
             else self._estimate_fallback(input_tokens=input_tokens, job=job),
             retry=retry,
             run_id=context.run_id,
-            step=context.step,
         )
         async with context.guard._dispatch(
             check=lambda: self._check_dispatch(request=request, send=send),
@@ -1158,7 +1160,7 @@ class LedgerModel(WrapperModel):
         if change is None:
             return None
 
-        condition, reason, typical = change
+        growth, reason, typical = change
         step = self._context.step
         if step not in ("assembly", "schema", "survey"):
             raise _outside_plan()
@@ -1176,15 +1178,14 @@ class LedgerModel(WrapperModel):
             output_tokens=min(typical, settings.max_output_tokens),
         )
         return _Replacement(
-            condition=condition,
             estimate=_step_estimate(
                 check_retries=settings.check_retries,
-                conditions=[],
                 model=self._choice.setting,
                 name=step,
                 verify=job.agent == "verifier",
-                work=[_RequestCost(expected_usd=price, job=job, reason=condition)],
+                work=[_RequestCost(expected_usd=price, growth=growth, job=job)],
             ),
+            growth=growth,
             reason=reason,
         )
 
@@ -1200,8 +1201,8 @@ class LedgerModel(WrapperModel):
 
         return _Job(
             agent=self._agent(),
-            page_index=self._context.page_index,
-            target=self._context.target if self._batch is None else self._batch[2],
+            step=self._context.step,
+            target=self._context.target,
         )
 
     def _label(self) -> str:
@@ -1215,19 +1216,14 @@ class LedgerModel(WrapperModel):
         """
 
         context = self._context
+        target = context.target
         parts = [context.step.capitalize()]
-        if context.page_index is not None:
-            parts.append(f"page {context.page_index + 1} (index {context.page_index})")
+        if target.page_index is not None:
+            parts.append(f"page {target.page_index + 1} (index {target.page_index})")
         if context.agent is not None:
             parts.append(context.agent)
-        if context.pdf_range is not None:
-            parts.append(context.pdf_range.label)
-        elif context.target is not None and re.fullmatch(
-            r"u-p[0-9]{4,}-[0-9]{3,}(?:, page indexes [0-9]+ to [0-9]+)?"
-            r"|batch [0-9]+|break [0-9]+|mapping|outline|proposal",
-            context.target,
-        ):
-            parts.append(context.target)
+        if target.label is not None:
+            parts.append(target.label)
         return ", ".join(parts)
 
     def _pdf_sentence(self, pdf: PdfInfo) -> str:
@@ -1295,7 +1291,7 @@ class LedgerModel(WrapperModel):
         else:
             outcome = "The request failed without an HTTP status."
         sentences = [f"{choice.setting}: {outcome}"]
-        if self._context.page_index is not None or self._context.target is not None:
+        if self._context.target != _JobTarget():
             sentences.append(f"The request was for {self._label().lower()}.")
         pdf = self._context.pdf
         documents = sum(
@@ -1398,7 +1394,7 @@ class LedgerModel(WrapperModel):
             input_tokens=usage.input_tokens,
             model=choice.model_id,
             output_tokens=usage.output_tokens,
-            page_index=self._context.page_index,
+            page_index=self._context.target.page_index,
             price_source=source,
             provider=choice.provider,
             request=self._requests,
@@ -1406,7 +1402,7 @@ class LedgerModel(WrapperModel):
             run_id=self._context.run_id,
             schema_version=LEDGER_SCHEMA_VERSION,
             step=self._context.step,
-            target=self._context.target,
+            target=self._context.target.recorded,
             timestamp=datetime.now(UTC),
         )
         await self._context.guard._journal._finish(attempt, entry=entry)
@@ -1436,12 +1432,10 @@ class LedgerModel(WrapperModel):
 
         await self._context.guard._reprice_ranges(estimate)
 
-    async def _reuse_review(
-        self, *, page_index: int | None = None, target: str | None = None
-    ) -> None:
+    async def _reuse_review(self, target: _JobTarget) -> None:
         """Retire the planned review without recording another request."""
 
-        await self._context.guard._reuse_review(page_index=page_index, target=target)
+        await self._context.guard._reuse_review(target)
 
     def _reviewing(self, proposal: object) -> "LedgerModel":
         """Keep the submitted proposal, including any clipping, as a digest."""
@@ -1459,7 +1453,7 @@ class LedgerModel(WrapperModel):
         parent: _Job,
         *,
         children: StepEstimate,
-        review_targets: Sequence[str | None] = (),
+        review_targets: Sequence[_JobTarget] = (),
     ) -> None:
         """Check newly planned ranges or windows before preparing the requests."""
 
@@ -1523,55 +1517,34 @@ class LedgerModel(WrapperModel):
             highest = max(highest, amount)
         return highest, input_tokens
 
-    def for_agent(self, *, agent: str) -> "LedgerModel":
-        """Wrap the same provider model for one agent's requests about the whole PDF.
+    def for_agent(
+        self, *, agent: str, target: _JobTarget | None = None
+    ) -> "LedgerModel":
+        """Wrap the same provider model for one agent's requests about one target.
 
         The new wrapper shares the provider model, its SDK client, the step's PDF
         and the run's ``max_cost`` guard, and counts its own requests. Each request's
-        highest possible cost therefore still counts the PDF's tokens.
+        highest possible cost still counts the PDF's tokens when the step carries it.
 
         Parameters
         ----------
         agent
             The step's agent that makes the requests, such as ``surveyor``.
+        target
+            What the requests are about, such as a page or a batch of texts, or
+            ``None`` for the whole document.
 
         Returns
         -------
         LedgerModel
-            The wrapper for that agent.
+            The wrapper for that agent and target.
         """
 
         return LedgerModel(
             self.wrapped,
             choice=self._choice,
             config=self._config,
-            context=replace(self._context, agent=agent),
-        )
-
-    def for_page(self, *, agent: str, page_index: int) -> "LedgerModel":
-        """Wrap the same provider model for one page's requests by one agent.
-
-        The new wrapper shares the provider model, its SDK client and the run's
-        ``max_cost`` guard, and counts its own requests.
-
-        Parameters
-        ----------
-        agent
-            The step's agent that makes the requests, such as ``extractor``.
-        page_index
-            The page the requests are about (0-based).
-
-        Returns
-        -------
-        LedgerModel
-            The wrapper for that page and agent.
-        """
-
-        return LedgerModel(
-            self.wrapped,
-            choice=self._choice,
-            config=self._config,
-            context=replace(self._context, agent=agent, page_index=page_index),
+            context=replace(self._context, agent=agent, target=target or _JobTarget()),
         )
 
     def for_range(self, *, agent: str, pages: PdfRange) -> "LedgerModel":
@@ -1603,62 +1576,10 @@ class LedgerModel(WrapperModel):
             context=replace(
                 self._context,
                 agent=agent,
-                page_index=None,
                 pdf_range=pages,
-                target=pages.label,
+                target=_RangeTarget(first=pages.first, last=pages.last),
             ),
         )
-
-    def for_target(
-        self,
-        *,
-        agent: str,
-        batch: tuple[int, int, str] | None = None,
-        page_index: int | None,
-        target: str,
-    ) -> "LedgerModel":
-        """Wrap the same provider model for one agent's requests about one target.
-
-        A target is what the requests are about when their page does not say, such as
-        the unit a chain of pages joins into or a batch of texts. The new wrapper
-        shares the provider model, its SDK client, the step's PDF and the run's
-        ``max_cost`` guard, and counts its own requests.
-
-        Parameters
-        ----------
-        agent
-            The step's agent that makes the requests, such as ``joiner``.
-        batch
-            Printed number, total and unique dispatch target for a wording request.
-        page_index
-            The page the requests are about (0-based), such as a chain's first page,
-            or ``None`` when no single page applies, such as for a batch of texts.
-        target
-            What the requests are about, such as ``u-p0003-007`` or ``batch 2``.
-
-        Returns
-        -------
-        LedgerModel
-            The wrapper for that agent and target.
-
-        Examples
-        --------
-        ::
-
-            joiner = model.for_target(agent="joiner", page_index=3,
-                                      target="u-p0003-007")
-        """
-
-        model = LedgerModel(
-            self.wrapped,
-            choice=self._choice,
-            config=self._config,
-            context=replace(
-                self._context, agent=agent, page_index=page_index, target=target
-            ),
-        )
-        model._batch = batch
-        return model
 
     def prepare_messages(
         self,

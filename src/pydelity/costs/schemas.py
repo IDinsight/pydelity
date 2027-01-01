@@ -4,13 +4,18 @@ Money is a `decimal.Decimal` in US dollars. In JSON files it is written as a num
 """
 
 # Standard Library
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
+from enum import Enum, unique
 from typing import Annotated, Literal, Self
 
 # Third Party Library
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, PrivateAttr
+
+# Package Library
+from pydelity.utils.pdf import PdfRange
 
 # Check the initial or revised plan, or the reservation for one model request.
 type MaxCostCheck = Literal["plan", "request"]
@@ -21,13 +26,188 @@ type Money = Annotated[
 ]
 
 
+@unique
+class _Growth(Enum):
+    """Why a step can need more requests, with the sentence its estimate shows.
+
+    Compare the members. The sentences are only for display.
+    """
+
+    BREAK_DISAGREEMENT = (
+        "A disagreement between break judgments can require arbitration."
+    )
+    CHAIN_COUNT = "One break can link several independent chains."
+    CHAIN_WINDOWS = "Long chains can split into more windows to fit the context."
+    CHANGED_ASSEMBLY = "Changed pages can require new document assembly."
+    CHANGED_BREAKS = "A changed page can require new judgments at adjacent breaks."
+    CHANGED_SCHEMA = "A changed document can require a new schema or mapping."
+    CHANGED_VIEW = (
+        "Rechecking a saved supplementary view can change the page "
+        "evidence and require a new extraction."
+    )
+    CHANGED_WINDOW = (
+        "A change to one chain window can require a new answer for the next window."
+    )
+    JOINED_OUTLINE = "Joins or corrections can change the outline request."
+    JOINED_PLAIN = "Joined text can require new plain-text batches."
+    PDF_TRANSPORT = (
+        "A missing upload can require resending the PDF and repeating the request."
+    )
+    PROJECTION_WINDOWS = (
+        "A new or corrected schema or mapping can invalidate saved answers "
+        "or split the document into more projection windows."
+    )
+    REMOVED_PAUSE = (
+        "An assembly correction can remove the need for a new answer "
+        "and let the run reach this step without pausing."
+    )
+    SURVEY_PREFIX = "An earlier answer or correction can change later survey requests."
+    SURVEY_RANGES = (
+        "Requests that exceed the context window can split into page ranges."
+    )
+    TEXT_FALLBACK = (
+        "If the PDF exceeds the context window, the request can run again as text."
+    )
+    TRANSLATED_PLAIN = (
+        "New translations or corrections can require new plain-text batches."
+    )
+    TRANSLATION_BATCHES = "Changes to the assembled text can add translation batches."
+
+
+@dataclass(frozen=True)
+class _JobTarget:
+    """What a request is about. The base class stands for the whole document.
+
+    Compare targets by value. The properties write the text that people, saved
+    files and fingerprints see, and nothing reads that text back.
+    """
+
+    @property
+    def label(self) -> str | None:
+        """The words for logs and errors, which name the page separately."""
+
+        return self.recorded
+
+    @property
+    def name(self) -> str | None:
+        """The text in request fingerprints and saved proof."""
+
+        return None
+
+    @property
+    def page_index(self) -> int | None:
+        """The page, or the first of several, that the request is recorded with."""
+
+        return None
+
+    @property
+    def recorded(self) -> str | None:
+        """The text in ``cost.jsonl``."""
+
+        return self.name
+
+
+@dataclass(frozen=True)
+class _BatchTarget(_JobTarget):
+    """A numbered batch of texts.
+
+    Concurrent batches can share a number, so the hash of the texts tells them
+    apart.
+    """
+
+    number: int
+    texts_sha256: str
+    total: int
+
+    @property
+    def name(self) -> str:
+        """Include the texts, which the number alone does not identify."""
+
+        return f"batch {self.number} of {self.total} {self.texts_sha256}"
+
+    @property
+    def recorded(self) -> str:
+        """Keep the hash out of the ledger."""
+
+        return f"batch {self.number}"
+
+
+@dataclass(frozen=True)
+class _ChainTarget(_JobTarget):
+    """A chain of pages, or a window of them when ``last`` is set."""
+
+    first: int
+    unit: str
+    last: int | None = None
+
+    @property
+    def name(self) -> str:
+        """Add the page indexes of a window to the unit's ID."""
+
+        if self.last is None:
+            return self.unit
+        return f"{self.unit}, page indexes {self.first} to {self.last}"
+
+    @property
+    def page_index(self) -> int:
+        """Record the request with its first page."""
+
+        return self.first
+
+
+@dataclass(frozen=True)
+class _PageTarget(_JobTarget):
+    """One page, or the break after it."""
+
+    index: int
+
+    @property
+    def page_index(self) -> int:
+        """The page's own index says everything."""
+
+        return self.index
+
+
+@dataclass(frozen=True)
+class _ProjectionTarget(_JobTarget):
+    """One projection window, by its ID."""
+
+    window: str
+
+    @property
+    def label(self) -> None:
+        """Leave the ID out. The step's own messages say which window it is."""
+
+        return
+
+    @property
+    def name(self) -> str:
+        """The window's ID is the same everywhere it is recorded."""
+
+        return self.window
+
+
+@dataclass(frozen=True)
+class _RangeTarget(_JobTarget):
+    """The first and last page index of a survey request in page ranges."""
+
+    first: int
+    last: int
+
+    @property
+    def name(self) -> str:
+        """Use the words of the PDF cut from these pages."""
+
+        return PdfRange._label(first=self.first, last=self.last)
+
+
 @dataclass(frozen=True)
 class _Job:
-    """One producer or reviewer invocation within a step."""
+    """One producer's or reviewer's work, identified across the whole run."""
 
     agent: str
-    page_index: int | None = None
-    target: str | None = None
+    step: str
+    target: _JobTarget = _JobTarget()
 
 
 class _Record(BaseModel):
@@ -43,8 +223,8 @@ class _RequestCost:
     # A revised estimate can change targets without changing the disclosed
     # amounts or conditions. Admission always uses the job itself as the key.
     expected_usd: Decimal | None
+    growth: _Growth | None = None
     job: _Job | None = field(compare=False)
-    reason: str = ""
     deferred: bool = field(compare=False, default=False)
 
 
@@ -103,8 +283,9 @@ class Accounting(_RunAccounting):
 class StepEstimate(_Record):
     """The cost estimate for one step."""
 
-    # Execution keeps the priced jobs in the spending grant. Public estimates
-    # and the confirmation callback receive only the summary.
+    # Execution keeps the reasons and the priced jobs in the spending grant.
+    # Public estimates and the confirmation callback receive only the summary.
+    _growth: tuple[_Growth, ...] = PrivateAttr(default=())
     _work: tuple[_RequestCost, ...] = PrivateAttr(default=())
 
     breaks: int | None
@@ -142,19 +323,28 @@ class StepEstimate(_Record):
     verifier: bool
     """Whether the verifier is enabled for planned or conditional work."""
 
-    def _conditional(self, *, reasons: list[str], verify: bool) -> Self:
+    def _conditional(self, growth: Sequence[_Growth], *, verify: bool) -> Self:
         """Keep the current count and price when later decisions can add work."""
 
-        if not reasons:
+        if not growth:
             return self
-        return self.model_copy(
+        reasons = tuple(dict.fromkeys([*self._growth, *growth]))
+        estimate = self.model_copy(
             update={
-                "conditions": list(dict.fromkeys([*self.conditions, *reasons])),
+                "conditions": [reason.value for reason in reasons],
                 "requests_max": None,
                 "reused": False,
                 "verifier": verify,
             }
         )
+        estimate._growth = reasons
+        return estimate
+
+    def _summarize(self) -> None:
+        """Drop what only the spending grant needs."""
+
+        self._growth = ()
+        self._work = ()
 
 
 class CostEstimate(_Record):

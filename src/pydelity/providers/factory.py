@@ -384,7 +384,7 @@ async def build_model(
     use too, and which is closed when the block ends, also when it ends with an error
     or is canceled. PydanticAI closes only the clients it creates itself. A step that
     sends requests about single pages makes a wrapper for each page and agent with
-    `LedgerModel.for_page`, on the same client.
+    `LedgerModel.for_agent`, on the same client.
 
     Parameters
     ----------

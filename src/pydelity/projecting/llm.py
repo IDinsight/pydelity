@@ -28,6 +28,7 @@ from pydelity.assembling.schemas import (
     ProjectionCheckResult,
     RejectedCorrection,
 )
+from pydelity.costs.schemas import _ProjectionTarget
 from pydelity.pipeline import current as publication
 from pydelity.projecting.agents import (
     PROJECTOR,
@@ -309,8 +310,8 @@ async def ask_projector(request: WindowRequest, *, model: StepModel) -> WindowRe
         checks=request.checks,
         instructions=request.prompts.system_message,
         label=label,
-        model=model.model.for_target(
-            agent=PROJECTOR, page_index=None, target=request.window.id
+        model=model.model.for_agent(
+            agent=PROJECTOR, target=_ProjectionTarget(request.window.id)
         ),
         retry_rule=retry_rule,
         sent_back=sent_back,
@@ -372,8 +373,8 @@ async def verify_window(
         checks=request.checks,
         instructions=request.verifier_instructions,
         label=label,
-        model=model.model.for_target(
-            agent=VERIFIER, page_index=None, target=request.window.id
+        model=model.model.for_agent(
+            agent=VERIFIER, target=_ProjectionTarget(request.window.id)
         )._reviewing(answer),
         retry_rule=retry_rule,
         sent_back=sent_back,

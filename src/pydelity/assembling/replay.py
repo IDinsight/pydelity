@@ -50,12 +50,11 @@ from pydelity.assembling.schemas import (
 )
 from pydelity.assembling.validators import check_results, run_checks
 from pydelity.costs.budget import (
-    _CHAIN_WINDOWS,
     TYPICAL_CHAIN_OUTPUT_TOKENS,
     AssemblyRequestSize,
     estimate_assembly,
 )
-from pydelity.costs.schemas import _Job
+from pydelity.costs.schemas import _Growth, _Job
 from pydelity.errors import ProviderError
 from pydelity.extracting.rendering import UprightImage
 from pydelity.pipeline import current as publication
@@ -93,7 +92,7 @@ class _Call:
 
         return _Job(
             agent=JOINER if self.saved is None else VERIFIER,
-            page_index=self.request.page_index,
+            step="assembly",
             target=self.request.target,
         )
 
@@ -117,7 +116,7 @@ class _Call:
             answer=original.answer,
             check_retries=self.inputs.settings.check_retries,
             matches=lambda record, _review: (
-                record.target.name == self.request.target
+                record.target.name == self.request.target.name
                 and record._repeats(parts=self.images, prompt_sha256=prompt())
             ),
             sources=(
@@ -133,7 +132,7 @@ class _Call:
     def _progress(self) -> tuple[int, int]:
         """Count a producer awaiting review through its last page."""
 
-        first = self.request.page_index
+        first = self.request.target.first
         return (self.last if self.saved is not None else first, first)
 
     def _record(self, result: ChainResult) -> _Part:
@@ -144,7 +143,7 @@ class _Call:
             attempts=result.attempts,
             checks=check_results(attempts=result.attempts, failures=result.failures),
             fingerprint=self.fingerprint,
-            first_page_index=self.request.page_index,
+            first_page_index=self.request.target.first,
             last_page_index=self.last,
             verification=None,
         )
@@ -216,7 +215,7 @@ class _Call:
         original = source.original
         if (
             producer is None
-            or producer.target.name != self.request.target
+            or producer.target.name != self.request.target.name
             or original.fingerprint != self.fingerprint
         ):
             return None
@@ -462,7 +461,7 @@ class _InWindows:
             request = _window_request(window, instructions=self.inputs.instructions)
             job = _Job(
                 agent=VERIFIER if part is not None else JOINER,
-                page_index=request.page_index,
+                step="assembly",
                 target=request.target,
             )
             size = _chain_size(
@@ -509,7 +508,7 @@ class _InWindows:
             part = call.saved
             if part is None:
                 with _fallback(
-                    condition=_CHAIN_WINDOWS,
+                    growth=_Growth.CHAIN_WINDOWS,
                     reason="Joining a chain window",
                     typical=TYPICAL_CHAIN_OUTPUT_TOKENS,
                 ):
@@ -522,7 +521,7 @@ class _InWindows:
             if part is not None:
                 if self.verify and part.original.verification is None:
                     with _fallback(
-                        condition=_CHAIN_WINDOWS,
+                        growth=_Growth.CHAIN_WINDOWS,
                         reason="Reviewing a chain window",
                         typical=TYPICAL_CHAIN_OUTPUT_TOKENS,
                     ):
@@ -763,9 +762,7 @@ async def _produce(
         return None
     part = call._record(result)
     if part.original.verification is not None:
-        await model.model._reuse_review(
-            page_index=call.request.page_index, target=call.request.target
-        )
+        await model.model._reuse_review(call.request.target)
     return part
 
 

@@ -199,7 +199,7 @@ from pydelity.assembling.wording import (
 )
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import AssemblyRequestSize, estimate_assembly
-from pydelity.costs.schemas import _Job
+from pydelity.costs.schemas import _Job, _JobTarget, _PageTarget
 from pydelity.errors import AssemblyError
 from pydelity.extracting.extraction import page_file_path
 from pydelity.extracting.rendering import RENDERING_SETTINGS, PdfWorker
@@ -746,7 +746,7 @@ async def _ask_outline(
         )
         answer_file = answer_file.model_copy(update={"verification": verification})
     elif config.verify_assembly:
-        await model.model._reuse_review()
+        await model.model._reuse_review(_JobTarget())
     planned._bind()
     _write_answer(answer_file, folder=folder)
     return dataclasses.replace(planned, saved=answer_file)
@@ -1221,7 +1221,7 @@ async def _decide_concurrently(  # noqa: PLR0913 - the pages and the step's shar
                 )
                 _write_answer(answer_file, folder=folder)
             elif verify:
-                await model.model._reuse_review(page_index=planned.earlier_page_index)
+                await model.model._reuse_review(_PageTarget(planned.earlier_page_index))
         found[planned.fingerprint] = answer_file
 
     await _run_all([decide(planned) for planned in decisions])
@@ -2844,7 +2844,7 @@ async def _simplify(
 ) -> CheckedBatch[PlainAnswerFile]:
     """Apply the same review and save boundaries to source and translated text."""
 
-    publication._target(key=planned.fingerprint, label=planned.batch._target)
+    publication._target(key=planned.fingerprint, label=planned.batch._target.name)
     if planned.saved is None:
         result = await ask_simplifier(batch=planned.batch, model=model)
         attempts = result.attempts
@@ -2878,7 +2878,7 @@ async def _simplify(
         answer_file = answer_file.model_copy(update={"verification": verification})
         _write_answer(answer_file=answer_file, folder=folder)
     elif verify:
-        await model.model._reuse_review(target=planned.batch._target)
+        await model.model._reuse_review(planned.batch._target)
     return completed_batch(file=answer_file, folder=folder)
 
 
@@ -3736,7 +3736,11 @@ def decision_request_sizes(plan: AssemblyPlan) -> list[AssemblyRequestSize]:
         prompts = planned._request.prompts
         sizes.append(
             AssemblyRequestSize(
-                _job=_Job(agent=ARBITER, page_index=planned.earlier_page_index),
+                _job=_Job(
+                    agent=ARBITER,
+                    step="assembly",
+                    target=_PageTarget(planned.earlier_page_index),
+                ),
                 answered=planned.saved is not None,
                 chars=len(prompts.system_message)
                 + len(prompts.earlier_text)
@@ -3781,7 +3785,7 @@ def outline_request_size(plan: AssemblyPlan) -> AssemblyRequestSize | None:
         return None
     prompts = planned._request.pdf
     return AssemblyRequestSize(
-        _job=_Job(agent=OUTLINER),
+        _job=_Job(agent=OUTLINER, step="assembly"),
         answered=answered,
         chars=len(prompts.system_message)
         + len(prompts.user_message)
@@ -3855,7 +3859,9 @@ def plain_request_sizes(plan: AssemblyPlan) -> list[AssemblyRequestSize]:
         )
         sizes.append(
             AssemblyRequestSize(
-                _job=_Job(agent=SIMPLIFIER, target=planned.batch._target),
+                _job=_Job(
+                    agent=SIMPLIFIER, step="assembly", target=planned.batch._target
+                ),
                 answered=planned.saved is not None,
                 chars=len(prompts.system_message)
                 + len(prompts.user_message)

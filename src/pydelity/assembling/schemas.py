@@ -46,6 +46,7 @@ from typing import ClassVar, Literal, Protocol, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # Package Library
+from pydelity.costs.schemas import _BatchTarget, _ChainTarget
 from pydelity.extracting.schemas import (
     ContainerStatus,
     FieldItemType,
@@ -63,13 +64,13 @@ from pydelity.review import (
 from pydelity.styles import Hidden, StylePiece, StyleRun, described
 from pydelity.surveying.schemas import Bookmark, ItemKind, ItemRole, Profile
 from pydelity.utils.fingerprints import (
-    _batch_target,
     _Evidence,
     _Origin,
     _Outcome,
     _RequestInputs,
     _SavedAnswer,
     _SavedInputs,
+    prompt_hash,
 )
 from pydelity.verifying.schemas import BreakCheckResult, BreakPage, BreakVerdict
 
@@ -319,7 +320,9 @@ def _wording_outcomes(
             and evidence.transport is None
             and not evidence.parts
             and request.target
-            == _batch_target(number=number, texts=inputs.texts, total=total)
+            == _BatchTarget(
+                number=number, texts_sha256=prompt_hash(inputs.texts), total=total
+            ).name
         )
 
     original = _Outcome(
@@ -1036,7 +1039,10 @@ class ChainAnswerFile(_Output):
                 ),
                 last=last,
                 name="assembly/chain",
-                suffix=f", page indexes {first} to {last}" if self.windows else "",
+                # The unit's ID comes from the label planned for this file.
+                suffix=_ChainTarget(
+                    first=first, last=last if self.windows else None, unit=""
+                ).name,
             )
             outcomes.extend([joined, *joined._reviews(part.verification)])
         return outcomes

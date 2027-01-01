@@ -123,7 +123,7 @@ def _matches(
 
     inputs = file.inputs
     if (
-        record.target.name != batch._target
+        record.target.name != batch._target.name
         or record.evidence.number != batch.number
         or record.evidence.total != batch.total
     ):
@@ -157,7 +157,7 @@ def _matches(
             pdf_sha256=inputs.pdf_sha256,
             recover_obscured=publication.authorized(),
             step=step,
-            target=batch._target,
+            target=batch._target.name,
         ),
         pdf=None,
         settings=choice._settings(
@@ -353,7 +353,7 @@ class CheckedBatch[FileT: _File]:
         if load_model(model_type=type(file), path=path).model != self.original:
             raise ValueError("The saved wording changed before publication.")
         if file != self.original:
-            publication._target(key=file.fingerprint, label=self.batch._target)
+            publication._target(key=file.fingerprint, label=self.batch._target.name)
             save_answer(answer_file=file, folder=folder, kind=file.kind)
         publication.select_outputs(
             expected={f"{folder.name}/{name}": file.fingerprint}, folder=folder.parent

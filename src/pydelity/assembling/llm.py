@@ -109,12 +109,10 @@ from pydelity.config.schemas import (
     TranslationConfig,
 )
 from pydelity.costs.budget import (
-    _PDF_TRANSPORT,
-    _TEXT_FALLBACK,
     TYPICAL_OUTLINE_OUTPUT_TOKENS,
     AssemblyRequestSize,
 )
-from pydelity.costs.schemas import _Job
+from pydelity.costs.schemas import _ChainTarget, _Growth, _Job, _PageTarget
 from pydelity.errors import (
     AssemblyError,
     ProjectionError,
@@ -192,20 +190,16 @@ class _ChainRequest:
     checks
         Each check's failures on an answer, from `run_checks` for a whole chain or
         `run_window_checks` for a window.
-    page_index
-        The request's first page (0-based), for the ledger.
     prompts
         The request's prompts.
     target
-        What the ledger records the request as being about, such as
-        ``u-p0003-007``.
+        The chain, or the window of its pages.
     """
 
     about: str
     checks: Callable[[ChainAnswer], dict[AssemblyCheckName, list[CheckFailure]]]
-    page_index: int
     prompts: ChainPrompts
-    target: str
+    target: _ChainTarget
 
 
 @dataclass(frozen=True)
@@ -294,8 +288,8 @@ async def _ask_chain(
     images
         The ordered views of the requested pages.
     model
-        The step's model and settings. Requests are recorded for the request's first
-        page, the joiner and the request's target.
+        The step's model and settings. Requests are recorded for the joiner and the
+        request's target.
 
     Returns
     -------
@@ -318,9 +312,7 @@ async def _ask_chain(
         checks=request.checks,
         instructions=request.prompts.system_message,
         label=label,
-        model=model.model.for_target(
-            agent=JOINER, page_index=request.page_index, target=request.target
-        ),
+        model=model.model.for_agent(agent=JOINER, target=request.target),
         retry_rule=retry_rule,
     )
     result = await run_agent(
@@ -425,11 +417,11 @@ def _chain_prompt(
         bounds=None,
         check_retries=settings.check_retries,
         model=inputs.model,
-        page_index=request.page_index,
+        page_index=request.target.page_index,
         pdf_sha256=inputs.pdf_sha256,
         recover_obscured=publication.authorized(),
         step="assembly",
-        target=request.target,
+        target=request.target.name,
     )
     return _page_prompt(
         answer=_AnswerFormat(
@@ -664,9 +656,9 @@ async def _review_chain(
         correction_failures=check_correction,
         instructions=_chain_review_instructions(model.settings.instructions),
         label=label,
-        model=model.model.for_target(
-            agent=VERIFIER, page_index=request.page_index, target=request.target
-        )._reviewing(answer),
+        model=model.model.for_agent(agent=VERIFIER, target=request.target)._reviewing(
+            answer
+        ),
         retry_rule=retry_rule,
         shown="the pages",
         verdict_type=ChainVerifierVerdict,
@@ -757,9 +749,8 @@ def _whole_request(context: ChainContext, *, instructions: str | None) -> _Chain
     return _ChainRequest(
         about=chain_label(context),
         checks=partial(run_checks, context=context),
-        page_index=chain.pages[0],
         prompts=join_chain(context, instructions=instructions),
-        target=chain.unit_id,
+        target=_ChainTarget(first=chain.pages[0], unit=chain.unit_id),
     )
 
 
@@ -785,20 +776,13 @@ def _window_request(
     return _ChainRequest(
         about=window_label(window),
         checks=partial(run_window_checks, window=window),
-        page_index=window.first_page_index,
         prompts=join_window(window, instructions=instructions),
-        target=_window_target(
-            window.context.chain.unit_id,
+        target=_ChainTarget(
             first=window.first_page_index,
             last=window.last_page_index,
+            unit=window.context.chain.unit_id,
         ),
     )
-
-
-def _window_target(unit: str, *, first: int, last: int) -> str:
-    """Identify a chain window in the estimate and the outgoing request."""
-
-    return f"{unit}, page indexes {first} to {last}"
 
 
 @dataclass(frozen=True)
@@ -993,7 +977,9 @@ async def ask_arbiter(
         earlier=earlier,
         instructions=prompts.system_message,
         later=later,
-        model=model.model.for_page(agent=ARBITER, page_index=earlier.page_index),
+        model=model.model.for_agent(
+            agent=ARBITER, target=_PageTarget(earlier.page_index)
+        ),
         retry_rule=retry_rule,
     )
     result = await run_agent(
@@ -1143,12 +1129,7 @@ async def ask_simplifier(batch: PlainBatch, *, model: StepModel) -> PlainResult:
         batch=batch,
         check_retries=model.settings.check_retries,
         instructions=instructions,
-        model=model.model.for_target(
-            agent=SIMPLIFIER,
-            batch=(batch.number, batch.total, batch._target),
-            page_index=None,
-            target=f"batch {batch.number}",
-        ),
+        model=model.model.for_agent(agent=SIMPLIFIER, target=batch._target),
         retry_rule=retry_rule,
     )
     result = await run_agent(
@@ -1324,7 +1305,7 @@ async def run_with_pdf[OutputT](  # noqa: PLR0913 - the request's parts and the 
     )
     on_attached(attachment.transport)
     with _fallback(
-        condition=_PDF_TRANSPORT,
+        growth=_Growth.PDF_TRANSPORT,
         reason=f"{where} after replacing the PDF upload",
         typical=typical,
     ):
@@ -1419,7 +1400,7 @@ async def run_with_pdf_or_text[OutputT](  # noqa: PLR0913 - the request's forms 
     created, texts = request(True)
     try:
         with _fallback(
-            condition=_TEXT_FALLBACK,
+            growth=_Growth.TEXT_FALLBACK,
             reason=f"{where} with text after the PDF exceeded the context window",
             typical=typical,
         ):
@@ -1497,8 +1478,8 @@ async def verify_decision(  # noqa: PLR0913 - the break's pages and verdict file
         correction_failures=check_correction,
         instructions=_decision_review_instructions(model.settings.instructions),
         label=label,
-        model=model.model.for_page(
-            agent=VERIFIER, page_index=earlier.page_index
+        model=model.model.for_agent(
+            agent=VERIFIER, target=_PageTarget(earlier.page_index)
         )._reviewing(answer),
         retry_rule=retry_rule,
         shown="the two pages",
@@ -1697,12 +1678,9 @@ async def verify_plain(
         correction_failures=check_correction,
         instructions=instructions,
         label=label,
-        model=model.model.for_target(
-            agent=VERIFIER,
-            batch=(batch.number, batch.total, batch._target),
-            page_index=None,
-            target=f"batch {batch.number}",
-        )._reviewing(answer),
+        model=model.model.for_agent(agent=VERIFIER, target=batch._target)._reviewing(
+            answer
+        ),
         retry_rule=retry_rule,
         shown="the texts",
         verdict_type=PlainVerifierVerdict

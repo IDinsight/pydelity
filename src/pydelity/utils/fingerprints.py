@@ -496,12 +496,6 @@ class _Outcome:
         )
 
 
-def _batch_target(*, number: int, texts: object, total: int) -> str:
-    """Separate concurrent requests with the same printed batch number."""
-
-    return f"batch {number} of {total} {prompt_hash(texts)}"
-
-
 def _outcome_hash(output: object) -> str:
     """Hash an answer as its file holds it.
 

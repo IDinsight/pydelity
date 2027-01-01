@@ -62,7 +62,7 @@ from pydelity.assembling.schemas import (
 )
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import WindowRequestSize
-from pydelity.costs.schemas import _Job
+from pydelity.costs.schemas import _Job, _ProjectionTarget
 from pydelity.errors import ProjectionError
 from pydelity.pipeline import current as publication
 from pydelity.projecting.agents import PROJECTOR
@@ -353,7 +353,9 @@ async def _answer_window(
         planned._bind()
         _write_answer(file, folder=folder)
         if verify:
-            await model.model._reuse_review(target=planned.request.window.id)
+            await model.model._reuse_review(
+                _ProjectionTarget(planned.request.window.id)
+            )
         return file, False
 
     publication._hold_judgment(path=folder / planned._name, result=file)
@@ -1540,7 +1542,11 @@ def window_request_sizes(plan: ProjectionPlan) -> list[WindowRequestSize]:
             review_chars = len(_shown(planned.saved))
         sizes.append(
             WindowRequestSize(
-                _job=_Job(agent=PROJECTOR, target=request.window.id),
+                _job=_Job(
+                    agent=PROJECTOR,
+                    step="projection",
+                    target=_ProjectionTarget(request.window.id),
+                ),
                 answered=planned.saved is not None,
                 own_chars=len(request.prompts.user_message),
                 printed_chars=request.window.chars,

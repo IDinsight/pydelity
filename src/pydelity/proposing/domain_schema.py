@@ -67,6 +67,7 @@ from pydelity.assembling.schemas import (
     _verifier_outcome,
 )
 from pydelity.config.schemas import Config
+from pydelity.costs.schemas import _JobTarget
 from pydelity.errors import ConfigError, SchemaError
 from pydelity.pipeline import current as publication
 from pydelity.proposing.llm import (
@@ -194,7 +195,7 @@ async def _ask(
     if not plan.verify or answer is None:
         return plan
     if answer.verification is not None:
-        await model.model._reuse_review()
+        await model.model._reuse_review(_JobTarget())
         return plan
     name = answer_file_name(fingerprint=answer.fingerprint, kind=answer.kind)
     publication._hold_judgment(
