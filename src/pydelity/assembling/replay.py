@@ -19,13 +19,16 @@ from functools import cache, cached_property
 from importlib.metadata import version
 from pathlib import Path
 
+# Third Party Library
+from loguru import logger
+
 # Package Library
 from pydelity.assembling.chains import ChainContext, WindowContext, window_context
 from pydelity.assembling.llm import (
     _WINDOW_PAGES,
     JOINER,
     VERIFIER,
-    ChainResult,
+    Accepted,
     StepModel,
     _ask_chain,
     _chain_prompt,
@@ -36,7 +39,7 @@ from pydelity.assembling.llm import (
     _whole_request,
     _window_request,
 )
-from pydelity.assembling.prompts import PROMPT_VERSION, review_text
+from pydelity.assembling.prompts import PROMPT_VERSION, submitted_text
 from pydelity.assembling.schemas import (
     AnswerVerification,
     AssemblyCheckResult,
@@ -59,12 +62,14 @@ from pydelity.errors import ProviderError
 from pydelity.extracting.rendering import UprightImage
 from pydelity.pipeline import current as publication
 from pydelity.providers.ledger_model import _fallback
+from pydelity.review import AssemblyCheckName
 from pydelity.schema_versions import ASSEMBLY_ANSWER_SCHEMA_VERSION
 from pydelity.utils.answers import (
     _matching_producer,
     _matching_review,
-    _select_answer,
+    _select_file,
     answer_file_name,
+    save_answer,
 )
 from pydelity.utils.check_retries import mark_kept
 from pydelity.utils.coroutines import warn
@@ -109,7 +114,7 @@ class _Call:
                 self.request,
                 images=self.images,
                 inputs=self.inputs,
-                review=_shown(original),
+                review=submitted_text(original),
             )
 
         return _matching_review(
@@ -135,7 +140,7 @@ class _Call:
         first = self.request.target.first
         return (self.last if self.saved is not None else first, first)
 
-    def _record(self, result: ChainResult) -> _Part:
+    def _record(self, result: Accepted[ChainAnswer, AssemblyCheckName]) -> _Part:
         """Keep the final producer checks even if review changes the answer."""
 
         original = ChainWindow(
@@ -168,28 +173,17 @@ class _Call:
             )
 
         source, review = self._matching_review(original) or (None, None)
-        selection = _select_answer(
+        selected = _select_file(
             check=check,
             check_retries=self.inputs.settings.check_retries,
-            checks=original.checks,
             exhausted_strict=exhausted,
             original=original,
             review=review,
         )
-        if selection is None:
+        if selected is None:
             return None
-        kept = (
-            _ChainReview.model_validate(selection.verification)
-            if selection.verification is not None
-            else None
-        )
-        checks = original.checks
-        if kept is None or not kept.correction_applied:
-            checks = [AssemblyCheckResult.model_validate(c) for c in selection.checks]
         return _Part(
-            original=original.model_copy(
-                update={"checks": checks, "verification": kept}
-            ),
+            original=selected,
             producer=producer,
             reviewer=source.reviewer if source is not None else None,
         )
@@ -201,7 +195,9 @@ class _Call:
             answer_format=len(json.dumps(ChainAnswer.model_json_schema())),
             job=self._job(),
             prompts=self.request.prompts,
-            review=None if self.saved is None else len(_shown(self.saved.original)),
+            review=None
+            if self.saved is None
+            else len(submitted_text(self.saved.original)),
         )
 
     def _stored(self, source: _Part) -> _Part | None:
@@ -468,7 +464,7 @@ class _InWindows:
                 answer_format=len(json.dumps(ChainAnswer.model_json_schema())),
                 job=job,
                 prompts=request.prompts,
-                review=len(_shown(part.original)) if part is not None else None,
+                review=len(submitted_text(part.original)) if part is not None else None,
             )
             work.append(size)
         return work
@@ -498,8 +494,11 @@ class _InWindows:
         fingerprint: str,
         images: Sequence[UprightImage],
         model: StepModel,
-    ) -> FinishedChain:
-        """Resolve a gap, replay its suffix and reprice each newly needed job."""
+    ) -> tuple[ChainAnswerFile, bool]:
+        """Resolve a gap, replay its suffix and reprice each newly needed job.
+
+        Return the combined answer, and whether the joiner gave any part of it.
+        """
 
         fresh = False
         while True:
@@ -535,10 +534,7 @@ class _InWindows:
             if following is None:
                 await model.model._end_windows(self.context.chain.unit_id)
                 publication._chain_origin(key=fingerprint, previous=self.origins)
-                return FinishedChain(
-                    asked=fresh,
-                    file=self._aggregate(fingerprint=fingerprint, fresh=fresh),
-                )
+                return self._aggregate(fingerprint=fingerprint, fresh=fresh), fresh
             await self._forecast(call=following, model=model, parent=parent)
             call = following
 
@@ -806,12 +802,6 @@ def _saved_assembly_answers[FileT: (ChainAnswerFile, OutlineAnswerFile)](
             yield file, records
 
 
-def _shown(part: ChainWindow) -> str:
-    """Render the original answer and its current findings for the reviewer."""
-
-    return review_text(part.answer, failures={c.name: c.failures for c in part.checks})
-
-
 @dataclass(frozen=True)
 class ChainSource:
     """A complete owned file, with a gap for each unproven request."""
@@ -840,16 +830,12 @@ class ChainSource:
 
 
 @dataclass(frozen=True)
-class FinishedChain:
-    """Record actual joiner work even when a review opened more windows."""
-
-    file: ChainAnswerFile
-    asked: bool = False
-
-
-@dataclass(frozen=True)
 class PlannedChain:
-    """The checked join or the first job blocking the remaining pages."""
+    """The checked join or the first job blocking the remaining pages.
+
+    ``asked`` records that the joiner gave an answer for it during this run, even
+    when a review opened more windows.
+    """
 
     _call: _Call | None
     _source: ChainSource | None
@@ -858,6 +844,7 @@ class PlannedChain:
     fingerprint: str
     inputs: ChainInputs
     saved: ChainAnswerFile | None
+    asked: bool = False
     _on_overflow: tuple[_InWindows, _Call] | None = None
 
     def _bind(self) -> None:
@@ -878,6 +865,67 @@ class PlannedChain:
         if self._windows is None:
             return _Forecast(windows=None, work=[call._size()])
         return self._windows._estimate(call)
+
+    async def _finish(
+        self,
+        *,
+        folder: Path,
+        images: Sequence[UprightImage],
+        model: StepModel,
+        verify: bool,
+    ) -> tuple[ChainAnswerFile, bool]:
+        """Finish a full request or resume the verified prefix of a split chain.
+
+        Return the chain's answer, and whether the joiner gave any part of it.
+        """
+
+        call = self._call
+        if call is None:
+            raise RuntimeError("Expected a pending chain.")
+        if self._windows is not None:
+            windows = self._windows._copy()
+            return await windows.complete(
+                call=call, fingerprint=self.fingerprint, images=images, model=model
+            )
+
+        selected = call.saved
+        if selected is None:
+            selected = await _produce(call, images=images, model=model)
+        if selected is None:
+            if self._on_overflow is not None:
+                checked, first = self._on_overflow
+                windows = checked._copy()
+            else:
+                windows = _InWindows(
+                    context=self.context,
+                    images=call.images,
+                    inputs=self.inputs,
+                    pending=_halves(first=0, last=len(images) - 1),
+                    sources=(),
+                    verify=verify,
+                )
+                first = windows._advance()
+                if first is None:
+                    raise RuntimeError("Missing first window.")
+            await windows._forecast(call=first, model=model, parent=call._job())
+            return await windows.complete(
+                call=first, fingerprint=self.fingerprint, images=images, model=model
+            )
+
+        part = selected.original
+        file = _file(
+            inputs=self.inputs,
+            original=part,
+            source=self._source if call.saved else None,
+            windows=[],
+        )
+        if verify and part.verification is None:
+            if call.saved is None:
+                name = answer_file_name(fingerprint=self.fingerprint, kind="chain")
+                publication._hold_judgment(path=folder / name, result=file)
+            part = await _review(call, images=images, model=model, part=part)
+            file = file.model_copy(update={"verification": part.verification})
+        return file, call.saved is None
 
     def _prefer(self, other: PlannedChain) -> PlannedChain:
         """Compare proven progress across whole and split joins."""
@@ -954,56 +1002,24 @@ class PlannedChain:
         images: Sequence[UprightImage],
         model: StepModel,
         verify: bool,
-    ) -> FinishedChain:
-        """Finish a full request or resume the verified prefix of a split chain."""
+    ) -> PlannedChain:
+        """Join the chain, and save its answer once every review is in."""
 
-        call = self._call
-        if call is None:
-            raise RuntimeError("Expected a pending chain.")
-        if self._windows is not None:
-            windows = self._windows._copy()
-            return await windows.complete(
-                call=call, fingerprint=self.fingerprint, images=images, model=model
-            )
-
-        selected = call.saved
-        if selected is None:
-            selected = await _produce(call, images=images, model=model)
-        if selected is None:
-            if self._on_overflow is not None:
-                checked, first = self._on_overflow
-                windows = checked._copy()
-            else:
-                windows = _InWindows(
-                    context=self.context,
-                    images=call.images,
-                    inputs=self.inputs,
-                    pending=_halves(first=0, last=len(images) - 1),
-                    sources=(),
-                    verify=verify,
-                )
-                first = windows._advance()
-                if first is None:
-                    raise RuntimeError("Missing first window.")
-            await windows._forecast(call=first, model=model, parent=call._job())
-            return await windows.complete(
-                call=first, fingerprint=self.fingerprint, images=images, model=model
-            )
-
-        part = selected.original
-        file = _file(
-            inputs=self.inputs,
-            original=part,
-            source=self._source if call.saved else None,
-            windows=[],
+        file, asked = await self._finish(
+            folder=folder, images=images, model=model, verify=verify
         )
-        if verify and part.verification is None:
-            if call.saved is None:
-                name = answer_file_name(fingerprint=self.fingerprint, kind="chain")
-                publication._hold_judgment(path=folder / name, result=file)
-            part = await _review(call, images=images, model=model, part=part)
-            file = file.model_copy(update={"verification": part.verification})
-        return FinishedChain(asked=call.saved is None, file=file)
+        name = save_answer(file, folder=folder, kind=file.kind)
+        logger.info("Assembly: wrote {name}", name=name)
+        return PlannedChain(
+            _call=None,
+            _source=None,
+            _windows=None,
+            asked=asked,
+            context=self.context,
+            fingerprint=self.fingerprint,
+            inputs=self.inputs,
+            saved=file,
+        )
 
     @property
     def windowed(self) -> bool:

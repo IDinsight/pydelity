@@ -86,6 +86,9 @@ class _Original[AnswerT](Protocol):
 class _Reviewable[ReviewT](_Original[BaseModel], Protocol):
     """An answer file with the review of the answer in it."""
 
+    def model_copy(self, *, update: dict[str, object]) -> Self:
+        """Keep the submission while updating its checks and review."""
+
     @property
     def fingerprint(self) -> str:
         """The producer's request in its actual form."""
@@ -548,6 +551,38 @@ def _select_answer[AnswerT](  # noqa: PLR0913 - one producer and its review
         checks=retained,
         verification=review,
     )
+
+
+def _select_file[FileT: _Reviewable](
+    *,
+    check: _Checks[Any],
+    check_retries: int,
+    exhausted_strict: list[str],
+    original: FileT,
+    review: _Verification[Any] | None,
+) -> FileT | None:
+    """Select a file's answer, keeping the producer's checks beside a correction.
+
+    The parameters are those of `_select_answer`, with the current checks in the
+    file. The returned file holds the review as it applies now, or is ``None`` when
+    the producer must be asked again.
+    """
+
+    selected = _select_answer(
+        check=check,
+        check_retries=check_retries,
+        checks=original.checks,
+        exhausted_strict=exhausted_strict,
+        original=original,
+        review=review,
+    )
+    if selected is None:
+        return None
+    kept = selected.verification
+    update: dict[str, object] = {"verification": kept}
+    if kept is None or not kept.correction_applied:
+        update["checks"] = list(selected.checks)
+    return original.model_copy(update=update)
 
 
 def _shared(answer_file: BaseModel) -> tuple[str, str]:

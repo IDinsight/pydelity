@@ -92,6 +92,7 @@ if TYPE_CHECKING:
     # Package Library
     from pydelity.assembling.schemas import (
         ChainAnswerFile,
+        ChainWindow,
         DecisionAnswerFile,
         OutlineAnswerFile,
         PlainAnswerFile,
@@ -101,6 +102,7 @@ if TYPE_CHECKING:
 
 type _SavedAnswer = (
     ChainAnswerFile
+    | ChainWindow
     | DecisionAnswerFile
     | OutlineAnswerFile
     | PlainAnswerFile
@@ -1279,40 +1281,6 @@ def plain_request(
     )
 
 
-def review_chars(
-    saved: _SavedAnswer | None,
-    *,
-    text_only: type[BaseModel] | None = None,
-) -> int | None:
-    """Count the review text for a saved answer.
-
-    Parameters
-    ----------
-    saved
-        The original answer file, if available.
-    text_only
-        The request's answer type when a batch omits styles.
-
-    Returns
-    -------
-    int | None
-        The length of the answer and outstanding failures as shown to the
-        verifier, or None for an answer that has yet to be requested.
-    """
-
-    if saved is None:
-        return None
-    answer = saved.answer
-    shown = (
-        answer if text_only is None else text_only.model_validate(answer.model_dump())
-    )
-    return len(
-        review_text(
-            shown, failures={check.name: check.failures for check in saved.checks}
-        )
-    )
-
-
 def review_text[NameT: str](
     answer: BaseModel, *, failures: Mapping[NameT, Sequence[CheckFailure]]
 ) -> str:
@@ -1394,6 +1362,25 @@ def simplifier_instructions(
         "to fix if a check fails."
     )
     return with_user_instructions(system_message, instructions, subject=subject)
+
+
+def submitted_text(saved: _SavedAnswer) -> str:
+    """Write the text that shows a verifier a saved answer and its recorded failures.
+
+    Parameters
+    ----------
+    saved
+        The original answer with its checks.
+
+    Returns
+    -------
+    str
+        The text, as `review_text` writes it.
+    """
+
+    return review_text(
+        saved.answer, failures={check.name: check.failures for check in saved.checks}
+    )
 
 
 def text_line(sent: PlainSent, *, styles: bool) -> str:

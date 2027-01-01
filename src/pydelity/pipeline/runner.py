@@ -63,22 +63,15 @@ from pydelity.assembling.assembly import (
     DOCUMENT_FILE_NAME,
     AssemblyPlan,
     AssemblyResult,
-    _select_chains,
-    _select_decisions,
-    _select_outline,
     assemble_document,
-    chain_request_sizes,
     chain_request_sizes_before_verdicts,
-    decision_request_sizes,
-    outline_request_size,
     outline_request_size_before_verdicts,
-    plain_request_sizes,
     plain_request_sizes_before_verdicts,
     plan_assembly,
 )
 from pydelity.assembling.chains import unit_texts
 from pydelity.assembling.llm import StepModel as AssemblyStepModel
-from pydelity.assembling.prompts import review_chars
+from pydelity.assembling.prompts import submitted_text
 from pydelity.assembling.schemas import ChainAnswerFile, ChainWindow, DocumentFile
 from pydelity.config.loading import read_api_key
 from pydelity.config.schemas import (
@@ -217,7 +210,7 @@ from pydelity.surveying.facts import (
     facts_fingerprint,
     measure_facts,
 )
-from pydelity.surveying.schemas import ItemRole, PdfFacts, PdfSurvey
+from pydelity.surveying.schemas import PdfFacts, PdfSurvey
 from pydelity.surveying.survey import (
     SURVEY_FILE_NAME,
     plan_survey,
@@ -232,9 +225,7 @@ from pydelity.translating.translation import (
     plan_translation,
     retained_plain_hashes,
     translate_document,
-    translation_plain_request_sizes,
     translation_plain_request_sizes_before_document,
-    translation_request_sizes,
     translation_request_sizes_before_document,
 )
 from pydelity.utils.coroutines import (
@@ -674,7 +665,7 @@ def _after_kept_answers(
         estimates = _translation_before_document(config=config, facts=facts)
     elif config.translate_to is not None:
         translation = plan_translation(document, config=config, quiet=True)
-        estimate = _planned_translation_estimate(translation, config=config)
+        estimate = translation.estimate(config)
         # An outline review can change the schema pack, but translation reads
         # the units themselves. Only decisions and joins can change those texts.
         if plan.decisions_to_send or plan.chains_to_send:
@@ -871,14 +862,10 @@ async def _assembly(
             step.end("skipped")
             return
         plan = plan_assembly(config=config, pages=pages, survey=survey)
-        _select_decisions(plan, folder=config.output_folder)
-        if not plan.decisions_to_send:
-            _select_chains(plan, folder=config.output_folder)
-            if not plan.chains_to_send:
-                _select_outline(plan, folder=config.output_folder)
+        plan._publish(config.output_folder)
         if run.guard._grant is not None and not plan.asks_model:
             await run.guard._revise(
-                _planned_estimate(plan, config=config),
+                plan.estimate(config),
                 reason="Assembly after the break judgments",
             )
         saved = plan.saved
@@ -1032,7 +1019,7 @@ def _assembly_estimate(
         survey=survey,
     )
     return [
-        _planned_estimate(plan, config=config),
+        plan.estimate(config),
         *_after_assembly(plan, config=config, facts=facts, source=source),
     ]
 
@@ -1140,7 +1127,7 @@ async def _ask_assembly_model(  # noqa: PLR0913 - the run and pause boundary
         raise RuntimeError("assembly needs the facts")
     plan._plan_writes(config.output_folder)
     settings = config.advanced.assembly
-    steps = [_planned_estimate(plan, config=config)]
+    steps = [plan.estimate(config)]
     if follows:
         later = _after_assembly(
             plan,
@@ -1342,7 +1329,7 @@ async def _ask_translation_model(
     plan._plan_writes(config.output_folder)
     settings = config.advanced.translation
     source = run.schema_source
-    steps = [_planned_translation_estimate(plan, config=config)]
+    steps = [plan.estimate(config)]
     if _SCHEMA_STEP in follows and run.facts is not None and source is not None:
         # The evidence pack leaves out translations, so the document as
         # assembled sizes the domain schema's request and projection's.
@@ -3111,43 +3098,6 @@ def _pages_text(count: int) -> str:
     return f"{count} page{'' if count == 1 else 's'}"
 
 
-def _planned_estimate(plan: AssemblyPlan, *, config: Config) -> StepEstimate:
-    """Estimate assembly from its plan: the requests it expects to make.
-
-    Parameters
-    ----------
-    plan
-        Assembly's plan.
-    config
-        The run's settings.
-
-    Returns
-    -------
-    StepEstimate
-        The step's estimate.
-    """
-
-    # Joins take their roles from the page items. Without a heading on any
-    # page a chain cannot add an outliner request or a PDF fallback.
-    chains = plan.chains_to_send
-    estimate = estimate_assembly(
-        chains=chain_request_sizes(plan),
-        config=config,
-        decisions=decision_request_sizes(plan),
-        outline=outline_request_size(plan),
-        outline_may_change=bool(chains or plan.decisions_to_send)
-        and any(
-            item.role == ItemRole.HEADING for page in plan.pages for item in page.items
-        ),
-        plain=plain_request_sizes(plan),
-    )
-    if any(chain.windowed for chain in chains):
-        return estimate._conditional(
-            [_Growth.CHAIN_WINDOWS, _Growth.CHANGED_WINDOW], verify=plan.verify
-        )
-    return estimate
-
-
 def _planned_schema_estimate(
     plan: SchemaPlan, *, config: Config, pages: int
 ) -> StepEstimate:
@@ -3188,34 +3138,9 @@ def _planned_schema_estimate(
         + len(json.dumps(answer_format)),
         images=0,
         pdf_pages=pages,
-        review_chars=review_chars(plan.saved),
+        review_chars=None if plan.saved is None else len(submitted_text(plan.saved)),
     )
     return estimate_schema(config=config, kind=kind, size=size)
-
-
-def _planned_translation_estimate(
-    plan: TranslationPlan, *, config: Config
-) -> StepEstimate:
-    """Estimate translation from its plan: the requests it expects to make.
-
-    Parameters
-    ----------
-    plan
-        Translation's plan.
-    config
-        The run's settings.
-
-    Returns
-    -------
-    StepEstimate
-        The step's estimate.
-    """
-
-    return estimate_translation(
-        config=config,
-        plain=translation_plain_request_sizes(plan, config=config),
-        translations=translation_request_sizes(plan),
-    )
 
 
 def _prepare_folder(folder: Path) -> None:
@@ -4281,7 +4206,7 @@ async def _translation(
         plan = plan_translation(document, config=config)
         if run.guard._grant is not None and not plan.asks_model:
             await run.guard._revise(
-                _planned_translation_estimate(plan, config=config),
+                plan.estimate(config),
                 reason="Translation with the assembled text",
             )
         held = document.translation
@@ -4294,7 +4219,7 @@ async def _translation(
             step.outputs.append(f"{TRANSLATION_FOLDER_NAME}/")
         step.outputs.append(DOCUMENT_FILE_NAME)
         if plan.reused:
-            plan._publish(config)
+            plan._publish(document=document, folder=config.output_folder)
             _select_document(config=config, document=document)
             run.document = document
             step.end("reused")

@@ -29,15 +29,17 @@ themselves. Every request streams, since an answer may hold up to the step's
 """
 
 # Standard Library
-
-# Standard Library
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from functools import partial
-from typing import Literal
+from importlib.metadata import version
+from pathlib import Path
+from typing import Literal, Protocol
 
 # Third Party Library
 from loguru import logger
+from pydantic import BaseModel
 from pydantic_ai import Agent, AgentRunResult
 from pydantic_ai.exceptions import (
     ContentFilterError,
@@ -68,11 +70,11 @@ from pydelity.assembling.prompts import (
     DecisionPrompts,
     PlainBatch,
     arbiter_instructions,
-    decide_break,
     join_chain,
     join_window,
     joiner_instructions,
     outliner_instructions,
+    plain_request,
     review_text,
     verifier_instructions,
 )
@@ -83,15 +85,19 @@ from pydelity.assembling.schemas import (
     ChainAnswer,
     ChainInputs,
     ChainVerifierVerdict,
+    DecisionAnswerFile,
     DecisionInputs,
     DecisionVerifierVerdict,
     OutlineAnswer,
+    OutlineAnswerFile,
     OutlineInputs,
     OutlineVerifierVerdict,
     PdfAnswerVerification,
     PlainAnswer,
+    PlainAnswerFile,
     PlainVerifierVerdict,
     TextOnlyPlainVerifierVerdict,
+    TranslationCheckResult,
 )
 from pydelity.assembling.validators import (
     check_results,
@@ -100,7 +106,6 @@ from pydelity.assembling.validators import (
     run_plain_checks,
     run_window_checks,
 )
-from pydelity.assembling.wording import batch_messages
 from pydelity.config.schemas import (
     AssemblyConfig,
     Config,
@@ -112,7 +117,13 @@ from pydelity.costs.budget import (
     TYPICAL_OUTLINE_OUTPUT_TOKENS,
     AssemblyRequestSize,
 )
-from pydelity.costs.schemas import _ChainTarget, _Growth, _Job, _PageTarget
+from pydelity.costs.schemas import (
+    _ChainTarget,
+    _Growth,
+    _Job,
+    _JobTarget,
+    _PageTarget,
+)
 from pydelity.errors import (
     AssemblyError,
     ProjectionError,
@@ -145,15 +156,39 @@ from pydelity.providers.uploads import (
     with_upload_error,
 )
 from pydelity.review import AssemblyCheckName, BreakCheckName, CheckFailure
+from pydelity.translating.prompts import translation_request
+from pydelity.translating.schemas import (
+    TranslationAnswerFile,
+    TranslationVerifierVerdict,
+)
+from pydelity.utils.answers import answer_file_name, save_answer
 from pydelity.utils.check_retries import RetryRule
 from pydelity.utils.fingerprints import _ImagePart, _RequestInputs
 from pydelity.utils.pdf import PdfInfo
 from pydelity.utils.prompts import PromptPair
 from pydelity.verifying.agents import create_break_agent
-from pydelity.verifying.llm import BreakAnswer
-from pydelity.verifying.schemas import BreakCheckResult, BreakFile, BreakVerdict
+from pydelity.verifying.schemas import BreakCheckResult, BreakVerdict
 from pydelity.verifying.validators import check_results as break_check_results
 from pydelity.verifying.validators import run_checks as run_break_checks
+
+# An answer file that one request fills and one review completes.
+type _AnswerFile = (
+    DecisionAnswerFile | OutlineAnswerFile | PlainAnswerFile | TranslationAnswerFile
+)
+
+# Records each check's result on an answer, in the order its step runs the checks.
+type _Results = Callable[
+    ..., Sequence[AssemblyCheckResult | BreakCheckResult | TranslationCheckResult]
+]
+
+# A verdict that can carry a correction of the whole answer.
+type _Verdict = (
+    ChainVerifierVerdict
+    | DecisionVerifierVerdict
+    | OutlineVerifierVerdict
+    | PlainVerifierVerdict
+    | TranslationVerifierVerdict
+)
 
 # The error each step raises when it gets no usable answer, by `StepModel.step`.
 _ERROR_TYPES: dict[
@@ -200,6 +235,109 @@ class _ChainRequest:
     checks: Callable[[ChainAnswer], dict[AssemblyCheckName, list[CheckFailure]]]
     prompts: ChainPrompts
     target: _ChainTarget
+
+
+class _Creates[AnswerT, NameT: str](Protocol):
+    """Make the agent of one request from the parts every request shares."""
+
+    def __call__(
+        self, *, check_retries: int, model: LedgerModel, retry_rule: RetryRule[NameT]
+    ) -> Agent[None, AnswerT]:
+        """Return an agent to be run once."""
+
+
+@dataclass(frozen=True)
+class _DecisionRequest:
+    """Keep a break's pages and prompts for planning, dispatch and inspection."""
+
+    earlier: PageFile
+    images: tuple[_ImagePart, _ImagePart]
+    inputs: DecisionInputs
+    later: PageFile
+    prompts: DecisionPrompts
+
+    def _content[ImageT](
+        self, images: tuple[ImageT, ImageT], *, review: str | None
+    ) -> list[str | ImageT | CachePoint]:
+        """Keep both judgments and ordered views identical on dispatch and replay."""
+
+        return [
+            self.prompts.earlier_text,
+            images[0],
+            self.prompts.later_text,
+            images[1],
+            self.prompts.judgments_text,
+            *([review] if review is not None else []),
+            CachePoint(),
+        ]
+
+    def _pictures(
+        self, images: Sequence[UprightImage], *, choice: ModelChoice
+    ) -> tuple[_Picture, _Picture]:
+        """Require the correct upright page in each position."""
+
+        earlier, later = (
+            _Picture(
+                choice=choice, image=image, target=(page.page_index, page.rotation)
+            )
+            for image, page in zip(images, (self.earlier, self.later), strict=True)
+        )
+        return earlier, later
+
+    def _prompt(self, review: str | None) -> str:
+        """Use the same ordered message parts as the live request."""
+
+        inputs = self.inputs
+        choice = parse_model(inputs.model)
+        settings = inputs.settings
+        identity = _RequestInputs(
+            agent=ARBITER if review is None else VERIFIER,
+            bounds=None,
+            check_retries=settings.check_retries,
+            model=inputs.model,
+            page_index=inputs.earlier.page_index,
+            pdf_sha256=inputs.pdf_sha256,
+            recover_obscured=publication.authorized(),
+            step="assembly",
+            target=None,
+        )
+        return _page_prompt(
+            answer=_AnswerFormat(
+                check_retries=settings.check_retries,
+                instructions=self.prompts.system_message
+                if review is None
+                else _decision_review_instructions(inputs.instructions),
+                output_type=BreakVerdict if review is None else DecisionVerifierVerdict,
+                strict=None,
+            ),
+            choice=choice,
+            content=self._content(self.images, review=review),
+            inputs=identity,
+            settings=choice._settings(
+                effort=settings.effort,
+                max_output_tokens=settings.max_output_tokens,
+                step=identity.step,
+            ),
+            streamed=True,
+        )
+
+    @property
+    def about(self) -> str:
+        """Name the break, such as ``Break after page 3 (pages 3 and 4)``."""
+
+        number = self.earlier.page_index + 1
+        return f"Break after page {number} (pages {number} and {number + 1})"
+
+    def checks(self, answer: BreakVerdict) -> dict[BreakCheckName, list[CheckFailure]]:
+        """Check a decision against the break's two pages."""
+
+        return run_break_checks(earlier=self.earlier, later=self.later, verdict=answer)
+
+    @property
+    def target(self) -> _PageTarget:
+        """The page before the break, which the break's requests are recorded for."""
+
+        return _PageTarget(self.earlier.page_index)
 
 
 @dataclass(frozen=True)
@@ -276,9 +414,29 @@ class _OutlineRequest:
         )
 
 
+def _accepted[AnswerT, NameT: str](
+    result: AgentRunResult[AnswerT],
+    *,
+    as_text: bool = False,
+    model: "StepModel",
+    retry_rule: RetryRule[NameT],
+) -> "Accepted[AnswerT, NameT]":
+    """Keep a finished request's answer with the findings its retry rule kept."""
+
+    return Accepted(
+        answer=result.output,
+        as_text=as_text,
+        attempts=result.usage.requests,
+        exhausted_strict=retry_rule._exhausted_strict(
+            check_retries=model.settings.check_retries, result=result
+        ),
+        failures=retry_rule.kept,
+    )
+
+
 async def _ask_chain(
     request: _ChainRequest, *, images: Sequence[UprightImage], model: "StepModel"
-) -> "ChainResult":
+) -> "Accepted[ChainAnswer, AssemblyCheckName]":
     """Ask the joiner about a chain or a window of its pages, with the checks enforced.
 
     Parameters
@@ -293,7 +451,7 @@ async def _ask_chain(
 
     Returns
     -------
-    ChainResult
+    Accepted[ChainAnswer, AssemblyCheckName]
         The accepted answer, the number of answers and the checks it still fails.
 
     Raises
@@ -306,17 +464,14 @@ async def _ask_chain(
     """
 
     label = f"{request.about}, {JOINER}"
-    retry_rule: RetryRule[AssemblyCheckName] = RetryRule()
-    created = create_chain_agent(
-        check_retries=model.settings.check_retries,
-        checks=request.checks,
-        instructions=request.prompts.system_message,
-        label=label,
-        model=model.model.for_agent(agent=JOINER, target=request.target),
-        retry_rule=retry_rule,
-    )
-    result = await run_agent(
-        created,
+    return await ask(
+        partial(
+            create_chain_agent,
+            checks=request.checks,
+            instructions=request.prompts.system_message,
+            label=label,
+        ),
+        agent=JOINER,
         content=[
             *_chain_content(
                 images=[_Picture(choice=model.choice, image=image) for image in images],
@@ -325,34 +480,9 @@ async def _ask_chain(
             )
         ],
         model=model,
+        target=request.target,
         where=label,
     )
-    return ChainResult(
-        answer=result.output,
-        attempts=result.usage.requests,
-        exhausted_strict=retry_rule._exhausted_strict(
-            check_retries=model.settings.check_retries, result=result
-        ),
-        failures=retry_rule.kept,
-    )
-
-
-def _break_label(earlier: PageFile) -> str:
-    """Name a break for errors.
-
-    Parameters
-    ----------
-    earlier
-        The page file of the page before the break.
-
-    Returns
-    -------
-    str
-        Such as ``Break after page 3 (pages 3 and 4)``.
-    """
-
-    number = earlier.page_index + 1
-    return f"Break after page {number} (pages {number} and {number + 1})"
 
 
 def _cannot_cut(error: ProviderError, *, step: str) -> ProviderError:
@@ -508,83 +638,6 @@ def _cut_in_two(
     )
 
 
-def _decision_content[ImageT](
-    *, images: tuple[ImageT, ImageT], prompts: DecisionPrompts, review: str | None
-) -> list[str | ImageT | CachePoint]:
-    """Keep both judgments and ordered views identical on dispatch and replay."""
-
-    return [
-        prompts.earlier_text,
-        images[0],
-        prompts.later_text,
-        images[1],
-        prompts.judgments_text,
-        *([review] if review is not None else []),
-        CachePoint(),
-    ]
-
-
-def _decision_images(
-    *, choice: ModelChoice, images: list[UprightImage], pages: tuple[PageFile, PageFile]
-) -> tuple[_Picture, _Picture]:
-    """Require the correct upright page in each position."""
-
-    earlier, later = images
-    return (
-        _Picture(
-            choice=choice,
-            image=earlier,
-            target=(pages[0].page_index, pages[0].rotation),
-        ),
-        _Picture(
-            choice=choice, image=later, target=(pages[1].page_index, pages[1].rotation)
-        ),
-    )
-
-
-def _decision_prompt(
-    *,
-    images: tuple[_ImagePart, _ImagePart],
-    inputs: DecisionInputs,
-    prompts: DecisionPrompts,
-    review: str | None,
-) -> str:
-    """Rebuild the prepared request for the arbiter or its reviewer."""
-
-    choice = parse_model(inputs.model)
-    settings = inputs.settings
-    request = _RequestInputs(
-        agent=ARBITER if review is None else VERIFIER,
-        bounds=None,
-        check_retries=settings.check_retries,
-        model=inputs.model,
-        page_index=inputs.earlier.page_index,
-        pdf_sha256=inputs.pdf_sha256,
-        recover_obscured=publication.authorized(),
-        step="assembly",
-        target=None,
-    )
-    return _page_prompt(
-        answer=_AnswerFormat(
-            check_retries=settings.check_retries,
-            instructions=prompts.system_message
-            if review is None
-            else _decision_review_instructions(inputs.instructions),
-            output_type=BreakVerdict if review is None else DecisionVerifierVerdict,
-            strict=None,
-        ),
-        choice=choice,
-        content=_decision_content(images=images, prompts=prompts, review=review),
-        inputs=request,
-        settings=choice._settings(
-            effort=settings.effort,
-            max_output_tokens=settings.max_output_tokens,
-            step=request.step,
-        ),
-        streamed=True,
-    )
-
-
 def _decision_review_instructions(instructions: str | None) -> str:
     """Give the reviewer the arbitration rules and user instructions once."""
 
@@ -641,90 +694,25 @@ async def _review_chain(
         If a request fails after the provider retries.
     """
 
-    def check_correction(
-        verdict: ChainVerifierVerdict,
-    ) -> dict[AssemblyCheckName, list[CheckFailure]]:
-        """Run the checks on the verdict's correction, if it has one."""
-
-        corrected = verdict.corrected
-        return {} if corrected is None else request.checks(corrected)
-
-    label = f"{request.about}, {VERIFIER}"
-    retry_rule: RetryRule[AssemblyCheckName] = RetryRule()
-    created = create_verifier_agent(
-        check_retries=model.settings.check_retries,
-        correction_failures=check_correction,
-        instructions=_chain_review_instructions(model.settings.instructions),
-        label=label,
-        model=model.model.for_agent(agent=VERIFIER, target=request.target)._reviewing(
-            answer
-        ),
-        retry_rule=retry_rule,
+    return await AnswerReview(
+        about=request.about,
+        answer=answer,
+        checks=request.checks,
+        model=model,
+        results=check_results,
         shown="the pages",
+        target=request.target,
         verdict_type=ChainVerifierVerdict,
-    )
-    result = await run_agent(
-        created,
-        content=[
+        verification_type=AnswerVerification[ChainVerifierVerdict],
+    ).run(
+        [
             *_chain_content(
                 images=[_Picture(choice=model.choice, image=image) for image in images],
                 prompts=request.prompts,
                 review=review_text(answer, failures=request.checks(answer)),
             )
         ],
-        model=model,
-        where=label,
-    )
-    verdict, attempts = result.output, result.usage.requests
-    return _verification(
-        verdict,
-        attempts=attempts,
-        checks=check_results(
-            {} if verdict.corrected is None else retry_rule.kept, attempts=attempts
-        ),
-        verification_type=AnswerVerification[ChainVerifierVerdict],
-    )
-
-
-def _verification[
-    VerdictT: ChainVerifierVerdict
-    | DecisionVerifierVerdict
-    | OutlineVerifierVerdict
-    | PlainVerifierVerdict
-](
-    verdict: VerdictT,
-    *,
-    attempts: int,
-    checks: Sequence[AssemblyCheckResult | BreakCheckResult],
-    verification_type: type[AnswerVerification[VerdictT]],
-) -> AnswerVerification[VerdictT]:
-    """Record the verifier's review, using its correction when it passes every check.
-
-    Parameters
-    ----------
-    verdict
-        The verdict the verifier gave.
-    attempts
-        How many verdicts the verifier gave.
-    checks
-        Each check's result on the verdict's correction, empty when it has none.
-    verification_type
-        The review's model for the kind of answer reviewed.
-
-    Returns
-    -------
-    AnswerVerification[VerdictT]
-        The review, with the checks a correction that is not used still fails.
-    """
-
-    applied = verdict.corrected is not None and all(check.passed for check in checks)
-    return verification_type(
-        attempts=attempts,
-        correction_applied=applied,
-        correction_failures=[]
-        if applied
-        else [check for check in checks if not check.passed],
-        verdict=verdict,
+        instructions=_chain_review_instructions(model.settings.instructions),
     )
 
 
@@ -785,32 +773,9 @@ def _window_request(
     )
 
 
-@dataclass(frozen=True)
-class ChainResult:
-    """The joiner's accepted answer for a chain.
-
-    Attributes
-    ----------
-    answer
-        The accepted answer.
-    attempts
-        How many answers the model gave: 1 plus the retries used.
-    exhausted_strict
-        One digest for each strict failure kept on the last allowed attempt.
-    failures
-        Each check's failures on the accepted answer, in the order the checks run,
-        each with its ``left_because``.
-    """
-
-    answer: ChainAnswer
-    attempts: int
-    exhausted_strict: list[str]
-    failures: dict[AssemblyCheckName, list[CheckFailure]]
-
-
-@dataclass(frozen=True)
-class OutlineResult:
-    """The outliner's accepted answer.
+@dataclass(frozen=True, kw_only=True)
+class Accepted[AnswerT, NameT: str]:
+    """An agent's accepted answer to one request.
 
     Attributes
     ----------
@@ -827,11 +792,155 @@ class OutlineResult:
         each with its ``left_because``.
     """
 
-    answer: OutlineAnswer
-    as_text: bool
+    answer: AnswerT
+    as_text: bool = False
     attempts: int
     exhausted_strict: list[str]
-    failures: dict[AssemblyCheckName, list[CheckFailure]]
+    failures: dict[NameT, list[CheckFailure]]
+
+    def file[FileT: BaseModel](  # noqa: PLR0913 - what the file adds to the answer
+        self,
+        model_type: type[FileT],
+        *,
+        fingerprint: str,
+        inputs: BaseModel,
+        kind: str,
+        results: "_Results",
+        schema_version: str,
+    ) -> FileT:
+        """Build the answer's file, with no review yet.
+
+        Parameters
+        ----------
+        model_type
+            The file's model.
+        fingerprint
+            The request's fingerprint.
+        inputs
+            What the answer depends on.
+        kind
+            What the answer is about, the start of the file's name.
+        results
+            Records each check's result on the answer.
+        schema_version
+            The version of the file's schema.
+
+        Returns
+        -------
+        FileT
+            The contents of the file.
+        """
+
+        return model_type.model_validate(
+            {
+                "answer": self.answer,
+                "answered_at": datetime.now(UTC),
+                "attempts": self.attempts,
+                "checks": results(self.failures, attempts=self.attempts),
+                "fingerprint": fingerprint,
+                "inputs": inputs,
+                "kind": kind,
+                "pydelity_version": version("pydelity"),
+                "schema_version": schema_version,
+                "verification": None,
+            }
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class AnswerReview[NameT: str, VerdictT: _Verdict]:
+    """One review of an accepted answer, whose correction gets the answer's checks.
+
+    Attributes
+    ----------
+    about
+        What the answer is about, for the log and errors.
+    answer
+        The accepted answer.
+    checks
+        Each check's failures on a correction. The request's retry rule decides
+        whether the correction goes back.
+    model
+        The step's model and settings.
+    results
+        Records each check's result on the correction.
+    shown
+        What the verifier is shown, such as ``the pages``.
+    target
+        What the requests are recorded for, or ``None`` for the whole document.
+    verdict_type
+        The verdict's model in the request's answer format.
+    verification_type
+        The review's model for the kind of answer reviewed.
+    """
+
+    about: str
+    answer: BaseModel
+    checks: Callable[..., dict[NameT, list[CheckFailure]]]
+    model: "StepModel"
+    results: "_Results"
+    shown: str
+    target: _JobTarget | None = None
+    verdict_type: type[VerdictT]
+    verification_type: type[AnswerVerification[VerdictT]]
+    _retry_rule: RetryRule[NameT] = field(default_factory=RetryRule)
+
+    def _agent(self, instructions: str) -> Agent[None, VerdictT]:
+        """Make the verifier's agent for one form of the request."""
+
+        return create_verifier_agent(
+            check_retries=self.model.settings.check_retries,
+            correction_failures=self._correction_failures,
+            instructions=instructions,
+            label=self._where,
+            model=self.model.model.for_agent(
+                agent=VERIFIER, target=self.target
+            )._reviewing(self.answer),
+            retry_rule=self._retry_rule,
+            shown=self.shown,
+            verdict_type=self.verdict_type,
+        )
+
+    def _correction_failures(
+        self, verdict: VerdictT
+    ) -> dict[NameT, list[CheckFailure]]:
+        """Run the checks on the verdict's correction, if it has one."""
+
+        corrected = verdict.corrected
+        return {} if corrected is None else self.checks(corrected)
+
+    def _record(self, result: AgentRunResult[VerdictT]) -> AnswerVerification[VerdictT]:
+        """Use the correction if it passes every check, else list its failures."""
+
+        verdict, attempts = result.output, result.usage.requests
+        given = verdict.corrected is not None
+        checks = self.results(self._retry_rule.kept if given else {}, attempts=attempts)
+        failed = [check for check in checks if not check.passed]
+        return self.verification_type(
+            attempts=attempts,
+            correction_applied=given and not failed,
+            correction_failures=failed,
+            verdict=verdict,
+        )
+
+    @property
+    def _where(self) -> str:
+        """Name the request and its agent for the log and errors."""
+
+        return f"{self.about}, {VERIFIER}"
+
+    async def run(
+        self, content: list[UserContent], *, instructions: str
+    ) -> AnswerVerification[VerdictT]:
+        """Ask for the review and record whether its correction is used."""
+
+        result = await run_agent(
+            self._agent(instructions),
+            content=content,
+            model=self.model,
+            where=self._where,
+        )
+        return self._record(result)
 
 
 @dataclass(frozen=True)
@@ -850,29 +959,6 @@ class PdfOrText[OutputT]:
 
     as_text: bool
     result: AgentRunResult[OutputT]
-
-
-@dataclass(frozen=True)
-class PlainResult:
-    """The simplifier's accepted answer for a batch.
-
-    Attributes
-    ----------
-    answer
-        The accepted answer.
-    attempts
-        How many answers the model gave: 1 plus the retries used.
-    exhausted_strict
-        One digest for each strict failure kept on the last allowed attempt.
-    failures
-        The check's failures on the accepted answer, each with its
-        ``left_because``.
-    """
-
-    answer: PlainAnswer
-    attempts: int
-    exhausted_strict: list[str]
-    failures: dict[AssemblyCheckName, list[CheckFailure]]
 
 
 @dataclass(frozen=True)
@@ -923,14 +1009,59 @@ class StepModel:
         return "assembly"
 
 
-async def ask_arbiter(
-    break_file: BreakFile,
+async def ask[AnswerT, NameT: str](  # noqa: PLR0913 - the request and its agent
+    create: _Creates[AnswerT, NameT],
     *,
-    earlier: PageFile,
-    images: list[UprightImage],
-    later: PageFile,
+    agent: str,
+    content: list[UserContent],
     model: StepModel,
-) -> BreakAnswer:
+    target: _JobTarget,
+    where: str,
+) -> Accepted[AnswerT, NameT]:
+    """Ask an agent once, with the checks enforced by the request's own retry rule.
+
+    Parameters
+    ----------
+    create
+        Makes the agent.
+    agent
+        The agent's name, which its requests are recorded for.
+    content
+        The request's content.
+    model
+        The step's model and settings.
+    target
+        What the requests are recorded for.
+    where
+        What the request is about and the agent, for the error message.
+
+    Returns
+    -------
+    Accepted[AnswerT, NameT]
+        The accepted answer, the number of answers and the checks it still fails.
+
+    Raises
+    ------
+    AssemblyError
+        If the model refuses, runs out of output tokens, or never gives an answer
+        that matches the answer format. Each step raises its own error.
+    ProviderError
+        If a request fails after the provider retries.
+    """
+
+    retry_rule: RetryRule[NameT] = RetryRule()
+    created = create(
+        check_retries=model.settings.check_retries,
+        model=model.model.for_agent(agent=agent, target=target),
+        retry_rule=retry_rule,
+    )
+    result = await run_agent(created, content=content, model=model, where=where)
+    return _accepted(result, model=model, retry_rule=retry_rule)
+
+
+async def ask_arbiter(
+    request: _DecisionRequest, *, images: Sequence[UprightImage], model: StepModel
+) -> Accepted[BreakVerdict, BreakCheckName]:
     """Ask the model to decide a break whose two judgments differ, with the checks.
 
     The decision is checked with page-break verification's checks, and the request's
@@ -938,21 +1069,17 @@ async def ask_arbiter(
 
     Parameters
     ----------
-    break_file
-        The break's verdict file, with both judgments and the survey's hints.
-    earlier
-        The page file of the page before the break.
+    request
+        The break's two pages and the prompts, with both judgments.
     images
         The upright images of the page before the break and the page after it.
-    later
-        The page file of the page after the break.
     model
         The step's model and settings. Requests are recorded for the page before the
         break and the arbiter.
 
     Returns
     -------
-    BreakAnswer
+    Accepted[BreakVerdict, BreakCheckName]
         The accepted decision, the number of answers and the checks it still fails.
 
     Raises
@@ -964,45 +1091,23 @@ async def ask_arbiter(
         If a request fails after the provider retries.
     """
 
-    prompts = decide_break(
-        break_file,
-        earlier=earlier,
-        instructions=model.settings.instructions,
-        later=later,
-    )
-    retry_rule: RetryRule[BreakCheckName] = RetryRule()
-    created = create_break_agent(
-        agent=ARBITER,
-        check_retries=model.settings.check_retries,
-        earlier=earlier,
-        instructions=prompts.system_message,
-        later=later,
-        model=model.model.for_agent(
-            agent=ARBITER, target=_PageTarget(earlier.page_index)
+    return await ask(
+        partial(
+            create_break_agent,
+            agent=ARBITER,
+            earlier=request.earlier,
+            instructions=request.prompts.system_message,
+            later=request.later,
         ),
-        retry_rule=retry_rule,
-    )
-    result = await run_agent(
-        created,
+        agent=ARBITER,
         content=[
-            *_decision_content(
-                images=_decision_images(
-                    choice=model.choice, images=images, pages=(earlier, later)
-                ),
-                prompts=prompts,
-                review=None,
-            ),
+            *request._content(
+                request._pictures(images, choice=model.choice), review=None
+            )
         ],
         model=model,
-        where=f"{_break_label(earlier)}, {ARBITER}",
-    )
-    return BreakAnswer(
-        attempts=result.usage.requests,
-        exhausted_strict=retry_rule._exhausted_strict(
-            check_retries=model.settings.check_retries, result=result
-        ),
-        failures=retry_rule.kept,
-        verdict=result.output,
+        target=request.target,
+        where=f"{request.about}, {ARBITER}",
     )
 
 
@@ -1013,7 +1118,7 @@ async def ask_outliner(
     model: StepModel,
     on_attached: Callable[[PdfTransport], None],
     pdf: PdfInfo,
-) -> OutlineResult:
+) -> Accepted[OutlineAnswer, AssemblyCheckName]:
     """Attach the PDF and ask the model for the outline, with the checks enforced.
 
     The PDF's upload on the step's provider is reused or made, or the PDF goes inside
@@ -1039,7 +1144,7 @@ async def ask_outliner(
 
     Returns
     -------
-    OutlineResult
+    Accepted[OutlineAnswer, AssemblyCheckName]
         The accepted answer, whether it came from the text form, the number of
         answers and the checks it still fails.
 
@@ -1078,19 +1183,14 @@ async def ask_outliner(
         typical=TYPICAL_OUTLINE_OUTPUT_TOKENS,
         where=f"{OUTLINE_LABEL}, {OUTLINER}",
     )
-    result = sent.result
-    return OutlineResult(
-        answer=result.output,
-        as_text=sent.as_text,
-        attempts=result.usage.requests,
-        exhausted_strict=retry_rule._exhausted_strict(
-            check_retries=model.settings.check_retries, result=result
-        ),
-        failures=retry_rule.kept,
+    return _accepted(
+        sent.result, as_text=sent.as_text, model=model, retry_rule=retry_rule
     )
 
 
-async def ask_simplifier(batch: PlainBatch, *, model: StepModel) -> PlainResult:
+async def ask_simplifier(
+    batch: PlainBatch, *, model: StepModel
+) -> Accepted[PlainAnswer, AssemblyCheckName]:
     """Ask the model for a batch's plain versions, with the check enforced.
 
     Parameters
@@ -1103,7 +1203,7 @@ async def ask_simplifier(batch: PlainBatch, *, model: StepModel) -> PlainResult:
 
     Returns
     -------
-    PlainResult
+    Accepted[PlainAnswer, AssemblyCheckName]
         The accepted answer, the number of answers and the check's failures on it.
 
     Raises
@@ -1124,28 +1224,39 @@ async def ask_simplifier(batch: PlainBatch, *, model: StepModel) -> PlainResult:
         step=model.step,
         translate_to=None,
     )
-    retry_rule: RetryRule[AssemblyCheckName] = RetryRule()
-    created = create_plain_agent(
-        batch=batch,
-        check_retries=model.settings.check_retries,
-        instructions=instructions,
-        model=model.model.for_agent(agent=SIMPLIFIER, target=batch._target),
-        retry_rule=retry_rule,
-    )
-    result = await run_agent(
-        created,
+    return await ask(
+        partial(create_plain_agent, batch=batch, instructions=instructions),
+        agent=SIMPLIFIER,
         content=content,
         model=model,
+        target=batch._target,
         where=f"{plain_label(batch)}, {SIMPLIFIER}",
     )
-    return PlainResult(
-        answer=result.output,
-        attempts=result.usage.requests,
-        exhausted_strict=retry_rule._exhausted_strict(
-            check_retries=model.settings.check_retries, result=result
-        ),
-        failures=retry_rule.kept,
+
+
+def batch_messages(
+    batch: PlainBatch,
+    *,
+    instructions: str | None,
+    review: str | None,
+    step: str,
+    translate_to: str | None,
+) -> tuple[str, list[UserContent]]:
+    """Render the original numbered request and any proposal shown for review."""
+
+    given = instructions if review is None else None
+    prompts = (
+        plain_request(batch=batch, instructions=given, subject=step)
+        if translate_to is None
+        else translation_request(
+            batch=batch, instructions=given, translate_to=translate_to
+        )
     )
+    if review is None:
+        return prompts.system_message, [prompts.user_message, CachePoint()]
+    return verifier_instructions(
+        instructions=instructions, rules=prompts.system_message, subject=step
+    ), [prompts.user_message, review, CachePoint()]
 
 
 async def run_agent[OutputT](
@@ -1418,13 +1529,60 @@ async def run_with_pdf_or_text[OutputT](  # noqa: PLR0913 - the request's forms 
     return PdfOrText(as_text=True, result=result)
 
 
-async def verify_decision(  # noqa: PLR0913 - the break's pages and verdict file
-    break_file: BreakFile,
+async def save_reviewed[FileT: _AnswerFile](  # noqa: PLR0913 - the answer and its review
+    file: FileT,
+    *,
+    folder: Path,
+    fresh: bool,
+    model: StepModel,
+    review: Callable[[FileT], Awaitable[BaseModel]],
+    target: _JobTarget,
+    verify: bool,
+) -> FileT:
+    """Save an answer once it has the review its step requires.
+
+    Parameters
+    ----------
+    file
+        The answer, with any saved review that matches it.
+    folder
+        The step's folder.
+    fresh
+        Whether the answer is new. A new answer waits for its review in a private
+        file, so a run that stops keeps it.
+    model
+        The step's model and settings.
+    review
+        Asks the verifier to review the answer.
+    target
+        What the answer's requests are recorded for.
+    verify
+        Whether the step's verifier is on.
+
+    Returns
+    -------
+    FileT
+        The saved answer, with its review.
+    """
+
+    if verify and file.verification is None:
+        if fresh:
+            name = answer_file_name(fingerprint=file.fingerprint, kind=file.kind)
+            publication._hold_judgment(path=folder / name, result=file)
+        file = file.model_copy(update={"verification": await review(file)})
+        save_answer(file, folder=folder, kind=file.kind)
+        return file
+    save_answer(file, folder=folder, kind=file.kind)
+    if verify:
+        await model.model._reuse_review(target)
+    return file
+
+
+async def verify_decision(
+    request: _DecisionRequest,
     *,
     answer: BreakVerdict,
-    earlier: PageFile,
-    images: list[UprightImage],
-    later: PageFile,
+    images: Sequence[UprightImage],
     model: StepModel,
 ) -> AnswerVerification[DecisionVerifierVerdict]:
     """Ask the verifier to review a decision on a break, with the checks enforced.
@@ -1434,16 +1592,12 @@ async def verify_decision(  # noqa: PLR0913 - the break's pages and verdict file
 
     Parameters
     ----------
-    break_file
-        The break's verdict file, with both judgments and the survey's hints.
+    request
+        The request the decision was given for.
     answer
         The arbiter's accepted decision.
-    earlier
-        The page file of the page before the break.
     images
         The upright images of the page before the break and the page after it.
-    later
-        The page file of the page after the break.
     model
         The step's model and settings. Requests are recorded for the page before the
         break and the verifier.
@@ -1462,53 +1616,24 @@ async def verify_decision(  # noqa: PLR0913 - the break's pages and verdict file
         If a request fails after the provider retries.
     """
 
-    def check_correction(
-        verdict: DecisionVerifierVerdict,
-    ) -> dict[BreakCheckName, list[CheckFailure]]:
-        """Run page-break verification's checks on the verdict's correction."""
-
-        corrected = verdict.corrected
-        return {} if corrected is None else run_break_checks(corrected, earlier, later)
-
-    label = f"{_break_label(earlier)}, {VERIFIER}"
-    prompts = decide_break(break_file, earlier=earlier, instructions=None, later=later)
-    retry_rule: RetryRule[BreakCheckName] = RetryRule()
-    created = create_verifier_agent(
-        check_retries=model.settings.check_retries,
-        correction_failures=check_correction,
-        instructions=_decision_review_instructions(model.settings.instructions),
-        label=label,
-        model=model.model.for_agent(
-            agent=VERIFIER, target=_PageTarget(earlier.page_index)
-        )._reviewing(answer),
-        retry_rule=retry_rule,
-        shown="the two pages",
-        verdict_type=DecisionVerifierVerdict,
-    )
-    result = await run_agent(
-        created,
-        content=[
-            *_decision_content(
-                images=_decision_images(
-                    choice=model.choice, images=images, pages=(earlier, later)
-                ),
-                prompts=prompts,
-                review=review_text(
-                    answer, failures=run_break_checks(answer, earlier, later)
-                ),
-            ),
-        ],
+    return await AnswerReview(
+        about=request.about,
+        answer=answer,
+        checks=request.checks,
         model=model,
-        where=label,
-    )
-    verdict, attempts = result.output, result.usage.requests
-    return _verification(
-        verdict,
-        attempts=attempts,
-        checks=break_check_results(
-            {} if verdict.corrected is None else retry_rule.kept, attempts=attempts
-        ),
+        results=break_check_results,
+        shown="the two pages",
+        target=request.target,
+        verdict_type=DecisionVerifierVerdict,
         verification_type=AnswerVerification[DecisionVerifierVerdict],
+    ).run(
+        [
+            *request._content(
+                request._pictures(images, choice=model.choice),
+                review=review_text(answer, failures=request.checks(answer)),
+            )
+        ],
+        instructions=_decision_review_instructions(model.settings.instructions),
     )
 
 
@@ -1561,41 +1686,30 @@ async def verify_outline(  # noqa: PLR0913 - the outline's parts and the PDF
         or a request fails after the provider retries.
     """
 
-    def check_correction(
-        verdict: OutlineVerifierVerdict,
-    ) -> dict[AssemblyCheckName, list[CheckFailure]]:
-        """Run the checks on the verdict's correction, if it has one."""
+    def check(answer: OutlineAnswer) -> dict[AssemblyCheckName, list[CheckFailure]]:
+        """Check an outline against the same headings and references."""
 
-        corrected = verdict.corrected
-        return (
-            {} if corrected is None else run_outline_checks(corrected, planned.context)
-        )
+        return run_outline_checks(answer, planned.context)
 
-    label = f"{OUTLINE_LABEL}, {VERIFIER}"
-    retry_rule: RetryRule[AssemblyCheckName] = RetryRule()
+    review = AnswerReview(
+        about=OUTLINE_LABEL,
+        answer=answer,
+        checks=check,
+        model=model,
+        results=check_results,
+        shown="the document",
+        verdict_type=OutlineVerifierVerdict,
+        verification_type=AnswerVerification[OutlineVerifierVerdict],
+    )
+    shown = review_text(answer, failures=check(answer))
 
     def request(
         as_text: bool,
     ) -> tuple[Agent[None, OutlineVerifierVerdict], list[str]]:
         """Make the verifier's agent and text parts for one form of the review."""
 
-        instructions, texts = planned._messages(
-            as_text=as_text,
-            review=review_text(
-                answer, failures=run_outline_checks(answer, planned.context)
-            ),
-        )
-        created = create_verifier_agent(
-            check_retries=model.settings.check_retries,
-            correction_failures=check_correction,
-            instructions=instructions,
-            label=label,
-            model=model.model.for_agent(agent=VERIFIER)._reviewing(answer),
-            retry_rule=retry_rule,
-            shown="the document",
-            verdict_type=OutlineVerifierVerdict,
-        )
-        return created, texts
+        instructions, texts = planned._messages(as_text=as_text, review=shown)
+        return review._agent(instructions), texts
 
     sent = await run_with_pdf_or_text(
         request,
@@ -1604,19 +1718,11 @@ async def verify_outline(  # noqa: PLR0913 - the outline's parts and the PDF
         on_attached=on_attached,
         pdf=pdf,
         typical=TYPICAL_OUTLINE_OUTPUT_TOKENS,
-        where=label,
-    )
-    verdict, attempts = sent.result.output, sent.result.usage.requests
-    review = _verification(
-        verdict,
-        attempts=attempts,
-        checks=check_results(
-            {} if verdict.corrected is None else retry_rule.kept, attempts=attempts
-        ),
-        verification_type=AnswerVerification[OutlineVerifierVerdict],
+        where=review._where,
     )
     return PdfAnswerVerification[OutlineVerifierVerdict](
-        **dict(review), pdf_sha256=None if sent.as_text else pdf.sha256
+        **dict(review._record(sent.result)),
+        pdf_sha256=None if sent.as_text else pdf.sha256,
     )
 
 
@@ -1654,18 +1760,6 @@ async def verify_plain(
         Instead of `AssemblyError`, for translation's model.
     """
 
-    def check_correction(
-        verdict: PlainVerifierVerdict,
-    ) -> dict[AssemblyCheckName, list[CheckFailure]]:
-        """Run the check on the verdict's correction, if it has one."""
-
-        corrected = verdict.corrected
-        if corrected is None:
-            return {}
-        return run_plain_checks(answer=corrected, original=answer, texts=batch.texts)
-
-    label = f"{plain_label(batch)}, {VERIFIER}"
-    retry_rule: RetryRule[AssemblyCheckName] = RetryRule()
     instructions, content = batch_messages(
         batch=batch,
         instructions=model.settings.instructions,
@@ -1673,32 +1767,18 @@ async def verify_plain(
         step=model.step,
         translate_to=None,
     )
-    created = create_verifier_agent(
-        check_retries=model.settings.check_retries,
-        correction_failures=check_correction,
-        instructions=instructions,
-        label=label,
-        model=model.model.for_agent(agent=VERIFIER, target=batch._target)._reviewing(
-            answer
+    return await AnswerReview(
+        about=plain_label(batch),
+        answer=answer,
+        checks=lambda corrected: run_plain_checks(
+            answer=corrected, original=answer, texts=batch.texts
         ),
-        retry_rule=retry_rule,
+        model=model,
+        results=check_results,
         shown="the texts",
+        target=batch._target,
         verdict_type=PlainVerifierVerdict
         if batch.styles
         else TextOnlyPlainVerifierVerdict,
-    )
-    result = await run_agent(
-        created,
-        content=content,
-        model=model,
-        where=label,
-    )
-    verdict, attempts = result.output, result.usage.requests
-    return _verification(
-        verdict,
-        attempts=attempts,
-        checks=check_results(
-            {} if verdict.corrected is None else retry_rule.kept, attempts=attempts
-        ),
         verification_type=AnswerVerification[PlainVerifierVerdict],
-    )
+    ).run(content, instructions=instructions)

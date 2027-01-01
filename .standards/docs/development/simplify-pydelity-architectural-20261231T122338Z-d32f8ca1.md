@@ -708,7 +708,7 @@ Results on 2026-12-31, run from the repository root:
 
 ### DEV-009 — Decide joins and text work once
 
-`Status`: `PENDING` `Depends On`: `DEV-006`, `DEV-007` `Acceptance`: `AC-009`,
+`Status`: `DONE` `Depends On`: `DEV-006`, `DEV-007` `Acceptance`: `AC-009`,
 `AC-011`, `AC-015`, `AC-016`
 
 **Goal**
@@ -734,6 +734,72 @@ pattern as `DEV-008`.
 `tests/pydelity/assembling`, `translating`, `test_context_window.py` and the
 comparison, including interrupted chains, changed batches, two languages and
 styled text. `just lint-python`.
+
+Results on 2027-01-01, run from the repository root:
+
+- `compare.py behavior` covered 1,390 tests and cases, 5,921 public calls,
+  23,988 requests, 184,807 files and 1,236 loaded folders. The only differences
+  from 0.11.0 are the 2,222 accepted in `DEV-007`.
+- 259 of the cases are new, and 2 of them skip themselves. They cover settings
+  changed and changed back, requests that fail and limits that are reached while
+  joining or writing texts, and edited or missing answers. They also cover pages
+  read again, several batches, verdicts on good and failing answers, answers
+  asked for again after their proof is damaged, chains built from several saved
+  answers, and changes between pauses.
+- The comparison doesn't record log messages, so a separate run compared them
+  for 302 tests and cases. All 74,392 messages are the same. Only the order of
+  messages from requests sent at the same time differs.
+- Of 26 mistakes planted in the changed code, the comparison caught 24, and an
+  unchanged copy passed. The other two change nothing in any case: pricing the
+  texts again when nothing is left to send, and allowing for an outline after
+  the decisions. The second could matter only for a heading outside the reading
+  flow.
+- The JSON schemas of all models are the same as before this step.
+- `compare.py resources`: page passes and renders are as after `DEV-008`. For 20
+  blank pages, first run 3.13 s, unchanged rerun 1.66 s, `load` 0.21 s.
+- `compare.py code`: 57,211 code lines against 57,633 after `DEV-008` and 57,831
+  in 0.11.0. Private names imported across modules fell from 401 to 399, and
+  private attributes read across modules from 139 to 136. The other measures are
+  unchanged.
+- The full suite gave 728 passed, and 124 doctests passed with 1 skipped. No
+  existing test broke. Ruff, ty and interrogate passed from `.venv`, since the
+  sandbox still blocks `just lint-python`.
+
+**Implementation Notes**
+
+- Each stage of assembly and translation now returns its plan with the new
+  answers in it. The document, the counts and the next stage read that plan, so
+  the separate result types for chains, outlines, plain versions and batches are
+  gone.
+- `AssemblyPlan.estimate` and `TranslationPlan.estimate` price what each plan
+  sends. The two estimators in `pipeline/runner.py` and the functions that
+  measured each kind of request are gone.
+- `ask`, `AnswerReview` and `save_reviewed` in `assembling/llm.py` hold the
+  agent setup, the review and the order of saving for decisions, chains,
+  outlines, plain versions and translations. Chains still save once, after all
+  their windows.
+- `PlannedBatch` in `assembling/wording.py` serves plain versions and
+  translations. Each keeps its own instructions, answer format and checks.
+- `utils/answers.py`, `utils/coroutines.py`, `assembling/prompts.py` and
+  `translating/llm.py` also changed. Two private helpers are new: `_select_file`
+  selects a saved file's answer with its review, and `_run_each` does the same
+  work for each item under a limit.
+- The estimate revised after the break decisions still doesn't allow for an
+  outline or chain windows that a join can add, while the estimate before the
+  step does. This is as in 0.11.0.
+- Kept from 0.11.0: the log says "Assembly: wrote translation/plain-…" for the
+  plain version of a translation, since assembly's agent writes it.
+- Left for `DEV-012`: a saved answer in use is read again when it is published,
+  because that read is what admits the file.
+- For Tester: the existing tests caught 8 of the 26 planted mistakes. Of the 16
+  that only the comparison caught, the ones that could repeat paid requests are:
+  forgetting a matching review of a new batch or decision, forgetting saved
+  translations, asking for saved plain versions again, and forgetting the
+  windows of earlier answers. The ones that could hide or lose a result are:
+  publishing joins before the decisions, publishing a batch without its new
+  review, not linking a kept review to the file it came from, leaving out window
+  reviews, and not holding a whole join for its review.
+- For Documenter: nothing to change.
 
 ### DEV-010 — Decide schema and projection work once
 

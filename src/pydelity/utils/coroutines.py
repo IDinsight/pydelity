@@ -90,6 +90,40 @@ async def _run_all(jobs: Sequence[Coroutine[object, object, None]]) -> None:
         raise
 
 
+async def _run_each[ItemT, ResultT](
+    work: Callable[[ItemT], Awaitable[ResultT]], *, items: Sequence[ItemT], limit: int
+) -> list[ResultT]:
+    """Do the same work for every item, for at most ``limit`` of them at once.
+
+    Parameters
+    ----------
+    work
+        The work for one item.
+    items
+        The items, started in order.
+    limit
+        How many items are worked on at the same time.
+
+    Returns
+    -------
+    list[ResultT]
+        Each item's result, in the order of the items. An error is raised as
+        `_run_all` raises it.
+    """
+
+    running = asyncio.Semaphore(limit)
+    results: dict[int, ResultT] = {}
+
+    async def run(index: int, item: ItemT) -> None:
+        """Work on one item once fewer than the limit are running."""
+
+        async with running:
+            results[index] = await work(item)
+
+    await _run_all([run(index, item) for index, item in enumerate(items)])
+    return [results[index] for index in range(len(items))]
+
+
 def _settle[ResultT](
     *,
     error: BaseException | None,

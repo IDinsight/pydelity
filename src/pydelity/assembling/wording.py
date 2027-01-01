@@ -1,33 +1,48 @@
-"""Validate each wording request in its original context before sharing texts."""
+"""Plan, ask for and check the batches of plain versions and translations.
+
+Assembly and translation group the texts with no usable answer into batches in the
+order of first use. Each batch's answer is checked and reviewed the same way, and is
+validated against its own request before its texts are shared. The two kinds of batch
+keep their own instructions, answer formats and checks.
+"""
 
 # Standard Library
+import json
 import textwrap
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
 # Third Party Library
+from loguru import logger
 from pydantic import BaseModel
-from pydantic_ai.messages import CachePoint, UserContent
 
 # Package Library
+from pydelity.assembling.llm import (
+    SIMPLIFIER,
+    StepModel,
+    ask_simplifier,
+    batch_messages,
+    save_reviewed,
+    verify_plain,
+)
 from pydelity.assembling.prompts import (
     PROMPT_VERSION as PLAIN_PROMPT_VERSION,
 )
 from pydelity.assembling.prompts import (
     PlainBatch,
     plain_batches,
-    plain_request,
     review_text,
-    verifier_instructions,
+    simplifier_instructions,
 )
 from pydelity.assembling.schemas import (
     AnswerRecord,
     AssemblyCheckResult,
     PlainAnswer,
     PlainAnswerFile,
+    PlainInputs,
     PlainSent,
     PlainVerifierVerdict,
     Text,
@@ -38,17 +53,29 @@ from pydelity.assembling.schemas import (
 )
 from pydelity.assembling.validators import _blank_replacement, run_plain_checks
 from pydelity.assembling.validators import check_results as plain_results
+from pydelity.costs.budget import AssemblyRequestSize
+from pydelity.costs.schemas import _Job
 from pydelity.pipeline import current as publication
 from pydelity.providers.ledger_model import _plan_request
 from pydelity.providers.profiles import _AnswerFormat, parse_model
 from pydelity.review import CheckFailure, IssueName, ReviewIssue, StepName
+from pydelity.schema_versions import (
+    ASSEMBLY_ANSWER_SCHEMA_VERSION,
+    TRANSLATION_ANSWER_SCHEMA_VERSION,
+)
 from pydelity.styles import StyledText, StylePiece, StyleRun, runs_from_pieces
-from pydelity.translating.prompts import PROMPT_VERSION, translation_request
+from pydelity.translating.llm import (
+    TRANSLATOR,
+    ask_translator,
+    verify_translations,
+)
+from pydelity.translating.prompts import PROMPT_VERSION, translator_instructions
 from pydelity.translating.schemas import (
     TextOnlyTranslationAnswer,
     TextOnlyTranslationVerifierVerdict,
     TranslationAnswer,
     TranslationAnswerFile,
+    TranslationBatchInputs,
     TranslationVerifierVerdict,
 )
 from pydelity.translating.validators import check_results, run_checks
@@ -61,12 +88,48 @@ from pydelity.utils.answers import (
 from pydelity.utils.check_retries import _covered
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import load_model, remove_stale_temp_files
-from pydelity.utils.fingerprints import _Producer, _RequestInputs, _Review, prompt_hash
+from pydelity.utils.fingerprints import (
+    _Producer,
+    _RequestInputs,
+    _Review,
+    fingerprint,
+    prompt_hash,
+)
 
 type _Answer = PlainAnswer | TranslationAnswer
 type _Check = AssemblyCheckResult | TranslationCheckResult
 type _File = PlainAnswerFile | TranslationAnswerFile
+type _Inputs = PlainInputs | TranslationBatchInputs
+type _Step = Literal["assembly", "translation"]
 type _Value = tuple[str | None, list[StylePiece] | None]
+
+# The version of each step's answer files, by the name of the step and its folder.
+_SCHEMA_VERSIONS = {
+    "assembly": ASSEMBLY_ANSWER_SCHEMA_VERSION,
+    "translation": TRANSLATION_ANSWER_SCHEMA_VERSION,
+}
+
+
+def _answer_fingerprint(inputs: _Inputs, *, step: _Step) -> str:
+    """Identify the answer by its inputs, instructions and answer file version."""
+
+    return publication.request(
+        inputs=inputs.model_dump(mode="json")
+        | {"schema_version": _SCHEMA_VERSIONS[step]},
+        prompt=prompt_hash(_batch_rules(inputs, step=step), inputs.texts),
+    )
+
+
+def _batch_rules(inputs: _Inputs, *, step: _Step) -> str:
+    """Identify the instructions for a batch of plain versions or translations."""
+
+    if isinstance(inputs, PlainInputs):
+        return simplifier_instructions(
+            inputs.instructions, styles=inputs.styles, subject=step
+        )
+    return translator_instructions(
+        inputs.instructions, styles=inputs.styles, translate_to=inputs.translate_to
+    )
 
 
 def _blocked(
@@ -135,15 +198,17 @@ def _matches(
         instructions=inputs.instructions,
         review=review,
         step=step,
-        translate_to=file.inputs.translate_to
-        if isinstance(file, TranslationAnswerFile)
-        else None,
+        translate_to=_translate_to(inputs),
     )
     planned = _plan_request(
         answer=_AnswerFormat(
             check_retries=settings.check_retries,
             instructions=instructions,
-            output_type=_schema(file=file, review=review is not None),
+            output_type=_schema(
+                review=review is not None,
+                styles=inputs.styles,
+                translated=isinstance(file, TranslationAnswerFile),
+            ),
             strict=None,
         ),
         choice=choice,
@@ -187,7 +252,7 @@ def _plain_values(file: PlainAnswerFile) -> dict[str, _Value]:
 
 
 def _read[FileT: (PlainAnswerFile, TranslationAnswerFile)](
-    *, model_type: type[FileT], path: Path, schema_version: str
+    *, model_type: type[FileT], path: Path
 ) -> "CheckedBatch[FileT] | None":
     """Check a confined file against its own printed batch and request records."""
 
@@ -196,13 +261,14 @@ def _read[FileT: (PlainAnswerFile, TranslationAnswerFile)](
         return None
     file, records = saved
     producer = records[0]
+    step = path.parent.name
     version = (
         PLAIN_PROMPT_VERSION if isinstance(file, PlainAnswerFile) else PROMPT_VERSION
     )
     if (
         not isinstance(producer, _Producer)
         or file.inputs.prompt_version != version
-        or file.schema_version != schema_version
+        or file.schema_version != _SCHEMA_VERSIONS[step]
         or path.name != answer_file_name(fingerprint=file.fingerprint, kind=file.kind)
     ):
         return None
@@ -212,7 +278,6 @@ def _read[FileT: (PlainAnswerFile, TranslationAnswerFile)](
     batch = PlainBatch(
         number=number, styles=file.inputs.styles, texts=file.inputs.texts, total=total
     )
-    step = path.parent.name
     plans = publication._batch_plans()
     key = prompt_hash(step, file, records)
     if key in plans:
@@ -235,24 +300,20 @@ def _read[FileT: (PlainAnswerFile, TranslationAnswerFile)](
     return checked
 
 
-def _schema(file: _File, *, review: bool) -> type[BaseModel]:
+def _schema(*, review: bool, styles: bool, translated: bool) -> type[BaseModel]:
     """Use the schema shown to the agent, including hidden style fields."""
 
-    if isinstance(file, PlainAnswerFile):
+    if translated:
         if review:
             return (
-                PlainVerifierVerdict
-                if file.inputs.styles
-                else TextOnlyPlainVerifierVerdict
+                TranslationVerifierVerdict
+                if styles
+                else TextOnlyTranslationVerifierVerdict
             )
-        return PlainAnswer if file.inputs.styles else TextOnlyPlainAnswer
+        return TranslationAnswer if styles else TextOnlyTranslationAnswer
     if review:
-        return (
-            TranslationVerifierVerdict
-            if file.inputs.styles
-            else TextOnlyTranslationVerifierVerdict
-        )
-    return TranslationAnswer if file.inputs.styles else TextOnlyTranslationAnswer
+        return PlainVerifierVerdict if styles else TextOnlyPlainVerifierVerdict
+    return PlainAnswer if styles else TextOnlyPlainAnswer
 
 
 def _select[FileT: (PlainAnswerFile, TranslationAnswerFile)](  # noqa: PLR0913 - original request and both proofs
@@ -306,6 +367,12 @@ def _select[FileT: (PlainAnswerFile, TranslationAnswerFile)](  # noqa: PLR0913 -
     )
 
 
+def _translate_to(inputs: _Inputs) -> str | None:
+    """Return the language of a batch of translations, or ``None`` for plain text."""
+
+    return inputs.translate_to if isinstance(inputs, TranslationBatchInputs) else None
+
+
 def _unblocked(
     *, batch: PlainBatch, blocked: frozenset[str], checks: Sequence[_Check]
 ) -> Sequence[_Check]:
@@ -344,19 +411,25 @@ class CheckedBatch[FileT: _File]:
 
         return [sent for sent in self.batch.texts if sent.id not in self.blocked]
 
+    @property
+    def name(self) -> str:
+        """The name of the answer's file."""
+
+        return answer_file_name(fingerprint=self.file.fingerprint, kind=self.file.kind)
+
     def publish(self, folder: Path) -> None:
-        """Publish a selected answer only while its original is still intact."""
+        """Publish the selected answer, saving it first when its review changed."""
 
         file = self.file
-        name = answer_file_name(fingerprint=file.fingerprint, kind=file.kind)
-        path = folder / name
-        if load_model(model_type=type(file), path=path).model != self.original:
-            raise ValueError("The saved wording changed before publication.")
-        if file != self.original:
+        if file == self.original:
+            # Publication accepts a saved file only once this call has read it.
+            load_model(model_type=type(file), path=folder / self.name)
+        else:
             publication._target(key=file.fingerprint, label=self.batch._target.name)
             save_answer(answer_file=file, folder=folder, kind=file.kind)
         publication.select_outputs(
-            expected={f"{folder.name}/{name}": file.fingerprint}, folder=folder.parent
+            expected={f"{folder.name}/{self.name}": file.fingerprint},
+            folder=folder.parent,
         )
 
 
@@ -391,6 +464,165 @@ class FoundWording:
         if self.value is None:
             return source
         return StyledText(runs=tuple(self.runs), text=self.value)
+
+
+@dataclass(frozen=True, kw_only=True)
+class PlannedBatch[FileT: (PlainAnswerFile, TranslationAnswerFile)]:
+    """A batch of texts to send, or one whose saved answer needs a review.
+
+    Attributes
+    ----------
+    batch
+        The texts, with their IDs in the batch.
+    fingerprint
+        The ``sha256:`` fingerprint of ``inputs``.
+    inputs
+        What the batch's answer depends on.
+    model_type
+        The model of the answer's file.
+    saved
+        The saved answer the verifier is to review, or ``None`` when the model is to
+        be asked.
+    step
+        The step that sends the batch.
+    """
+
+    batch: PlainBatch
+    fingerprint: str
+    inputs: _Inputs
+    model_type: type[FileT]
+    saved: CheckedBatch[FileT] | None = None
+    step: _Step
+
+    async def _ask(self, *, folder: Path, model: StepModel) -> FileT:
+        """Ask for the answer, and keep an earlier review that still matches it."""
+
+        inputs = self.inputs
+        plain = isinstance(inputs, PlainInputs)
+        accepted = (
+            await ask_simplifier(self.batch, model=model)
+            if plain
+            else await ask_translator(
+                self.batch, model=model, translate_to=inputs.translate_to
+            )
+        )
+        file = accepted.file(
+            self.model_type,
+            fingerprint=self.fingerprint,
+            inputs=inputs,
+            kind="plain" if plain else "translation",
+            results=plain_results if plain else check_results,
+            schema_version=_SCHEMA_VERSIONS[self.step],
+        )
+        source = publication._page_result(
+            model_type=self.model_type, path=folder / self.name
+        )
+        if (
+            source is None
+            or len(source[1]) == 1
+            or source[0].inputs.model_dump() != file.inputs.model_dump()
+        ):
+            return file
+        return _select(
+            batch=self.batch,
+            checks=file.checks,
+            exhausted=accepted.exhausted_strict,
+            file=file.model_copy(update={"verification": source[0].verification}),
+            reviewer=source[1][1],
+            step=self.step,
+        ).file
+
+    async def answer(
+        self, *, folder: Path, model: StepModel, verify: bool
+    ) -> CheckedBatch[FileT]:
+        """Ask for the batch unless its answer is saved, then save it once reviewed.
+
+        Parameters
+        ----------
+        folder
+            The step's folder.
+        model
+            The step's model and settings.
+        verify
+            Whether the step's verifier is on.
+
+        Returns
+        -------
+        CheckedBatch[FileT]
+            The saved answer, checked again with its review.
+        """
+
+        target = self.batch._target
+        publication._target(key=self.fingerprint, label=target.name)
+        if self.saved is None:
+            file = await self._ask(folder=folder, model=model)
+            shown = shown_answer(checks=file.checks, file=file)
+        else:
+            file, shown = self.saved.file, self.saved.shown
+
+        async def review(file: FileT) -> BaseModel:
+            """Ask the verifier about the answer as it was submitted."""
+
+            if isinstance(file, PlainAnswerFile):
+                return await verify_plain(
+                    self.batch, answer=file.answer, model=model, shown=shown
+                )
+            return await verify_translations(
+                self.batch,
+                answer=file.answer,
+                model=model,
+                shown=shown,
+                translate_to=file.inputs.translate_to,
+            )
+
+        reviewed = await save_reviewed(
+            file,
+            folder=folder,
+            fresh=self.saved is None,
+            model=model,
+            review=review,
+            target=target,
+            verify=verify,
+        )
+        if reviewed is not file:
+            # Assembly's agent writes every plain version, a translation's included.
+            logger.info(
+                "{step}: wrote {folder}/{name}",
+                folder=folder.name,
+                name=self.name,
+                step="Assembly" if isinstance(file, PlainAnswerFile) else "Translation",
+            )
+        return completed_batch(file=reviewed, folder=folder)
+
+    @property
+    def name(self) -> str:
+        """The name of the answer's file."""
+
+        kind = "plain" if isinstance(self.inputs, PlainInputs) else "translation"
+        return answer_file_name(fingerprint=self.fingerprint, kind=kind)
+
+    @property
+    def size(self) -> AssemblyRequestSize:
+        """The size of the request, or of the review of a saved answer."""
+
+        translate_to = _translate_to(self.inputs)
+        return AssemblyRequestSize(
+            _job=_Job(
+                agent=SIMPLIFIER if translate_to is None else TRANSLATOR,
+                step=self.step,
+                target=self.batch._target,
+            ),
+            answered=self.saved is not None,
+            chars=request_chars(
+                self.batch,
+                instructions=self.inputs.instructions,
+                step=self.step,
+                translate_to=translate_to,
+            ),
+            images=0,
+            pdf_pages=0,
+            review_chars=None if self.saved is None else len(self.saved.shown),
+        )
 
 
 def batch_issue(
@@ -470,31 +702,6 @@ def batch_issues(
     return issues
 
 
-def batch_messages(
-    batch: PlainBatch,
-    *,
-    instructions: str | None,
-    review: str | None,
-    step: str,
-    translate_to: str | None,
-) -> tuple[str, list[UserContent]]:
-    """Render the original numbered request and any proposal shown for review."""
-
-    given = instructions if review is None else None
-    prompts = (
-        plain_request(batch=batch, instructions=given, subject=step)
-        if translate_to is None
-        else translation_request(
-            batch=batch, instructions=given, translate_to=translate_to
-        )
-    )
-    if review is None:
-        return prompts.system_message, [prompts.user_message, CachePoint()]
-    return verifier_instructions(
-        instructions=instructions, rules=prompts.system_message, subject=step
-    ), [prompts.user_message, review, CachePoint()]
-
-
 def batches_current(
     *,
     answers: Mapping[
@@ -508,9 +715,8 @@ def batches_current(
     used = {record.file for record in records}
     return all(
         checked.file == checked.original
-        for name, checked in answers.items()
-        if f"{folder}/{answer_file_name(fingerprint=name, kind=checked.file.kind)}"
-        in used
+        for checked in answers.values()
+        if f"{folder}/{checked.name}" in used
     )
 
 
@@ -520,7 +726,6 @@ def checked_batches[FileT: (PlainAnswerFile, TranslationAnswerFile)](
     files: set[str] | None = None,
     model_type: type[FileT],
     quiet: bool,
-    schema_version: str,
 ) -> dict[str, CheckedBatch[FileT]]:
     """Replay each intact batch before indexing any of its members."""
 
@@ -531,7 +736,7 @@ def checked_batches[FileT: (PlainAnswerFile, TranslationAnswerFile)](
     for path in sorted(folder.glob(f"{kind}-*.json")):
         if files is not None and f"{folder.name}/{path.name}" not in files:
             continue
-        current = _read(model_type=model_type, path=path, schema_version=schema_version)
+        current = _read(model_type=model_type, path=path)
         if current is not None:
             checked[current.file.fingerprint] = current
         elif not quiet:
@@ -549,9 +754,7 @@ def completed_batch[FileT: (PlainAnswerFile, TranslationAnswerFile)](
     """Use the same member selection after a producer or a review finishes."""
 
     name = answer_file_name(fingerprint=file.fingerprint, kind=file.kind)
-    checked = _read(
-        model_type=type(file), path=folder / name, schema_version=file.schema_version
-    )
+    checked = _read(model_type=type(file), path=folder / name)
     if checked is None:
         raise ValueError("The completed wording request could not be verified.")
     return checked
@@ -592,18 +795,42 @@ def plain_index(
     return index_answers(answers=answers, values=_plain_values)
 
 
-def plan_batches[FileT: _File](
+def plan_batches[FileT: (PlainAnswerFile, TranslationAnswerFile)](  # noqa: PLR0913 - the texts, their request and saved answers
+    texts: Iterable[tuple[str, Text]],
     *,
     answers: Mapping[str, CheckedBatch[FileT]],
+    base: _Inputs,
     found: Mapping[str, FoundWording],
-    styles: bool,
-    texts: Iterable[tuple[str, Text]],
+    model_type: type[FileT],
+    step: _Step,
     verify: bool,
-) -> tuple[list[PlainBatch], dict[str, CheckedBatch[FileT]]]:
-    """Group missing texts and select whole saved batches for review.
+) -> list[PlannedBatch[FileT]]:
+    """Group the texts with no answer, then add the saved batches to review.
 
     Both groups follow first use. A review keeps the original texts, IDs
     and batch numbers even when only one member is used.
+
+    Parameters
+    ----------
+    texts
+        Each text in use with its key, in reading order.
+    answers
+        The checked answers, by fingerprint.
+    base
+        What every new batch depends on, besides its texts.
+    found
+        The answer selected for each text, by the text's key.
+    model_type
+        The model of the answers' files.
+    step
+        The step that sends the batches.
+    verify
+        Whether the step's verifier is on.
+
+    Returns
+    -------
+    list[PlannedBatch[FileT]]
+        The new batches, then the saved ones with no review.
     """
 
     missing: dict[str, Text] = {}
@@ -617,7 +844,30 @@ def plan_batches[FileT: _File](
             if saved.file.verification is None:
                 reviews.setdefault(held.fingerprint, saved)
 
-    return plain_batches(styles=styles, texts=list(missing.items())), reviews
+    planned = []
+    for batch in plain_batches(list(missing.items()), styles=base.styles):
+        inputs = base.model_copy(update={"texts": batch.texts})
+        planned.append(
+            PlannedBatch(
+                batch=batch,
+                fingerprint=_answer_fingerprint(inputs, step=step),
+                inputs=inputs,
+                model_type=model_type,
+                step=step,
+            )
+        )
+    for name, saved in reviews.items():
+        planned.append(
+            PlannedBatch(
+                batch=saved.batch,
+                fingerprint=name,
+                inputs=saved.file.inputs,
+                model_type=model_type,
+                saved=saved,
+                step=step,
+            )
+        )
+    return planned
 
 
 def preferred_batches[FileT: _File](
@@ -636,40 +886,6 @@ def preferred_batches[FileT: _File](
     )
 
 
-def prepare_review[FileT: (PlainAnswerFile, TranslationAnswerFile)](
-    *,
-    batch: PlainBatch,
-    exhausted: list[str],
-    file: FileT,
-    folder: Path,
-    required: bool,
-) -> FileT:
-    """Rematch an earlier review against a fresh answer before requesting one."""
-
-    name = answer_file_name(fingerprint=file.fingerprint, kind=file.kind)
-    path = folder / name
-    source = publication._page_result(model_type=type(file), path=path)
-    if (
-        source is not None
-        and len(source[1]) > 1
-        and source[0].inputs.model_dump() == file.inputs.model_dump()
-    ):
-        proposed = file.model_copy(update={"verification": source[0].verification})
-        file = _select(
-            batch=batch,
-            checks=file.checks,
-            exhausted=exhausted,
-            file=proposed,
-            reviewer=source[1][1],
-            step=folder.name,
-        ).file
-    if required and file.verification is None:
-        publication._hold_judgment(path=path, result=file)
-    else:
-        save_answer(answer_file=file, folder=folder, kind=file.kind)
-    return file
-
-
 def publish_batches(
     *,
     answers: Mapping[
@@ -681,16 +897,97 @@ def publish_batches(
     """Restore or update just the files used by this document."""
 
     used = {record.file for record in records}
-    for name, checked in answers.items():
-        file = answer_file_name(fingerprint=name, kind=checked.file.kind)
-        if f"{folder.name}/{file}" in used:
+    for checked in answers.values():
+        if f"{folder.name}/{checked.name}" in used:
             checked.publish(folder)
+
+
+def request_chars(
+    batch: PlainBatch,
+    *,
+    instructions: str | None,
+    step: _Step,
+    translate_to: str | None,
+) -> int:
+    """Count a batch's instructions, texts and answer format, in characters.
+
+    Parameters
+    ----------
+    batch
+        The texts.
+    instructions
+        The user's instructions for the step, or ``None``.
+    step
+        The step that sends the batch.
+    translate_to
+        The language to translate into, or ``None`` for plain versions.
+
+    Returns
+    -------
+    int
+        The characters of the request that asks for the answer.
+    """
+
+    system, content = batch_messages(
+        batch,
+        instructions=instructions,
+        review=None,
+        step=step,
+        translate_to=translate_to,
+    )
+    answer = _schema(
+        review=False, styles=batch.styles, translated=translate_to is not None
+    )
+    return (
+        len(system)
+        + sum(len(part) for part in content if isinstance(part, str))
+        + len(json.dumps(answer.model_json_schema()))
+    )
 
 
 def shown_answer(*, checks: Sequence[_Check], file: _File) -> str:
     """Render the submitted answer in the same form as the requested schema."""
 
-    shown = _schema(file=file, review=False).model_validate(file.answer.model_dump())
+    schema = _schema(
+        review=False,
+        styles=file.inputs.styles,
+        translated=isinstance(file, TranslationAnswerFile),
+    )
     return review_text(
-        answer=shown, failures={check.name: check.failures for check in checks}
+        schema.model_validate(file.answer.model_dump()),
+        failures={check.name: check.failures for check in checks},
+    )
+
+
+def text_key(text: Text, *, base: _Inputs, step: _Step) -> str:
+    """Return a text's key: what its plain version or translation depends on.
+
+    Parameters
+    ----------
+    text
+        The text.
+    base
+        What every batch of the kind depends on, besides its texts.
+    step
+        The step that sends the batch.
+
+    Returns
+    -------
+    str
+        The ``sha256:`` fingerprint of the text, its runs, its language evidence,
+        ``base``, the instructions and the version of the step's answer files.
+    """
+
+    # The inputs record has its own entry, so the text's runs under "styles" cannot
+    # replace the record's own ``styles`` setting.
+    return fingerprint(
+        {
+            "inputs": base.model_dump(mode="json", exclude={"texts"}),
+            "language": text._language_key,
+            "prompt_sha256": _batch_rules(base, step=step),
+            "schema_version": _SCHEMA_VERSIONS[step],
+            "step": step,
+            "styles": [run.model_dump(mode="json") for run in text.styles],
+            "text": text.text,
+        }
     )

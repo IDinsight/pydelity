@@ -15,15 +15,19 @@ The plain versions of translations are reviewed with assembly's `verify_plain`.
 """
 
 # Standard Library
-from dataclasses import dataclass
+from functools import partial
 
 # Package Library
-from pydelity.assembling.agents import create_verifier_agent
-from pydelity.assembling.llm import VERIFIER, StepModel, run_agent
+from pydelity.assembling.llm import (
+    Accepted,
+    AnswerReview,
+    StepModel,
+    ask,
+    batch_messages,
+)
 from pydelity.assembling.prompts import PlainBatch
 from pydelity.assembling.schemas import AnswerVerification
-from pydelity.assembling.wording import batch_messages
-from pydelity.review import CheckFailure, TranslationCheckName
+from pydelity.review import TranslationCheckName
 from pydelity.translating.agents import create_translation_agent, translation_label
 from pydelity.translating.schemas import (
     TextOnlyTranslationVerifierVerdict,
@@ -31,38 +35,14 @@ from pydelity.translating.schemas import (
     TranslationVerifierVerdict,
 )
 from pydelity.translating.validators import check_results, run_checks
-from pydelity.utils.check_retries import RetryRule
 
 # The name of translation's agent that translates a batch, in the ledger and in errors.
 TRANSLATOR = "translator"
 
 
-@dataclass(frozen=True)
-class BatchResult:
-    """The translator's accepted answer for a batch.
-
-    Attributes
-    ----------
-    answer
-        The accepted answer.
-    attempts
-        How many answers the model gave: 1 plus the retries used.
-    exhausted_strict
-        One digest for each strict failure kept on the last allowed attempt.
-    failures
-        The check's failures on the accepted answer, each with its
-        ``left_because``.
-    """
-
-    answer: TranslationAnswer
-    attempts: int
-    exhausted_strict: list[str]
-    failures: dict[TranslationCheckName, list[CheckFailure]]
-
-
 async def ask_translator(
     batch: PlainBatch, *, model: StepModel, translate_to: str
-) -> BatchResult:
+) -> Accepted[TranslationAnswer, TranslationCheckName]:
     """Ask the model to translate a batch of texts, with the check enforced.
 
     Parameters
@@ -77,7 +57,7 @@ async def ask_translator(
 
     Returns
     -------
-    BatchResult
+    Accepted[TranslationAnswer, TranslationCheckName]
         The accepted answer, the number of answers and the check's failures on it.
 
     Raises
@@ -96,28 +76,18 @@ async def ask_translator(
         step=model.step,
         translate_to=translate_to,
     )
-    retry_rule: RetryRule[TranslationCheckName] = RetryRule()
-    created = create_translation_agent(
-        batch=batch,
-        check_retries=model.settings.check_retries,
-        instructions=instructions,
-        model=model.model.for_agent(agent=TRANSLATOR, target=batch._target),
-        retry_rule=retry_rule,
-        translate_to=translate_to,
-    )
-    result = await run_agent(
-        created,
+    return await ask(
+        partial(
+            create_translation_agent,
+            batch=batch,
+            instructions=instructions,
+            translate_to=translate_to,
+        ),
+        agent=TRANSLATOR,
         content=content,
         model=model,
+        target=batch._target,
         where=f"{translation_label(batch, translate_to=translate_to)}, {TRANSLATOR}",
-    )
-    return BatchResult(
-        answer=result.output,
-        attempts=result.usage.requests,
-        exhausted_strict=retry_rule._exhausted_strict(
-            check_retries=model.settings.check_retries, result=result
-        ),
-        failures=retry_rule.kept,
     )
 
 
@@ -162,18 +132,6 @@ async def verify_translations(
         that matches the verdict format.
     """
 
-    def check_correction(
-        verdict: TranslationVerifierVerdict,
-    ) -> dict[TranslationCheckName, list[CheckFailure]]:
-        """Run the check on the verdict's correction, if it has one."""
-
-        corrected = verdict.corrected
-        if corrected is None:
-            return {}
-        return run_checks(answer=corrected, original=answer, texts=batch.texts)
-
-    label = f"{translation_label(batch, translate_to=translate_to)}, {VERIFIER}"
-    retry_rule: RetryRule[TranslationCheckName] = RetryRule()
     instructions, content = batch_messages(
         batch=batch,
         instructions=model.settings.instructions,
@@ -181,36 +139,18 @@ async def verify_translations(
         step=model.step,
         translate_to=translate_to,
     )
-    created = create_verifier_agent(
-        check_retries=model.settings.check_retries,
-        correction_failures=check_correction,
-        instructions=instructions,
-        label=label,
-        model=model.model.for_agent(agent=VERIFIER, target=batch._target)._reviewing(
-            answer
+    return await AnswerReview(
+        about=translation_label(batch, translate_to=translate_to),
+        answer=answer,
+        checks=lambda corrected: run_checks(
+            answer=corrected, original=answer, texts=batch.texts
         ),
-        retry_rule=retry_rule,
+        model=model,
+        results=check_results,
         shown="the texts",
+        target=batch._target,
         verdict_type=TranslationVerifierVerdict
         if batch.styles
         else TextOnlyTranslationVerifierVerdict,
-    )
-    result = await run_agent(
-        created,
-        content=content,
-        model=model,
-        where=label,
-    )
-    verdict, attempts = result.output, result.usage.requests
-    checks = check_results(
-        {} if verdict.corrected is None else retry_rule.kept, attempts=attempts
-    )
-    applied = verdict.corrected is not None and all(check.passed for check in checks)
-    return AnswerVerification[TranslationVerifierVerdict](
-        attempts=attempts,
-        correction_applied=applied,
-        correction_failures=[]
-        if applied
-        else [check for check in checks if not check.passed],
-        verdict=verdict,
-    )
+        verification_type=AnswerVerification[TranslationVerifierVerdict],
+    ).run(content, instructions=instructions)
