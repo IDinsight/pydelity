@@ -245,7 +245,7 @@ class ProjectionOutput(AbstractCapability[None]):
         if request is None:
             return None
         version = None
-        if request.streamed and self._model._choice.provider == "openai":
+        if request.signature.streamed and self._model._choice.provider == "openai":
             stream = self._model._stream
             if not isinstance(stream, _CheckedStream):
                 return None

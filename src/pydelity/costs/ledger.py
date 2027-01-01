@@ -15,7 +15,6 @@ from collections.abc import Generator, Set
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
-from decimal import Decimal
 from pathlib import Path
 from typing import BinaryIO, get_args
 
@@ -259,35 +258,17 @@ class Ledger:
     _hashes: dict[str, str] = field(default_factory=dict, compare=False, repr=False)
     _separator: bytes = field(default=b"", compare=False, repr=False)
 
-    @property
-    def spent_usd(self) -> Decimal:
-        """The total cost of the priced requests, in US dollars."""
 
-        return sum(
-            (entry.cost_usd for entry in self.entries if entry.cost_usd is not None),
-            start=Decimal(0),
-        )
-
-    @property
-    def unpriced_requests(self) -> int:
-        """How many requests have no known cost."""
-
-        return sum(1 for entry in self.entries if entry.cost_usd is None)
-
-
-def append_entry(
-    *, _ledger: Ledger | None = None, entry: LedgerEntry, path: Path
-) -> str:
+def append_entry(*, entry: LedgerEntry, ledger: Ledger, path: Path) -> str:
     """Append one line to ``cost.jsonl``, flushed and synced to disk.
-
-    Keep the verified prefix intact if the last response needs reconciliation.
 
     Parameters
     ----------
-    _ledger
-        The journal's checked rows. Without them, read and validate the file.
     entry
         The request to record.
+    ledger
+        The reconciled rows already in the file. The new row joins them once it is
+        on disk.
     path
         The ledger file. Its folder must exist. Create the file if missing.
 
@@ -298,29 +279,25 @@ def append_entry(
     """
 
     line = entry.model_dump_json().encode("utf-8")
-    with publication._ledger_lock():
-        previous = publication._check_ledger(path)
-        prior = read_ledger(path) if _ledger is None else _ledger
-        if prior.damage or prior._separator:
-            raise OutputError("The ledger needs reconciliation.")._for_display()
-        if entry.attempt_id in prior._hashes:
-            raise OutputError("Duplicate attempt in cost.jsonl.")._for_display()
+    previous = publication._check_ledger(path)
+    flags = os.O_APPEND | os.O_WRONLY | getattr(os, "O_BINARY", 0)
+    flags |= getattr(os, "O_NOFOLLOW", 0)
+    if previous is None:
+        flags |= os.O_CREAT | os.O_EXCL
+    try:
+        descriptor = os.open(flags=flags, mode=0o666, path=path)
+    except OSError:
+        raise OutputError(
+            "Cannot open cost.jsonl for appending."
+        )._for_display() from None
 
-        flags = os.O_APPEND | os.O_WRONLY | getattr(os, "O_BINARY", 0)
-        flags |= getattr(os, "O_NOFOLLOW", 0)
-        if previous is None:
-            flags |= os.O_CREAT | os.O_EXCL
-        try:
-            descriptor = os.open(flags=flags, mode=0o666, path=path)
-        except OSError:
-            raise OutputError(
-                "Cannot open cost.jsonl for appending."
-            )._for_display() from None
-
-        with os.fdopen(fd=descriptor, mode="ab") as handle:
-            end = previous.st_size if previous is not None else 0
-            _write_tail(data=line + b"\n", handle=handle, offset=end)
-        return publication._digest(line)
+    with os.fdopen(fd=descriptor, mode="ab") as handle:
+        end = previous.st_size if previous is not None else 0
+        _write_tail(data=line + b"\n", handle=handle, offset=end)
+    digest = publication._digest(line)
+    ledger.entries.append(entry)
+    ledger._hashes[entry.attempt_id] = digest
+    return digest
 
 
 def read_ledger(path: Path, *, first_attempts: Set[str] = frozenset()) -> Ledger:
@@ -344,16 +321,13 @@ def read_ledger(path: Path, *, first_attempts: Set[str] = frozenset()) -> Ledger
         If a complete record is damaged or the file is not recognizable.
     """
 
-    with publication._ledger_lock():
-        if publication._check_ledger(path=path, reading=True) is None:
-            return Ledger(damage=None, entries=[])
-        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
-        flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-        try:
-            descriptor = os.open(flags=flags, path=path)
-            with os.fdopen(fd=descriptor, mode="rb") as handle:
-                return _read_rows(
-                    first_attempts=first_attempts, handle=handle, path=path
-                )
-        except OSError:
-            raise OutputError("Cannot read cost.jsonl.")._for_display() from None
+    if publication._check_ledger(path=path, reading=True) is None:
+        return Ledger(damage=None, entries=[])
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
+    flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        descriptor = os.open(flags=flags, path=path)
+        with os.fdopen(fd=descriptor, mode="rb") as handle:
+            return _read_rows(first_attempts=first_attempts, handle=handle, path=path)
+    except OSError:
+        raise OutputError("Cannot read cost.jsonl.")._for_display() from None

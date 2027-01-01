@@ -905,7 +905,7 @@ Results on 2027-01-01, run from the repository root:
 
 ### DEV-011 — Keep one plan and one spending history
 
-`Status`: `PENDING` `Depends On`: `DEV-008`, `DEV-009`, `DEV-010` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-008`, `DEV-009`, `DEV-010` `Acceptance`:
 `AC-010`, `AC-011`, `AC-014`, `AC-020`
 
 **Goal**
@@ -935,6 +935,80 @@ the cost figures in `api.py` and `report/`.
 and the comparison. Damage made-up folders in each way listed in context section
 5 and compare both versions. Check cancellation, interrupted streams, unpriced
 replies, a failed journal write and nested splits. `just lint-python`.
+
+Results on 2027-01-01, run from the repository root:
+
+- `compare.py behavior` covered 2,525 tests and cases, 16,353 public calls,
+  45,482 requests, 483,522 files and 2,371 loaded folders. The only differences
+  from 0.11.0 are the 2,222 accepted in `DEV-007`. It ran in four parts on the
+  final code, except that one comment changed after the spending cases ran.
+- 518 of the cases are new and damage the spending records. They tear, remove,
+  repeat, edit, reorder and restore rows, the checkpoint and the run record,
+  then read, estimate, run under a limit and run again. They also cover requests
+  with no answer, streams cut off, cancellation while waiting and while
+  recording, writes that fail at each step, two answers during a failed write
+  and unknown prices.
+- 96 more cases cover a chain that stops early under a limit, and an upload that
+  expires while a request is being recorded.
+- The old and new plan gave the same answer at every step of 12,000 random
+  sequences of planning, splitting, sending, retrying and finishing, 97,090
+  results in all.
+- Log messages are the same before and after this step in 950 tests and cases,
+  about 100,000 messages, apart from the sizes of generated PDFs.
+- Of 18 mistakes planted in the changed code, the comparison caught 12, the
+  random sequences two more and the existing tests another two. The last two
+  broke rules this step didn't change, and nothing tried here reaches them. One
+  checks the limit again when an answer is recorded between a request's
+  reservation and its sending. The other stops queued requests after a refusal
+  or a cancellation.
+- The JSON schemas of all models are the same as before this step.
+- `compare.py resources`: page passes, renders and writes are as after
+  `DEV-010`. For 20 blank pages, first run 3.05 s, unchanged rerun 1.70 s,
+  `load` 0.21 s. In the same run 0.11.0 took 8.56 s, 1.68 s and 0.22 s.
+- `compare.py code`: 56,553 code lines against 56,732 after `DEV-010` and 57,831
+  in 0.11.0. Private attributes read across modules fell from 133 to 126,
+  private names imported across modules from 390 to 389, and session fields from
+  48 to 47. The other measures are unchanged.
+- The full suite gave 728 passed, and 124 doctests passed with 1 skipped. No
+  existing test broke. Ruff, ty and interrogate passed from `.venv`, since the
+  sandbox still blocks `just lint-python`.
+
+**Implementation Notes**
+
+- `_Plan` in `costs/budget.py` holds the approved work, the costs held by
+  running requests and the forecast of what is left. It replaces the grant, its
+  two price lists and the separate count of reservations. The approval itself
+  never changes.
+- The run's settings, PDF, pages and ID are no longer compared again at each
+  step. The run keeps its own copy of the settings, and no caller receives it.
+  The confirmation callback gets a copy of the estimate, so editing it changes
+  nothing.
+- Approval now ends with the run's guard. Before, it was also withdrawn when the
+  steps ended. Every step waits for its requests, so none is left to send then.
+- `_Journal` in `costs/accounting.py` is opened once and passed to the estimate,
+  the guard and the sender. Its one history supplies the limit, the run record
+  and the progress messages.
+- The sender compares a request with its plan once per send. Around the write
+  that records the attempt it checks only what can change meanwhile: consent,
+  the upload's expiry and where a text answer will be saved.
+- Images and inline PDFs carry the hash made when they were rendered or opened,
+  so sending them doesn't hash them again.
+- `api.py` and `report/` needed no change. They already read the history from
+  the run record.
+- `extracting/extraction.py`, `extracting/rendering.py`, `surveying/survey.py`,
+  `verifying/verification.py`, `projecting/decoding.py`, `utils/pdf.py`,
+  `costs/schemas.py` and `pipeline/current.py` also changed.
+- `compare.py` now keeps 0.11.0's records for named tests, so comparing in parts
+  or with a planted mistake no longer records the same tests again.
+- Left as it is: the checkpoint is written twice for each response, so the total
+  written grows with the square of the number of requests. Changing that would
+  change the file, which this step doesn't.
+- For Tester: the existing tests caught 6 of the 18 planted mistakes. Of those
+  they missed, these could cost the user money: going on after a request that
+  ended without an answer, not repairing the records after a failed write,
+  leaving later steps out of the forecast, and sending an upload that expired
+  while waiting. The two rules that nothing reached also need a test.
+- For Documenter: nothing to change.
 
 ### DEV-012 — Replace the folder index and the open-run session
 

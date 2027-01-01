@@ -395,15 +395,6 @@ class PdfInfo:
     path: Path
     sha256: str
 
-    def _matches_bytes(self, data: bytes) -> bool:
-        """Check the bytes about to be sent to the provider."""
-
-        return (
-            isinstance(data, bytes)
-            and len(data) == self.bytes
-            and hashlib.sha256(data).hexdigest() == self.sha256
-        )
-
     @property
     def name(self) -> str:
         """The PDF's file name, without its folder."""

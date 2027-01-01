@@ -25,7 +25,6 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from decimal import Decimal
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 # Third Party Library
@@ -59,14 +58,15 @@ from pydantic_core import to_json
 
 # Package Library
 from pydelity.config.schemas import Config
-from pydelity.costs.accounting import _Attempt
+from pydelity.costs.accounting import _Attempt, _Journal
 from pydelity.costs.budget import (
     PROMPT_CHARS_PER_TOKEN,
     SpendGuard,
+    _Invocation,
     _outside_plan,
     _price,
+    _progress_cost,
     _Replacement,
-    _Request,
     _step_estimate,
     format_usd,
 )
@@ -84,7 +84,7 @@ from pydelity.costs.schemas import (
 from pydelity.errors import ProviderError, _http_status
 from pydelity.pipeline import current as publication
 from pydelity.providers.profiles import ModelChoice, _AnswerFormat, _RequestModel
-from pydelity.providers.uploads import _UploadedPdf
+from pydelity.providers.uploads import _InlinePdf, _UploadedPdf
 from pydelity.schema_versions import LEDGER_SCHEMA_VERSION
 from pydelity.utils.check_retries import RetryRule
 from pydelity.utils.fingerprints import (
@@ -146,7 +146,7 @@ class _ContentSize(NamedTuple):
 
 
 class _Picture(BinaryContent):
-    """Keep the render dimensions locally, outside the provider's image metadata."""
+    """Keep the image's origin locally, outside the provider's image metadata."""
 
     def __init__(
         self,
@@ -159,10 +159,11 @@ class _Picture(BinaryContent):
         """Attach one JPEG with the detail setting the provider accepts."""
 
         view = image._view
+        # The answer is saved under this page and rotation. Any other image would be
+        # paid for and then saved as a reading of the wrong page.
         if (
             view is None
             or view.kind != kind
-            or view.dpi != image.dpi
             or (target is not None and target != (view.page_index, view.rotation))
         ):
             raise _outside_plan()
@@ -172,9 +173,8 @@ class _Picture(BinaryContent):
             media_type="image/jpeg",
             vendor_metadata=None if detail is None else {"detail": detail},
         )
+        self._part = image._identity()
         self._view = view
-        self.height_px = image.height_px
-        self.width_px = image.width_px
 
 
 @dataclass(frozen=True, repr=False)
@@ -220,23 +220,28 @@ class _Signature:
 
     attachment: _PdfEvidence | None
     fingerprint: str
-    part_count: int
-    prompt_sha256: str
-    snapshot_sha256: str
+    parts: tuple[str, ...]
     streamed: bool
     uploads: tuple[str, ...]
     views: tuple["_PageView", ...]
-    # The live comparison still checks the complete content above. Retain
-    # the section hashes for later inspection without the original PDF.
-    page_sha256: str | None = field(compare=False, default=None)
-    token: object = field(compare=False, default_factory=object, repr=False)
+    # Saved answers keep this digest, which can be compared without the PDF. A
+    # live request is compared by the complete content above.
+    prompt_sha256: str = field(compare=False, default="")
+
+
+@dataclass(eq=False, kw_only=True)
+class _PlannedRequest(_Invocation):
+    """Keep what one agent run may send until its answer is accepted."""
+
+    inputs: _RequestInputs
+    signature: _Signature
+    upload: _UploadedPdf | None
 
 
 def _attachment_evidence(
     *,
     documents: Sequence[BinaryContent | UploadedFile],
     inputs: _RequestInputs,
-    live: bool,
     pdf: PdfInfo | None,
 ) -> _PdfEvidence | None:
     """Identify the one PDF in this request, independently of its handle."""
@@ -255,13 +260,9 @@ def _attachment_evidence(
         source_sha256=inputs.pdf_sha256,
         transport="upload" if isinstance(item, UploadedFile) else "request",
     )
-    if (
-        live
-        and isinstance(item, UploadedFile)
-        and (
-            not isinstance(item, _UploadedPdf)
-            or not item._matches(evidence=evidence, pdf=pdf)
-        )
+    if isinstance(item, UploadedFile) and (
+        not isinstance(item, _UploadedPdf)
+        or not item._matches(evidence=evidence, pdf=pdf)
     ):
         raise _outside_plan()
     return evidence
@@ -291,25 +292,18 @@ def _content_part(item: UserContent, *, pdf: PdfInfo | None) -> str:
     if isinstance(item, CachePoint):
         return fingerprint((item.kind, item.ttl))
     if isinstance(item, _Picture):
-        digest = hashlib.sha256(item.data).hexdigest()
-        if item.media_type != "image/jpeg" or not item._view._matches(
-            height_px=item.height_px, sha256=digest, width_px=item.width_px
-        ):
-            raise _outside_plan()
         return fingerprint(
             (
                 item.kind,
                 item.media_type,
                 len(item.data),
-                digest,
-                item.width_px,
-                item.height_px,
+                item._view.sha256,
+                item._part.width_px,
+                item._part.height_px,
                 item.vendor_metadata,
             )
         )
-    if pdf is None or not isinstance(item, UploadedFile | BinaryContent):
-        raise _outside_plan()
-    if item.media_type != "application/pdf":
+    if pdf is None or not isinstance(item, UploadedFile | _InlinePdf):
         raise _outside_plan()
     if isinstance(item, UploadedFile):
         return fingerprint(
@@ -322,7 +316,7 @@ def _content_part(item: UserContent, *, pdf: PdfInfo | None) -> str:
                 item.vendor_metadata,
             )
         )
-    if not pdf._matches_bytes(item.data):
+    if item._pdf != pdf:
         raise _outside_plan()
     return fingerprint(
         (item.kind, item.media_type, pdf.bytes, pdf.sha256, item.vendor_metadata)
@@ -394,7 +388,7 @@ def _evidence_parts(
         if isinstance(item, CachePoint):
             marked = True
         elif isinstance(item, _Picture):
-            parts.append(_image_part(item))
+            parts.append(item._part)
         elif isinstance(item, _PageMessage):
             parts.extend(item.parts)
         elif isinstance(item, str) and inputs.step in (
@@ -438,17 +432,6 @@ def _feedback(messages: Sequence[ModelMessage]) -> bytes | None:
         raise _outside_plan()
     notes = [part.content for part in first.parts if isinstance(part, SystemPromptPart)]
     return hashlib.sha256(to_json((notes, messages[1:]), bytes_mode="base64")).digest()
-
-
-def _image_part(item: _Picture) -> _ImagePart:
-    """Identify an ordered view by its actual bytes and dimensions."""
-
-    return _ImagePart(
-        height_px=item.height_px,
-        kind=item._view.kind,
-        sha256=f"sha256:{hashlib.sha256(item.data).hexdigest()}",
-        width_px=item.width_px,
-    )
 
 
 def _input_tokens(
@@ -548,7 +531,7 @@ def _page_prompt(  # noqa: PLR0913 - one prepared image request and its delivery
         if isinstance(item, _PageMessage):
             parts.append(item.sha256)
         elif isinstance(item, _Picture | _ImagePart):
-            image = item if isinstance(item, _ImagePart) else _image_part(item)
+            image = item if isinstance(item, _ImagePart) else item._part
             parts.append(prompt_hash("image/jpeg", choice.profile.image_detail, image))
         elif isinstance(item, CachePoint):
             parts.append(item)
@@ -615,7 +598,7 @@ def _plan_request(  # noqa: PLR0913 - the offline inputs to one invocation
         or inputs._chain
         or inputs._decision
     ):
-        digest = _page_prompt(
+        prompt = _page_prompt(
             answer=answer,
             choice=choice,
             content=content,
@@ -623,8 +606,24 @@ def _plan_request(  # noqa: PLR0913 - the offline inputs to one invocation
             settings=settings,
             streamed=streamed,
         )
-        return replace(planned, page_sha256=digest)
-    return planned
+    elif inputs.step in ("schema", "survey") or inputs._outline:
+        source = None
+        if (attachment := planned.attachment) is not None:
+            source = (
+                attachment.compatibility
+                if inputs.step == "survey"
+                else attachment.pdf_sha256
+            )
+        prompt = _document_prompt(
+            attachment=source,
+            inputs=inputs,
+            message=message,
+            parameters=parameters,
+            settings=effective,
+        )
+    else:
+        prompt = fingerprint([message.instructions, planned.parts])
+    return replace(planned, prompt_sha256=prompt)
 
 
 def _prepared(
@@ -723,7 +722,6 @@ def _schema_chars(parameters: ModelRequestParameters) -> int:
 def _signature(  # noqa: PLR0913 - the prepared request and its source
     *,
     inputs: _RequestInputs,
-    live: bool = False,
     message: ModelRequest,
     parameters: ModelRequestParameters,
     pdf: PdfInfo | None,
@@ -761,37 +759,16 @@ def _signature(  # noqa: PLR0913 - the prepared request and its source
                 )
             else:
                 raise _outside_plan()
-        attachment = _attachment_evidence(
-            documents=documents, inputs=inputs, live=live, pdf=pdf
-        )
+        attachment = _attachment_evidence(documents=documents, inputs=inputs, pdf=pdf)
         key = inputs._fingerprint(
             parameters=parameters, parts=parts, settings=settings, streamed=streamed
         )
     except (TypeError, ValueError):
         raise _outside_plan() from None
-    if inputs.step in ("schema", "survey") or inputs._outline:
-        source = None
-        if attachment is not None:
-            source = (
-                attachment.compatibility
-                if inputs.step == "survey"
-                else attachment.pdf_sha256
-            )
-        prompt = _document_prompt(
-            attachment=source,
-            inputs=inputs,
-            message=message,
-            parameters=parameters,
-            settings=settings,
-        )
-    else:
-        prompt = fingerprint([message.instructions, parts])
     return _Signature(
         attachment=attachment,
         fingerprint=key,
-        part_count=len(parts),
-        prompt_sha256=prompt,
-        snapshot_sha256=_snapshot_sha256(inputs.pdf_sha256),
+        parts=tuple(parts),
         streamed=streamed,
         uploads=tuple(
             fingerprint(item.file_id)
@@ -850,8 +827,8 @@ class LedgerContext:
         through a wrapper from `LedgerModel.for_agent` or `LedgerModel.for_range`.
     guard
         The run's ``max_cost`` guard.
-    ledger_path
-        The output folder's ``cost.jsonl``.
+    journal
+        The output folder's spending records, where each response is settled.
     pdf
         The PDF the step's requests carry, or ``None`` when they carry none.
     pdf_range
@@ -867,7 +844,7 @@ class LedgerContext:
 
     agent: str | None
     guard: SpendGuard
-    ledger_path: Path
+    journal: _Journal
     pdf: PdfInfo | None
     pdf_range: PdfRange | None
     run_id: str
@@ -908,7 +885,7 @@ class LedgerModel(WrapperModel):
         self._proposal_sha256: str | None = None
         self._rule: RetryRule[Any] | None = None
         self._decoder: tuple[str, _DecoderProof] | None = None
-        self._invocation: _Signature | None = None
+        self._invocation: _PlannedRequest | None = None
         self._stream: StreamedResponse | None = None
         self._requests = 0
         self._retry_digest: bytes | None = None
@@ -942,28 +919,64 @@ class LedgerModel(WrapperModel):
         pages = self._context.pdf_range
         return self._context.pdf if pages is None else pages.pdf
 
-    def _check_attachment(self, evidence: _PdfEvidence) -> None:
-        """Require the admitted source and the retained bytes on each send."""
+    def _check_attachment(self) -> None:
+        """Require the source and the retained bytes that were hashed on opening."""
 
         pdf = self._context.pdf
-        if pdf is None:
-            raise _outside_plan()
         pages = self._context.pdf_range
-        if pages is not None and pages.source != pdf:
+        if pdf is None or (pages is not None and pages.source != pdf):
             raise _outside_plan()
-        # Inline bytes were hashed directly in the message. Check the retained
-        # buffer for remote references and the cutter inputs for every range.
-        if pages is not None or evidence.transport == "upload":
-            publication._attachment_bytes(pages or pdf)
+        publication._attachment_bytes(pages or pdf)
 
-    def _check_dispatch(
-        self, request: _Request | None = None, *, send: _Send | None = None
-    ) -> None:
-        """Check the request and spending grant before contacting a provider."""
+    def _check_ready(self) -> None:
+        """Check what can change while a planned request waits to be sent."""
+
+        request = self._invocation
+        if request is None or (
+            request.upload is not None and request.upload._expired()
+        ):
+            raise _outside_plan()
+        if request.signature.attachment is None:
+            publication._plan_text_answer(
+                inputs=request.inputs, prompt_sha256=request.signature.prompt_sha256
+            )
+
+    def _check_send(
+        self, send: _Send, *, request: _PlannedRequest
+    ) -> tuple[ModelSettings | None, ModelRequestParameters]:
+        """Compare the adapter's final request with the one planned without it."""
+
+        if self._answer is None:
+            raise _outside_plan()
+        self._check_source()
+        settings, parameters = self.wrapped.prepare_request(
+            model_request_parameters=send.parameters, model_settings=send.settings
+        )
+        actual = _signature(
+            inputs=request.inputs,
+            message=send._initial(
+                answer=self._answer, part_count=len(request.signature.parts)
+            ),
+            parameters=parameters,
+            pdf=self._attachment(),
+            settings=settings,
+            streamed=send.streamed,
+        )
+        if (
+            actual != request.signature
+            or _feedback(send.messages) != self._retry_digest
+            or send._retry() != bool(request.sent)
+        ):
+            raise _outside_plan()
+        if actual.attachment is not None:
+            self._check_attachment()
+        return settings, parameters
+
+    def _check_source(self) -> None:
+        """Require this wrapper's run, PDF and provider model in the approved plan."""
 
         context = self._context
-        grant = context.guard._approved()
-        grant._check_model(
+        context.guard._approved()._check_source(
             model=self._choice.setting,
             pdf=context.pdf,
             run_id=context.run_id,
@@ -974,55 +987,12 @@ class LedgerModel(WrapperModel):
             or self.wrapped.system != self._choice.provider
         ):
             raise _outside_plan()
-        if request is not None:
-            if (
-                send is None
-                or request.job != self._job()
-                or request.pages != context.pdf_range
-                or self._invocation is None
-                or request.invocation is not self._invocation.token
-            ):
-                raise _outside_plan()
-            grant._check_attempt(request)
-            self._check_send(send)
-            if self._invocation.attachment is None:
-                publication._plan_text_answer(
-                    inputs=self._inputs(), prompt_sha256=self._invocation.prompt_sha256
-                )
-        context.guard._check_admission(context.ledger_path)
-
-    def _check_send(
-        self, send: _Send
-    ) -> tuple[ModelSettings | None, ModelRequestParameters]:
-        """Compare the live adapter's preparation with the client-free plan."""
-
-        if self._answer is None or self._invocation is None:
-            raise _outside_plan()
-        settings, parameters = self.wrapped.prepare_request(
-            model_request_parameters=send.parameters, model_settings=send.settings
-        )
-        actual = _signature(
-            inputs=self._inputs(),
-            live=True,
-            message=send._initial(
-                answer=self._answer, part_count=self._invocation.part_count
-            ),
-            parameters=parameters,
-            pdf=self._attachment(),
-            settings=settings,
-            streamed=send.streamed,
-        )
-        if actual != self._invocation or _feedback(send.messages) != self._retry_digest:
-            raise _outside_plan()
-        if actual.attachment is not None:
-            self._check_attachment(actual.attachment)
-        return settings, parameters
 
     async def _check_upload(self) -> None:
         """Wait for any pending spending decision before approving a PDF upload."""
 
         async with self._context.guard._lock:
-            await asyncio.to_thread(self._check_dispatch)
+            self._check_source()
 
     def _completed[OutputT](
         self,
@@ -1036,7 +1006,7 @@ class LedgerModel(WrapperModel):
         request = self._invocation
         if request is None:
             raise _outside_plan()
-        inputs = self._inputs()
+        inputs = request.inputs
         producer = inputs.agent != "verifier" or inputs.step == "page_breaks"
         if producer and self._rule is None:
             raise _outside_plan()
@@ -1045,20 +1015,15 @@ class LedgerModel(WrapperModel):
             terminal = self._rule._exhausted_strict(
                 check_retries=inputs.check_retries, result=result
             )
-        self._context.guard._approved()._finish(
-            attempts=result.usage.requests,
-            fingerprint=request.fingerprint,
-            invocation=request.token,
-            job=self._job(),
-        )
-        pdf = request.attachment
+        self._context.guard._approved()._finish(request, attempts=result.usage.requests)
+        pdf = request.signature.attachment
         target = self._context.target
         batch = target if isinstance(target, _BatchTarget) else None
         evidence = _Evidence(
             number=batch.number if batch else None,
             parts=_evidence_parts(content=content, inputs=inputs),
             pdf_sha256=pdf.pdf_sha256 if pdf else None,
-            streamed=request.streamed,
+            streamed=request.signature.streamed,
             total=batch.total if batch else None,
             transport=pdf.transport if pdf else None,
         )
@@ -1071,9 +1036,9 @@ class LedgerModel(WrapperModel):
                 fingerprint=request.fingerprint,
                 inputs=inputs,
                 outcome=_outcome_hash(result.output),
-                prompt_sha256=request.page_sha256 or request.prompt_sha256,
+                prompt_sha256=request.signature.prompt_sha256,
                 proposal_sha256=self._proposal_sha256,
-                snapshot_sha256=request.snapshot_sha256,
+                snapshot_sha256=_snapshot_sha256(inputs.pdf_sha256),
                 transport_sha256=pdf.compatibility if pdf else None,
                 visibility_sha256=publication._visibility(inputs),
             )
@@ -1103,42 +1068,34 @@ class LedgerModel(WrapperModel):
                 fingerprint=request.fingerprint,
                 outcome=outcome,
                 rejected=rejected,
-                streamed=request.streamed,
+                streamed=request.signature.streamed,
             ),
         )
 
     @asynccontextmanager
     async def _dispatch(self, send: _Send) -> AsyncGenerator[_Attempt]:
-        """Check the initial request on each send and price the complete history."""
+        """Compare the request with its plan, then reserve its highest cost."""
 
         context = self._context
-        invocation = self._invocation
-        if invocation is None:
+        request = self._invocation
+        if request is None:
             raise _outside_plan()
-        settings, parameters = await asyncio.to_thread(self._check_send, send=send)
+        settings, parameters = await asyncio.to_thread(
+            self._check_send, request=request, send=send
+        )
         upper_bound, input_tokens = self._upper_bound(
             messages=send.messages,
             model_settings=settings,
             parameters=parameters,
         )
-        retry = send._retry()
-        job = self._job()
-        request = _Request(
-            fingerprint=invocation.fingerprint,
-            invocation=invocation.token,
-            job=job,
-            model=self._choice.setting,
-            pages=context.pdf_range,
-            pdf=context.pdf,
-            replacement=None
-            if retry
-            else self._estimate_fallback(input_tokens=input_tokens, job=job),
-            retry=retry,
-            run_id=context.run_id,
-        )
+        if not request.sent:
+            request.replacement = self._estimate_fallback(
+                input_tokens=input_tokens, job=request.job
+            )
         async with context.guard._dispatch(
-            check=lambda: self._check_dispatch(request=request, send=send),
-            request=request,
+            check=self._check_ready,
+            invocation=request,
+            run_id=context.run_id,
             upper_bound_usd=upper_bound,
         ) as attempt:
             # A format or check retry cannot inherit evidence from the prior send.
@@ -1187,13 +1144,6 @@ class LedgerModel(WrapperModel):
             ),
             growth=growth,
             reason=reason,
-        )
-
-    def _inputs(self) -> _RequestInputs:
-        """Bind the logical request to the run's selected PDF and permission."""
-
-        return self._context.guard._approved()._inputs(
-            job=self._job(), pages=self._context.pdf_range
         )
 
     def _job(self) -> _Job:
@@ -1331,7 +1281,7 @@ class LedgerModel(WrapperModel):
     ) -> None:
         """Recheck dependent batches before starting their producers or reviewers."""
 
-        await self._context.guard._plan(
+        await self._context.guard._select(
             chains=chains,
             estimate=estimate,
             reason=reason,
@@ -1346,7 +1296,11 @@ class LedgerModel(WrapperModel):
 
         if self._answer is None:
             raise _outside_plan()
-        inputs = self._inputs()
+        self._check_source()
+        job = self._job()
+        inputs = self._context.guard._approved()._inputs(
+            job=job, pages=self._context.pdf_range
+        )
         step = getattr(self._config.advanced, inputs.step)
         settings = self._choice._settings(
             effort=step.effort,
@@ -1366,13 +1320,31 @@ class LedgerModel(WrapperModel):
         if self._invocation is not None:
             raise _outside_plan()
         self._decoder = None
-        self._invocation = planned
+        self._invocation = _PlannedRequest(
+            fingerprint=planned.fingerprint,
+            inputs=inputs,
+            job=job,
+            signature=planned,
+            upload=next(
+                (item for item in content if isinstance(item, _UploadedPdf)), None
+            ),
+        )
         try:
             yield
         finally:
             self._retry_digest = None
             self._invocation = None
             self._stream = None
+
+    def _progress(self, page_index: int | None = None) -> str:
+        """Describe what this step has cost so far, or one of its pages or breaks."""
+
+        context = self._context
+        return _progress_cost(
+            context.journal._progress(
+                page_index=page_index, run_id=context.run_id, step=context.step
+            )
+        )
 
     async def _record(self, response: ModelResponse, *, attempt: _Attempt) -> None:
         """Price a returned response once and settle its original attempt."""
@@ -1405,7 +1377,7 @@ class LedgerModel(WrapperModel):
             target=self._context.target.recorded,
             timestamp=datetime.now(UTC),
         )
-        await self._context.guard._journal._finish(attempt, entry=entry)
+        await self._context.journal._finish(attempt, entry=entry)
         if cost is None:
             returned = f"{choice.provider}:{response.model_name or choice.model_id}"
             self._context.guard.warn_unpriced(
@@ -1642,7 +1614,7 @@ class LedgerModel(WrapperModel):
                 )
             except ModelAPIError as error:
                 if _definitive_rejection(error):
-                    await self._context.guard._journal._finish(attempt)
+                    await self._context.journal._finish(attempt)
                 raise self._provider_error(
                     error, messages, answer_started=False
                 ) from None
@@ -1717,7 +1689,7 @@ class LedgerModel(WrapperModel):
                 completed = True
             except ModelAPIError as error:
                 if stream is None and _definitive_rejection(error):
-                    await self._context.guard._journal._finish(attempt)
+                    await self._context.journal._finish(attempt)
                 raise self._provider_error(
                     error, messages, answer_started=stream is not None
                 ) from None

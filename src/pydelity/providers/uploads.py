@@ -44,7 +44,7 @@ from pydantic_ai.models.openai import OpenAIResponsesModel
 
 # Package Library
 from pydelity.config.schemas import Config
-from pydelity.errors import PdfError, ProviderError, _http_status
+from pydelity.errors import ProviderError, _http_status
 from pydelity.pipeline import current as publication
 from pydelity.providers.profiles import ModelChoice, PdfTransport
 from pydelity.providers.schemas import Upload, Uploads
@@ -119,6 +119,16 @@ UPLOADS_FILE_NAME = "uploads.json"
 
 class _FileNotReadyError(Exception):
     """Google failed to process an uploaded PDF, or did not finish in time."""
+
+
+class _InlinePdf(BinaryContent):
+    """Carry the opened PDF's own bytes, with the identity they were read with."""
+
+    def __init__(self, *, data: bytes, pdf: PdfInfo) -> None:
+        """Attach the bytes that were hashed when the PDF was opened or cut."""
+
+        super().__init__(data=data, media_type=_PDF_MEDIA_TYPE)
+        self._pdf = pdf
 
 
 class _UploadedPdf(UploadedFile):
@@ -507,14 +517,10 @@ async def _upload(  # noqa: PLR0913 - the provider, the PDF and the timeout
 
     Raises
     ------
-    PdfError
-        If the upload buffer differs from the selected attachment.
     _FileNotReadyError
         If Google fails to process the upload, or does not finish in time.
     """
 
-    if not await asyncio.to_thread(pdf._matches_bytes, data):
-        raise PdfError("The upload differs from the verified PDF.")._for_display()
     if isinstance(client, Client):
         return await _upload_to_google(
             client=client, data=data, pdf=pdf, wait_seconds=request_timeout_seconds
@@ -618,7 +624,7 @@ async def _upload_or_fall_back(  # noqa: PLR0913 - the step's model, the PDF and
             details={"provider": choice.provider, "upload_error": failure._diagnostic},
         )
         return PdfAttachment(
-            content=BinaryContent(data=data, media_type=_PDF_MEDIA_TYPE),
+            content=_InlinePdf(data=data, pdf=pdf),
             transport="request",
             upload_error=failure._diagnostic,
         )

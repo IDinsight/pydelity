@@ -22,7 +22,7 @@ from pydantic import ValidationError
 
 # Package Library
 from pydelity.config.schemas import Config
-from pydelity.costs.budget import BreakRequestSize, _progress_cost
+from pydelity.costs.budget import BreakRequestSize
 from pydelity.costs.schemas import _Job, _PageTarget
 from pydelity.errors import OutputError
 from pydelity.extracting.extraction import PlannedPage, page_file_path
@@ -452,7 +452,7 @@ async def _judge_break(planned: "PlannedBreak", *, run: _StepRun) -> BreakFile:
         break_file=break_file,
         outcome=f"{len(break_file.issues)} review issues, "
         f"{_verifier_outcome(break_file.verification)}, "
-        f"{_progress_cost(page_index=planned.earlier_page_index, step='page_breaks')}",
+        f"{run.model.model._progress(planned.earlier_page_index)}",
     )
     return break_file
 

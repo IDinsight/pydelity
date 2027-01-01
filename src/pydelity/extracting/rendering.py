@@ -40,7 +40,7 @@ from pydelity.pipeline import current as publication
 from pydelity.providers.profiles import PROFILES
 from pydelity.surveying.schemas import Angle
 from pydelity.utils.coroutines import _wait_for_worker
-from pydelity.utils.fingerprints import fingerprint
+from pydelity.utils.fingerprints import _ImagePart, fingerprint
 from pydelity.utils.pdf import (
     _quiet_pdf_messages,
     _read_snapshot,
@@ -74,25 +74,13 @@ RENDERING_SETTINGS = RenderingSettings(
 
 @dataclass(frozen=True, kw_only=True)
 class _PageView:
-    """Keep a rendered view's provenance without retaining its JPEG."""
+    """Say where a rendered view came from, with the hash of its JPEG."""
 
-    compatibility: str
-    dpi: float
     kind: Literal["visible", "supplement", "sheet"]
     page_index: int
     pdf_sha256: str
     rotation: Angle
-
-    def _matches(self, *, height_px: int, sha256: str, width_px: int) -> bool:
-        """Compare the current recipe and the actual bytes in a request."""
-
-        return self.compatibility == _render_sha256(
-            kind=self.kind,
-            page_index=self.page_index,
-            pdf_sha256=self.pdf_sha256,
-            rotation=self.rotation,
-            settings=[_page_settings(), self.dpi, width_px, height_px, sha256],
-        )
+    sha256: str
 
 
 def _clamp(value: float, *, high: float, low: float) -> float:
@@ -134,13 +122,13 @@ def _describe_supplement(
     except Exception:
         # The ordinary render has its own error path. Retry this one on resume.
         image, status = None, "failed"
-    if image is None:
+    if image is None or image._view is None:
         return Supplement(
             status=status, sha256=None, height_px=None, width_px=None
         ), None
     return Supplement(
         status="present",
-        sha256=hashlib.sha256(image.data).hexdigest(),
+        sha256=image._view.sha256,
         height_px=image.height_px,
         width_px=image.width_px,
     ), image
@@ -464,28 +452,27 @@ class UprightImage:
     ) -> Self:
         """Record the view on the worker immediately after encoding it."""
 
-        digest = hashlib.sha256(self.data).hexdigest()
         view = _PageView(
-            compatibility=_render_sha256(
-                kind=kind,
-                page_index=page_index,
-                pdf_sha256=pdf_sha256,
-                rotation=rotation,
-                settings=[
-                    _page_settings(),
-                    self.dpi,
-                    self.width_px,
-                    self.height_px,
-                    digest,
-                ],
-            ),
-            dpi=self.dpi,
             kind=kind,
             page_index=page_index,
             pdf_sha256=pdf_sha256,
             rotation=rotation,
+            sha256=hashlib.sha256(self.data).hexdigest(),
         )
         return replace(self, _view=view)
+
+    def _identity(self) -> _ImagePart:
+        """Describe the image as saved answers and prompts record it."""
+
+        view = self._view
+        if view is None:
+            raise ValueError("Expected an image rendered from the opened PDF.")
+        return _ImagePart(
+            height_px=self.height_px,
+            kind=view.kind,
+            sha256=f"sha256:{view.sha256}",
+            width_px=self.width_px,
+        )
 
     def _marked(self, data: bytes) -> Self:
         """Keep marked copies distinct from both clean and supplementary views."""
@@ -494,15 +481,7 @@ class UprightImage:
         view = self._view
         if view is None:
             return marked
-        if (
-            view.kind != "visible"
-            or self.dpi != view.dpi
-            or not view._matches(
-                height_px=self.height_px,
-                sha256=hashlib.sha256(self.data).hexdigest(),
-                width_px=self.width_px,
-            )
-        ):
+        if view.kind != "visible":
             raise PdfError("A marked copy needs the original visible page.")
         return marked._bound(
             kind="sheet",

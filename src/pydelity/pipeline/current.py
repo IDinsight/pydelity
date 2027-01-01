@@ -76,7 +76,6 @@ if TYPE_CHECKING:
     )
     from pydelity.assembling.replay import PlannedChain, PlannedDocumentAnswer
     from pydelity.assembling.wording import CheckedBatch
-    from pydelity.costs.accounting import _Journal
     from pydelity.projecting.projection import (
         PlannedWindow,
         _MappedWindows,
@@ -116,8 +115,6 @@ _GENERATED = re.compile(
 )
 _INDEX = "current.json"
 _LEDGER = "cost.jsonl"
-# Serialize the ledger and checkpoint across worker threads.
-_LEDGER_LOCK = RLock()
 _NEUTRAL = ("pdf_facts.json", "pdf_survey.json")
 _PAIR = ("domain.json", "domain_coverage.json")
 _REPORT_INPUTS = ("report/manifest.json", "run.json")
@@ -383,7 +380,6 @@ class _Session:
     inputs: list[_Input] = field(default_factory=list, repr=False)
     inspecting: bool = False
     joins: dict[str, "_Joined"] = field(default_factory=dict, repr=False)
-    journal: "_Journal | None" = field(default=None, repr=False)
     layouts: dict[str, "_Layout"] = field(default_factory=dict, repr=False)
     lock: RLock = field(default_factory=RLock)
     mapped: dict[str, "_MappedWindows"] = field(default_factory=dict, repr=False)
@@ -1676,31 +1672,11 @@ def _joins() -> dict[str, "_Joined"]:
     return active.joins if active is not None else {}
 
 
-def _journal() -> "_Journal | None":
-    """Return this operation's root accounting journal."""
-
-    active = _ACTIVE.get()
-    return active.journal if active is not None else None
-
-
 def _layouts() -> dict[str, "_Layout"]:
     """Share the applied page relationships for the bound pages and verdicts."""
 
     active = _ACTIVE.get()
     return active.layouts if active is not None else {}
-
-
-@contextmanager
-def _ledger_lock() -> Generator[None]:
-    """Serialize accounting and take its lock before the publication lock."""
-
-    active = _ACTIVE.get()
-    with _LEDGER_LOCK:
-        if active is None:
-            yield
-        else:
-            with active.lock:
-                yield
 
 
 def _local_schema() -> bool:
@@ -3202,14 +3178,6 @@ def _release_requests(*, entry: _Output, folder: Path) -> None:
         for inputs, result in active.completed.items()
         if result.fingerprint not in saved
     }
-
-
-def _remember_journal(journal: "_Journal") -> None:
-    """Share the history checked before preparing the output folder."""
-
-    active = _ACTIVE.get()
-    if active is not None:
-        active.journal = journal
 
 
 def _remove_old_crops(*, folder: Path, page_index: int) -> list[Path]:

@@ -36,7 +36,6 @@ from pydelity.config.schemas import Config, is_language_tag, standard_language_t
 from pydelity.costs.budget import (
     TYPICAL_OUTPUT_TOKENS,
     TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS,
-    _progress_cost,
     _survey_estimate,
     _SurveyRequestSize,
 )
@@ -2096,7 +2095,7 @@ async def run_survey(  # noqa: PLR0913 - selected inputs and live request resour
     write_model_atomic(model=survey, path=path)
     logger.info(
         "Survey finished: {description}; {outcome}; cost {cost}. Saved to {path}",
-        cost=_progress_cost(step="survey"),
+        cost=model._progress(),
         description=_describe(survey),
         outcome=_survey_outcome(survey),
         path=path,

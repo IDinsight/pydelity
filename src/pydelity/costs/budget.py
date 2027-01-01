@@ -14,9 +14,8 @@ import asyncio
 import math
 
 from collections import Counter
-from collections.abc import AsyncGenerator, Callable, Generator, Iterable, Sequence
-from contextlib import asynccontextmanager, contextmanager
-from contextvars import ContextVar
+from collections.abc import AsyncGenerator, Callable, Iterable, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from pathlib import Path
@@ -29,7 +28,6 @@ from pydantic_ai.profiles.openai import openai_model_profile
 # Package Library
 from pydelity.config.loading import read_api_key
 from pydelity.config.schemas import Config
-from pydelity.costs import accounting as _accounting
 from pydelity.costs.accounting import _Attempt, _Journal
 from pydelity.costs.pricing import price_usage
 from pydelity.costs.schemas import (
@@ -43,13 +41,11 @@ from pydelity.costs.schemas import (
     _Growth,
     _Job,
     _JobTarget,
-    _RangeTarget,
     _RequestCost,
 )
 from pydelity.errors import (
     BudgetExceededError,
     MissingApiKeyError,
-    OutputError,
     PydelityError,
 )
 from pydelity.pipeline import current as publication
@@ -58,7 +54,6 @@ from pydelity.utils.coroutines import run_in_daemon_thread, warn
 from pydelity.utils.fingerprints import _RequestInputs
 from pydelity.utils.pdf import PdfInfo, PdfRange
 
-_EXECUTING = ContextVar("pydelity_executing", default=False)
 # A split needs two windows that share the page where the chain continues.
 _MIN_CHAIN_PAGES_TO_SPLIT = 3
 
@@ -156,10 +151,19 @@ TYPICAL_VERDICT_OUTPUT_TOKENS = 3_000
 # Include several support references with pointers and source details.
 TYPICAL_WINDOW_OUTPUT_TOKENS = 1_150
 
-type _Scope = tuple[Config, PdfInfo, tuple[int, ...], str]
-
 # Returns whether a run may exceed max_cost, given the warning's details.
 type OverMaxCostDecision = Callable[[MaxCostWarning], bool]
+
+
+@dataclass(frozen=True)
+class _Approval:
+    """Keep the work that was shown and accepted. Nothing changes it afterward."""
+
+    config: Config
+    pdf: PdfInfo
+    run_id: str
+    selected: frozenset[int]
+    steps: dict[str, StepEstimate]
 
 
 @dataclass(frozen=True)
@@ -171,19 +175,17 @@ class _Replacement:
     reason: str
 
 
-@dataclass(frozen=True)
-class _Request:
-    """Identify the invocation independently of any provider response."""
+@dataclass(eq=False, kw_only=True)
+class _Invocation:
+    """Follow one agent run from its first attempt to its last retry.
+
+    Compare invocations by identity, since two of them can ask the same question.
+    """
 
     fingerprint: str
-    invocation: object
     job: _Job
-    model: str
-    pages: PdfRange | None
-    pdf: PdfInfo | None
-    replacement: _Replacement | None
-    retry: bool
-    run_id: str
+    replacement: _Replacement | None = None
+    sent: int = 0
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -219,96 +221,78 @@ class _SurveyRequestSize(_RequestSize):
     verifier_chars: int | None
 
 
-class _Grant:
-    """Keep one decision separate from subsequent forecasts and budget overrides."""
+@dataclass(frozen=True)
+class _Unsent:
+    """The expected cost of a job that is ready to send.
 
-    def __init__(self, *, estimate: CostEstimate, scope: Callable[[], _Scope]) -> None:
-        """Snapshot the plan before exposing the estimate to a confirmation callback."""
+    Forecasting a split does not authorize its jobs as ordinary requests. Each one
+    still has to name the disclosed reason for replacing its parent.
+    """
 
-        self._scope = scope
-        config, self._pdf, self._selected, self._run_id = scope()
-        self._config = config.model_copy(deep=True)
-        self._steps = {s.name: s.model_copy(deep=True) for s in estimate.steps}
-        self._remaining = dict(self._steps)
-        self._step = ""
-        self._used = 0
-        self._pending: dict[_Job, Decimal | None] = {}
-        # Forecasting a split does not authorize its replacement requests.
-        self._parts: dict[_Job, Decimal | None] = {}
-        self._later: tuple[_RequestCost, ...] = ()
-        self._attempts: dict[object, tuple[_Job, str, int]] = {}
-        self._completed: set[tuple[_Job, str]] = set()
-        self._started: set[tuple[_Job, _Growth | None]] = set()
+    expected_usd: Decimal | None
+    split: bool
+
+
+class _Plan:
+    """Track one run's work from the spending decision to its last request.
+
+    The approval never changes, and every revision is compared with it. The
+    forecast covers what is still to be sent: the ready jobs, the dependent work of
+    the current step and the remaining steps. ``held`` covers requests in flight.
+    """
+
+    def __init__(self) -> None:
+        """Start without any approved work."""
+
+        self.held = Decimal(0)
+        self._admitted: set[_Invocation] = set()
+        self._approval: _Approval | None = None
         self._chains: dict[str, tuple[int, ...]] = {}
+        self._completed: set[tuple[_Job, str]] = set()
+        self._later: tuple[_RequestCost, ...] = ()
+        self._remaining: dict[str, StepEstimate] = {}
+        self._started: set[tuple[_Job, _Growth | None]] = set()
+        self._step = ""
+        self._unsent: dict[_Job, _Unsent] = {}
+        self._used = 0
 
-    def _admit(self, request: _Request) -> None:
+    @property
+    def _bounds(self) -> _Approval:
+        """Fail closed even if a caller skipped the spending decision."""
+
+        if self._approval is None:
+            raise _outside_plan()
+        return self._approval
+
+    def _admit(self, invocation: _Invocation) -> None:
         """Consume one job or one of that invocation's own check retries."""
 
-        self._check(request)
-        job = request.job
-        previous, key, count = self._attempts.get(
-            request.invocation, (job, request.fingerprint, 0)
-        )
-        if (
-            previous != job
-            or key != request.fingerprint
-            or request.retry != bool(count)
-            or count >= self._limit()
-        ):
+        key = invocation.job, invocation.fingerprint
+        if invocation.sent >= self._limit() or key in self._completed:
             raise _outside_plan()
-        if (job, request.fingerprint) in self._completed:
-            raise _outside_plan()
-        if not request.retry:
-            replacement = request.replacement
-            growth = None if replacement is None else replacement.growth
-            if (job, growth) in self._started:
-                raise _outside_plan()
-            if replacement is None:
-                if job not in self._pending:
-                    raise _outside_plan()
-            else:
-                self._check_replacement(request, replacement=replacement)
-            if job in self._pending:
-                self._used += self._limit()
-                del self._pending[job]
-            self._started.add((job, growth))
-        self._attempts[request.invocation] = (job, key, count + 1)
+        if invocation.sent:
+            self._check_admitted(invocation)
+        else:
+            self._start(invocation)
+            self._admitted.add(invocation)
+        invocation.sent += 1
 
-    def _check(self, request: _Request) -> None:
-        """Recheck the run and the actual wrapper at the durable dispatch boundary."""
+    def _approve(self, approval: _Approval) -> None:
+        """Bind the run to the decision. Its steps become the remaining work."""
 
-        self._check_model(
-            model=request.model,
-            pdf=request.pdf,
-            run_id=request.run_id,
-            step=request.job.step,
-        )
-        if request.job.agent == "verifier" and not self._steps[self._step].verifier:
-            raise _outside_plan()
-        pages = request.pages
-        if pages is not None and (
-            self._step != "survey"
-            or pages.source != self._pdf
-            or not 0 <= pages.first <= pages.last < self._pdf.page_count
-            or request.job.target != _RangeTarget(first=pages.first, last=pages.last)
-        ):
-            raise _outside_plan()
+        self._approval = approval
+        self._remaining = dict(approval.steps)
 
-    def _check_attempt(self, request: _Request) -> None:
-        """Reject an invocation retired between reservation and dispatch."""
+    def _check_admitted(self, invocation: _Invocation) -> None:
+        """Reject an invocation retired by a revised plan."""
 
-        admitted = self._attempts.get(request.invocation)
-        if (
-            admitted is None
-            or admitted[:2] != (request.job, request.fingerprint)
-            or request.retry != (admitted[2] > 1)
-        ):
+        if invocation not in self._admitted:
             raise _outside_plan()
 
     def _check_growth(self, estimate: StepEstimate) -> None:
         """Compare each kind of invocation with the decision for this step."""
 
-        original = self._steps[estimate.name]
+        original = self._bounds.steps[estimate.name]
         used = self._used if estimate.name == self._step else 0
         total = used + estimate.planned_requests
         if original.requests_max is not None and total > original.requests_max:
@@ -321,74 +305,52 @@ class _Grant:
         if any(growth not in original._growth for growth in after - before):
             raise _outside_plan()
 
-    def _check_model(
-        self, *, model: str, pdf: PdfInfo | None, run_id: str, step: str
-    ) -> None:
-        """Check the actual step and PDF before an upload or model request."""
-
-        self._check_scope()
-        if run_id != self._run_id or step != self._step or step not in self._steps:
-            raise _outside_plan()
-        source = self._pdf if step in ("survey", "schema", "assembly") else None
-        if model != self._steps[step].model or pdf != source:
-            raise _outside_plan()
-
-    def _check_replacement(
-        self, request: _Request, *, replacement: _Replacement
-    ) -> None:
+    def _check_replacement(self, job: _Job, *, growth: _Growth) -> None:
         """Allow only the disclosed alternatives for this job or its child ranges."""
 
-        growth = replacement.growth
-        step = self._steps[self._step]
-        if growth not in step._growth or step.requests_max is not None:
-            raise _outside_plan()
-        job = request.job
+        unsent = self._unsent.get(job)
         if growth in (_Growth.PDF_TRANSPORT, _Growth.TEXT_FALLBACK):
-            if not any(previous == job for previous, _ in self._started):
-                raise _outside_plan()
+            eligible = self._has_started(job)
         elif growth is _Growth.SURVEY_RANGES:
-            if (
-                job not in self._parts
-                or request.pages is None
-                or job.agent not in ("surveyor", "verifier")
-            ):
-                raise _outside_plan()
-        elif growth is _Growth.CHAIN_WINDOWS:
-            if job not in self._pending and job not in self._parts:
-                raise _outside_plan()
-            self._check_window(job)
+            eligible = unsent is not None and unsent.split
         else:
+            # A chain's first windows can already be in the plan.
+            eligible = growth is _Growth.CHAIN_WINDOWS and unsent is not None
+        if not eligible or growth not in self._bounds.steps[self._step]._growth:
             raise _outside_plan()
-        self._parts.pop(job, None)
 
-    def _check_scope(self) -> None:
-        """Reject changes to the selected work during the run."""
+    def _check_source(
+        self, *, model: str, pdf: PdfInfo | None, run_id: str, step: str
+    ) -> None:
+        """Require the approved run, model and PDF before an upload or a request."""
 
-        if self._scope() != (self._config, self._pdf, self._selected, self._run_id):
+        approval = self._bounds
+        if run_id != approval.run_id or step != self._step:
+            raise _outside_plan()
+        source = approval.pdf if step in ("survey", "schema", "assembly") else None
+        if model != approval.steps[step].model or pdf != source:
             raise _outside_plan()
 
     def _check_targets(self, jobs: Iterable[_Job]) -> None:
         """Respect page selection and the enabled roles for each concrete plan."""
 
-        step = self._steps[self._step]
-        selected = set(self._selected)
+        approval = self._bounds
         for job in jobs:
-            if self._step == "extraction" and job.target.page_index not in selected:
-                raise _outside_plan()
-            if job.agent == "verifier" and not step.verifier:
-                raise _outside_plan()
-            if job.agent == "simplifier" and not self._config.plain_text:
+            if (
+                (
+                    self._step == "extraction"
+                    and job.target.page_index not in approval.selected
+                )
+                or (job.agent == "verifier" and not approval.steps[self._step].verifier)
+                or (job.agent == "simplifier" and not approval.config.plain_text)
+            ):
                 raise _outside_plan()
 
     def _check_window(self, job: _Job) -> None:
         """Limit a split to a planned chain and its original pages."""
 
         window = job.target
-        if (
-            job.agent not in ("joiner", "verifier")
-            or not isinstance(window, _ChainTarget)
-            or window.last is None
-        ):
+        if not isinstance(window, _ChainTarget) or window.last is None:
             raise _outside_plan()
         pages = self._chains.get(window.unit, ())
         if (
@@ -401,59 +363,56 @@ class _Grant:
     def _drop_review(self, target: _JobTarget) -> None:
         """Remove only this review from the original or split forecast."""
 
-        review = _Job(agent="verifier", step=self._step, target=target)
-        self._pending.pop(review, None)
-        self._parts.pop(review, None)
+        self._unsent.pop(_Job(agent="verifier", step=self._step, target=target), None)
 
     def _end_windows(self, unit: str) -> None:
         """Drop unsent windows when a chain stops at an earlier answer."""
 
-        for prices in (self._parts, self._pending):
-            for job in list(prices):
-                target = job.target
-                if (
-                    isinstance(target, _ChainTarget)
-                    and target.unit == unit
-                    and target.last is not None
-                ):
-                    del prices[job]
+        for job in list(self._unsent):
+            target = job.target
+            if (
+                isinstance(target, _ChainTarget)
+                and target.unit == unit
+                and target.last is not None
+            ):
+                del self._unsent[job]
 
     def _expected(self) -> Decimal | None:
         """Exclude dispatched invocations, whose holds or receipts count separately."""
 
         return _sum_or_none(
             [
-                *self._pending.values(),
-                *self._parts.values(),
+                *(job.expected_usd for job in self._unsent.values()),
                 *(cost.expected_usd for cost in self._later),
-                *(s.expected_usd for s in self._remaining.values()),
+                *(step.expected_usd for step in self._remaining.values()),
             ]
         )
 
-    def _finish(
-        self, *, attempts: int, fingerprint: str, invocation: object, job: _Job
-    ) -> None:
+    def _finish(self, invocation: _Invocation, *, attempts: int) -> None:
         """Match the accepted result to the actual sends admitted for this job."""
 
-        key = job, fingerprint
-        if key in self._completed or self._attempts.get(invocation) != (
-            job,
-            fingerprint,
-            attempts,
-        ):
+        key = invocation.job, invocation.fingerprint
+        self._check_admitted(invocation)
+        if key in self._completed or invocation.sent != attempts:
             raise _outside_plan()
         self._completed.add(key)
+
+    def _has_started(self, job: _Job) -> bool:
+        """Tell whether the job was sent, for any reason, since the last plan."""
+
+        return any(started == job for started, _ in self._started)
 
     def _inputs(self, *, job: _Job, pages: PdfRange | None) -> _RequestInputs:
         """Keep the selected source even for agents that receive only text."""
 
+        approval = self._bounds
         return _RequestInputs(
             agent=job.agent,
             bounds=None if pages is None else (pages.first, pages.last),
             check_retries=self._limit() - 1,
-            model=self._steps[self._step].model,
+            model=approval.steps[self._step].model,
             page_index=job.target.page_index,
-            pdf_sha256=self._pdf.sha256,
+            pdf_sha256=approval.pdf.sha256,
             recover_obscured=None
             if self._step == "survey"
             else publication.authorized(),
@@ -464,47 +423,23 @@ class _Grant:
     def _limit(self) -> int:
         """Each job has one first attempt and the selected step's retries."""
 
-        return 1 + getattr(self._config.advanced, self._step).check_retries
-
-    def _plan(
-        self,
-        *,
-        chains: dict[str, tuple[int, ...]] | None,
-        step: str,
-    ) -> None:
-        """Admit only the priced jobs ready at this point in the step."""
-
-        self._check_scope()
-        if step not in self._remaining:
-            raise _outside_plan()
-        forecast = self._remaining.pop(step)
-        self._check_growth(forecast)
-        if step != self._step:
-            self._step = step
-            self._used = 0
-        self._attempts.clear()
-        self._started.clear()
-        if chains is not None:
-            self._chains = chains
-        self._pending, self._later = self._prices(forecast)
-        self._parts.clear()
+        return 1 + getattr(self._bounds.config.advanced, self._step).check_retries
 
     def _prices(
-        self, estimate: StepEstimate
-    ) -> tuple[dict[_Job, Decimal | None], tuple[_RequestCost, ...]]:
+        self, estimate: StepEstimate, *, split: bool = False
+    ) -> tuple[dict[_Job, _Unsent], tuple[_RequestCost, ...]]:
         """Separate dependent forecasts without relying on the order of requests."""
 
-        if len(estimate._work) * self._limit() != estimate.planned_requests:
-            raise _outside_plan()
-        ready: dict[_Job, Decimal | None] = {}
+        ready: dict[_Job, _Unsent] = {}
         later = []
         for cost in estimate._work:
             if cost.job is None or cost.deferred:
                 later.append(cost)
             elif cost.job in ready:
+                # Keeping one of two prices would understate the forecast.
                 raise _outside_plan()
             else:
-                ready[cost.job] = cost.expected_usd
+                ready[cost.job] = _Unsent(expected_usd=cost.expected_usd, split=split)
         self._check_targets(ready)
         return ready, tuple(later)
 
@@ -528,19 +463,19 @@ class _Grant:
     def _reprice_ranges(self, estimate: StepEstimate) -> bool:
         """Update only unsent children of an already approved survey split."""
 
-        self._check_scope()
         if (
             self._step != "survey"
             or estimate.name != self._step
-            or estimate.model != self._steps[self._step].model
+            or estimate.model != self._bounds.steps[self._step].model
         ):
             raise _outside_plan()
-        prices, later = self._prices(estimate)
-        if later or not prices.keys() <= self._parts.keys():
+        prices, later = self._prices(estimate, split=True)
+        ranges = {job for job, unsent in self._unsent.items() if unsent.split}
+        if later or not prices.keys() <= ranges:
             raise _outside_plan()
-        if all(self._parts[job] == price for job, price in prices.items()):
+        if all(self._unsent[job] == price for job, price in prices.items()):
             return False
-        self._parts.update(prices)
+        self._unsent.update(prices)
         return True
 
     def _reviews(self, step: str) -> int:
@@ -553,9 +488,8 @@ class _Grant:
     def _revise(self, estimate: StepEstimate) -> bool:
         """Replace an unspent forecast only within the original disclosure."""
 
-        self._check_scope()
         name = estimate.name
-        original = self._steps.get(name)
+        original = self._bounds.steps.get(name)
         if original is None:
             if estimate.reused:
                 return False
@@ -564,16 +498,31 @@ class _Grant:
             estimate.verifier and not original.verifier
         ):
             raise _outside_plan()
-        self._attempts.clear()
-        self._pending.clear()
-        self._parts.clear()
-        self._later = ()
         previous = self._remaining.get(name)
         if previous is None and self._step != name:
             raise _outside_plan()
         self._check_growth(estimate)
-        self._remaining[name] = estimate.model_copy(deep=True)
+        self._admitted.clear()
+        self._later = ()
+        self._unsent.clear()
+        self._remaining[name] = estimate
         return previous != estimate
+
+    def _select(self, *, chains: dict[str, tuple[int, ...]] | None, step: str) -> None:
+        """Admit only the priced jobs ready at this point in the step."""
+
+        if step not in self._remaining:
+            raise _outside_plan()
+        forecast = self._remaining.pop(step)
+        self._check_growth(forecast)
+        if step != self._step:
+            self._step = step
+            self._used = 0
+        self._admitted.clear()
+        self._started.clear()
+        if chains is not None:
+            self._chains = chains
+        self._unsent, self._later = self._prices(forecast)
 
     def _split(
         self,
@@ -584,8 +533,7 @@ class _Grant:
     ) -> StepEstimate:
         """Replace the affected reviews and price the new ranges or windows."""
 
-        self._check_scope()
-        step = self._steps[self._step]
+        step = self._bounds.steps[self._step]
         growth = (
             _Growth.SURVEY_RANGES if self._step == "survey" else _Growth.CHAIN_WINDOWS
         )
@@ -593,21 +541,22 @@ class _Grant:
             children.name != self._step
             or children.model != step.model
             or growth not in step._growth
-            or step.requests_max is not None
-            or not any(job == parent for job, _ in self._started)
+            or not self._has_started(parent)
         ):
             raise _outside_plan()
 
-        prices, later = self._prices(children)
+        prices, later = self._prices(children, split=True)
         if later:
             raise _outside_plan()
         for target in review_targets or (parent.target,):
             self._drop_review(target)
         if isinstance(parent.target, _ChainTarget):
+            for job in prices:
+                self._check_window(job)
             # A chain supplies its entire remaining forecast after each
             # change. Replace it under the same lock as the new prices.
             self._end_windows(parent.target.unit)
-        self._parts.update(prices)
+        self._unsent.update(prices)
         return _step_estimate(
             check_retries=self._limit() - 1,
             growth=[growth],
@@ -616,6 +565,24 @@ class _Grant:
             verify=step.verifier,
             work=children._work,
         )
+
+    def _start(self, invocation: _Invocation) -> None:
+        """Move one job out of the forecast, once for each reason to send it."""
+
+        job, replacement = invocation.job, invocation.replacement
+        growth = None if replacement is None else replacement.growth
+        unsent = self._unsent.get(job)
+        if (job, growth) in self._started:
+            raise _outside_plan()
+        if growth is not None:
+            self._check_replacement(job, growth=growth)
+        elif unsent is None or unsent.split:
+            raise _outside_plan()
+        if unsent is not None:
+            del self._unsent[job]
+            if not unsent.split:
+                self._used += self._limit()
+        self._started.add((job, growth))
 
 
 def _assembly_growth(
@@ -918,16 +885,16 @@ def _price(  # noqa: PLR0913 - expected usage and cache policy
     )
 
 
-def _progress_cost(*, page_index: int | None = None, step: str) -> str:
+def _progress_cost(spent: AccountingSummary) -> str:
     """Describe the settled requests for a survey, page or page break."""
 
-    costs = _accounting._current()._charges.get((step, page_index), [])
-    count = len(costs)
-    total = sum((cost for cost in costs if cost is not None), start=Decimal(0))
-    unpriced = costs.count(None)
-    if unpriced:
-        return format_usd(total, requests=count, unpriced=unpriced)
-    return f"{format_usd(total)} for {count} request{'' if count == 1 else 's'}"
+    count = spent.requests
+    if spent.unpriced_requests:
+        return format_usd(
+            spent.cost_usd, requests=count, unpriced=spent.unpriced_requests
+        )
+    noun = "request" if count == 1 else "requests"
+    return f"{format_usd(spent.cost_usd)} for {count} {noun}"
 
 
 def _projection(
@@ -992,8 +959,7 @@ def _step_estimate(  # noqa: PLR0913 - the step, its pending work and its settin
         reused=planned == 0,
         verifier=verify and planned > 0,
     )._conditional(growth, verify=verify)
-    if _EXECUTING.get():
-        estimate._work = tuple(work)
+    estimate._work = tuple(work)
     return estimate
 
 
@@ -1275,39 +1241,29 @@ class SpendGuard:
         decide: OverMaxCostDecision,
         ledger_path: Path,
         max_cost: Decimal | None,
+        _journal: _Journal | None = None,
     ) -> None:
-        """Set up the guard for one run."""
+        """Set up the guard for one run, reading the ledger unless a run already did."""
 
         self._decide = decide
         self._declined = False
-        self._grant: _Grant | None = None
-        self._stopped = False
-        self._journal = publication._journal() or _Journal(ledger_path=ledger_path)
-        self._ledger_path = self._journal._ledger_path
-        self._check_admission(ledger_path)
+        self._journal = _journal or _Journal(ledger_path=ledger_path)
         self._lock = self._journal._lock
         self._max_cost = max_cost
-        self._reserved = Decimal(0)
+        self._plan = _Plan()
+        self._stopped = False
         self._unpriced: set[str] = set()
         self.allowed = False
         self.warnings: list[MaxCostWarning] = []
 
-    def _approved(self) -> _Grant:
-        """Fail closed even if a caller skipped the first spending decision."""
+    def _approved(self) -> _Plan:
+        """Return the plan while its approval still allows new requests."""
 
         if self._declined and self._max_cost is not None:
             raise _stopped_error(self._max_cost)
-        if self._grant is None or self._stopped:
+        if self._stopped or self._plan._approval is None:
             raise _outside_plan()
-        return self._grant
-
-    def _check_admission(self, path: Path) -> None:
-        """Require the same ledger for the reservation and the response."""
-
-        if path != self._ledger_path:
-            raise OutputError(
-                "The request and guard require the same ledger."
-            )._for_display()
+        return self._plan
 
     async def _check_change(
         self, estimates: Sequence[StepEstimate], *, reason: str
@@ -1344,19 +1300,19 @@ class SpendGuard:
         self,
         *,
         check: Callable[[], None],
-        request: _Request,
+        invocation: _Invocation,
+        run_id: str,
         upper_bound_usd: Decimal | None,
     ) -> AsyncGenerator[_Attempt]:
         """Recheck any settlement between the initial reservation and dispatch."""
 
-        async def check_request() -> None:
-            """Check consent on the event loop after checking the payload."""
+        def still_approved() -> None:
+            """Notice a refusal, a cancellation or an expired upload during a wait."""
 
-            await asyncio.to_thread(check)
-            # Canceling a queued task can close admission while the worker runs.
-            self._approved()
+            self._approved()._check_admitted(invocation)
+            check()
 
-        async with self.reserve(upper_bound_usd, _request=request):
+        async with self.reserve(upper_bound_usd, _invocation=invocation):
             # Give queued requests a chance to reserve before any of them
             # sends. A denial can then stop the whole group without a charge.
             prior = self._journal._last
@@ -1373,7 +1329,7 @@ class SpendGuard:
                         upper_bound_usd=Decimal(0),
                     )
                 attempt = await self._journal._register(
-                    check=check_request, run_id=request.run_id, step=request.job.step
+                    check=still_approved, run_id=run_id, step=invocation.job.step
                 )
             try:
                 yield attempt
@@ -1391,17 +1347,6 @@ class SpendGuard:
 
         async with self._lock:
             self._approved()._end_windows(unit)
-
-    @contextmanager
-    def _invocation(self) -> Generator[None]:
-        """Collect job details during execution and revoke consent on every exit."""
-
-        token = _EXECUTING.set(True)
-        try:
-            yield
-        finally:
-            self._grant = None
-            _EXECUTING.reset(token)
 
     async def _pass_or_ask(
         self, *, check: MaxCostCheck, max_cost: Decimal, upper_bound_usd: Decimal | None
@@ -1432,9 +1377,9 @@ class SpendGuard:
         history = self._journal._admission()
         spent = history.cost_usd
         projected = _projection(
-            history, pending=upper_bound_usd, reserved=self._reserved
+            history, pending=upper_bound_usd, reserved=self._plan.held
         )
-        if check == "request" and self._grant is not None:
+        if check == "request" and self._plan._approval is not None:
             # Only unsent jobs remain in the forecast. Keep the reservation
             # warning if the holds alone already exceed the limit.
             forecast = _sum_or_none([projected, self._approved()._expected()])
@@ -1470,23 +1415,6 @@ class SpendGuard:
             # Cancellation or an error in the callback also closes admission.
             self._declined = not self.allowed
 
-    async def _plan(
-        self,
-        *,
-        chains: dict[str, tuple[int, ...]] | None = None,
-        estimate: StepEstimate | None = None,
-        reason: str = "",
-        step: str,
-    ) -> None:
-        """Select concrete work before the step starts concurrent requests."""
-
-        async with self._lock:
-            grant = self._approved()
-            changed = estimate is not None and grant._revise(estimate)
-            grant._plan(chains=chains, step=step)
-            if changed and estimate is not None:
-                await self._check_change([estimate], reason=reason)
-
     async def _reprice_ranges(self, estimate: StepEstimate) -> None:
         """Check revised split prices before reserving the next request."""
 
@@ -1513,11 +1441,33 @@ class SpendGuard:
         following: Sequence[StepEstimate] = (),
         reason: str,
     ) -> None:
-        """Refresh the current step and its dependents before any new spend."""
+        """Refresh the current step and its dependents before any new spend.
 
+        Before the first spending decision there is no forecast to correct.
+        """
+
+        if self._plan._approval is None:
+            return
         async with self._lock:
             changed = self._approved()._refresh(estimate, following=following)
             await self._check_change(changed, reason=reason)
+
+    async def _select(
+        self,
+        *,
+        chains: dict[str, tuple[int, ...]] | None = None,
+        estimate: StepEstimate | None = None,
+        reason: str = "",
+        step: str,
+    ) -> None:
+        """Select concrete work before the step starts concurrent requests."""
+
+        async with self._lock:
+            plan = self._approved()
+            changed = estimate is not None and plan._revise(estimate)
+            plan._select(chains=chains, step=step)
+            if changed and estimate is not None:
+                await self._check_change([estimate], reason=reason)
 
     async def _split(
         self,
@@ -1575,7 +1525,10 @@ class SpendGuard:
 
     @asynccontextmanager
     async def reserve(
-        self, upper_bound_usd: Decimal | None, *, _request: _Request | None = None
+        self,
+        upper_bound_usd: Decimal | None,
+        *,
+        _invocation: _Invocation | None = None,
     ) -> AsyncGenerator[None]:
         """Check the remaining work and hold this request's cost while it runs.
 
@@ -1587,7 +1540,7 @@ class SpendGuard:
         ----------
         upper_bound_usd
             The most the request can cost, or ``None`` for an unknown price.
-        _request
+        _invocation
             The invocation being admitted when reserving for an actual send.
 
         Yields
@@ -1605,9 +1558,10 @@ class SpendGuard:
         held = Decimal(0)
         try:
             async with self._lock:
-                if _request is not None:
-                    self._approved()._admit(_request)
-                    if change := _request.replacement:
+                if _invocation is not None:
+                    self._approved()._admit(_invocation)
+                    change = _invocation.replacement
+                    if change is not None and _invocation.sent == 1:
                         self._disclose(change.estimate, reason=change.reason)
 
                 if self._max_cost is not None and not self.allowed:
@@ -1617,7 +1571,7 @@ class SpendGuard:
                         upper_bound_usd=upper_bound_usd,
                     )
                 held = upper_bound_usd or Decimal(0)
-                self._reserved += held
+                self._plan.held += held
             yield
         except (SpendDeclinedError, MissingApiKeyError, asyncio.CancelledError):
             # Cancellation can arrive while waiting for admission or after
@@ -1625,7 +1579,7 @@ class SpendGuard:
             self._stopped = True
             raise
         finally:
-            self._reserved -= held
+            self._plan.held -= held
 
     def warn_unpriced(self, *, message: str, model: str) -> None:
         """Issue one warning per model across the estimate and its responses."""

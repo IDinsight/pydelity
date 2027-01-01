@@ -283,8 +283,8 @@ class Accounting(_RunAccounting):
 class StepEstimate(_Record):
     """The cost estimate for one step."""
 
-    # Execution keeps the reasons and the priced jobs in the spending grant.
-    # Public estimates and the confirmation callback receive only the summary.
+    # A run plans its requests from the reasons and the priced jobs. Public
+    # estimates and the confirmation callback receive only the summary.
     _growth: tuple[_Growth, ...] = PrivateAttr(default=())
     _work: tuple[_RequestCost, ...] = PrivateAttr(default=())
 
@@ -340,12 +340,6 @@ class StepEstimate(_Record):
         estimate._growth = reasons
         return estimate
 
-    def _summarize(self) -> None:
-        """Drop what only the spending grant needs."""
-
-        self._growth = ()
-        self._work = ()
-
 
 class CostEstimate(_Record):
     """A run's likely cost, estimated before it spends anything."""
@@ -380,6 +374,15 @@ class CostEstimate(_Record):
 
     warnings: list[str]
     """Problems with the estimate, such as a model with no known price."""
+
+    def _summary(self) -> Self:
+        """Copy the estimate for a caller, without the jobs that only a run needs."""
+
+        summary = self.model_copy(deep=True)
+        for step in summary.steps:
+            step._growth = ()
+            step._work = ()
+        return summary
 
 
 class LedgerEntry(_Record):

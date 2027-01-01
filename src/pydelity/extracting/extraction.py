@@ -19,7 +19,6 @@ first error ends the step; page files already written stay valid.
 
 # Standard Library
 import asyncio
-import hashlib
 import json
 
 from collections.abc import Callable, Mapping, Sequence
@@ -28,7 +27,6 @@ from datetime import UTC, datetime
 from functools import partial
 from importlib.metadata import version
 from pathlib import Path
-from typing import Literal
 
 # Third Party Library
 from loguru import logger
@@ -36,7 +34,7 @@ from pydantic import TypeAdapter
 
 # Package Library
 from pydelity.config.schemas import Config, is_language_tag, standard_language_tag
-from pydelity.costs.budget import PageRequestSize, _progress_cost
+from pydelity.costs.budget import PageRequestSize
 from pydelity.costs.schemas import _Job, _PageTarget
 from pydelity.extracting import llm, rendering, validators
 from pydelity.extracting.llm import (
@@ -66,7 +64,6 @@ from pydelity.extracting.prompts import (
 from pydelity.extracting.readings import _grids_checked, resolve_readings
 from pydelity.extracting.rendering import (
     PdfWorker,
-    UprightImage,
     _page_visibility_sha256,
     _render_sha256,
     grid_box_to_points,
@@ -594,7 +591,7 @@ async def _extract_page(page: "PlannedPage", *, run: _StepRun) -> PageFile:
     logger.info(
         "Page {number} (index {index}): {items} items, {issues} review issues, "
         "{outcome}; {cost}",
-        cost=_progress_cost(page_index=page_index, step="extraction"),
+        cost=run.model.model._progress(page_index),
         index=page_index,
         issues=len(page_file.issues),
         items=len(page_file.items),
@@ -831,7 +828,7 @@ def _marked(overlays: Overlays) -> list[_ImagePart | _TextPart]:
 
     return [
         _TextPart(kind="legend", sha256=fingerprint(overlays.legend)),
-        *[_view(image=image, kind="sheet") for image in overlays.sheets],
+        *[image._identity() for image in overlays.sheets],
     ]
 
 
@@ -850,7 +847,9 @@ async def _measure_views(
         index: await worker.page_image(page_index=index, rotation=rotation)
         for index, rotation in sorted(views.items())
     }
-    evidence = replace(evidence, visible=[_view(image) for image in images.values()])
+    evidence = replace(
+        evidence, visible=[image._identity() for image in images.values()]
+    )
     if (
         not verify
         or source.review is None
@@ -1485,10 +1484,10 @@ def _shown(page: PageInput) -> list[_ImagePart]:
     """Return the actual visible views in page order."""
 
     views = {
-        neighbor.neighbor.page_index: _view(neighbor.image)
+        neighbor.neighbor.page_index: neighbor.image._identity()
         for neighbor in page.neighbors
     }
-    views[page.context.page_index] = _view(page.image)
+    views[page.context.page_index] = page.image._identity()
     return [views[index] for index in sorted(views)]
 
 
@@ -1666,19 +1665,6 @@ async def _verify(  # noqa: PLR0913 - the actual submitted page and review input
         model=run.model,
         overlays=overlays,
         page=page,
-    )
-
-
-def _view(
-    image: UprightImage, *, kind: Literal["sheet", "visible"] = "visible"
-) -> _ImagePart:
-    """Measure the same bytes the image adapter receives."""
-
-    return _ImagePart(
-        height_px=image.height_px,
-        kind=kind,
-        sha256="sha256:" + hashlib.sha256(image.data).hexdigest(),
-        width_px=image.width_px,
     )
 
 
