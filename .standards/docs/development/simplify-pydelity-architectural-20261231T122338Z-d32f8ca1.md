@@ -803,7 +803,7 @@ Results on 2027-01-01, run from the repository root:
 
 ### DEV-010 — Decide schema and projection work once
 
-`Status`: `PENDING` `Depends On`: `DEV-002`, `DEV-005`, `DEV-006` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-002`, `DEV-005`, `DEV-006` `Acceptance`:
 `AC-009`, `AC-011`, `AC-015`, `AC-016`, `AC-017`, `AC-019`
 
 **Goal**
@@ -828,6 +828,80 @@ decides once whether the schema is supplied, edited or generated.
 `tests/pydelity/proposing`, `projecting`, `test_cli.py` and the comparison,
 including an edited, reformatted, foreign, damaged and supplied schema, with and
 without overwrite. `just lint-python`.
+
+Results on 2027-01-01, run from the repository root:
+
+- `compare.py behavior` covered 1,897 tests and cases, 10,200 public calls,
+  35,466 requests, 313,552 files and 1,743 loaded folders. The only differences
+  from 0.11.0 are the 2,222 accepted in `DEV-007`. It ran in three parts on the
+  final code: the new cases, the other cases and the tests.
+- 507 of the cases are new, and 9 of them skip themselves. They cover a proposed
+  schema that was edited, reformatted, reordered, damaged, missing, linked,
+  supplied or from another PDF, with and without overwrite. They also cover
+  edits between pauses, requests that fail, limits, settings changed and changed
+  back, verdicts on good and failing answers, spoiled files, lost uploads and
+  documents with little to map.
+- 14 more cases were added afterwards for mistakes the others missed: a saved
+  answer whose review fails, and an answer file put back beside a later one.
+  They show no difference either.
+- The comparison doesn't record log messages, so a separate run compared them
+  with the code before this step for 623 tests and cases. All the messages are
+  the same, apart from file names and sizes that vary with each generated PDF.
+- Of 18 mistakes planted in the changed code, the comparison caught 13. The
+  other five change nothing in any case. Two repeat what the request's
+  fingerprint or the reading of saved answers already checks. One needs a saved
+  correction that holds `NaN`, and a run stops before saving one. One needs a
+  window review kept from a different request, and one needs both forms of an
+  answer to be usable at once. No sequence of runs tried here leads to either.
+- The JSON schemas of all models are the same as before this step.
+- `compare.py resources`: page passes, renders and bytes written are as after
+  `DEV-009`. For 20 blank pages, first run 3.23 s, unchanged rerun 1.77 s,
+  `load` 0.22 s. In the same run 0.11.0 took 8.85 s, 1.72 s and 0.22 s.
+- `compare.py code`: 56,732 code lines against 57,211 after `DEV-009` and 57,831
+  in 0.11.0. Private names imported across modules fell from 399 to 390, private
+  attributes read across modules from 136 to 133, and session fields from 51
+  to 48. The other measures are unchanged.
+- The full suite gave 728 passed, and 124 doctests passed with 1 skipped. No
+  existing test broke. Ruff, ty and interrogate passed from `.venv`, since the
+  sandbox still blocks `just lint-python`.
+
+**Implementation Notes**
+
+- The outline, a proposed schema and a mapping each have one answer about the
+  whole document. `DocumentRequest` in `assembling/llm.py` describes such a
+  request, and `PlannedDocumentAnswer` in `assembling/replay.py` selects, sizes,
+  asks for and reviews all three. The separate code for each is gone.
+- `resolve_schema_source` still decides once whether the schema is supplied,
+  edited or generated. That decision picks the request, its answer's model and
+  its checks.
+- Each window now asks for its own answer and review, and goes back into
+  projection's plan. The plan's answers are what the domain and coverage are
+  rebuilt from.
+- `SchemaPlan.estimate` and `ProjectionPlan.estimate` price what each plan
+  sends. The schema's estimator in `pipeline/runner.py` is gone.
+- `assembling/assembly.py`, `assembling/wording.py`, `assembling/prompts.py`,
+  `proposing/agents.py` and `pipeline/current.py` also changed.
+- Kept from 0.11.0: the steps disagree on a saved answer that is due a review.
+  The schema and projection set it aside in `current.json` until the review is
+  in, while assembly and translation leave it listed. One line in
+  `save_reviewed` holds this. Merging the two rules would change no published
+  result in any case, but `AC-022` leaves the choice to the user. `DEV-012`
+  replaces that part of the index, so ask then.
+- Found in 0.11.0 and left as it is: when the schema verifier's correction still
+  holds `NaN` or an infinity on its last attempt, the run stops with a plain
+  `ValueError` ("Out of range float values are not JSON compliant") instead of
+  one of pydelity's errors. It comes from hashing the outcome in
+  `providers/ledger_model.py`.
+- Left for `DEV-012`: the schema's caches in the session and the helpers in
+  `pipeline/current.py` that trace where a proposed schema came from.
+- For Tester: the existing tests caught 6 of the 18 planted mistakes. Of the
+  seven that only the comparison caught, three could lose paid work or the
+  user's file: overwrite deleting the proposed schema when it was also supplied,
+  not linking a kept schema review to the file it came from, and accepting a
+  schema that holds `NaN`. The others are recording that an answer from the text
+  form saw the PDF, pricing a review as a new answer, and the two rules for
+  setting a saved answer aside.
+- For Documenter: nothing to change.
 
 ### DEV-011 — Keep one plan and one spending history
 

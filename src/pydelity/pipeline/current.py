@@ -71,11 +71,10 @@ if TYPE_CHECKING:
     # Package Library
     from pydelity.assembling.assembly import (
         PlannedDecision,
-        PlannedOutline,
         _Joined,
         _Layout,
     )
-    from pydelity.assembling.replay import PlannedChain
+    from pydelity.assembling.replay import PlannedChain, PlannedDocumentAnswer
     from pydelity.assembling.wording import CheckedBatch
     from pydelity.costs.accounting import _Journal
     from pydelity.projecting.projection import (
@@ -83,7 +82,6 @@ if TYPE_CHECKING:
         _MappedWindows,
         _Projection,
     )
-    from pydelity.proposing.domain_schema import SchemaPlan
     from pydelity.proposing.prompts import EvidencePack
     from pydelity.translating.translation import _Wording
     from pydelity.verifying.verification import PlannedBreak
@@ -374,6 +372,9 @@ class _Session:
     decision_plans: dict[str, "PlannedDecision"] = field(
         default_factory=dict, repr=False
     )
+    document_answers: dict[str, "PlannedDocumentAnswer[Any, Any]"] = field(
+        default_factory=dict, repr=False
+    )
     documents: dict[str, DocumentFile] = field(default_factory=dict, repr=False)
     histories: dict[str, tuple[_Review | None, ...]] = field(
         default_factory=dict, repr=False
@@ -386,8 +387,6 @@ class _Session:
     layouts: dict[str, "_Layout"] = field(default_factory=dict, repr=False)
     lock: RLock = field(default_factory=RLock)
     mapped: dict[str, "_MappedWindows"] = field(default_factory=dict, repr=False)
-    outline_origins: dict[str, str] = field(default_factory=dict)
-    outline_plans: dict[str, "PlannedOutline"] = field(default_factory=dict, repr=False)
     overwrite: bool = False
     pending_plain: dict[str, str] = field(default_factory=dict)
     preview_facts: tuple[PdfFacts, str] | None = field(default=None, repr=False)
@@ -396,11 +395,10 @@ class _Session:
     proposal: schema_rules._SchemaFile | None = field(default=None, repr=False)
     renamed: set[Path] = field(default_factory=set)
     report_installed: bool = False
+    review_origins: dict[str, str] = field(default_factory=dict)
     root: Path = field(init=False)
     schema_notes: dict[str, SchemaNotesFile] = field(default_factory=dict, repr=False)
-    schema_origins: dict[str, str] = field(default_factory=dict)
     schema_packs: dict[str, "EvidencePack"] = field(default_factory=dict, repr=False)
-    schema_plans: dict[str, "SchemaPlan"] = field(default_factory=dict, repr=False)
     selected: Path = field(init=False)
     submissions: dict[tuple[type[BaseModel], str], tuple[BaseModel, dict[str, Any]]] = (
         field(default_factory=dict, repr=False)
@@ -410,7 +408,6 @@ class _Session:
     targets: dict[str, str] = field(default_factory=dict)
     source: _Snapshot | None = field(default=None, repr=False)
     uncertain: set[Path] = field(default_factory=set)
-    window_origins: dict[str, str] = field(default_factory=dict)
     window_plans: dict[str, "PlannedWindow"] = field(default_factory=dict, repr=False)
     wording: dict[str, "_Wording"] = field(default_factory=dict, repr=False)
 
@@ -1365,6 +1362,13 @@ def _document_records(
     if saved is not None and saved[0].fingerprint == previous:
         records.extend(record for record in saved[1][1:] if record is not None)
     return records
+
+
+def _document_answers() -> dict[str, "PlannedDocumentAnswer[Any, Any]"]:
+    """Share the checked outline, proposal or mapping within this operation."""
+
+    active = _ACTIVE.get()
+    return active.document_answers if active is not None else {}
 
 
 def _documents() -> dict[str, DocumentFile]:
@@ -2344,21 +2348,6 @@ def _outcomes(*, origin: _Origin, result: _Result) -> list[_Outcome]:
     return result._outcomes(origin)
 
 
-def _outline_origin(*, key: str, previous: str) -> None:
-    """Identify the proven review retained when the outliner request changed."""
-
-    active = _ACTIVE.get()
-    if active is not None:
-        active.outline_origins[key] = previous
-
-
-def _outline_plans() -> dict[str, "PlannedOutline"]:
-    """Share the checked selections within this operation."""
-
-    active = _ACTIVE.get()
-    return active.outline_plans if active is not None else {}
-
-
 def _owned_result(*, entry: _Output, index: _Index, name: str, path: Path) -> bool:
     """Check the record before comparing the actual bytes in the reader."""
 
@@ -2723,17 +2712,12 @@ def _previous_requests(
             "proposal": ProposalAnswerFile,
             "window": WindowAnswerFile,
         }
-        origins = {
-            "assembly": active.outline_origins,
-            "projection": active.window_origins,
-            "schema": active.schema_origins,
-        }[name.partition("/")[0]]
         return _document_records(
             active=active,
             key=key,
             model_type=types[kind],
             name=name,
-            previous=origins.get(key, key),
+            previous=active.review_origins.get(key, key),
         )
     if name.startswith("assembly/chain-"):
         return _chain_records(active=active, key=key)
@@ -3524,6 +3508,14 @@ def _retract_report(active: _Session) -> None:
         _save(folder=folder, index=index)
 
 
+def _review_origin(*, key: str, previous: str) -> None:
+    """Remember which saved answer a kept review came from."""
+
+    active = _ACTIVE.get()
+    if active is not None:
+        active.review_origins[key] = previous
+
+
 def _root(path: Path) -> Path:
     """Resolve an ordinary result root before looking for saved work."""
 
@@ -3703,21 +3695,6 @@ def _schema_packs() -> dict[str, "EvidencePack"]:
 
     active = _ACTIVE.get()
     return active.schema_packs if active is not None else {}
-
-
-def _schema_plans() -> dict[str, "SchemaPlan"]:
-    """Share checked submissions for one document and schema selection."""
-
-    active = _ACTIVE.get()
-    return active.schema_plans if active is not None else {}
-
-
-def _schema_review(*, key: str, previous: str) -> None:
-    """Remember which saved submission supplied this review."""
-
-    active = _ACTIVE.get()
-    if active is not None:
-        active.schema_origins[key] = previous
 
 
 def _selected_proposal() -> Path:
@@ -4098,14 +4075,6 @@ def _window_plans() -> dict[str, "PlannedWindow"]:
 
     active = _ACTIVE.get()
     return active.window_plans if active is not None else {}
-
-
-def _window_review(*, key: str, previous: str) -> None:
-    """Identify the submission carrying the matching verifier record."""
-
-    active = _ACTIVE.get()
-    if active is not None:
-        active.window_origins[key] = previous
 
 
 def _withdraw(

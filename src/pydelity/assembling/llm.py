@@ -16,7 +16,7 @@ instead, one text part with every unit of the document too and no PDF. A
 plain-version request carries one text part with a batch of texts. Translation sends
 its plain-version requests through `ask_simplifier` and `verify_plain` too, with its
 own model and settings in `StepModel`, so their errors are translation's. The domain
-schema sends its requests through `run_with_pdf_or_text` with its own model and
+schema sends its requests through `ask_document` with its own model and
 settings, so their errors are the domain schema's, and projection sends its requests
 through `run_agent` with its own model and settings, so their errors are
 projection's. A verifier request carries the
@@ -29,13 +29,14 @@ themselves. Every request streams, since an answer may hold up to the step's
 """
 
 # Standard Library
-from collections.abc import Awaitable, Callable, Sequence
+from abc import ABC, abstractmethod
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
 from importlib.metadata import version
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Any, ClassVar, Literal, Protocol
 
 # Third Party Library
 from loguru import logger
@@ -69,6 +70,7 @@ from pydelity.assembling.prompts import (
     ChainPrompts,
     DecisionPrompts,
     PlainBatch,
+    _SavedAnswer,
     arbiter_instructions,
     join_chain,
     join_window,
@@ -76,6 +78,7 @@ from pydelity.assembling.prompts import (
     outliner_instructions,
     plain_request,
     review_text,
+    submitted_text,
     verifier_instructions,
 )
 from pydelity.assembling.schemas import (
@@ -96,6 +99,8 @@ from pydelity.assembling.schemas import (
     PlainAnswer,
     PlainAnswerFile,
     PlainVerifierVerdict,
+    ProjectionCheckResult,
+    SchemaCheckResult,
     TextOnlyPlainVerifierVerdict,
     TranslationCheckResult,
 )
@@ -134,6 +139,15 @@ from pydelity.errors import (
 from pydelity.extracting.rendering import UprightImage
 from pydelity.extracting.schemas import PageFile
 from pydelity.pipeline import current as publication
+from pydelity.projecting.schemas import WindowAnswerFile
+from pydelity.proposing.schemas import (
+    MappingAnswerFile,
+    MappingInputs,
+    MappingVerifierVerdict,
+    ProposalAnswerFile,
+    ProposalInputs,
+    ProposalVerifierVerdict,
+)
 from pydelity.providers.factory import _run_model
 from pydelity.providers.ledger_model import (
     LedgerModel,
@@ -156,6 +170,7 @@ from pydelity.providers.uploads import (
     with_upload_error,
 )
 from pydelity.review import AssemblyCheckName, BreakCheckName, CheckFailure
+from pydelity.schema_versions import ASSEMBLY_ANSWER_SCHEMA_VERSION
 from pydelity.translating.prompts import translation_request
 from pydelity.translating.schemas import (
     TranslationAnswerFile,
@@ -173,20 +188,35 @@ from pydelity.verifying.validators import run_checks as run_break_checks
 
 # An answer file that one request fills and one review completes.
 type _AnswerFile = (
-    DecisionAnswerFile | OutlineAnswerFile | PlainAnswerFile | TranslationAnswerFile
+    DecisionAnswerFile
+    | MappingAnswerFile
+    | OutlineAnswerFile
+    | PlainAnswerFile
+    | ProposalAnswerFile
+    | TranslationAnswerFile
+    | WindowAnswerFile
 )
 
 # Records each check's result on an answer, in the order its step runs the checks.
 type _Results = Callable[
-    ..., Sequence[AssemblyCheckResult | BreakCheckResult | TranslationCheckResult]
+    ...,
+    Sequence[
+        AssemblyCheckResult
+        | BreakCheckResult
+        | ProjectionCheckResult
+        | SchemaCheckResult
+        | TranslationCheckResult
+    ],
 ]
 
 # A verdict that can carry a correction of the whole answer.
 type _Verdict = (
     ChainVerifierVerdict
     | DecisionVerifierVerdict
+    | MappingVerifierVerdict
     | OutlineVerifierVerdict
     | PlainVerifierVerdict
+    | ProposalVerifierVerdict
     | TranslationVerifierVerdict
 )
 
@@ -242,6 +272,20 @@ class _Creates[AnswerT, NameT: str](Protocol):
 
     def __call__(
         self, *, check_retries: int, model: LedgerModel, retry_rule: RetryRule[NameT]
+    ) -> Agent[None, AnswerT]:
+        """Return an agent to be run once."""
+
+
+class _CreatesForm[AnswerT, NameT: str](Protocol):
+    """Make the agent of one form of a request about the whole document."""
+
+    def __call__(
+        self,
+        *,
+        check_retries: int,
+        instructions: str,
+        model: LedgerModel,
+        retry_rule: RetryRule[NameT],
     ) -> Agent[None, AnswerT]:
         """Return an agent to be run once."""
 
@@ -338,80 +382,6 @@ class _DecisionRequest:
         """The page before the break, which the break's requests are recorded for."""
 
         return _PageTarget(self.earlier.page_index)
-
-
-@dataclass(frozen=True)
-class _OutlineRequest:
-    """Keep the rendered forms shared by planning, dispatch and inspection."""
-
-    assembly: AssemblyInputs
-    context: OutlineContext
-    pdf: PromptPair
-    text: PromptPair
-
-    def _inputs(self, *, as_text: bool) -> OutlineInputs:
-        """Describe the form actually sent to the outliner."""
-
-        return OutlineInputs(
-            instructions=self.assembly.instructions,
-            model=self.assembly.model,
-            pdf_sha256=None if as_text else self.assembly.pdf_sha256,
-            prompt_version=PROMPT_VERSION,
-            settings=self.assembly.settings,
-            text=(self.text if as_text else self.pdf).user_message,
-        )
-
-    def _messages(self, *, as_text: bool, review: str | None) -> tuple[str, list[str]]:
-        """Pair each agent's instructions with the evidence it sees."""
-
-        pair = self.text if as_text else self.pdf
-        if review is None:
-            return pair.system_message, [pair.user_message]
-        instructions = _outline_review_instructions(
-            as_text=as_text, instructions=self.assembly.instructions
-        )
-        return instructions, [pair.user_message, review]
-
-    def _prompt(self, *, as_text: bool, review: str | None) -> str:
-        """Prepare one agent's actual form without attaching the source again."""
-
-        inputs = self._inputs(as_text=as_text)
-        choice = parse_model(inputs.model)
-        settings = inputs.settings
-        identity = _RequestInputs(
-            agent=OUTLINER if review is None else VERIFIER,
-            bounds=None,
-            check_retries=settings.check_retries,
-            model=inputs.model,
-            page_index=None,
-            pdf_sha256=self.assembly.pdf_sha256,
-            recover_obscured=publication.authorized(),
-            step="assembly",
-            target=None,
-        )
-        instructions, texts = self._messages(as_text=as_text, review=review)
-        effective, message, parameters = _prepared(
-            answer=_AnswerFormat(
-                check_retries=settings.check_retries,
-                instructions=instructions,
-                output_type=OutlineAnswer if review is None else OutlineVerifierVerdict,
-                strict=None,
-            ),
-            choice=choice,
-            content=[*texts, CachePoint()],
-            settings=choice._settings(
-                effort=settings.effort,
-                max_output_tokens=settings.max_output_tokens,
-                step=identity.step,
-            ),
-        )
-        return _document_prompt(
-            attachment=inputs.pdf_sha256,
-            inputs=identity,
-            message=message,
-            parameters=parameters,
-            settings=effective,
-        )
 
 
 def _accepted[AnswerT, NameT: str](
@@ -646,16 +616,6 @@ def _decision_review_instructions(instructions: str | None) -> str:
     )
 
 
-def _outline_review_instructions(*, as_text: bool, instructions: str | None) -> str:
-    """Use the rules of the form the reviewer actually sees."""
-
-    return verifier_instructions(
-        outliner_instructions(None, as_text=as_text),
-        instructions=instructions,
-        subject="assembly",
-    )
-
-
 async def _review_chain(
     request: _ChainRequest,
     *,
@@ -807,6 +767,7 @@ class Accepted[AnswerT, NameT: str]:
         kind: str,
         results: "_Results",
         schema_version: str,
+        **others: object,
     ) -> FileT:
         """Build the answer's file, with no review yet.
 
@@ -824,6 +785,8 @@ class Accepted[AnswerT, NameT: str]:
             Records each check's result on the answer.
         schema_version
             The version of the file's schema.
+        others
+            The file's other fields.
 
         Returns
         -------
@@ -843,6 +806,7 @@ class Accepted[AnswerT, NameT: str]:
                 "pydelity_version": version("pydelity"),
                 "schema_version": schema_version,
                 "verification": None,
+                **others,
             }
         )
 
@@ -909,8 +873,13 @@ class AnswerReview[NameT: str, VerdictT: _Verdict]:
         corrected = verdict.corrected
         return {} if corrected is None else self.checks(corrected)
 
-    def _record(self, result: AgentRunResult[VerdictT]) -> AnswerVerification[VerdictT]:
-        """Use the correction if it passes every check, else list its failures."""
+    def _record(
+        self, result: AgentRunResult[VerdictT], **form: str | None
+    ) -> AnswerVerification[VerdictT]:
+        """Use the correction if it passes every check, else list its failures.
+
+        ``form`` adds what a review about the whole document also records.
+        """
 
         verdict, attempts = result.output, result.usage.requests
         given = verdict.corrected is not None
@@ -921,6 +890,7 @@ class AnswerReview[NameT: str, VerdictT: _Verdict]:
             correction_applied=given and not failed,
             correction_failures=failed,
             verdict=verdict,
+            **form,
         )
 
     @property
@@ -941,6 +911,294 @@ class AnswerReview[NameT: str, VerdictT: _Verdict]:
             where=self._where,
         )
         return self._record(result)
+
+
+@dataclass(frozen=True)
+class DocumentRequest(ABC):
+    """A request about the whole document, sent with the PDF or with its text instead.
+
+    Planning, sending, review and inspection read the same request, so a saved answer
+    is matched with what would be sent today.
+
+    Attributes
+    ----------
+    about
+        What the request is about, for the log and errors.
+    agent
+        The agent that answers it.
+    answer_type
+        The answer's model.
+    file_type
+        The answer file's model.
+    kind
+        The answer's kind, the start of its file's name.
+    noun
+        What the answer is called in errors.
+    schema_version
+        The version of the answer file's schema.
+    step
+        The step that sends it.
+    typical
+        The expected output tokens of its answer, and of a review.
+    verdict_type
+        The model of the verifier's verdict.
+    verification_type
+        The model of a review.
+    """
+
+    about: ClassVar[str]
+    agent: ClassVar[str]
+    answer_type: ClassVar[type[BaseModel]]
+    file_type: ClassVar[type[Any]]
+    kind: ClassVar[str]
+    noun: ClassVar[str]
+    schema_version: ClassVar[str]
+    step: ClassVar[str]
+    typical: ClassVar[int]
+    verdict_type: ClassVar[type[_Verdict]]
+    verification_type: ClassVar[type[PdfAnswerVerification[Any]]]
+
+    @abstractmethod
+    def _checks(
+        self,
+        answer: Any,  # noqa: ANN401 - each request has its own answer's model
+        *,
+        correction: bool = False,
+    ) -> dict[Any, list[CheckFailure]]:
+        """Run every check on an answer, or on the verifier's correction of one."""
+
+    @abstractmethod
+    def _inputs(
+        self, *, as_text: bool
+    ) -> MappingInputs | OutlineInputs | ProposalInputs:
+        """Describe what the answer depends on for one form of the request."""
+
+    @abstractmethod
+    def _messages(self, *, as_text: bool, review: str | None) -> tuple[str, list[str]]:
+        """Pair an agent's instructions with the text parts it reads.
+
+        The verifier reads the submitted answer in ``review`` after the text that the
+        answer's own agent read.
+        """
+
+    @abstractmethod
+    def _results(
+        self, failures: Mapping[Any, list[CheckFailure]], *, attempts: int
+    ) -> Sequence[AssemblyCheckResult | SchemaCheckResult]:
+        """Record each check's result as the step's answer files hold it."""
+
+    def _prompt(self, *, as_text: bool, review: str | None) -> str:
+        """Hash the request that would be sent today, without attaching the PDF."""
+
+        inputs = self._inputs(as_text=as_text)
+        choice = parse_model(inputs.model)
+        settings = inputs.settings
+        identity = _RequestInputs(
+            agent=self.agent if review is None else VERIFIER,
+            bounds=None,
+            check_retries=settings.check_retries,
+            model=inputs.model,
+            page_index=None,
+            pdf_sha256=self.pdf_sha256,
+            recover_obscured=publication.authorized(),
+            step=self.step,
+            target=None,
+        )
+        instructions, texts = self._messages(as_text=as_text, review=review)
+        effective, message, parameters = _prepared(
+            answer=_AnswerFormat(
+                check_retries=settings.check_retries,
+                instructions=instructions,
+                output_type=self.answer_type if review is None else self.verdict_type,
+                strict=None,
+            ),
+            choice=choice,
+            content=[*texts, CachePoint()],
+            settings=choice._settings(
+                effort=settings.effort,
+                max_output_tokens=settings.max_output_tokens,
+                step=self.step,
+            ),
+        )
+        return _document_prompt(
+            attachment=inputs.pdf_sha256,
+            inputs=identity,
+            message=message,
+            parameters=parameters,
+            settings=effective,
+        )
+
+    @property
+    @abstractmethod
+    def page_count(self) -> int:
+        """How many pages the PDF has."""
+
+    @property
+    @abstractmethod
+    def pdf_sha256(self) -> str:
+        """The PDF's digest, which both forms of the request belong to."""
+
+    async def review(
+        self,
+        file: "_SavedAnswer",
+        *,
+        config: Config,
+        model: "StepModel",
+        on_attached: Callable[[PdfTransport], None],
+        pdf: PdfInfo,
+    ) -> AnswerVerification[Any]:
+        """Ask the verifier to review an answer, with its correction's checks.
+
+        The review's text form goes instead when the review with the PDF is too long
+        for the model's context window, whichever form the answer came from.
+
+        Parameters
+        ----------
+        file
+            The answer, with its current checks.
+        config
+            The run's settings, for the upload and the output folder.
+        model
+            The step's model and settings. Requests are recorded for the verifier,
+            with no page and no target.
+        on_attached
+            Called with how the request carries the PDF, each time the PDF is
+            attached, before the request is sent.
+        pdf
+            The PDF.
+
+        Returns
+        -------
+        AnswerVerification
+            The review, with whether its correction is used and the PDF its request
+            carried.
+
+        Raises
+        ------
+        AssemblyError
+            If the verifier refuses, runs out of output tokens, or never gives a
+            verdict that matches the verdict format, or the text form is too long
+            for the model's context window too. Each step raises its own error.
+        ProviderError
+            If the provider rejects the upload for an invalid API key or as too
+            large, or a request fails after the provider retries.
+        """
+
+        review = AnswerReview(
+            about=self.about,
+            answer=file.answer,
+            checks=partial(self._checks, correction=True),
+            model=model,
+            results=self._results,
+            shown="the document",
+            verdict_type=self.verdict_type,
+            verification_type=self.verification_type,
+        )
+        shown = submitted_text(file)
+
+        def form(as_text: bool) -> tuple[Agent[None, Any], list[str]]:
+            """Make the verifier's agent and text parts for one form of the review."""
+
+            instructions, texts = self._messages(as_text=as_text, review=shown)
+            return review._agent(instructions), texts
+
+        sent = await run_with_pdf_or_text(
+            form,
+            config=config,
+            model=model,
+            on_attached=on_attached,
+            pdf=pdf,
+            typical=self.typical,
+            where=review._where,
+        )
+        return review._record(
+            sent.result, pdf_sha256=None if sent.as_text else pdf.sha256
+        )
+
+
+@dataclass(frozen=True)
+class OutlineRequest(DocumentRequest):
+    """The outline's request, with both of its forms already written.
+
+    Attributes
+    ----------
+    assembly
+        What assembly depends on.
+    context
+        What the request shows and its answer is checked against.
+    pdf
+        The prompts sent with the PDF.
+    text
+        The prompts sent without it, with every unit of the document.
+    """
+
+    about = OUTLINE_LABEL
+    agent = OUTLINER
+    answer_type = OutlineAnswer
+    file_type = OutlineAnswerFile
+    kind = "outline"
+    noun = "outline"
+    schema_version = ASSEMBLY_ANSWER_SCHEMA_VERSION
+    step = "assembly"
+    typical = TYPICAL_OUTLINE_OUTPUT_TOKENS
+    verdict_type = OutlineVerifierVerdict
+    verification_type = PdfAnswerVerification[OutlineVerifierVerdict]
+
+    assembly: AssemblyInputs
+    context: OutlineContext
+    pdf: PromptPair
+    text: PromptPair
+
+    def _checks(
+        self, answer: OutlineAnswer, *, correction: bool = False
+    ) -> dict[AssemblyCheckName, list[CheckFailure]]:
+        """Check an outline against the same headings and references."""
+
+        return run_outline_checks(answer, self.context)
+
+    def _inputs(self, *, as_text: bool) -> OutlineInputs:
+        """Describe the form actually sent to the outliner."""
+
+        return OutlineInputs(
+            instructions=self.assembly.instructions,
+            model=self.assembly.model,
+            pdf_sha256=None if as_text else self.assembly.pdf_sha256,
+            prompt_version=PROMPT_VERSION,
+            settings=self.assembly.settings,
+            text=(self.text if as_text else self.pdf).user_message,
+        )
+
+    def _messages(self, *, as_text: bool, review: str | None) -> tuple[str, list[str]]:
+        """Give the verifier the rules of the form that it reads."""
+
+        pair = self.text if as_text else self.pdf
+        if review is None:
+            return pair.system_message, [pair.user_message]
+        instructions = verifier_instructions(
+            outliner_instructions(None, as_text=as_text),
+            instructions=self.assembly.instructions,
+            subject="assembly",
+        )
+        return instructions, [pair.user_message, review]
+
+    def _results(
+        self, failures: Mapping[AssemblyCheckName, list[CheckFailure]], *, attempts: int
+    ) -> list[AssemblyCheckResult]:
+        """Record each check's result on the outline."""
+
+        return check_results(failures, attempts=attempts)
+
+    @property
+    def page_count(self) -> int:
+        """How many pages the PDF has."""
+
+        return len(self.context.pages)
+
+    @property
+    def pdf_sha256(self) -> str:
+        """The PDF's digest."""
+
+        return self.assembly.pdf_sha256
 
 
 @dataclass(frozen=True)
@@ -1111,31 +1369,34 @@ async def ask_arbiter(
     )
 
 
-async def ask_outliner(
-    planned: _OutlineRequest,
+async def ask_document[AnswerT: BaseModel, NameT: str](  # noqa: PLR0913 - the request, its agent and the PDF
+    request: "DocumentRequest",
     *,
     config: Config,
+    create: _CreatesForm[AnswerT, NameT],
     model: StepModel,
     on_attached: Callable[[PdfTransport], None],
     pdf: PdfInfo,
-) -> Accepted[OutlineAnswer, AssemblyCheckName]:
-    """Attach the PDF and ask the model for the outline, with the checks enforced.
+) -> Accepted[AnswerT, NameT]:
+    """Attach the PDF and ask an agent about the whole document, with the checks.
 
     The PDF's upload on the step's provider is reused or made, or the PDF goes inside
     the request when the upload fails. If the provider answers that it no longer has
     the uploaded file, the PDF is uploaded again once and the request starts over.
     When the request with the PDF is too long for the model's context window, its
-    text form goes instead, with every unit of the document and no PDF.
+    text form goes instead, with no PDF.
 
     Parameters
     ----------
-    planned
-        The rendered requests and at least one heading unit.
+    request
+        The request.
     config
         The run's settings, for the upload and the output folder.
+    create
+        Makes the agent for one form of the request.
     model
-        The step's model and settings. Requests are recorded for the outliner, with
-        no page and no target.
+        The step's model and settings. Requests are recorded for the request's agent,
+        with no page and no target.
     on_attached
         Called with how the request carries the PDF, each time the PDF is attached,
         before the request is sent.
@@ -1144,7 +1405,7 @@ async def ask_outliner(
 
     Returns
     -------
-    Accepted[OutlineAnswer, AssemblyCheckName]
+    Accepted[AnswerT, NameT]
         The accepted answer, whether it came from the text form, the number of
         answers and the checks it still fails.
 
@@ -1153,38 +1414,57 @@ async def ask_outliner(
     AssemblyError
         If the model refuses, runs out of output tokens, or never gives an answer
         that matches the answer format, or the text form is too long for the
-        model's context window too.
+        model's context window too. Each step raises its own error.
     ProviderError
         If the provider rejects the upload for an invalid API key or as too large,
         or a request fails after the provider retries.
     """
 
-    retry_rule: RetryRule[AssemblyCheckName] = RetryRule()
+    retry_rule: RetryRule[NameT] = RetryRule()
 
-    def request(as_text: bool) -> tuple[Agent[None, OutlineAnswer], list[str]]:
-        """Make the outliner's agent and text parts for one form of the request."""
+    def form(as_text: bool) -> tuple[Agent[None, AnswerT], list[str]]:
+        """Make the agent and text parts for one form of the request."""
 
-        instructions, texts = planned._messages(as_text=as_text, review=None)
-        created = create_outline_agent(
+        instructions, texts = request._messages(as_text=as_text, review=None)
+        created = create(
             check_retries=model.settings.check_retries,
-            context=planned.context,
             instructions=instructions,
-            model=model.model.for_agent(agent=OUTLINER),
+            model=model.model.for_agent(agent=request.agent),
             retry_rule=retry_rule,
         )
         return created, texts
 
     sent = await run_with_pdf_or_text(
-        request,
+        form,
         config=config,
         model=model,
         on_attached=on_attached,
         pdf=pdf,
-        typical=TYPICAL_OUTLINE_OUTPUT_TOKENS,
-        where=f"{OUTLINE_LABEL}, {OUTLINER}",
+        typical=request.typical,
+        where=f"{request.about}, {request.agent}",
     )
     return _accepted(
         sent.result, as_text=sent.as_text, model=model, retry_rule=retry_rule
+    )
+
+
+async def ask_outliner(
+    request: "OutlineRequest",
+    *,
+    config: Config,
+    model: StepModel,
+    on_attached: Callable[[PdfTransport], None],
+    pdf: PdfInfo,
+) -> Accepted[OutlineAnswer, AssemblyCheckName]:
+    """Ask the model for the outline, as `ask_document` asks about a document."""
+
+    return await ask_document(
+        request,
+        config=config,
+        create=partial(create_outline_agent, context=request.context),
+        model=model,
+        on_attached=on_attached,
+        pdf=pdf,
     )
 
 
@@ -1535,7 +1815,7 @@ async def save_reviewed[FileT: _AnswerFile](  # noqa: PLR0913 - the answer and i
     folder: Path,
     fresh: bool,
     model: StepModel,
-    review: Callable[[FileT], Awaitable[BaseModel]],
+    review: Callable[[FileT], Awaitable[FileT]],
     target: _JobTarget,
     verify: bool,
 ) -> FileT:
@@ -1553,7 +1833,7 @@ async def save_reviewed[FileT: _AnswerFile](  # noqa: PLR0913 - the answer and i
     model
         The step's model and settings.
     review
-        Asks the verifier to review the answer.
+        Asks the verifier to review the answer, and returns the file with the review.
     target
         What the answer's requests are recorded for.
     verify
@@ -1566,10 +1846,11 @@ async def save_reviewed[FileT: _AnswerFile](  # noqa: PLR0913 - the answer and i
     """
 
     if verify and file.verification is None:
-        if fresh:
+        # The schema and projection also set a saved answer aside for its review.
+        if fresh or model.step in {"projection", "schema"}:
             name = answer_file_name(fingerprint=file.fingerprint, kind=file.kind)
             publication._hold_judgment(path=folder / name, result=file)
-        file = file.model_copy(update={"verification": await review(file)})
+        file = await review(file)
         save_answer(file, folder=folder, kind=file.kind)
         return file
     save_answer(file, folder=folder, kind=file.kind)
@@ -1634,95 +1915,6 @@ async def verify_decision(
             )
         ],
         instructions=_decision_review_instructions(model.settings.instructions),
-    )
-
-
-async def verify_outline(  # noqa: PLR0913 - the outline's parts and the PDF
-    planned: _OutlineRequest,
-    *,
-    answer: OutlineAnswer,
-    config: Config,
-    model: StepModel,
-    on_attached: Callable[[PdfTransport], None],
-    pdf: PdfInfo,
-) -> PdfAnswerVerification[OutlineVerifierVerdict]:
-    """Attach the PDF and ask the verifier to review the outline, checks enforced.
-
-    The PDF is attached as for the outline's request, and the review's text form
-    goes instead when the review with the PDF is too long for the model's context
-    window.
-
-    Parameters
-    ----------
-    planned
-        The rendered requests and the headings to check.
-    answer
-        The outliner's accepted answer.
-    config
-        The run's settings, for the upload and the output folder.
-    model
-        The step's model and settings. Requests are recorded for the verifier, with
-        no page and no target.
-    on_attached
-        Called with how the request carries the PDF, each time the PDF is attached,
-        before the request is sent.
-    pdf
-        The PDF.
-
-    Returns
-    -------
-    PdfAnswerVerification[OutlineVerifierVerdict]
-        The review, with whether its correction is used and the PDF its request
-        carried.
-
-    Raises
-    ------
-    AssemblyError
-        If the verifier refuses, runs out of output tokens, or never gives a verdict
-        that matches the verdict format, or the text form is too long for the
-        model's context window too.
-    ProviderError
-        If the provider rejects the upload for an invalid API key or as too large,
-        or a request fails after the provider retries.
-    """
-
-    def check(answer: OutlineAnswer) -> dict[AssemblyCheckName, list[CheckFailure]]:
-        """Check an outline against the same headings and references."""
-
-        return run_outline_checks(answer, planned.context)
-
-    review = AnswerReview(
-        about=OUTLINE_LABEL,
-        answer=answer,
-        checks=check,
-        model=model,
-        results=check_results,
-        shown="the document",
-        verdict_type=OutlineVerifierVerdict,
-        verification_type=AnswerVerification[OutlineVerifierVerdict],
-    )
-    shown = review_text(answer, failures=check(answer))
-
-    def request(
-        as_text: bool,
-    ) -> tuple[Agent[None, OutlineVerifierVerdict], list[str]]:
-        """Make the verifier's agent and text parts for one form of the review."""
-
-        instructions, texts = planned._messages(as_text=as_text, review=shown)
-        return review._agent(instructions), texts
-
-    sent = await run_with_pdf_or_text(
-        request,
-        config=config,
-        model=model,
-        on_attached=on_attached,
-        pdf=pdf,
-        typical=TYPICAL_OUTLINE_OUTPUT_TOKENS,
-        where=review._where,
-    )
-    return PdfAnswerVerification[OutlineVerifierVerdict](
-        **dict(review._record(sent.result)),
-        pdf_sha256=None if sent.as_text else pdf.sha256,
     )
 
 

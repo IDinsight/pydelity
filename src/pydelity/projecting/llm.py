@@ -22,7 +22,7 @@ from pydantic import JsonValue
 from pydantic_ai.messages import CachePoint, UserContent
 
 # Package Library
-from pydelity.assembling.llm import StepModel, run_agent
+from pydelity.assembling.llm import Accepted, StepModel, run_agent
 from pydelity.assembling.schemas import (
     AnswerVerification,
     ProjectionCheckResult,
@@ -228,32 +228,19 @@ class WindowRequest:
         return self._resolved[key]
 
 
-@dataclass(frozen=True)
-class WindowResult:
+@dataclass(frozen=True, kw_only=True)
+class WindowResult(Accepted[WindowAnswer, ProjectionCheckName]):
     """The projector's accepted answer for a window.
 
     Attributes
     ----------
-    answer
-        The accepted answer.
-    attempts
-        How many answers the model gave: 1 plus the retries used.
     decoder
         The decoding checks on the accepted answer, when applicable.
-    exhausted_strict
-        One digest for each strict failure kept on the last allowed attempt.
-    failures
-        Each check's failures on the accepted answer, in the order the checks run,
-        each with its ``left_because``.
     sent_back
         Each answer sent back for failing a check, in the order given.
     """
 
-    answer: WindowAnswer
-    attempts: int
     decoder: _DecoderProof | None
-    exhausted_strict: list[str]
-    failures: dict[ProjectionCheckName, list[CheckFailure]]
     sent_back: list[SentBackAnswer]
 
 

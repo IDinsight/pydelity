@@ -560,20 +560,22 @@ class PlannedBatch[FileT: (PlainAnswerFile, TranslationAnswerFile)]:
         else:
             file, shown = self.saved.file, self.saved.shown
 
-        async def review(file: FileT) -> BaseModel:
+        async def review(file: FileT) -> FileT:
             """Ask the verifier about the answer as it was submitted."""
 
             if isinstance(file, PlainAnswerFile):
-                return await verify_plain(
+                verification = await verify_plain(
                     self.batch, answer=file.answer, model=model, shown=shown
                 )
-            return await verify_translations(
-                self.batch,
-                answer=file.answer,
-                model=model,
-                shown=shown,
-                translate_to=file.inputs.translate_to,
-            )
+            else:
+                verification = await verify_translations(
+                    self.batch,
+                    answer=file.answer,
+                    model=model,
+                    shown=shown,
+                    translate_to=file.inputs.translate_to,
+                )
+            return file.model_copy(update={"verification": verification})
 
         reviewed = await save_reviewed(
             file,

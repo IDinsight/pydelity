@@ -12,21 +12,15 @@ the caller keeps them with their failures listed.
 """
 
 # Standard Library
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping
 
 # Third Party Library
 from loguru import logger
-from pydantic import JsonValue
 from pydantic_ai import Agent, ModelRetry, RunContext
 
 # Package Library
-from pydelity.assembling.schemas import DocumentFile
 from pydelity.proposing.schemas import MappingAnswer, ProposalAnswer
-from pydelity.proposing.validators import (
-    retry_message,
-    run_mapping_checks,
-    run_proposal_checks,
-)
+from pydelity.proposing.validators import retry_message
 from pydelity.providers.factory import _agent
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.review import CheckFailure, SchemaCheckName
@@ -43,90 +37,55 @@ _NOT_JSON = (
 SCHEMA_LABEL = "Domain schema"
 
 
-def _check(
-    failures: Mapping[SchemaCheckName, list[CheckFailure]],
+def create_schema_agent[AnswerT: (MappingAnswer, ProposalAnswer)](  # noqa: PLR0913 - the request's parts and checks
+    answer_type: type[AnswerT],
     *,
-    kept: str,
-    label: str,
-    retry_rule: RetryRule[SchemaCheckName],
-    run: RunContext[None],
-) -> None:
-    """Send an answer back when the retry rule says so.
-
-    Parameters
-    ----------
-    failures
-        Each check's failures on the answer.
-    kept
-        What is kept when an answer is kept with check failures, for the log, such
-        as ``the schema``.
-    label
-        What the request is about and the agent, for the log.
-    retry_rule
-        The request's retry rule.
-    run
-        The run's context, for the retry count.
-
-    Raises
-    ------
-    ModelRetry
-        If the retry rule sends the answer back.
-    """
-
-    ruling = retry_rule.decide(
-        failures,
-        kept=f"{kept} is kept and its failures are listed",
-        run=run,
-        subject=f"{label}: answer",
-    )
-    if ruling.outcome == "sent_back":
-        raise ModelRetry(retry_message(ruling.send_back))
-
-
-def create_mapper_agent(  # noqa: PLR0913 - the request's parts and checks
-    *,
+    agent: str,
     check_retries: int,
-    document: DocumentFile,
+    checks: Callable[[AnswerT], Mapping[SchemaCheckName, list[CheckFailure]]],
     instructions: str,
     model: LedgerModel,
     retry_rule: RetryRule[SchemaCheckName],
-    schema: Mapping[str, JsonValue],
-) -> Agent[None, MappingAnswer]:
-    """Create the agent that maps the document to a schema the user gave or edited.
+) -> Agent[None, AnswerT]:
+    """Create the agent that proposes the domain schema or maps the document to one.
 
     Parameters
     ----------
+    answer_type
+        `ProposalAnswer` for a proposal, or `MappingAnswer` for a mapping to a schema
+        the user gave or edited.
+    agent
+        The agent's name, for the log.
     check_retries
-        How many times the model may answer again. An answer that does not match
-        `MappingAnswer` also uses one.
-    document
-        The contents of ``document.json``, which the answer's entries are checked
-        against.
+        How many times the model may answer again. An answer that does not match the
+        answer format, or a proposed schema that holds ``NaN`` or an infinity, also
+        uses one.
+    checks
+        Each check's failures on an answer.
     instructions
         The request's instructions.
     model
-        The model, wrapped for the mapper.
+        The model, wrapped for the agent.
     retry_rule
         The request's retry rule, which decides whether an answer goes back.
-    schema
-        The schema, which the answer's paths are checked against.
 
     Returns
     -------
-    Agent[None, MappingAnswer]
+    Agent[None, AnswerT]
         The agent, to be run once.
     """
 
-    created: Agent[None, MappingAnswer] = _agent(
+    created: Agent[None, AnswerT] = _agent(
         check_retries=check_retries,
         instructions=instructions,
         model=model,
-        output_type=MappingAnswer,
+        output_type=answer_type,
         retry_rule=retry_rule,
     )
+    label = f"{SCHEMA_LABEL}, {agent}"
 
     @created.output_validator
-    def check_answer(run: RunContext[None], answer: MappingAnswer) -> MappingAnswer:
+    def check_answer(run: RunContext[None], answer: AnswerT) -> AnswerT:
         """Run the checks on an answer and send it back if the retry rule says so.
 
         Parameters
@@ -138,114 +97,38 @@ def create_mapper_agent(  # noqa: PLR0913 - the request's parts and checks
 
         Returns
         -------
-        MappingAnswer
+        AnswerT
             The answer, when it passes every check, gives only non-strict failures
             that were on the answer before, or no retries are left.
 
         Raises
         ------
         ModelRetry
-            If the retry rule sends the answer back.
+            If a proposed schema holds ``NaN`` or an infinity, or the retry rule sends
+            the answer back. On the last attempt, the first makes the answer unusable.
         """
 
-        _check(
-            run_mapping_checks(answer, document=document, schema=schema),
-            kept="the mapping",
-            label=f"{SCHEMA_LABEL}, mapper",
-            retry_rule=retry_rule,
+        kept = "the mapping"
+        if isinstance(answer, ProposalAnswer):
+            kept = "the schema"
+            # The schema is written as JSON, which has no NaN or infinities.
+            try:
+                canonical_json(answer.domain_schema)
+            except ValueError as error:
+                logger.info(
+                    "{label}: answer {number} holds NaN or an infinity",
+                    label=label,
+                    number=run.retry + 1,
+                )
+                raise ModelRetry(_NOT_JSON) from error
+        ruling = retry_rule.decide(
+            checks(answer),
+            kept=f"{kept} is kept and its failures are listed",
             run=run,
+            subject=f"{label}: answer",
         )
-        return answer
-
-    return created
-
-
-def create_proposer_agent(  # noqa: PLR0913 - the request's parts and checks
-    *,
-    check_retries: int,
-    document: DocumentFile,
-    instructions: str,
-    model: LedgerModel,
-    printed: Sequence[str],
-    retry_rule: RetryRule[SchemaCheckName],
-) -> Agent[None, ProposalAnswer]:
-    """Create the agent that proposes the domain schema.
-
-    Parameters
-    ----------
-    check_retries
-        How many times the model may answer again. An answer that does not match
-        `ProposalAnswer`, or whose schema holds ``NaN`` or an infinity, also uses
-        one.
-    document
-        The contents of ``document.json``, which the answer's entries are checked
-        against.
-    instructions
-        The request's instructions.
-    model
-        The model, wrapped for the proposer.
-    printed
-        Every printed text of the evidence pack, which enum values are checked
-        against.
-    retry_rule
-        The request's retry rule, which decides whether an answer goes back.
-
-    Returns
-    -------
-    Agent[None, ProposalAnswer]
-        The agent, to be run once.
-    """
-
-    created: Agent[None, ProposalAnswer] = _agent(
-        check_retries=check_retries,
-        instructions=instructions,
-        model=model,
-        output_type=ProposalAnswer,
-        retry_rule=retry_rule,
-    )
-    label = f"{SCHEMA_LABEL}, proposer"
-
-    @created.output_validator
-    def check_answer(run: RunContext[None], answer: ProposalAnswer) -> ProposalAnswer:
-        """Run the checks on an answer and send it back if the retry rule says so.
-
-        Parameters
-        ----------
-        run
-            The run's context, for the retry count.
-        answer
-            The model's answer.
-
-        Returns
-        -------
-        ProposalAnswer
-            The answer, when it passes every check, gives only non-strict failures
-            that were on the answer before, or no retries are left.
-
-        Raises
-        ------
-        ModelRetry
-            If the schema holds ``NaN`` or an infinity, or the retry rule sends the
-            answer back. On the last attempt, the first makes the answer unusable.
-        """
-
-        # The schema is written as JSON, which has no NaN or infinities.
-        try:
-            canonical_json(answer.domain_schema)
-        except ValueError as error:
-            logger.info(
-                "{label}: answer {number} holds NaN or an infinity",
-                label=label,
-                number=run.retry + 1,
-            )
-            raise ModelRetry(_NOT_JSON) from error
-        _check(
-            run_proposal_checks(answer, document=document, printed=printed),
-            kept="the schema",
-            label=label,
-            retry_rule=retry_rule,
-            run=run,
-        )
+        if ruling.outcome == "sent_back":
+            raise ModelRetry(retry_message(ruling.send_back))
         return answer
 
     return created

@@ -97,6 +97,7 @@ if TYPE_CHECKING:
         OutlineAnswerFile,
         PlainAnswerFile,
     )
+    from pydelity.projecting.schemas import WindowAnswerFile
     from pydelity.proposing.schemas import MappingAnswerFile, ProposalAnswerFile
     from pydelity.translating.schemas import TranslationAnswerFile
 
@@ -109,6 +110,7 @@ type _SavedAnswer = (
     | TranslationAnswerFile
     | MappingAnswerFile
     | ProposalAnswerFile
+    | WindowAnswerFile
 )
 
 # What a decision request's instructions say after page-break verification's rules.

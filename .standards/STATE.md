@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/simplify-pydelity-architectural-20261231T122338Z-d32f8ca1.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`DEV-009 is done. Continue with DEV-010 (decide schema and projection work once)?`
+`DEV-010 is done. Continue with DEV-011, which keeps one plan and one spending history?`
 `PendingVerificationCadence`: `NONE` `UserStyle`: `tony.md`
 
 `BaselineReconciliation`: `NONE`

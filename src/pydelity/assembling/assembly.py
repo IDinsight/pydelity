@@ -112,14 +112,13 @@ from pydelity.assembling.llm import (
     ARBITER,
     OUTLINER,
     VERIFIER,
+    OutlineRequest,
     StepModel,
     _DecisionRequest,
-    _OutlineRequest,
     ask_arbiter,
     ask_outliner,
     save_reviewed,
     verify_decision,
-    verify_outline,
 )
 from pydelity.assembling.prompts import (
     PLAIN_BATCH_CHARS,
@@ -136,6 +135,7 @@ from pydelity.assembling.prompts import (
 from pydelity.assembling.replay import (
     ChainSource,
     PlannedChain,
+    PlannedDocumentAnswer,
     _kept_checks,
     _saved_assembly_answers,
     chain_sources,
@@ -143,7 +143,6 @@ from pydelity.assembling.replay import (
 )
 from pydelity.assembling.schemas import (
     AnswerRecord,
-    AnswerVerification,
     AssemblyCheckResult,
     AssemblyInputs,
     AssemblyRecord,
@@ -155,15 +154,12 @@ from pydelity.assembling.schemas import (
     ChainPage,
     DecisionAnswerFile,
     DecisionInputs,
-    DecisionVerifierVerdict,
     DocumentContainer,
     DocumentFile,
     LeftOut,
     Outline,
     OutlineAnswer,
     OutlineAnswerFile,
-    OutlineVerifierVerdict,
-    PdfAnswerVerification,
     PlainAnswer,
     PlainAnswerFile,
     PlainInputs,
@@ -172,10 +168,6 @@ from pydelity.assembling.schemas import (
     Unit,
     UnresolvedFigure,
     _verifier_outcome,
-)
-from pydelity.assembling.validators import (
-    check_results,
-    run_outline_checks,
 )
 from pydelity.assembling.wording import (
     CheckedBatch,
@@ -191,7 +183,7 @@ from pydelity.assembling.wording import (
 )
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import AssemblyRequestSize, estimate_assembly
-from pydelity.costs.schemas import StepEstimate, _Growth, _Job, _JobTarget
+from pydelity.costs.schemas import StepEstimate, _Growth, _Job
 from pydelity.errors import AssemblyError
 from pydelity.extracting.extraction import page_file_path
 from pydelity.extracting.rendering import (
@@ -212,7 +204,6 @@ from pydelity.schema_versions import (
 )
 from pydelity.surveying.schemas import Facts, ItemRole, PdfSurvey
 from pydelity.utils.answers import (
-    _matching_document_review,
     _matching_producer,
     _matching_review,
     _select_file,
@@ -241,14 +232,14 @@ type _AnswerFile = (
     ChainAnswerFile | DecisionAnswerFile | OutlineAnswerFile | PlainAnswerFile
 )
 
+# The outline's request, with its saved answer when one can be reused.
+type _PlannedOutline = PlannedDocumentAnswer[OutlineRequest, OutlineAnswerFile]
+
 # The kind of a chain's answer file, the start of its name.
 _CHAIN_KIND = "chain"
 
 # The kind of a decision's answer file, the start of its name.
 _DECISION_KIND = "decision"
-
-# The kind of the outline's answer file, the start of its name.
-_OUTLINE_KIND = "outline"
 
 # What the outline request's text holds per page, in characters, besides the survey's
 # profile, for the estimate before the page files exist: a few heading and
@@ -353,7 +344,7 @@ def _answer_file(*, fingerprint: str, kind: str) -> str:
     fingerprint
         The answer's fingerprint.
     kind
-        What the answer is about, `_CHAIN_KIND`, `_DECISION_KIND`, `_OUTLINE_KIND`
+        What the answer is about, `_CHAIN_KIND`, `_DECISION_KIND`, ``outline``
         or `_PLAIN_KIND`.
 
     Returns
@@ -1334,7 +1325,7 @@ def _log_document(document: DocumentFile, *, chains: int) -> None:
     )
 
 
-def _log_outline(planned: "PlannedOutline | None") -> None:
+def _log_outline(planned: _PlannedOutline | None) -> None:
     """Log how many heading units the outline is made from, and whether it is reused.
 
     Parameters
@@ -1348,7 +1339,7 @@ def _log_outline(planned: "PlannedOutline | None") -> None:
         return
     logger.info(
         "Assembly: outline of {headings}; {outcome}",
-        headings=_count(len(planned.context.headings), "heading unit"),
+        headings=_count(len(planned.request.context.headings), "heading unit"),
         outcome="answer reused" if planned.saved is not None else "asking the model",
     )
 
@@ -1449,6 +1440,7 @@ def _outline_issues(
         the ``headings`` check.
     """
 
+    kind = OutlineRequest.kind
     headings = {unit.id: unit for unit in context.headings}
     first_items = {unit_id: unit.pieces[0].item for unit_id, unit in headings.items()}
     issues = []
@@ -1458,7 +1450,7 @@ def _outline_issues(
             issues.append(
                 ReviewIssue(
                     check=result.name,
-                    details=failure.details | {"file": file, "kind": _OUTLINE_KIND},
+                    details=failure.details | {"file": file, "kind": kind},
                     item_id=first_items.get(unit) if isinstance(unit, str) else None,
                     left_because=failure.left_because,
                     message=_on_page(failure.page_index, failure.message),
@@ -1476,7 +1468,7 @@ def _outline_issues(
                 check="heading_left_out",
                 details={
                     "file": file,
-                    "kind": _OUTLINE_KIND,
+                    "kind": kind,
                     "pages": heading.pages,
                     "reason": left_out.reason,
                     "unit": heading.id,
@@ -1499,7 +1491,7 @@ def _outline_issues(
                 check="contents_unmatched",
                 details={
                     "file": file,
-                    "kind": _OUTLINE_KIND,
+                    "kind": kind,
                     "reason": unmatched.reason,
                     "ref": unmatched.ref,
                 },
@@ -1518,7 +1510,7 @@ def _outline_issues(
 
 
 def _outline_result(
-    outline: "PlannedOutline | None",
+    outline: _PlannedOutline | None,
 ) -> tuple[Outline, list[AnswerRecord], list[ReviewIssue]]:
     """Use the same headings, omission reasons and diagnostics on build and load."""
 
@@ -1528,29 +1520,29 @@ def _outline_result(
     if outline is not None and outline.saved is not None:
         answer_file = outline.saved
         kept = answer_file.kept
-        file = _answer_file(fingerprint=answer_file.fingerprint, kind=_OUTLINE_KIND)
+        file = _answer_file(fingerprint=answer_file.fingerprint, kind=answer_file.kind)
         checks = _kept_checks(answer_file)
         record = AnswerRecord(
             checks=checks,
             file=file,
-            kind=_OUTLINE_KIND,
+            kind=answer_file.kind,
             page_index=None,
             target=None,
             verification=_verifier_outcome(answer_file.verification),
         )
         records.append(record)
         issues += _outline_issues(
-            kept, checks=checks, context=outline.context, file=file
+            kept, checks=checks, context=outline.request.context, file=file
         )
         issues += _verifier_issues(
             record,
             places={
                 unit.id: (unit.pieces[0].item, unit.pages[0])
-                for unit in outline.context.headings
+                for unit in outline.request.context.headings
             },
         )
         issues += _pages_as_text_issues(
-            answer_file, page_count=len(outline.context.pages)
+            answer_file, page_count=len(outline.request.context.pages)
         )
         found = Outline.model_validate(kept.model_dump())
 
@@ -1900,7 +1892,7 @@ def _plan_outline(
     inputs: AssemblyInputs,
     pages: Sequence[PageFile],
     verify: bool,
-) -> "PlannedOutline | None":
+) -> _PlannedOutline | None:
     """Replay the producer and review from the current joined units.
 
     Inspection supplies the assembly's recorded bookmarks and profile.
@@ -1912,25 +1904,20 @@ def _plan_outline(
     )
     if not context.headings:
         return None
-    plans = publication._outline_plans()
-    key = prompt_hash(inputs, units, answers, verify)
-    if key in plans:
-        return plans[key]
-    request = _OutlineRequest(
-        assembly=inputs,
-        context=context,
-        pdf=outline_request(context, instructions=inputs.instructions),
-        text=outline_request(context, as_text=True, instructions=inputs.instructions),
-    )
-    planned = PlannedOutline(
-        _keys=(
-            request._prompt(as_text=False, review=None),
-            request._prompt(as_text=True, review=None),
-        ),
-        _request=request,
-        _sources=answers,
-    )
-    plans[key] = planned._stored(verify=verify)
+    plans = publication._document_answers()
+    key = prompt_hash(OutlineRequest.kind, inputs, units, answers, verify)
+    if key not in plans:
+        request = OutlineRequest(
+            assembly=inputs,
+            context=context,
+            pdf=outline_request(context, instructions=inputs.instructions),
+            text=outline_request(
+                context, as_text=True, instructions=inputs.instructions
+            ),
+        )
+        plans[key] = PlannedDocumentAnswer(_sources=answers, request=request)._stored(
+            verify=verify
+        )
     return plans[key]
 
 
@@ -1990,7 +1977,7 @@ def _previous_document(
 
 
 def _publish(
-    answers: Sequence["PlannedChain | PlannedDecision | PlannedOutline"],
+    answers: Sequence["PlannedChain | PlannedDecision | _PlannedOutline"],
     *,
     folder: Path,
 ) -> None:
@@ -2458,15 +2445,24 @@ async def _write_texts(
     folder = config.output_folder / ASSEMBLY_FOLDER_NAME
 
     async def answer(
-        planned: PlannedBatch[PlainAnswerFile] | PlannedOutline,
-    ) -> CheckedBatch[PlainAnswerFile] | PlannedOutline:
+        planned: PlannedBatch[PlainAnswerFile] | _PlannedOutline,
+    ) -> CheckedBatch[PlainAnswerFile] | _PlannedOutline:
         """Send one request, and its review when that is due."""
 
-        if isinstance(planned, PlannedOutline):
-            return await planned.write(
-                config=config, model=model, on_attached=on_attached, pdf=pdf
-            )
-        return await planned.answer(folder=folder, model=model, verify=plan.verify)
+        if isinstance(planned, PlannedBatch):
+            return await planned.answer(folder=folder, model=model, verify=plan.verify)
+        written = await planned.write(
+            ask=ask_outliner,
+            config=config,
+            folder=folder,
+            model=model,
+            on_attached=on_attached,
+            pdf=pdf,
+            verify=plan.verify,
+        )
+        if written.saved is not None:
+            _log_written(written.saved)
+        return written
 
     outline = plan.outline_to_send
     answers = await _run_each(
@@ -2474,7 +2470,7 @@ async def _write_texts(
         items=[*([] if outline is None else [outline]), *plan.plain_batches],
         limit=model.concurrent_requests,
     )
-    outlines = [found for found in answers if isinstance(found, PlannedOutline)]
+    outlines = [found for found in answers if isinstance(found, PlannedDocumentAnswer)]
     return dataclasses.replace(
         plan,
         outline=outlines[0] if outlines else plan.outline,
@@ -2543,7 +2539,7 @@ class AssemblyPlan:
     hashes: dict[int, str]
     inputs: AssemblyInputs
     links: list[BreakLinks]
-    outline: "PlannedOutline | None"
+    outline: _PlannedOutline | None
     outline_answers: dict[str, _Submission[OutlineAnswerFile]]
     pages: list[PageFile]
     plain_answers: dict[str, CheckedBatch[PlainAnswerFile]]
@@ -2595,10 +2591,7 @@ class AssemblyPlan:
                 publication._plan_write(folder / name)
             return
         if outline := self.outline_to_send:
-            saved = outline.saved
-            key = outline._keys[0] if saved is None else saved.fingerprint
-            name = _answer_file(fingerprint=key, kind=_OUTLINE_KIND)
-            publication._plan_write(folder / name)
+            outline._plan_write(folder / ASSEMBLY_FOLDER_NAME)
         for batch in self.plain_batches:
             publication._plan_write(folder / ASSEMBLY_FOLDER_NAME / batch.name)
 
@@ -2608,7 +2601,7 @@ class AssemblyPlan:
         The chains depend on every decision, and the outline on every chain.
         """
 
-        settled: list[PlannedChain | PlannedDecision | PlannedOutline] = [
+        settled: list[PlannedChain | PlannedDecision | _PlannedOutline] = [
             planned
             for planned in self.decisions
             if not _to_send(planned.saved, verify=self.verify)
@@ -2639,7 +2632,7 @@ class AssemblyPlan:
         )
 
     @property
-    def _settled_outline(self) -> list["PlannedOutline"]:
+    def _settled_outline(self) -> list[_PlannedOutline]:
         """The outline, when its saved answer needs no request."""
 
         if self.outline is None or self.outline_to_send is not None:
@@ -2764,18 +2757,18 @@ class AssemblyPlan:
         return _rebuild(self)
 
     @property
-    def outline_to_ask(self) -> "PlannedOutline | None":
+    def outline_to_ask(self) -> _PlannedOutline | None:
         """The outline, when it has no saved answer to reuse."""
 
         outline = self.outline
         return outline if outline is not None and outline.saved is None else None
 
     @property
-    def outline_to_send(self) -> "PlannedOutline | None":
+    def outline_to_send(self) -> _PlannedOutline | None:
         """The outline, when it is to be asked for or reviewed."""
 
         outline = self.outline
-        if outline is None or not _to_send(outline.saved, verify=self.verify):
+        if outline is None or not outline.pending(verify=self.verify):
             return None
         return outline
 
@@ -2955,14 +2948,13 @@ class PlannedDecision:
                 )
                 file = file if matched is None else matched
 
-        async def review(
-            file: DecisionAnswerFile,
-        ) -> AnswerVerification[DecisionVerifierVerdict]:
+        async def review(file: DecisionAnswerFile) -> DecisionAnswerFile:
             """Ask the verifier about the decision on the same two images."""
 
-            return await verify_decision(
+            verification = await verify_decision(
                 request, answer=file.answer, images=images, model=model
             )
+            return file.model_copy(update={"verification": verification})
 
         file = await save_reviewed(
             file,
@@ -3007,242 +2999,6 @@ class PlannedDecision:
             if self.saved is None
             else len(submitted_text(self.saved)),
         )
-
-
-@dataclass(frozen=True)
-class PlannedOutline:
-    """The outline's request, with its saved answer when one can be reused.
-
-    Attributes
-    ----------
-    context
-        What the outline's request shows and its answer is checked against, with at
-        least one heading unit.
-    saved
-        The checked original and any matching review, or None when the
-        outliner needs a fresh request.
-    """
-
-    _keys: tuple[str, str]
-    _request: _OutlineRequest
-    _sources: Mapping[str, _Submission[OutlineAnswerFile]]
-    saved: OutlineAnswerFile | None = None
-    _review_key: str | None = None
-
-    def _bind(self) -> None:
-        """Bind a kept review to its owned source before publication."""
-
-        if self.saved is not None and self._review_key is not None:
-            publication._outline_origin(
-                key=self.saved.fingerprint, previous=self._review_key
-            )
-
-    def _select(
-        self, *, exhausted: list[str], original: OutlineAnswerFile
-    ) -> "PlannedOutline | None":
-        """Check a proposed correction independently of the original's retries."""
-
-        def check(*, answer: OutlineAnswer, attempts: int) -> list[AssemblyCheckResult]:
-            """Check the correction against the same headings and references."""
-
-            return check_results(
-                attempts=attempts,
-                failures=run_outline_checks(answer=answer, context=self.context),
-            )
-
-        def prompt(as_text: bool) -> str:
-            """Show the reviewer this answer with its current findings."""
-
-            return self._request._prompt(
-                as_text=as_text, review=submitted_text(original)
-            )
-
-        retries = self._request.assembly.settings.check_retries
-        key, review = _matching_document_review(
-            check_retries=retries,
-            original=original,
-            prompt=prompt,
-            sources=self._sources,
-        )
-        file = _select_file(
-            check=check,
-            check_retries=retries,
-            exhausted_strict=exhausted,
-            original=original,
-            review=review,
-        )
-        if file is None:
-            return None
-        return dataclasses.replace(
-            self, _review_key=None if file.verification is None else key, saved=file
-        )
-
-    def _stored(self, *, verify: bool) -> "PlannedOutline":
-        """Prefer a complete selection over a producer awaiting review."""
-
-        pending = None
-        for as_text, key in zip((False, True), self._keys, strict=True):
-            source = self._sources.get(key)
-            if source is None:
-                continue
-            file = source.file
-            producer = _matching_producer(source._producer, prompt_sha256=key)
-            if producer is None or file.inputs != self._request._inputs(
-                as_text=as_text
-            ):
-                continue
-            checks = check_results(
-                attempts=file.attempts,
-                failures=mark_kept(
-                    failures=run_outline_checks(
-                        answer=file.answer, context=self.context
-                    ),
-                    saved=file.checks,
-                ),
-            )
-            plan = self._select(
-                exhausted=producer.exhausted_strict,
-                original=file.model_copy(update={"checks": checks}),
-            )
-            if plan is None:
-                continue
-            if not _to_send(plan.saved, verify=verify):
-                return plan
-            pending = pending or plan
-        return pending or self
-
-    @property
-    def context(self) -> OutlineContext:
-        """The headings, navigation and ordered units used to check both answers."""
-
-        return self._request.context
-
-    @property
-    def current(self) -> bool:
-        """Whether publication can reuse the selected file."""
-
-        if self.saved is None:
-            return False
-        source = self._sources.get(self.saved.fingerprint)
-        return (
-            source is not None
-            and source.file == self.saved
-            and all(source.records)
-            and self._review_key in (None, self.saved.fingerprint)
-        )
-
-    def size(self, *, answered: bool) -> AssemblyRequestSize:
-        """Measure the request with the PDF, or the review of the saved answer.
-
-        Parameters
-        ----------
-        answered
-            Whether only the saved answer's review is left.
-
-        Returns
-        -------
-        AssemblyRequestSize
-            The request's size, with every page of the PDF.
-        """
-
-        prompts = self._request.pdf
-        return AssemblyRequestSize(
-            _job=_Job(agent=OUTLINER, step="assembly"),
-            answered=answered,
-            chars=len(prompts.system_message)
-            + len(prompts.user_message)
-            + len(json.dumps(OutlineAnswer.model_json_schema())),
-            images=0,
-            pdf_pages=len(self.context.pages),
-            review_chars=len(submitted_text(self.saved))
-            if answered and self.saved is not None
-            else None,
-        )
-
-    async def write(
-        self,
-        *,
-        config: Config,
-        model: StepModel,
-        on_attached: Callable[[PdfTransport], None],
-        pdf: PdfInfo,
-    ) -> "PlannedOutline":
-        """Ask for the outline unless it is saved, and save it with its review.
-
-        An answer from the text form of the request is saved with the text form's
-        inputs.
-
-        Parameters
-        ----------
-        config
-            The run's settings.
-        model
-            The step's model and settings.
-        on_attached
-            Called with how the request carries the PDF, each time the PDF is
-            attached.
-        pdf
-            The PDF.
-
-        Returns
-        -------
-        PlannedOutline
-            The outline, with the new or reviewed answer file as ``saved``.
-
-        Raises
-        ------
-        AssemblyError
-            If the new answer cannot be selected, or a request gives none.
-        """
-
-        request = self._request
-        planned = self
-        file = self.saved
-        if file is None:
-            accepted = await ask_outliner(
-                request, config=config, model=model, on_attached=on_attached, pdf=pdf
-            )
-            selected = self._select(
-                exhausted=accepted.exhausted_strict,
-                original=accepted.file(
-                    OutlineAnswerFile,
-                    fingerprint=self._keys[int(accepted.as_text)],
-                    inputs=request._inputs(as_text=accepted.as_text),
-                    kind=_OUTLINE_KIND,
-                    results=check_results,
-                    schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
-                ),
-            )
-            if selected is None or selected.saved is None:
-                raise AssemblyError("Cannot validate the new outline.")._for_display()
-            planned, file = selected, selected.saved
-
-        async def review(
-            file: OutlineAnswerFile,
-        ) -> PdfAnswerVerification[OutlineVerifierVerdict]:
-            """Ask the verifier about the outline with the same document."""
-
-            return await verify_outline(
-                request,
-                answer=file.answer,
-                config=config,
-                model=model,
-                on_attached=on_attached,
-                pdf=pdf,
-            )
-
-        planned._bind()
-        file = await save_reviewed(
-            file,
-            folder=config.output_folder / ASSEMBLY_FOLDER_NAME,
-            fresh=self.saved is None,
-            model=model,
-            review=review,
-            target=_JobTarget(),
-            verify=config.verify_assembly,
-        )
-        _log_written(file)
-        return dataclasses.replace(planned, saved=file)
 
 
 async def assemble_document(  # noqa: PLR0913 - the plan and live request resources

@@ -31,7 +31,6 @@ are off. A local change can update both files without a model request. With
 """
 
 # Standard Library
-import asyncio
 import hashlib
 import json
 import math
@@ -39,7 +38,7 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from functools import cache
+from functools import cache, partial
 from importlib.metadata import version
 from pathlib import Path
 
@@ -50,8 +49,8 @@ from pydantic import JsonValue
 # Package Library
 from pydelity.assembling.assembly import DOCUMENT_FILE_NAME
 from pydelity.assembling.evidence import Evidence
-from pydelity.assembling.llm import StepModel
-from pydelity.assembling.prompts import review_text
+from pydelity.assembling.llm import StepModel, save_reviewed
+from pydelity.assembling.prompts import submitted_text
 from pydelity.assembling.schemas import (
     AnswerRecord,
     AnswerVerification,
@@ -61,8 +60,8 @@ from pydelity.assembling.schemas import (
     _verifier_outcome,
 )
 from pydelity.config.schemas import Config
-from pydelity.costs.budget import WindowRequestSize
-from pydelity.costs.schemas import _Job, _ProjectionTarget
+from pydelity.costs.budget import WindowRequestSize, estimate_projection
+from pydelity.costs.schemas import StepEstimate, _Job, _ProjectionTarget
 from pydelity.errors import ProjectionError
 from pydelity.pipeline import current as publication
 from pydelity.projecting.agents import PROJECTOR
@@ -118,14 +117,14 @@ from pydelity.surveying.schemas import Facts
 from pydelity.utils.answers import (
     _matching_producer,
     _matching_review,
-    _select_answer,
+    _select_file,
     _Submission,
     answer_file_name,
     clear_answers,
     save_answer,
 )
 from pydelity.utils.check_retries import mark_kept
-from pydelity.utils.coroutines import _run_all, warn
+from pydelity.utils.coroutines import _run_each, warn
 from pydelity.utils.files import load_model
 from pydelity.utils.fingerprints import (
     _DecoderProof,
@@ -315,80 +314,10 @@ class _Projection:
         )
 
 
-async def _answer_window(
-    planned: "PlannedWindow", *, folder: Path, model: StepModel, verify: bool
-) -> tuple[WindowAnswerFile, bool]:
-    """Save the selected producer before any outstanding review, then its verdict."""
-
-    file = planned.saved
-    if file is None:
-        result = await ask_projector(planned.request, model=model)
-        _check_decoding(
-            attempts=result.attempts,
-            expected=planned._producer,
-            model=model,
-            outcome=result.answer,
-            proof=result.decoder,
-        )
-        original = WindowAnswerFile(
-            answer=result.answer,
-            answered_at=datetime.now(UTC),
-            attempts=result.attempts,
-            checks=check_results(result.failures, attempts=result.attempts),
-            fingerprint=planned.fingerprint,
-            inputs=planned.inputs,
-            kind=_WINDOW_KIND,
-            pydelity_version=version("pydelity"),
-            schema_version=PROJECTION_ANSWER_SCHEMA_VERSION,
-            sent_back=result.sent_back,
-            verification=None,
-        )
-        # Only the actual replacement and its own failures can match an old review.
-        selected = planned._select(exhausted=result.exhausted_strict, original=original)
-        if selected is None or selected.saved is None:
-            raise ProjectionError("Cannot verify the projector checks.")._for_display()
-        planned, file = selected, selected.saved
-
-    if not verify or file.verification is not None:
-        planned._bind()
-        _write_answer(file, folder=folder)
-        if verify:
-            await model.model._reuse_review(
-                _ProjectionTarget(planned.request.window.id)
-            )
-        return file, False
-
-    publication._hold_judgment(path=folder / planned._name, result=file)
-    shown = _shown(file)
-    expected = planned.request._signature(inputs=planned.inputs, review=shown)
-    review = await verify_window(
-        planned.request, answer=file.answer, model=model, shown=shown
-    )
-    verification = review.verification
-    _check_decoding(
-        attempts=verification.attempts,
-        expected=expected,
-        model=model,
-        outcome=verification
-        if isinstance(verification, RejectedCorrection)
-        else verification.verdict,
-        proof=review.decoder,
-    )
-    file = file.model_copy(
-        update={
-            "sent_back": [*file.sent_back, *review.sent_back],
-            "verification": verification,
-        }
-    )
-    _write_answer(file, folder=folder)
-    return file, True
-
-
-def _build_projection(
-    plan: "ProjectionPlan", *, digest: str, files: Sequence[WindowAnswerFile]
-) -> _Projection:
+def _build_projection(plan: "ProjectionPlan", *, digest: str) -> _Projection:
     """Derive values, positions, support, gaps and issues from the kept answers."""
 
+    files = plan.answers
     windows = [planned.request.window for planned in plan.windows]
     schema = plan.notes.domain_schema
     answers = [
@@ -517,17 +446,9 @@ def _current_projection(
     )
     if plan.inputs != inputs or plan.pending:
         return False
-    answers = []
-    for window in plan.windows:
-        file = window.saved
-        if (
-            file is None
-            or window._rewrite
-            or not window._intact(file=file, folder=folder)
-        ):
-            return False
-        answers.append(file)
-    return _reconstruct(plan, files=answers)._matches(coverage=coverage, domain=domain)
+    if any(window._rewrite or not window._intact(folder) for window in plan.windows):
+        return False
+    return _reconstruct(plan)._matches(coverage=coverage, domain=domain)
 
 
 def _domain_fingerprint(
@@ -684,11 +605,10 @@ def _preserve_stamps[OutputT: DomainFile | DomainCoverageFile](
     return expected
 
 
-def _reconstruct(
-    plan: "ProjectionPlan", *, files: Sequence[WindowAnswerFile]
-) -> _Projection:
+def _reconstruct(plan: "ProjectionPlan") -> _Projection:
     """Merge once per distinct document, mapping and ordered selection per call."""
 
+    files = plan.answers
     digest = _domain_fingerprint(plan.inputs, files=files)
     # A local change to the destinations can leave every request unchanged.
     # Keep the order of properties that the merge walks when emitting strings.
@@ -697,31 +617,28 @@ def _reconstruct(
     )
     results = publication._projections()
     if key not in results:
-        results[key] = _build_projection(plan, digest=digest, files=files)
+        results[key] = _build_projection(plan, digest=digest)
     return results[key]
 
 
-def _retain(plan: "ProjectionPlan", *, folder: Path) -> dict[str, WindowAnswerFile]:
+def _retain(plan: "ProjectionPlan", *, folder: Path) -> None:
     """Admit intact answers and save updated local decisions before the merge."""
 
     expected: dict[str, str | None] = {}
-    found = {}
     for planned in plan.windows:
         file = planned.saved
-        if file is None or (plan.verify and file.verification is None):
+        if file is None or planned.pending(verify=plan.verify):
             continue
         if planned._rewrite:
             planned._bind()
             _write_answer(file, folder=folder)
-        else:
-            if not planned._intact(file=file, folder=folder.parent):
-                raise ProjectionError(
-                    "Cannot verify the selected projection answer."
-                )._for_display()
+        elif planned._intact(folder.parent):
             expected[f"{PROJECTION_FOLDER_NAME}/{planned._name}"] = planned.fingerprint
-        found[planned.request.window.id] = file
+        else:
+            raise ProjectionError(
+                "Cannot verify the selected projection answer."
+            )._for_display()
     publication.select_outputs(expected=expected, folder=folder.parent)
-    return found
 
 
 def _same_output(
@@ -828,8 +745,7 @@ def _saved_pair(
 
     if plan.pending or any(window._rewrite for window in plan.windows):
         return None
-    answers = [window.saved for window in plan.windows if window.saved is not None]
-    expected = _reconstruct(plan, files=answers)
+    expected = _reconstruct(plan)
     domain = _saved_output(
         folder / DOMAIN_FILE_NAME,
         model_type=DomainFile,
@@ -936,12 +852,6 @@ def _settings(config: Config) -> ProjectionSettings:
         effort=settings.effort,
         max_output_tokens=settings.max_output_tokens,
     )
-
-
-def _shown(file: WindowAnswerFile) -> str:
-    """Render the original answer and the failures the verifier sees."""
-
-    return review_text(file.answer, failures={c.name: c.failures for c in file.checks})
 
 
 def _verifier_issues(record: AnswerRecord) -> list[ReviewIssue]:
@@ -1087,11 +997,11 @@ def _write_answer(answer_file: WindowAnswerFile, *, folder: Path) -> None:
 
 
 def _write_outputs(
-    plan: "ProjectionPlan", *, files: Sequence[WindowAnswerFile], output_folder: Path
+    plan: "ProjectionPlan", *, output_folder: Path
 ) -> tuple[DomainFile, DomainCoverageFile]:
     """Publish the complete reconstruction after the selected answers are durable."""
 
-    built = _reconstruct(plan, files=files)
+    built = _reconstruct(plan)
     domain = _preserve_stamps(built.domain, path=output_folder / DOMAIN_FILE_NAME)
     coverage = _preserve_stamps(
         built.coverage, path=output_folder / DOMAIN_COVERAGE_FILE_NAME
@@ -1134,13 +1044,13 @@ class PlannedWindow:
         """Carry the matching verdict's independent evidence into the new file."""
 
         if self._review_key is not None:
-            publication._window_review(key=self.fingerprint, previous=self._review_key)
+            publication._review_origin(key=self.fingerprint, previous=self._review_key)
 
-    def _intact(self, *, file: WindowAnswerFile, folder: Path) -> bool:
+    def _intact(self, folder: Path) -> bool:
         """Admit only the exact window file selected by the current checks."""
 
-        return publication._admit_answer(
-            file=file, path=folder / PROJECTION_FOLDER_NAME / self._name
+        return self.saved is not None and publication._admit_answer(
+            file=self.saved, path=folder / PROJECTION_FOLDER_NAME / self._name
         )
 
     def _matching_review(
@@ -1152,7 +1062,9 @@ class PlannedWindow:
         def expected() -> _Signature:
             """Show the reviewer this answer with its current findings."""
 
-            return self.request._signature(inputs=self.inputs, review=_shown(original))
+            return self.request._signature(
+                inputs=self.inputs, review=submitted_text(original)
+            )
 
         retries = self.inputs.settings.check_retries
         return _matching_review(
@@ -1202,20 +1114,17 @@ class PlannedWindow:
             return check_results(self.request.checks(answer.value), attempts=attempts)
 
         source, review = self._matching_review(original) or (None, None)
+        # A correction that could not be read cannot replace the original.
         rejected = review if isinstance(review, RejectedCorrection) else None
-        chosen = _select_answer(
+        file = _select_file(
             check=check,
             check_retries=self.inputs.settings.check_retries,
-            checks=original.checks,
             exhausted_strict=exhausted,
             original=original,
             review=None if isinstance(review, RejectedCorrection) else review,
         )
-        if chosen is None:
+        if file is None:
             return None
-        checks = original.checks
-        if chosen.answer is original.answer:
-            checks = [ProjectionCheckResult.model_validate(c) for c in chosen.checks]
         sent = [item for item in original.sent_back if item.agent == "projector"]
         key = None
         if source is not None:
@@ -1223,13 +1132,8 @@ class PlannedWindow:
             sent.extend(
                 item for item in source.file.sent_back if item.agent == "verifier"
             )
-        file = original.model_copy(
-            update={
-                "checks": checks,
-                "sent_back": sent,
-                # A correction that could not be read cannot replace the original.
-                "verification": rejected or chosen.verification,
-            }
+        file = file.model_copy(
+            update={"sent_back": sent, "verification": rejected or file.verification}
         )
         return replace(self, _review_key=key, saved=file)
 
@@ -1268,6 +1172,143 @@ class PlannedWindow:
             )
             return replace(plan, _rewrite=rewrite)
         return self
+
+    def pending(self, *, verify: bool) -> bool:
+        """Tell whether the answer, or the review the step requires, is missing."""
+
+        return self.saved is None or (verify and self.saved.verification is None)
+
+    def size(self, *, answer_format: str, verdict_format: str) -> WindowRequestSize:
+        """Measure the window's request, or the review of its saved answer.
+
+        The shared part is the instructions and the answer format, and the window's
+        own part its text.
+
+        Parameters
+        ----------
+        answer_format
+            The JSON Schema of the projector's answer.
+        verdict_format
+            The JSON Schema of the verifier's verdict.
+
+        Returns
+        -------
+        WindowRequestSize
+            The size, answered when only the verifier's review is to be sent.
+        """
+
+        request, saved = self.request, self.saved
+        instructions = request.prompts.system_message
+        verifier = request.verifier_instructions
+        return WindowRequestSize(
+            _job=_Job(
+                agent=PROJECTOR,
+                step="projection",
+                target=_ProjectionTarget(request.window.id),
+            ),
+            answered=saved is not None,
+            own_chars=len(request.prompts.user_message),
+            printed_chars=request.window.chars,
+            prompt_sha256=prompt_hash(instructions, answer_format),
+            review_chars=None if saved is None else len(submitted_text(saved)),
+            shared_chars=len(instructions) + len(answer_format),
+            verification_fingerprint=prompt_hash(verifier, verdict_format),
+            verifier_chars=len(verifier) + len(verdict_format),
+        )
+
+    async def write(
+        self, *, folder: Path, model: StepModel, verify: bool
+    ) -> "PlannedWindow":
+        """Ask for the window's answer unless it is saved, and save it with its review.
+
+        Parameters
+        ----------
+        folder
+            Projection's folder in the output folder.
+        model
+            Projection's model and settings.
+        verify
+            Whether projection's verifier is on.
+
+        Returns
+        -------
+        PlannedWindow
+            The window, with the new or reviewed answer file as ``saved``.
+
+        Raises
+        ------
+        ProjectionError
+            If a request gives no usable answer, or its checks cannot be verified.
+        """
+
+        request = self.request
+        planned, file = self, self.saved
+        if file is None:
+            accepted = await ask_projector(request, model=model)
+            _check_decoding(
+                attempts=accepted.attempts,
+                expected=self._producer,
+                model=model,
+                outcome=accepted.answer,
+                proof=accepted.decoder,
+            )
+            # Only the actual replacement and its own failures can match an old review.
+            selected = self._select(
+                exhausted=accepted.exhausted_strict,
+                original=accepted.file(
+                    WindowAnswerFile,
+                    fingerprint=self.fingerprint,
+                    inputs=self.inputs,
+                    kind=_WINDOW_KIND,
+                    results=check_results,
+                    schema_version=PROJECTION_ANSWER_SCHEMA_VERSION,
+                    sent_back=accepted.sent_back,
+                ),
+            )
+            if selected is None or selected.saved is None:
+                raise ProjectionError(
+                    "Cannot verify the projector checks."
+                )._for_display()
+            planned, file = selected, selected.saved
+
+        async def review(file: WindowAnswerFile) -> WindowAnswerFile:
+            """Ask the verifier about the answer, and check how its verdict was read."""
+
+            shown = submitted_text(file)
+            reviewed = await verify_window(
+                request, answer=file.answer, model=model, shown=shown
+            )
+            verification = reviewed.verification
+            _check_decoding(
+                attempts=verification.attempts,
+                expected=request._signature(inputs=self.inputs, review=shown),
+                model=model,
+                outcome=verification
+                if isinstance(verification, RejectedCorrection)
+                else verification.verdict,
+                proof=reviewed.decoder,
+            )
+            return file.model_copy(
+                update={
+                    "sent_back": [*file.sent_back, *reviewed.sent_back],
+                    "verification": verification,
+                }
+            )
+
+        planned._bind()
+        file = await save_reviewed(
+            file,
+            folder=folder,
+            fresh=self.saved is None,
+            model=model,
+            review=review,
+            target=_ProjectionTarget(request.window.id),
+            verify=verify,
+        )
+        logger.info(
+            "Projection: wrote {folder}/{name}", folder=folder.name, name=self._name
+        )
+        return replace(planned, saved=file)
 
 
 @dataclass(frozen=True)
@@ -1309,6 +1350,12 @@ class ProjectionPlan:
     windows: list[PlannedWindow]
 
     @property
+    def answers(self) -> list[WindowAnswerFile]:
+        """The windows' answers so far, in window order."""
+
+        return [window.saved for window in self.windows if window.saved is not None]
+
+    @property
     def asks_answer(self) -> bool:
         """Whether a window's answer is to be asked for."""
 
@@ -1324,6 +1371,29 @@ class ProjectionPlan:
 
         return bool(self.pending)
 
+    def estimate(self, config: Config) -> StepEstimate:
+        """Estimate the requests for every window with an answer or a review to ask for.
+
+        Parameters
+        ----------
+        config
+            The run's settings.
+
+        Returns
+        -------
+        StepEstimate
+            The step's estimate.
+        """
+
+        size = partial(
+            PlannedWindow.size,
+            answer_format=json.dumps(WindowAnswer.model_json_schema()),
+            verdict_format=json.dumps(WindowVerifierVerdict.model_json_schema()),
+        )
+        return estimate_projection(
+            config=config, windows=[size(planned) for planned in self.pending]
+        )
+
     @property
     def pending(self) -> list[PlannedWindow]:
         """The windows a request is planned for, in window order.
@@ -1334,10 +1404,7 @@ class ProjectionPlan:
         """
 
         return [
-            planned
-            for planned in self.windows
-            if planned.saved is None
-            or (self.verify and planned.saved.verification is None)
+            planned for planned in self.windows if planned.pending(verify=self.verify)
         ]
 
     @property
@@ -1415,34 +1482,32 @@ async def make_projection(
     if config.overwrite:
         for removed in clear_answers(folder):
             logger.debug("Removed {path}, for overwrite", path=removed)
-    found = _retain(plan, folder=folder)
-    reviewed: set[str] = set()
+    _retain(plan, folder=folder)
     pending = plan.pending
     if pending:
         if model is None:
             raise RuntimeError("projection's requests need a model")
-        limit = asyncio.Semaphore(model.concurrent_requests)
+        answered = await _run_each(
+            partial(
+                PlannedWindow.write, folder=folder, model=model, verify=plan.verify
+            ),
+            items=pending,
+            limit=model.concurrent_requests,
+        )
+        written = {planned.fingerprint: planned for planned in answered}
+        plan = replace(
+            plan,
+            windows=[
+                written.get(window.fingerprint, window) for window in plan.windows
+            ],
+        )
 
-        async def answer(planned: PlannedWindow) -> None:
-            """Ask for or review a window's answer once fewer than the limit run."""
-
-            async with limit:
-                file, asked = await _answer_window(
-                    planned, folder=folder, model=model, verify=plan.verify
-                )
-                found[planned.request.window.id] = file
-                if asked:
-                    reviewed.add(planned.request.window.id)
-
-        await _run_all([answer(planned) for planned in pending])
-
-    domain, coverage = _write_outputs(
-        plan,
-        files=[found[planned.request.window.id] for planned in plan.windows],
-        output_folder=config.output_folder,
-    )
+    domain, coverage = _write_outputs(plan, output_folder=config.output_folder)
     return ProjectionResult(
-        asked=bool(pending), coverage=coverage, domain=domain, reviewed=len(reviewed)
+        asked=bool(pending),
+        coverage=coverage,
+        domain=domain,
+        reviewed=model.model._reviews() if model is not None else 0,
     )
 
 
@@ -1512,52 +1577,6 @@ def plan_projection(
     if not quiet:
         _log_plan(plan)
     return plan
-
-
-def window_request_sizes(plan: ProjectionPlan) -> list[WindowRequestSize]:
-    """Size the requests projection's plan makes, for the estimate.
-
-    Parameters
-    ----------
-    plan
-        Projection's plan.
-
-    Returns
-    -------
-    list[WindowRequestSize]
-        One size per window a request is planned for, in window order, answered when
-        only the verifier's review is to be sent. The shared part is the projector's
-        instructions and the answer format, and the window's own part its text.
-    """
-
-    answer_format = json.dumps(WindowAnswer.model_json_schema())
-    verdict_format = json.dumps(WindowVerifierVerdict.model_json_schema())
-    sizes = []
-    for planned in plan.pending:
-        request = planned.request
-        instructions = request.prompts.system_message
-        verifier = request.verifier_instructions
-        review_chars = None
-        if planned.saved is not None:
-            review_chars = len(_shown(planned.saved))
-        sizes.append(
-            WindowRequestSize(
-                _job=_Job(
-                    agent=PROJECTOR,
-                    step="projection",
-                    target=_ProjectionTarget(request.window.id),
-                ),
-                answered=planned.saved is not None,
-                own_chars=len(request.prompts.user_message),
-                printed_chars=request.window.chars,
-                prompt_sha256=prompt_hash(instructions, answer_format),
-                review_chars=review_chars,
-                shared_chars=len(instructions) + len(answer_format),
-                verification_fingerprint=prompt_hash(verifier, verdict_format),
-                verifier_chars=len(verifier) + len(verdict_format),
-            )
-        )
-    return sizes
 
 
 def window_request_sizes_before_notes(

@@ -71,7 +71,6 @@ from pydelity.assembling.assembly import (
 )
 from pydelity.assembling.chains import unit_texts
 from pydelity.assembling.llm import StepModel as AssemblyStepModel
-from pydelity.assembling.prompts import submitted_text
 from pydelity.assembling.schemas import ChainAnswerFile, ChainWindow, DocumentFile
 from pydelity.config.loading import read_api_key
 from pydelity.config.schemas import (
@@ -114,7 +113,6 @@ from pydelity.costs.schemas import (
     CostEstimate,
     StepEstimate,
     _Growth,
-    _Job,
     _JobTarget,
 )
 from pydelity.errors import (
@@ -162,7 +160,6 @@ from pydelity.projecting.projection import (
     ProjectionResult,
     make_projection,
     plan_projection,
-    window_request_sizes,
     window_request_sizes_before_notes,
 )
 from pydelity.projecting.schemas import DomainCoverageFile, DomainFile
@@ -180,8 +177,6 @@ from pydelity.proposing.domain_schema import (
 )
 from pydelity.proposing.prompts import (
     mapper_instructions,
-    mapping_request,
-    proposal_request,
     proposer_instructions,
 )
 from pydelity.proposing.schemas import MappingAnswer, ProposalAnswer, SchemaNotesFile
@@ -1193,8 +1188,7 @@ async def _ask_projection_model(
     for window in plan.pending:
         publication._plan_write(folder / window._name)
     settings = config.advanced.projection
-    estimate = estimate_projection(config=config, windows=window_request_sizes(plan))
-    steps = [estimate]
+    steps = [plan.estimate(config)]
     await _ask_before_spending(
         confirm=confirm,
         reason="Projection after schema mapping and window placement",
@@ -1254,9 +1248,9 @@ async def _ask_schema_model(
     """
 
     config = run.config
-    plan._plan_writes(config.output_folder)
+    plan.answer._plan_write(config.output_folder / SCHEMA_FOLDER_NAME)
     settings = config.advanced.schema
-    steps = [_planned_schema_estimate(plan, config=config, pages=run.pdf.page_count)]
+    steps = [plan.estimate(config)]
     if projects and run.facts is not None:
         steps += _projection_after_schema(
             plan, config=config, facts=run.facts, source=plan.source
@@ -3098,51 +3092,6 @@ def _pages_text(count: int) -> str:
     return f"{count} page{'' if count == 1 else 's'}"
 
 
-def _planned_schema_estimate(
-    plan: SchemaPlan, *, config: Config, pages: int
-) -> StepEstimate:
-    """Estimate the domain schema from its plan: the request it expects to make.
-
-    Parameters
-    ----------
-    plan
-        The domain schema's plan.
-    config
-        The run's settings.
-    pages
-        The PDF's page count, which the request carries.
-
-    Returns
-    -------
-    StepEstimate
-        The step's estimate: a proposal or mapping with no saved answer, its review
-        while the verifier is on, or nothing.
-    """
-
-    schema = plan.source.schema
-    kind = "proposal" if schema is None else "mapping"
-    if not plan.asks_model:
-        return estimate_schema(config=config, kind=kind, size=None)
-    instructions = config.advanced.schema.instructions
-    if schema is None:
-        prompts = proposal_request(plan.pack, instructions=instructions)
-        answer_format = ProposalAnswer.model_json_schema()
-    else:
-        prompts = mapping_request(plan.pack, instructions=instructions, schema=schema)
-        answer_format = MappingAnswer.model_json_schema()
-    size = AssemblyRequestSize(
-        _job=_Job(agent="proposer" if schema is None else "mapper", step=_SCHEMA_STEP),
-        answered=not plan.asks_answer,
-        chars=len(prompts.system_message)
-        + len(prompts.user_message)
-        + len(json.dumps(answer_format)),
-        images=0,
-        pdf_pages=pages,
-        review_chars=None if plan.saved is None else len(submitted_text(plan.saved)),
-    )
-    return estimate_schema(config=config, kind=kind, size=size)
-
-
 def _prepare_folder(folder: Path) -> None:
     """Create the output folder and remove files left by interrupted writes.
 
@@ -3235,7 +3184,7 @@ async def _projection(run: _Run, *, confirm: SpendConfirmation | None) -> None:
         plan = plan_projection(document, config=config, notes=notes)
         if run.guard._grant is not None and not plan.asks_model:
             await run.guard._revise(
-                estimate_projection(config=config, windows=window_request_sizes(plan)),
+                plan.estimate(config),
                 reason="Projection after schema mapping and window placement",
             )
         if plan.domain is not None:
@@ -3292,14 +3241,13 @@ def _projection_after_schema(
     notes = None if plan is None else plan.estimate_notes
     if plan is not None and notes is not None:
         planned = plan_projection(plan.document, config=config, notes=notes, quiet=True)
-        sizes = window_request_sizes(planned)
-    else:
-        sizes = window_request_sizes_before_notes(
-            config=config,
-            document=None if plan is None else plan.document,
-            facts=facts.facts,
-            schema=source.schema,
-        )
+        return [planned.estimate(config)]
+    sizes = window_request_sizes_before_notes(
+        config=config,
+        document=None if plan is None else plan.document,
+        facts=facts.facts,
+        schema=source.schema,
+    )
     return [estimate_projection(config=config, windows=sizes)]
 
 
@@ -3604,7 +3552,7 @@ async def _schema(
         plan = plan_schema(document, config=config, source=source)
         if run.guard._grant is not None and not plan.asks_model:
             await run.guard._revise(
-                _planned_schema_estimate(plan, config=config, pages=run.pdf.page_count),
+                plan.estimate(config),
                 reason="Domain schema with the assembled document",
             )
         _select_notes(config=config, plan=plan)
@@ -3702,9 +3650,7 @@ def _schema_estimate(  # noqa: PLR0913 - the document and the steps that follow
         estimates = _schema_before_document(config=config, facts=facts, source=source)
     else:
         plan = plan_schema(document, config=config, quiet=True, source=source)
-        estimates = [
-            _planned_schema_estimate(plan, config=config, pages=facts.pdf.page_count)
-        ]
+        estimates = [plan.estimate(config)]
     asks = plan is None or plan.asks_answer
     if projects and not (pause and asks):
         estimates += _projection_after_schema(

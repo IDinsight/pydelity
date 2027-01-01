@@ -1,8 +1,12 @@
-"""Select a chain's checked answers in the order in which its pages are joined.
+"""Select the saved answers of chains and of requests about the whole document.
 
-Each window sees only the units that reach its first page. Checks also use the
-earlier units. Only a finished join or a terminal split is saved for a chain
-that needed windows.
+A chain's answers are checked in the order in which its pages are joined. Each window
+sees only the units that reach its first page. Checks also use the earlier units. Only
+a finished join or a terminal split is saved for a chain that needed windows.
+
+The outline, a proposed domain schema and a mapping to a given one each have a single
+answer about the whole document. `PlannedDocumentAnswer` selects, sizes, asks for and
+reviews all three.
 """
 
 # Future Library
@@ -12,23 +16,27 @@ from __future__ import annotations
 import json
 
 from bisect import bisect_left
-from collections.abc import Iterator, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from functools import cache, cached_property
 from importlib.metadata import version
 from pathlib import Path
+from typing import Any
 
 # Third Party Library
 from loguru import logger
+from pydantic import BaseModel
 
 # Package Library
 from pydelity.assembling.chains import ChainContext, WindowContext, window_context
 from pydelity.assembling.llm import (
+    _ERROR_TYPES,
     _WINDOW_PAGES,
     JOINER,
     VERIFIER,
     Accepted,
+    DocumentRequest,
     StepModel,
     _ask_chain,
     _chain_prompt,
@@ -38,6 +46,7 @@ from pydelity.assembling.llm import (
     _review_chain,
     _whole_request,
     _window_request,
+    save_reviewed,
 )
 from pydelity.assembling.prompts import PROMPT_VERSION, submitted_text
 from pydelity.assembling.schemas import (
@@ -50,33 +59,41 @@ from pydelity.assembling.schemas import (
     ChainVerifierVerdict,
     ChainWindow,
     OutlineAnswerFile,
+    SchemaCheckResult,
 )
 from pydelity.assembling.validators import check_results, run_checks
+from pydelity.config.schemas import Config
 from pydelity.costs.budget import (
     TYPICAL_CHAIN_OUTPUT_TOKENS,
     AssemblyRequestSize,
     estimate_assembly,
 )
-from pydelity.costs.schemas import _Growth, _Job
+from pydelity.costs.schemas import _Growth, _Job, _JobTarget
 from pydelity.errors import ProviderError
 from pydelity.extracting.rendering import UprightImage
 from pydelity.pipeline import current as publication
+from pydelity.proposing.schemas import MappingAnswerFile, ProposalAnswerFile
 from pydelity.providers.ledger_model import _fallback
+from pydelity.providers.profiles import PdfTransport
 from pydelity.review import AssemblyCheckName
 from pydelity.schema_versions import ASSEMBLY_ANSWER_SCHEMA_VERSION
 from pydelity.utils.answers import (
+    _matching_document_review,
     _matching_producer,
     _matching_review,
     _select_file,
+    _Submission,
     answer_file_name,
     save_answer,
 )
 from pydelity.utils.check_retries import mark_kept
 from pydelity.utils.coroutines import warn
 from pydelity.utils.fingerprints import _ImagePart, _Review, prompt_hash
+from pydelity.utils.pdf import PdfInfo
 from pydelity.verifying.verification import _visible
 
 type _Bounds = tuple[int, int]
+type _DocumentFile = MappingAnswerFile | OutlineAnswerFile | ProposalAnswerFile
 _ChainReview = AnswerVerification[ChainVerifierVerdict]
 
 
@@ -1026,6 +1043,254 @@ class PlannedChain:
         """Whether the chain has a recorded split into windows."""
 
         return self._windows is not None
+
+
+@dataclass(frozen=True)
+class PlannedDocumentAnswer[RequestT: DocumentRequest, FileT: _DocumentFile]:
+    """A request about the whole document, with its saved answer when one can be reused.
+
+    Attributes
+    ----------
+    request
+        The request, and what its answer is checked against.
+    saved
+        The checked original and any matching review, or ``None`` when the agent is to
+        be asked.
+    """
+
+    _sources: Mapping[str, _Submission[FileT]]
+    request: RequestT
+    saved: FileT | None = None
+    _review_key: str | None = None
+
+    def _bind(self) -> None:
+        """Bind a kept review to its owned source before publication."""
+
+        if self.saved is not None and self._review_key is not None:
+            publication._review_origin(
+                key=self.saved.fingerprint, previous=self._review_key
+            )
+
+    def _plan_write(self, folder: Path) -> None:
+        """Check where the answer goes before anything is sent."""
+
+        publication._plan_write(folder / self.name)
+
+    def _select(
+        self, *, exhausted: list[str], original: FileT
+    ) -> PlannedDocumentAnswer[RequestT, FileT] | None:
+        """Check a correction independently of the original's own retries."""
+
+        request = self.request
+
+        def check(
+            *, answer: BaseModel, attempts: int
+        ) -> Sequence[AssemblyCheckResult | SchemaCheckResult]:
+            """Check the correction against the same document."""
+
+            return request._results(
+                request._checks(answer, correction=True), attempts=attempts
+            )
+
+        retries = original.inputs.settings.check_retries
+        key, review = _matching_document_review(
+            check_retries=retries,
+            original=original,
+            prompt=lambda as_text: request._prompt(
+                as_text=as_text, review=submitted_text(original)
+            ),
+            sources=self._sources,
+        )
+        file = _select_file(
+            check=check,
+            check_retries=retries,
+            exhausted_strict=exhausted,
+            original=original,
+            review=review,
+        )
+        if file is None:
+            return None
+        return replace(
+            self, _review_key=None if file.verification is None else key, saved=file
+        )
+
+    def _stored(self, *, verify: bool) -> PlannedDocumentAnswer[RequestT, FileT]:
+        """Prefer a complete selection over an answer awaiting its review."""
+
+        request = self.request
+        pending = None
+        for as_text in (False, True) if self._sources else ():
+            key = request._prompt(as_text=as_text, review=None)
+            source = self._sources.get(key)
+            if source is None:
+                continue
+            file = source.file
+            producer = _matching_producer(source._producer, prompt_sha256=key)
+            if producer is None or file.inputs != request._inputs(as_text=as_text):
+                continue
+            failures = mark_kept(
+                failures=request._checks(file.answer), saved=file.checks
+            )
+            checks = request._results(failures, attempts=file.attempts)
+            plan = self._select(
+                exhausted=producer.exhausted_strict,
+                original=file.model_copy(update={"checks": checks}),
+            )
+            if plan is None:
+                continue
+            if not plan.pending(verify=verify):
+                return plan
+            pending = pending or plan
+        return pending or self
+
+    @property
+    def current(self) -> bool:
+        """Whether publication can reuse the selected file."""
+
+        if self.saved is None:
+            return False
+        source = self._sources.get(self.saved.fingerprint)
+        return (
+            source is not None
+            and source.file == self.saved
+            and all(source.records)
+            and self._review_key in (None, self.saved.fingerprint)
+        )
+
+    @property
+    def name(self) -> str:
+        """The saved answer's file name, or the name for an answer to the PDF."""
+
+        key = (
+            self.request._prompt(as_text=False, review=None)
+            if self.saved is None
+            else self.saved.fingerprint
+        )
+        return answer_file_name(fingerprint=key, kind=self.request.kind)
+
+    def pending(self, *, verify: bool) -> bool:
+        """Tell whether the answer, or the review the step requires, is missing."""
+
+        return self.saved is None or (verify and self.saved.verification is None)
+
+    def size(self, *, answered: bool) -> AssemblyRequestSize:
+        """Measure the request with the PDF, or the review of the saved answer.
+
+        Parameters
+        ----------
+        answered
+            Whether only the saved answer's review is left.
+
+        Returns
+        -------
+        AssemblyRequestSize
+            The request's size, with every page of the PDF.
+        """
+
+        request = self.request
+        instructions, texts = request._messages(as_text=False, review=None)
+        answer_format = json.dumps(request.answer_type.model_json_schema())
+        return AssemblyRequestSize(
+            _job=_Job(agent=request.agent, step=request.step),
+            answered=answered,
+            chars=len(instructions) + sum(map(len, texts)) + len(answer_format),
+            images=0,
+            pdf_pages=request.page_count,
+            review_chars=len(submitted_text(self.saved))
+            if answered and self.saved is not None
+            else None,
+        )
+
+    async def write(  # noqa: PLR0913 - how to ask, the PDF and where the answer goes
+        self,
+        *,
+        ask: Callable[..., Awaitable[Accepted[Any, Any]]],
+        config: Config,
+        folder: Path,
+        model: StepModel,
+        on_attached: Callable[[PdfTransport], None],
+        pdf: PdfInfo,
+        verify: bool,
+    ) -> PlannedDocumentAnswer[RequestT, FileT]:
+        """Ask for the answer unless it is saved, and save it with its review.
+
+        An answer from the text form of the request is saved with the text form's
+        inputs.
+
+        Parameters
+        ----------
+        ask
+            Sends the request.
+        config
+            The run's settings.
+        folder
+            The step's folder.
+        model
+            The step's model and settings.
+        on_attached
+            Called with how the request carries the PDF, each time the PDF is
+            attached.
+        pdf
+            The PDF.
+        verify
+            Whether the step's verifier is on.
+
+        Returns
+        -------
+        PlannedDocumentAnswer
+            The request, with the new or reviewed answer file as ``saved``.
+
+        Raises
+        ------
+        AssemblyError
+            If the new answer cannot be selected, or a request gives none. Each step
+            raises its own error.
+        """
+
+        request = self.request
+        planned = self
+        file = self.saved
+        if file is None:
+            accepted = await ask(
+                request, config=config, model=model, on_attached=on_attached, pdf=pdf
+            )
+            as_text = accepted.as_text
+            selected = self._select(
+                exhausted=accepted.exhausted_strict,
+                original=accepted.file(
+                    request.file_type,
+                    fingerprint=request._prompt(as_text=as_text, review=None),
+                    inputs=request._inputs(as_text=as_text),
+                    kind=request.kind,
+                    results=request._results,
+                    schema_version=request.schema_version,
+                ),
+            )
+            if selected is None or selected.saved is None:
+                raise _ERROR_TYPES[model.step](
+                    f"Cannot validate the new {request.noun}."
+                )._for_display()
+            planned, file = selected, selected.saved
+
+        async def review(file: FileT) -> FileT:
+            """Ask the verifier about the answer with the same document."""
+
+            verification = await request.review(
+                file, config=config, model=model, on_attached=on_attached, pdf=pdf
+            )
+            return file.model_copy(update={"verification": verification})
+
+        planned._bind()
+        file = await save_reviewed(
+            file,
+            folder=folder,
+            fresh=self.saved is None,
+            model=model,
+            review=review,
+            target=_JobTarget(),
+            verify=verify,
+        )
+        return replace(planned, saved=file)
 
 
 def chain_sources(folder: Path, *, quiet: bool) -> dict[str, ChainSource]:

@@ -46,7 +46,6 @@ used as they are while the verifier is on.
 # Standard Library
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
 from typing import Literal
@@ -58,28 +57,26 @@ from pydantic import JsonValue
 # Package Library
 from pydelity.assembling.chains import _Ancestry
 from pydelity.assembling.llm import StepModel
-from pydelity.assembling.prompts import review_text
+from pydelity.assembling.replay import PlannedDocumentAnswer
 from pydelity.assembling.schemas import (
     AnswerRecord,
     DocumentFile,
-    PdfAnswerVerification,
-    SchemaCheckResult,
     _verifier_outcome,
 )
 from pydelity.config.schemas import Config
-from pydelity.costs.schemas import _JobTarget
+from pydelity.costs.budget import estimate_schema
+from pydelity.costs.schemas import StepEstimate
 from pydelity.errors import ConfigError, SchemaError
 from pydelity.pipeline import current as publication
 from pydelity.proposing.llm import (
     MAPPER,
     PROPOSER,
     VERIFIER,
-    _correction_failures,
-    _SchemaRequest,
+    MappingRequest,
+    ProposalRequest,
+    SchemaRequest,
     ask_mapper,
     ask_proposer,
-    verify_mapping,
-    verify_proposal,
 )
 from pydelity.proposing.prompts import (
     PROMPT_VERSION,
@@ -89,16 +86,12 @@ from pydelity.proposing.prompts import (
 )
 from pydelity.proposing.schemas import (
     BeforeFirstHeadingAnswer,
-    MappingAnswer,
     MappingAnswerFile,
     MappingInputs,
-    MappingVerifierVerdict,
     PartAnswer,
     PartNote,
-    ProposalAnswer,
     ProposalAnswerFile,
     ProposalInputs,
-    ProposalVerifierVerdict,
     SchemaNotesFile,
     SchemaSettings,
     SectionAnswer,
@@ -109,8 +102,6 @@ from pydelity.proposing.validators import (
     _section_exclusions,
     canonical_sha256,
     check_results,
-    run_mapping_checks,
-    run_proposal_checks,
 )
 from pydelity.providers.profiles import PdfTransport
 from pydelity.review import (
@@ -124,31 +115,18 @@ from pydelity.schema_versions import (
     SCHEMA_NOTES_SCHEMA_VERSION,
 )
 from pydelity.utils.answers import (
-    _matching_document_review,
-    _matching_producer,
-    _select_answer,
     _Submission,
     answer_file_name,
     clear_answers,
     save_answer,
 )
-from pydelity.utils.check_retries import mark_kept
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import load_model, write_model_atomic
 from pydelity.utils.fingerprints import fingerprint, prompt_hash
 from pydelity.utils.pdf import PdfInfo
 from pydelity.utils.text import page_span
 
-# A mapping's and a proposal's kinds, the start of their answer files' names.
-_MAPPING_KIND = "mapping"
-_PROPOSAL_KIND = "proposal"
-
 type _SchemaFile = MappingAnswerFile | ProposalAnswerFile
-type _SchemaReview = (
-    PdfAnswerVerification[MappingVerifierVerdict]
-    | PdfAnswerVerification[ProposalVerifierVerdict]
-)
-
 
 # The domain schema's folder in the output folder, which holds its answer files.
 SCHEMA_FOLDER_NAME = "schema"
@@ -160,169 +138,6 @@ SCHEMA_NOTES_FILE_NAME = "schema_notes.json"
 SCHEMA_PROPOSED_FILE_NAME = "schema_proposed.json"
 
 
-async def _ask(
-    plan: "SchemaPlan",
-    *,
-    config: Config,
-    model: StepModel,
-    on_attached: Callable[[PdfTransport], None],
-    pdf: PdfInfo,
-) -> "SchemaPlan":
-    """Match any existing review against the actual replacement before sending."""
-
-    if plan.asks_answer:
-        inputs, schema = plan.inputs, plan.source.schema
-        if isinstance(inputs, MappingInputs) and schema is not None:
-            file, exhausted = await _ask_mapping(
-                plan,
-                config=config,
-                inputs=inputs,
-                model=model,
-                on_attached=on_attached,
-                pdf=pdf,
-                schema=schema,
-            )
-        else:
-            file, exhausted = await _ask_proposal(
-                plan, config=config, model=model, on_attached=on_attached, pdf=pdf
-            )
-        selected = plan._select(exhausted=exhausted, original=file)
-        if selected is None:
-            raise SchemaError("Cannot validate the new schema answer.")._for_display()
-        plan = selected
-
-    answer = plan.saved
-    if not plan.verify or answer is None:
-        return plan
-    if answer.verification is not None:
-        await model.model._reuse_review(_JobTarget())
-        return plan
-    name = answer_file_name(fingerprint=answer.fingerprint, kind=answer.kind)
-    publication._hold_judgment(
-        path=config.output_folder / SCHEMA_FOLDER_NAME / name, result=answer
-    )
-    reviewed = await _review(
-        answer, config=config, model=model, on_attached=on_attached, pdf=pdf, plan=plan
-    )
-    return replace(plan, saved=reviewed)
-
-
-async def _ask_mapping(  # noqa: PLR0913 - the plan, the request's parts and the PDF
-    plan: "SchemaPlan",
-    *,
-    config: Config,
-    inputs: MappingInputs,
-    model: StepModel,
-    on_attached: Callable[[PdfTransport], None],
-    pdf: PdfInfo,
-    schema: Mapping[str, JsonValue],
-) -> tuple[MappingAnswerFile, list[str]]:
-    """Ask the model to map the document to the selected schema.
-
-    Parameters
-    ----------
-    plan
-        The step's plan.
-    config
-        The run's settings.
-    inputs
-        What the mapping depends on when its request carries the PDF.
-    model
-        The domain schema's model and settings.
-    on_attached
-        Called with how the request carries the PDF, each time the PDF is attached.
-    pdf
-        The PDF.
-    schema
-        The schema the user gave or edited.
-
-    Returns
-    -------
-    tuple[MappingAnswerFile, list[str]]
-        The submission in its actual PDF or text form and the strict failures
-        remaining after its final attempt.
-    """
-
-    result = await ask_mapper(
-        plan.pack,
-        config=config,
-        document=plan.document,
-        model=model,
-        on_attached=on_attached,
-        pdf=pdf,
-        schema=schema,
-    )
-    if result.as_text:
-        inputs = inputs.model_copy(update={"pdf_sha256": None})
-    answer_file = MappingAnswerFile(
-        answer=result.answer,
-        answered_at=datetime.now(UTC),
-        attempts=result.attempts,
-        checks=check_results(result.failures, attempts=result.attempts),
-        fingerprint=plan._request._prompt(as_text=result.as_text, review=None),
-        inputs=inputs,
-        kind=_MAPPING_KIND,
-        pydelity_version=version("pydelity"),
-        schema_version=SCHEMA_ANSWER_SCHEMA_VERSION,
-        verification=None,
-    )
-    return answer_file, result.exhausted_strict
-
-
-async def _ask_proposal(
-    plan: "SchemaPlan",
-    *,
-    config: Config,
-    model: StepModel,
-    on_attached: Callable[[PdfTransport], None],
-    pdf: PdfInfo,
-) -> tuple[ProposalAnswerFile, list[str]]:
-    """Ask the model to propose a schema for the printed document.
-
-    Parameters
-    ----------
-    plan
-        The step's plan.
-    config
-        The run's settings.
-    model
-        The domain schema's model and settings.
-    on_attached
-        Called with how the request carries the PDF, each time the PDF is attached.
-    pdf
-        The PDF.
-
-    Returns
-    -------
-    tuple[ProposalAnswerFile, list[str]]
-        The submission in its actual PDF or text form and the strict failures
-        remaining after its final attempt.
-    """
-
-    result = await ask_proposer(
-        plan.pack,
-        config=config,
-        document=plan.document,
-        model=model,
-        on_attached=on_attached,
-        pdf=pdf,
-    )
-    inputs = plan.text_inputs if result.as_text else plan.inputs
-    answer_file = ProposalAnswerFile(
-        answer=result.answer,
-        answered_at=datetime.now(UTC),
-        attempts=result.attempts,
-        checks=check_results(result.failures, attempts=result.attempts),
-        fingerprint=plan._request._prompt(as_text=result.as_text, review=None),
-        inputs=inputs,
-        kind=_PROPOSAL_KIND,
-        pydelity_version=version("pydelity"),
-        schema_version=SCHEMA_ANSWER_SCHEMA_VERSION,
-        verification=None,
-    )
-    return answer_file, result.exhausted_strict
-
-
 def _check_schema_path(path: Path) -> None:
     """Refuse aliases whose recovery permission cannot be established."""
 
@@ -331,39 +146,6 @@ def _check_schema_path(path: Path) -> None:
             "The schema has multiple hard links and could belong to another "
             "recovery setting. Select an independent schema file."
         )._for_display()
-
-
-def _checked(  # noqa: PLR0913 - the selected inputs and reuse settings
-    document: DocumentFile,
-    *,
-    folder: Path,
-    overwrite: bool = False,
-    quiet: bool,
-    request: _SchemaRequest,
-    source: "SchemaSource",
-    verify: bool,
-) -> "SchemaPlan":
-    """Share a selection until a request, submission or recorded proof changes."""
-
-    mapping = source.kind != "proposed"
-    local = mapping and not document.outline.nodes and not document.units
-    sources = (
-        {} if overwrite or local else _submissions(folder, mapping=mapping, quiet=quiet)
-    )
-    cache = publication._schema_plans()
-    key = prompt_hash(document, request, source, sources, verify)
-    if key not in cache:
-        plan = SchemaPlan(
-            _request=request,
-            _sources=sources,
-            document=document,
-            notes=None,
-            saved=None,
-            source=source,
-            verify=verify,
-        )
-        cache[key] = plan._stored() if sources else plan
-    return cache[key]
 
 
 def _current_notes(
@@ -394,11 +176,10 @@ def _current_notes(
         schema=notes.domain_schema if mapping else None,
         sha256=digest,
     )
-    plan = _checked(
-        document,
+    plan = _plan(
+        _request(document, inputs=inputs, pack=pack, schema=source.schema),
         folder=folder,
         quiet=True,
-        request=_SchemaRequest(inputs=inputs, pack=pack, schema=source.schema),
         source=source,
         verify=notes.verified,
     )
@@ -532,25 +313,19 @@ def _left_out_issues(
     return issues
 
 
-def _notes(
-    answer_file: MappingAnswerFile | ProposalAnswerFile | None,
-    *,
-    plan: "SchemaPlan",
-) -> SchemaNotesFile:
+def _notes(plan: "SchemaPlan") -> SchemaNotesFile:
     """Build the notes from the answer used.
 
     Parameters
     ----------
-    answer_file
-        The proposal or mapping, saved in ``schema/``, or ``None`` when a document
-        with no outline sections and no units needed no mapping.
     plan
-        The step's plan.
+        The step's plan, with its proposal or mapping saved in ``schema/``, or with
+        none when a document with no outline sections and no units needed no mapping.
 
     Returns
     -------
     SchemaNotesFile
-        The notes for the given answer.
+        The notes for the plan's answer.
 
     Raises
     ------
@@ -558,7 +333,7 @@ def _notes(
         If a mapping's plan has no schema.
     """
 
-    document = plan.document
+    answer_file, document = plan.saved, plan.document
     before_first_heading: BeforeFirstHeadingAnswer | None = None
     parts: list[PartAnswer] = []
     sections: list[SectionAnswer] = []
@@ -600,7 +375,7 @@ def _notes(
     # fixed, then the answer and review that saw the document as text, then the
     # sections left out.
     issues = _issues(failures)
-    inputs = plan.inputs
+    inputs = plan.answer.request.inputs
     if answer_file is not None and record is not None:
         issues += _verifier_issues(record)
         issues += _pages_as_text_issues(answer_file, page_count=document.page_count)
@@ -705,7 +480,7 @@ def _pages_as_text_issues(
 
     agents = []
     if answer_file.inputs.pdf_sha256 is None:
-        agents.append(PROPOSER if answer_file.kind == _PROPOSAL_KIND else MAPPER)
+        agents.append(PROPOSER if answer_file.kind == ProposalRequest.kind else MAPPER)
     review = answer_file.verification
     if review is not None and review.pdf_sha256 is None:
         agents.append(VERIFIER)
@@ -767,6 +542,31 @@ def _part_notes(parts: list[PartAnswer], *, document: DocumentFile) -> list[Part
     return notes
 
 
+def _plan(  # noqa: PLR0913 - the request, its source and reuse settings
+    request: SchemaRequest,
+    *,
+    folder: Path,
+    overwrite: bool = False,
+    quiet: bool,
+    source: "SchemaSource",
+    verify: bool,
+) -> "SchemaPlan":
+    """Share a selection until the request, a saved answer or its proof changes."""
+
+    sources = (
+        _submissions(request, folder=folder, quiet=quiet)
+        if request.needed and not overwrite
+        else {}
+    )
+    plans = publication._document_answers()
+    key = prompt_hash(request.kind, request, sources, verify)
+    if key not in plans:
+        plans[key] = PlannedDocumentAnswer(_sources=sources, request=request)._stored(
+            verify=verify
+        )
+    return SchemaPlan(answer=plans[key], notes=None, source=source, verify=verify)
+
+
 def _prepare_proposal(config: Config) -> None:
     """Clear generated work only when overwrite reaches the schema step."""
 
@@ -802,77 +602,24 @@ def _remove_unedited_proposed(output_folder: Path) -> None:
     logger.debug("Removed {path}, for overwrite", path=path)
 
 
-async def _review(  # noqa: PLR0913 - the answer, the plan and the request's parts
-    answer_file: MappingAnswerFile | ProposalAnswerFile,
+def _request(
+    document: DocumentFile,
     *,
-    config: Config,
-    model: StepModel,
-    on_attached: Callable[[PdfTransport], None],
-    pdf: PdfInfo,
-    plan: "SchemaPlan",
-) -> MappingAnswerFile | ProposalAnswerFile:
-    """Ask the verifier to review the submitted answer.
+    inputs: ProposalInputs,
+    pack: EvidencePack,
+    schema: Mapping[str, JsonValue] | None,
+) -> SchemaRequest:
+    """Ask for a mapping to the given schema, or for a proposal without one."""
 
-    Parameters
-    ----------
-    answer_file
-        The proposal or mapping, with no review.
-    config
-        The run's settings.
-    model
-        The domain schema's model and settings.
-    on_attached
-        Called with how the request carries the PDF, each time the PDF is attached.
-    pdf
-        The PDF.
-    plan
-        The step's plan.
-
-    Returns
-    -------
-    MappingAnswerFile | ProposalAnswerFile
-        The answer file with its review.
-
-    Raises
-    ------
-    RuntimeError
-        If a mapping's plan has no schema.
-    """
-
-    reviewed: MappingAnswerFile | ProposalAnswerFile
-    if isinstance(answer_file, ProposalAnswerFile):
-        proposal_review = await verify_proposal(
-            plan.pack,
-            answer=answer_file.answer,
-            config=config,
-            document=plan.document,
-            model=model,
-            on_attached=on_attached,
-            pdf=pdf,
-        )
-        reviewed = answer_file.model_copy(update={"verification": proposal_review})
-    else:
-        schema = plan.source.schema
-        if schema is None:
-            raise RuntimeError("a mapping needs the schema it maps")
-        mapping_review = await verify_mapping(
-            plan.pack,
-            answer=answer_file.answer,
-            config=config,
-            document=plan.document,
-            model=model,
-            on_attached=on_attached,
-            pdf=pdf,
-            schema=schema,
-        )
-        reviewed = answer_file.model_copy(update={"verification": mapping_review})
-    return reviewed
+    if schema is None:
+        return ProposalRequest(document=document, inputs=inputs, pack=pack)
+    return MappingRequest(document=document, inputs=inputs, pack=pack, schema=schema)
 
 
 def _same_notes(notes: SchemaNotesFile, *, plan: "SchemaPlan") -> bool:
     """Compare the whole selected result except the package stamp."""
 
-    if plan.asks_model or not plan._current:
+    if plan.asks_model or not (plan.saved is None or plan.answer.current):
         return False
     rebuilt = plan._notes()
     return notes == rebuilt.model_copy(
@@ -974,18 +721,15 @@ def _settings(config: Config) -> SchemaSettings:
 
 
 def _submissions(
-    folder: Path, *, mapping: bool, quiet: bool
+    request: SchemaRequest, *, folder: Path, quiet: bool
 ) -> dict[str, _Submission[_SchemaFile]]:
     """Open owned schema answers with independent producer and review records."""
 
     sources = {}
-    kind = _MAPPING_KIND if mapping else _PROPOSAL_KIND
     for path in publication._answer_paths(
-        folder=folder / SCHEMA_FOLDER_NAME, kind=kind
+        folder=folder / SCHEMA_FOLDER_NAME, kind=request.kind
     ):
-        saved = publication._page_result(
-            model_type=MappingAnswerFile if mapping else ProposalAnswerFile, path=path
-        )
+        saved = publication._page_result(model_type=request.file_type, path=path)
         if saved is None:
             if not quiet and publication.damaged(path):
                 warn(
@@ -1099,191 +843,51 @@ class SchemaPlan:
 
     Attributes
     ----------
-    document
-        The document, as ``document.json`` holds it.
-    inputs
-        What the answer depends on when its request carries the PDF: a proposal's
-        inputs, or a mapping's for a ``user`` or ``edited`` schema.
+    answer
+        The proposal's request, or the mapping's for a ``user`` or ``edited`` schema,
+        with its saved answer when one can be reused.
     notes
         The notes, when they are current and are used as they are, else ``None``.
-    pack
-        The document's evidence pack.
-    saved
-        The saved answer for ``inputs`` or ``text_inputs``, or ``None`` when the
-        model is to be asked or no mapping is needed.
     source
         The schema the step uses.
     verify
         Whether the domain schema's verifier is on.
     """
 
-    _request: _SchemaRequest
-    _sources: Mapping[str, _Submission[_SchemaFile]]
-    document: DocumentFile
+    answer: PlannedDocumentAnswer[SchemaRequest, _SchemaFile]
     notes: SchemaNotesFile | None
-    saved: _SchemaFile | None
     source: "SchemaSource"
     verify: bool
-    _review_key: str | None = None
-
-    def _check(
-        self, answer: MappingAnswer | ProposalAnswer, *, correction: bool
-    ) -> dict[SchemaCheckName, list[CheckFailure]]:
-        """Use printed text for proposals and the selected schema for mappings."""
-
-        if isinstance(answer, ProposalAnswer):
-            check = _correction_failures if correction else run_proposal_checks
-            return check(answer, document=self.document, printed=self.pack.printed)
-        schema = self.source.schema
-        if schema is None:
-            raise ValueError("Missing schema for a mapping.")
-        return run_mapping_checks(answer, document=self.document, schema=schema)
-
-    @property
-    def _current(self) -> bool:
-        """Check whether publication can reuse the selected file."""
-
-        if self.saved is None:
-            return not self.asks_answer
-        source = self._sources.get(self.saved.fingerprint)
-        return (
-            source is not None
-            and source.file == self.saved
-            and all(source.records)
-            and self._review_key in (None, self.saved.fingerprint)
-        )
 
     def _notes(self) -> SchemaNotesFile:
         """Build the kept destinations once for each checked set of inputs."""
 
         cache = publication._schema_notes()
-        key = prompt_hash(self.document, self.inputs, self.source, self.saved)
+        request = self.answer.request
+        key = prompt_hash(request.document, request.inputs, self.source, self.saved)
         if key not in cache:
-            cache[key] = _notes(self.saved, plan=self)
+            cache[key] = _notes(self)
         return cache[key]
 
-    def _plan_writes(self, folder: Path) -> None:
-        """Keep reviews with the saved producer, including text answers."""
-
-        if self.saved is None:
-            key = self._request._prompt(as_text=False, review=None)
-            kind = _PROPOSAL_KIND if self.source.schema is None else _MAPPING_KIND
-        else:
-            key, kind = self.saved.fingerprint, self.saved.kind
-        name = answer_file_name(fingerprint=key, kind=kind)
-        publication._plan_write(folder / SCHEMA_FOLDER_NAME / name)
-
-    def _publish_answer(self, folder: Path, *, fresh: bool = False) -> None:
+    def _publish_answer(self, output_folder: Path) -> None:
         """Publish only the selected submission, keeping equal bytes intact."""
 
         file = self.saved
         if file is None:
             return
-        name = answer_file_name(fingerprint=file.fingerprint, kind=file.kind)
-        path = folder / SCHEMA_FOLDER_NAME / name
-        # A new review can repeat the old verdict on a different request.
-        # Commit its own proof even if the reviewed bytes happen to match.
-        if fresh or not self._current:
-            if self._review_key is not None:
-                publication._schema_review(
-                    key=file.fingerprint, previous=self._review_key
-                )
-            save_answer(file, folder=path.parent, kind=file.kind)
+        folder, name = output_folder / SCHEMA_FOLDER_NAME, self.answer.name
+        if not self.answer.current:
+            self.answer._bind()
+            save_answer(file, folder=folder, kind=file.kind)
             logger.info("Domain schema: wrote {name}", name=name)
-        elif not publication._admit_answer(file=file, path=path):
+        elif not publication._admit_answer(file=file, path=folder / name):
             raise SchemaError(
                 "Cannot verify the selected schema answer."
             )._for_display()
         publication.select_outputs(
-            expected={f"{SCHEMA_FOLDER_NAME}/{name}": file.fingerprint}, folder=folder
+            expected={f"{SCHEMA_FOLDER_NAME}/{name}": file.fingerprint},
+            folder=output_folder,
         )
-
-    def _select(
-        self, *, exhausted: list[str], original: _SchemaFile
-    ) -> "SchemaPlan | None":
-        """Check the correction separately before deciding whether to ask again."""
-
-        def check(
-            *, answer: MappingAnswer | ProposalAnswer, attempts: int
-        ) -> list[SchemaCheckResult]:
-            """Check the correction against the same document and schema."""
-
-            return check_results(
-                attempts=attempts, failures=self._check(answer, correction=True)
-            )
-
-        def prompt(as_text: bool) -> str:
-            """Show the reviewer this answer with its current findings."""
-
-            shown = review_text(
-                original.answer, failures={c.name: c.failures for c in original.checks}
-            )
-            return self._request._prompt(as_text=as_text, review=shown)
-
-        retries = self.inputs.settings.check_retries
-        key, review = _matching_document_review(
-            check_retries=retries,
-            original=original,
-            prompt=prompt,
-            sources=self._sources,
-        )
-        selected = _select_answer(
-            check=check,
-            check_retries=retries,
-            checks=original.checks,
-            exhausted_strict=exhausted,
-            original=original,
-            review=review,
-        )
-        if selected is None:
-            return None
-        kept: _SchemaReview | None = None
-        if selected.verification is not None:
-            if isinstance(original, ProposalAnswerFile):
-                kept = PdfAnswerVerification[ProposalVerifierVerdict].model_validate(
-                    selected.verification
-                )
-            else:
-                kept = PdfAnswerVerification[MappingVerifierVerdict].model_validate(
-                    selected.verification
-                )
-        checks = original.checks
-        if kept is None or not kept.correction_applied:
-            checks = [SchemaCheckResult.model_validate(c) for c in selected.checks]
-        saved = original.model_copy(update={"checks": checks, "verification": kept})
-        return replace(self, _review_key=key if kept is not None else None, saved=saved)
-
-    def _stored(self) -> "SchemaPlan":
-        """Prefer a complete PDF or text submission over a pending review."""
-
-        pending = None
-        for as_text in (False, True):
-            key = self._request._prompt(as_text=as_text, review=None)
-            source = self._sources.get(key)
-            if source is None:
-                continue
-            file = source.file
-            producer = _matching_producer(source._producer, prompt_sha256=key)
-            if producer is None or file.inputs != (
-                self.text_inputs if as_text else self.inputs
-            ):
-                continue
-            checks = check_results(
-                attempts=file.attempts,
-                failures=mark_kept(
-                    failures=self._check(file.answer, correction=False),
-                    saved=file.checks,
-                ),
-            )
-            plan = self._select(
-                exhausted=producer.exhausted_strict,
-                original=file.model_copy(update={"checks": checks}),
-            )
-            if plan is not None:
-                if not plan.asks_model:
-                    return plan
-                pending = pending or plan
-        return pending or self
 
     @property
     def asks_answer(self) -> bool:
@@ -1293,13 +897,7 @@ class SchemaPlan:
         to give: the outline has no sections and the reading flow has no units.
         """
 
-        if self.notes is not None or self.saved is not None:
-            return False
-        return (
-            self.source.kind == "proposed"
-            or bool(self.document.outline.nodes)
-            or bool(self.document.units)
-        )
+        return self.saved is None and self.answer.request.needed
 
     @property
     def asks_model(self) -> bool:
@@ -1309,10 +907,35 @@ class SchemaPlan:
         are reviewed.
         """
 
-        if self.asks_answer:
-            return True
-        return (
-            self.verify and self.saved is not None and self.saved.verification is None
+        return self.answer.request.needed and self.answer.pending(verify=self.verify)
+
+    @property
+    def document(self) -> DocumentFile:
+        """The document, as ``document.json`` holds it."""
+
+        return self.answer.request.document
+
+    def estimate(self, config: Config) -> StepEstimate:
+        """Estimate the request the step expects to make, or the review it is due.
+
+        Parameters
+        ----------
+        config
+            The run's settings.
+
+        Returns
+        -------
+        StepEstimate
+            The step's estimate: a proposal or mapping with no saved answer, its
+            review while the verifier is on, or nothing.
+        """
+
+        return estimate_schema(
+            config=config,
+            kind="proposal" if self.source.kind == "proposed" else "mapping",
+            size=self.answer.size(answered=not self.asks_answer)
+            if self.asks_model
+            else None,
         )
 
     @property
@@ -1324,31 +947,16 @@ class SchemaPlan:
         return self._notes()
 
     @property
-    def inputs(self) -> MappingInputs | ProposalInputs:
-        """Return the inputs for the PDF form."""
-
-        return self._request.inputs
-
-    @property
-    def pack(self) -> EvidencePack:
-        """Return the printed evidence used for both agents."""
-
-        return self._request.pack
-
-    @property
     def reused(self) -> bool:
         """Whether the notes, and for a proposal its file, are used as they are."""
 
         return self.notes is not None
 
     @property
-    def text_inputs(self) -> MappingInputs | ProposalInputs:
-        """What the answer depends on when its request carries the document's text.
+    def saved(self) -> _SchemaFile | None:
+        """The saved answer, or ``None`` when it is to be asked for or not needed."""
 
-        The text form carries the same text with no PDF, so only the PDF differs.
-        """
-
-        return self.inputs.model_copy(update={"pdf_sha256": None})
+        return self.answer.saved
 
 
 @dataclass(frozen=True)
@@ -1456,10 +1064,19 @@ async def make_schema(
     if asked:
         if model is None:
             raise RuntimeError("the domain schema's request needs a model")
-        plan = await _ask(
-            plan, config=config, model=model, on_attached=on_attached, pdf=pdf
+        answer = await plan.answer.write(
+            ask=ask_proposer if plan.source.kind == "proposed" else ask_mapper,
+            config=config,
+            folder=output_folder / SCHEMA_FOLDER_NAME,
+            model=model,
+            on_attached=on_attached,
+            pdf=pdf,
+            verify=plan.verify,
         )
-    plan._publish_answer(output_folder, fresh=asked)
+        plan = replace(plan, answer=answer)
+        logger.info("Domain schema: wrote {name}", name=answer.name)
+    else:
+        plan._publish_answer(output_folder)
     # Use the kept answer for both the editable file and the destinations.
     # The earlier estimate may have used the original before its review.
     notes = plan._notes()
@@ -1515,12 +1132,11 @@ def plan_schema(
     notes = None if config.overwrite else _saved_notes(output_folder, quiet=quiet)
     if notes is not None and source.sha256 == canonical_sha256(notes.domain_schema):
         source = replace(source, schema=notes.domain_schema)
-    plan = _checked(
-        document,
+    plan = _plan(
+        _request(document, inputs=inputs, pack=pack, schema=source.schema),
         folder=output_folder,
         overwrite=config.overwrite,
         quiet=quiet,
-        request=_SchemaRequest(inputs=inputs, pack=pack, schema=source.schema),
         source=source,
         verify=config.verify_schema,
     )
