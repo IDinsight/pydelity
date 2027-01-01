@@ -521,7 +521,7 @@ Results on 2026-12-31, run from the repository root:
 
 ### DEV-007 — Read a page-break verdict one way
 
-`Status`: `PENDING` `Depends On`: `DEV-004`, `DEV-005` `Acceptance`: `AC-009`,
+`Status`: `DONE` `Depends On`: `DEV-004`, `DEV-005` `Acceptance`: `AC-009`,
 `AC-011`, `AC-013`, `AC-015`, `AC-016`, `AC-021`, `AC-022`
 
 **Goal**
@@ -557,11 +557,70 @@ must trace to one of the four rules. Run each rule on fresh and saved answers,
 before and after retries run out, with both `keep_page_furniture` settings and
 links in different orders. `just lint-python`.
 
+Results on 2026-12-31, run from the repository root:
+
+- `compare.py behavior` covered 1,001 tests and cases, 2,683 public calls,
+  12,642 requests, 81,018 files and 843 loaded folders. It found differences in
+  27 cases, all in the new set `test_a_page_break_rule`, and none elsewhere.
+- That set runs 17 verdicts in four ways: corrected on a retry, kept when
+  retries run out, kept with the verifier on, and decided by the arbiter. Each
+  runs as listed with `keep_page_furniture` off, then in reverse order with it
+  on, and reruns both unchanged.
+- The 27 cases come from eight verdicts, and each traces to a rule:
+  - A marker with only a row, and furniture before or after the break, now fail.
+    The judge or arbiter is asked again until the value is corrected or retries
+    run out.
+  - Competing links, within a field, across fields or with an unknown box, are
+    skipped and listed.
+  - A pair filed in both fields applies once, with no issue for the other entry.
+  - A pair repeated in a field appears once in the joiner's prompt.
+- For 6,000 random verdicts, every difference from 0.11.0 traced to a rule in a
+  separate reading of them. Every value that passed the strict checks applied,
+  and every skipped link or marker had a strict failure.
+- The working copy resumed 51 folders saved by 0.11.0. Only verdicts with a row
+  alone or a furniture link were asked for again, plus any chain whose prompt
+  had listed a box twice. The estimate gave each request first, failures that
+  had run out of retries stayed settled, and a further rerun sent nothing.
+- All 25 mistakes planted in the changed code were caught by the random
+  verdicts, and an unchanged copy passed. The existing tests in `verifying` and
+  `assembling` caught three.
+- The JSON schemas of all models are the same as before this step.
+- `compare.py resources`: page passes, renders and timings are as after
+  `DEV-006`. For 20 blank pages, first run 3.14 s, unchanged rerun 1.67 s,
+  `load` 0.21 s.
+- `compare.py code`: 58,078 code lines against 58,066 after `DEV-006`. Private
+  names imported across modules rose from 399 to 402. The other measures are
+  unchanged.
+- The full suite gave 728 passed, and 124 doctests passed with 1 skipped. No
+  existing test broke. Ruff, ty and interrogate passed from `.venv`, since the
+  sandbox still blocks `just lint-python`.
+
 **Implementation Notes**
 
-The only step meant to change results. In real use it can send extra requests
-for answers that newly fail. A saved 0.11.0 answer that now fails is asked for
-again.
+- The only step meant to change results. In real use it can send extra requests
+  for answers that newly fail. A saved 0.11.0 answer that now fails is asked for
+  again.
+- `_box_links` in `verifying/validators.py` reads both fields of a verdict
+  together and says which links apply. `_marker_place_problem` says whether a
+  marker is on an item or cell that exists. The checks and assembly use both.
+- `verification.py`, `verifying/llm.py`, `assembly.py` and `replay.py` needed no
+  change. They already call `run_checks` and `apply_verdict`, and runs and
+  estimates already share `plan_breaks`.
+- Assumption: every box a verdict names counts as a competitor, also one that
+  the other page doesn't have or that is page furniture. So
+  `c01 to c01, c01 to c09` joins nothing when `c09` doesn't exist.
+- A failure that 0.11.0 already found keeps its name and wording, so saved
+  answers that had it are not asked for again.
+- The comparison tool has a new `--accept` option. It keeps the 2,222 reviewed
+  differences in the git-ignored `accepted.json`. Later steps report only a new
+  difference, or an accepted one that is gone.
+- For Tester: the existing tests missed 22 of the 25 planted mistakes, so they
+  barely cover the four rules. Cover each rule in the checks and in assembly,
+  with links in both orders and both `keep_page_furniture` settings.
+- For Documenter: `guides/assembly.md` lists the values assembly skips, without
+  competing links. `guides/page-breaks.md` describes `mismatched_boxes` without
+  the page furniture rule. The generated `reference/page-break-checks.md` has
+  the earlier wording of `ids`, `furniture` and `markers`.
 
 ### DEV-008 — Decide survey and page work once
 

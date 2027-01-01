@@ -5,11 +5,15 @@ page files of the two pages. Every item, entry and container it names is on the 
 it names, ``continues`` agrees with the pieces, no item ends or starts two pieces,
 each join fits the kinds of the items it joins and sets only the fields it uses, each
 piece joins items of one role, no text carries on into a list entry with its own
-marker, a new list entry's level change fits the entry before it, no piece ends or
-starts in page furniture, and repeated items precede their continuation and agree
+marker, a new list entry's level change fits the entry before it, no piece or box in
+two forms is page furniture, and repeated items precede their continuation and agree
 with earlier content. Repeated header rows and markers match printed
 text. Each caption link joins a caption on one page to tables or figures on the
 other. New and strict failures go back to the model while retries remain.
+
+Assembly reads continuation markers and links between boxes with the same functions as
+the checks here. It applies each one that passes, and it skips only the values that
+cannot apply when a verdict still fails.
 
 The hint compares the verdict with the survey's start markers, text that marks where
 a new unit of content starts. A piece whose start on the later page begins with one
@@ -72,6 +76,7 @@ from pydelity.verifying.schemas import (
     CaptionLink,
     ContinuationMarker,
     ContinuingCell,
+    ContinuingContainer,
     ContinuingPiece,
     Join,
     MismatchedBox,
@@ -145,8 +150,12 @@ _SIDES: dict[str, tuple[str, Literal["after", "before"]]] = {
 # The joins that continue a table.
 _TABLE_JOINS: tuple[Join, ...] = ("append_rows", "merge_split_row")
 
-# What a box in two forms is on one page: a table item or a container.
-type _BoxForm = Literal["container", "table"]
+# The fields of a verdict that link a box on one page with a box on the other.
+type _BoxField = Literal["containers", "mismatched_boxes"]
+
+# What an ID in `_BoxField` names on its page: a container, a table item that is page
+# furniture, or any other table item.
+type _BoxForm = Literal["container", "furniture", "table"]
 
 # A check on one piece for one join, after the checks every join gets.
 type _JoinRule = Callable[[_Piece], list[CheckFailure]]
@@ -179,6 +188,84 @@ type Check = Callable[[BreakVerdict, PageFile, PageFile], list[CheckFailure]]
 type Hint = Callable[
     [BreakVerdict, PageFile, PageFile, BreakContext], list[CheckFailure]
 ]
+
+
+@dataclass(frozen=True, kw_only=True)
+class _BoxEnd:
+    """One side of a link between two boxes, read from the page it is named for.
+
+    Attributes
+    ----------
+    form
+        What the ID names on the page, or ``None`` when that is not a table item or a
+        container.
+    id
+        The ID.
+    page
+        The page file of that page.
+    partners
+        Every ID that ``containers`` and ``mismatched_boxes`` link this one with on the
+        other page, once each, in the order the verdict names them. Each name counts,
+        also one that the other page does not have.
+    side
+        Which page of the break it is.
+    """
+
+    form: _BoxForm | None
+    id: str
+    page: PageFile
+    partners: tuple[str, ...]
+    side: _Side
+
+
+@dataclass(frozen=True, kw_only=True)
+class _BoxLink:
+    """One entry of ``containers`` or ``mismatched_boxes``.
+
+    Attributes
+    ----------
+    earlier
+        The box on the page before the break.
+    field
+        The field that gives the link.
+    later
+        The box on the page after the break.
+    position
+        The entry's position in its field, from 0.
+    """
+
+    earlier: _BoxEnd
+    field: _BoxField
+    later: _BoxEnd
+    position: int
+
+    @property
+    def applies(self) -> bool:
+        """Whether assembly can join the two boxes.
+
+        Two containers can join from either field, and a table with a container only
+        from ``mismatched_boxes``. When an ID is linked with several boxes, none of its
+        links apply, since nothing but their order could choose between them.
+        """
+
+        if any(len(end.partners) > 1 for end in self.ends):
+            return False
+        forms = {end.form for end in self.ends}
+        return forms == {"container"} or (
+            self.field == "mismatched_boxes" and forms == {"container", "table"}
+        )
+
+    @property
+    def ends(self) -> tuple[_BoxEnd, _BoxEnd]:
+        """The earlier box, then the later one."""
+
+        return self.earlier, self.later
+
+    @property
+    def ids(self) -> tuple[str, str]:
+        """The earlier box's ID, then the later one's."""
+
+        return self.earlier.id, self.later.id
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -394,44 +481,41 @@ def _box_duplicates(
     ]
 
 
-def _box_form(box_id: str, page: PageFile) -> _BoxForm | None:
-    """Tell whether an ID names a table item or a container on a page.
+def _box_forms(page: PageFile) -> dict[str, _BoxForm | None]:
+    """Tell what each ID on a page is, as one side of a link between two boxes.
 
     Parameters
     ----------
-    box_id
-        The ID.
     page
         The page file.
 
     Returns
     -------
-    _BoxForm | None
-        ``table`` for a table item, ``container`` for a container, and ``None`` for
-        an item of another kind or an ID the page does not have.
+    dict[str, _BoxForm | None]
+        The form of each container and item, with ``None`` for an item that is not a
+        table.
     """
 
-    item = _items(page).get(box_id)
-    if item is not None:
-        return "table" if item.kind == ItemKind.TABLE else None
-    if any(container.id == box_id for container in page.containers):
-        return "container"
-    return None
+    forms: dict[str, _BoxForm | None] = {
+        container.id: "container" for container in page.containers
+    }
+    for item in page.items:
+        if item.kind != ItemKind.TABLE:
+            forms[item.id] = None
+        elif item.role == ItemRole.ARTIFACT:
+            forms[item.id] = "furniture"
+        else:
+            forms[item.id] = "table"
+    return forms
 
 
-def _box_issue(
-    box: MismatchedBox, *, earlier: PageFile, later: PageFile, verdict: _VerdictName
-) -> ReviewIssue:
+def _box_issue(link: _BoxLink, *, verdict: _VerdictName) -> ReviewIssue:
     """Turn a box in two forms into a review issue.
 
     Parameters
     ----------
-    box
+    link
         The box, as a verdict records it.
-    earlier
-        The page file of the page before the break.
-    later
-        The page file of the page after the break.
     verdict
         Which verdict records it.
 
@@ -442,40 +526,32 @@ def _box_issue(
         table as its item when exactly one of the two IDs is a table item.
     """
 
-    earlier_number, later_number = earlier.page_index + 1, later.page_index + 1
-    earlier_form = _box_form(box.earlier, earlier)
-    later_form = _box_form(box.later, later)
-    table: str | None = None
-    if earlier_form == "table" and later_form != "table":
-        table = box.earlier
-        named = (
-            f"the table {box.earlier} on page {earlier_number} and the container "
-            f"{box.later} on page {later_number} are one box"
-        )
-    elif later_form == "table" and earlier_form != "table":
-        table = box.later
-        named = (
-            f"the container {box.earlier} on page {earlier_number} and the table "
-            f"{box.later} on page {later_number} are one box"
-        )
-    else:
-        named = (
-            f"{box.earlier} on page {earlier_number} and {box.later} on page "
-            f"{later_number} are recorded as one box"
-        )
+    tables = [end for end in link.ends if end.form in ("furniture", "table")]
+    table = tables[0] if len(tables) == 1 else None
+    earlier, later = (
+        ("" if table is None else "the table " if end is table else "the container ")
+        + f"{end.id} on page {end.page.page_index + 1}"
+        for end in link.ends
+    )
+    page_index = link.earlier.page.page_index
     message = (
-        f"{_pages(earlier.page_index)}: box_forms_differ: {named} that page "
-        "extraction gave a different form on each page, so no join links its content."
+        f"{_pages(page_index)}: box_forms_differ: {earlier} and {later} are "
+        f"{'recorded as ' if table is None else ''}one box that page extraction gave "
+        "a different form on each page, so no join links its content."
     )
     if verdict == "verifier":
         message += " Only the second judgment records it."
     return ReviewIssue(
         check="box_forms_differ",
-        details={"earlier": box.earlier, "later": box.later, "verdict": verdict},
-        item_id=table,
+        details={
+            "earlier": link.earlier.id,
+            "later": link.later.id,
+            "verdict": verdict,
+        },
+        item_id=None if table is None else table.id,
         left_because=None,
         message=message,
-        page_index=earlier.page_index,
+        page_index=page_index,
         step="page_breaks",
     )
 
@@ -508,20 +584,22 @@ def _box_issues(
         verdict lacks.
     """
 
-    listed: list[tuple[MismatchedBox, _VerdictName]] = [
-        (box, "kept") for box in verdict.mismatched_boxes
-    ]
+    def recorded(source: BreakVerdict) -> list[_BoxLink]:
+        """List the boxes one verdict gives in two forms."""
+
+        links = _box_links(source, earlier=earlier, later=later)
+        return [link for link in links if link.field == "mismatched_boxes"]
+
+    boxes = recorded(verdict)
+    issues = [_box_issue(box, verdict="kept") for box in boxes]
     if verification is not None:
-        kept = {(box.earlier, box.later) for box in verdict.mismatched_boxes}
-        listed += [
-            (box, "verifier")
-            for box in verification.verdict.mismatched_boxes
-            if (box.earlier, box.later) not in kept
+        kept = {box.ids for box in boxes}
+        issues += [
+            _box_issue(box, verdict="verifier")
+            for box in recorded(verification.verdict)
+            if box.ids not in kept
         ]
-    return [
-        _box_issue(box, earlier=earlier, later=later, verdict=name)
-        for box, name in listed
-    ]
+    return issues
 
 
 def _box_key(box_id: str, page: PageFile) -> str:
@@ -541,6 +619,66 @@ def _box_key(box_id: str, page: PageFile) -> str:
     """
 
     return "item" if box_id in _items(page) else "container"
+
+
+def _box_links(
+    verdict: BreakVerdict, *, earlier: PageFile, later: PageFile
+) -> list[_BoxLink]:
+    """Read every link a verdict gives between boxes, for the checks and assembly.
+
+    Parameters
+    ----------
+    verdict
+        The verdict.
+    earlier
+        The page file of the page before the break.
+    later
+        The page file of the page after the break.
+
+    Returns
+    -------
+    list[_BoxLink]
+        One link per entry of ``containers``, then of ``mismatched_boxes``, in order,
+        with repeated and wrong entries included.
+    """
+
+    named: list[tuple[_BoxField, int, ContinuingContainer | MismatchedBox]] = [
+        ("containers", position, pair)
+        for position, pair in enumerate(verdict.containers)
+    ]
+    named += [
+        ("mismatched_boxes", position, pair)
+        for position, pair in enumerate(verdict.mismatched_boxes)
+    ]
+    # A dictionary keeps each partner once, in the order the verdict names them.
+    before: dict[str, dict[str, None]] = {}
+    after: dict[str, dict[str, None]] = {}
+    for _, _, pair in named:
+        before.setdefault(pair.earlier, {})[pair.later] = None
+        after.setdefault(pair.later, {})[pair.earlier] = None
+
+    earlier_forms, later_forms = _box_forms(earlier), _box_forms(later)
+    return [
+        _BoxLink(
+            earlier=_BoxEnd(
+                form=earlier_forms.get(pair.earlier),
+                id=pair.earlier,
+                page=earlier,
+                partners=tuple(before[pair.earlier]),
+                side="earlier",
+            ),
+            field=field,
+            later=_BoxEnd(
+                form=later_forms.get(pair.later),
+                id=pair.later,
+                page=later,
+                partners=tuple(after[pair.later]),
+                side="later",
+            ),
+            position=position,
+        )
+        for field, position, pair in named
+    ]
 
 
 def _caption_link_differences(
@@ -821,45 +959,34 @@ def _cell_join_values(
     ]
 
 
-def _container_id_problems(
-    verdict: BreakVerdict, *, earlier: PageFile, later: PageFile
-) -> list[CheckFailure]:
+def _container_id_problems(links: Sequence[_BoxLink]) -> list[CheckFailure]:
     """Check that each continuing container is on the page it is named for.
 
     Parameters
     ----------
-    verdict
-        The verdict.
-    earlier
-        The page file of the page before the break.
-    later
-        The page file of the page after the break.
+    links
+        The verdict's links between boxes, from `_box_links`.
 
     Returns
     -------
     list[CheckFailure]
-        An ``ids`` failure for each container ID the page it is named for does not
-        have.
+        An ``ids`` failure for each ID in ``containers`` that is not a container on
+        the page it is named for, the earlier page's first.
     """
 
-    failures = []
-    for page, side, ids in (
-        (earlier, "earlier", [container.earlier for container in verdict.containers]),
-        (later, "later", [container.later for container in verdict.containers]),
-    ):
-        known = {container.id for container in page.containers}
-        failures += [
-            _failure(
-                "ids",
-                f"containers names {container}, which is not a container on the "
-                f"{side} page",
-                details={"container": container},
-                page=page,
-            )
-            for container in ids
-            if container not in known
-        ]
-    return failures
+    pairs = [link.ends for link in links if link.field == "containers"]
+    return [
+        _failure(
+            "ids",
+            f"containers names {end.id}, which is not a container on the {end.side} "
+            "page",
+            details={"container": end.id},
+            page=end.page,
+        )
+        for ends in zip(*pairs, strict=True)
+        for end in ends
+        if end.form != "container"
+    ]
 
 
 def _continue_entry_problems(piece: _Piece) -> list[CheckFailure]:
@@ -2185,7 +2312,7 @@ def _marked_entry_problem(piece: _Piece) -> CheckFailure | None:
 
 
 def _marker_carrier(marker: ContinuationMarker, item: Item | None) -> str | None:
-    """Find the text of the item, row or cell that carries a continuation marker.
+    """Find the text of the item or cell that carries a continuation marker.
 
     Parameters
     ----------
@@ -2197,25 +2324,16 @@ def _marker_carrier(marker: ContinuationMarker, item: Item | None) -> str | None
     Returns
     -------
     str | None
-        The cell's text when the marker names a cell, the row's cell texts joined
-        when it names only a row, and otherwise the item's printed text. ``None``
-        when the item, row or cell is missing.
+        The cell's text when the marker names a cell, and otherwise the item's printed
+        text. ``None`` when the marker is not on an item or cell that exists.
     """
 
-    if item is None:
+    if item is None or _marker_place_problem(marker, item) is not None:
         return None
-    if marker.row is None:
-        return _printed_text(item) if marker.cell is None else None
-
     rows = _table_rows(item)
-    if rows is None or not 0 <= marker.row < len(rows):
-        return None
-    cells = rows[marker.row]
-    if marker.cell is None:
-        return _row_text(cells)
-    if not 0 <= marker.cell < len(cells):
-        return None
-    return cells[marker.cell].text or ""
+    if rows is None or marker.row is None or marker.cell is None:
+        return _printed_text(item)
+    return rows[marker.row][marker.cell].text or ""
 
 
 def _marker_details(marker: ContinuationMarker) -> dict[str, object]:
@@ -2236,7 +2354,7 @@ def _marker_details(marker: ContinuationMarker) -> dict[str, object]:
 
 
 def _marker_id_problems(piece: _Piece) -> list[CheckFailure]:
-    """Check that each of a piece's markers is on an item, row and cell that exist.
+    """Check that each of a piece's markers is on an item or cell that exists.
 
     Parameters
     ----------
@@ -2247,8 +2365,8 @@ def _marker_id_problems(piece: _Piece) -> list[CheckFailure]:
     -------
     list[CheckFailure]
         An ``ids`` failure for each marker whose item is not on the later page,
-        whose row or cell the item's table does not have, or that names a cell
-        without a row.
+        whose cell the item's table does not have, or that names a row without a
+        cell or a cell without a row.
     """
 
     failures = []
@@ -2295,6 +2413,9 @@ def _marker_place_problem(
 ) -> _Reason | None:
     """Say what is wrong with where a continuation marker is.
 
+    A marker is on an item, with no row and no cell, or on a cell, with both. The
+    checks and assembly both use this, so assembly places every marker that passes.
+
     Parameters
     ----------
     marker
@@ -2305,38 +2426,33 @@ def _marker_place_problem(
     Returns
     -------
     _Reason | None
-        Why the item, row or cell the marker names does not exist, or ``None`` when
-        it does.
+        Why the marker is not on an item or cell that exists, or ``None`` when it is.
     """
 
-    if item is None:
-        return _Reason(
-            condition="marker_item",
-            message=f"{marker.item} is not an item on the later page",
-        )
-    if marker.row is None:
-        return (
-            None
-            if marker.cell is None
-            else _Reason(
-                condition="missing_marker_row",
-                message="the marker gives a cell and no row",
-            )
-        )
-
     rows = _table_rows(item)
-    if rows is None:
-        return _Reason(condition="marker_table", message=f"{item.id} has no table rows")
-    if not 0 <= marker.row < len(rows):
-        return _Reason(
-            condition="marker_row", message=f"{item.id} has no row {marker.row}"
-        )
-    if marker.cell is not None and not 0 <= marker.cell < len(rows[marker.row]):
-        return _Reason(
-            condition="marker_cell",
-            message=f"row {marker.row} of {item.id} has no cell {marker.cell}",
-        )
-    return None
+    if item is None:
+        condition = "marker_item"
+        message = f"{marker.item} is not an item on the later page"
+    elif marker.row is None and marker.cell is None:
+        return None
+    elif marker.row is None:
+        condition = "missing_marker_row"
+        message = "the marker gives a cell and no row"
+    elif rows is None:
+        condition = "marker_table"
+        message = f"{item.id} has no table rows"
+    elif not 0 <= marker.row < len(rows):
+        condition = "marker_row"
+        message = f"{item.id} has no row {marker.row}"
+    elif marker.cell is None:
+        condition = "missing_marker_cell"
+        message = "the marker gives a row and no cell"
+    elif not 0 <= marker.cell < len(rows[marker.row]):
+        condition = "marker_cell"
+        message = f"row {marker.row} of {item.id} has no cell {marker.cell}"
+    else:
+        return None
+    return _Reason(condition=condition, message=message)
 
 
 def _merge_split_row_problems(piece: _Piece) -> list[CheckFailure]:
@@ -2389,19 +2505,13 @@ def _merge_split_row_problems(piece: _Piece) -> list[CheckFailure]:
     return failures + _cell_join_problems(piece, cells=rows[count], row=count)
 
 
-def _mismatched_box_problems(
-    verdict: BreakVerdict, *, earlier: PageFile, later: PageFile
-) -> list[CheckFailure]:
+def _mismatched_box_problems(links: Sequence[_BoxLink]) -> list[CheckFailure]:
     """Check that each box in two forms names a table item and a container.
 
     Parameters
     ----------
-    verdict
-        The verdict.
-    earlier
-        The page file of the page before the break.
-    later
-        The page file of the page after the break.
+    links
+        The verdict's links between boxes, from `_box_links`.
 
     Returns
     -------
@@ -2412,42 +2522,39 @@ def _mismatched_box_problems(
     """
 
     failures = []
-    for box in verdict.mismatched_boxes:
-        forms = []
-        for page, side, box_id in (
-            (earlier, "earlier", box.earlier),
-            (later, "later", box.later),
-        ):
-            form = _box_form(box_id, page)
-            forms.append(form)
-            if form is None:
-                failures.append(
-                    _failure(
-                        check="ids",
-                        condition="unknown_box",
-                        details={_box_key(box_id, page): box_id},
-                        message=f"mismatched_boxes names {box_id}, which is not a "
-                        f"table item or a container on the {side} page",
-                        page=page,
-                    )
-                )
-        if forms[0] is None or forms[0] != forms[1]:
+    for link in links:
+        if link.field != "mismatched_boxes":
+            continue
+        unknown = [end for end in link.ends if end.form is None]
+        failures += [
+            _failure(
+                check="ids",
+                condition="unknown_box",
+                details={_box_key(end.id, end.page): end.id},
+                message=f"mismatched_boxes names {end.id}, which is not a table item "
+                f"or a container on the {end.side} page",
+                page=end.page,
+            )
+            for end in unknown
+        ]
+        containers = [end.form == "container" for end in link.ends]
+        if unknown or containers[0] != containers[1]:
             continue
         same = (
-            "tables. A table on both pages carries on as a piece"
-            if forms[0] == "table"
-            else "containers. A box that is a container on both pages goes in "
-            "containers"
+            "containers. A box that is a container on both pages goes in containers"
+            if containers[0]
+            else "tables. A table on both pages carries on as a piece"
         )
+        earlier = link.earlier
         failures.append(
             _failure(
                 check="ids",
                 condition="box_form",
-                details={_box_key(box.earlier, earlier): box.earlier},
-                message=f"mismatched_boxes pairs {box.earlier} and {box.later}, which "
-                f"are both {same}. An entry pairs a table item on one page with a "
-                "container on the other",
-                page=earlier,
+                details={_box_key(earlier.id, earlier.page): earlier.id},
+                message=f"mismatched_boxes pairs {earlier.id} and {link.later.id}, "
+                f"which are both {same}. An entry pairs a table item on one page with "
+                "a container on the other",
+                page=earlier.page,
             )
         )
     return failures
@@ -3573,7 +3680,7 @@ def check_duplicates(
 def check_furniture(
     verdict: BreakVerdict, earlier: PageFile, later: PageFile
 ) -> list[CheckFailure]:
-    """Check that no piece ends or starts in page furniture.
+    """Check that no piece or box in two forms carries page furniture on.
 
     Parameters
     ----------
@@ -3587,10 +3694,12 @@ def check_furniture(
     Returns
     -------
     list[CheckFailure]
-        A failure for each end in an item with role ``artifact``.
+        A failure for each end of a piece in an item with role ``artifact``, then one
+        for each table with that role that ``mismatched_boxes`` pairs with a
+        container.
     """
 
-    return [
+    failures = [
         _failure(
             "furniture",
             f"{piece.name} {verb} in {item.id}, which is page furniture (role "
@@ -3604,6 +3713,22 @@ def check_furniture(
             (piece.start, later, "starts"),
         )
         if item is not None and item.role == ItemRole.ARTIFACT
+    ]
+    links = _box_links(verdict, earlier=earlier, later=later)
+    return failures + [
+        _failure(
+            check="furniture",
+            condition="furniture_box",
+            details={"item": end.id},
+            message=f"mismatched_boxes names {end.id}, which is page furniture (role "
+            "artifact). Page furniture does not continue across a break",
+            page=end.page,
+        )
+        for link in links
+        if link.field == "mismatched_boxes"
+        and {end.form for end in link.ends} == {"container", "furniture"}
+        for end in link.ends
+        if end.form == "furniture"
     ]
 
 
@@ -3651,9 +3776,9 @@ def check_ids(
 
     Ends and earlier containers are on the earlier page. Starts, later containers,
     repeated items and the items carrying markers are on the later page. Each entry
-    belongs to the item named with it, and each marker's row and cell exist in its
-    item's table. Each box in two forms names a table item or a container on each
-    page, one of each.
+    belongs to the item named with it. Each marker is on an item, or on a cell of its
+    item's table, which takes both a row and a cell. Each box in two forms names a
+    table item or a container on each page, one of each.
 
     Parameters
     ----------
@@ -3668,8 +3793,8 @@ def check_ids(
     -------
     list[CheckFailure]
         A failure for each item, entry, container, row or cell that does not exist
-        where the verdict puts it, and for each box in two forms that does not pair
-        a table item with a container.
+        where the verdict puts it, for each marker with only a row or only a cell, and
+        for each box in two forms that does not pair a table item with a container.
     """
 
     failures = []
@@ -3677,11 +3802,8 @@ def check_ids(
         failures += _end_id_problems(piece)
         failures += _repeated_id_problems(piece)
         failures += _marker_id_problems(piece)
-    return (
-        failures
-        + _container_id_problems(verdict, earlier=earlier, later=later)
-        + _mismatched_box_problems(verdict, earlier=earlier, later=later)
-    )
+    links = _box_links(verdict, earlier=earlier, later=later)
+    return failures + _container_id_problems(links) + _mismatched_box_problems(links)
 
 
 def check_joins(
@@ -3761,8 +3883,8 @@ def check_markers(
     -------
     list[CheckFailure]
         A failure for each marker whose comparison form is not in the comparison
-        form of its cell, row or item. Markers whose item, row or cell is missing
-        are left to the ``ids`` check.
+        form of its cell or item. Markers that are not on an item or cell that
+        exists are left to the ``ids`` check.
     """
 
     failures = []

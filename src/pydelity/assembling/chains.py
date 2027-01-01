@@ -37,7 +37,7 @@ from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import cached_property
-from typing import Literal, NamedTuple
+from typing import NamedTuple
 
 # Package Library
 from pydelity.assembling.schemas import (
@@ -89,15 +89,17 @@ from pydelity.verifying.schemas import (
     ContinuationMarker,
     ContinuingCell,
     ContinuingPiece,
-    MismatchedBox,
     TextJoin,
     _repeats_after_start,
 )
 from pydelity.verifying.validators import (
     _JOIN_END_KINDS,
     _JOIN_START_KINDS,
+    _box_links,
+    _BoxLink,
     _earlier_cell_problem,
     _entry_end_message,
+    _marker_place_problem,
     _repeat_matches,
 )
 
@@ -114,10 +116,6 @@ _ROW_FORM = re.compile(r"(?P<item>[^/]+)/r(?P<row>\d+)(?:/c(?P<cell>\d+))?")
 
 # What goes between two joined texts for each separator.
 _SEPARATORS = {"newline": "\n", "no_space": "", "space": " "}
-
-# What an ID in ``mismatched_boxes`` names on its page: a table item, a container,
-# or a table item that is page furniture.
-type _BoxForm = Literal["table", "container", "furniture"]
 
 
 class _Ancestry:
@@ -554,6 +552,42 @@ def _answer_unit(
     )
 
 
+def _applicable_boxes(
+    verdict: BreakVerdict, *, pages: _BreakPages
+) -> tuple[list[tuple[str, str]], list[tuple[str, str]], list[ReviewIssue]]:
+    """Join each pair of boxes once, and list every link that cannot apply.
+
+    Parameters
+    ----------
+    verdict
+        The effective verdict.
+    pages
+        The break's pages.
+
+    Returns
+    -------
+    tuple[list[tuple[str, str]], list[tuple[str, str]], list[ReviewIssue]]
+        Each box in two forms as its table item's ID and its container's ID; each pair
+        of containers to merge, from either field; and an issue for each entry
+        assembly skips. An entry whose pair applies from another entry has none.
+    """
+
+    links = _box_links(verdict, earlier=pages.earlier, later=pages.later)
+    applied = {link.ids: link for link in links if link.applies}
+    boxes, containers = [], []
+    for (earlier, later), link in applied.items():
+        if link.earlier.form == link.later.form:
+            containers.append((earlier, later))
+        elif link.earlier.form == "table":
+            boxes.append((earlier, later))
+        else:
+            boxes.append((later, earlier))
+    issues = [
+        _box_problem(link, pages=pages) for link in links if link.ids not in applied
+    ]
+    return boxes, containers, issues
+
+
 def _applicable_pieces(
     verdict: BreakVerdict, *, pages: _BreakPages
 ) -> tuple[list[tuple[int, ContinuingPiece]], list[ReviewIssue]]:
@@ -665,131 +699,62 @@ def _atoms_text(label: str, atoms: Iterable["Reference"]) -> str | None:
     return f"{label} {named}" + (f" and {rest} more" if rest > 0 else "")
 
 
-def _box_form(
-    box_id: str, *, page: PageFile, items: Mapping[str, Item]
-) -> _BoxForm | None:
-    """Tell what an ID in ``mismatched_boxes`` names on its page.
+def _box_problem(link: _BoxLink, *, pages: _BreakPages) -> ReviewIssue:
+    """Say why assembly skips a link between two boxes.
 
     Parameters
     ----------
-    box_id
-        The ID.
-    page
-        The page file it is named for.
-    items
-        The page's items by ID.
-
-    Returns
-    -------
-    _BoxForm | None
-        ``table``, ``container`` or ``furniture`` for a table item that is page
-        furniture, and ``None`` for an item of another kind or an ID the page does not
-        have.
-    """
-
-    item = items.get(box_id)
-    if item is not None:
-        if item.kind != ItemKind.TABLE:
-            return None
-        return "furniture" if item.role == ItemRole.ARTIFACT else "table"
-    if any(container.id == box_id for container in page.containers):
-        return "container"
-    return None
-
-
-def _box_links(
-    verdict: BreakVerdict, *, pages: _BreakPages
-) -> tuple[list[tuple[str, str]], list[tuple[str, str]], list[ReviewIssue]]:
-    """Sort the verdict's boxes in two forms into the links assembly applies.
-
-    Parameters
-    ----------
-    verdict
-        The effective verdict.
+    link
+        A link that does not apply.
     pages
         The break's pages.
 
     Returns
     -------
-    tuple[list[tuple[str, str]], list[tuple[str, str]], list[ReviewIssue]]
-        Each box as its table item's ID and its container's ID; each entry that
-        names a container on both pages, as a pair of containers to merge; and an
-        issue for each entry assembly skips.
+    ReviewIssue
+        The issue for the first problem found.
     """
 
-    boxes, containers, issues = [], [], []
-    for position, box in enumerate(verdict.mismatched_boxes):
-        sides = (
-            (box.earlier, pages.earlier, pages.earlier_items),
-            (box.later, pages.later, pages.later_items),
-        )
-        forms = [
-            _box_form(box_id, items=items, page=page) for box_id, page, items in sides
-        ]
-        problem = _box_problem(box, forms=forms, pages=pages, position=position)
-        if problem is not None:
-            issues.append(problem)
-        elif forms == ["container", "container"]:
-            containers.append((box.earlier, box.later))
-        elif forms[0] == "table":
-            boxes.append((box.earlier, box.later))
-        else:
-            boxes.append((box.later, box.earlier))
-    return boxes, containers, issues
-
-
-def _box_problem(
-    box: MismatchedBox,
-    *,
-    forms: Sequence[_BoxForm | None],
-    pages: _BreakPages,
-    position: int,
-) -> ReviewIssue | None:
-    """Find why assembly cannot apply an entry of ``mismatched_boxes``, if it cannot.
-
-    Parameters
-    ----------
-    box
-        The entry.
-    forms
-        What its earlier and later IDs name on their pages.
-    pages
-        The break's pages.
-    position
-        Its position in ``mismatched_boxes``, from 0.
-
-    Returns
-    -------
-    ReviewIssue | None
-        The issue, or ``None`` when the entry applies.
-    """
-
-    name = f"mismatched_boxes[{position}]"
-    for box_id, form, page, side in (
-        (box.earlier, forms[0], pages.earlier, "earlier"),
-        (box.later, forms[1], pages.later, "later"),
-    ):
-        number = page.page_index + 1
-        if form is None:
+    name = f"{link.field}[{link.position}]"
+    for end in link.ends:
+        number, field = end.page.page_index + 1, f"{name}.{end.side}"
+        if link.field == "containers" and end.form != "container":
             return pages.skip(
-                f"{name} names {box_id}, which is not a table item or a container on "
+                f"{name} names {end.id}, which is not a container on page {number}, so "
+                "assembly skips it",
+                details={"container": end.id, "field": field},
+            )
+        if end.form is None:
+            return pages.skip(
+                f"{name} names {end.id}, which is not a table item or a container on "
                 f"page {number}, so assembly skips it",
-                details={"field": f"{name}.{side}", "item": box_id},
+                details={"field": field, "item": end.id},
             )
-        if form == "furniture":
+        if end.form == "furniture":
             return pages.skip(
-                f"{name} names {box_id}, which is page furniture, so assembly skips it",
-                details={"field": f"{name}.{side}", "item": box_id},
-                item=box_id,
+                f"{name} names {end.id}, which is page furniture, so assembly skips it",
+                details={"field": field, "item": end.id},
+                item=end.id,
             )
-    if forms[0] == forms[1] == "table":
+
+    earlier, later = link.ends
+    if earlier.form == later.form == "table":
         return pages.skip(
-            f"{name} pairs {box.earlier} and {box.later}, which are both tables, so "
+            f"{name} pairs {earlier.id} and {later.id}, which are both tables, so "
             "assembly skips it",
-            details={"field": name, "item": box.earlier},
-            item=box.earlier,
+            details={"field": name, "item": earlier.id},
+            item=earlier.id,
         )
-    return None
+
+    # What remains is a link that competes with another one for the same box.
+    end, other = (earlier, later) if len(earlier.partners) > 1 else (later, earlier)
+    rest = ", ".join(partner for partner in end.partners if partner != other.id)
+    return pages.skip(
+        f"{name} links {earlier.id} and {later.id}, but the verdict also links "
+        f"{end.id} to {rest}, so assembly skips it",
+        details={"field": name, "item" if end.form == "table" else "container": end.id},
+        item=next((side.id for side in link.ends if side.form == "table"), None),
+    )
 
 
 def _caption_link_item_problem(
@@ -937,50 +902,6 @@ def _caption_links(
         if problem is None:
             kept[link.caption] = position
             links.append(link)
-        else:
-            issues.append(problem)
-    return links, issues
-
-
-def _container_links(
-    verdict: BreakVerdict, *, pages: _BreakPages
-) -> tuple[list[tuple[str, str]], list[ReviewIssue]]:
-    """Keep the continuing containers that are on their pages.
-
-    Parameters
-    ----------
-    verdict
-        The effective verdict.
-    pages
-        The break's pages.
-
-    Returns
-    -------
-    tuple[list[tuple[str, str]], list[ReviewIssue]]
-        Each continuing container as its earlier and later ID, and an issue for each
-        entry that names a container its page does not have.
-    """
-
-    links, issues = [], []
-    for position, pair in enumerate(verdict.containers):
-        problem = None
-        for container, page, side in (
-            (pair.earlier, pages.earlier, "earlier"),
-            (pair.later, pages.later, "later"),
-        ):
-            if problem is None and all(
-                known.id != container for known in page.containers
-            ):
-                problem = pages.skip(
-                    f"containers[{position}] names {container}, which is not a "
-                    f"container on page {page.page_index + 1}, so assembly skips it",
-                    details={
-                        "container": container,
-                        "field": f"containers[{position}].{side}",
-                    },
-                )
-        if problem is None:
-            links.append((pair.earlier, pair.later))
         else:
             issues.append(problem)
     return links, issues
@@ -1822,7 +1743,7 @@ def _linked_repeats(
 def _marker_problem(
     marker: ContinuationMarker, *, item: Item | None, pages: _BreakPages
 ) -> str | None:
-    """Tell why a continuation marker cannot be placed, if it cannot.
+    """Say why a continuation marker cannot be placed, if it cannot.
 
     Parameters
     ----------
@@ -1839,15 +1760,12 @@ def _marker_problem(
         The reason, or ``None`` when the marker can be placed.
     """
 
+    if _marker_place_problem(marker, item) is None:
+        return None
     if item is None:
         return f"which is not an item on page {pages.later.page_index + 1}"
-    if (marker.row is None) != (marker.cell is None):
-        return "which gives a row without a cell or a cell without a row"
     if marker.row is None or marker.cell is None:
-        return None
-    rows = item.table.rows if item.table is not None else []
-    if 0 <= marker.row < len(rows) and 0 <= marker.cell < len(rows[marker.row]):
-        return None
+        return "which gives a row without a cell or a cell without a row"
     return f"which {item.id} does not have"
 
 
@@ -3858,8 +3776,12 @@ def apply_verdict(
     later text. With a missing header count it must also match the earlier text.
     A repeat cannot remove any piece's start or an item that follows the start of
     the piece claiming it. A box in two forms that names two tables is skipped.
-    One that names two containers links them as continuing containers.
-    When ``cell_joins`` does not give one value
+    One that names two containers links them as continuing containers, and their text
+    stays apart. When continuing containers and boxes in two forms together link one
+    box to several on the other page, each of those links is skipped, whatever their
+    order. The same link given again applies once. A marker that is not on an item,
+    or on a cell named by both its row and its position, is skipped by itself, and its
+    piece still applies. When ``cell_joins`` does not give one value
     per cell of the merged row, the values of the cells that exist apply.
     A continuing cell is skipped when its earlier cell does not end at the
     last row, when it names a cell its table, or its
@@ -3897,11 +3819,10 @@ def apply_verdict(
         later=later,
         later_items={item.id: item for item in later.items},
     )
-    containers, container_issues = _container_links(verdict, pages=pages)
-    boxes, box_containers, box_issues = _box_links(verdict, pages=pages)
+    boxes, containers, box_issues = _applicable_boxes(verdict, pages=pages)
     caption_links, caption_issues = _caption_links(verdict, pages=pages)
     pieces, piece_issues = _applicable_pieces(pages=pages, verdict=verdict)
-    issues = container_issues + box_issues + caption_issues + piece_issues
+    issues = box_issues + caption_issues + piece_issues
 
     late = _repeats_after_start(later=later, verdict=verdict)
     # Rejecting a join cannot authorize another piece to omit its start.
@@ -3927,7 +3848,7 @@ def apply_verdict(
     return BreakLinks(
         boxes=boxes,
         caption_links=caption_links,
-        containers=containers + box_containers,
+        containers=containers,
         decided=decided,
         drops=list(drops.values()),
         earlier_page_index=earlier.page_index,
