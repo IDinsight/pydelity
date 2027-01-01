@@ -43,7 +43,7 @@ import re
 import secrets
 
 from collections import Counter
-from collections.abc import AsyncGenerator, Callable, Collection, Sequence
+from collections.abc import AsyncGenerator, Callable, Collection, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -112,7 +112,6 @@ from pydelity.costs.budget import (
     estimate_projection,
     estimate_run,
     estimate_schema,
-    estimate_survey,
     estimate_translation,
     format_usd,
 )
@@ -141,8 +140,8 @@ from pydelity.extracting.extraction import (
     _restore_crops,
     extract_pages,
     page_file_path,
-    plan_pages,
     prepare_prompts,
+    report_pages,
     request_sizes,
     request_sizes_before_survey,
 )
@@ -218,11 +217,9 @@ from pydelity.surveying.facts import (
     facts_fingerprint,
     measure_facts,
 )
-from pydelity.surveying.prompts import PROMPT_VERSION, survey_pdf
 from pydelity.surveying.schemas import ItemRole, PdfFacts, PdfSurvey
 from pydelity.surveying.survey import (
     SURVEY_FILE_NAME,
-    _prompt_lengths,
     plan_survey,
     publish_survey,
     run_survey,
@@ -321,6 +318,7 @@ type SpendConfirmation = Callable[[CostEstimate], bool]
 class _BreakEstimate:
     """Keep known page pairs with their costs and any pause or pending input."""
 
+    pages: Mapping[int, CurrentPage] = field(default_factory=dict)
     pending: bool = False
     planned: Sequence[PlannedBreak] = ()
     steps: list[StepEstimate] = field(default_factory=list)
@@ -431,8 +429,6 @@ class _Run:
         The filled domain, once written or reused.
     domain_coverage
         The coverage report, once written or reused.
-    extracted
-        The pages page extraction wrote a page file for in this run.
     facts
         The facts, once measured or reused.
     outline_asked
@@ -443,6 +439,9 @@ class _Run:
     plain_asked
         How many texts assembly sent for their plain versions, once it assembled
         the document.
+    planned
+        What is decided for each page of the PDF, in page order. An entry is replaced
+        once its page file is written.
     projects
         Whether the run includes projection, settled at its start.
     reviewed
@@ -494,11 +493,11 @@ class _Run:
     document: DocumentFile | None = None
     domain: DomainFile | None = None
     domain_coverage: DomainCoverageFile | None = None
-    extracted: set[int] = field(default_factory=set)
     facts: PdfFacts | None = None
     outline_asked: bool = False
     pages: dict[int, PageFile] = field(default_factory=dict)
     plain_asked: int = 0
+    planned: list[PlannedPage] = field(default_factory=list)
     projects: bool = False
     reviewed: int = 0
     schema_asked: bool = False
@@ -570,7 +569,7 @@ def _admit_pages(*, folder: Path, pages: Collection[PageFile]) -> None:
     """Check each selected page and its crops before restoring it."""
 
     for page_file in pages:
-        publication.page_prompts()[page_file.page_index].published = page_file
+        publication.page_checked(page_file)
         path = page_file_path(output_folder=folder, page_index=page_file.page_index)
         if load_model(model_type=PageFile, path=path).model != page_file:
             raise OutputError(
@@ -706,6 +705,7 @@ def _after_pages(  # noqa: PLR0913 - page evidence and this call's endpoint
     config: Config,
     facts: PdfFacts,
     follows: Collection[str] | None = None,
+    pages: Mapping[int, CurrentPage],
     source: SchemaSource | None,
     survey: PdfSurvey | None,
     to_extract: Collection[int],
@@ -717,7 +717,7 @@ def _after_pages(  # noqa: PLR0913 - page evidence and this call's endpoint
     """
 
     breaks = _breaks_estimate(
-        config=config, facts=facts, survey=survey, to_extract=to_extract
+        config=config, facts=facts, pages=pages, survey=survey, to_extract=to_extract
     )
     if not breaks.steps and facts.pdf.page_count > 1:
         return []
@@ -984,7 +984,7 @@ def _assembly_estimate(
     Parameters
     ----------
     breaks
-        The available judgments and any missing pages or pause.
+        The current pages, the available judgments and any pending work or pause.
     config
         The run's settings.
     facts
@@ -1016,16 +1016,13 @@ def _assembly_estimate(
             )
         )
     count = facts.pdf.page_count
-    current = current_pages(
-        config=config, extracted=(), output_folder=config.output_folder, survey=survey
-    )
-    if len(current) != count:
+    if len(breaks.pages) != count:
         return []
     # A local survey change can hide even an unchanged break on disk.
     # Use the judgments already checked against the previewed pages.
     plan = plan_assembly(
         config=config,
-        pages=[current[index] for index in range(count)],
+        pages=[breaks.pages[index] for index in range(count)],
         preview={
             one.earlier_page_index: one._result
             for one in breaks.planned
@@ -1404,12 +1401,7 @@ def _assembly_pages(run: _Run, *, survey: PdfSurvey) -> list[CurrentPage] | None
     count = run.pdf.page_count
     if len(run.breaks) != count - 1:
         return None
-    current = current_pages(
-        config=run.config,
-        extracted=run.extracted,
-        output_folder=run.config.output_folder,
-        survey=survey,
-    )
+    current = current_pages(output_folder=run.config.output_folder, pages=run.planned)
     if len(current) != count:
         return None
     return [current[index] for index in range(count)]
@@ -1438,6 +1430,7 @@ def _breaks_estimate(
     *,
     config: Config,
     facts: PdfFacts,
+    pages: Mapping[int, CurrentPage],
     survey: PdfSurvey | None,
     to_extract: Collection[int],
 ) -> _BreakEstimate:
@@ -1452,6 +1445,8 @@ def _breaks_estimate(
         The run's settings.
     facts
         The facts, for the page count and each page's text-layer characters.
+    pages
+        The current pages, from `current_pages`.
     survey
         The survey, or ``None`` when it has not run yet.
     to_extract
@@ -1465,7 +1460,7 @@ def _breaks_estimate(
 
     count = facts.pdf.page_count
     if count == 1:
-        return _BreakEstimate(pending=bool(to_extract))
+        return _BreakEstimate(pages=pages, pending=bool(to_extract))
     if survey is None:
         estimates = _breaks_estimate_before_survey(
             config=config, facts=facts, to_extract=to_extract
@@ -1473,15 +1468,12 @@ def _breaks_estimate(
         return _BreakEstimate(pending=bool(estimates), steps=estimates)
 
     extracting = set(to_extract)
-    current = current_pages(
-        config=config, extracted=(), output_folder=config.output_folder, survey=survey
-    )
-    if any(index not in current and index not in extracting for index in range(count)):
+    if any(index not in pages and index not in extracting for index in range(count)):
         return _BreakEstimate()
     touched = [index for index in range(count - 1) if {index, index + 1} & extracting]
     unchanged = _breaks_between_saved_pages(
         config=config,
-        pages={i: page for i, page in current.items() if i not in extracting},
+        pages={i: page for i, page in pages.items() if i not in extracting},
         survey=survey,
     )
     to_judge = [planned for planned in unchanged if planned.saved is None]
@@ -1489,6 +1481,7 @@ def _breaks_estimate(
         config=config, earlier_page_indexes=touched, facts=facts.facts, survey=survey
     )
     return _BreakEstimate(
+        pages=pages,
         pending=bool(touched) or (config.pause and bool(to_judge)),
         planned=unchanged,
         steps=[estimate_page_breaks(breaks=sizes, config=config)],
@@ -1675,12 +1668,7 @@ def _current_page_files(run: _Run, *, survey: PdfSurvey) -> list[CurrentPage] | 
     if count == 1:
         logger.info("The PDF has one page and so no page breaks to verify")
         return None
-    current = current_pages(
-        config=run.config,
-        extracted=run.extracted,
-        output_folder=run.config.output_folder,
-        survey=survey,
-    )
+    current = current_pages(output_folder=run.config.output_folder, pages=run.planned)
     missing = [index for index in range(count) if index not in current]
     if missing:
         ranges = _page_ranges(missing)
@@ -1898,7 +1886,7 @@ async def _extraction(
 
     The step is added to ``run.steps`` when it starts and ended when every page file
     is reused or written; a step that raises is ended by the caller. Its page counts,
-    ``run.pages`` and ``run.extracted`` follow each page written, so they stay right
+    ``run.pages`` and ``run.planned`` follow each page written, so they stay right
     when a page fails.
 
     Parameters
@@ -1927,18 +1915,17 @@ async def _extraction(
     )
     run.steps.append(step)
     with running_step(_EXTRACTION_STEP):
-        plan = plan_pages(
-            config=config,
-            output_folder=config.output_folder,
-            page_indexes=run.selected,
-            survey=survey,
-        )
-        await _restore_crops(folder=config.output_folder, pages=plan, worker=run.worker)
+        plan = [run.planned[index] for index in run.selected]
+        report_pages(plan, config=config)
+        for page in await _restore_crops(
+            folder=config.output_folder, pages=plan, worker=run.worker
+        ):
+            run.planned[page.page_index] = page
         run.pages = {
             page.page_index: page.saved for page in plan if page.saved is not None
         }
         to_extract = [page for page in plan if page.saved is None]
-        other = _unselected_pages(config=config, selected=run.selected, survey=survey)
+        other = _unselected_pages(run.planned, selected=run.selected)
         run.pages.update(
             {page.page_index: page.saved for page in other if page.saved is not None}
         )
@@ -1955,10 +1942,7 @@ async def _extraction(
         if (extract_only or len(run.pages) != run.pdf.page_count) and run.pages:
             # Extraction can stop before the normal page-break plan runs.
             current = current_pages(
-                config=config,
-                extracted=(),
-                output_folder=config.output_folder,
-                survey=survey,
+                output_folder=config.output_folder, pages=run.planned
             )
             _select_breaks(
                 folder=config.output_folder,
@@ -1984,8 +1968,9 @@ async def _extraction(
         def written(page_file: PageFile) -> None:
             """Count a page file once it is written."""
 
-            run.extracted.add(page_file.page_index)
-            run.pages[page_file.page_index] = page_file
+            index = page_file.page_index
+            run.planned[index] = run.planned[index].written(page_file)
+            run.pages[index] = page_file
             counts.extracted += 1
 
         settings = config.advanced.extraction
@@ -1999,6 +1984,9 @@ async def _extraction(
                 config=run._estimate_config(pause=False),
                 facts=facts,
                 follows=follows,
+                pages=current_pages(
+                    output_folder=config.output_folder, pages=run.planned
+                ),
                 source=run.schema_source,
                 survey=survey,
                 to_extract={page.page_index for page in to_extract},
@@ -2176,7 +2164,14 @@ async def _judge_breaks(
     steps = [estimate_page_breaks(breaks=sizes, config=config)]
     if _ASSEMBLY_STEP in follows:
         later = _assembly_estimate(
-            breaks=_BreakEstimate(planned=planned),
+            breaks=_BreakEstimate(
+                pages={
+                    page.page_index: page
+                    for one in planned
+                    for page in (one.earlier, one.later)
+                },
+                planned=planned,
+            ),
             config=run._estimate_config(pause=False),
             facts=facts,
             source=run.schema_source,
@@ -3430,41 +3425,6 @@ def _projection_summary(
     )
 
 
-def _prompt_chars(*, config: Config, facts: PdfFacts) -> tuple[int, int]:
-    """Measure the survey's prompt and its verifier's, for the cost estimate.
-
-    The survey's prompt is logged in detail.
-
-    Parameters
-    ----------
-    config
-        The run's settings, for the user's instructions and languages.
-    facts
-        The facts, whose summary goes into the prompts.
-
-    Returns
-    -------
-    tuple[int, int]
-        Each prompt's length in characters: its messages and its answer's JSON
-        schema, without the PDF. The verifier's leaves out the answer it reviews,
-        which the estimate counts as the survey's answer.
-    """
-
-    prompts = survey_pdf(
-        facts_summary=facts.summary,
-        instructions=config.advanced.survey.instructions,
-        languages=config.languages,
-        page_count=facts.pdf.page_count,
-        repeated_lines=facts.facts.repeated_lines,
-    )
-    logger.debug(
-        "Survey prompt version {version}, {characters} characters",
-        characters=len(prompts.system_message) + len(prompts.user_message),
-        version=PROMPT_VERSION,
-    )
-    return _prompt_lengths(prompts, config=config)
-
-
 def _publish_assembly(
     document: DocumentFile, *, config: Config, plan: AssemblyPlan
 ) -> DocumentFile:
@@ -4159,7 +4119,7 @@ async def _steps(
         if new_survey and pause:
             _skip_steps(run, later)
             return "paused"
-        await prepare_prompts(
+        run.planned = await prepare_prompts(
             config=run.config, execute=True, survey=survey, worker=run.worker
         )
         await _extraction(
@@ -4227,17 +4187,13 @@ async def _survey(
         )
         step.outputs.append(FACTS_FILE_NAME)
         plan = plan_survey(config=config, facts=run.facts)
-        if plan is not None and plan.result is not None:
+        if plan.result is not None:
             run.survey = publish_survey(plan, folder=config.output_folder)
             step.outputs.append(SURVEY_FILE_NAME)
             step.end("reused")
             return run.survey
 
-        steps = [
-            _survey_estimate(config=config, facts=run.facts, reused=False)
-            if plan is None
-            else plan.estimate(config)
-        ]
+        steps = [plan.estimate(config)]
         if _EXTRACTION_STEP in follows:
             steps.append(
                 _extraction_before_survey(
@@ -4249,6 +4205,7 @@ async def _survey(
                 config=run._estimate_config(pause=False),
                 facts=run.facts,
                 follows=follows,
+                pages={},
                 source=run.schema_source,
                 survey=None,
                 to_extract=run.selected,
@@ -4269,7 +4226,6 @@ async def _survey(
             await run.guard._plan(step=_SURVEY_STEP)
             run.survey, step.transport = await run_survey(
                 config=config,
-                facts=run.facts,
                 model=model,
                 on_attached=step.record_transport,
                 pdf=run.pdf,
@@ -4279,36 +4235,6 @@ async def _survey(
     step.outputs.append(SURVEY_FILE_NAME)
     step.end("completed")
     return run.survey
-
-
-def _survey_estimate(*, config: Config, facts: PdfFacts, reused: bool) -> StepEstimate:
-    """Estimate the survey, measuring its prompt when it would run.
-
-    Parameters
-    ----------
-    config
-        The run's settings.
-    facts
-        The facts the survey would use.
-    reused
-        Whether the saved survey would be reused, so nothing is sent.
-
-    Returns
-    -------
-    StepEstimate
-        The survey's estimate.
-    """
-
-    survey_chars, verifier_chars = (
-        (0, 0) if reused else _prompt_chars(config=config, facts=facts)
-    )
-    return estimate_survey(
-        config=config,
-        page_count=facts.pdf.page_count,
-        prompt_chars=survey_chars,
-        reused=reused,
-        verifier_chars=verifier_chars,
-    )
 
 
 async def _translation(
@@ -4478,22 +4404,16 @@ def _translation_summary(document: DocumentFile, *, reused: bool, run: _Run) -> 
 
 
 def _unselected_pages(
-    *, config: Config, selected: Collection[int], survey: PdfSurvey
+    pages: Sequence[PlannedPage], *, selected: Collection[int]
 ) -> list[PlannedPage]:
     """Retain only pages that need neither a request nor a local write."""
 
-    others = plan_pages(
-        config=config,
-        output_folder=config.output_folder,
-        page_indexes=sorted(set(range(len(survey.facts.pages))).difference(selected)),
-        quiet=True,
-        survey=survey,
-    )
     return [
         page
-        for page in others
-        if (stored := page._stored) is not None
-        and not _pending_crops(folder=config.output_folder, page=stored)
+        for page in pages
+        if page.page_index not in selected
+        and page._stored is not None
+        and not page.crops
     ]
 
 
@@ -4704,30 +4624,19 @@ async def run_estimate(*, config: Config) -> CostEstimate:
             save=False,
         )
         survey_plan = plan_survey(config=config, facts=facts, quiet=True)
-        survey = None if survey_plan is None else survey_plan.result
-        steps = [
-            _survey_estimate(config=config, facts=facts, reused=False)
-            if survey_plan is None
-            else survey_plan.estimate(config)
-        ]
+        survey = survey_plan.result
+        steps = [survey_plan.estimate(config)]
         if survey is not None:
-            await prepare_prompts(
+            planned = await prepare_prompts(
                 config=config, execute=False, survey=survey, worker=worker
             )
-            plan = plan_pages(
-                config=config,
-                output_folder=config.output_folder,
-                page_indexes=selected,
-                quiet=True,
-                survey=survey,
-            )
+            plan = [planned[index] for index in selected]
             to_extract = [page for page in plan if page.saved is None]
             extraction = estimate_extraction(
                 config=config, pages=request_sizes(to_extract, survey=survey)
             )
             if publication.authorized() and any(
-                publication.page_prompts()[page.page_index].source is not None
-                for page in plan
+                page.evidence.source is not None for page in plan
             ):
                 extraction = extraction._conditional(
                     [_Growth.CHANGED_VIEW], verify=config.verify_extraction
@@ -4736,13 +4645,14 @@ async def run_estimate(*, config: Config) -> CostEstimate:
             if not (
                 config.pause and (to_extract or any(page.rewrite for page in plan))
             ):
-                other = _unselected_pages(
-                    config=config, selected=selected, survey=survey
-                )
+                other = _unselected_pages(planned, selected=selected)
                 _preview_pages(folder=config.output_folder, pages=[*plan, *other])
                 steps += _after_pages(
                     config=config,
                     facts=facts,
+                    pages=current_pages(
+                        output_folder=config.output_folder, pages=planned
+                    ),
                     source=source,
                     survey=survey,
                     to_extract={page.page_index for page in to_extract},
@@ -4754,6 +4664,7 @@ async def run_estimate(*, config: Config) -> CostEstimate:
             steps += _after_pages(
                 config=config,
                 facts=facts,
+                pages={},
                 source=source,
                 survey=None,
                 to_extract=selected,

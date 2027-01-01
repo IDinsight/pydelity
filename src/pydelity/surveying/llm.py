@@ -52,7 +52,6 @@ from pydelity.surveying.agents import (
 )
 from pydelity.surveying.prompts import verify_survey
 from pydelity.surveying.schemas import (
-    PdfFacts,
     SurveyAnswer,
     SurveyInputs,
     SurveyVerdict,
@@ -402,15 +401,12 @@ class SurveyRequest:
 
 @dataclass(frozen=True)
 class SurveyStep:
-    """What every request of one survey needs: the settings, facts, model and PDF.
+    """What every request of one survey needs: the settings, model and PDF.
 
     Attributes
     ----------
     config
         The run's settings.
-    facts
-        The measured facts, whose summary and repeated lines the requests are sent and
-        which the checks use.
     model
         The step's model; each agent's requests go through its own ledger wrapper of
         it.
@@ -425,7 +421,6 @@ class SurveyStep:
     """
 
     config: Config
-    facts: PdfFacts
     model: LedgerModel
     on_attached: Callable[[PdfTransport], None]
     pdf: PdfInfo
@@ -442,7 +437,7 @@ async def ask_model(step: SurveyStep, *, request: SurveyRequest) -> ModelSurvey:
     Parameters
     ----------
     step
-        The survey's settings, facts, model and PDF; requests are recorded for the
+        The survey's settings, model and PDF; requests are recorded for the
         surveyor.
     request
         The whole PDF or a range of its pages, with the survey's messages and checks.
@@ -509,7 +504,7 @@ async def ask_verifier(
     Parameters
     ----------
     step
-        The survey's settings, facts, model and PDF; requests are recorded for the
+        The survey's settings, model and PDF; requests are recorded for the
         verifier.
     answer
         The survey answer to review.

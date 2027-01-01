@@ -624,7 +624,7 @@ Results on 2026-12-31, run from the repository root:
 
 ### DEV-008 — Decide survey and page work once
 
-`Status`: `PENDING` `Depends On`: `DEV-004`, `DEV-005`, `DEV-006` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-004`, `DEV-005`, `DEV-006` `Acceptance`:
 `AC-009`, `AC-011`, `AC-015`, `AC-016`, `AC-018`
 
 **Goal**
@@ -650,6 +650,61 @@ reuse, rebuild or request. Estimates, runs and reruns use it.
 `tests/pydelity/surveying`, `extracting`, `test_context_window.py` and the
 comparison, including changed settings, verification turned on, a missing or
 edited crop and a page selection. `just lint-python`.
+
+Results on 2026-12-31, run from the repository root:
+
+- `compare.py behavior` covered 1,131 tests and cases, 3,625 public calls,
+  14,912 requests, 96,405 files and 977 loaded folders. The only differences
+  from 0.11.0 are the 2,222 accepted in `DEV-007`.
+- 130 of the cases are new. They cover damaged, missing and edited pictures,
+  before extraction and before a later step. They also cover pages rebuilt
+  without a request, and resumed surveys that are cut again or stopped by a
+  spending limit. The rest turn reviews on, or select pages after a change.
+- Of 20 mistakes planted in the changed code, the comparison caught 18, and an
+  unchanged copy passed. An existing budget test caught another, "recheck a new
+  plan too". The last, "accept a review nothing proves", changes no result: the
+  page then fails to build, and publication treats that as not current.
+- The JSON schemas of all models are the same as before this step.
+- `compare.py resources`: page passes and renders are as after `DEV-007`. For 20
+  blank pages, first run 3.10 s, unchanged rerun 1.65 s, `load` 0.21 s.
+- `compare.py code`: 57,633 code lines against 58,078 after `DEV-007` and 57,831
+  in 0.11.0. Private names imported across modules fell from 402 to 401. The
+  other measures are unchanged.
+- The full suite gave 728 passed, and 124 doctests passed with 1 skipped. No
+  existing test broke. Ruff, ty and interrogate passed from `.venv`, since the
+  sandbox still blocks `just lint-python`.
+
+**Implementation Notes**
+
+- `plan_survey` always returns a plan. A new survey is a plan with one
+  unanswered part, a resumed one has its saved parts, and a request that is too
+  long is cut inside the same plan. `_finish_survey` is the only loop. The
+  separate paths for new surveys, resumed surveys and page ranges are gone.
+- The survey plan also gives its own price, so `estimate_survey` in
+  `costs/budget.py` is gone.
+- `prepare_prompts` returns one `PlannedPage` for every page of the PDF, with
+  its evidence, inputs, saved answer and pictures. Extraction, estimates, the
+  page-break step and unselected pages use it. `plan_pages` is gone.
+- `pipeline/current.py`, `verifying/verification.py` and `extracting/prompts.py`
+  changed to take the planned pages. `surveying/facts.py` and
+  `extracting/agents.py` needed no change.
+- One visible difference: a resumed survey whose saved request is now too long
+  logs the existing "too long" message when it is first cut. 0.11.0 logged it
+  only for a new survey. It is an INFO message, so the command line shows it
+  only with `--verbose`. The comparison doesn't record log messages.
+- `build_survey` stays only because `tests/pydelity/surveying/test_survey.py`
+  imports it. `DEV-013` can remove it once Tester changes that test.
+- Left for `DEV-012`: the survey and pages are still read again when they are
+  published, and the supplementary sheets are still rendered a second time.
+- For Tester: the existing tests caught 11 of the 20 planted mistakes. They
+  missed eight that change a result: resuming a survey without checking it
+  again, pricing a new survey like a resumed one, lost pictures of pages that
+  aren't selected, and rebuilt pages that stay marked as pending. The other four
+  are trusting saved pages without a check, trusting a missing supplementary
+  view that wasn't confirmed, never reusing the review of a new answer, and
+  planning without the marked sheets. Only the comparison covers these.
+- For Documenter: nothing to change beyond the log message above, and only if a
+  guide says when it appears.
 
 ### DEV-009 — Decide joins and text work once
 

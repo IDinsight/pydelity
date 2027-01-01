@@ -584,7 +584,7 @@ the wrong type, value or mark, prompts missing units, and containers or captions
 that point at the wrong items{container_fills}."""
 
 
-def _review_size(*, context: PageContext, guide: Sequence[str]) -> int:
+def _review_size(*, context: PageContext, guide: Sequence[str] | _TextPart) -> int:
     """Count the known verifier text while the proposal is still pending."""
 
     instructions = _with_user_instructions(

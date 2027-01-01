@@ -420,9 +420,12 @@ def _crops(page: PageFile) -> dict[str, _Crop]:
 
 
 def _current_page(
-    *, page: PageFile, records: Sequence[_Review], survey: PdfSurvey
+    *, checked: bool, page: PageFile, records: Sequence[_Review], survey: PdfSurvey
 ) -> bool:
-    """Check the selected reading without opening the PDF or drawing sheets."""
+    """Check the selected reading without opening the PDF or drawing sheets.
+
+    A page that this call has ``checked`` against the PDF needs no second replay.
+    """
 
     if (
         not records
@@ -443,33 +446,39 @@ def _current_page(
         or inputs.recover_obscured != publication.authorized()
     ):
         return False
-    source = _Source(
-        page=page, producer=records[0], review=records[1] if len(records) > 1 else None
-    )
-    evidence = publication.page_prompts().get(page.page_index)
-    if evidence is not None and evidence.published == page:
+    if checked:
         return True
     if inputs.prompt_version != PROMPT_VERSION:
         return False
-    plan = _replay(
-        evidence=None,
-        inputs=inputs,
+    source = _Source(
+        page=page, producer=records[0], review=records[1] if len(records) > 1 else None
+    )
+    # Without the PDF, the producer's own guide and views stand in for today's.
+    evidence = PageEvidence(
+        guide=source._guide(),
         source=source,
-        verify=page.verification is not None,
+        supplement_checked=True,
+        text=None,
+        visible=source._visible(),
+    )
+    plan = _replay(
+        evidence=evidence, inputs=inputs, verify=page.verification is not None
     )
     return plan.saved == page
 
 
 def _current_review(
     *,
-    evidence: "PageEvidence | None",
+    differences: dict[ExtractionHintName, list[CheckFailure]] | None,
+    evidence: "PageEvidence",
     inputs: PageInputs,
     original: ModelPage,
-    source: _Source,
-    differences: dict[ExtractionHintName, list[CheckFailure]] | None,
 ) -> PageVerification | None:
     """Return the saved review if this answer would get the same request today."""
 
+    source = evidence.source
+    if source is None:
+        return None
     found = _matching_review(
         answer=original.answer,
         check_retries=inputs.settings.check_retries,
@@ -528,11 +537,12 @@ async def _extract_page(page: "PlannedPage", *, run: _StepRun) -> PageFile:
             ),
             neighbor=neighbor,
         )
-        for neighbor in page.neighbors
+        for neighbor in page.inputs.neighbors
     ]
-    evidence = publication.page_prompts()[page_index]
+    evidence, inputs = page.evidence, page.inputs
     page_text = evidence.text
-    inputs = page.inputs
+    if page_text is None:
+        raise RuntimeError("The page has not been measured.")
     supplement = None
     if inputs.recover_obscured:
         metadata, supplement = await run.worker.supplement(
@@ -563,10 +573,10 @@ async def _extract_page(page: "PlannedPage", *, run: _StepRun) -> PageFile:
             )
         verified = await _verify(
             differences=differences,
-            evidence=evidence,
             extracted=extracted,
             inputs=inputs,
             page=page_input,
+            planned=page,
             run=run,
         )
     kept = _kept_answer(extracted=extracted, verified=verified)
@@ -579,16 +589,8 @@ async def _extract_page(page: "PlannedPage", *, run: _StepRun) -> PageFile:
         saved=saved,
         text=page_text,
     )
-    evidence.published = page_file
+    publication.page_checked(page_file)
     await _write_page(page_file, context=context, run=run)
-    evidence.plan = replace(
-        page,
-        fingerprint=page_file.fingerprint,
-        inputs=inputs,
-        producer=None,
-        saved=page_file,
-    )
-
     logger.info(
         "Page {number} (index {index}): {items} items, {issues} review issues, "
         "{outcome}; {cost}",
@@ -834,17 +836,13 @@ def _marked(overlays: Overlays) -> list[_ImagePart | _TextPart]:
 
 
 async def _measure_views(
-    *,
-    evidence: "PageEvidence",
-    inputs: PageInputs,
-    verify: bool,
-    worker: PdfWorker,
-) -> None:
-    """Compare the ordinary images and, for an enabled review, the submitted sheets."""
+    evidence: "PageEvidence", *, inputs: PageInputs, verify: bool, worker: PdfWorker
+) -> "PageEvidence":
+    """Draw the ordinary images and, for an enabled review, the submitted sheets."""
 
     source = evidence.source
     if source is None:
-        return
+        return evidence
     views = {n.page_index: n.rotation for n in inputs.neighbors}
     target = inputs.context.page_index
     views[target] = inputs.context.rotation
@@ -852,24 +850,20 @@ async def _measure_views(
         index: await worker.page_image(page_index=index, rotation=rotation)
         for index, rotation in sorted(views.items())
     }
-    evidence.visible = [_view(image) for image in images.values()]
+    evidence = replace(evidence, visible=[_view(image) for image in images.values()])
     if (
-        verify
-        and source.review is not None
-        and source._visible() == evidence.visible
-        and inputs.supplement == source.page.inputs.supplement
+        not verify
+        or source.review is None
+        or source._visible() != evidence.visible
+        or inputs.supplement != source.page.inputs.supplement
     ):
-        sheets = await worker.call(
-            lambda _: mark_proposals(
-                answer=source.page.original.answer, image=images[target]
-            )
+        return evidence
+    sheets = await worker.call(
+        lambda _: mark_proposals(
+            answer=source.page.original.answer, image=images[target]
         )
-        evidence.marked = _marked(sheets)
-        evidence.plan = _replay(
-            evidence=evidence, inputs=inputs, source=source, verify=verify
-        )
-        if evidence.plan.producer is not None:
-            evidence.overlays = sheets
+    )
+    return replace(evidence, marked=_marked(sheets), overlays=sheets)
 
 
 def _neighbor_indexes(
@@ -1123,6 +1117,62 @@ def _pending_crops(*, folder: Path, page: PageFile) -> dict[str, _Crop]:
     }
 
 
+async def _plan_page(
+    *,
+    config: Config,
+    execute: bool,
+    page_index: int,
+    survey: PdfSurvey,
+    worker: PdfWorker,
+) -> "PlannedPage":
+    """Measure what a page's requests show today, and decide what it still needs."""
+
+    folder = config.output_folder
+    context = page_context(config=config, page_index=page_index, survey=survey)
+    text = await worker.call(
+        partial(read_page_text, context=context, kept=worker.measurements)
+    )
+    source = None if config.overwrite else _saved_page(folder=folder, index=page_index)
+    supplement = Supplement(height_px=None, sha256=None, status="off", width_px=None)
+    checked = False
+    if publication.authorized():
+        if source is None:
+            supplement = supplement.model_copy(update={"status": "failed"})
+        elif execute:
+            supplement, _ = await worker.supplement(
+                page_index=page_index, rotation=context.rotation
+            )
+            checked = True
+        else:
+            supplement = source.page.inputs.supplement
+    inputs = page_inputs(
+        config=config,
+        hints_sha256=prompt_hash(text),
+        page_index=page_index,
+        supplement=supplement,
+        survey=survey,
+    )
+    verify = config.verify_extraction
+    evidence = await _measure_views(
+        PageEvidence(
+            guide=guide_lines(context=context, page_text=text),
+            source=source,
+            supplement_checked=checked,
+            text=text,
+        ),
+        inputs=inputs,
+        verify=verify,
+        worker=worker,
+    )
+    planned = _replay(evidence=evidence, inputs=inputs, verify=verify)
+    if planned.producer is None:
+        # Only a page that still needs its review sends the sheets.
+        planned = replace(planned, evidence=replace(evidence, overlays=None))
+    if planned.saved is None:
+        return planned
+    return replace(planned, crops=_pending_crops(folder=folder, page=planned.saved))
+
+
 def _points_box(
     box: Sequence[int], *, context: PageContext, valid: bool
 ) -> list[float]:
@@ -1160,75 +1210,58 @@ def _preview_pages(*, folder: Path, pages: Sequence["PlannedPage"]) -> None:
         if page is None:
             continue
         owner = _page_file_name(page.page_index)
-        pending = _pending_crops(folder=folder, page=page)
         if planned.rewrite:
             publication._check_image_writes(
-                [folder / owner, *(folder / name for name in pending)]
+                [folder / owner, *(folder / name for name in planned.crops)]
             )
-        elif pending:
-            for name in pending:
+        elif planned.crops:
+            for name in planned.crops:
                 publication._crop_owner(folder=folder, name=name, page=owner)
-            publication._check_image_writes(folder / name for name in pending)
+            publication._check_image_writes(folder / name for name in planned.crops)
         publication._preview_page(page=page, path=folder / owner)
 
 
 def _producer_record(
-    *, evidence: "PageEvidence | None", inputs: PageInputs, source: _Source
+    *, evidence: "PageEvidence", inputs: PageInputs
 ) -> _Producer | None:
     """Compare only the request and evidence used by the extractor."""
 
+    source = evidence.source
+    if source is None or source.producer is None:
+        return None
     saved = source.page.inputs
     if (
-        source.producer is None
-        or inputs.neighbors != saved.neighbors
+        inputs.neighbors != saved.neighbors
         or inputs.context.rotation != saved.context.rotation
         or inputs.prompt_version != saved.prompt_version
         or inputs.supplement != saved.supplement
         or inputs.recover_obscured != saved.recover_obscured
         or inputs.recover_obscured == (inputs.supplement.status == "off")
+        or evidence.visible != source._visible()
+        or (inputs.supplement.status == "failed" and not evidence.supplement_checked)
     ):
         return None
-    if evidence is not None:
-        if evidence.visible != source._visible():
-            return None
-        if inputs.supplement.status == "failed" and not evidence.supplement_checked:
-            return None
-    prompts = extract_page(
-        context=inputs.context,
-        guide=evidence.guide if evidence is not None else source._guide(),
-    )
+    prompts = extract_page(context=inputs.context, guide=evidence.guide)
     if llm._page_matches(inputs=inputs, prompts=prompts, record=source.producer):
         return source.producer
     return None
 
 
 def _replay(
-    *,
-    evidence: "PageEvidence | None",
-    inputs: PageInputs,
-    source: _Source | None,
-    verify: bool,
+    *, evidence: "PageEvidence", inputs: PageInputs, verify: bool
 ) -> "PlannedPage":
     """Apply the live checks before assigning item IDs or accepting a correction."""
 
-    pending = PlannedPage(
-        fingerprint=page_fingerprint(inputs),
-        inputs=inputs,
-        neighbors=inputs.neighbors,
-        saved=None,
-    )
-    if source is None:
-        return pending
-    record = _producer_record(evidence=evidence, inputs=inputs, source=source)
+    pending = PlannedPage(evidence=evidence, inputs=inputs, saved=None)
+    record = _producer_record(evidence=evidence, inputs=inputs)
     target = llm._target_image(inputs=inputs, record=record) if record else None
-    if record is None or target is None:
+    if evidence.source is None or record is None or target is None:
         return pending
-    saved = source.page
+    saved, text = evidence.source.page, evidence.text
     # Crops have independent recipes. Keep the original rendering metadata.
     inputs = inputs.model_copy(update={"rendering": saved.inputs.rendering})
     context = inputs.context
     original = saved.original
-    text = evidence.text if evidence is not None else None
     failures = validators.run_checks(
         answer=original.answer, context=context, page_text=text
     )
@@ -1245,11 +1278,7 @@ def _replay(
         else None
     )
     review = _current_review(
-        differences=differences,
-        evidence=evidence,
-        inputs=inputs,
-        original=producer,
-        source=source,
+        differences=differences, evidence=evidence, inputs=inputs, original=producer
     )
 
     def check(*, answer: PageAnswer, attempts: int) -> list[ExtractionCheckResult]:
@@ -1287,7 +1316,7 @@ def _replay(
         if selected.verification is not None
         else None
     )
-    if evidence is None and reviewed != saved.verification:
+    if text is None and reviewed != saved.verification:
         return pending
     kept = _KeptAnswer(
         answer=selected.answer,
@@ -1314,25 +1343,27 @@ def _replay(
 
 async def _restore_crops(
     *, folder: Path, pages: Sequence["PlannedPage"], worker: PdfWorker
-) -> None:
-    """Restore proven figures on selected pages without opening a model client."""
+) -> list["PlannedPage"]:
+    """Write what the pages need without a request, and return them as now stored."""
 
+    restored = []
     pending = []
     for planned in pages:
         page = planned.saved
         if page is None:
+            restored.append(planned)
             continue
-        evidence = publication.page_prompts()[page.page_index]
-        evidence.published = page
+        publication.page_checked(page)
+        restored.append(planned.written(page))
         if planned.rewrite:
-            await _rewrite(folder=folder, page=page, worker=worker)
-            evidence.plan = replace(planned, rewrite=False)
-        for name, crop in _pending_crops(folder=folder, page=page).items():
+            await _rewrite(crops=planned.crops, folder=folder, page=page, worker=worker)
+            continue
+        for name, crop in planned.crops.items():
             owner = _page_file_name(page.page_index)
             publication._crop_owner(folder=folder, name=name, page=owner)
             pending.append((page, name, crop))
     if not pending:
-        return
+        return restored
 
     publication._check_image_writes(folder / name for _, name, _ in pending)
     publication._make_folder(folder / FIGURES_FOLDER_NAME)
@@ -1346,12 +1377,13 @@ async def _restore_crops(
             path=folder / name,
             recipe=crop.recipe,
         )
+    return restored
 
 
 def _review_matches(  # noqa: PLR0913 - the answer, its findings and the page
     *,
     differences: dict[ExtractionHintName, list[CheckFailure]] | None,
-    evidence: "PageEvidence | None",
+    evidence: "PageEvidence",
     inputs: PageInputs,
     original: ModelPage,
     record: _Review,
@@ -1368,14 +1400,9 @@ def _review_matches(  # noqa: PLR0913 - the answer, its findings and the page
     ):
         return False
     parts = record.evidence.parts
-    visible = evidence.visible if evidence is not None else source._visible()
-    if [
-        p for p in parts if isinstance(p, _ImagePart) and p.kind == "visible"
-    ] != visible:
-        return False
-    if (
-        evidence is not None
-        and evidence.marked is not None
+    visible = [p for p in parts if isinstance(p, _ImagePart) and p.kind == "visible"]
+    if visible != evidence.visible or (
+        evidence.marked is not None
         and evidence.marked != [p for p in parts if p.kind in {"legend", "sheet"}]
     ):
         return False
@@ -1389,22 +1416,23 @@ def _review_matches(  # noqa: PLR0913 - the answer, its findings and the page
         context=inputs.context,
         differences=differences if differences is not None else shown,
         failures=original.failures,
-        guide=evidence.guide if evidence is not None else source._guide(),
+        guide=evidence.guide,
     )
     return llm._review_matches(
         answer=original.answer, inputs=inputs, prompts=prompts, record=record
     )
 
 
-async def _rewrite(*, folder: Path, page: PageFile, worker: PdfWorker) -> None:
+async def _rewrite(
+    *, crops: Mapping[str, _Crop], folder: Path, page: PageFile, worker: PdfWorker
+) -> None:
     """Replace local page fields and only the crops whose recipe changed."""
 
     path = folder / _page_file_name(page.page_index)
-    pending = _pending_crops(folder=folder, page=page)
-    if pending:
-        publication._check_image_writes([path, *(folder / name for name in pending)])
+    if crops:
+        publication._check_image_writes([path, *(folder / name for name in crops)])
         publication._make_folder(folder / FIGURES_FOLDER_NAME)
-        for name, crop in pending.items():
+        for name, crop in crops.items():
             data = await worker.crop(
                 box_pt=crop.box, page_index=page.page_index, rotation=page.rotation
             )
@@ -1581,33 +1609,32 @@ def _verifier_outcome(verification: PageVerification | None) -> str:
 async def _verify(  # noqa: PLR0913 - the actual submitted page and review inputs
     *,
     differences: dict[ExtractionHintName, list[CheckFailure]],
-    evidence: "PageEvidence",
     extracted: ModelPage,
     inputs: PageInputs,
     page: PageInput,
+    planned: "PlannedPage",
     run: _StepRun,
 ) -> ModelVerdict | None:
-    """Recheck a saved verdict on the actual proposal even with review off."""
+    """Review the proposal, or recheck a saved verdict on it even with review off."""
 
-    source = evidence.source
-    evidence.visible = _shown(page)
-    overlays = evidence.overlays
-    evidence.overlays = None
-    if run.model.verify:
-        if overlays is None:
-            overlays = await run.worker.call(
-                lambda _: mark_proposals(answer=extracted.answer, image=page.image)
-            )
-        evidence.marked = _marked(overlays)
-
+    overlays = planned.evidence.overlays
+    if run.model.verify and overlays is None:
+        overlays = await run.worker.call(
+            lambda _: mark_proposals(answer=extracted.answer, image=page.image)
+        )
     review = None
-    if source is not None:
+    # A page planned with its answer has no saved review that still applies.
+    if planned.producer is None:
+        evidence = replace(
+            planned.evidence,
+            marked=None if overlays is None else _marked(overlays),
+            visible=_shown(page),
+        )
         review = _current_review(
             differences=differences,
             evidence=evidence,
             inputs=inputs,
             original=extracted,
-            source=source,
         )
     if review is not None:
         if run.model.verify:
@@ -1697,43 +1724,53 @@ async def _write_page(
         logger.debug("Removed {path}, which the page no longer has", path=old)
 
 
-@dataclass
+@dataclass(frozen=True)
 class PageEvidence:
-    """Keep evidence identities and sizes for one call.
+    """What a page's requests show today, and the saved page to compare it with.
 
-    Only a local render sets ``supplement_checked``. An estimate can use saved
-    metadata for pricing, but cannot confirm a previous failure.
+    Attributes
+    ----------
+    guide
+        The spelling guide's lines, or the record of a saved request's guide when
+        the PDF is not open.
+    source
+        The saved page and the proof of its requests, if it has any.
+    supplement_checked
+        Whether the supplementary view was drawn in this call. An estimate can use
+        saved metadata for pricing, but cannot confirm a previous failure.
+    text
+        The page's measured text, or ``None`` when the PDF is not open.
+    marked
+        What the verifier is shown of the marked sheets, when they were drawn.
+    overlays
+        The marked sheets themselves, while a review still has to send them.
+    visible
+        The ordinary views, in page order, when there is a saved page.
     """
 
-    guide: Sequence[str] = field(repr=False)
-    hints_sha256: str
+    guide: _TextPart | Sequence[str] = field(repr=False)
     source: _Source | None = field(repr=False)
-    supplement: Supplement
     supplement_checked: bool
-    text: PageText = field(repr=False)
+    text: PageText | None = field(repr=False)
     marked: list[_TextPart | _ImagePart] | None = None
     overlays: Overlays | None = field(default=None, repr=False)
-    plan: "PlannedPage | None" = field(default=None, repr=False)
-    published: PageFile | None = field(default=None, repr=False)
     visible: list[_ImagePart] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
 class PlannedPage:
-    """A selected page: what its extraction depends on, and its page file if reused.
+    """A page: what its extraction depends on, and what is left to do for it.
 
     Attributes
     ----------
-    fingerprint
-        The fingerprint of ``inputs``.
+    evidence
+        What the page's requests show today.
     inputs
-        What the page's extraction depends on, its context included.
-    neighbors
-        Up to the context's ``neighbor_pages`` pages before the page and as many
-        after it, where the PDF has them, in page order, which the page's requests
-        show for context. Their order and rotations are part of the fingerprint.
+        What the page's extraction depends on, its context and neighbors included.
     saved
         The rebuilt page, or ``None`` when a model request remains.
+    crops
+        The figure crops of ``saved`` that are missing or out of date.
     differences
         The original's current hint comparison for a pending review.
     producer
@@ -1742,10 +1779,10 @@ class PlannedPage:
         Whether to publish a local change without making a request.
     """
 
-    fingerprint: str
+    evidence: PageEvidence = field(repr=False)
     inputs: PageInputs
-    neighbors: list[Neighbor]
     saved: PageFile | None
+    crops: dict[str, _Crop] = field(default_factory=dict, repr=False)
     differences: dict[ExtractionHintName, list[CheckFailure]] | None = field(
         default=None, repr=False
     )
@@ -1763,6 +1800,25 @@ class PlannedPage:
         """The page (0-based)."""
 
         return self.inputs.context.page_index
+
+    def written(self, page: PageFile) -> "PlannedPage":
+        """Return the same page with nothing left to do, once its file is on disk.
+
+        Parameters
+        ----------
+        page
+            The page file, as written or already there.
+
+        Returns
+        -------
+        PlannedPage
+            The page, without the sheets its review sent.
+        """
+
+        evidence = replace(self.evidence, overlays=None)
+        return replace(
+            self, crops={}, evidence=evidence, producer=None, rewrite=False, saved=page
+        )
 
 
 async def extract_pages(
@@ -1792,7 +1848,7 @@ async def extract_pages(
     output_folder
         The output folder.
     pages
-        The selected pages, from `plan_pages`.
+        The selected pages, from `prepare_prompts`.
     worker
         The run's PDF worker.
 
@@ -1971,15 +2027,26 @@ def page_fingerprint(inputs: PageInputs) -> str:
     )
 
 
-def page_inputs(*, config: Config, page_index: int, survey: PdfSurvey) -> PageInputs:
+def page_inputs(
+    *,
+    config: Config,
+    hints_sha256: str,
+    page_index: int,
+    supplement: Supplement,
+    survey: PdfSurvey,
+) -> PageInputs:
     """Collect what a page's extraction with these settings depends on.
 
     Parameters
     ----------
     config
         The run's settings.
+    hints_sha256
+        The hash of the page's measured text, which the hints come from.
     page_index
         The page (0-based), which must be in the PDF.
+    supplement
+        What is known of the page's supplementary view.
     survey
         The survey, which also identifies the PDF.
 
@@ -1991,13 +2058,12 @@ def page_inputs(*, config: Config, page_index: int, survey: PdfSurvey) -> PageIn
 
     settings = config.advanced.extraction
     context = page_context(config=config, page_index=page_index, survey=survey)
-    evidence = publication.page_prompts()[page_index]
     return PageInputs(
         context=context,
-        hints_sha256=evidence.hints_sha256,
+        hints_sha256=hints_sha256,
         neighbors=_neighbors(context=context, survey=survey),
         recover_obscured=publication.authorized(),
-        supplement=evidence.supplement,
+        supplement=supplement,
         model=config.extraction_model.setting,
         pdf_sha256=survey.inputs.pdf_sha256,
         prompt_version=PROMPT_VERSION,
@@ -2010,156 +2076,99 @@ def page_inputs(*, config: Config, page_index: int, survey: PdfSurvey) -> PageIn
     )
 
 
-def plan_pages(
-    *,
-    config: Config,
-    output_folder: Path,
-    page_indexes: Sequence[int],
-    quiet: bool = False,
-    survey: PdfSurvey,
+async def prepare_prompts(
+    *, config: Config, execute: bool, survey: PdfSurvey, worker: PdfWorker
 ) -> list[PlannedPage]:
-    """Decide which selected pages to extract and which page files to reuse.
+    """Decide for every page of the PDF what to reuse, rebuild or request.
 
-    A page file is reused when it is valid, its fingerprint matches the page's
-    inputs, ``overwrite`` is not set, and it holds a verifier's review or page
-    extraction's verifier is off. A failed supplementary view requires the same
-    failure on a local recheck. A damaged page file gives a warning, and the plan
-    is logged. Each planned page also names the pages before and after it that its
-    requests show for context, up to ``advanced.extraction.neighbor_pages`` on each
-    side, where the PDF has them.
+    A page file is reused when it is valid, its requests would be the same today,
+    ``overwrite`` is not set, and it holds a verifier's review or page extraction's
+    verifier is off. A failed supplementary view requires the same failure on a local
+    recheck.
 
     Parameters
     ----------
     config
         The run's settings.
-    output_folder
-        The output folder.
-    page_indexes
-        The selected pages (0-based), in page order.
-    quiet
-        Whether to plan without the warnings and the log line, as an estimate does.
+    execute
+        Whether the pages will be extracted. An estimate uses only the saved metadata
+        of any supplementary view.
     survey
         The survey.
+    worker
+        The run's PDF worker.
 
     Returns
     -------
     list[PlannedPage]
-        One entry per selected page, in the order of ``page_indexes``.
+        One entry per page of the PDF, in page order.
     """
 
+    page_count = len(survey.facts.pages)
     planned = []
-    for page_index in page_indexes:
-        evidence = publication.page_prompts()[page_index]
-        if evidence.plan is None:
-            inputs = page_inputs(config=config, page_index=page_index, survey=survey)
-            evidence.plan = _replay(
-                evidence=evidence,
-                inputs=inputs,
-                source=evidence.source,
-                verify=config.verify_extraction,
-            )
-        if (
-            evidence.source is None
-            and not quiet
-            and publication.damaged(output_folder / _page_file_name(page_index))
-        ):
-            loaded = load_model(
-                model_type=PageFile,
-                path=output_folder / _page_file_name(page_index),
-            )
-            detail = loaded.damage or f"The saved page {page_index + 1} is damaged"
-            warn(
-                f"{detail}. Pydelity is extracting page {page_index + 1} "
-                f"(index {page_index}) again",
-                code="damaged_output",
-                details={"file": _page_file_name(page_index)},
-            )
-        if (
-            evidence.source
-            and not quiet
-            and evidence.source.page.verification is None
-            and config.verify_extraction
-        ):
-            logger.info(
-                "Page {number} (index {index}): no verifier reviewed its "
-                "page file, so the page is extracted again with the verifier",
-                index=page_index,
-                number=page_index + 1,
-            )
-        if evidence.supplement.status == "failed" and evidence.plan.saved and not quiet:
-            logger.warning(
-                "Supplementary view still unavailable for page {page}. "
-                "Reusing the reading of the visible page.",
-                page=page_index + 1,
-            )
-        planned.append(evidence.plan)
-
-    reused = sum(page.saved is not None for page in planned)
-    if quiet:
-        return planned
-    logger.info(
-        "Page extraction: {selected} selected, {reused} reused, {extract} to extract",
-        extract=len(planned) - reused,
-        reused=reused,
-        selected=f"{len(planned)} page" + ("" if len(planned) == 1 else "s"),
-    )
+    for index in range(page_count):
+        page = await _plan_page(
+            config=config,
+            execute=execute,
+            page_index=index,
+            survey=survey,
+            worker=worker,
+        )
+        planned.append(page)
+        if not execute:
+            # An estimate draws no page again, so keep only the next pages' neighbors.
+            first = index + 1 - page.inputs.context.neighbor_pages
+            await worker.release_images(keep=range(first, page_count))
     return planned
 
 
-async def prepare_prompts(
-    *, config: Config, execute: bool, survey: PdfSurvey, worker: PdfWorker
-) -> None:
-    """Check filtered hints and ordinary views before planning.
+def report_pages(pages: Sequence[PlannedPage], *, config: Config) -> None:
+    """Log how many pages are reused, and warn about those with a damaged file.
 
-    An estimate uses only the bound metadata for any supplementary view.
+    Parameters
+    ----------
+    pages
+        The selected pages, from `prepare_prompts`.
+    config
+        The run's settings.
     """
 
-    prompts = publication.page_prompts()
-    authorized = publication.authorized()
-    page_count = len(survey.facts.pages)
-    for index in range(page_count):
-        context = page_context(config=config, page_index=index, survey=survey)
-        text = await worker.call(
-            partial(read_page_text, context=context, kept=worker.measurements)
-        )
-        source = (
-            None
-            if config.overwrite
-            else _saved_page(folder=config.output_folder, index=index)
-        )
-        extra = Supplement(height_px=None, sha256=None, status="off", width_px=None)
-        checked = False
-        if authorized:
-            if source is None:
-                extra = extra.model_copy(update={"status": "failed"})
-            elif execute:
-                extra, _ = await worker.supplement(
-                    page_index=index, rotation=context.rotation
+    for page in pages:
+        index, source = page.page_index, page.evidence.source
+        name = _page_file_name(index)
+        path = config.output_folder / name
+        if source is None:
+            if publication.damaged(path):
+                damage = load_model(model_type=PageFile, path=path).damage
+                detail = damage or f"The saved page {index + 1} is damaged"
+                warn(
+                    f"{detail}. Pydelity is extracting page {index + 1} "
+                    f"(index {index}) again",
+                    code="damaged_output",
+                    details={"file": name},
                 )
-                checked = True
-            else:
-                extra = source.page.inputs.supplement
-        evidence = PageEvidence(
-            guide=guide_lines(context=context, page_text=text),
-            hints_sha256=prompt_hash(text),
-            source=source,
-            supplement=extra,
-            supplement_checked=checked,
-            text=text,
-        )
-        prompts[index] = evidence
-        if source is not None:
-            inputs = page_inputs(config=config, page_index=index, survey=survey)
-            await _measure_views(
-                evidence=evidence,
-                inputs=inputs,
-                verify=config.verify_extraction,
-                worker=worker,
+            continue
+        if source.page.verification is None and config.verify_extraction:
+            logger.info(
+                "Page {number} (index {index}): no verifier reviewed its "
+                "page file, so the page is extracted again with the verifier",
+                index=index,
+                number=index + 1,
             )
-        if not execute:
-            # An estimate draws no page again, so keep only the next pages' neighbors.
-            first = index + 1 - context.neighbor_pages
-            await worker.release_images(keep=range(first, page_count))
+        if page.saved is not None and page.inputs.supplement.status == "failed":
+            logger.warning(
+                "Supplementary view still unavailable for page {page}. "
+                "Reusing the reading of the visible page.",
+                page=index + 1,
+            )
+
+    reused = sum(page.saved is not None for page in pages)
+    logger.info(
+        "Page extraction: {selected} selected, {reused} reused, {extract} to extract",
+        extract=len(pages) - reused,
+        reused=reused,
+        selected=f"{len(pages)} page" + ("" if len(pages) == 1 else "s"),
+    )
 
 
 def request_sizes(
@@ -2175,7 +2184,7 @@ def request_sizes(
     Parameters
     ----------
     pages
-        The pages to extract, from `plan_pages`.
+        The pages to extract, from `prepare_prompts`.
     survey
         The survey, for each page's measured text layer.
 
@@ -2203,7 +2212,7 @@ def request_sizes(
         answer_format = answer_formats[context.styles]
         verdict_format = verdict_formats[context.styles]
         text = survey.facts.pages[context.page_index].text
-        guide = publication.page_prompts()[context.page_index].guide
+        guide = page.evidence.guide
         extractor = extract_page(context=context, guide=guide)
         if page.producer is not None:
             verifier = verify_page(
@@ -2220,7 +2229,7 @@ def request_sizes(
         # Both messages already include the filtered guide.
         added = sum(
             len(neighbor_label(neighbor, context=context))
-            for neighbor in page.neighbors
+            for neighbor in page.inputs.neighbors
         )
         extra = page.inputs.supplement.status in {"present", "failed"}
         if extra:
@@ -2236,7 +2245,7 @@ def request_sizes(
                 + len(extractor.user_message)
                 + added
                 + answer_format,
-                images=1 + len(page.neighbors) + int(extra),
+                images=1 + len(page.inputs.neighbors) + int(extra),
                 marked_chars=_MARKED_CHARS,
                 review_only=page.producer is not None,
                 text_chars=text.chars,

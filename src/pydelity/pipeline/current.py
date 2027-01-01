@@ -78,7 +78,6 @@ if TYPE_CHECKING:
     from pydelity.assembling.replay import PlannedChain
     from pydelity.assembling.wording import CheckedBatch
     from pydelity.costs.accounting import _Journal
-    from pydelity.extracting.extraction import PageEvidence
     from pydelity.projecting.projection import (
         PlannedWindow,
         _MappedWindows,
@@ -367,6 +366,7 @@ class _Session:
     chain_plans: dict[str, "PlannedChain"] = field(default_factory=dict, repr=False)
     checked_evidence: dict[str, bool] = field(default_factory=dict)
     checked_notes: dict[str, SchemaNotesFile] = field(default_factory=dict, repr=False)
+    checked_pages: dict[int, PageFile] = field(default_factory=dict, repr=False)
     completed: dict[_RequestInputs, _Completed] = field(
         default_factory=dict, repr=False
     )
@@ -389,7 +389,6 @@ class _Session:
     outline_origins: dict[str, str] = field(default_factory=dict)
     outline_plans: dict[str, "PlannedOutline"] = field(default_factory=dict, repr=False)
     overwrite: bool = False
-    page_prompts: dict[int, "PageEvidence"] = field(default_factory=dict)
     pending_plain: dict[str, str] = field(default_factory=dict)
     preview_facts: tuple[PdfFacts, str] | None = field(default=None, repr=False)
     preview_pages: dict[Path, str] = field(default_factory=dict)
@@ -2159,7 +2158,10 @@ def _matches_page(*, active: _Session, entry: _Output, page: PageFile) -> bool:
             read(active.selected / "pdf_survey.json")
         )
         active.checked_evidence[key] = _current_page(
-            page=page, records=entry.requests, survey=survey
+            checked=active.checked_pages.get(page.page_index) == page,
+            page=page,
+            records=entry.requests,
+            survey=survey,
         )
     if not active.checked_evidence[key]:
         return False
@@ -4415,13 +4417,13 @@ def notice() -> str:
     return f"{choice} pydelity neither identifies redactions nor sanitizes the PDF."
 
 
-def page_prompts() -> dict[int, "PageEvidence"]:
-    """Hold prompt hashes and filtered spelling guide lengths for this PDF."""
+def page_checked(page: PageFile) -> None:
+    """Remember a page that this call checked against the opened PDF."""
 
     active = _ACTIVE.get()
     if active is None:
         raise RuntimeError("Missing page preparation session")
-    return active.page_prompts
+    active.checked_pages[page.page_index] = page
 
 
 def pair(*, coverage: BaseModel, domain: BaseModel, folder: Path) -> None:

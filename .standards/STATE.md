@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/simplify-pydelity-architectural-20261231T122338Z-d32f8ca1.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`DEV-007 is done. Continue with DEV-008 (decide survey and page work once)?`
+`DEV-008 is done. Continue with DEV-009 (decide joins and text work once)?`
 `PendingVerificationCadence`: `NONE` `UserStyle`: `tony.md`
 
 `BaselineReconciliation`: `NONE`

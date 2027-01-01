@@ -2190,61 +2190,6 @@ def estimate_schema(
     )
 
 
-def estimate_survey(
-    *,
-    config: Config,
-    page_count: int,
-    prompt_chars: int | None,
-    reused: bool,
-    verifier_chars: int,
-) -> StepEstimate:
-    """Estimate what the survey will cost, before anything is spent.
-
-    Each request's input tokens are the page count times the provider's tokens per
-    PDF page, plus its prompt's characters divided by `PROMPT_CHARS_PER_TOKEN`. The
-    expected cost is one survey request with `TYPICAL_OUTPUT_TOKENS` of output and,
-    when the survey's verifier is on, one verifier request, which reads that answer
-    and gives `TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS`. New input assumes a cold write
-    when the provider supports explicit caching. The request count is the first
-    request and every check retry of each agent that runs.
-
-    Parameters
-    ----------
-    config
-        The run's settings.
-    page_count
-        The PDF's page count.
-    prompt_chars
-        The survey prompt's length without the PDF, or ``None`` when only the
-        verifier needs to review a range's accepted answer.
-    reused
-        Whether the saved survey will be reused, so nothing is sent.
-    verifier_chars
-        The verifier prompt's length without the PDF. Include the answer when
-        it is already known.
-
-    Returns
-    -------
-    StepEstimate
-        The step's expected cost and request count.
-    """
-
-    return _survey_estimate(
-        config=config,
-        requests=[]
-        if reused
-        else [
-            _SurveyRequestSize(
-                _job=_Job(agent="surveyor", step="survey"),
-                page_count=page_count,
-                prompt_chars=prompt_chars,
-                verifier_chars=verifier_chars if config.verify_survey else None,
-            )
-        ],
-        split=False,
-    )
-
-
 def estimate_translation(
     *,
     config: Config,

@@ -9,7 +9,7 @@ new links while leaving both judgments usable. An empty page needs no request.
 import asyncio
 import json
 
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from importlib.metadata import version
@@ -25,7 +25,7 @@ from pydelity.config.schemas import Config
 from pydelity.costs.budget import BreakRequestSize, _progress_cost
 from pydelity.costs.schemas import _Job, _PageTarget
 from pydelity.errors import OutputError
-from pydelity.extracting.extraction import page_file_path, plan_pages
+from pydelity.extracting.extraction import PlannedPage, page_file_path
 from pydelity.extracting.llm import _target_image
 from pydelity.extracting.rendering import RENDERING_SETTINGS, PdfWorker
 from pydelity.extracting.schemas import PageFile
@@ -913,11 +913,7 @@ def break_file_path(*, earlier_page_index: int, output_folder: Path) -> Path:
 
 
 def current_pages(
-    *,
-    config: Config,
-    extracted: Collection[int],
-    output_folder: Path,
-    survey: PdfSurvey,
+    *, output_folder: Path, pages: Sequence[PlannedPage]
 ) -> dict[int, CurrentPage]:
     """Read the page files page-break verification may judge breaks from.
 
@@ -927,14 +923,10 @@ def current_pages(
 
     Parameters
     ----------
-    config
-        The run's settings.
-    extracted
-        The pages (0-based) page extraction wrote a page file for in this run.
     output_folder
         The output folder.
-    survey
-        The survey.
+    pages
+        What is decided for every page of the PDF, in page order.
 
     Returns
     -------
@@ -943,34 +935,18 @@ def current_pages(
         current page file.
     """
 
-    others = [
-        page_index
-        for page_index in range(len(survey.facts.pages))
-        if page_index not in extracted
-    ]
-    planned = {
-        page.page_index: page
-        for page in plan_pages(
-            config=config,
-            output_folder=output_folder,
-            page_indexes=others,
-            quiet=True,
-            survey=survey,
-        )
-    }
-
     current = {}
-    for page_index in range(len(survey.facts.pages)):
-        page = planned.get(page_index)
-        path = page_file_path(output_folder=output_folder, page_index=page_index)
-        if page is not None and page._stored is None:
+    for page in pages:
+        index = page.page_index
+        path = page_file_path(output_folder=output_folder, page_index=index)
+        if page._stored is None:
             digest = publication._page_preview(path)
             if page.saved is not None and digest is not None:
-                current[page_index] = CurrentPage(page_file=page.saved, sha256=digest)
+                current[index] = CurrentPage(page_file=page.saved, sha256=digest)
             continue
         read = _read_current(path)
         if read is not None:
-            current[page_index] = read
+            current[index] = read
     return current
 
 
