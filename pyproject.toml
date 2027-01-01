@@ -9,21 +9,21 @@ requires = ["setuptools>=77"]
 # Dev tools live in a dependency group, so they never appear in published metadata.
 [dependency-groups]
 dev = [
-    "coverage==7.17.3",
+    "coverage==7.18.0",
     "detect-secrets==1.5.0",
     "interrogate==1.7.0",
     "ipykernel==7.4.0",
     "nbclient==0.11.0",
     "nbformat==5.11.1",
-    "prek==0.5.11",
+    "prek==0.6.2",
     "pytest==9.2.0",
     "pytest-cov==7.1.0",
     "pytest-randomly==5.1.0",
-    "pytest-xdist==3.8.0",
-    "ruff==0.17.6",
-    "rust-just==1.59.0",
+    "pytest-xdist==3.9.0",
+    "ruff==0.17.8",
+    "rust-just==1.60.0",
     "twine==7.0.0",
-    "ty==0.0.109",
+    "ty==1.5.0",
     "zizmor==1.33.1",
 ]
 
