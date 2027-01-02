@@ -521,7 +521,7 @@ Results on 2026-12-31, run from the repository root:
 
 ### DEV-007 — Read a page-break verdict one way
 
-`Status`: `PENDING` `Depends On`: `DEV-004`, `DEV-005` `Acceptance`: `AC-009`,
+`Status`: `DONE` `Depends On`: `DEV-004`, `DEV-005` `Acceptance`: `AC-009`,
 `AC-011`, `AC-013`, `AC-015`, `AC-016`, `AC-021`, `AC-022`
 
 **Goal**
@@ -621,6 +621,47 @@ Results on 2026-12-31, run from the repository root:
   competing links. `guides/page-breaks.md` describes `mismatched_boxes` without
   the page furniture rule. The generated `reference/page-break-checks.md` has
   the earlier wording of `ids`, `furniture` and `markers`.
+
+Corrections after the second verification:
+
+- One `run_checks` call read the two pages' boxes and the verdict's links twice,
+  each marker's place twice and the verdict's pieces six times, because every
+  check worked them out for itself. `run_checks` now reads them once into
+  `_Reading` and passes that to each check. A marker's place is worked out when
+  the first check asks for it.
+- Each side of a link also keeps the `details` key for its ID, so a failure no
+  longer looks the ID up again.
+- The reading lasts for one call. The judge's verdict, the verifier's, a
+  correction and the arbiter's decision are each read on their own.
+- Assembly needed no change. `apply_verdict` already reads the links and each
+  marker once for a break.
+- The nine checks are now private and take the reading. Most of the diff is
+  these functions moving among the private ones.
+- For Tester: `check_ids` and `check_joins` exist only for two existing tests.
+  They can go once those tests call `run_checks`.
+
+Results on 2027-01-02 on the final source, `97d6c70` plus the uncommitted change
+to `verifying/validators.py`:
+
+- Counted by call in `tests/pydelity/verifying` and `assembling/test_chains.py`,
+  in about 260 check runs and 133 uses by assembly. In one check run, links,
+  boxes and markers went from at most 2 readings to 1, pieces from 6 to 1, and
+  the index of a page's items from 6 to 8 down to 1 to 3. The caption link check
+  still builds it again for each link, which is outside this correction.
+- The checks before and after this change gave the same failures, with the same
+  order and wording, on 30,537 verdicts. These are the ones in the `verifying`
+  and `assembling` tests and random variants of them, also on pages with added
+  furniture tables and containers. Six mistakes planted in the new code were all
+  caught.
+- `compare.py behavior --ignore current.json` covered 2,875 tests and cases,
+  18,951 public calls, 61,526 requests, 652,156 files and 3,055 loaded folders.
+  It found the 1,996 accepted differences and no other.
+- The full suite gave 735 passed on Python 3.13.9 and on 3.14.10. 125 doctests
+  passed with 1 skipped on each. Ruff, ty and interrogate passed on `examples`,
+  `scripts`, `src` and `tests`. The text that the reference page takes from each
+  check is unchanged.
+- `compare.py resources` was not run again, since no saved file, page pass or
+  request changes.
 
 ### DEV-008 — Decide survey and page work once
 

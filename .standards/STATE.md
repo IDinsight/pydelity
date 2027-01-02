@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/simplify-pydelity-architectural-20261231T122338Z-d32f8ca1.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`DEV-012 is done. Continue with DEV-007, which resolves each verdict's box links and marker places once per check run?`
+`DEV-007 is done. Continue with DEV-013, which removes the private members used across modules?`
 `PendingVerificationCadence`: `NONE` `UserStyle`: `tony.md`
 
 `BaselineReconciliation`: `NONE`

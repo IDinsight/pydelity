@@ -48,6 +48,7 @@ about in ``details``, and the page it is on in ``page_index``.
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import cached_property
 from operator import attrgetter
 from typing import Literal
 
@@ -181,8 +182,8 @@ type _VerdictField = Literal[
 # Which verdict records a box in two forms: the kept verdict or the verifier's.
 type _VerdictName = Literal["kept", "verifier"]
 
-# A check on a verdict, given the page files of the pages before and after the break.
-type Check = Callable[[BreakVerdict, PageFile, PageFile], list[CheckFailure]]
+# A check on a verdict, given what its IDs name on the break's two pages.
+type Check = Callable[[_Reading], list[CheckFailure]]
 
 # A hint on a verdict, given the page files and the break's context.
 type Hint = Callable[
@@ -201,6 +202,9 @@ class _BoxEnd:
         container.
     id
         The ID.
+    key
+        The ``details`` key for the ID: ``item`` when it is an item on the page, else
+        ``container``.
     page
         The page file of that page.
     partners
@@ -213,6 +217,7 @@ class _BoxEnd:
 
     form: _BoxForm | None
     id: str
+    key: Literal["container", "item"]
     page: PageFile
     partners: tuple[str, ...]
     side: _Side
@@ -333,6 +338,40 @@ class _Piece:
     piece: ContinuingPiece
     start: Item | None
 
+    @cached_property
+    def markers(self) -> list[tuple[ContinuationMarker, Reason | None]]:
+        """Each of the piece's markers, with what is wrong with where it is, if any."""
+
+        return [
+            (marker, marker_place_problem(marker, self.later_items.get(marker.item)))
+            for marker in self.piece.markers
+        ]
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Reading:
+    """A verdict and its pages, read once for every check.
+
+    Attributes
+    ----------
+    earlier
+        The page file of the page before the break.
+    later
+        The page file of the page after the break.
+    links
+        The verdict's links between boxes, from `box_links`.
+    pieces
+        The verdict's pieces with the items they join, in order.
+    verdict
+        The verdict.
+    """
+
+    earlier: PageFile
+    later: PageFile
+    links: Sequence[BoxLink]
+    pieces: Sequence[_Piece]
+    verdict: BreakVerdict
+
 
 def _all_of(values: Sequence[str]) -> str:
     """List values for a message, all of them together.
@@ -443,19 +482,15 @@ def _append_rows_problems(piece: _Piece) -> list[CheckFailure]:
     return []
 
 
-def _box_duplicates(
-    verdict: BreakVerdict, *, page: PageFile, side: _Side
-) -> list[CheckFailure]:
+def _box_duplicates(links: Sequence[BoxLink], *, side: _Side) -> list[CheckFailure]:
     """Find the IDs a box in two forms shares with another box on one page.
 
     Parameters
     ----------
-    verdict
-        The verdict.
-    page
-        The page file of the side checked.
+    links
+        The verdict's links between boxes, from `box_links`.
     side
-        Which page of the break it is.
+        Which page of the break to check.
 
     Returns
     -------
@@ -465,19 +500,20 @@ def _box_duplicates(
         than once there, in the order of their first mention.
     """
 
-    boxes = [getattr(box, side) for box in verdict.mismatched_boxes]
-    named = [getattr(container, side) for container in verdict.containers] + boxes
+    named = [(link.field, getattr(link, side)) for link in links]
+    times = Counter(end.id for _, end in named)
+    boxes = {end.id for field, end in named if field == "mismatched_boxes"}
     return [
         _failure(
             check="duplicates",
             condition="duplicate_box",
-            details={_box_key(name, page): name},
-            message=f"{name} is named more than once on the {side} page across "
+            details={end.key: end.id},
+            message=f"{end.id} is named more than once on the {side} page across "
             "containers and mismatched_boxes",
-            page=page,
+            page=end.page,
         )
-        for name, count in Counter(named).items()
-        if count > 1 and name in boxes
+        for end in {end.id: end for _, end in named}.values()
+        if times[end.id] > 1 and end.id in boxes
     ]
 
 
@@ -600,25 +636,6 @@ def _box_issues(
             if box.ids not in kept
         ]
     return issues
-
-
-def _box_key(box_id: str, page: PageFile) -> str:
-    """Name the ``details`` key for an ID of a box in two forms.
-
-    Parameters
-    ----------
-    box_id
-        The ID.
-    page
-        The page file of the page the verdict names it on.
-
-    Returns
-    -------
-    str
-        ``item`` when the ID is an item on the page, else ``container``.
-    """
-
-    return "item" if box_id in _items(page) else "container"
 
 
 def _caption_link_differences(
@@ -897,6 +914,403 @@ def _cell_join_values(
             zip(kept, verifier, strict=True)
         )
     ]
+
+
+def _check_caption_links(reading: _Reading) -> list[CheckFailure]:
+    """Check that each caption link joins a caption to tables or figures past the break.
+
+    A link's caption is an item with role caption on one page, and its items are
+    tables or figures on the other page, none of them page furniture, each named
+    once. No caption is in two links. These failures are strict. The links are also
+    tested against the page files' ``caption_of_page`` flags, and those failures are
+    not strict, since page extraction can be wrong.
+
+    Parameters
+    ----------
+    reading
+        The verdict and its pages.
+
+    Returns
+    -------
+    list[CheckFailure]
+        The failures of each link in the verdict's order, then one for each caption
+        in more than one link, then one for each caption whose flag points across
+        the break that no link names.
+    """
+
+    earlier, later, verdict = reading.earlier, reading.later, reading.verdict
+    failures = []
+    for link in verdict.caption_links:
+        failures += _caption_link_problems(link, earlier=earlier, later=later)
+    pages = {item.id: page for page in (earlier, later) for item in page.items}
+    failures += [
+        _failure(
+            check="caption_links",
+            condition="duplicate_caption",
+            details={"item": caption},
+            message=f"{caption} is the caption of {times} caption links. Give each "
+            "caption one link that lists every item it names",
+            page=pages.get(caption),
+        )
+        for caption, times in Counter(
+            link.caption for link in verdict.caption_links
+        ).items()
+        if times > 1
+    ]
+    return failures + _unlinked_caption_problems(verdict, earlier=earlier, later=later)
+
+
+def _check_continues(reading: _Reading) -> list[CheckFailure]:
+    """Check that ``continues`` is true when the verdict names pieces, and only then.
+
+    Parameters
+    ----------
+    reading
+        The verdict and its pages.
+
+    Returns
+    -------
+    list[CheckFailure]
+        A failure when ``continues`` and ``pieces`` disagree.
+    """
+
+    verdict = reading.verdict
+    count = len(verdict.pieces)
+    if verdict.continues and count == 0:
+        message = (
+            "continues is true, but pieces is empty. Name each piece that continues, "
+            "or set continues to false"
+        )
+    elif not verdict.continues and count > 0:
+        message = (
+            f"continues is false, but pieces lists {count} "
+            f"piece{'' if count == 1 else 's'}. Set continues to true, or leave "
+            "pieces empty"
+        )
+    else:
+        return []
+    return [
+        _failure(
+            check="continues",
+            condition="missing_pieces" if verdict.continues else "unexpected_pieces",
+            details={},
+            message=message,
+            page=None,
+        )
+    ]
+
+
+def _check_duplicates(reading: _Reading) -> list[CheckFailure]:
+    """Check that no item, entry or container is named twice where once is allowed.
+
+    Parameters
+    ----------
+    reading
+        The verdict and its pages.
+
+    Returns
+    -------
+    list[CheckFailure]
+        A failure for each item or entry on the earlier page that ends more than one
+        piece, each on the later page that starts more than one, each container
+        named more than once on one page, each ID of a box in two forms named more
+        than once on one page across ``containers`` and ``mismatched_boxes``, and
+        each repeated item that is also where a piece starts.
+    """
+
+    earlier, later, verdict = reading.earlier, reading.later, reading.verdict
+    pieces = verdict.pieces
+    containers = verdict.containers
+    return (
+        _duplicates(
+            (piece.earlier_item for piece in pieces),
+            key="item",
+            message=(
+                "more than one piece ends in {name}. An item ends at most one piece"
+            ),
+            page=earlier,
+        )
+        + _duplicates(
+            (piece.earlier_entry for piece in pieces),
+            key="entry",
+            message="more than one piece ends in the entry {name}",
+            page=earlier,
+        )
+        + _duplicates(
+            (piece.later_item for piece in pieces),
+            key="item",
+            message=(
+                "more than one piece starts in {name}. An item starts at most one piece"
+            ),
+            page=later,
+        )
+        + _duplicates(
+            (piece.later_entry for piece in pieces),
+            key="entry",
+            message="more than one piece starts in the entry {name}",
+            page=later,
+        )
+        + _duplicates(
+            (container.earlier for container in containers),
+            key="container",
+            message="containers names {name} on the earlier page more than once",
+            page=earlier,
+        )
+        + _duplicates(
+            (container.later for container in containers),
+            key="container",
+            message="containers names {name} on the later page more than once",
+            page=later,
+        )
+        + _box_duplicates(reading.links, side="earlier")
+        + _box_duplicates(reading.links, side="later")
+        + _repeated_start_problems(verdict, later=later)
+    )
+
+
+def _check_furniture(reading: _Reading) -> list[CheckFailure]:
+    """Check that no piece or box in two forms carries page furniture on.
+
+    Parameters
+    ----------
+    reading
+        The verdict and its pages.
+
+    Returns
+    -------
+    list[CheckFailure]
+        A failure for each end of a piece in an item with role ``artifact``, then one
+        for each table with that role that ``mismatched_boxes`` pairs with a
+        container.
+    """
+
+    failures = [
+        _failure(
+            "furniture",
+            f"{piece.name} {verb} in {item.id}, which is page furniture (role "
+            "artifact). Page furniture does not continue across a break",
+            details={"item": item.id},
+            page=page,
+        )
+        for piece in reading.pieces
+        for item, page, verb in (
+            (piece.end, reading.earlier, "ends"),
+            (piece.start, reading.later, "starts"),
+        )
+        if item is not None and item.role == ItemRole.ARTIFACT
+    ]
+    return failures + [
+        _failure(
+            check="furniture",
+            condition="furniture_box",
+            details={"item": end.id},
+            message=f"mismatched_boxes names {end.id}, which is page furniture (role "
+            "artifact). Page furniture does not continue across a break",
+            page=end.page,
+        )
+        for link in reading.links
+        if link.field == "mismatched_boxes"
+        and {end.form for end in link.ends} == {"container", "furniture"}
+        for end in link.ends
+        if end.form == "furniture"
+    ]
+
+
+def _check_header_rows(reading: _Reading) -> list[CheckFailure]:
+    """Check that repeated header rows repeat rows of the earlier table.
+
+    For each table piece with ``repeated_header_rows`` n above 0, the later table's
+    first n rows must match, in order, n different rows among the earlier table's
+    first n + h rows, where h is the earlier table's ``header_rows``. Rows match by
+    their cell texts joined in order, and two empty rows match.
+
+    The failure for a later row that matches no earlier row is not strict. The others
+    are strict.
+
+    Parameters
+    ----------
+    reading
+        The verdict and its pages.
+
+    Returns
+    -------
+    list[CheckFailure]
+        A failure for each table piece whose repeated header rows do not match, or
+        whose tables are missing or have too few rows.
+    """
+
+    failures = []
+    for piece in reading.pieces:
+        count = piece.piece.repeated_header_rows
+        if piece.piece.join in _TABLE_JOINS and count is not None and count > 0:
+            failures += _header_row_problems(piece, count=count)
+    return failures
+
+
+def _check_ids(reading: _Reading) -> list[CheckFailure]:
+    """Check that every ID the verdict names exists on the page it is named for.
+
+    Ends and earlier containers are on the earlier page. Starts, later containers,
+    repeated items and the items carrying markers are on the later page. Each entry
+    belongs to the item named with it. Each marker is on an item, or on a cell of its
+    item's table, which takes both a row and a cell. Each box in two forms names a
+    table item or a container on each page, one of each.
+
+    Parameters
+    ----------
+    reading
+        The verdict and its pages.
+
+    Returns
+    -------
+    list[CheckFailure]
+        A failure for each item, entry, container, row or cell that does not exist
+        where the verdict puts it, for each marker with only a row or only a cell, and
+        for each box in two forms that does not pair a table item with a container.
+    """
+
+    failures = []
+    for piece in reading.pieces:
+        failures += _end_id_problems(piece)
+        failures += _repeated_id_problems(piece)
+        failures += _marker_id_problems(piece)
+    return (
+        failures
+        + _container_id_problems(reading.links)
+        + _mismatched_box_problems(reading.links)
+    )
+
+
+def _check_joins(reading: _Reading) -> list[CheckFailure]:
+    """Check each piece against the rules of its join.
+
+    Each join ends and starts in items of the kinds it joins, sets the fields it
+    uses and leaves the others null. Both ends of every piece have the same role, so
+    a heading carries on only into a heading and is never a list entry. An end in
+    page furniture is left to the ``furniture`` check. ``continue_text`` joins two
+    items of one kind, ``continue_entry`` joins the last or first entry of a list
+    and never starts in an entry with its own marker, since a printed number or
+    bullet starts a new entry. The table joins keep ``repeated_header_rows`` and
+    ``cell_joins`` within the later table.
+    ``new_entry`` starts in a list, and ends in a list or in a text item, for a list
+    whose part on the earlier page was extracted as text. Its ``level_change`` is at
+    most 1, and goes back out no further than the entry it ends in sits deep on its
+    page, unless that item opens its page. ``repeat`` joins only cells, and
+    ``newline`` joins code and cells.
+
+    Each continuing cell of a table join names a cell of the earlier table whose
+    rows reach that table's last row, and a later cell, if any, in the later table's
+    first row after the repeated header rows. Its text join is null when it has no
+    later cell, and no earlier or later cell is named twice. In ``merge_split_row``,
+    a named later cell's value in ``cell_joins`` is null.
+
+    The failures for a ``continue_entry`` piece that starts in an entry with its own
+    marker, and for a ``level_change`` that goes back out too far, are not strict.
+    The others are strict.
+
+    Parameters
+    ----------
+    reading
+        The verdict and its pages.
+
+    Returns
+    -------
+    list[CheckFailure]
+        A failure for each rule a piece breaks.
+    """
+
+    failures = []
+    for piece in reading.pieces:
+        failures += _join_field_problems(piece)
+        failures += _join_kind_problems(piece)
+        failures += _join_role_problems(piece)
+        failures += _JOIN_RULES[piece.piece.join](piece)
+        if piece.piece.join in _TABLE_JOINS:
+            failures += _continuing_cell_problems(piece)
+    return failures
+
+
+def _check_markers(reading: _Reading) -> list[CheckFailure]:
+    """Check that each continuation marker is in the text that carries it.
+
+    Its failures are not strict.
+
+    Parameters
+    ----------
+    reading
+        The verdict and its pages.
+
+    Returns
+    -------
+    list[CheckFailure]
+        A failure for each marker whose comparison form is not in the comparison
+        form of its cell or item. Markers that are not on an item or cell that
+        exists are left to the ``ids`` check.
+    """
+
+    failures = []
+    for piece in reading.pieces:
+        for marker, problem in piece.markers:
+            if problem is not None:
+                continue
+            carrier = _marker_carrier(marker, piece.later_items[marker.item])
+            if comparison_form(marker.text) not in comparison_form(carrier):
+                place = _marker_place(marker)
+                failures.append(
+                    _failure(
+                        "markers",
+                        f"{piece.name} has the marker {marker.text!r} on {place}, "
+                        f"but the text of {place} does not contain it",
+                        details=_marker_details(marker),
+                        page=reading.later,
+                        strict=False,
+                    )
+                )
+    return failures
+
+
+def _check_repeats(reading: _Reading) -> list[CheckFailure]:
+    """Check repeated items and cells against the earlier page.
+
+    A field, list, table, formula or figure needs comparable content in one
+    earlier item of the same kind. Only printed text is compared for figures.
+    Checkbox and radio states must match even when both controls lack a prompt.
+    Standalone symbols are compared literally.
+    A repeated item with text matches when its text matches an item's text, a list
+    entry's text, or a table row's cell texts joined in order, or when either
+    contains the other in comparison form. A cell of a merged row whose cell join is
+    ``repeat`` must have text, and that text must match the text of a cell in the
+    split row on the earlier page, the earlier table's last row, in the same way.
+    Any cell of that row counts, so cells that span differently on the two pages
+    still match. A continuing cell whose text join is ``repeat`` must have a later
+    cell with text that matches its earlier cell's text.
+
+    A repeated item must precede its piece's start. A later item is a strict
+    failure, as is missing required cell text. The duplicates check handles
+    the start itself. The model can reaffirm a content mismatch on retry.
+
+    Parameters
+    ----------
+    reading
+        The verdict and its pages.
+
+    Returns
+    -------
+    list[CheckFailure]
+        A failure for each late repeat, unsupported content or unmatched text,
+        for each ``repeat`` cell with no text or no matching cell, and for
+        each continuing cell joined by ``repeat`` whose later cell does not repeat
+        its earlier cell.
+    """
+
+    late = repeats_after_start(later=reading.later, verdict=reading.verdict)
+    printed = _printed_forms(reading.earlier)
+    failures = []
+    for piece in reading.pieces:
+        failures += _repeat_problems(late=late, piece=piece, printed=printed)
+        failures += _repeat_cell_problems(piece)
+        failures += _continuing_repeat_problems(piece)
+    return failures
 
 
 def _container_id_problems(links: Sequence[BoxLink]) -> list[CheckFailure]:
@@ -2179,25 +2593,23 @@ def _marked_entry_problem(piece: _Piece) -> CheckFailure | None:
     )
 
 
-def _marker_carrier(marker: ContinuationMarker, item: Item | None) -> str | None:
+def _marker_carrier(marker: ContinuationMarker, item: Item) -> str:
     """Find the text of the item or cell that carries a continuation marker.
 
     Parameters
     ----------
     marker
-        The marker.
+        A marker on an item or cell that exists.
     item
-        The item it names, if it is on the later page.
+        The item it names.
 
     Returns
     -------
-    str | None
+    str
         The cell's text when the marker names a cell, and otherwise the item's printed
-        text. ``None`` when the marker is not on an item or cell that exists.
+        text.
     """
 
-    if item is None or marker_place_problem(marker, item) is not None:
-        return None
     rows = _table_rows(item)
     if rows is None or marker.row is None or marker.cell is None:
         return _printed_text(item)
@@ -2238,8 +2650,7 @@ def _marker_id_problems(piece: _Piece) -> list[CheckFailure]:
     """
 
     failures = []
-    for marker in piece.piece.markers:
-        problem = marker_place_problem(marker, piece.later_items.get(marker.item))
+    for marker, problem in piece.markers:
         if problem is not None:
             failures.append(
                 _failure(
@@ -2351,7 +2762,7 @@ def _mismatched_box_problems(links: Sequence[BoxLink]) -> list[CheckFailure]:
             _failure(
                 check="ids",
                 condition="unknown_box",
-                details={_box_key(end.id, end.page): end.id},
+                details={end.key: end.id},
                 message=f"mismatched_boxes names {end.id}, which is not a table item "
                 f"or a container on the {end.side} page",
                 page=end.page,
@@ -2371,7 +2782,7 @@ def _mismatched_box_problems(links: Sequence[BoxLink]) -> list[CheckFailure]:
             _failure(
                 check="ids",
                 condition="box_form",
-                details={_box_key(earlier.id, earlier.page): earlier.id},
+                details={earlier.key: earlier.id},
                 message=f"mismatched_boxes pairs {earlier.id} and {link.later.id}, "
                 f"which are both {same}. An entry pairs a table item on one page with "
                 "a container on the other",
@@ -3307,306 +3718,57 @@ def box_links(
         ("mismatched_boxes", position, pair)
         for position, pair in enumerate(verdict.mismatched_boxes)
     ]
+    pages: dict[_Side, PageFile] = {"earlier": earlier, "later": later}
+    forms = {side: _box_forms(page) for side, page in pages.items()}
     # A dictionary keeps each partner once, in the order the verdict names them.
-    before: dict[str, dict[str, None]] = {}
-    after: dict[str, dict[str, None]] = {}
+    partners: dict[tuple[_Side, str], dict[str, None]] = {}
     for _, _, pair in named:
-        before.setdefault(pair.earlier, {})[pair.later] = None
-        after.setdefault(pair.later, {})[pair.earlier] = None
+        partners.setdefault(("earlier", pair.earlier), {})[pair.later] = None
+        partners.setdefault(("later", pair.later), {})[pair.earlier] = None
 
-    earlier_forms, later_forms = _box_forms(earlier), _box_forms(later)
+    def end(box_id: str, *, side: _Side) -> _BoxEnd:
+        """Read what a link names on one page."""
+
+        form = forms[side].get(box_id)
+        is_item = box_id in forms[side] and form != "container"
+        return _BoxEnd(
+            form=form,
+            id=box_id,
+            key="item" if is_item else "container",
+            page=pages[side],
+            partners=tuple(partners[side, box_id]),
+            side=side,
+        )
+
     return [
         BoxLink(
-            earlier=_BoxEnd(
-                form=earlier_forms.get(pair.earlier),
-                id=pair.earlier,
-                page=earlier,
-                partners=tuple(before[pair.earlier]),
-                side="earlier",
-            ),
+            earlier=end(pair.earlier, side="earlier"),
             field=field,
-            later=_BoxEnd(
-                form=later_forms.get(pair.later),
-                id=pair.later,
-                page=later,
-                partners=tuple(after[pair.later]),
-                side="later",
-            ),
+            later=end(pair.later, side="later"),
             position=position,
         )
         for field, position, pair in named
     ]
 
 
-def check_caption_links(
-    verdict: BreakVerdict, earlier: PageFile, later: PageFile
-) -> list[CheckFailure]:
-    """Check that each caption link joins a caption to tables or figures past the break.
-
-    A link's caption is an item with role caption on one page, and its items are
-    tables or figures on the other page, none of them page furniture, each named
-    once. No caption is in two links. These failures are strict. The links are also
-    tested against the page files' ``caption_of_page`` flags, and those failures are
-    not strict, since page extraction can be wrong.
-
-    Parameters
-    ----------
-    verdict
-        The verdict.
-    earlier
-        The page file of the page before the break.
-    later
-        The page file of the page after the break.
-
-    Returns
-    -------
-    list[CheckFailure]
-        The failures of each link in the verdict's order, then one for each caption
-        in more than one link, then one for each caption whose flag points across
-        the break that no link names.
-    """
-
-    failures = []
-    for link in verdict.caption_links:
-        failures += _caption_link_problems(link, earlier=earlier, later=later)
-    pages = {item.id: page for page in (earlier, later) for item in page.items}
-    failures += [
-        _failure(
-            check="caption_links",
-            condition="duplicate_caption",
-            details={"item": caption},
-            message=f"{caption} is the caption of {times} caption links. Give each "
-            "caption one link that lists every item it names",
-            page=pages.get(caption),
-        )
-        for caption, times in Counter(
-            link.caption for link in verdict.caption_links
-        ).items()
-        if times > 1
-    ]
-    return failures + _unlinked_caption_problems(verdict, earlier=earlier, later=later)
-
-
-def check_continues(
-    verdict: BreakVerdict, earlier: PageFile, later: PageFile
-) -> list[CheckFailure]:
-    """Check that ``continues`` is true when the verdict names pieces, and only then.
-
-    Parameters
-    ----------
-    verdict
-        The verdict.
-    earlier
-        The page file of the page before the break.
-    later
-        The page file of the page after the break.
-
-    Returns
-    -------
-    list[CheckFailure]
-        A failure when ``continues`` and ``pieces`` disagree.
-    """
-
-    count = len(verdict.pieces)
-    if verdict.continues and count == 0:
-        message = (
-            "continues is true, but pieces is empty. Name each piece that continues, "
-            "or set continues to false"
-        )
-    elif not verdict.continues and count > 0:
-        message = (
-            f"continues is false, but pieces lists {count} "
-            f"piece{'' if count == 1 else 's'}. Set continues to true, or leave "
-            "pieces empty"
-        )
-    else:
-        return []
-    return [
-        _failure(
-            check="continues",
-            condition="missing_pieces" if verdict.continues else "unexpected_pieces",
-            details={},
-            message=message,
-            page=None,
-        )
-    ]
-
-
-def check_duplicates(
-    verdict: BreakVerdict, earlier: PageFile, later: PageFile
-) -> list[CheckFailure]:
-    """Check that no item, entry or container is named twice where once is allowed.
-
-    Parameters
-    ----------
-    verdict
-        The verdict.
-    earlier
-        The page file of the page before the break.
-    later
-        The page file of the page after the break.
-
-    Returns
-    -------
-    list[CheckFailure]
-        A failure for each item or entry on the earlier page that ends more than one
-        piece, each on the later page that starts more than one, each container
-        named more than once on one page, each ID of a box in two forms named more
-        than once on one page across ``containers`` and ``mismatched_boxes``, and
-        each repeated item that is also where a piece starts.
-    """
-
-    pieces = verdict.pieces
-    containers = verdict.containers
-    return (
-        _duplicates(
-            (piece.earlier_item for piece in pieces),
-            key="item",
-            message=(
-                "more than one piece ends in {name}. An item ends at most one piece"
-            ),
-            page=earlier,
-        )
-        + _duplicates(
-            (piece.earlier_entry for piece in pieces),
-            key="entry",
-            message="more than one piece ends in the entry {name}",
-            page=earlier,
-        )
-        + _duplicates(
-            (piece.later_item for piece in pieces),
-            key="item",
-            message=(
-                "more than one piece starts in {name}. An item starts at most one piece"
-            ),
-            page=later,
-        )
-        + _duplicates(
-            (piece.later_entry for piece in pieces),
-            key="entry",
-            message="more than one piece starts in the entry {name}",
-            page=later,
-        )
-        + _duplicates(
-            (container.earlier for container in containers),
-            key="container",
-            message="containers names {name} on the earlier page more than once",
-            page=earlier,
-        )
-        + _duplicates(
-            (container.later for container in containers),
-            key="container",
-            message="containers names {name} on the later page more than once",
-            page=later,
-        )
-        + _box_duplicates(verdict, page=earlier, side="earlier")
-        + _box_duplicates(verdict, page=later, side="later")
-        + _repeated_start_problems(verdict, later=later)
-    )
-
-
-def check_furniture(
-    verdict: BreakVerdict, earlier: PageFile, later: PageFile
-) -> list[CheckFailure]:
-    """Check that no piece or box in two forms carries page furniture on.
-
-    Parameters
-    ----------
-    verdict
-        The verdict.
-    earlier
-        The page file of the page before the break.
-    later
-        The page file of the page after the break.
-
-    Returns
-    -------
-    list[CheckFailure]
-        A failure for each end of a piece in an item with role ``artifact``, then one
-        for each table with that role that ``mismatched_boxes`` pairs with a
-        container.
-    """
-
-    failures = [
-        _failure(
-            "furniture",
-            f"{piece.name} {verb} in {item.id}, which is page furniture (role "
-            "artifact). Page furniture does not continue across a break",
-            details={"item": item.id},
-            page=page,
-        )
-        for piece in _pieces(verdict, earlier=earlier, later=later)
-        for item, page, verb in (
-            (piece.end, earlier, "ends"),
-            (piece.start, later, "starts"),
-        )
-        if item is not None and item.role == ItemRole.ARTIFACT
-    ]
-    links = box_links(verdict, earlier=earlier, later=later)
-    return failures + [
-        _failure(
-            check="furniture",
-            condition="furniture_box",
-            details={"item": end.id},
-            message=f"mismatched_boxes names {end.id}, which is page furniture (role "
-            "artifact). Page furniture does not continue across a break",
-            page=end.page,
-        )
-        for link in links
-        if link.field == "mismatched_boxes"
-        and {end.form for end in link.ends} == {"container", "furniture"}
-        for end in link.ends
-        if end.form == "furniture"
-    ]
-
-
-def check_header_rows(
-    verdict: BreakVerdict, earlier: PageFile, later: PageFile
-) -> list[CheckFailure]:
-    """Check that repeated header rows repeat rows of the earlier table.
-
-    For each table piece with ``repeated_header_rows`` n above 0, the later table's
-    first n rows must match, in order, n different rows among the earlier table's
-    first n + h rows, where h is the earlier table's ``header_rows``. Rows match by
-    their cell texts joined in order, and two empty rows match.
-
-    The failure for a later row that matches no earlier row is not strict. The others
-    are strict.
-
-    Parameters
-    ----------
-    verdict
-        The verdict.
-    earlier
-        The page file of the page before the break.
-    later
-        The page file of the page after the break.
-
-    Returns
-    -------
-    list[CheckFailure]
-        A failure for each table piece whose repeated header rows do not match, or
-        whose tables are missing or have too few rows.
-    """
-
-    failures = []
-    for piece in _pieces(verdict, earlier=earlier, later=later):
-        count = piece.piece.repeated_header_rows
-        if piece.piece.join in _TABLE_JOINS and count is not None and count > 0:
-            failures += _header_row_problems(piece, count=count)
-    return failures
+# The checks, in the order they run.
+CHECKS: dict[BreakCheckName, Check] = {
+    "ids": _check_ids,
+    "continues": _check_continues,
+    "duplicates": _check_duplicates,
+    "joins": _check_joins,
+    "caption_links": _check_caption_links,
+    "furniture": _check_furniture,
+    "header_rows": _check_header_rows,
+    "repeats": _check_repeats,
+    "markers": _check_markers,
+}
 
 
 def check_ids(
     verdict: BreakVerdict, earlier: PageFile, later: PageFile
 ) -> list[CheckFailure]:
-    """Check that every ID the verdict names exists on the page it is named for.
-
-    Ends and earlier containers are on the earlier page. Starts, later containers,
-    repeated items and the items carrying markers are on the later page. Each entry
-    belongs to the item named with it. Each marker is on an item, or on a cell of its
-    item's table, which takes both a row and a cell. Each box in two forms names a
-    table item or a container on each page, one of each.
+    """Run only the ``ids`` check on a verdict.
 
     Parameters
     ----------
@@ -3620,182 +3782,10 @@ def check_ids(
     Returns
     -------
     list[CheckFailure]
-        A failure for each item, entry, container, row or cell that does not exist
-        where the verdict puts it, for each marker with only a row or only a cell, and
-        for each box in two forms that does not pair a table item with a container.
+        The check's failures.
     """
 
-    failures = []
-    for piece in _pieces(verdict, earlier=earlier, later=later):
-        failures += _end_id_problems(piece)
-        failures += _repeated_id_problems(piece)
-        failures += _marker_id_problems(piece)
-    links = box_links(verdict, earlier=earlier, later=later)
-    return failures + _container_id_problems(links) + _mismatched_box_problems(links)
-
-
-def check_joins(
-    verdict: BreakVerdict, earlier: PageFile, later: PageFile
-) -> list[CheckFailure]:
-    """Check each piece against the rules of its join.
-
-    Each join ends and starts in items of the kinds it joins, sets the fields it
-    uses and leaves the others null. Both ends of every piece have the same role, so
-    a heading carries on only into a heading and is never a list entry. An end in
-    page furniture is left to the ``furniture`` check. ``continue_text`` joins two
-    items of one kind, ``continue_entry`` joins the last or first entry of a list
-    and never starts in an entry with its own marker, since a printed number or
-    bullet starts a new entry. The table joins keep ``repeated_header_rows`` and
-    ``cell_joins`` within the later table.
-    ``new_entry`` starts in a list, and ends in a list or in a text item, for a list
-    whose part on the earlier page was extracted as text. Its ``level_change`` is at
-    most 1, and goes back out no further than the entry it ends in sits deep on its
-    page, unless that item opens its page. ``repeat`` joins only cells, and
-    ``newline`` joins code and cells.
-
-    Each continuing cell of a table join names a cell of the earlier table whose
-    rows reach that table's last row, and a later cell, if any, in the later table's
-    first row after the repeated header rows. Its text join is null when it has no
-    later cell, and no earlier or later cell is named twice. In ``merge_split_row``,
-    a named later cell's value in ``cell_joins`` is null.
-
-    The failures for a ``continue_entry`` piece that starts in an entry with its own
-    marker, and for a ``level_change`` that goes back out too far, are not strict.
-    The others are strict.
-
-    Parameters
-    ----------
-    verdict
-        The verdict.
-    earlier
-        The page file of the page before the break.
-    later
-        The page file of the page after the break.
-
-    Returns
-    -------
-    list[CheckFailure]
-        A failure for each rule a piece breaks.
-    """
-
-    failures = []
-    for piece in _pieces(verdict, earlier=earlier, later=later):
-        failures += _join_field_problems(piece)
-        failures += _join_kind_problems(piece)
-        failures += _join_role_problems(piece)
-        failures += _JOIN_RULES[piece.piece.join](piece)
-        if piece.piece.join in _TABLE_JOINS:
-            failures += _continuing_cell_problems(piece)
-    return failures
-
-
-def check_markers(
-    verdict: BreakVerdict, earlier: PageFile, later: PageFile
-) -> list[CheckFailure]:
-    """Check that each continuation marker is in the text that carries it.
-
-    Its failures are not strict.
-
-    Parameters
-    ----------
-    verdict
-        The verdict.
-    earlier
-        The page file of the page before the break.
-    later
-        The page file of the page after the break.
-
-    Returns
-    -------
-    list[CheckFailure]
-        A failure for each marker whose comparison form is not in the comparison
-        form of its cell or item. Markers that are not on an item or cell that
-        exists are left to the ``ids`` check.
-    """
-
-    failures = []
-    for piece in _pieces(verdict, earlier=earlier, later=later):
-        for marker in piece.piece.markers:
-            carrier = _marker_carrier(marker, piece.later_items.get(marker.item))
-            if carrier is None:
-                continue
-            if comparison_form(marker.text) not in comparison_form(carrier):
-                place = _marker_place(marker)
-                failures.append(
-                    _failure(
-                        "markers",
-                        f"{piece.name} has the marker {marker.text!r} on {place}, "
-                        f"but the text of {place} does not contain it",
-                        details=_marker_details(marker),
-                        page=later,
-                        strict=False,
-                    )
-                )
-    return failures
-
-
-def check_repeats(
-    verdict: BreakVerdict, earlier: PageFile, later: PageFile
-) -> list[CheckFailure]:
-    """Check repeated items and cells against the earlier page.
-
-    A field, list, table, formula or figure needs comparable content in one
-    earlier item of the same kind. Only printed text is compared for figures.
-    Checkbox and radio states must match even when both controls lack a prompt.
-    Standalone symbols are compared literally.
-    A repeated item with text matches when its text matches an item's text, a list
-    entry's text, or a table row's cell texts joined in order, or when either
-    contains the other in comparison form. A cell of a merged row whose cell join is
-    ``repeat`` must have text, and that text must match the text of a cell in the
-    split row on the earlier page, the earlier table's last row, in the same way.
-    Any cell of that row counts, so cells that span differently on the two pages
-    still match. A continuing cell whose text join is ``repeat`` must have a later
-    cell with text that matches its earlier cell's text.
-
-    A repeated item must precede its piece's start. A later item is a strict
-    failure, as is missing required cell text. The duplicates check handles
-    the start itself. The model can reaffirm a content mismatch on retry.
-
-    Parameters
-    ----------
-    verdict
-        The verdict.
-    earlier
-        The page file of the page before the break.
-    later
-        The page file of the page after the break.
-
-    Returns
-    -------
-    list[CheckFailure]
-        A failure for each late repeat, unsupported content or unmatched text,
-        for each ``repeat`` cell with no text or no matching cell, and for
-        each continuing cell joined by ``repeat`` whose later cell does not repeat
-        its earlier cell.
-    """
-
-    late = repeats_after_start(later=later, verdict=verdict)
-    printed = _printed_forms(earlier)
-    failures = []
-    for piece in _pieces(verdict, earlier=earlier, later=later):
-        failures += _repeat_problems(late=late, piece=piece, printed=printed)
-        failures += _repeat_cell_problems(piece)
-        failures += _continuing_repeat_problems(piece)
-    return failures
-
-
-# The checks, in the order they run.
-CHECKS: dict[BreakCheckName, Check] = {
-    "ids": check_ids,
-    "continues": check_continues,
-    "duplicates": check_duplicates,
-    "joins": check_joins,
-    "caption_links": check_caption_links,
-    "furniture": check_furniture,
-    "header_rows": check_header_rows,
-    "repeats": check_repeats,
-    "markers": check_markers,
-}
+    return run_checks(verdict, earlier, later)["ids"]
 
 
 def check_issues(
@@ -3825,6 +3815,29 @@ def check_issues(
         for result in checks
         for failure in result.failures
     ]
+
+
+def check_joins(
+    verdict: BreakVerdict, earlier: PageFile, later: PageFile
+) -> list[CheckFailure]:
+    """Run only the ``joins`` check on a verdict.
+
+    Parameters
+    ----------
+    verdict
+        The verdict.
+    earlier
+        The page file of the page before the break.
+    later
+        The page file of the page after the break.
+
+    Returns
+    -------
+    list[CheckFailure]
+        The check's failures.
+    """
+
+    return run_checks(verdict, earlier, later)["joins"]
 
 
 def check_results(
@@ -4349,4 +4362,11 @@ def run_checks(
         a check that passed.
     """
 
-    return {name: check(verdict, earlier, later) for name, check in CHECKS.items()}
+    reading = _Reading(
+        earlier=earlier,
+        later=later,
+        links=box_links(verdict, earlier=earlier, later=later),
+        pieces=_pieces(verdict, earlier=earlier, later=later),
+        verdict=verdict,
+    )
+    return {name: check(reading) for name, check in CHECKS.items()}
