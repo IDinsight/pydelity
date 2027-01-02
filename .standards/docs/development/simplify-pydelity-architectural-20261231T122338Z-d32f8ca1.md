@@ -6,8 +6,9 @@ Cycle: simplify-pydelity-architectural-20261231T122338Z-d32f8ca1
 # Development Plan
 
 `Cycle`: `simplify-pydelity-architectural-20261231T122338Z-d32f8ca1` `Mode`:
-`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `COMPLETE`
-`Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`: `NONE`
+`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
+`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
+`Current Increment`: `NONE`
 
 ## Implementation Contract
 
@@ -1011,8 +1012,9 @@ Results on 2027-01-01, run from the repository root:
 
 ### DEV-012 — Replace the folder index and the open-run session
 
-`Status`: `DONE` `Depends On`: `DEV-011` `Acceptance`: `AC-004`, `AC-005`,
-`AC-006`, `AC-009`, `AC-011`, `AC-013`, `AC-015`, `AC-017`, `AC-018`, `AC-023`
+`Status`: `IN_PROGRESS` `Depends On`: `DEV-011` `Acceptance`: `AC-004`,
+`AC-005`, `AC-006`, `AC-009`, `AC-011`, `AC-013`, `AC-015`, `AC-017`, `AC-018`,
+`AC-023`
 
 **Goal**
 
@@ -1067,7 +1069,8 @@ Results on 2027-01-01, run from the repository root:
   failed to continue, mixed two runs or lost a file. At every request count, the
   same paid answers are sent again as in 0.11.0. This full check ran before the
   last two fixes below. A quarter of it ran again after them with the same
-  outcome.
+  outcome. Its script was not kept, and it left out the cases that Tester then
+  found failing. The corrections below replace it.
 - The costs logged before and during runs match 0.11.0 in all 2,156 cases
   but 19. Fifteen follow from the page-break decisions in `DEV-007`. In the
   other four, 0.11.0 was logged without the stand-in clock that lets the upload
@@ -1103,21 +1106,23 @@ aside until their review is in. Pages, page breaks and the survey keep what
 0.11.0 does, which is to hold the result back until its review is in. This
 assumes the choice was about the answer files, as the question was.
 
-- `pipeline/current.py` has 1,806 lines, down from 4,609. It knows file names,
+- `pipeline/current.py` has 1,870 lines, down from 4,609. It knows file names,
   bytes, digests and dependencies, and nothing about what a step's result means.
   Each step decides whether its own saved work still fits, and `load`, estimates
   and runs call the same functions.
-- Accepted differences from 0.11.0. None sends more requests.
-  - When only a translation changes, the document is kept and translated again.
-    Assembly then says `reused`, and `assembled_at` stays. If that run stops,
-    the earlier `document.json` stays on disk and `load` leaves it out.
-  - Projection says `reused` when the schema's source or notes change but
-    nothing in `domain.json` does.
-  - Running another PDF with `overwrite` also deletes the first PDF's answer
-    files in `assembly/`, `projection/` and `schema/`, as the reruns guide says.
-    0.11.0 left them there and warned about them later.
-  - Warnings about files copied from another folder name the file and say that
-    it differs from what was written.
+- Accepted differences from 0.11.0 besides the page-break decisions. None sends
+  more requests.
+  - After files were copied in from another folder, the warning about a verdict
+    says what is wrong with it, and `document.json` gets a warning too. The
+    outputs guide promises `damaged_output` for every changed file that is made
+    again.
+  - When an image that pydelity didn't write is in the way, a run stops before
+    it changes any file. 0.11.0 first rewrote the pages before that one. The
+    design asks for this check before any change.
+  - `domain.json` and `domain_coverage.json` are always replaced together, which
+    the design also asks for.
+  - Three others that were listed here are corrected. See Corrections after
+    testing.
 - After a failed rename or index save, nothing more is written until the folder
   is opened again, as the design asks. 0.11.0 went on writing.
 - Correction to `DEV-011`. It removed a wait between recording a request and
@@ -1131,7 +1136,8 @@ assumes the choice was about the answer files, as the question was.
   survey.
 - `load` leaves out a page whose figure image is missing, and a damaged
   `domain.json` or `domain_coverage.json`. That is what 0.11.0 does, although
-  the design and the Python reference say it raises an error.
+  the design and the Python reference say it raises an error. The conflict is
+  open. See Corrections after testing.
 - Dropped because nothing reaches them: two errors in `load` about a survey or
   recovery permission that no longer fits, and its branches for other major
   schema versions.
@@ -1149,6 +1155,77 @@ assumes the choice was about the answer files, as the question was.
 - For Documenter: `current.json` is described in `first-survey.md`,
   `domain-schema.md`, `outputs.md`, `python.md` and `reruns.md`. The errors
   listed for `load` in the Python reference need the correction above.
+
+**Corrections after testing**
+
+Tester stopped runs at four points and found that an unfinished write in
+`current.json` gave more authority than the one staged file it records. The
+earlier check missed this. It never changed the index, never opened a recovered
+run over a stopped one, and looked at results but not at which files were
+staged.
+
+- The name of a staged file must be its destination followed by the temporary
+  suffix. An index with any other name is refused and nothing is changed.
+- A recovered run settles only `uploads.json` in the main folder and, for the
+  same PDF, the facts, the survey and the report that depends on them. Other
+  unfinished writes and their staged files stay as the ordinary run left them.
+- `domain.json` and `domain_coverage.json` are staged together when either
+  changes, and an index that lists only one of them is refused. After a stop
+  between the two renames, neither is shown and both are merged again from the
+  saved answers.
+- Each rename, deletion and new folder is followed by a sync of its folder,
+  except on Windows, which has no such call. `costs/accounting.py` uses the same
+  function.
+- Assembly reuses a document only while its translations still follow from their
+  saved answers. Otherwise it writes the document again and says `completed`, as
+  in 0.11.0. Runs, estimates and `load` now ask the same function,
+  `is_current_translation`. Before, `load` could hide a document that a run
+  called `reused`.
+- Projection merges again after a changed schema and says `completed`. It had
+  checked that the saved values fit, but not that they were made from the new
+  notes.
+- `overwrite` keeps the answer files of another PDF and warns about them, as in
+  0.11.0.
+
+Results on 2027-01-02, all on the final source:
+
+- The full suite gave 732 passed on Python 3.13.9 and on 3.14.10, including
+  Tester's four new interruption tests. 125 doctests passed with 1 skipped on
+  each. Ruff, ty and interrogate passed on `src`.
+- `.cache/release_comparison/stops.py` is new and kept. It stops a made-up run
+  after every rename, sync, deletion and new folder, also with a temporary file
+  cut short, then loads and finishes each folder. All 768 of its tests passed.
+  They cover 670 stopped folders from four kinds of run, 1,580 second stops
+  while the next run puts the folder right, 182 changes that fail, 170 stopped
+  runs followed by a recovered run on the same or another PDF, and 16 malformed
+  pending names.
+- In those stops, no file that pydelity didn't write changed, no result mixed
+  two runs, and only requests whose answer wasn't saved yet were sent again. An
+  answer file that is staged but not yet renamed is dropped, as the design says,
+  so its requests are sent again. 0.11.0 drops it too.
+- `compare.py behavior --ignore current.json` covered 2,872 tests and cases,
+  18,945 public calls, 61,499 requests, 651,957 files and 3,052 loaded folders.
+  684 of the 2,647 differences accepted before are gone. Of the 1,971 that
+  remain, 1,898 follow from the page-break decisions in `DEV-007`. The other 73,
+  in eight tests or cases, are the ones listed under Implementation Notes and
+  the content of `current.json` itself where a case reaches it through a link.
+- Three of Tester's new tests are left out of that comparison, because they stop
+  a separate process whose clock can't be fixed. With times and run IDs
+  replaced, they differ only in the wording of the error for a malformed index.
+- `compare.py resources` gives the same counts as in `DEV-013`. For 20 blank
+  pages, first run 3.08 s, unchanged rerun 1.64 s and `load` 0.12 s. In the same
+  run 0.11.0 took 8.88 s, 1.73 s and 0.23 s.
+- Not checked: a power failure, which stopping a process can't show. Windows,
+  which needs CI. The wheel, `scripts/smoke_installed_wheel.py` and the docs
+  build were not run again after these corrections.
+
+Open, for Architect. `load` leaves out a page whose figure image is missing, and
+a `domain.json` or `domain_coverage.json` that is malformed. 0.11.0 does the
+same in all 44 combinations of file and damage that were tried. `AC-013` asks
+for the same results as 0.11.0. The Damage section of the design asks for named
+errors in these cases, and so does the Python reference. A malformed
+`schema_proposed.json` hides the notes and the domain data in both versions.
+Every other malformed result already raises a named error.
 
 ### DEV-013 — Remove what is left over and measure the result
 
@@ -1180,7 +1257,8 @@ Python 3.13 and 3.14 suites, `just test`, `just lint-python`, `just build`,
 `scripts/smoke_installed_wheel.py`, `just docs-build` on the current pages and
 the full comparison. Windows can only be checked in CI after the user pushes.
 
-Results on 2027-01-01, run from the repository root on the final code:
+Results on 2027-01-01, run from the repository root before the corrections after
+testing. `DEV-012` has the results after them, on 2027-01-02:
 
 - The full suite gave 728 passed on Python 3.13.9 and on 3.14.10, and 125
   doctests passed with 1 skipped on each. No existing test broke. In the form
@@ -1201,8 +1279,8 @@ Results on 2027-01-01, run from the repository root on the final code:
   The other 15 follow from the page-break decisions in `DEV-007`.
 - A quarter of the stopped-run check from `DEV-012` ran again: 698 stops in
   normal runs and 891 during recovery. Each loaded as the old or the new result,
-  or as the document before its translation, and each continued. The pattern is
-  the same as in `DEV-012`.
+  or as the document before its translation, and each continued. The full check
+  in `DEV-012` replaces this.
 - `uv build` and `twine check --strict` passed, and
   `scripts/smoke_installed_wheel.py` passed 19 of 19 checks on that wheel.
 - The docs build passed on the current pages, with links checked in 44 pages. It
@@ -1213,12 +1291,14 @@ Results on 2027-01-01, run from the repository root on the final code:
   and `tests`. The `just` recipes themselves can't run in the sandbox.
 - Not checked: Windows, which needs CI.
 
-Before and after, counted with the audit's rules:
+Before and after, counted with the audit's rules. Code lines, all lines, saves,
+bytes and times were measured again on 2027-01-02 after the corrections. The
+counts of names, members, fields and pairs of modules are from before them:
 
 | Measure                                            | 0.11.0  | Now    |
 | -------------------------------------------------- | ------- | ------ |
-| Code lines                                         | 57,831  | 54,196 |
-| All lines                                          | 102,391 | 99,721 |
+| Code lines                                         | 57,831  | 54,240 |
+| All lines                                          | 102,391 | 99,815 |
 | Modules in the largest import cycle                | 53      | none   |
 | Private names imported across modules              | 340     | 0      |
 | Private attributes read through modules            | 143     | 0      |
@@ -1236,21 +1316,21 @@ Before and after, counted with the audit's rules:
 | Page renders in that run                           | 116     | 40     |
 | Walks over the scan's projection answer, first run | 4       | 1      |
 | Walks over that answer, rerun and `load`           | 3       | 1      |
-| First run of 20 blank pages, seconds               | 8.48    | 2.77   |
-| Unchanged rerun, seconds                           | 1.69    | 1.53   |
-| `load`, seconds                                    | 0.22    | 0.11   |
+| First run of 20 blank pages, seconds               | 8.88    | 3.08   |
+| Unchanged rerun, seconds                           | 1.73    | 1.64   |
+| `load`, seconds                                    | 0.23    | 0.12   |
 
 Code lines by audited area:
 
 | Area                                                  | 0.11.0 | Now   |
 | ----------------------------------------------------- | ------ | ----- |
-| Saved work: `pipeline/current.py`, `utils/files.py`   | 3,509  | 1,160 |
+| Saved work: `pipeline/current.py`, `utils/files.py`   | 3,509  | 1,203 |
 | Visible evidence: `utils/visibility.py`               | 1,883  | 1,788 |
 | Evidence and coverage: `projecting/support.py`        | 1,267  | 1,277 |
 | Saved answers: `utils/answers.py`, `check_retries.py` | 1,211  | 831   |
 | Fingerprints: `utils/fingerprints.py`                 | 216    | 336   |
-| Orchestration: `pipeline/runner.py`                   | 2,859  | 2,561 |
-| Spending: `costs/`                                    | 2,587  | 2,575 |
+| Orchestration: `pipeline/runner.py`                   | 2,859  | 2,567 |
+| Spending: `costs/`                                    | 2,587  | 2,566 |
 
 What didn't improve, and why:
 
@@ -1258,10 +1338,10 @@ What didn't improve, and why:
   The types that keep what matching found in a place cost about what they save.
   Every row of the audit's coverage table still prevents a wrong result, so no
   distinction was dropped.
-- `utils/fingerprints.py` has 120 more, `assembling/` 93, `verifying/` 128 and
+- `utils/fingerprints.py` has 120 more, `assembling/` 94, `verifying/` 128 and
   `extracting/` 72. They took over decisions that `pipeline/current.py`,
   `utils/answers.py` and the separate schema requests made before, and hold the
-  types that replaced text built in place. The package as a whole has 3,635
+  types that replaced text built in place. The package as a whole has 3,591
   fewer code lines, so the savings aren't only moved code.
 - `costs/` is almost the same size. Typed targets replaced identities that were
   read from display text, which added as much as the simpler plan removed. Every
@@ -1339,3 +1419,13 @@ What didn't improve, and why:
   review issue, file or folder name is planned. Ask before adding one.
 - No step sends a live request, commits, or touches `data/` or
   `pydelity-output/`.
+
+### Suspended Assignment 1
+
+`Recovery Frame`: `2` `Recovery Reason`:
+`The design's Damage section says load raises named errors for a missing figure image and a malformed domain.json or domain_coverage.json, but 0.11.0 leaves these results out and AC-013 requires the same behavior.`
+`Purpose`: `CORRECTION` `Target`:
+`The saved-work defects of recovery frame 1, in DEV-012.` `Assessed Inputs`:
+`7d2ff86 plus src and scripts 9c00453b3955, test_api.py 0206d30d11ff, scope 47ed3c3e1a1e, specs 08de0c29e445, context c27178c68bac`
+`Next Action`:
+`Apply the corrected Damage rule for load. If it matches 0.11.0, change no code and record it in DEV-012. Otherwise change load and rerun the affected checks. Then set DEV-012 to DONE and the plan to COMPLETE, run check, pop frame 1 and resume TESTING.`

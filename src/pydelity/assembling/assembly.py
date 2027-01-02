@@ -3060,6 +3060,7 @@ def plan_assembly(  # noqa: PLR0913 - the document's sources and where answers a
     pages: Sequence[CurrentPage],
     quiet: bool = False,
     survey: PdfSurvey,
+    translated: Callable[[DocumentFile], bool],
 ) -> AssemblyPlan:
     """Select current break decisions and plan the assembly requests.
 
@@ -3084,6 +3085,9 @@ def plan_assembly(  # noqa: PLR0913 - the document's sources and where answers a
         cost estimate.
     survey
         The survey.
+    translated
+        Whether a document's translations still follow from their saved answers. One
+        that fails this can't be shown, so assembly writes it again.
 
     Returns
     -------
@@ -3116,7 +3120,7 @@ def plan_assembly(  # noqa: PLR0913 - the document's sources and where answers a
         recorded=False,
         verify=config.verify_assembly,
     )
-    if saved is not None and _same_assembly(plan, document=saved):
+    if saved is not None and _same_assembly(plan, document=saved) and translated(saved):
         if not quiet:
             logger.info("Assembly: {name} reused", name=DOCUMENT_FILE_NAME)
         return dataclasses.replace(plan, saved=saved)

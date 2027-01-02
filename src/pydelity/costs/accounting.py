@@ -8,7 +8,6 @@ The accounting files are independent of the currently selected PDF.
 # Standard Library
 import asyncio
 import json
-import os
 import secrets
 
 from collections import Counter, defaultdict
@@ -698,18 +697,6 @@ def _reconcile(
     return state, ledger
 
 
-def _sync_directory(folder: Path) -> None:
-    """Sync directory entries on systems that support directory descriptors."""
-
-    if os.name == "nt":
-        return
-    descriptor = os.open(flags=os.O_RDONLY | getattr(os, "O_DIRECTORY", 0), path=folder)
-    try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
-
-
 def _uncertain() -> OutputError:
     """Keep storage details out of diagnostics when recording may have failed."""
 
@@ -749,7 +736,7 @@ def _write(*, ledger_path: Path, state: LedgerState) -> None:
     files.check_ledger(ledger_path)
     files.check_ledger(path)
     files.replace_bytes(data=data, path=path)
-    _sync_directory(path.parent)
+    files.sync_folder(path.parent)
 
 
 class Journal:

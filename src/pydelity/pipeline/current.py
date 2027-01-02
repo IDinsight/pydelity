@@ -174,14 +174,21 @@ class _Index(BaseModel):
             if isinstance(owned, OutputRecord):
                 _check_dependencies(name=name, record=owned)
         for temporary, write in self.pending_writes.items():
-            suffix = temporary.removeprefix(write.file)
-            if files.TEMPORARY_NAME.fullmatch(suffix) is None:
+            # A suffix without its destination could name a file that pydelity never
+            # wrote, and a file named here can be deleted.
+            if (
+                not temporary.startswith(write.file)
+                or files.TEMPORARY_NAME.fullmatch(temporary, pos=len(write.file))
+                is None
+            ):
                 raise ValueError("Unexpected temporary name.")
         shown = set(self.outputs)
         if self.outputs != sorted(shown) or len(set(waiting)) != len(waiting):
             raise ValueError("Unexpected order or a repeated name.")
-        if not shown.isdisjoint(waiting) or len(shown.intersection(_PAIR)) == 1:
-            raise ValueError("An unfinished result is shown.")
+        if not shown.isdisjoint(waiting) or any(
+            len(names.intersection(_PAIR)) == 1 for names in (shown, set(waiting))
+        ):
+            raise ValueError("An unfinished result is shown, or half of a pair.")
         for name in self.outputs:
             record = self.record(name)
             if record is None or not shown.issuperset(_required(record)):
@@ -363,8 +370,10 @@ class OutputFolder:
         index, self._written[folder] = saved
         if index.pending_writes:
             # The names still belong to the PDF that they were written for.
-            index = self._resolve(index, folder=folder)
-            self._unfinished.append(folder)
+            resolved = self._resolve(index, folder=folder)
+            if resolved.pending_writes != index.pending_writes:
+                self._unfinished.append(folder)
+            index = resolved
         if folder == self.folder and index.pdf_sha256 != self.pdf_sha256:
             self.other_pdf = {
                 name: index.pdf_sha256
@@ -400,6 +409,22 @@ class OutputFolder:
                 basis.key,
                 sorted(basis.links.items()),
             ]
+        )
+
+    def _can_resolve(self, name: str, *, folder: Path, index: _Index) -> bool:
+        """Say whether this call may finish or drop an interrupted write.
+
+        A recovered run uses only a few files of the main folder. The other writes there
+        belong to a run without recovery, so they stay as that run left them.
+        """
+
+        if folder == self.folder or name == _UPLOADS:
+            return True
+        if index.pdf_sha256 != self.pdf_sha256:
+            return False
+        # A new copy of the facts or the survey also replaces the report there.
+        return name in _NEUTRAL or (
+            name == _REPORT and any(not (folder / item).exists() for item in _NEUTRAL)
         )
 
     def _check_destination(
@@ -486,12 +511,14 @@ class OutputFolder:
         for name in changes:
             self._check_write(name, folder=folder)
         index = self._indexes[folder]
-        writes = {
-            name: change
-            for name, change in changes.items()
-            if index.digest(name) != _sha256(change[1])
-            or self._content(_sha256(change[1]), path=folder / name) is None
-        }
+        # Files that are saved together are replaced together. If a run stopped after
+        # one of them, its new record could otherwise meet the other's earlier version.
+        changed = any(
+            index.digest(name) != _sha256(owned)
+            or self._content(_sha256(owned), path=folder / name) is None
+            for name, (_, owned) in changes.items()
+        )
+        writes = changes if changed else {}
         outputs = set(index.outputs) - index.with_dependents({*hidden, *writes})
         finished = sorted(outputs.union(shown))
         records = {name: owned for name, (_, owned) in changes.items()}
@@ -499,16 +526,8 @@ class OutputFolder:
         if _REPORT not in finished:
             index = self._without_report(index, folder=folder)
         if writes:
-            unchanged = {
-                name: owned for name, owned in records.items() if name not in writes
-            }
             self._install(
-                index.model_copy(
-                    update={
-                        "outputs": sorted(outputs),
-                        "owned_files": index.owned_files | unchanged,
-                    }
-                ),
+                index.model_copy(update={"outputs": sorted(outputs)}),
                 folder=folder,
                 writes=writes,
             )
@@ -550,8 +569,8 @@ class OutputFolder:
             path = self.folder / name
             self._check_destination(path)
             if self._content(owned, path=path) is not None:
-                self._unlink(path)
                 removed.append(name)
+        self._unlink([self.folder / name for name in removed])
         index = self._indexes[self.folder]
         # The next save drops these names. Until then they name absent files.
         self._indexes[self.folder] = index.model_copy(
@@ -602,8 +621,13 @@ class OutputFolder:
                 )
                 for path, name in staged.items()
             }
+            # The main folder can hold writes that only a run without recovery may
+            # finish.
             self._save(
-                index.model_copy(update={"pending_writes": pending}), folder=folder
+                index.model_copy(
+                    update={"pending_writes": index.pending_writes | pending}
+                ),
+                folder=folder,
             )
         except BaseException:
             # The index names no temporary file yet, unless its own rename failed.
@@ -628,7 +652,7 @@ class OutputFolder:
             return
         if folder != self.root:
             self._make_folder(folder.parent)
-        folder.mkdir(parents=folder == self.root)
+        files.make_folder(folder)
 
     def _open(self) -> None:
         """Check every path that this call could change, then read the index."""
@@ -727,10 +751,11 @@ class OutputFolder:
         return content
 
     def _rename(self, *, folder: Path, path: Path, temporary: Path) -> None:
-        """Move a finished file into place."""
+        """Move a finished file into place, and wait until its new name is on disk."""
 
         try:
             os.replace(dst=path, src=temporary)
+            files.sync_folder(path.parent)
         except BaseException:
             # A rename can take effect even if the caller receives an error. Only a
             # new call can tell which version is there.
@@ -749,24 +774,27 @@ class OutputFolder:
     def _resolve(self, index: _Index, *, folder: Path) -> _Index:
         """Decide in memory which version an interrupted write left behind."""
 
-        owned_files = dict(index.owned_files)
+        installed: dict[str, _Owned] = {}
+        waiting: dict[str, _Write] = {}
         for name, write in index.pending_writes.items():
-            temporary, intended = folder / name, _sha256(write.intended)
-            if (stat := self._check_destination(temporary)) is not None:
-                # The rename never ran. Delete the file only if it is the one that
-                # pydelity wrote.
-                if (
-                    files.single_file(stat)
-                    and files.digest(files.checked_bytes(temporary)) == intended
-                ):
-                    self._remnants.append(temporary)
-                continue
-            path = folder / write.file
-            self._check_destination(path, planning=True)
-            if self._content(intended, path=path) is not None:
-                owned_files[write.file] = write.intended
+            if not self._can_resolve(write.file, folder=folder, index=index):
+                waiting[name] = write
+            elif self._was_installed(write, folder=folder, temporary=folder / name):
+                installed[write.file] = write.intended
+        pair = installed.keys() & set(_PAIR)
+        if len(pair) == 1:
+            # Only one of the two files was replaced, so the new pair can't be used. Its
+            # file is kept as one that pydelity wrote, which no result is read from,
+            # unless it still has the earlier bytes.
+            name = pair.pop()
+            intended = _sha256(installed.pop(name))
+            if index.digest(name) != intended:
+                installed[name] = intended
         return index.model_copy(
-            update={"owned_files": owned_files, "pending_writes": {}}
+            update={
+                "owned_files": index.owned_files | installed,
+                "pending_writes": waiting,
+            }
         )
 
     def _save(self, index: _Index, *, folder: Path) -> None:
@@ -803,16 +831,21 @@ class OutputFolder:
             shown=() if hold else changes,
         )
 
-    def _unlink(self, path: Path) -> None:
-        """Delete a file that pydelity wrote."""
+    def _unlink(self, paths: Sequence[Path]) -> None:
+        """Delete files that pydelity wrote, and wait until their names are gone."""
 
         if self._inspecting:
             raise OutputError(
                 "Deletion requires a writable output folder."
             )._for_display()
-        self._check_destination(path)
-        path.unlink()
-        self._contents.pop(path, None)
+        for path in paths:
+            self._check_destination(path)
+            path.unlink()
+            self._contents.pop(path, None)
+        # A file that came back after ``current.json`` dropped its name would look like
+        # the user's own.
+        for folder in {path.parent for path in paths}:
+            files.sync_folder(folder)
 
     def _warn_changed(self, name: str, *, index: _Index, path: Path) -> None:
         """Warn once when a file differs from what pydelity wrote."""
@@ -834,6 +867,23 @@ class OutputFolder:
             "it.",
         )
 
+    def _was_installed(self, write: _Write, *, folder: Path, temporary: Path) -> bool:
+        """Say whether an interrupted write reached its destination."""
+
+        intended = _sha256(write.intended)
+        if (stat := self._check_destination(temporary)) is not None:
+            # The rename never ran. Delete the file only if it is the one that pydelity
+            # wrote.
+            if (
+                files.single_file(stat)
+                and files.digest(files.checked_bytes(temporary)) == intended
+            ):
+                self._remnants.append(temporary)
+            return False
+        path = folder / write.file
+        self._check_destination(path, planning=True)
+        return self._content(intended, path=path) is not None
+
     def _without_report(self, index: _Index, *, folder: Path) -> _Index:
         """Delete this folder's report before its inputs change."""
 
@@ -842,7 +892,7 @@ class OutputFolder:
             return index
         self._check_destination(path)
         if self._content(owned, path=path) is not None:
-            self._unlink(path)
+            self._unlink([path])
         elif path.exists():
             # Someone edited the report, so it stays and its images stay too.
             return index
@@ -907,9 +957,10 @@ class OutputFolder:
         )
 
     def clear_answers(self, folder: str) -> list[str]:
-        """Withdraw and delete a step's answer files.
+        """Withdraw and delete a step's answer files for this PDF.
 
-        A changed answer file stays, since it can be the only copy.
+        A changed answer file stays, since it can be the only copy. Files that were
+        written for another PDF stay too.
 
         Parameters
         ----------
@@ -924,13 +975,14 @@ class OutputFolder:
 
         with self._lock:
             index = self._indexes[self.folder]
-            names = {
-                name: owned
-                for name in index.owned_files
-                if name.startswith(f"{folder}/")
-                and (owned := index.digest(name)) is not None
-            }
-            return self._delete(names)
+            return self._delete(
+                {
+                    name: record.sha256
+                    for name in index.owned_files
+                    if name.startswith(f"{folder}/")
+                    and (record := index.record(name)) is not None
+                }
+            )
 
     def damaged(self, name: str, *, shared: bool = False) -> bool:
         """Say whether a recorded result no longer has the bytes that were written.
@@ -1157,8 +1209,7 @@ class OutputFolder:
                 # a completed rename once its temporary file is gone.
                 self._commit({}, folder=folder)
             removed, self._remnants = self._remnants, []
-            for path in removed:
-                self._unlink(path)
+            self._unlink(removed)
             return removed
 
     def previous_run(self) -> tuple[bytes, str] | None:

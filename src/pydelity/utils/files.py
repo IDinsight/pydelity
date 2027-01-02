@@ -160,6 +160,23 @@ def digest(data: bytes) -> str:
     return f"sha256:{hashlib.sha256(data).hexdigest()}"
 
 
+def make_folder(path: Path) -> None:
+    """Create a folder and any missing ones above it, and wait until they are on disk.
+
+    Parameters
+    ----------
+    path
+        The new folder.
+    """
+
+    created = [path]
+    while not created[-1].parent.exists():
+        created.append(created[-1].parent)
+    path.mkdir(parents=True)
+    for folder in created:
+        sync_folder(folder.parent)
+
+
 def model_bytes(model: BaseModel) -> bytes:
     """Return a model as the JSON file that holds it.
 
@@ -295,6 +312,27 @@ def single_file(stat: os.stat_result) -> bool:
     # File number 0 means that the file system can't tell its files apart, so this could
     # be one of the caller's own files.
     return S_ISREG(stat.st_mode) and stat.st_nlink == 1 and stat.st_ino != 0
+
+
+def sync_folder(path: Path) -> None:
+    """Wait until the names of a folder's files are on disk.
+
+    A synced file can still lose its new name, or a deleted one come back, when the
+    power fails. Windows can't sync a folder, so this does nothing there.
+
+    Parameters
+    ----------
+    path
+        The folder whose files were created, renamed or deleted.
+    """
+
+    if os.name == "nt":
+        return
+    descriptor = os.open(flags=os.O_RDONLY | getattr(os, "O_DIRECTORY", 0), path=path)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
 
 
 def target_status(path: Path) -> os.stat_result | None:

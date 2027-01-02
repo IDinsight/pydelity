@@ -968,7 +968,12 @@ async def _assembly(
             step.end("skipped")
             return
         plan = plan_assembly(
-            breaks=run.breaks, config=config, folder=folder, pages=pages, survey=survey
+            breaks=run.breaks,
+            config=config,
+            folder=folder,
+            pages=pages,
+            survey=survey,
+            translated=partial(is_current_translation, folder=folder),
         )
         plan.show_answers(folder)
         if not plan.asks_model:
@@ -1117,6 +1122,7 @@ def _assembly_estimate(
         pages=[breaks.pages[index] for index in range(count)],
         quiet=True,
         survey=survey,
+        translated=partial(is_current_translation, folder=preview.folder),
     )
     return [plan.estimate(config), *_after_assembly(plan, preview=preview)]
 

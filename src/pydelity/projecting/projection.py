@@ -209,6 +209,13 @@ class _Projection:
             for name in contents
         }
 
+    def _held(self, folder: OutputFolder) -> bool:
+        """Say whether both files are recorded with the inputs as they are now."""
+
+        return all(
+            folder.holds(name, basis) for name, basis in self._bases(folder).items()
+        )
+
     def _matches(self, *, coverage: DomainCoverageFile, domain: DomainFile) -> bool:
         """Compare every saved field except the build time and package stamps."""
 
@@ -628,7 +635,10 @@ def _saved_pair(plan: "ProjectionPlan", *, folder: OutputFolder) -> _Projection 
         coverage=coverage.model, domain=domain.model
     ):
         return None
-    return _Projection(coverage=coverage.model, domain=domain.model)
+    pair = _Projection(coverage=coverage.model, domain=domain.model)
+    # New notes can leave every value the same. The files were still made from the
+    # earlier notes, so the step merges them again.
+    return pair if pair._held(folder) else None
 
 
 def _section_uncited(sections: Sequence[CoverageSection]) -> list[ReviewIssue]:
@@ -1367,9 +1377,7 @@ def current_projection(
         or plan.pending
         or any(window._rewrite for window in plan.windows)
         or not plan._built._matches(coverage=pair.coverage, domain=pair.domain)
-        or not all(
-            folder.holds(name, basis) for name, basis in pair._bases(folder).items()
-        )
+        or not pair._held(folder)
     ):
         return None
     return pair.domain, pair.coverage
