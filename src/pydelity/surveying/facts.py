@@ -12,7 +12,6 @@ from collections import Counter
 from datetime import UTC, datetime
 from functools import cache, partial
 from importlib.metadata import version
-from pathlib import Path
 
 # Third Party Library
 from loguru import logger
@@ -20,7 +19,7 @@ from loguru import logger
 # Package Library
 from pydelity.errors import PdfError
 from pydelity.extracting.rendering import PdfWorker
-from pydelity.pipeline import current as publication
+from pydelity.pipeline.current import Basis, OutputFolder, Saved
 from pydelity.schema_versions import FACTS_SCHEMA_VERSION
 from pydelity.surveying.probe import PROBE_VERSION, probe_pdf
 from pydelity.surveying.schemas import (
@@ -31,8 +30,8 @@ from pydelity.surveying.schemas import (
     PdfSurvey,
 )
 from pydelity.utils.coroutines import warn
-from pydelity.utils.files import load_model, write_model_atomic
-from pydelity.utils.pdf import PdfInfo
+from pydelity.utils.fingerprints import fingerprint
+from pydelity.utils.pdf import PdfInfo, request_fingerprint
 from pydelity.utils.visibility import _visibility_sha256
 
 # How much of a repeated line the summary quotes.
@@ -46,6 +45,12 @@ _VERTICAL_PAGE_SHARE = 0.5
 
 # The facts file's name in the output folder.
 FACTS_FILE_NAME = "pdf_facts.json"
+
+
+def _basis(pdf_sha256: str) -> Basis:
+    """Describe what the facts of a PDF depend on."""
+
+    return Basis(key=facts_fingerprint(pdf_sha256))
 
 
 def _bookmarks_line(facts: Facts) -> list[str]:
@@ -389,38 +394,36 @@ def _same_survey_source(survey: PdfSurvey, *, facts: PdfFacts | None) -> bool:
 
 
 def _saved_facts(
-    *, expected: str, path: Path, pdf: PdfInfo, save: bool
-) -> PdfFacts | None:
-    """Check the facts and hide pages whose hints still need to be checked."""
+    folder: OutputFolder, *, pdf: PdfInfo, save: bool
+) -> tuple[Saved[PdfFacts], bool] | None:
+    """Find current facts here or in the main folder, and say which one has them."""
 
-    source = publication.prerequisite(path)
-    saved = load_model(model_type=PdfFacts, path=source)
-    current = (
-        saved.model is not None
-        and saved.model.fingerprint == expected
-        and _current_facts(digest=pdf.sha256, measured=saved.model)
-        and saved.model.pdf.bytes == pdf.bytes
-        and saved.model.pdf.page_count == pdf.page_count
-    )
-    if save and (source != path or not current):
-        # A refreshed survey can reach disk before its pages are checked.
-        # Keep the old files available to the planner during that interval.
-        publication.suspend_pages(path.parent)
-    if saved.damage is not None:
+    places = [False] if folder.folder == folder.root else [False, True]
+    for shared in places:
+        saved = folder.saved(FACTS_FILE_NAME, model_type=PdfFacts, shared=shared)
+        if (
+            saved is not None
+            and folder.holds(FACTS_FILE_NAME, _basis(pdf.sha256), shared=shared)
+            and _current_facts(digest=pdf.sha256, measured=saved.model)
+            and saved.model.pdf.bytes == pdf.bytes
+            and saved.model.pdf.page_count == pdf.page_count
+        ):
+            return saved, shared
+    damage = folder.problem(FACTS_FILE_NAME, model_type=PdfFacts, shared=places[-1])
+    if damage is not None:
         warn(
-            f"{saved.damage}; measuring the PDF again",
+            f"{damage}; measuring the PDF again",
             code="damaged_output",
             details={"file": FACTS_FILE_NAME},
         )
-        # Replacing facts withdraws the dependent survey before it can warn.
-        survey = path.parent / "pdf_survey.json"
-        if save and publication.damaged(survey):
+        # New facts withdraw the survey, and measuring alone never reads it.
+        if save and folder.damaged("pdf_survey.json"):
             warn(
                 "The saved survey is damaged",
                 code="damaged_output",
-                details={"file": survey.name},
+                details={"file": "pdf_survey.json"},
             )
-    return saved.model if current else None
+    return None
 
 
 def _structure_line(facts: Facts) -> list[str]:
@@ -496,6 +499,59 @@ def _unreadable_lines(facts: Facts) -> list[str]:
     ]
 
 
+def current_facts(folder: OutputFolder, *, shared: bool = False) -> PdfFacts | None:
+    """Return the folder's facts if they still hold.
+
+    Parameters
+    ----------
+    folder
+        The output folder.
+    shared
+        Whether to look in the main folder.
+
+    Returns
+    -------
+    PdfFacts | None
+        The facts, or None when they are missing or were measured another way.
+    """
+
+    saved = folder.saved(FACTS_FILE_NAME, model_type=PdfFacts, shared=shared)
+    if (
+        saved is not None
+        and folder.holds(FACTS_FILE_NAME, _basis(folder.pdf_sha256), shared=shared)
+        and _current_facts(digest=folder.pdf_sha256, measured=saved.model)
+    ):
+        return saved.model
+    return None
+
+
+def facts_digest(facts: PdfFacts) -> str:
+    """Return the digest of what later steps read from the facts.
+
+    Parameters
+    ----------
+    facts
+        The measured facts.
+
+    Returns
+    -------
+    str
+        The ``sha256:`` digest. It ignores the PDF's name and when it was measured.
+    """
+
+    value = facts.model_dump(mode="json")
+    return fingerprint(
+        (
+            value["fingerprint"],
+            value["facts"],
+            value["summary"],
+            value["pdf"]["sha256"],
+            value["pdf"]["bytes"],
+            value["pdf"]["page_count"],
+        )
+    )
+
+
 def facts_fingerprint(pdf_sha256: str) -> str:
     """Return the fingerprint of what the facts depend on.
 
@@ -511,7 +567,7 @@ def facts_fingerprint(pdf_sha256: str) -> str:
         `PROBE_VERSION` and facts schema version.
     """
 
-    return publication.request(
+    return request_fingerprint(
         inputs={
             "pdf_sha256": pdf_sha256,
             "probe_version": PROBE_VERSION,
@@ -524,7 +580,7 @@ def facts_fingerprint(pdf_sha256: str) -> str:
 
 async def measure_facts(
     *,
-    output_folder: Path,
+    folder: OutputFolder,
     overwrite: bool,
     pdf: PdfInfo,
     worker: PdfWorker,
@@ -539,7 +595,7 @@ async def measure_facts(
 
     Parameters
     ----------
-    output_folder
+    folder
         The output folder. It must exist when ``save`` is true.
     overwrite
         Whether to measure again even when the saved facts match.
@@ -562,16 +618,16 @@ async def measure_facts(
         If the measured pages do not match the PDF's.
     """
 
-    path = output_folder / FACTS_FILE_NAME
-    expected = facts_fingerprint(pdf.sha256)
-    saved = _saved_facts(expected=expected, path=path, pdf=pdf, save=save)
+    path = folder.folder / FACTS_FILE_NAME
+    basis = _basis(pdf.sha256)
+    saved = _saved_facts(folder, pdf=pdf, save=save)
     if saved is not None and not overwrite:
-        result = saved
-        if save:
-            publication.snapshot(path)
-            publication.select_outputs(
-                expected={FACTS_FILE_NAME: expected}, folder=output_folder
-            )
+        facts_file, shared = saved
+        result = facts_file.model
+        if save and shared:
+            folder.save(FACTS_FILE_NAME, basis, data=facts_file.data)
+        elif save:
+            folder.select({FACTS_FILE_NAME: basis})
         logger.info("Facts reused from {path}", path=path)
     else:
         facts = await worker.call(partial(probe_pdf, kept=worker.measurements))
@@ -581,7 +637,7 @@ async def measure_facts(
             )._for_display()
         result = PdfFacts(
             facts=facts,
-            fingerprint=expected,
+            fingerprint=basis.key,
             measured_at=datetime.now(UTC),
             pdf=PdfIdentity(
                 bytes=pdf.bytes,
@@ -595,10 +651,11 @@ async def measure_facts(
             summary=summarize(facts),
         )
         if save:
-            write_model_atomic(model=result, path=path)
+            if folder.can_share(FACTS_FILE_NAME):
+                folder.save(FACTS_FILE_NAME, basis, data=result, shared=True)
+            folder.save(FACTS_FILE_NAME, basis, data=result)
             logger.info("Facts measured and saved to {path}", path=path)
         else:
-            publication._preview_facts(result)
             logger.info("Facts measured, not saved")
 
     # The saved summary includes source lines for the survey request.

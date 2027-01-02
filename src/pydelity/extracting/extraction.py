@@ -21,12 +21,11 @@ first error ends the step; page files already written stay valid.
 import asyncio
 import json
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from functools import partial
 from importlib.metadata import version
-from pathlib import Path
 
 # Third Party Library
 from loguru import logger
@@ -36,6 +35,7 @@ from pydantic import TypeAdapter
 from pydelity.config.schemas import Config, is_language_tag, standard_language_tag
 from pydelity.costs.budget import PageRequestSize
 from pydelity.costs.schemas import _Job, _PageTarget
+from pydelity.errors import OutputError
 from pydelity.extracting import llm, rendering, validators
 from pydelity.extracting.llm import (
     ModelPage,
@@ -117,7 +117,7 @@ from pydelity.extracting.validators import (
     review_issues,
     unmatched_labels,
 )
-from pydelity.pipeline import current as publication
+from pydelity.pipeline.current import Basis, OutputFolder
 from pydelity.review import (
     CheckFailure,
     ExtractionCheckName,
@@ -127,18 +127,21 @@ from pydelity.review import (
 from pydelity.schema_versions import PAGE_SCHEMA_VERSION
 from pydelity.styles import parse_fill, runs_from_pieces
 from pydelity.surveying.schemas import Angle, Facts, PdfSurvey, TextFacts
+from pydelity.surveying.survey import SURVEY_FILE_NAME
 from pydelity.surveying.validators import covering_range
-from pydelity.utils.answers import _matching_review, _select_answer
+from pydelity.utils.answers import (
+    _matching_review,
+    _select_answer,
+    issue_requests,
+    prove_requests,
+)
 from pydelity.utils.check_retries import mark_kept
 from pydelity.utils.coroutines import _run_all, warn
-from pydelity.utils.files import (
-    load_model,
-    remove_stale_temp_files,
-    write_model_atomic,
-)
 from pydelity.utils.fingerprints import (
+    _Completed,
     _ImagePart,
     _Producer,
+    _RequestInputs,
     _Review,
     _TextPart,
     fingerprint,
@@ -234,6 +237,7 @@ class _Source:
 
     page: PageFile
     producer: _Producer | None
+    requests: Sequence[_Review] = field(repr=False)
     review: _Review | None
 
     def _guide(self) -> _TextPart | Sequence[str]:
@@ -270,15 +274,24 @@ class _StepRun:
     ----------
     model
         The step's model and settings.
-    output_folder
-        The output folder.
     worker
         The PyMuPDF worker, with the PDF open.
     """
 
     model: StepModel
-    output_folder: Path
     worker: PdfWorker
+
+
+def _basis(page: PageFile, *, folder: OutputFolder) -> Basis:
+    """Describe what a saved page depends on, including its figure images."""
+
+    links = {}
+    for name in (SURVEY_FILE_NAME, *_crops(page)):
+        digest = folder.digest(name)
+        if digest is None:
+            raise OutputError("Missing input for a saved result.")._for_display()
+        links[name] = digest
+    return Basis(key=page.fingerprint, links=links)
 
 
 def _build_page(  # noqa: PLR0913 - the selected reading and its source
@@ -417,19 +430,15 @@ def _crops(page: PageFile) -> dict[str, _Crop]:
 
 
 def _current_page(
-    *, checked: bool, page: PageFile, records: Sequence[_Review], survey: PdfSurvey
+    page: PageFile,
+    *,
+    records: Sequence[_Review],
+    recover_obscured: bool,
+    survey: PdfSurvey,
 ) -> bool:
-    """Check the selected reading without opening the PDF or drawing sheets.
+    """Check the selected reading without opening the PDF or drawing sheets."""
 
-    A page that this call has ``checked`` against the PDF needs no second replay.
-    """
-
-    if (
-        not records
-        or not isinstance(records[0], _Producer)
-        or _damage(page)
-        or not _grids_checked(page)
-    ):
+    if not records or not isinstance(records[0], _Producer) or not _grids_checked(page):
         return False
     inputs = page.inputs
     if (
@@ -440,15 +449,16 @@ def _current_page(
             config=inputs.context, page_index=page.page_index, survey=survey
         )
         or inputs.neighbors != _neighbors(context=inputs.context, survey=survey)
-        or inputs.recover_obscured != publication.authorized()
+        or inputs.recover_obscured != recover_obscured
     ):
         return False
-    if checked:
-        return True
     if inputs.prompt_version != PROMPT_VERSION:
         return False
     source = _Source(
-        page=page, producer=records[0], review=records[1] if len(records) > 1 else None
+        page=page,
+        producer=records[0],
+        requests=records,
+        review=records[1] if len(records) > 1 else None,
     )
     # Without the PDF, the producer's own guide and views stand in for today's.
     evidence = PageEvidence(
@@ -492,18 +502,20 @@ def _current_review(
     return None if found is None else found[1]
 
 
-def _damage(page_file: PageFile) -> str | None:
-    """Check the page format independently of its replaceable images."""
+async def _draw_crops(
+    crops: Mapping[str, _Crop],
+    *,
+    folder: OutputFolder,
+    page: PageFile,
+    worker: PdfWorker,
+) -> None:
+    """Draw and save some of a page's figures."""
 
-    name = _page_file_name(page_file.page_index)
-    found_major = page_file.schema_version.split(".", maxsplit=1)[0]
-    major = PAGE_SCHEMA_VERSION.split(".", maxsplit=1)[0]
-    if found_major != major:
-        return (
-            f"{name} has schema version {page_file.schema_version}; this pydelity "
-            f"reads version {major}.x"
+    for name, crop in crops.items():
+        data = await worker.crop(
+            box_pt=crop.box, page_index=page.page_index, rotation=page.rotation
         )
-    return None
+        folder.save_image(name, data=data, recipe=crop.recipe)
 
 
 async def _extract_page(page: "PlannedPage", *, run: _StepRun) -> PageFile:
@@ -586,8 +598,15 @@ async def _extract_page(page: "PlannedPage", *, run: _StepRun) -> PageFile:
         saved=saved,
         text=page_text,
     )
-    publication.page_checked(page_file)
-    await _write_page(page_file, context=context, run=run)
+    source = evidence.source
+    await _save_page(
+        page_file,
+        completed=run.model.model.completed,
+        crops=_crops(page_file),
+        folder=run.model.model.folder,
+        previous=[] if source is None else source.requests,
+        worker=run.worker,
+    )
     logger.info(
         "Page {number} (index {index}): {items} items, {issues} review issues, "
         "{outcome}; {cost}",
@@ -832,6 +851,32 @@ def _marked(overlays: Overlays) -> list[_ImagePart | _TextPart]:
     ]
 
 
+def _matching_page(
+    page_index: int, *, folder: OutputFolder, survey: PdfSurvey
+) -> PageFile | None:
+    """Return a saved page with every figure image if its reading fits the survey."""
+
+    saved = prove_requests(
+        folder.saved(page_file_name(page_index), model_type=PageFile),
+        visibility_sha256=_page_visibility_sha256(),
+    )
+    if saved is None:
+        return None
+    records = [record for record in saved.records if record is not None]
+    if (
+        len(records) == len(saved.records)
+        and not _pending_crops(saved.file, folder=folder)
+        and _current_page(
+            saved.file,
+            records=records,
+            recover_obscured=folder.recover_obscured,
+            survey=survey,
+        )
+    ):
+        return saved.file
+    return None
+
+
 async def _measure_views(
     evidence: "PageEvidence", *, inputs: PageInputs, verify: bool, worker: PdfWorker
 ) -> "PageEvidence":
@@ -950,23 +995,6 @@ def _original(extracted: ModelPage) -> PageOriginal:
             ),
         }
     ).model_copy(deep=True)
-
-
-def _page_file_name(page_index: int) -> str:
-    """Name a page's page file relative to the output folder.
-
-    Parameters
-    ----------
-    page_index
-        The page (0-based).
-
-    Returns
-    -------
-    str
-        Such as ``pages/0003.json``.
-    """
-
-    return f"{PAGES_FOLDER_NAME}/{page_index:04d}.json"
 
 
 def _page_issues(
@@ -1101,40 +1129,35 @@ def _page_items(answer: PageAnswer, context: PageContext) -> _PageItems:
     )
 
 
-def _pending_crops(*, folder: Path, page: PageFile) -> dict[str, _Crop]:
-    """Identify missing or stale images without rendering or changing the page."""
+def _pending_crops(page: PageFile, *, folder: OutputFolder) -> dict[str, _Crop]:
+    """Return the figure crops that are missing or were drawn another way."""
 
     return {
         name: crop
         for name, crop in _crops(page).items()
-        if not publication._image_matches(
-            folder=folder,
-            name=name,
-            parent=_page_file_name(page.page_index),
-            recipe=crop.recipe,
-        )
+        if not folder.holds_image(name, recipe=crop.recipe)
     }
 
 
-async def _plan_page(
+async def _plan_page(  # noqa: PLR0913 - one page of the PDF and its settings
     *,
     config: Config,
     execute: bool,
+    folder: OutputFolder,
     page_index: int,
     survey: PdfSurvey,
     worker: PdfWorker,
 ) -> "PlannedPage":
     """Measure what a page's requests show today, and decide what it still needs."""
 
-    folder = config.output_folder
     context = page_context(config=config, page_index=page_index, survey=survey)
     text = await worker.call(
         partial(read_page_text, context=context, kept=worker.measurements)
     )
-    source = None if config.overwrite else _saved_page(folder=folder, index=page_index)
+    source = None if config.overwrite else _saved_page(page_index, folder=folder)
     supplement = Supplement(height_px=None, sha256=None, status="off", width_px=None)
     checked = False
-    if publication.authorized():
+    if folder.recover_obscured:
         if source is None:
             supplement = supplement.model_copy(update={"status": "failed"})
         elif execute:
@@ -1148,6 +1171,7 @@ async def _plan_page(
         config=config,
         hints_sha256=prompt_hash(text),
         page_index=page_index,
+        recover_obscured=folder.recover_obscured,
         supplement=supplement,
         survey=survey,
     )
@@ -1169,7 +1193,7 @@ async def _plan_page(
         planned = replace(planned, evidence=replace(evidence, overlays=None))
     if planned.saved is None:
         return planned
-    return replace(planned, crops=_pending_crops(folder=folder, page=planned.saved))
+    return replace(planned, crops=_pending_crops(planned.saved, folder=folder))
 
 
 def _points_box(
@@ -1199,25 +1223,6 @@ def _points_box(
         rotation=context.rotation,
         width_pt=context.width_pt,
     )
-
-
-def _preview_pages(*, folder: Path, pages: Sequence["PlannedPage"]) -> None:
-    """Check local page writes without drawing crops or publishing anything."""
-
-    for planned in pages:
-        page = planned.saved
-        if page is None:
-            continue
-        owner = _page_file_name(page.page_index)
-        if planned.rewrite:
-            publication._check_image_writes(
-                [folder / owner, *(folder / name for name in planned.crops)]
-            )
-        elif planned.crops:
-            for name in planned.crops:
-                publication._crop_owner(folder=folder, name=name, page=owner)
-            publication._check_image_writes(folder / name for name in planned.crops)
-        publication._preview_page(page=page, path=folder / owner)
 
 
 def _producer_record(
@@ -1340,45 +1345,6 @@ def _replay(
     return replace(pending, inputs=inputs, rewrite=rebuilt != saved, saved=rebuilt)
 
 
-async def _restore_crops(
-    *, folder: Path, pages: Sequence["PlannedPage"], worker: PdfWorker
-) -> list["PlannedPage"]:
-    """Write what the pages need without a request, and return them as now stored."""
-
-    restored = []
-    pending = []
-    for planned in pages:
-        page = planned.saved
-        if page is None:
-            restored.append(planned)
-            continue
-        publication.page_checked(page)
-        restored.append(planned.written(page))
-        if planned.rewrite:
-            await _rewrite(crops=planned.crops, folder=folder, page=page, worker=worker)
-            continue
-        for name, crop in planned.crops.items():
-            owner = _page_file_name(page.page_index)
-            publication._crop_owner(folder=folder, name=name, page=owner)
-            pending.append((page, name, crop))
-    if not pending:
-        return restored
-
-    publication._check_image_writes(folder / name for _, name, _ in pending)
-    publication._make_folder(folder / FIGURES_FOLDER_NAME)
-    for page, name, crop in pending:
-        data = await worker.crop(
-            box_pt=crop.box, page_index=page.page_index, rotation=page.rotation
-        )
-        publication._write_image(
-            data=data,
-            page=_page_file_name(page.page_index),
-            path=folder / name,
-            recipe=crop.recipe,
-        )
-    return restored
-
-
 def _review_matches(  # noqa: PLR0913 - the answer, its findings and the page
     *,
     differences: dict[ExtractionHintName, list[CheckFailure]] | None,
@@ -1422,24 +1388,6 @@ def _review_matches(  # noqa: PLR0913 - the answer, its findings and the page
     )
 
 
-async def _rewrite(
-    *, crops: Mapping[str, _Crop], folder: Path, page: PageFile, worker: PdfWorker
-) -> None:
-    """Replace local page fields and only the crops whose recipe changed."""
-
-    path = folder / _page_file_name(page.page_index)
-    if crops:
-        publication._check_image_writes([path, *(folder / name for name in crops)])
-        publication._make_folder(folder / FIGURES_FOLDER_NAME)
-        for name, crop in crops.items():
-            data = await worker.crop(
-                box_pt=crop.box, page_index=page.page_index, rotation=page.rotation
-            )
-            publication._write_image(data=data, path=folder / name, recipe=crop.recipe)
-    write_model_atomic(model=page, path=path)
-    publication._remove_old_crops(folder=folder, page_index=page.page_index)
-
-
 def _rotation(*, page_index: int, survey: PdfSurvey) -> Angle:
     """Find the rotation that makes a page's content upright.
 
@@ -1464,19 +1412,50 @@ def _rotation(*, page_index: int, survey: PdfSurvey) -> Angle:
     return 0 if rotation is None else rotation.degrees
 
 
-def _saved_page(*, folder: Path, index: int) -> _Source | None:
-    """Keep each matching record from an intact, owned page."""
+async def _save_page(  # noqa: PLR0913 - a page, its requests and its figures
+    page: PageFile,
+    *,
+    completed: MutableMapping[_RequestInputs, _Completed],
+    crops: Mapping[str, _Crop],
+    folder: OutputFolder,
+    previous: Sequence[_Review],
+    worker: PdfWorker,
+) -> None:
+    """Draw a page's figures, save the page, then delete the figures it dropped."""
 
-    candidate = publication._page_candidate(folder / _page_file_name(index))
-    if candidate is None:
+    name = page_file_name(page.page_index)
+    for planned in (name, *crops):
+        folder.plan_write(planned)
+    await _draw_crops(crops, folder=folder, page=page, worker=worker)
+    requests = issue_requests(
+        page,
+        completed=completed,
+        origin=folder.origin(name, key=page.fingerprint),
+        previous=previous,
+        visibility_sha256=_page_visibility_sha256(),
+    )
+    folder.save(
+        name, replace(_basis(page, folder=folder), requests=requests), data=page
+    )
+    for old in folder.remove_old_crops(page.page_index):
+        logger.debug(
+            "Removed {path}, which the page no longer has", path=folder.folder / old
+        )
+
+
+def _saved_page(page_index: int, *, folder: OutputFolder) -> _Source | None:
+    """Return the saved page if it can supply an answer or a review."""
+
+    saved = folder.saved(page_file_name(page_index), model_type=PageFile)
+    found = prove_requests(saved, visibility_sha256=_page_visibility_sha256())
+    if saved is None or found is None or not any(found.records):
         return None
-    saved, records = candidate
-    if _damage(saved) or not any(records):
-        return None
+    producer = found._producer
     return _Source(
-        page=saved,
-        producer=records[0] if isinstance(records[0], _Producer) else None,
-        review=records[1] if len(records) > 1 else None,
+        page=saved.model,
+        producer=producer if isinstance(producer, _Producer) else None,
+        requests=saved.requests,
+        review=found._reviewer,
     )
 
 
@@ -1668,48 +1647,6 @@ async def _verify(  # noqa: PLR0913 - the actual submitted page and review input
     )
 
 
-async def _write_page(
-    page_file: PageFile, *, context: PageContext, run: _StepRun
-) -> None:
-    """Write a page's figure crops, then its page file, then remove its old crops.
-
-    Every file is written atomically, so a run stopped at any point leaves no
-    partly written file, and a page file is written only after the crops it names.
-
-    Parameters
-    ----------
-    page_file
-        The page file.
-    context
-        The page's context, for cutting the crops.
-    run
-        The step's shared state.
-    """
-
-    crops = _crops(page_file)
-    page_path = run.output_folder / _page_file_name(page_file.page_index)
-    if crops:
-        publication._check_image_writes(
-            [page_path, *(run.output_folder / name for name in crops)]
-        )
-    for name, crop in crops.items():
-        data = await run.worker.crop(
-            box_pt=crop.box,
-            page_index=page_file.page_index,
-            rotation=context.rotation,
-        )
-        publication._write_image(
-            data=data, path=run.output_folder / name, recipe=crop.recipe
-        )
-
-    write_model_atomic(model=page_file, path=page_path)
-
-    for old in publication._remove_old_crops(
-        folder=run.output_folder, page_index=page_file.page_index
-    ):
-        logger.debug("Removed {path}, which the page no longer has", path=old)
-
-
 @dataclass(frozen=True)
 class PageEvidence:
     """What a page's requests show today, and the saved page to compare it with.
@@ -1807,21 +1744,71 @@ class PlannedPage:
         )
 
 
+def check_page_writes(pages: Sequence[PlannedPage], *, folder: OutputFolder) -> None:
+    """Refuse pages and figures that cannot be replaced before asking for anything.
+
+    Parameters
+    ----------
+    pages
+        The planned pages.
+    folder
+        The output folder.
+
+    Raises
+    ------
+    OutputError
+        If pydelity did not write a file that it would replace.
+    """
+
+    for page in pages:
+        if page.saved is not None:
+            owner = [page_file_name(page.page_index)] if page.rewrite else []
+            for name in (*owner, *page.crops):
+                folder.plan_write(name)
+
+
+def current_page(
+    page_index: int, *, folder: OutputFolder, survey: PdfSurvey
+) -> PageFile | None:
+    """Return a shown page if it still follows from the survey.
+
+    Parameters
+    ----------
+    page_index
+        The page (0-based).
+    folder
+        The output folder.
+    survey
+        The folder's survey.
+
+    Returns
+    -------
+    PageFile | None
+        The page, or None when it is missing or no longer current, or when one of its
+        figure images is missing or was changed.
+    """
+
+    page = _matching_page(page_index, folder=folder, survey=survey)
+    if page is None or not folder.holds(
+        page_file_name(page_index), _basis(page, folder=folder)
+    ):
+        return None
+    return page
+
+
 async def extract_pages(
     *,
     model: StepModel,
     on_written: Callable[[PageFile], None] | None = None,
-    output_folder: Path,
     pages: Sequence[PlannedPage],
     worker: PdfWorker,
 ) -> list[PageFile]:
     """Extract the planned pages that have no page file to reuse.
 
-    The ``pages/`` and ``figures/`` folders are created if needed, and temporary
-    files that an interrupted write left in them are removed first. At most
+    The ``pages/`` and ``figures/`` folders are created if needed. At most
     ``advanced.extraction.concurrent_pages`` pages are extracted at once. When a page
     fails, the pages still running are canceled, no other page starts, and its
-    error is raised; page files already written stay valid.
+    error is raised. Page files already written stay valid.
 
     Parameters
     ----------
@@ -1831,8 +1818,6 @@ async def extract_pages(
     on_written
         Called with each new page file once it is written, so a caller can count
         the pages done even when a later page fails.
-    output_folder
-        The output folder.
     pages
         The selected pages, from `prepare_prompts`.
     worker
@@ -1854,19 +1839,12 @@ async def extract_pages(
         If a request fails after the provider retries.
     """
 
-    for folder in (
-        output_folder / PAGES_FOLDER_NAME,
-        output_folder / FIGURES_FOLDER_NAME,
-    ):
-        publication._make_folder(folder)
-        for leftover in remove_stale_temp_files(folder):
-            logger.debug("Removed {path}, left by an interrupted write", path=leftover)
-
     to_extract = [page for page in pages if page.saved is None]
     extracted: dict[int, PageFile] = {}
     if to_extract:
+        model.model.folder.make_folders([FIGURES_FOLDER_NAME, PAGES_FOLDER_NAME])
         limit = asyncio.Semaphore(model.settings.concurrent_pages)
-        run = _StepRun(model=model, output_folder=output_folder, worker=worker)
+        run = _StepRun(model=model, worker=worker)
 
         async def limited(page: PlannedPage) -> None:
             """Extract a page once fewer than the limit are running."""
@@ -1883,6 +1861,32 @@ async def extract_pages(
         page.saved if page.saved is not None else extracted[page.page_index]
         for page in pages
     ]
+
+
+def has_page(page_index: int, *, folder: OutputFolder) -> bool:
+    """Tell whether a page could be reused, before the new survey is known.
+
+    The page has to match the saved survey. Without an intact one, nothing tells
+    whether the page will match the new survey.
+
+    Parameters
+    ----------
+    page_index
+        The page (0-based).
+    folder
+        The output folder.
+
+    Returns
+    -------
+    bool
+        Whether extraction might reuse the page without selecting it.
+    """
+
+    survey = folder.saved(SURVEY_FILE_NAME, model_type=PdfSurvey)
+    return (
+        survey is not None
+        and _matching_page(page_index, folder=folder, survey=survey.model) is not None
+    )
 
 
 def page_context(
@@ -1969,24 +1973,26 @@ def page_context(
     )
 
 
-def page_file_path(*, output_folder: Path, page_index: int) -> Path:
-    """Return the path of a page's page file.
+def page_file_name(page_index: int) -> str:
+    """Name a page's file in the output folder.
 
     Parameters
     ----------
-    output_folder
-        The output folder.
     page_index
         The page (0-based).
 
     Returns
     -------
-    Path
-        ``<output folder>/pages/<NNNN>.json``, with the page index in four or more
-        digits.
+    str
+        The name, such as ``pages/0003.json`` for index 3.
+
+    Examples
+    --------
+    >>> page_file_name(3)
+    'pages/0003.json'
     """
 
-    return output_folder / _page_file_name(page_index)
+    return f"{PAGES_FOLDER_NAME}/{page_index:04d}.json"
 
 
 def page_fingerprint(inputs: PageInputs) -> str:
@@ -2013,11 +2019,12 @@ def page_fingerprint(inputs: PageInputs) -> str:
     )
 
 
-def page_inputs(
+def page_inputs(  # noqa: PLR0913 - the settings and what was measured on the page
     *,
     config: Config,
     hints_sha256: str,
     page_index: int,
+    recover_obscured: bool,
     supplement: Supplement,
     survey: PdfSurvey,
 ) -> PageInputs:
@@ -2031,6 +2038,8 @@ def page_inputs(
         The hash of the page's measured text, which the hints come from.
     page_index
         The page (0-based), which must be in the PDF.
+    recover_obscured
+        Whether the page's covered content may be read.
     supplement
         What is known of the page's supplementary view.
     survey
@@ -2048,7 +2057,7 @@ def page_inputs(
         context=context,
         hints_sha256=hints_sha256,
         neighbors=_neighbors(context=context, survey=survey),
-        recover_obscured=publication.authorized(),
+        recover_obscured=recover_obscured,
         supplement=supplement,
         model=config.extraction_model.setting,
         pdf_sha256=survey.inputs.pdf_sha256,
@@ -2063,7 +2072,12 @@ def page_inputs(
 
 
 async def prepare_prompts(
-    *, config: Config, execute: bool, survey: PdfSurvey, worker: PdfWorker
+    *,
+    config: Config,
+    execute: bool,
+    folder: OutputFolder,
+    survey: PdfSurvey,
+    worker: PdfWorker,
 ) -> list[PlannedPage]:
     """Decide for every page of the PDF what to reuse, rebuild or request.
 
@@ -2079,6 +2093,8 @@ async def prepare_prompts(
     execute
         Whether the pages will be extracted. An estimate uses only the saved metadata
         of any supplementary view.
+    folder
+        The output folder.
     survey
         The survey.
     worker
@@ -2096,6 +2112,7 @@ async def prepare_prompts(
         page = await _plan_page(
             config=config,
             execute=execute,
+            folder=folder,
             page_index=index,
             survey=survey,
             worker=worker,
@@ -2108,7 +2125,9 @@ async def prepare_prompts(
     return planned
 
 
-def report_pages(pages: Sequence[PlannedPage], *, config: Config) -> None:
+def report_pages(
+    pages: Sequence[PlannedPage], *, config: Config, folder: OutputFolder
+) -> None:
     """Log how many pages are reused, and warn about those with a damaged file.
 
     Parameters
@@ -2117,15 +2136,16 @@ def report_pages(pages: Sequence[PlannedPage], *, config: Config) -> None:
         The selected pages, from `prepare_prompts`.
     config
         The run's settings.
+    folder
+        The output folder.
     """
 
     for page in pages:
         index, source = page.page_index, page.evidence.source
-        name = _page_file_name(index)
-        path = config.output_folder / name
+        name = page_file_name(index)
         if source is None:
-            if publication.damaged(path):
-                damage = load_model(model_type=PageFile, path=path).damage
+            if folder.damaged(name):
+                damage = folder.problem(name, model_type=PageFile)
                 detail = damage or f"The saved page {index + 1} is damaged"
                 warn(
                     f"{detail}. Pydelity is extracting page {index + 1} "
@@ -2247,6 +2267,7 @@ def request_sizes_before_survey(  # noqa: PLR0913 - the evidence and settings
     instructions: str | None,
     neighbor_pages: int,
     page_indexes: Sequence[int],
+    recover_obscured: bool,
     spelling_guide: bool,
     styles: bool,
 ) -> list[PageRequestSize]:
@@ -2268,6 +2289,8 @@ def request_sizes_before_survey(  # noqa: PLR0913 - the evidence and settings
         ``advanced.extraction.neighbor_pages``.
     page_indexes
         The selected pages (0-based).
+    recover_obscured
+        Whether each page's requests also carry its supplementary view.
     spelling_guide
         Whether the spelling guide is on, from
         ``advanced.extraction.spelling_guide``.
@@ -2286,7 +2309,7 @@ def request_sizes_before_survey(  # noqa: PLR0913 - the evidence and settings
     extractor = _EXTRACTOR_ALLOWANCE_CHARS + len(json.dumps(answer.model_json_schema()))
     verifier = _VERIFIER_ALLOWANCE_CHARS + len(json.dumps(verdict.model_json_schema()))
     added = len(instructions or "")
-    if publication.authorized():
+    if recover_obscured:
         added += len(VISIBLE_TARGET) + len(SUPPLEMENT) + 1
     sizes = []
     for page_index in page_indexes:
@@ -2299,10 +2322,82 @@ def request_sizes_before_survey(  # noqa: PLR0913 - the evidence and settings
         sizes.append(
             PageRequestSize(
                 extractor_chars=extractor + shared,
-                images=1 + len(neighbors) + int(publication.authorized()),
+                images=1 + len(neighbors) + int(recover_obscured),
                 marked_chars=_MARKED_CHARS,
                 text_chars=text.chars,
                 verifier_chars=verifier + shared,
             )
         )
     return sizes
+
+
+async def restore_pages(
+    pages: Sequence[PlannedPage], *, folder: OutputFolder, worker: PdfWorker
+) -> list[PlannedPage]:
+    """Save the pages that need no request, and draw their missing figures.
+
+    Parameters
+    ----------
+    pages
+        The selected pages, from `prepare_prompts`.
+    folder
+        The output folder.
+    worker
+        The run's PDF worker.
+
+    Returns
+    -------
+    list[PlannedPage]
+        The pages in the same order, with those saved here up to date.
+
+    Raises
+    ------
+    OutputError
+        If pydelity did not write a file that it would replace. Nothing is saved then.
+    """
+
+    check_page_writes(pages, folder=folder)
+    restored = []
+    for planned in pages:
+        page, source = planned.saved, planned.evidence.source
+        if page is None or source is None:
+            restored.append(planned)
+            continue
+        if planned.rewrite:
+            await _save_page(
+                page,
+                completed={},
+                crops=planned.crops,
+                folder=folder,
+                previous=source.requests,
+                worker=worker,
+            )
+        else:
+            await _draw_crops(planned.crops, folder=folder, page=page, worker=worker)
+        restored.append(planned.written(page))
+    return restored
+
+
+def show_pages(
+    pages: Mapping[int, PageFile], *, folder: OutputFolder, page_count: int
+) -> None:
+    """Show the checked pages and withdraw every other one in one save.
+
+    Parameters
+    ----------
+    pages
+        The current pages by index (0-based).
+    folder
+        The output folder.
+    page_count
+        The number of pages in the PDF.
+    """
+
+    folder.select(
+        {
+            page_file_name(index): _basis(pages[index], folder=folder)
+            if index in pages
+            else None
+            for index in range(page_count)
+        }
+    )

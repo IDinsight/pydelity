@@ -82,7 +82,7 @@ from pydelity.costs.schemas import (
     _RequestCost,
 )
 from pydelity.errors import ProviderError, _http_status
-from pydelity.pipeline import current as publication
+from pydelity.pipeline.current import OutputFolder
 from pydelity.providers.profiles import ModelChoice, _AnswerFormat, _RequestModel
 from pydelity.providers.uploads import _InlinePdf, _UploadedPdf
 from pydelity.schema_versions import LEDGER_SCHEMA_VERSION
@@ -104,6 +104,7 @@ from pydelity.utils.pdf import (
     PdfRange,
     _pdf_evidence,
     _PdfEvidence,
+    _Snapshot,
     _snapshot_sha256,
 )
 
@@ -825,6 +826,10 @@ class LedgerContext:
         The step's agent that makes the requests, such as ``extractor``; ``None`` for
         the step's own wrapper, which sends no request itself. Each request goes
         through a wrapper from `LedgerModel.for_agent` or `LedgerModel.for_range`.
+    completed
+        The answers that the step received and has not saved yet.
+    folder
+        The call's output folder, which holds ``uploads.json``.
     guard
         The run's ``max_cost`` guard.
     journal
@@ -836,6 +841,8 @@ class LedgerContext:
         PDF of their own, or ``None`` when they carry the whole PDF or none.
     run_id
         The run that makes the requests.
+    source
+        The PDF's bytes as read when the call started.
     step
         The step that makes them, such as ``survey``.
     target
@@ -843,11 +850,14 @@ class LedgerContext:
     """
 
     agent: str | None
+    completed: dict[_RequestInputs, _Completed]
+    folder: OutputFolder
     guard: SpendGuard
     journal: _Journal
     pdf: PdfInfo | None
     pdf_range: PdfRange | None
     run_id: str
+    source: _Snapshot
     step: str
     target: _JobTarget
 
@@ -926,7 +936,7 @@ class LedgerModel(WrapperModel):
         pages = self._context.pdf_range
         if pdf is None or (pages is not None and pages.source != pdf):
             raise _outside_plan()
-        publication._attachment_bytes(pages or pdf)
+        self.attachment_bytes(pages or pdf)
 
     def _check_ready(self) -> None:
         """Check what can change while a planned request waits to be sent."""
@@ -936,10 +946,6 @@ class LedgerModel(WrapperModel):
             request.upload is not None and request.upload._expired()
         ):
             raise _outside_plan()
-        if request.signature.attachment is None:
-            publication._plan_text_answer(
-                inputs=request.inputs, prompt_sha256=request.signature.prompt_sha256
-            )
 
     def _check_send(
         self, send: _Send, *, request: _PlannedRequest
@@ -1027,21 +1033,18 @@ class LedgerModel(WrapperModel):
             total=batch.total if batch else None,
             transport=pdf.transport if pdf else None,
         )
-        publication._completed(
-            _Completed(
-                attempts=result.usage.requests,
-                decoder_sha256=decoder.decoder_sha256 if decoder else None,
-                evidence=evidence,
-                exhausted_strict=terminal,
-                fingerprint=request.fingerprint,
-                inputs=inputs,
-                outcome=_outcome_hash(result.output),
-                prompt_sha256=request.signature.prompt_sha256,
-                proposal_sha256=self._proposal_sha256,
-                snapshot_sha256=_snapshot_sha256(inputs.pdf_sha256),
-                transport_sha256=pdf.compatibility if pdf else None,
-                visibility_sha256=publication._visibility(inputs),
-            )
+        self._context.completed[inputs] = _Completed(
+            attempts=result.usage.requests,
+            decoder_sha256=decoder.decoder_sha256 if decoder else None,
+            evidence=evidence,
+            exhausted_strict=terminal,
+            fingerprint=request.fingerprint,
+            inputs=inputs,
+            outcome=_outcome_hash(result.output),
+            prompt_sha256=request.signature.prompt_sha256,
+            proposal_sha256=self._proposal_sha256,
+            snapshot_sha256=_snapshot_sha256(inputs.pdf_sha256),
+            transport_sha256=pdf.compatibility if pdf else None,
         )
 
     def _decoded(
@@ -1488,6 +1491,41 @@ class LedgerModel(WrapperModel):
                 return None, input_tokens
             highest = max(highest, amount)
         return highest, input_tokens
+
+    def attachment_bytes(self, pdf: PdfInfo | PdfRange) -> bytes:
+        """Return the PDF, or some of its pages, as read when the call started.
+
+        Parameters
+        ----------
+        pdf
+            The whole PDF or the pages that a request carries.
+
+        Returns
+        -------
+        bytes
+            The attachment.
+
+        Raises
+        ------
+        PdfError
+            If ``pdf`` is not the PDF of this call.
+        """
+
+        original = pdf.source if isinstance(pdf, PdfRange) else pdf
+        data = self._context.source._checked_bytes(original)
+        return pdf._checked_bytes() if isinstance(pdf, PdfRange) else data
+
+    @property
+    def completed(self) -> dict[_RequestInputs, _Completed]:
+        """The answers that the step received and has not saved yet."""
+
+        return self._context.completed
+
+    @property
+    def folder(self) -> OutputFolder:
+        """The call's output folder."""
+
+        return self._context.folder
 
     def for_agent(
         self, *, agent: str, target: _JobTarget | None = None

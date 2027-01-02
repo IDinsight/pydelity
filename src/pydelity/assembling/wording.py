@@ -12,7 +12,6 @@ import textwrap
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Literal, cast
 
 # Third Party Library
@@ -23,8 +22,11 @@ from pydantic import BaseModel
 from pydelity.assembling.llm import (
     SIMPLIFIER,
     StepModel,
+    answer_basis,
+    answer_name,
     ask_simplifier,
     batch_messages,
+    save_answer,
     save_reviewed,
     verify_plain,
 )
@@ -55,7 +57,7 @@ from pydelity.assembling.validators import _blank_replacement, run_plain_checks
 from pydelity.assembling.validators import check_results as plain_results
 from pydelity.costs.budget import AssemblyRequestSize
 from pydelity.costs.schemas import _Job
-from pydelity.pipeline import current as publication
+from pydelity.pipeline.current import OutputFolder
 from pydelity.providers.ledger_model import _plan_request
 from pydelity.providers.profiles import _AnswerFormat, parse_model
 from pydelity.review import CheckFailure, IssueName, ReviewIssue, StepName
@@ -82,12 +84,11 @@ from pydelity.translating.validators import check_results, run_checks
 from pydelity.utils.answers import (
     _matching_review,
     _select_answer,
-    answer_file_name,
-    save_answer,
+    prove_requests,
 )
 from pydelity.utils.check_retries import _covered
 from pydelity.utils.coroutines import warn
-from pydelity.utils.files import load_model, remove_stale_temp_files
+from pydelity.utils.files import answer_file_name
 from pydelity.utils.fingerprints import (
     _Producer,
     _RequestInputs,
@@ -95,6 +96,7 @@ from pydelity.utils.fingerprints import (
     fingerprint,
     prompt_hash,
 )
+from pydelity.utils.pdf import request_fingerprint
 
 type _Answer = PlainAnswer | TranslationAnswer
 type _Check = AssemblyCheckResult | TranslationCheckResult
@@ -113,7 +115,7 @@ _SCHEMA_VERSIONS = {
 def _answer_fingerprint(inputs: _Inputs, *, step: _Step) -> str:
     """Identify the answer by its inputs, instructions and answer file version."""
 
-    return publication.request(
+    return request_fingerprint(
         inputs=inputs.model_dump(mode="json")
         | {"schema_version": _SCHEMA_VERSIONS[step]},
         prompt=prompt_hash(_batch_rules(inputs, step=step), inputs.texts),
@@ -179,8 +181,14 @@ def _checks(
     raise ValueError("The wording answer belongs to a different request.")
 
 
-def _matches(
-    *, batch: PlainBatch, file: _File, record: _Review, review: str | None, step: str
+def _matches(  # noqa: PLR0913 - one request and what it was sent with
+    *,
+    batch: PlainBatch,
+    file: _File,
+    record: _Review,
+    recover_obscured: bool,
+    review: str | None,
+    step: str,
 ) -> bool:
     """Compare the prepared schema, settings and messages of one invocation."""
 
@@ -220,7 +228,7 @@ def _matches(
             model=inputs.model,
             page_index=None,
             pdf_sha256=inputs.pdf_sha256,
-            recover_obscured=publication.authorized(),
+            recover_obscured=recover_obscured,
             step=step,
             target=batch._target.name,
         ),
@@ -252,25 +260,18 @@ def _plain_values(file: PlainAnswerFile) -> dict[str, _Value]:
 
 
 def _read[FileT: (PlainAnswerFile, TranslationAnswerFile)](
-    *, model_type: type[FileT], path: Path
+    *, folder: OutputFolder, model_type: type[FileT], name: str, step: str
 ) -> "CheckedBatch[FileT] | None":
-    """Check a confined file against its own printed batch and request records."""
+    """Check a saved answer against its own printed batch and request records."""
 
-    saved = publication._page_result(model_type=model_type, path=path)
+    saved = prove_requests(folder.saved(name, model_type=model_type))
     if saved is None:
         return None
-    file, records = saved
-    producer = records[0]
-    step = path.parent.name
+    file, producer = saved.file, saved._producer
     version = (
         PLAIN_PROMPT_VERSION if isinstance(file, PlainAnswerFile) else PROMPT_VERSION
     )
-    if (
-        not isinstance(producer, _Producer)
-        or file.inputs.prompt_version != version
-        or file.schema_version != _SCHEMA_VERSIONS[step]
-        or path.name != answer_file_name(fingerprint=file.fingerprint, kind=file.kind)
-    ):
+    if not isinstance(producer, _Producer) or file.inputs.prompt_version != version:
         return None
     number, total = producer.evidence.number, producer.evidence.total
     if number is None or total is None:
@@ -278,26 +279,26 @@ def _read[FileT: (PlainAnswerFile, TranslationAnswerFile)](
     batch = PlainBatch(
         number=number, styles=file.inputs.styles, texts=file.inputs.texts, total=total
     )
-    plans = publication._batch_plans()
-    key = prompt_hash(step, file, records)
-    if key in plans:
-        return cast("CheckedBatch[FileT]", plans[key])
-    if not _matches(batch=batch, file=file, record=producer, review=None, step=step):
-        return None
-    checks = _checks(
-        answer=file.answer, attempts=file.attempts, correction=False, file=file
-    )
-    reviewer = records[1] if len(records) > 1 else None
-    checked = _select(
+    if not _matches(
         batch=batch,
-        checks=checks,
+        file=file,
+        record=producer,
+        recover_obscured=folder.recover_obscured,
+        review=None,
+        step=step,
+    ):
+        return None
+    return _select(
+        batch=batch,
+        checks=_checks(
+            answer=file.answer, attempts=file.attempts, correction=False, file=file
+        ),
         exhausted=producer.exhausted_strict,
         file=file,
-        reviewer=reviewer,
+        recover_obscured=folder.recover_obscured,
+        reviewer=saved._reviewer,
         step=step,
     )
-    plans[key] = cast("CheckedBatch[_File]", checked)
-    return checked
 
 
 def _schema(*, review: bool, styles: bool, translated: bool) -> type[BaseModel]:
@@ -322,6 +323,7 @@ def _select[FileT: (PlainAnswerFile, TranslationAnswerFile)](  # noqa: PLR0913 -
     checks: Sequence[_Check],
     exhausted: list[str],
     file: FileT,
+    recover_obscured: bool,
     reviewer: _Review | None,
     step: str,
 ) -> "CheckedBatch[FileT]":
@@ -333,7 +335,12 @@ def _select[FileT: (PlainAnswerFile, TranslationAnswerFile)](  # noqa: PLR0913 -
         answer=file.answer,
         check_retries=file.inputs.settings.check_retries,
         matches=lambda record, _review: _matches(
-            batch=batch, file=file, record=record, review=shown, step=step
+            batch=batch,
+            file=file,
+            record=record,
+            recover_obscured=recover_obscured,
+            review=shown,
+            step=step,
         ),
         sources=[(file, reviewer, file.verification)],
     )
@@ -417,21 +424,6 @@ class CheckedBatch[FileT: _File]:
 
         return answer_file_name(fingerprint=self.file.fingerprint, kind=self.file.kind)
 
-    def publish(self, folder: Path) -> None:
-        """Publish the selected answer, saving it first when its review changed."""
-
-        file = self.file
-        if file == self.original:
-            # Publication accepts a saved file only once this call has read it.
-            load_model(model_type=type(file), path=folder / self.name)
-        else:
-            publication._target(key=file.fingerprint, label=self.batch._target.name)
-            save_answer(answer_file=file, folder=folder, kind=file.kind)
-        publication.select_outputs(
-            expected={f"{folder.name}/{self.name}": file.fingerprint},
-            folder=folder.parent,
-        )
-
 
 @dataclass(frozen=True, kw_only=True)
 class FoundWording:
@@ -494,7 +486,7 @@ class PlannedBatch[FileT: (PlainAnswerFile, TranslationAnswerFile)]:
     saved: CheckedBatch[FileT] | None = None
     step: _Step
 
-    async def _ask(self, *, folder: Path, model: StepModel) -> FileT:
+    async def _ask(self, *, model: StepModel) -> FileT:
         """Ask for the answer, and keep an earlier review that still matches it."""
 
         inputs = self.inputs
@@ -514,33 +506,31 @@ class PlannedBatch[FileT: (PlainAnswerFile, TranslationAnswerFile)]:
             results=plain_results if plain else check_results,
             schema_version=_SCHEMA_VERSIONS[self.step],
         )
-        source = publication._page_result(
-            model_type=self.model_type, path=folder / self.name
+        folder = model.model.folder
+        source = prove_requests(
+            folder.saved(f"{self.step}/{self.name}", model_type=self.model_type)
         )
         if (
             source is None
-            or len(source[1]) == 1
-            or source[0].inputs.model_dump() != file.inputs.model_dump()
+            or source._reviewer is None
+            or source.file.inputs.model_dump() != file.inputs.model_dump()
         ):
             return file
         return _select(
             batch=self.batch,
             checks=file.checks,
             exhausted=accepted.exhausted_strict,
-            file=file.model_copy(update={"verification": source[0].verification}),
-            reviewer=source[1][1],
+            file=file.model_copy(update={"verification": source.file.verification}),
+            recover_obscured=folder.recover_obscured,
+            reviewer=source._reviewer,
             step=self.step,
         ).file
 
-    async def answer(
-        self, *, folder: Path, model: StepModel, verify: bool
-    ) -> CheckedBatch[FileT]:
+    async def answer(self, *, model: StepModel, verify: bool) -> CheckedBatch[FileT]:
         """Ask for the batch unless its answer is saved, then save it once reviewed.
 
         Parameters
         ----------
-        folder
-            The step's folder.
         model
             The step's model and settings.
         verify
@@ -553,9 +543,8 @@ class PlannedBatch[FileT: (PlainAnswerFile, TranslationAnswerFile)]:
         """
 
         target = self.batch._target
-        publication._target(key=self.fingerprint, label=target.name)
         if self.saved is None:
-            file = await self._ask(folder=folder, model=model)
+            file = await self._ask(model=model)
             shown = shown_answer(checks=file.checks, file=file)
         else:
             file, shown = self.saved.file, self.saved.shown
@@ -579,8 +568,8 @@ class PlannedBatch[FileT: (PlainAnswerFile, TranslationAnswerFile)]:
 
         reviewed = await save_reviewed(
             file,
-            folder=folder,
             fresh=self.saved is None,
+            label=target.name,
             model=model,
             review=review,
             target=target,
@@ -590,11 +579,11 @@ class PlannedBatch[FileT: (PlainAnswerFile, TranslationAnswerFile)]:
             # Assembly's agent writes every plain version, a translation's included.
             logger.info(
                 "{step}: wrote {folder}/{name}",
-                folder=folder.name,
+                folder=self.step,
                 name=self.name,
                 step="Assembly" if isinstance(file, PlainAnswerFile) else "Translation",
             )
-        return completed_batch(file=reviewed, folder=folder)
+        return completed_batch(file=reviewed, folder=model.model.folder, step=self.step)
 
     @property
     def name(self) -> str:
@@ -723,40 +712,45 @@ def batches_current(
 
 
 def checked_batches[FileT: (PlainAnswerFile, TranslationAnswerFile)](
-    folder: Path,
+    folder: OutputFolder,
     *,
     files: set[str] | None = None,
     model_type: type[FileT],
     quiet: bool,
+    step: _Step,
 ) -> dict[str, CheckedBatch[FileT]]:
     """Replay each intact batch before indexing any of its members."""
 
-    if not quiet:
-        remove_stale_temp_files(folder)
     kind = "plain" if model_type is PlainAnswerFile else "translation"
     checked: dict[str, CheckedBatch[FileT]] = {}
-    for path in sorted(folder.glob(f"{kind}-*.json")):
-        if files is not None and f"{folder.name}/{path.name}" not in files:
+    # Look at every file there, so one that pydelity cannot verify gives a warning.
+    for path in sorted((folder.folder / step).glob(f"{kind}-*.json")):
+        name = f"{step}/{path.name}"
+        if files is not None and name not in files:
             continue
-        current = _read(model_type=model_type, path=path)
+        current = _read(folder=folder, model_type=model_type, name=name, step=step)
         if current is not None:
             checked[current.file.fingerprint] = current
         elif not quiet:
             warn(
                 f"Cannot verify {path.name}. Checking which texts need answers.",
                 code="damaged_output",
-                details={"file": f"{folder.name}/{path.name}"},
+                details={"file": name},
             )
     return checked
 
 
 def completed_batch[FileT: (PlainAnswerFile, TranslationAnswerFile)](
-    *, file: FileT, folder: Path
+    *, file: FileT, folder: OutputFolder, step: _Step
 ) -> CheckedBatch[FileT]:
     """Use the same member selection after a producer or a review finishes."""
 
-    name = answer_file_name(fingerprint=file.fingerprint, kind=file.kind)
-    checked = _read(model_type=type(file), path=folder / name)
+    checked = _read(
+        folder=folder,
+        model_type=type(file),
+        name=answer_name(file, step=step),
+        step=step,
+    )
     if checked is None:
         raise ValueError("The completed wording request could not be verified.")
     return checked
@@ -893,15 +887,29 @@ def publish_batches(
     answers: Mapping[
         str, CheckedBatch[PlainAnswerFile] | CheckedBatch[TranslationAnswerFile]
     ],
-    folder: Path,
+    folder: OutputFolder,
     records: Sequence[AnswerRecord],
+    step: _Step,
 ) -> None:
-    """Restore or update just the files used by this document."""
+    """Show just the answers that this document uses, saving those that changed."""
 
     used = {record.file for record in records}
+    shown = {}
     for checked in answers.values():
-        if f"{folder.name}/{checked.name}" in used:
-            checked.publish(folder)
+        file, name = checked.file, f"{step}/{checked.name}"
+        if name not in used:
+            continue
+        if file == checked.original:
+            shown[name] = answer_basis(file)
+        else:
+            save_answer(
+                file,
+                completed={},
+                folder=folder,
+                label=checked.batch._target.name,
+                step=step,
+            )
+    folder.select(shown)
 
 
 def request_chars(

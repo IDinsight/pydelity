@@ -44,8 +44,11 @@ used as they are while the verifier is on.
 """
 
 # Standard Library
+import json
+
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from functools import cached_property
 from importlib.metadata import version
 from pathlib import Path
 from typing import Literal
@@ -55,8 +58,9 @@ from loguru import logger
 from pydantic import JsonValue
 
 # Package Library
+from pydelity.assembling.assembly import DOCUMENT_FILE_NAME
 from pydelity.assembling.chains import _Ancestry
-from pydelity.assembling.llm import StepModel
+from pydelity.assembling.llm import StepModel, answer_basis, answer_name
 from pydelity.assembling.replay import PlannedDocumentAnswer
 from pydelity.assembling.schemas import (
     AnswerRecord,
@@ -66,8 +70,8 @@ from pydelity.assembling.schemas import (
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import estimate_schema
 from pydelity.costs.schemas import StepEstimate
-from pydelity.errors import ConfigError, SchemaError
-from pydelity.pipeline import current as publication
+from pydelity.errors import ConfigError, OutputError
+from pydelity.pipeline.current import Basis, OutputFolder
 from pydelity.proposing.llm import (
     MAPPER,
     PROPOSER,
@@ -98,7 +102,9 @@ from pydelity.proposing.schemas import (
     SectionNote,
 )
 from pydelity.proposing.validators import (
+    _schema_object,
     _schema_problems,
+    _SchemaFile,
     _section_exclusions,
     canonical_sha256,
     check_results,
@@ -111,22 +117,16 @@ from pydelity.review import (
     pages_as_text_issue,
 )
 from pydelity.schema_versions import (
-    SCHEMA_ANSWER_SCHEMA_VERSION,
     SCHEMA_NOTES_SCHEMA_VERSION,
 )
-from pydelity.utils.answers import (
-    _Submission,
-    answer_file_name,
-    clear_answers,
-    save_answer,
-)
+from pydelity.utils.answers import _Submission, prove_requests
 from pydelity.utils.coroutines import warn
-from pydelity.utils.files import load_model, write_model_atomic
+from pydelity.utils.files import checked_bytes, path_status
 from pydelity.utils.fingerprints import fingerprint, prompt_hash
 from pydelity.utils.pdf import PdfInfo
 from pydelity.utils.text import page_span
 
-type _SchemaFile = MappingAnswerFile | ProposalAnswerFile
+type _AnswerFile = MappingAnswerFile | ProposalAnswerFile
 
 # The domain schema's folder in the output folder, which holds its answer files.
 SCHEMA_FOLDER_NAME = "schema"
@@ -138,52 +138,30 @@ SCHEMA_NOTES_FILE_NAME = "schema_notes.json"
 SCHEMA_PROPOSED_FILE_NAME = "schema_proposed.json"
 
 
+def _basis(notes: SchemaNotesFile, *, folder: OutputFolder, local: bool) -> Basis:
+    """Describe what the notes were made from.
+
+    ``local`` tells whether their schema is ``schema_proposed.json``. The user can
+    edit that file, so the notes depend on its content, whatever its spacing.
+    """
+
+    links = {DOCUMENT_FILE_NAME: folder.digest(DOCUMENT_FILE_NAME) or ""}
+    if notes.answer is not None:
+        links[notes.answer.file] = folder.digest(notes.answer.file) or ""
+    if local:
+        links[SCHEMA_PROPOSED_FILE_NAME] = canonical_sha256(notes.domain_schema)
+    return Basis(key=notes.fingerprint, links=links)
+
+
 def _check_schema_path(path: Path) -> None:
     """Refuse aliases whose recovery permission cannot be established."""
 
-    if not publication._independent_schema(path):
+    stat = path_status(path)
+    if stat is not None and stat.st_nlink != 1:
         raise ConfigError(
             "The schema has multiple hard links and could belong to another "
             "recovery setting. Select an independent schema file."
         )._for_display()
-
-
-def _current_notes(
-    *, document: DocumentFile, folder: Path, notes: SchemaNotesFile
-) -> bool:
-    """Check recorded inputs without following a path from the notes."""
-
-    pack = _printed_pack(document)
-    inputs = notes.inputs.model_copy(update={"pdf_sha256": document.pdf_sha256})
-    mapping = notes.schema_source != "proposed"
-    if (
-        inputs.evidence_sha256 != pack.sha256
-        or inputs.styles != pack.styles
-        or inputs.prompt_version != PROMPT_VERSION
-        or mapping != isinstance(inputs, MappingInputs)
-    ):
-        return False
-    digest = canonical_sha256(notes.domain_schema) if mapping else None
-    if isinstance(inputs, MappingInputs) and (
-        inputs.schema_sha256 != digest or _schema_problems(notes.domain_schema)
-    ):
-        return False
-    source = SchemaSource(
-        file=Path(notes.schema_file)
-        if notes.schema_source == "user"
-        else folder / SCHEMA_PROPOSED_FILE_NAME,
-        kind=notes.schema_source,
-        schema=notes.domain_schema if mapping else None,
-        sha256=digest,
-    )
-    plan = _plan(
-        _request(document, inputs=inputs, pack=pack, schema=source.schema),
-        folder=folder,
-        quiet=True,
-        source=source,
-        verify=notes.verified,
-    )
-    return _same_notes(notes, plan=plan)
 
 
 def _inputs(
@@ -360,12 +338,9 @@ def _notes(plan: "SchemaPlan") -> SchemaNotesFile:
                 attempts=review.attempts, failures={c.name: [] for c in checks}
             )
         failures = {c.name: c.failures for c in checks}
-        name = answer_file_name(
-            fingerprint=answer_file.fingerprint, kind=answer_file.kind
-        )
         record = AnswerRecord(
             checks=[*checks],
-            file=f"{SCHEMA_FOLDER_NAME}/{name}",
+            file=answer_name(answer_file, step=SCHEMA_FOLDER_NAME),
             kind=answer_file.kind,
             page_index=None,
             target=None,
@@ -542,64 +517,87 @@ def _part_notes(parts: list[PartAnswer], *, document: DocumentFile) -> list[Part
     return notes
 
 
-def _plan(  # noqa: PLR0913 - the request, its source and reuse settings
+def _plan(
     request: SchemaRequest,
     *,
-    folder: Path,
-    overwrite: bool = False,
+    folder: OutputFolder | None,
     quiet: bool,
     source: "SchemaSource",
     verify: bool,
 ) -> "SchemaPlan":
-    """Share a selection until the request, a saved answer or its proof changes."""
+    """Select the saved answer to a request. Without a folder none is reused."""
 
     sources = (
         _submissions(request, folder=folder, quiet=quiet)
-        if request.needed and not overwrite
+        if request.needed and folder is not None
         else {}
     )
-    plans = publication._document_answers()
-    key = prompt_hash(request.kind, request, sources, verify)
-    if key not in plans:
-        plans[key] = PlannedDocumentAnswer(_sources=sources, request=request)._stored(
-            verify=verify
-        )
-    return SchemaPlan(answer=plans[key], notes=None, source=source, verify=verify)
+    answer = PlannedDocumentAnswer(_sources=sources, request=request)._stored(
+        verify=verify
+    )
+    return SchemaPlan(answer=answer, notes=None, source=source, verify=verify)
 
 
-def _prepare_proposal(config: Config) -> None:
-    """Clear generated work only when overwrite reaches the schema step."""
+def _prepare_overwrite(folder: OutputFolder, *, source: "SchemaSource") -> None:
+    """Clear generated work once overwrite reaches the schema step.
 
-    if not config.overwrite:
-        return
-    output_folder = config.output_folder
-    if config.schema is None or not publication._local_schema():
-        _remove_unedited_proposed(output_folder)
-    for removed in clear_answers(output_folder / SCHEMA_FOLDER_NAME):
-        logger.debug("Removed {path}, for overwrite", path=removed)
+    An edited proposal stays, and so does one that the user supplied as the schema.
+    """
 
-
-def _printed_pack(document: DocumentFile) -> EvidencePack:
-    """Build printed evidence once per distinct document in this operation."""
-
-    cache = publication._schema_packs()
-    key = prompt_hash(document)
-    if key not in cache:
-        cache[key] = evidence_pack(document)
-    return cache[key]
-
-
-def _remove_unedited_proposed(output_folder: Path) -> None:
-    """Remove only an intact generated proposal before requesting its replacement."""
-
-    path = output_folder / SCHEMA_PROPOSED_FILE_NAME
-    if not publication._owns_file(path=path) or not publication._proposal_generated(
-        path
+    removed = []
+    if not (source.kind == "user" and source.local) and not folder.damaged(
+        SCHEMA_PROPOSED_FILE_NAME
     ):
-        return
-    publication.invalidate(SCHEMA_PROPOSED_FILE_NAME)
-    publication._unlink(path)
-    logger.debug("Removed {path}, for overwrite", path=path)
+        removed = folder.remove([SCHEMA_PROPOSED_FILE_NAME])
+    for name in [*removed, *folder.clear_answers(SCHEMA_FOLDER_NAME)]:
+        logger.debug("Removed {path}, for overwrite", path=folder.folder / name)
+
+
+def _read_schema(path: Path) -> _SchemaFile:
+    """Read and check a schema file, keeping each problem with it."""
+
+    try:
+        data = checked_bytes(path)
+    except (OSError, OutputError) as error:
+        return _SchemaFile(problems=[f"the file cannot be read: {error}"])
+    return _schema_object(data)
+
+
+def _recorded_source(
+    notes: SchemaNotesFile, *, folder: OutputFolder, local: bool
+) -> "SchemaSource | None":
+    """Return the schema that saved notes used, if it is still the same one.
+
+    Never follow the path that the notes give for the user's own file.
+    """
+
+    path = folder.folder / SCHEMA_PROPOSED_FILE_NAME
+    digest = canonical_sha256(notes.domain_schema)
+    if local:
+        found = _read_schema(path)
+        record = folder.record(SCHEMA_PROPOSED_FILE_NAME)
+        if found.sha256 != digest:
+            return None
+        if notes.schema_source == "user":
+            if found.problems:
+                return None
+        elif (
+            record is None
+            or record.pdf_sha256 != folder.pdf_sha256
+            or (record.proposal_sha256 == digest) != (notes.schema_source == "proposed")
+            or (notes.schema_source == "edited" and found.problems)
+        ):
+            return None
+    elif notes.schema_source != "user":
+        return None
+    proposed = notes.schema_source == "proposed"
+    return SchemaSource(
+        file=Path(notes.schema_file) if notes.schema_source == "user" else path,
+        kind=notes.schema_source,
+        local=local,
+        schema=None if proposed else notes.domain_schema,
+        sha256=None if proposed else digest,
+    )
 
 
 def _request(
@@ -607,32 +605,43 @@ def _request(
     *,
     inputs: ProposalInputs,
     pack: EvidencePack,
+    recover_obscured: bool,
     schema: Mapping[str, JsonValue] | None,
 ) -> SchemaRequest:
     """Ask for a mapping to the given schema, or for a proposal without one."""
 
     if schema is None:
-        return ProposalRequest(document=document, inputs=inputs, pack=pack)
-    return MappingRequest(document=document, inputs=inputs, pack=pack, schema=schema)
+        return ProposalRequest(
+            document=document,
+            inputs=inputs,
+            pack=pack,
+            recover_obscured=recover_obscured,
+        )
+    return MappingRequest(
+        document=document,
+        inputs=inputs,
+        pack=pack,
+        recover_obscured=recover_obscured,
+        schema=schema,
+    )
 
 
 def _same_notes(notes: SchemaNotesFile, *, plan: "SchemaPlan") -> bool:
     """Compare the whole selected result except the package stamp."""
 
-    if plan.asks_model or not (plan.saved is None or plan.answer.current):
+    if plan.asks_model or not (plan.saved is None or plan.answer.kept is not None):
         return False
-    rebuilt = plan._notes()
-    return notes == rebuilt.model_copy(
+    return notes == plan._rebuilt.model_copy(
         update={"pydelity_version": notes.pydelity_version}
     )
 
 
-def _saved_notes(output_folder: Path, *, quiet: bool) -> SchemaNotesFile | None:
-    """Load ``schema_notes.json``, warning when it is damaged.
+def _saved_notes(folder: OutputFolder, *, quiet: bool) -> SchemaNotesFile | None:
+    """Return an intact ``schema_notes.json``, warning when it is damaged.
 
     Parameters
     ----------
-    output_folder
+    folder
         The output folder.
     quiet
         Whether to leave out the warning, for the cost estimate.
@@ -643,19 +652,10 @@ def _saved_notes(output_folder: Path, *, quiet: bool) -> SchemaNotesFile | None:
         The notes, or ``None`` when the file is absent or damaged.
     """
 
-    loaded = load_model(
-        model_type=SchemaNotesFile, path=output_folder / SCHEMA_NOTES_FILE_NAME
-    )
-    damage, notes = loaded.damage, loaded.model
-    if notes is not None:
-        found_major = notes.schema_version.split(".", maxsplit=1)[0]
-        major = SCHEMA_NOTES_SCHEMA_VERSION.split(".", maxsplit=1)[0]
-        if found_major == major:
-            return notes
-        damage = (
-            f"{SCHEMA_NOTES_FILE_NAME} has schema version {notes.schema_version}; "
-            f"this pydelity reads version {major}.x"
-        )
+    saved = folder.saved(SCHEMA_NOTES_FILE_NAME, model_type=SchemaNotesFile)
+    if saved is not None:
+        return saved.model
+    damage = folder.problem(SCHEMA_NOTES_FILE_NAME, model_type=SchemaNotesFile)
     if damage is not None and not quiet:
         warn(
             f"{damage}; writing it again",
@@ -721,29 +721,22 @@ def _settings(config: Config) -> SchemaSettings:
 
 
 def _submissions(
-    request: SchemaRequest, *, folder: Path, quiet: bool
-) -> dict[str, _Submission[_SchemaFile]]:
-    """Open owned schema answers with independent producer and review records."""
+    request: SchemaRequest, *, folder: OutputFolder, quiet: bool
+) -> dict[str, _Submission[_AnswerFile]]:
+    """Open the saved schema answers with their producer and review records."""
 
     sources = {}
-    for path in publication._answer_paths(
-        folder=folder / SCHEMA_FOLDER_NAME, kind=request.kind
-    ):
-        saved = publication._page_result(model_type=request.file_type, path=path)
-        if saved is None:
-            if not quiet and publication.damaged(path):
+    for name in folder.answers(folder=SCHEMA_FOLDER_NAME, kind=request.kind):
+        found = prove_requests(folder.saved(name, model_type=request.file_type))
+        if found is None:
+            if not quiet and folder.damaged(name):
                 warn(
-                    f"Cannot validate {path.name}. Asking for its answer again.",
+                    f"Cannot validate {Path(name).name}. Asking for its answer again.",
                     code="damaged_output",
-                    details={"file": f"{SCHEMA_FOLDER_NAME}/{path.name}"},
+                    details={"file": name},
                 )
-            continue
-        file, records = saved
-        if (
-            file.inputs.prompt_version == PROMPT_VERSION
-            and file.schema_version == SCHEMA_ANSWER_SCHEMA_VERSION
-        ):
-            sources[file.fingerprint] = _Submission(file=file, records=records)
+        elif found.file.inputs.prompt_version == PROMPT_VERSION:
+            sources[found.file.fingerprint] = found
     return sources
 
 
@@ -820,19 +813,23 @@ def _verifier_issues(record: AnswerRecord) -> list[ReviewIssue]:
     ]
 
 
-def _write_proposed(schema: dict[str, JsonValue], *, output_folder: Path) -> None:
+def _write_proposed(schema: dict[str, JsonValue], *, folder: OutputFolder) -> None:
     """Write a proposal's schema to ``schema_proposed.json``.
 
     Parameters
     ----------
     schema
         The proposal's kept schema.
-    output_folder
+    folder
         The output folder.
     """
 
-    publication._write_proposal(
-        path=output_folder / SCHEMA_PROPOSED_FILE_NAME, schema=schema
+    text = json.dumps(schema, allow_nan=False, ensure_ascii=False, indent=2)
+    digest = canonical_sha256(schema)
+    folder.save(
+        SCHEMA_PROPOSED_FILE_NAME,
+        Basis(key=digest, proposal_sha256=digest),
+        data=(text + "\n").encode(),
     )
     logger.info("Domain schema: wrote {name}", name=SCHEMA_PROPOSED_FILE_NAME)
 
@@ -854,40 +851,16 @@ class SchemaPlan:
         Whether the domain schema's verifier is on.
     """
 
-    answer: PlannedDocumentAnswer[SchemaRequest, _SchemaFile]
+    answer: PlannedDocumentAnswer[SchemaRequest, _AnswerFile]
     notes: SchemaNotesFile | None
     source: "SchemaSource"
     verify: bool
 
-    def _notes(self) -> SchemaNotesFile:
-        """Build the kept destinations once for each checked set of inputs."""
+    @cached_property
+    def _rebuilt(self) -> SchemaNotesFile:
+        """Build the notes from the selected answer."""
 
-        cache = publication._schema_notes()
-        request = self.answer.request
-        key = prompt_hash(request.document, request.inputs, self.source, self.saved)
-        if key not in cache:
-            cache[key] = _notes(self)
-        return cache[key]
-
-    def _publish_answer(self, output_folder: Path) -> None:
-        """Publish only the selected submission, keeping equal bytes intact."""
-
-        file = self.saved
-        if file is None:
-            return
-        folder, name = output_folder / SCHEMA_FOLDER_NAME, self.answer.name
-        if not self.answer.current:
-            self.answer._bind()
-            save_answer(file, folder=folder, kind=file.kind)
-            logger.info("Domain schema: wrote {name}", name=name)
-        elif not publication._admit_answer(file=file, path=folder / name):
-            raise SchemaError(
-                "Cannot verify the selected schema answer."
-            )._for_display()
-        publication.select_outputs(
-            expected={f"{SCHEMA_FOLDER_NAME}/{name}": file.fingerprint},
-            folder=output_folder,
-        )
+        return _notes(self)
 
     @property
     def asks_answer(self) -> bool:
@@ -944,7 +917,7 @@ class SchemaPlan:
 
         if self.notes is not None or self.asks_answer:
             return self.notes
-        return self._notes()
+        return self._rebuilt
 
     @property
     def reused(self) -> bool:
@@ -953,10 +926,43 @@ class SchemaPlan:
         return self.notes is not None
 
     @property
-    def saved(self) -> _SchemaFile | None:
+    def saved(self) -> _AnswerFile | None:
         """The saved answer, or ``None`` when it is to be asked for or not needed."""
 
         return self.answer.saved
+
+    def show_answer(self, folder: OutputFolder) -> None:
+        """Show the saved answer, saving it first when its review changed.
+
+        Parameters
+        ----------
+        folder
+            The output folder.
+        """
+
+        kept = self.answer.kept
+        if kept is not None:
+            name = answer_name(kept, step=SCHEMA_FOLDER_NAME)
+            folder.select({name: answer_basis(kept)})
+        elif self.saved is not None:
+            self.answer.save(folder)
+            logger.info("Domain schema: wrote {name}", name=self.answer.name)
+
+    def show_notes(self, folder: OutputFolder) -> None:
+        """Show the notes with their answer, or hide them until they are made again.
+
+        Parameters
+        ----------
+        folder
+            The output folder.
+        """
+
+        if self.notes is None:
+            folder.withdraw([SCHEMA_NOTES_FILE_NAME])
+            return
+        self.show_answer(folder)
+        basis = _basis(self.notes, folder=folder, local=self.source.local)
+        folder.select({SCHEMA_NOTES_FILE_NAME: basis})
 
 
 @dataclass(frozen=True)
@@ -988,16 +994,24 @@ class SchemaSource:
     kind
         ``user`` when ``schema`` is set, ``edited`` for a ``schema_proposed.json``
         the user edited, else ``proposed``.
+    local
+        Whether ``file`` is ``schema_proposed.json`` in the output folder, which
+        ``schema`` can name too.
     schema
         The schema read from ``file``, or ``None`` for ``proposed``.
     sha256
         The schema's canonical hash, or ``None`` for ``proposed``.
+    written
+        The canonical hash of the proposal that ``file`` already holds, or ``None``
+        when there is none to keep.
     """
 
     file: Path
     kind: Literal["proposed", "edited", "user"]
+    local: bool
     schema: dict[str, JsonValue] | None
     sha256: str | None
+    written: str | None = None
 
     @property
     def schema_file(self) -> str:
@@ -1009,10 +1023,72 @@ class SchemaSource:
         return str(self.file) if self.kind == "user" else SCHEMA_PROPOSED_FILE_NAME
 
 
-async def make_schema(
+def current_notes(
+    document: DocumentFile, *, folder: OutputFolder
+) -> SchemaNotesFile | None:
+    """Return the saved notes if they still follow from the document and schema.
+
+    Parameters
+    ----------
+    document
+        The folder's document.
+    folder
+        The output folder.
+
+    Returns
+    -------
+    SchemaNotesFile | None
+        The notes, or ``None`` when they are missing or no longer current.
+    """
+
+    saved = folder.saved(SCHEMA_NOTES_FILE_NAME, model_type=SchemaNotesFile)
+    if saved is None:
+        return None
+    notes = saved.model
+    source = _recorded_source(
+        notes,
+        folder=folder,
+        local=SCHEMA_PROPOSED_FILE_NAME in saved.record.dependencies,
+    )
+    if source is None or not folder.holds(
+        SCHEMA_NOTES_FILE_NAME, _basis(notes, folder=folder, local=source.local)
+    ):
+        return None
+    pack = evidence_pack(document)
+    inputs = notes.inputs.model_copy(update={"pdf_sha256": document.pdf_sha256})
+    mapping = notes.schema_source != "proposed"
+    if (
+        inputs.evidence_sha256 != pack.sha256
+        or inputs.styles != pack.styles
+        or inputs.prompt_version != PROMPT_VERSION
+        or mapping != isinstance(inputs, MappingInputs)
+    ):
+        return None
+    if isinstance(inputs, MappingInputs) and (
+        inputs.schema_sha256 != source.sha256 or _schema_problems(notes.domain_schema)
+    ):
+        return None
+    plan = _plan(
+        _request(
+            document,
+            inputs=inputs,
+            pack=pack,
+            recover_obscured=folder.recover_obscured,
+            schema=source.schema,
+        ),
+        folder=folder,
+        quiet=True,
+        source=source,
+        verify=notes.verified,
+    )
+    return notes if _same_notes(notes, plan=plan) else None
+
+
+async def make_schema(  # noqa: PLR0913 - the plan and live request resources
     plan: SchemaPlan,
     *,
     config: Config,
+    folder: OutputFolder,
     model: StepModel | None,
     on_attached: Callable[[PdfTransport], None],
     pdf: PdfInfo,
@@ -1030,6 +1106,8 @@ async def make_schema(
         The step's plan.
     config
         The run's settings.
+    folder
+        The output folder.
     model
         The domain schema's model and settings, or ``None`` when the plan asks
         nothing.
@@ -1058,8 +1136,8 @@ async def make_schema(
     if plan.notes is not None:
         return SchemaResult(asked=False, notes=plan.notes)
 
-    output_folder = config.output_folder
-    _prepare_proposal(config)
+    if config.overwrite:
+        _prepare_overwrite(folder, source=plan.source)
     asked = plan.asks_model
     if asked:
         if model is None:
@@ -1067,7 +1145,6 @@ async def make_schema(
         answer = await plan.answer.write(
             ask=ask_proposer if plan.source.kind == "proposed" else ask_mapper,
             config=config,
-            folder=output_folder / SCHEMA_FOLDER_NAME,
             model=model,
             on_attached=on_attached,
             pdf=pdf,
@@ -1076,19 +1153,21 @@ async def make_schema(
         plan = replace(plan, answer=answer)
         logger.info("Domain schema: wrote {name}", name=answer.name)
     else:
-        plan._publish_answer(output_folder)
+        plan.show_answer(folder)
     # Use the kept answer for both the editable file and the destinations.
     # The earlier estimate may have used the original before its review.
-    notes = plan._notes()
+    notes = plan._rebuilt
     if notes.schema_source == "proposed" and (
         config.overwrite
-        or not publication._proposal_current(
-            path=output_folder / SCHEMA_PROPOSED_FILE_NAME,
-            sha256=canonical_sha256(notes.domain_schema),
-        )
+        or SCHEMA_PROPOSED_FILE_NAME not in folder.outputs
+        or plan.source.written != canonical_sha256(notes.domain_schema)
     ):
-        _write_proposed(notes.domain_schema, output_folder=output_folder)
-    write_model_atomic(model=notes, path=output_folder / SCHEMA_NOTES_FILE_NAME)
+        _write_proposed(notes.domain_schema, folder=folder)
+    folder.save(
+        SCHEMA_NOTES_FILE_NAME,
+        _basis(notes, folder=folder, local=plan.source.local),
+        data=notes,
+    )
     logger.info("Domain schema: wrote {name}", name=SCHEMA_NOTES_FILE_NAME)
     return SchemaResult(asked=asked, notes=notes)
 
@@ -1097,6 +1176,7 @@ def plan_schema(
     document: DocumentFile,
     *,
     config: Config,
+    folder: OutputFolder,
     quiet: bool = False,
     source: SchemaSource,
 ) -> SchemaPlan:
@@ -1112,9 +1192,10 @@ def plan_schema(
         The document, as ``document.json`` holds it.
     config
         The run's settings.
+    folder
+        The output folder.
     quiet
-        Whether to leave out the warnings and log lines and remove no file, for the
-        cost estimate.
+        Whether to leave out the warnings and log lines, for the cost estimate.
     source
         The schema the step uses, from `resolve_schema_source`.
 
@@ -1124,26 +1205,36 @@ def plan_schema(
         The plan.
     """
 
-    output_folder = config.output_folder
-    pack = _printed_pack(document)
+    pack = evidence_pack(document)
     inputs = _inputs(
         config=config, pack=pack, pdf_sha256=document.pdf_sha256, source=source
     )
-    notes = None if config.overwrite else _saved_notes(output_folder, quiet=quiet)
+    notes = None if config.overwrite else _saved_notes(folder, quiet=quiet)
     if notes is not None and source.sha256 == canonical_sha256(notes.domain_schema):
         source = replace(source, schema=notes.domain_schema)
     plan = _plan(
-        _request(document, inputs=inputs, pack=pack, schema=source.schema),
-        folder=output_folder,
-        overwrite=config.overwrite,
+        _request(
+            document,
+            inputs=inputs,
+            pack=pack,
+            recover_obscured=folder.recover_obscured,
+            schema=source.schema,
+        ),
+        folder=None if config.overwrite else folder,
         quiet=quiet,
         source=source,
         verify=config.verify_schema,
     )
+    record = folder.record(SCHEMA_NOTES_FILE_NAME)
     if (
         notes is not None
+        and record is not None
+        and source.local == (SCHEMA_PROPOSED_FILE_NAME in record.dependencies)
+        and (
+            source.kind != "proposed"
+            or source.written == canonical_sha256(notes.domain_schema)
+        )
         and _same_notes(notes, plan=plan)
-        and (source.kind != "user" or publication._same_schema_source())
     ):
         if not quiet:
             logger.info("Domain schema: {name} reused", name=SCHEMA_NOTES_FILE_NAME)
@@ -1169,7 +1260,7 @@ def plan_schema(
     return plan
 
 
-def resolve_schema_source(config: Config) -> SchemaSource:
+def resolve_schema_source(config: Config, *, folder: OutputFolder) -> SchemaSource:
     """Settle which schema the domain schema uses, before any request.
 
     An explicit ``schema`` gives ``user``. Otherwise ``overwrite`` or a missing
@@ -1181,7 +1272,9 @@ def resolve_schema_source(config: Config) -> SchemaSource:
     Parameters
     ----------
     config
-        The run's settings, with the output folder prepared.
+        The run's settings.
+    folder
+        The output folder.
 
     Returns
     -------
@@ -1199,36 +1292,40 @@ def resolve_schema_source(config: Config) -> SchemaSource:
         each problem, and for ``schema_proposed.json``, the ways on.
     """
 
-    supplied = publication._supplied_schema()
+    path = folder.folder / SCHEMA_PROPOSED_FILE_NAME
+    supplied = folder.supplied
     if supplied is not None:
         _check_schema_path(supplied.resolved)
-        selected = publication._schema_file(supplied.resolved)
+        selected = _read_schema(supplied.resolved)
         if selected.schema is None or selected.problems:
             raise _unusable(path=supplied.path, problems=selected.problems)
         logger.info("Domain schema: using your schema in {path}", path=supplied.path)
         return SchemaSource(
             file=supplied.path,
             kind="user",
+            local=supplied.resolved == path,
             schema=selected.schema,
             sha256=selected.sha256,
         )
 
-    path = config.output_folder / SCHEMA_PROPOSED_FILE_NAME
-    proposed = SchemaSource(file=path, kind="proposed", schema=None, sha256=None)
+    proposed = SchemaSource(
+        file=path, kind="proposed", local=True, schema=None, sha256=None
+    )
     if config.overwrite or not path.exists():
         return proposed
     _check_schema_path(path)
     # A kept proposal can have check failures. Classify it before accepting edits.
-    if publication._proposal_generated(path):
-        return proposed
-    if not publication._owns_schema_edit(config.output_folder):
+    selected = _read_schema(path)
+    record = folder.record(SCHEMA_PROPOSED_FILE_NAME)
+    if record is not None and record.proposal_sha256 == selected.sha256:
+        return replace(proposed, written=selected.sha256)
+    if record is None or record.pdf_sha256 != folder.pdf_sha256:
         raise ConfigError(
             "Cannot confirm that schema_proposed.json belongs to this PDF and "
             "recovery setting. Select a schema explicitly or choose a separate "
             f"output folder. {_overwrite_warning(config)} "
             "To request a new proposal here, use --overwrite --no-pause."
         )._for_display()
-    selected = publication._schema_file(path)
     if selected.schema is None or selected.problems:
         advice = (
             f"This run left your edit unchanged. {_overwrite_warning(config)} "
@@ -1242,5 +1339,38 @@ def resolve_schema_source(config: Config) -> SchemaSource:
         name=SCHEMA_PROPOSED_FILE_NAME,
     )
     return SchemaSource(
-        file=path, kind="edited", schema=selected.schema, sha256=selected.sha256
+        file=path,
+        kind="edited",
+        local=True,
+        schema=selected.schema,
+        sha256=selected.sha256,
+    )
+
+
+def schema_changed(folder: OutputFolder) -> bool:
+    """Tell whether ``schema_proposed.json`` no longer holds the notes' schema.
+
+    Parameters
+    ----------
+    folder
+        The output folder.
+
+    Returns
+    -------
+    bool
+        Whether the shown notes came from an earlier version of that file. A schema
+        from another file leaves them alone, and so does a file with other names.
+    """
+
+    path = folder.folder / SCHEMA_PROPOSED_FILE_NAME
+    if folder.supplied is not None and folder.supplied.resolved != path:
+        return False
+    stat = path_status(path)
+    saved = folder.saved(SCHEMA_NOTES_FILE_NAME, model_type=SchemaNotesFile)
+    return (
+        SCHEMA_NOTES_FILE_NAME in folder.outputs
+        and (stat is None or stat.st_nlink == 1)
+        and saved is not None
+        and SCHEMA_PROPOSED_FILE_NAME in saved.record.dependencies
+        and _recorded_source(saved.model, folder=folder, local=True) is None
     )

@@ -30,12 +30,11 @@ themselves. Every request streams, since an answer may hold up to the step's
 
 # Standard Library
 from abc import ABC, abstractmethod
-from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Awaitable, Callable, Mapping, MutableMapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from functools import partial
 from importlib.metadata import version
-from pathlib import Path
 from typing import Any, ClassVar, Literal, Protocol
 
 # Third Party Library
@@ -86,6 +85,7 @@ from pydelity.assembling.schemas import (
     AssemblyCheckResult,
     AssemblyInputs,
     ChainAnswer,
+    ChainAnswerFile,
     ChainInputs,
     ChainVerifierVerdict,
     DecisionAnswerFile,
@@ -136,9 +136,10 @@ from pydelity.errors import (
     SchemaError,
     TranslationError,
 )
-from pydelity.extracting.rendering import UprightImage
+from pydelity.extracting.extraction import page_file_name
+from pydelity.extracting.rendering import UprightImage, _page_visibility_sha256
 from pydelity.extracting.schemas import PageFile
-from pydelity.pipeline import current as publication
+from pydelity.pipeline.current import Basis, OutputFolder
 from pydelity.projecting.schemas import WindowAnswerFile
 from pydelity.proposing.schemas import (
     MappingAnswerFile,
@@ -176,15 +177,22 @@ from pydelity.translating.schemas import (
     TranslationAnswerFile,
     TranslationVerifierVerdict,
 )
-from pydelity.utils.answers import answer_file_name, save_answer
+from pydelity.utils.answers import issue_requests
 from pydelity.utils.check_retries import RetryRule
-from pydelity.utils.fingerprints import _ImagePart, _RequestInputs
+from pydelity.utils.files import answer_file_name
+from pydelity.utils.fingerprints import (
+    _Completed,
+    _ImagePart,
+    _RequestInputs,
+    _Review,
+)
 from pydelity.utils.pdf import PdfInfo
 from pydelity.utils.prompts import PromptPair
 from pydelity.verifying.agents import create_break_agent
 from pydelity.verifying.schemas import BreakCheckResult, BreakVerdict
 from pydelity.verifying.validators import check_results as break_check_results
 from pydelity.verifying.validators import run_checks as run_break_checks
+from pydelity.verifying.verification import break_file_name
 
 # An answer file that one request fills and one review completes.
 type _AnswerFile = (
@@ -257,6 +265,8 @@ class _ChainRequest:
         `run_window_checks` for a window.
     prompts
         The request's prompts.
+    recover_obscured
+        Whether the chain's pages were read with their covered content.
     target
         The chain, or the window of its pages.
     """
@@ -264,6 +274,7 @@ class _ChainRequest:
     about: str
     checks: Callable[[ChainAnswer], dict[AssemblyCheckName, list[CheckFailure]]]
     prompts: ChainPrompts
+    recover_obscured: bool
     target: _ChainTarget
 
 
@@ -341,7 +352,7 @@ class _DecisionRequest:
             model=inputs.model,
             page_index=inputs.earlier.page_index,
             pdf_sha256=inputs.pdf_sha256,
-            recover_obscured=publication.authorized(),
+            recover_obscured=self.earlier.inputs.recover_obscured,
             step="assembly",
             target=None,
         )
@@ -519,7 +530,7 @@ def _chain_prompt(
         model=inputs.model,
         page_index=request.target.page_index,
         pdf_sha256=inputs.pdf_sha256,
-        recover_obscured=publication.authorized(),
+        recover_obscured=request.recover_obscured,
         step="assembly",
         target=request.target.name,
     )
@@ -698,6 +709,7 @@ def _whole_request(context: ChainContext, *, instructions: str | None) -> _Chain
         about=chain_label(context),
         checks=partial(run_checks, context=context),
         prompts=join_chain(context, instructions=instructions),
+        recover_obscured=context.pages[0].inputs.recover_obscured,
         target=_ChainTarget(first=chain.pages[0], unit=chain.unit_id),
     )
 
@@ -725,6 +737,7 @@ def _window_request(
         about=window_label(window),
         checks=partial(run_window_checks, window=window),
         prompts=join_window(window, instructions=instructions),
+        recover_obscured=window.context.pages[0].inputs.recover_obscured,
         target=_ChainTarget(
             first=window.first_page_index,
             last=window.last_page_index,
@@ -934,6 +947,8 @@ class DocumentRequest(ABC):
         The answer's kind, the start of its file's name.
     noun
         What the answer is called in errors.
+    recover_obscured
+        Whether the document was read with its covered content.
     schema_version
         The version of the answer file's schema.
     step
@@ -952,6 +967,7 @@ class DocumentRequest(ABC):
     file_type: ClassVar[type[Any]]
     kind: ClassVar[str]
     noun: ClassVar[str]
+    recover_obscured: bool
     schema_version: ClassVar[str]
     step: ClassVar[str]
     typical: ClassVar[int]
@@ -1000,7 +1016,7 @@ class DocumentRequest(ABC):
             model=inputs.model,
             page_index=None,
             pdf_sha256=self.pdf_sha256,
-            recover_obscured=publication.authorized(),
+            recover_obscured=self.recover_obscured,
             step=self.step,
             target=None,
         )
@@ -1128,6 +1144,8 @@ class OutlineRequest(DocumentRequest):
         What the request shows and its answer is checked against.
     pdf
         The prompts sent with the PDF.
+    recover_obscured
+        Whether the document was read with its covered content.
     text
         The prompts sent without it, with every unit of the document.
     """
@@ -1147,6 +1165,7 @@ class OutlineRequest(DocumentRequest):
     assembly: AssemblyInputs
     context: OutlineContext
     pdf: PromptPair
+    recover_obscured: bool
     text: PromptPair
 
     def _checks(
@@ -1265,6 +1284,58 @@ class StepModel:
         if isinstance(self.settings, ProjectionConfig):
             return "projection"
         return "assembly"
+
+
+def answer_basis(file: _AnswerFile | ChainAnswerFile) -> Basis:
+    """Describe what a saved answer depends on besides its own request.
+
+    Parameters
+    ----------
+    file
+        The answer file.
+
+    Returns
+    -------
+    Basis
+        The request's fingerprint, and the pages and page break whose images the
+        request carried.
+    """
+
+    links = {}
+    if isinstance(file, ChainAnswerFile):
+        links = {
+            page_file_name(page.page_index): page.page_file_sha256
+            for page in file.inputs.pages
+        }
+    elif isinstance(file, DecisionAnswerFile):
+        inputs = file.inputs
+        links = {
+            break_file_name(inputs.earlier.page_index): inputs.break_file_sha256
+        } | {
+            page_file_name(page.page_index): page.page_file_sha256
+            for page in (inputs.earlier, inputs.later)
+        }
+    return Basis(key=file.fingerprint, links=links)
+
+
+def answer_name(file: _AnswerFile | ChainAnswerFile, *, step: str) -> str:
+    """Name an answer's file in the output folder.
+
+    Parameters
+    ----------
+    file
+        The answer file.
+    step
+        The step, which names the answers' folder.
+
+    Returns
+    -------
+    str
+        The name, such as ``assembly/chain-3f2a9c41d07b8e65.json``.
+    """
+
+    name = answer_file_name(fingerprint=file.fingerprint, kind=file.kind)
+    return f"{step}/{name}"
 
 
 async def ask[AnswerT, NameT: str](  # noqa: PLR0913 - the request and its agent
@@ -1425,6 +1496,11 @@ async def ask_document[AnswerT: BaseModel, NameT: str](  # noqa: PLR0913 - the r
     def form(as_text: bool) -> tuple[Agent[None, AnswerT], list[str]]:
         """Make the agent and text parts for one form of the request."""
 
+        if as_text:
+            # The answer to this form has a name of its own.
+            key = request._prompt(as_text=True, review=None)
+            name = answer_file_name(fingerprint=key, kind=request.kind)
+            model.model.folder.plan_write(f"{request.step}/{name}")
         instructions, texts = request._messages(as_text=as_text, review=None)
         created = create(
             check_retries=model.settings.check_retries,
@@ -1669,7 +1745,6 @@ async def run_with_pdf[OutputT](  # noqa: PLR0913 - the request's parts and the 
         choice=model.choice,
         config=config,
         model=model.model,
-        output_folder=config.output_folder,
         pdf=pdf,
         request_timeout_seconds=model.settings.request_timeout_seconds,
     )
@@ -1690,7 +1765,6 @@ async def run_with_pdf[OutputT](  # noqa: PLR0913 - the request's parts and the 
         choice=model.choice,
         config=config,
         model=model.model,
-        output_folder=config.output_folder,
         pdf=pdf,
         request_timeout_seconds=model.settings.request_timeout_seconds,
     )
@@ -1809,12 +1883,68 @@ async def run_with_pdf_or_text[OutputT](  # noqa: PLR0913 - the request's forms 
     return PdfOrText(as_text=True, result=result)
 
 
+def save_answer(  # noqa: PLR0913 - the answer, what proves it and where it goes
+    file: _AnswerFile | ChainAnswerFile,
+    *,
+    completed: MutableMapping[_RequestInputs, _Completed],
+    folder: OutputFolder,
+    hold: bool = False,
+    label: str | None = None,
+    previous: Sequence[_Review] | None = None,
+    step: str,
+) -> str:
+    """Save an answer file with the requests that prove its answers.
+
+    Parameters
+    ----------
+    file
+        The answer file.
+    completed
+        The answers that the step received and has not saved yet.
+    folder
+        The output folder.
+    hold
+        Whether the answer still waits for its review.
+    label
+        What the step calls the unit that it asked about.
+    previous
+        The recorded requests of the answers that the file keeps, or ``None`` for
+        those of the file that it replaces.
+    step
+        The step, which names the answers' folder.
+
+    Returns
+    -------
+    str
+        The file's name in the output folder, such as
+        ``assembly/chain-3f2a9c41d07b8e65.json``.
+    """
+
+    name = answer_name(file, step=step)
+    basis = answer_basis(file)
+    if previous is None:
+        record = folder.record(name)
+        previous = [] if record is None else record.requests
+    requests = issue_requests(
+        file,
+        completed=completed,
+        label=label,
+        origin=folder.origin(name, key=file.fingerprint),
+        previous=previous,
+        # Only the answers made from page images depend on what a page shows.
+        visibility_sha256=_page_visibility_sha256() if basis.links else None,
+    )
+    folder.save(name, replace(basis, requests=requests), data=file, hold=hold)
+    return name
+
+
 async def save_reviewed[FileT: _AnswerFile](  # noqa: PLR0913 - the answer and its review
     file: FileT,
     *,
-    folder: Path,
     fresh: bool,
+    label: str | None = None,
     model: StepModel,
+    previous: Sequence[_Review] | None = None,
     review: Callable[[FileT], Awaitable[FileT]],
     target: _JobTarget,
     verify: bool,
@@ -1825,13 +1955,16 @@ async def save_reviewed[FileT: _AnswerFile](  # noqa: PLR0913 - the answer and i
     ----------
     file
         The answer, with any saved review that matches it.
-    folder
-        The step's folder.
     fresh
-        Whether the answer is new. A new answer waits for its review in a private
-        file, so a run that stops keeps it.
+        Whether the answer is new. A new answer is saved out of sight until it has
+        its review, so a run that stops keeps it.
+    label
+        What the step calls the unit that it asked about.
     model
         The step's model and settings.
+    previous
+        The recorded requests of the answer and review that the file keeps, or
+        ``None`` for those of the file that it replaces.
     review
         Asks the verifier to review the answer, and returns the file with the review.
     target
@@ -1845,15 +1978,20 @@ async def save_reviewed[FileT: _AnswerFile](  # noqa: PLR0913 - the answer and i
         The saved answer, with its review.
     """
 
+    save = partial(
+        save_answer,
+        completed=model.model.completed,
+        folder=model.model.folder,
+        label=label,
+        step=model.step,
+    )
     if verify and file.verification is None:
-        # The schema and projection also set a saved answer aside for its review.
-        if fresh or model.step in {"projection", "schema"}:
-            name = answer_file_name(fingerprint=file.fingerprint, kind=file.kind)
-            publication._hold_judgment(path=folder / name, result=file)
+        if fresh:
+            save(file, hold=True)
         file = await review(file)
-        save_answer(file, folder=folder, kind=file.kind)
+        save(file)
         return file
-    save_answer(file, folder=folder, kind=file.kind)
+    save(file, previous=previous)
     if verify:
         await model.model._reuse_review(target)
     return file

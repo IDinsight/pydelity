@@ -22,7 +22,7 @@ reviews in order, and the answer is not asked for again.
 # Standard Library
 import json
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, MutableMapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field, replace
 from functools import partial
@@ -42,13 +42,20 @@ from pydelity.costs.budget import (
 from pydelity.costs.schemas import StepEstimate, _Growth, _Job, _JobTarget, _RangeTarget
 from pydelity.errors import ProviderError
 from pydelity.extracting.rendering import PdfWorker
-from pydelity.pipeline import current as publication
+from pydelity.pipeline.current import Basis, OutputFolder, Saved
 from pydelity.providers.ledger_model import LedgerModel, _fallback
 from pydelity.providers.profiles import PdfTransport
 from pydelity.providers.uploads import PdfAttachment
 from pydelity.review import CheckFailure, ReviewIssue, SurveyCheckName, SurveyHintName
 from pydelity.schema_versions import SURVEY_SCHEMA_VERSION
-from pydelity.surveying.facts import _same_survey_source, range_facts, summarize
+from pydelity.surveying.facts import (
+    FACTS_FILE_NAME,
+    _same_survey_source,
+    current_facts,
+    facts_digest,
+    range_facts,
+    summarize,
+)
 from pydelity.surveying.llm import (
     SURVEYOR,
     VERIFIER,
@@ -105,12 +112,19 @@ from pydelity.utils.answers import (
     _matching_review,
     _reviewed_answer,
     _select_answer,
+    issue_requests,
+    prove_requests,
 )
 from pydelity.utils.check_retries import mark_kept
 from pydelity.utils.coroutines import warn
-from pydelity.utils.files import load_model, write_model_atomic
-from pydelity.utils.fingerprints import _Producer, _Review, prompt_hash
-from pydelity.utils.pdf import PdfInfo, PdfRange, cut_pages
+from pydelity.utils.fingerprints import (
+    _Completed,
+    _Producer,
+    _RequestInputs,
+    _Review,
+    prompt_hash,
+)
+from pydelity.utils.pdf import PdfInfo, PdfRange, cut_pages, request_fingerprint
 from pydelity.utils.prompts import PromptPair
 from pydelity.utils.visibility import _visibility_sha256
 
@@ -443,6 +457,15 @@ class _Unit:
         return self.cached
 
 
+@dataclass(frozen=True, kw_only=True)
+class _Source:
+    """A saved survey to start from, in this folder or in the main one."""
+
+    path: Path
+    saved: Saved[PdfSurvey]
+    shared: bool
+
+
 @dataclass
 class _SurveyPlan:
     """What the survey keeps and what it still asks for, in order.
@@ -453,7 +476,7 @@ class _SurveyPlan:
     """
 
     context: _Context
-    source: Path | None
+    source: _Source | None
     units: list[_Unit]
     verify: bool
     pending: list[_Pending] = field(default_factory=list)
@@ -612,6 +635,12 @@ def _accepted(verification: SurveyVerification | None) -> bool:
     return verification is not None and (
         verification.verdict.passed or verification.correction_applied
     )
+
+
+def _basis(*, facts: PdfFacts, survey: PdfSurvey) -> Basis:
+    """Describe what a saved survey depends on."""
+
+    return Basis(key=survey.fingerprint, links={FACTS_FILE_NAME: facts_digest(facts)})
 
 
 def _bounds(*, first: int, inputs: SurveyInputs, last: int) -> tuple[int, int] | None:
@@ -1635,6 +1664,33 @@ def _review_size(
     )
 
 
+def _save_survey(
+    survey: PdfSurvey,
+    *,
+    completed: MutableMapping[_RequestInputs, _Completed],
+    folder: OutputFolder,
+    plan: _SurveyPlan,
+) -> None:
+    """Write the survey here, and in the main folder if it has none."""
+
+    source = plan.source
+    basis = replace(
+        _basis(facts=plan.context.facts, survey=survey),
+        requests=issue_requests(
+            survey,
+            completed=completed,
+            origin=folder.origin(SURVEY_FILE_NAME, key=survey.fingerprint),
+            previous=[] if source is None else source.saved.requests,
+            visibility_sha256=_visibility_sha256(),
+        ),
+    )
+    if folder.can_share(SURVEY_FILE_NAME):
+        facts = current_facts(folder, shared=True)
+        if facts is not None and facts_digest(facts) == basis.links[FACTS_FILE_NAME]:
+            folder.save(SURVEY_FILE_NAME, basis, data=survey, shared=True)
+    folder.save(SURVEY_FILE_NAME, basis, data=survey)
+
+
 def _survey_outcome(survey: PdfSurvey) -> str:
     """Describe the verifier's reviews of a survey for its log line.
 
@@ -1936,7 +1992,41 @@ def build_survey(  # noqa: PLR0913 - the kept answer, its reviews and the settin
     )
 
 
-def plan_survey(*, config: Config, facts: PdfFacts, quiet: bool = False) -> _SurveyPlan:
+def current_survey(facts: PdfFacts, *, folder: OutputFolder) -> PdfSurvey | None:
+    """Return the folder's survey if it still follows from the facts.
+
+    Parameters
+    ----------
+    facts
+        The measured facts.
+    folder
+        The output folder.
+
+    Returns
+    -------
+    PdfSurvey | None
+        The survey, or None when it is missing or no longer current.
+    """
+
+    saved = prove_requests(
+        folder.saved(SURVEY_FILE_NAME, model_type=PdfSurvey),
+        visibility_sha256=_visibility_sha256(),
+    )
+    if saved is None or not folder.holds(
+        SURVEY_FILE_NAME, _basis(facts=facts, survey=saved.file)
+    ):
+        return None
+    records = [record for record in saved.records if record is not None]
+    if len(records) == len(saved.records) and _current_survey(
+        facts=facts, records=records, survey=saved.file
+    ):
+        return saved.file
+    return None
+
+
+def plan_survey(
+    *, config: Config, facts: PdfFacts, folder: OutputFolder, quiet: bool = False
+) -> _SurveyPlan:
     """Decide what the survey reuses, rebuilds and asks for.
 
     Compare each complete survey from the selected folder and neutral root.
@@ -1956,13 +2046,11 @@ def plan_survey(*, config: Config, facts: PdfFacts, quiet: bool = False) -> _Sur
     if config.overwrite:
         return fresh
     selected = None
-    for folder in dict.fromkeys(
-        (config.output_folder, publication.root(config.output_folder))
-    ):
-        path = folder / SURVEY_FILE_NAME
-        candidate = publication._survey_candidate(path)
-        if candidate is None:
-            if not quiet and publication.damaged(path):
+    for shared in [False] if folder.folder == folder.root else [False, True]:
+        saved = folder.saved(SURVEY_FILE_NAME, model_type=PdfSurvey, shared=shared)
+        found = prove_requests(saved, visibility_sha256=_visibility_sha256())
+        if saved is None or found is None:
+            if not quiet and folder.damaged(SURVEY_FILE_NAME, shared=shared):
                 warn(
                     "The saved survey is damaged, so pydelity is running "
                     "the survey again",
@@ -1970,7 +2058,7 @@ def plan_survey(*, config: Config, facts: PdfFacts, quiet: bool = False) -> _Sur
                     details={"file": SURVEY_FILE_NAME},
                 )
             continue
-        survey, records = candidate
+        survey = saved.model
         if (
             survey.inputs.page_count != facts.pdf.page_count
             or survey.inputs.pdf_sha256 != facts.pdf.sha256
@@ -1980,13 +2068,15 @@ def plan_survey(*, config: Config, facts: PdfFacts, quiet: bool = False) -> _Sur
             continue
         plan = _SurveyPlan(
             context=context,
-            source=path,
-            units=_units(records=records, survey=survey),
+            source=_Source(
+                path=(folder.root if shared else folder.folder) / SURVEY_FILE_NAME,
+                saved=saved,
+                shared=shared,
+            ),
+            units=_units(records=found.records, survey=survey),
             verify=config.verify_survey,
         )
         plan.replay()
-        if plan.result == survey:
-            publication._survey_checked(facts=facts, records=records, survey=survey)
         if selected is None or len(plan.pending) < len(selected.pending):
             selected = plan
         if not plan.pending:
@@ -1994,37 +2084,38 @@ def plan_survey(*, config: Config, facts: PdfFacts, quiet: bool = False) -> _Sur
     if (
         not quiet
         and selected is not None
+        and selected.source is not None
         and selected.verify
         and all(part.review is None for unit in selected.units for part in unit.parts)
     ):
         logger.info(
             "No verifier reviewed the survey in {path}, so the survey "
             "runs again with the verifier",
-            path=selected.source,
+            path=selected.source.path,
         )
     return fresh if selected is None else selected
 
 
-def publish_survey(plan: _SurveyPlan, *, folder: Path) -> PdfSurvey:
-    """Publish a checked selection, leaving an equivalent file untouched."""
+def publish_survey(plan: _SurveyPlan, *, folder: OutputFolder) -> PdfSurvey:
+    """Show a checked survey, leaving an equal file untouched."""
 
     source = plan.source
     survey = plan.result
     if source is None or survey is None:
         raise ValueError("The survey still has pending requests.")
-    path = folder / SURVEY_FILE_NAME
-    if load_model(model_type=PdfSurvey, path=source).model == survey:
-        publication.snapshot(path, source=source)
-        publication.select_outputs(
-            expected={SURVEY_FILE_NAME: survey.fingerprint}, folder=folder
-        )
+    if source.saved.model != survey:
+        _save_survey(survey, completed={}, folder=folder, plan=plan)
     else:
-        publication._survey_source(source)
-        write_model_atomic(model=survey, path=path)
+        basis = _basis(facts=plan.context.facts, survey=survey)
+        if source.shared:
+            basis = replace(basis, requests=source.saved.requests)
+            folder.save(SURVEY_FILE_NAME, basis, data=source.saved.data)
+        else:
+            folder.select({SURVEY_FILE_NAME: basis})
     logger.info(
         "Survey reused from {path}: {description}",
         description=_describe(survey),
-        path=source,
+        path=source.path,
     )
     return survey
 
@@ -2089,16 +2180,14 @@ async def run_survey(  # noqa: PLR0913 - selected inputs and live request resour
         worker=worker,
     )
     survey, transport = await _finish_survey(plan, step=step)
-    if plan.source is not None:
-        publication._survey_source(plan.source)
-    path = config.output_folder / SURVEY_FILE_NAME
-    write_model_atomic(model=survey, path=path)
+    folder = model.folder
+    _save_survey(survey, completed=model.completed, folder=folder, plan=plan)
     logger.info(
         "Survey finished: {description}; {outcome}; cost {cost}. Saved to {path}",
         cost=model._progress(),
         description=_describe(survey),
         outcome=_survey_outcome(survey),
-        path=path,
+        path=folder.folder / SURVEY_FILE_NAME,
     )
     return survey, transport
 
@@ -2119,7 +2208,7 @@ def survey_fingerprint(inputs: SurveyInputs) -> str:
         prompt version and the survey schema version.
     """
 
-    return publication.request(
+    return request_fingerprint(
         inputs=inputs.model_dump(
             include={
                 "facts_fingerprint",

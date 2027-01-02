@@ -33,6 +33,9 @@ type RunStatus = Literal[
 # How a step ended.
 type StepStatus = Literal["completed", "reused", "failed", "stopped", "skipped"]
 
+# The run record's file name in the output folder.
+RUN_FILE_NAME = "run.json"
+
 
 class _Output(BaseModel):
     """Base for the models stored in output files."""

@@ -25,7 +25,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import cache
 from importlib.metadata import version
-from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 # Third Party Library
@@ -45,12 +44,12 @@ from pydantic_ai.models.openai import OpenAIResponsesModel
 # Package Library
 from pydelity.config.schemas import Config
 from pydelity.errors import ProviderError, _http_status
-from pydelity.pipeline import current as publication
+from pydelity.pipeline.current import OutputFolder
 from pydelity.providers.profiles import ModelChoice, PdfTransport
 from pydelity.providers.schemas import Upload, Uploads
 from pydelity.schema_versions import UPLOADS_SCHEMA_VERSION
 from pydelity.utils.coroutines import warn
-from pydelity.utils.files import load_model, write_model_atomic
+from pydelity.utils.files import DamagedFileError
 from pydelity.utils.fingerprints import fingerprint
 from pydelity.utils.pdf import (
     PdfInfo,
@@ -364,13 +363,13 @@ def _pydelity_version() -> str:
     return version("pydelity")
 
 
-def _read_uploads(path: Path) -> tuple[list[Upload], str | None]:
+def _read_uploads(folder: OutputFolder) -> tuple[list[Upload], str | None]:
     """Read ``uploads.json``, treating a damaged or incompatible file as empty.
 
     Parameters
     ----------
-    path
-        The uploads file. A missing file holds no uploads.
+    folder
+        The call's output folder. A missing file holds no uploads.
 
     Returns
     -------
@@ -378,51 +377,53 @@ def _read_uploads(path: Path) -> tuple[list[Upload], str | None]:
         The recorded uploads, and why the file was ignored, if it was.
     """
 
-    loaded = load_model(model_type=Uploads, path=path)
-    if loaded.damage is not None:
-        return [], loaded.damage
-    if loaded.model is None:
+    try:
+        saved = folder.uploads(model_type=Uploads)
+    except DamagedFileError as error:
+        return [], str(error)
+    if saved is None:
         return [], None
-    major = loaded.model.schema_version.split(".")[0]
+    major = saved.schema_version.split(".")[0]
     if major != UPLOADS_SCHEMA_VERSION.split(".")[0]:
-        return [], f"{path.name} has an incompatible schema version"
-    return loaded.model.uploads, None
+        return [], f"{UPLOADS_FILE_NAME} has an incompatible schema version"
+    return saved.uploads, None
 
 
-def _record_upload(path: Path, upload: Upload) -> None:
+def _record_upload(folder: OutputFolder, upload: Upload) -> None:
     """Write an upload to ``uploads.json``, replacing the PDF's earlier record.
 
     Parameters
     ----------
-    path
-        The uploads file.
+    folder
+        The call's output folder.
     upload
         The new upload.
     """
 
-    records, _ = _read_uploads(path)
+    records, _ = _read_uploads(folder)
     kept = [
         record
         for record in records
         if (record.provider, record.pdf_sha256) != (upload.provider, upload.pdf_sha256)
     ]
-    uploads = Uploads(
-        pydelity_version=_pydelity_version(),
-        schema_version=UPLOADS_SCHEMA_VERSION,
-        uploads=[*kept, upload],
+    folder.save_uploads(
+        Uploads(
+            pydelity_version=_pydelity_version(),
+            schema_version=UPLOADS_SCHEMA_VERSION,
+            uploads=[*kept, upload],
+        )
     )
-    write_model_atomic(model=uploads, path=path)
 
 
 def _reusable_upload(
-    *, output_folder: Path, pdf: PdfInfo, provider: str
+    *, folder: OutputFolder, pdf: PdfInfo, provider: str
 ) -> Upload | None:
     """Check the upload's provider, source, file ID and remaining lifetime.
 
     Parameters
     ----------
-    output_folder
-        The selected output folder.
+    folder
+        The call's output folder.
     pdf
         The original PDF.
     provider
@@ -434,7 +435,7 @@ def _reusable_upload(
         A matching upload with at least an hour left, if available.
     """
 
-    records, damage = _read_uploads(publication.root(output_folder) / UPLOADS_FILE_NAME)
+    records, damage = _read_uploads(folder)
     if damage is not None:
         warn(
             f"{damage}, uploading the PDF again",
@@ -549,7 +550,6 @@ async def _upload_or_fall_back(  # noqa: PLR0913 - the step's model, the PDF and
     config: Config,
     data: bytes,
     model: "LedgerModel",
-    output_folder: Path,
     pdf: PdfInfo | PdfRange,
     request_timeout_seconds: float,
 ) -> "PdfAttachment":
@@ -565,8 +565,6 @@ async def _upload_or_fall_back(  # noqa: PLR0913 - the step's model, the PDF and
         The verified bytes for this attachment.
     model
         The step's model, whose SDK client uploads the PDF.
-    output_folder
-        The output folder, which holds ``uploads.json``.
     pdf
         The PDF.
     request_timeout_seconds
@@ -594,9 +592,7 @@ async def _upload_or_fall_back(  # noqa: PLR0913 - the step's model, the PDF and
     if is_range:
         pdf = pdf.pdf
     else:
-        await asyncio.to_thread(
-            publication._plan_write, publication.root(output_folder) / UPLOADS_FILE_NAME
-        )
+        await asyncio.to_thread(model.folder.plan_uploads)
     await model._check_upload()
     try:
         file_id, expires_at = await _upload(
@@ -648,9 +644,7 @@ async def _upload_or_fall_back(  # noqa: PLR0913 - the step's model, the PDF and
     )
     # A range is scoped to its survey and verifier. Only originals are shared.
     if not is_range:
-        _record_upload(
-            path=publication.root(output_folder) / UPLOADS_FILE_NAME, upload=upload
-        )
+        _record_upload(model.folder, upload)
     logger.info(
         "Uploaded {name} to {provider}, {expiry}",
         expiry=_describe_expiry(expires_at),
@@ -820,12 +814,11 @@ class PdfAttachment:
         return cls(content=_UploadedPdf(upload), transport="upload", upload_error=None)
 
 
-async def attach_pdf(  # noqa: PLR0913 - the step's model, the PDF and the timeout
+async def attach_pdf(
     *,
     choice: ModelChoice,
     config: Config,
     model: "LedgerModel",
-    output_folder: Path,
     pdf: PdfInfo | PdfRange,
     request_timeout_seconds: float,
 ) -> PdfAttachment:
@@ -844,8 +837,6 @@ async def attach_pdf(  # noqa: PLR0913 - the step's model, the PDF and the timeo
         The run's settings.
     model
         The step's model, whose SDK client uploads the PDF.
-    output_folder
-        The output folder, which holds ``uploads.json``.
     pdf
         The PDF.
     request_timeout_seconds
@@ -863,10 +854,10 @@ async def attach_pdf(  # noqa: PLR0913 - the step's model, the PDF and the timeo
         If the provider rejects the upload for an invalid API key or as too large.
     """
 
-    data = await asyncio.to_thread(publication._attachment_bytes, pdf)
+    data = await asyncio.to_thread(model.attachment_bytes, pdf)
     if isinstance(pdf, PdfInfo):
         record = _reusable_upload(
-            output_folder=output_folder, pdf=pdf, provider=choice.provider
+            folder=model.folder, pdf=pdf, provider=choice.provider
         )
         if record is not None:
             logger.info(
@@ -881,7 +872,6 @@ async def attach_pdf(  # noqa: PLR0913 - the step's model, the PDF and the timeo
         config=config,
         data=data,
         model=model,
-        output_folder=output_folder,
         pdf=pdf,
         request_timeout_seconds=request_timeout_seconds,
     )
@@ -928,7 +918,6 @@ async def replace_missing_upload(  # noqa: PLR0913 - the step's model, the PDF a
     choice: ModelChoice,
     config: Config,
     model: "LedgerModel",
-    output_folder: Path,
     pdf: PdfInfo | PdfRange,
     request_timeout_seconds: float,
 ) -> PdfAttachment:
@@ -947,8 +936,6 @@ async def replace_missing_upload(  # noqa: PLR0913 - the step's model, the PDF a
         The run's settings.
     model
         The step's model, whose SDK client uploads the PDF.
-    output_folder
-        The output folder, which holds ``uploads.json``.
     pdf
         The PDF.
     request_timeout_seconds
@@ -966,7 +953,7 @@ async def replace_missing_upload(  # noqa: PLR0913 - the step's model, the PDF a
         If the provider rejects the upload for an invalid API key or as too large.
     """
 
-    data = await asyncio.to_thread(publication._attachment_bytes, pdf)
+    data = await asyncio.to_thread(model.attachment_bytes, pdf)
     logger.info(
         "{provider} no longer has the upload. Uploading {name} again.",
         name=pdf.pdf.name if isinstance(pdf, PdfRange) else pdf.name,
@@ -977,7 +964,6 @@ async def replace_missing_upload(  # noqa: PLR0913 - the step's model, the PDF a
         config=config,
         data=data,
         model=model,
-        output_folder=output_folder,
         pdf=pdf,
         request_timeout_seconds=request_timeout_seconds,
     )

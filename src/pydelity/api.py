@@ -42,8 +42,6 @@ any model is asked, since pydelity's agents are its own.
 # Standard Library
 import os
 
-from collections.abc import Generator
-from contextlib import contextmanager
 from pathlib import Path
 
 # Third Party Library
@@ -57,7 +55,6 @@ from pydelity.costs.budget import OverMaxCostDecision
 from pydelity.costs.schemas import CostEstimate, MaxCostWarning
 from pydelity.errors import ConfigError
 from pydelity.extracting.schemas import PageFile
-from pydelity.pipeline import current
 from pydelity.pipeline.runner import (
     SpendConfirmation,
     load_run,
@@ -102,23 +99,19 @@ def _fixed_decision(allowed: bool) -> OverMaxCostDecision:
     return decide
 
 
-@contextmanager
-def _operation(
+def _resolve(
     *,
     config: ConfigSource | None,
-    neutral: bool = False,
     pdf: str | os.PathLike[str] | None,
     recover_obscured: bool | None = None,
     settings: dict[str, object],
-) -> Generator[Config]:
-    """Resolve the settings and apply the direct decision to this call alone.
+) -> Config:
+    """Resolve the settings of one call, without a permission that it replaces.
 
     Parameters
     ----------
     config
         A config file, a `pydelity.config.schemas.Config`, or a mapping of settings.
-    neutral
-        Whether the call only measures or surveys the visible PDF.
     pdf
         The PDF, which overrides a ``pdf`` in ``config``.
     recover_obscured
@@ -126,10 +119,10 @@ def _operation(
     settings
         Settings by name, which override ``config``.
 
-    Yields
-    ------
+    Returns
+    -------
     Config
-        The checked settings for this operation.
+        The checked settings.
 
     Raises
     ------
@@ -147,9 +140,7 @@ def _operation(
             )._for_display()
         # A direct decision supersedes even a malformed reusable grant.
         settings["recover_obscured"] = False
-    resolved = resolve_config(config=config, pdf=pdf, settings=settings)
-    with current.session(direct=recover_obscured, neutral=neutral):
-        yield resolved
+    return resolve_config(config=config, pdf=pdf, settings=settings)
 
 
 async def aassemble(
@@ -225,12 +216,14 @@ async def aassemble(
         answer that matches the survey's answer format.
     """
 
-    with _operation(
+    resolved = _resolve(
         config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
-    ) as resolved:
-        return await run_assembly_step(
-            config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
-        )
+    )
+    return await run_assembly_step(
+        config=resolved,
+        decide_over_max_cost=_fixed_decision(allow_over_max_cost),
+        recover_obscured=recover_obscured,
+    )
 
 
 async def aestimate(
@@ -286,10 +279,10 @@ async def aestimate(
         If the PDF is empty, password-protected or cannot be opened.
     """
 
-    with _operation(
+    resolved = _resolve(
         config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
-    ) as resolved:
-        return await run_estimate(config=resolved)
+    )
+    return await run_estimate(config=resolved, recover_obscured=recover_obscured)
 
 
 async def aextract(
@@ -355,12 +348,14 @@ async def aextract(
         answer that matches the survey's answer format.
     """
 
-    with _operation(
+    resolved = _resolve(
         config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
-    ) as resolved:
-        return await run_extraction_step(
-            config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
-        )
+    )
+    return await run_extraction_step(
+        config=resolved,
+        decide_over_max_cost=_fixed_decision(allow_over_max_cost),
+        recover_obscured=recover_obscured,
+    )
 
 
 async def ameasure(
@@ -397,10 +392,8 @@ async def ameasure(
         If the PDF is empty, password-protected or cannot be opened.
     """
 
-    with _operation(
-        config=config, neutral=True, pdf=pdf, settings=settings
-    ) as resolved:
-        return await run_measure(config=resolved)
+    resolved = _resolve(config=config, pdf=pdf, settings=settings)
+    return await run_measure(config=resolved)
 
 
 async def aproject(
@@ -492,12 +485,14 @@ async def aproject(
         or never gives a usable answer for a batch of texts or translations.
     """
 
-    with _operation(
+    resolved = _resolve(
         config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
-    ) as resolved:
-        return await run_projection_step(
-            config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
-        )
+    )
+    return await run_projection_step(
+        config=resolved,
+        decide_over_max_cost=_fixed_decision(allow_over_max_cost),
+        recover_obscured=recover_obscured,
+    )
 
 
 async def apropose_schema(
@@ -598,12 +593,14 @@ async def apropose_schema(
         or never gives a usable answer for a batch of texts or translations.
     """
 
-    with _operation(
+    resolved = _resolve(
         config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
-    ) as resolved:
-        return await run_schema_step(
-            config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
-        )
+    )
+    return await run_schema_step(
+        config=resolved,
+        decide_over_max_cost=_fixed_decision(allow_over_max_cost),
+        recover_obscured=recover_obscured,
+    )
 
 
 async def arun(
@@ -802,12 +799,15 @@ async def arun_with_questions(
         answer for a batch of texts or translations.
     """
 
-    with _operation(
+    resolved = _resolve(
         config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
-    ) as resolved:
-        return await run_pipeline(
-            config=resolved, confirm=confirm, decide_over_max_cost=decide_over_max_cost
-        )
+    )
+    return await run_pipeline(
+        config=resolved,
+        confirm=confirm,
+        decide_over_max_cost=decide_over_max_cost,
+        recover_obscured=recover_obscured,
+    )
 
 
 async def asurvey(
@@ -862,12 +862,10 @@ async def asurvey(
         matches the survey's answer format.
     """
 
-    with _operation(
-        config=config, neutral=True, pdf=pdf, settings=settings
-    ) as resolved:
-        return await run_survey_step(
-            config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
-        )
+    resolved = _resolve(config=config, pdf=pdf, settings=settings)
+    return await run_survey_step(
+        config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
+    )
 
 
 async def atranslate(
@@ -950,12 +948,14 @@ async def atranslate(
         answer for a batch of texts or translations.
     """
 
-    with _operation(
+    resolved = _resolve(
         config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
-    ) as resolved:
-        return await run_translation_step(
-            config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
-        )
+    )
+    return await run_translation_step(
+        config=resolved,
+        decide_over_max_cost=_fixed_decision(allow_over_max_cost),
+        recover_obscured=recover_obscured,
+    )
 
 
 async def averify_breaks(
@@ -1030,12 +1030,14 @@ async def averify_breaks(
         answer that matches the survey's answer format.
     """
 
-    with _operation(
+    resolved = _resolve(
         config=config, pdf=pdf, recover_obscured=recover_obscured, settings=settings
-    ) as resolved:
-        return await run_page_breaks_step(
-            config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
-        )
+    )
+    return await run_page_breaks_step(
+        config=resolved,
+        decide_over_max_cost=_fixed_decision(allow_over_max_cost),
+        recover_obscured=recover_obscured,
+    )
 
 
 def assemble(
@@ -1277,9 +1279,8 @@ def load(
     OutputError
         If the folder does not exist, holds none of those files, or holds one that
         is not valid JSON, does not match its schema or has another major schema
-        version, verdict files, ``document.json``, ``schema_notes.json``,
-        ``domain.json`` and ``domain_coverage.json`` included, or a page file of the
-        folder's PDF names a figure image that is missing.
+        version, verdict files, ``document.json`` and ``schema_notes.json`` included.
+        A damaged ``domain.json`` or ``domain_coverage.json`` is left out instead.
     """
 
     return load_run(Path(output_dir), recover_obscured=recover_obscured)

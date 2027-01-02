@@ -36,7 +36,6 @@ import pymupdf
 from pydelity.errors import PdfError
 from pydelity.extracting.replay import replay
 from pydelity.extracting.schemas import RenderingSettings, Supplement
-from pydelity.pipeline import current as publication
 from pydelity.providers.profiles import PROFILES
 from pydelity.surveying.schemas import Angle
 from pydelity.utils.coroutines import _wait_for_worker
@@ -502,7 +501,12 @@ class PdfWorker:
     Parameters
     ----------
     path
-        The PDF selected for the call, or a standalone input.
+        The PDF.
+    recover_obscured
+        Whether the caller may read covered content in this PDF.
+    source
+        The PDF's bytes as read when the call started, or None to read the file when
+        the block starts.
 
     Attributes
     ----------
@@ -517,8 +521,14 @@ class PdfWorker:
             image = await worker.page_image(page_index=0, rotation=90)
     """
 
-    def __init__(self, path: Path) -> None:
-        """Hold the PDF path until the block starts."""
+    def __init__(
+        self,
+        path: Path,
+        *,
+        recover_obscured: bool = False,
+        source: _Snapshot | None = None,
+    ) -> None:
+        """Hold the PDF until the block starts."""
 
         self.measurements = PageMeasurements()
         self._document: pymupdf.Document | None = None
@@ -527,7 +537,8 @@ class PdfWorker:
         )
         self._images: dict[tuple[int, Angle], UprightImage] = {}
         self._path = path
-        self._source: _Snapshot | None = None
+        self._recovers = recover_obscured
+        self._source = source
         self._supplements: dict[
             tuple[int, Angle], tuple[Supplement, UprightImage | None]
         ] = {}
@@ -542,9 +553,8 @@ class PdfWorker:
         """
 
         try:
-            source = publication._source(self._path)
             loop = asyncio.get_running_loop()
-            await loop.run_in_executor(self._executor, self._open, source)
+            await loop.run_in_executor(self._executor, self._open)
         except BaseException:
             # A canceled wait can leave the open running. Queue the close on
             # the same thread so it runs even if the caller never enters.
@@ -595,19 +605,12 @@ class PdfWorker:
             self._executor.shutdown(wait=False)
 
     @_quiet_pdf_messages
-    def _open(self, source: _Snapshot | None) -> None:
-        """Open a worker-local handle without rereading a bound path.
+    def _open(self) -> None:
+        """Open a handle on the worker's thread, without reading a given PDF again."""
 
-        Parameters
-        ----------
-        source
-            The call's immutable input, or None for a standalone worker.
-        """
-
-        if source is None:
-            source = _read_snapshot(self._path)
-        self._document = source._open()
-        self._source = source
+        if self._source is None:
+            self._source = _read_snapshot(self._path)
+        self._document = self._source._open()
 
     @property
     def _snapshot(self) -> _Snapshot:
@@ -650,7 +653,7 @@ class PdfWorker:
 
             return function(document)
 
-        # Report writes need the same publication session as the caller.
+        # Warnings from the worker's thread belong to the caller's run.
         return await loop.run_in_executor(self._executor, copy_context().run, invoke)
 
     async def crop(
@@ -739,10 +742,9 @@ class PdfWorker:
         self, *, page_index: int, rotation: Angle
     ) -> tuple[Supplement, UprightImage | None]:
         """Return matching evidence and metadata for a permitted target only."""
-        if not publication.authorized():
-            raise PdfError("Supplementary rendering requires permission for this PDF.")
         # Check the permission on every request, including for a view already drawn.
-        publication.check_identity(digest=self._snapshot.sha256, recovered=True)
+        if not self._recovers:
+            raise PdfError("Supplementary rendering requires permission for this PDF.")
 
         def draw(document: pymupdf.Document) -> tuple[Supplement, UprightImage | None]:
             """Draw the target once and describe the result."""

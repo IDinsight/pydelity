@@ -9,32 +9,39 @@ new links while leaving both judgments usable. An empty page needs no request.
 import asyncio
 import json
 
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from functools import cached_property
 from importlib.metadata import version
 from itertools import pairwise
-from pathlib import Path
 
 # Third Party Library
 from loguru import logger
-from pydantic import ValidationError
 
 # Package Library
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import BreakRequestSize
 from pydelity.costs.schemas import _Job, _PageTarget
 from pydelity.errors import OutputError
-from pydelity.extracting.extraction import PlannedPage, page_file_path
+from pydelity.extracting.extraction import PlannedPage, page_file_name
 from pydelity.extracting.llm import _target_image
-from pydelity.extracting.rendering import RENDERING_SETTINGS, PdfWorker
+from pydelity.extracting.rendering import (
+    RENDERING_SETTINGS,
+    PdfWorker,
+    _page_visibility_sha256,
+)
 from pydelity.extracting.schemas import PageFile
-from pydelity.pipeline import current as publication
+from pydelity.pipeline.current import Basis, OutputFolder
 from pydelity.schema_versions import BREAK_SCHEMA_VERSION
 from pydelity.surveying.schemas import Facts, PdfIdentity, PdfSurvey
-from pydelity.utils.answers import _matching_producer
+from pydelity.utils.answers import (
+    _matching_producer,
+    issue_requests,
+    prove_requests,
+)
 from pydelity.utils.coroutines import _run_all, warn
-from pydelity.utils.files import load_model, remove_stale_temp_files, write_model_atomic
+from pydelity.utils.files import digest, model_bytes
 from pydelity.utils.fingerprints import _ImagePart, _Producer, _Review, prompt_hash
 from pydelity.verifying.llm import (
     JUDGE,
@@ -126,17 +133,29 @@ class _StepRun:
 
     Attributes
     ----------
+    folder
+        The output folder.
     model
         The step's model and settings.
-    output_folder
-        The output folder.
     worker
         The PyMuPDF worker, with the PDF open.
     """
 
+    folder: OutputFolder
     model: StepModel
-    output_folder: Path
     worker: PdfWorker
+
+
+def _basis(break_file: BreakFile) -> Basis:
+    """Describe what a saved break depends on."""
+
+    return Basis(
+        key=break_file.fingerprint,
+        links={
+            page_file_name(page.page_index): page.page_file_sha256
+            for page in (break_file.inputs.earlier, break_file.inputs.later)
+        },
+    )
 
 
 def _break_context(*, config: Config, survey: PdfSurvey) -> BreakContext:
@@ -216,26 +235,6 @@ def _break_file(
         schema_version=BREAK_SCHEMA_VERSION,
         verdict=first.verdict,
         verification=verification,
-    )
-
-
-def _break_file_name(earlier_page_index: int) -> str:
-    """Name a break's verdict file relative to the output folder.
-
-    Parameters
-    ----------
-    earlier_page_index
-        The page before the break (0-based).
-
-    Returns
-    -------
-    str
-        Such as ``page_breaks/0003-0004.json``.
-    """
-
-    return (
-        f"{BREAKS_FOLDER_NAME}/{earlier_page_index:04d}-{earlier_page_index + 1:04d}"
-        ".json"
     )
 
 
@@ -341,12 +340,12 @@ def _break_settings(config: Config) -> BreakSettings:
     )
 
 
-def _can_disagree(*, config: Config, index: int, pdf: PdfIdentity) -> bool:
+def _can_disagree(
+    *, config: Config, folder: OutputFolder, index: int, pdf: PdfIdentity
+) -> bool:
     """Allow for a retained second judgment until both pages are known."""
 
-    source = _saved_break(
-        earlier_page_index=index, output_folder=config.output_folder, quiet=True
-    )
+    source = _saved_break(index, folder=folder, quiet=True)
     if source is None or not source._may_disagree():
         return False
     inputs = source.result.inputs
@@ -360,63 +359,34 @@ def _can_disagree(*, config: Config, index: int, pdf: PdfIdentity) -> bool:
 
 
 def _current_break(
-    *, folder: Path, records: Sequence[_Review], result: BreakFile
+    *,
+    pages: tuple["CurrentPage", "CurrentPage"],
+    records: Sequence[_Review],
+    result: BreakFile,
+    survey: PdfSurvey,
 ) -> bool:
-    """Rebuild a publication from the selected survey and current page bytes."""
+    """Rebuild a saved break from the survey and its two current pages."""
 
+    earlier, later = pages
     inputs = result.inputs
-    survey = PdfSurvey.model_validate_json(publication.read(folder / "pdf_survey.json"))
     context = inputs.context
     if (
-        _damage(result)
-        or inputs.pdf_sha256 != survey.inputs.pdf_sha256
-        or context.page_count != len(survey.facts.pages)
+        context.page_count != len(survey.facts.pages)
         or context.continuation_notes != survey.profile.continuation_notes
         or context.start_markers != survey.profile.start_markers
         or inputs.prompt_version != PROMPT_VERSION
+        or inputs.earlier.page_file_sha256 != earlier.sha256
+        or inputs.later.page_file_sha256 != later.sha256
     ):
         return False
-    pages = []
-    for link in (inputs.earlier, inputs.later):
-        page = _read_current(
-            page_file_path(output_folder=folder, page_index=link.page_index)
-        )
-        if page is None or page.sha256 != link.page_file_sha256:
-            return False
-        pages.append(page)
     plan = _plan_break(
-        earlier=pages[0],
+        earlier=earlier,
         inputs=inputs,
-        later=pages[1],
+        later=later,
         source=_Source(records=records, result=result),
         verify=result.verification is not None,
     )
     return plan.saved == result
-
-
-def _damage(break_file: BreakFile) -> str | None:
-    """Tell why a verdict file that loaded cannot be used, if it cannot.
-
-    Parameters
-    ----------
-    break_file
-        The loaded verdict file.
-
-    Returns
-    -------
-    str | None
-        Why the file is damaged, or ``None`` when it is not.
-    """
-
-    found_major = break_file.schema_version.split(".", maxsplit=1)[0]
-    major = BREAK_SCHEMA_VERSION.split(".", maxsplit=1)[0]
-    if found_major == major:
-        return None
-    name = _break_file_name(break_file.earlier_page_index)
-    return (
-        f"{name} has schema version {break_file.schema_version}; this pydelity "
-        f"reads version {major}.x"
-    )
 
 
 async def _judge_break(planned: "PlannedBreak", *, run: _StepRun) -> BreakFile:
@@ -432,9 +402,11 @@ async def _judge_break(planned: "PlannedBreak", *, run: _StepRun) -> BreakFile:
             verdict=judged.verdict,
         )
         if VERIFIER in planned._jobs:
-            publication._hold_judgment(
-                path=run.output_folder / _break_file_name(planned.earlier_page_index),
-                result=_break_file(first=first, judgment="model", planned=planned),
+            _save_break(
+                _break_file(first=first, judgment="model", planned=planned),
+                folder=run.folder,
+                hold=True,
+                model=run.model,
             )
     if first is None:
         raise RuntimeError("Missing first break judgment.")
@@ -447,7 +419,7 @@ async def _judge_break(planned: "PlannedBreak", *, run: _StepRun) -> BreakFile:
     break_file = _break_file(
         first=first, judgment="model", planned=planned, second=second
     )
-    _save_break(break_file=break_file, output_folder=run.output_folder)
+    _save_break(break_file, folder=run.folder, model=run.model)
     _log_break(
         break_file=break_file,
         outcome=f"{len(break_file.issues)} review issues, "
@@ -473,7 +445,11 @@ def _judgment(
         planned.fingerprint
         if agent == JUDGE
         else _break_prompt(
-            agent=agent, images=images, inputs=planned.inputs, prompts=planned._prompts
+            agent=agent,
+            images=images,
+            inputs=planned.inputs,
+            prompts=planned._prompts,
+            recover_obscured=planned._recovers,
         )
     )
     producer = _matching_producer(record, parts=images, prompt_sha256=expected)
@@ -586,16 +562,18 @@ def _plan_break(
     images = None
     empty = _pages_without_content(earlier=earlier.page_file, later=later.page_file)
     if not empty:
-        images = (_visible(earlier.page_file), _visible(later.page_file))
-    plans = publication._break_plans()
-    key = prompt_hash(inputs, images, source)
-    if key in plans:
-        return plans[key]._requested(verify=verify)
+        images = (earlier.visible, later.visible)
     prompts = judge_break(
         context=inputs.context, earlier=earlier.page_file, later=later.page_file
     )
     digest = (
-        _break_prompt(agent=JUDGE, images=images, inputs=inputs, prompts=prompts)
+        _break_prompt(
+            agent=JUDGE,
+            images=images,
+            inputs=inputs,
+            prompts=prompts,
+            recover_obscured=earlier.page_file.inputs.recover_obscured,
+        )
         if images is not None
         else prompt_hash(inputs, empty)
     )
@@ -617,12 +595,15 @@ def _plan_break(
         )
     else:
         planned = _replay(planned=planned, source=source)
-    plans[key] = planned
     return planned._requested(verify=verify)
 
 
 def _possible_decisions(
-    *, breaks: Sequence["PlannedBreak"] | None, config: Config, pdf: PdfIdentity
+    *,
+    breaks: Sequence["PlannedBreak"] | None,
+    config: Config,
+    folder: OutputFolder,
+    pdf: PdfIdentity,
 ) -> int:
     """Count breaks that might need arbitration before all verdicts are known.
 
@@ -641,7 +622,9 @@ def _possible_decisions(
     for index in range(count):
         item = known.get(index)
         if item is None:
-            possible += _can_disagree(config=config, index=index, pdf=pdf)
+            possible += _can_disagree(
+                config=config, folder=folder, index=index, pdf=pdf
+            )
         elif item._second is not None:
             result = item._result
             if result is None or (
@@ -649,32 +632,6 @@ def _possible_decisions(
             ):
                 possible += 1
     return possible
-
-
-def _read_current(path: Path) -> "CurrentPage | None":
-    """Read a page file with the SHA-256 of its bytes.
-
-    Parameters
-    ----------
-    path
-        The page file.
-
-    Returns
-    -------
-    CurrentPage | None
-        The page file and its hash, or ``None`` when the file is absent or does not
-        validate.
-    """
-
-    try:
-        content = publication._read_result(path)
-    except FileNotFoundError:
-        return None
-    try:
-        page_file = PageFile.model_validate_json(content.data)
-    except ValidationError:
-        return None
-    return CurrentPage(page_file=page_file, sha256=content.sha256)
 
 
 def _replay(*, planned: "PlannedBreak", source: _Source | None) -> "PlannedBreak":
@@ -716,41 +673,46 @@ def _replay(*, planned: "PlannedBreak", source: _Source | None) -> "PlannedBreak
     )
 
 
-def _save_break(break_file: BreakFile, *, output_folder: Path) -> None:
-    """Write a break's verdict file atomically.
+def _save_break(
+    break_file: BreakFile,
+    *,
+    folder: OutputFolder,
+    hold: bool = False,
+    model: StepModel | None = None,
+) -> None:
+    """Write a break's verdict file, out of sight while its review is pending."""
 
-    Parameters
-    ----------
-    break_file
-        The verdict file.
-    output_folder
-        The output folder.
-    """
-
-    write_model_atomic(
-        model=break_file,
-        path=output_folder / _break_file_name(break_file.earlier_page_index),
+    name = break_file_name(break_file.earlier_page_index)
+    record = folder.record(name)
+    requests = issue_requests(
+        break_file,
+        completed={} if model is None else model.model.completed,
+        origin=folder.origin(name, key=break_file.fingerprint),
+        previous=[] if record is None else record.requests,
+        visibility_sha256=_page_visibility_sha256(),
+    )
+    folder.save(
+        name, replace(_basis(break_file), requests=requests), data=break_file, hold=hold
     )
 
 
 def _saved_break(
-    *, earlier_page_index: int, output_folder: Path, quiet: bool
+    earlier_page_index: int, *, folder: OutputFolder, quiet: bool
 ) -> _Source | None:
-    """Inspect the owned answers without publishing either one."""
+    """Return the saved judgments of a break, each with the record that proves it."""
 
-    name = _break_file_name(earlier_page_index)
-    path = output_folder / name
-    candidate = publication._page_result(model_type=BreakFile, path=path)
-    if candidate is not None:
-        result, records = candidate
-        if not _damage(result):
-            return _Source(records=records, result=result)
-    if not quiet and (candidate is not None or publication.damaged(path)):
-        damage = load_model(model_type=BreakFile, path=path).damage
+    name = break_file_name(earlier_page_index)
+    saved = prove_requests(
+        folder.saved(name, model_type=BreakFile),
+        visibility_sha256=_page_visibility_sha256(),
+    )
+    if saved is not None:
+        return _Source(records=saved.records, result=saved.file)
+    if not quiet and folder.damaged(name):
         number = earlier_page_index + 1
         warn(
-            f"{damage or name}, judging the break after page {number} "
-            f"(pages {number} and {number + 1}) again",
+            f"{folder.problem(name, model_type=BreakFile)}, judging the break after "
+            f"page {number} (pages {number} and {number + 1}) again",
             code="damaged_output",
             details={"file": name},
         )
@@ -801,39 +763,6 @@ def _verifier_outcome(verification: BreakVerification | None) -> str:
     return f"verifier differs in {count} place{'' if count == 1 else 's'}"
 
 
-def _visible(page: PageFile) -> _ImagePart:
-    """Use the extractor's proven target, excluding neighbors and supplements."""
-
-    image = _target_image(inputs=page.inputs, record=publication._page_record(page))
-    if image is None:
-        raise OutputError("Missing visible page image.")._for_display()
-    return image
-
-
-def _write_local_breaks(
-    *,
-    breaks: Sequence["PlannedBreak"],
-    on_written: Callable[[BreakFile], None],
-    output_folder: Path,
-) -> None:
-    """Publish local changes and empty breaks before any request or refusal."""
-
-    folder = output_folder / BREAKS_FOLDER_NAME
-    publication._make_folder(folder)
-    for leftover in remove_stale_temp_files(folder):
-        logger.debug("Removed {path}, left by an interrupted write", path=leftover)
-
-    for planned in breaks:
-        if planned.saved is not None or planned._jobs:
-            continue
-        result = planned._result
-        if result is None:
-            raise RuntimeError("Missing local break result.")
-        _save_break(break_file=result, output_folder=output_folder)
-        _log_break(break_file=result, outcome="no request, updated local verdict file")
-        on_written(result)
-
-
 @dataclass(frozen=True)
 class CurrentPage:
     """A current page file, as written, with the SHA-256 of its bytes.
@@ -842,11 +771,14 @@ class CurrentPage:
     ----------
     page_file
         The page file.
+    request
+        The record of the request that gave the page's answer.
     sha256
         ``sha256:`` digest of the page file's bytes on disk.
     """
 
     page_file: PageFile
+    request: _Review = field(repr=False)
     sha256: str
 
     @property
@@ -854,6 +786,15 @@ class CurrentPage:
         """The page (0-based)."""
 
         return self.page_file.page_index
+
+    @cached_property
+    def visible(self) -> _ImagePart:
+        """The page's own image as its extractor saw it."""
+
+        image = _target_image(inputs=self.page_file.inputs, record=self.request)
+        if image is None:
+            raise OutputError("Missing visible page image.")._for_display()
+        return image
 
 
 @dataclass(frozen=True)
@@ -871,6 +812,12 @@ class PlannedBreak:
     _jobs: tuple[str, ...] = ()
     _result: BreakFile | None = None
     _second: _KeptVerdict | None = None
+
+    @property
+    def _recovers(self) -> bool:
+        """Say whether the pages were read with their covered content."""
+
+        return self.earlier.page_file.inputs.recover_obscured
 
     def _requested(self, *, verify: bool) -> "PlannedBreak":
         """Add a missing review only when requested for a nonempty pair."""
@@ -892,68 +839,108 @@ class PlannedBreak:
         return self._result if self._available_for_assembly and not self._jobs else None
 
 
-def break_file_path(*, earlier_page_index: int, output_folder: Path) -> Path:
-    """Return the path of a break's verdict file.
+def break_file_name(earlier_page_index: int) -> str:
+    """Name a break's verdict file relative to the output folder.
 
     Parameters
     ----------
     earlier_page_index
         The page before the break (0-based).
-    output_folder
-        The output folder.
 
     Returns
     -------
-    Path
-        ``<output folder>/page_breaks/<NNNN>-<NNNN>.json``, with both page indexes
-        in four or more digits.
+    str
+        Such as ``page_breaks/0003-0004.json``.
     """
 
-    return output_folder / _break_file_name(earlier_page_index)
+    return (
+        f"{BREAKS_FOLDER_NAME}/{earlier_page_index:04d}-{earlier_page_index + 1:04d}"
+        ".json"
+    )
 
 
-def current_pages(
-    *, output_folder: Path, pages: Sequence[PlannedPage]
-) -> dict[int, CurrentPage]:
-    """Read the page files page-break verification may judge breaks from.
-
-    Only a selected page can receive a local rewrite. During execution
-    read its bytes after publication. For an estimate use the bytes that
-    extraction would write, leaving the saved file untouched.
+def current_break(
+    earlier_page_index: int,
+    *,
+    folder: OutputFolder,
+    pages: Mapping[int, CurrentPage],
+    survey: PdfSurvey,
+) -> BreakFile | None:
+    """Return a shown verdict if it still follows from its two pages.
 
     Parameters
     ----------
-    output_folder
+    earlier_page_index
+        The page before the break (0-based).
+    folder
         The output folder.
     pages
-        What is decided for every page of the PDF, in page order.
+        The folder's current pages by index.
+    survey
+        The folder's survey.
+
+    Returns
+    -------
+    BreakFile | None
+        The verdict file, or None when it is missing or no longer current.
+    """
+
+    earlier = pages.get(earlier_page_index)
+    later = pages.get(earlier_page_index + 1)
+    source = _saved_break(earlier_page_index, folder=folder, quiet=True)
+    if earlier is None or later is None or source is None:
+        return None
+    result = source.result
+    records = [record for record in source.records if record is not None]
+    if (
+        len(records) == len(source.records)
+        and folder.holds(break_file_name(earlier_page_index), _basis(result))
+        and _current_break(
+            pages=(earlier, later), records=records, result=result, survey=survey
+        )
+    ):
+        return result
+    return None
+
+
+def current_pages(
+    pages: Sequence[PlannedPage], *, folder: OutputFolder
+) -> dict[int, CurrentPage]:
+    """Identify the page files that page-break verification can judge breaks from.
+
+    An estimate identifies a page that extraction would save again by the bytes it
+    would write, and leaves the saved file untouched.
+
+    Parameters
+    ----------
+    pages
+        The planned pages. One that still needs a request is left out.
+    folder
+        The output folder.
 
     Returns
     -------
     dict[int, CurrentPage]
-        The current page files by page index. A page missing from it lacks a
-        current page file.
+        The current page files by page index.
     """
 
     current = {}
-    for page in pages:
-        index = page.page_index
-        path = page_file_path(output_folder=output_folder, page_index=index)
-        if page._stored is None:
-            digest = publication._page_preview(path)
-            if page.saved is not None and digest is not None:
-                current[index] = CurrentPage(page_file=page.saved, sha256=digest)
+    for planned in pages:
+        page = (
+            None if planned.saved is None else saved_page(planned.saved, folder=folder)
+        )
+        if page is None:
             continue
-        read = _read_current(path)
-        if read is not None:
-            current[index] = read
+        if planned.rewrite:
+            page = replace(page, sha256=digest(model_bytes(page.page_file)))
+        current[planned.page_index] = page
     return current
 
 
 def plan_breaks(
     *,
     config: Config,
-    output_folder: Path,
+    folder: OutputFolder,
     pages: Sequence[CurrentPage],
     quiet: bool = False,
     survey: PdfSurvey,
@@ -967,7 +954,7 @@ def plan_breaks(
     ----------
     config
         The run's settings.
-    output_folder
+    folder
         The output folder.
     pages
         The current page file of every page of the PDF, in page order.
@@ -991,11 +978,7 @@ def plan_breaks(
         source = (
             None
             if config.overwrite
-            else _saved_break(
-                earlier_page_index=earlier.page_index,
-                output_folder=output_folder,
-                quiet=quiet,
-            )
+            else _saved_break(earlier.page_index, folder=folder, quiet=quiet)
         )
         one = _plan_break(
             earlier=earlier,
@@ -1114,12 +1097,55 @@ def request_sizes_before_pages(
     ]
 
 
+def saved_page(page: PageFile, *, folder: OutputFolder) -> CurrentPage | None:
+    """Identify a saved page file, for the breaks beside it and the document.
+
+    Parameters
+    ----------
+    page
+        The page file's contents.
+    folder
+        The output folder.
+
+    Returns
+    -------
+    CurrentPage | None
+        The page with its recorded request and digest, or None without a record.
+    """
+
+    record = folder.record(page_file_name(page.page_index))
+    if record is None:
+        return None
+    return CurrentPage(page_file=page, request=record.requests[0], sha256=record.sha256)
+
+
+def show_breaks(breaks: Sequence[PlannedBreak], *, folder: OutputFolder) -> None:
+    """Show the checked verdicts and withdraw the others in one save.
+
+    Parameters
+    ----------
+    breaks
+        The planned breaks.
+    folder
+        The output folder.
+    """
+
+    folder.select(
+        {
+            break_file_name(planned.earlier_page_index): None
+            if planned.saved is None
+            else _basis(planned.saved)
+            for planned in breaks
+        }
+    )
+
+
 async def verify_breaks(
-    *,
     breaks: Sequence[PlannedBreak],
+    *,
+    folder: OutputFolder,
     model: StepModel,
     on_written: Callable[[BreakFile], None],
-    output_folder: Path,
     worker: PdfWorker,
 ) -> None:
     """Run the pending judgments, saving each completed break independently.
@@ -1128,18 +1154,18 @@ async def verify_breaks(
     ----------
     breaks
         The pairs with at least one pending judgment.
+    folder
+        The output folder.
     model
         The step's model and settings.
     on_written
         Record a complete result even if a later break fails.
-    output_folder
-        The selected result directory.
     worker
         The run's PDF worker, which draws both upright page images.
     """
 
     limit = asyncio.Semaphore(model.settings.concurrent_breaks)
-    run = _StepRun(model=model, output_folder=output_folder, worker=worker)
+    run = _StepRun(folder=folder, model=model, worker=worker)
 
     async def limited(planned: PlannedBreak) -> None:
         """Judge a break once fewer than the limit are running."""
@@ -1149,3 +1175,31 @@ async def verify_breaks(
         on_written(break_file)
 
     await _run_all([limited(planned) for planned in breaks])
+
+
+def write_local_breaks(
+    breaks: Sequence[PlannedBreak],
+    *,
+    folder: OutputFolder,
+    on_written: Callable[[BreakFile], None],
+) -> None:
+    """Save the verdicts that need no request and differ from the saved ones.
+
+    Parameters
+    ----------
+    breaks
+        The planned breaks.
+    folder
+        The output folder.
+    on_written
+        Record each verdict once it is saved.
+    """
+
+    folder.make_folders([BREAKS_FOLDER_NAME])
+    for planned in breaks:
+        result = planned._result
+        if planned.saved is not None or planned._jobs or result is None:
+            continue
+        _save_break(result, folder=folder)
+        _log_break(break_file=result, outcome="no request, updated local verdict file")
+        on_written(result)

@@ -48,7 +48,6 @@ from pydelity.errors import (
     MissingApiKeyError,
     PydelityError,
 )
-from pydelity.pipeline import current as publication
 from pydelity.providers.profiles import parse_model
 from pydelity.utils.coroutines import run_in_daemon_thread, warn
 from pydelity.utils.fingerprints import _RequestInputs
@@ -161,6 +160,7 @@ class _Approval:
 
     config: Config
     pdf: PdfInfo
+    recover_obscured: bool
     run_id: str
     selected: frozenset[int]
     steps: dict[str, StepEstimate]
@@ -415,7 +415,7 @@ class _Plan:
             pdf_sha256=approval.pdf.sha256,
             recover_obscured=None
             if self._step == "survey"
-            else publication.authorized(),
+            else approval.recover_obscured,
             step=job.step,
             target=job.target.name,
         )

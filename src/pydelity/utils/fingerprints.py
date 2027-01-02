@@ -315,7 +315,6 @@ class _Completed:
     proposal_sha256: str | None
     snapshot_sha256: str
     transport_sha256: str | None
-    visibility_sha256: str | None
 
 
 @dataclass(frozen=True, kw_only=True)

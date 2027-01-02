@@ -25,7 +25,7 @@ from pydantic_core import from_json
 # Package Library
 from pydelity.costs.schemas import LedgerEntry
 from pydelity.errors import OutputError
-from pydelity.pipeline import current as publication
+from pydelity.utils import files
 
 # The ledger's name in the output folder.
 LEDGER_FILE_NAME = "cost.jsonl"
@@ -97,7 +97,7 @@ def _incomplete_row(*, error: ValidationError, line: bytes) -> _Fragment | None:
         return None
     return _Fragment(
         attempt_id=values.get("attempt_id"),
-        digest=publication._digest(line),
+        digest=files.digest(line),
         run_id=values.get("run_id"),
         size=len(line),
         step=values.get("step"),
@@ -189,7 +189,7 @@ def _read_rows(
             break
         if entry.attempt_id in hashes:
             raise OutputError("Duplicate attempt in cost.jsonl.")._for_display()
-        hashes[entry.attempt_id] = publication._digest(
+        hashes[entry.attempt_id] = files.digest(
             line.removesuffix(b"\n").removesuffix(b"\r")
         )
         entries.append(entry)
@@ -207,7 +207,7 @@ def _read_rows(
 def _sync_rows(*, ledger: "Ledger", path: Path) -> Generator[None]:
     """Sync recognized responses, then wait for proof before touching the tail."""
 
-    stat = publication._check_ledger(path)
+    stat = files.check_ledger(path)
     if stat is None:
         # Record the loss before allowing an append to create a new ledger.
         yield
@@ -279,7 +279,7 @@ def append_entry(*, entry: LedgerEntry, ledger: Ledger, path: Path) -> str:
     """
 
     line = entry.model_dump_json().encode("utf-8")
-    previous = publication._check_ledger(path)
+    previous = files.check_ledger(path)
     flags = os.O_APPEND | os.O_WRONLY | getattr(os, "O_BINARY", 0)
     flags |= getattr(os, "O_NOFOLLOW", 0)
     if previous is None:
@@ -294,7 +294,7 @@ def append_entry(*, entry: LedgerEntry, ledger: Ledger, path: Path) -> str:
     with os.fdopen(fd=descriptor, mode="ab") as handle:
         end = previous.st_size if previous is not None else 0
         _write_tail(data=line + b"\n", handle=handle, offset=end)
-    digest = publication._digest(line)
+    digest = files.digest(line)
     ledger.entries.append(entry)
     ledger._hashes[entry.attempt_id] = digest
     return digest
@@ -321,7 +321,7 @@ def read_ledger(path: Path, *, first_attempts: Set[str] = frozenset()) -> Ledger
         If a complete record is damaged or the file is not recognizable.
     """
 
-    if publication._check_ledger(path=path, reading=True) is None:
+    if files.check_ledger(path) is None:
         return Ledger(damage=None, entries=[])
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
     flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)

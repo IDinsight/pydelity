@@ -1,4 +1,4 @@
-"""Atomic writes, validated loads and temp-file cleanup for pydelity's output files.
+"""Check, read and write pydelity's files.
 
 Every text file is read and written as UTF-8. A file is written to a temporary file in
 the same folder and then moved over the target, so readers never see a partly written
@@ -6,45 +6,37 @@ file.
 """
 
 # Standard Library
+import hashlib
 import os
 import re
 import secrets
 
 from collections.abc import Generator
-from dataclasses import dataclass
 from pathlib import Path
+from stat import S_ISDIR, S_ISREG
 
 # Third Party Library
 from pydantic import BaseModel, ValidationError
 
 # Package Library
 from pydelity.errors import OutputError
-from pydelity.pipeline import current as publication
 
 # Limit the schema field names listed for a damaged output.
 _MAX_PROBLEMS_SHOWN = 3
 
+# How many hex digits of an answer's fingerprint its file name carries.
+_NAME_DIGITS = 16
+
 # A temporary file is named `<target name>.tmp-<16 hex digits>`.
 _TEMP_INFIX = ".tmp-"
 
-# This pattern identifies possible collisions. Cleanup requires a matching
-# temporary path, destination and digest in the selected index.
-_TEMP_NAME = re.compile(rf"{re.escape(_TEMP_INFIX)}[0-9a-f]{{16}}$")
+# This pattern finds possible leftovers. Only a file that `current.json` names is
+# deleted.
+TEMPORARY_NAME = re.compile(rf"{re.escape(_TEMP_INFIX)}[0-9a-f]{{16}}$")
 
 
-class _DamagedFile(ValueError):
-    """The file differs from the write recorded for this path."""
-
-
-def _checked_bytes(path: Path) -> bytes:
-    """Read an independent regular file at its resolved path."""
-
-    if (
-        not publication._single_file(path.lstat())
-        or path.resolve(strict=True) != path.absolute()
-    ):
-        raise OSError("The selected path requires an independent regular file.")
-    return path.read_bytes()
+class DamagedFileError(ValueError):
+    """A file's contents cannot be used. The message never quotes them."""
 
 
 def _describe(error: ValidationError) -> str:
@@ -73,103 +65,205 @@ def _describe(error: ValidationError) -> str:
     return ". ".join(parts)
 
 
-def _model_bytes(model: BaseModel) -> bytes:
-    """Serialize once so the recorded hash covers the exact bytes written."""
-
-    return (model.model_dump_json(indent=2) + "\n").encode("utf-8")
-
-
-def _temporary_paths(folder: Path) -> Generator[Path]:
-    """Visit direct temporary names when checking for input conflicts."""
-
-    if folder.is_dir():
-        for path in folder.iterdir():
-            if _TEMP_NAME.search(path.name):
-                yield path
-
-
-@dataclass(frozen=True)
-class LoadResult[ModelT: BaseModel]:
-    """The outcome of loading an output file into a Pydantic model.
-
-    A missing file gives neither a model nor damage.
-
-    Attributes
-    ----------
-    damage
-        Why the file cannot be used (not UTF-8, not JSON, or not the expected schema),
-        without any of its contents; ``None`` when the file is absent or valid.
-    model
-        The validated model; ``None`` when the file is absent or damaged.
-    """
-
-    damage: str | None = None
-    model: ModelT | None = None
-
-
-def load_model[ModelT: BaseModel](
-    *, model_type: type[ModelT], path: Path
-) -> LoadResult[ModelT]:
-    """Load a JSON file into a Pydantic model, reporting damage instead of raising.
+def answer_file_name(*, fingerprint: str, kind: str) -> str:
+    """Name an answer's file by its kind and fingerprint.
 
     Parameters
     ----------
-    model_type
-        The Pydantic model the file must validate against.
-    path
-        The JSON file to load.
+    fingerprint
+        The answer's ``sha256:`` fingerprint.
+    kind
+        What the answer is about, such as ``chain``.
 
     Returns
     -------
-    LoadResult[ModelT]
-        The model, or why the file is damaged, or neither when the file is absent.
+    str
+        The file name, such as ``chain-3f2a9c41d07b8e65.json``.
+
+    Examples
+    --------
+    >>> answer_file_name(fingerprint="sha256:3f2a9c41d07b8e65aa", kind="chain")
+    'chain-3f2a9c41d07b8e65.json'
+    """
+
+    digits = fingerprint.removeprefix("sha256:")[:_NAME_DIGITS]
+    return f"{kind}-{digits}.json"
+
+
+def check_ledger(path: Path) -> os.stat_result | None:
+    """Refuse a spending file that is a link or shares its contents.
+
+    Parameters
+    ----------
+    path
+        The ledger or the saved spending totals.
+
+    Returns
+    -------
+    os.stat_result | None
+        The file's status, or None when there is no file.
+
+    Raises
+    ------
+    OutputError
+        If the path is a link or the file has another name.
+    """
+
+    reject_link(path)
+    stat = target_status(path)
+    if stat is not None and not single_file(stat):
+        raise OutputError(
+            f"{path.name} must be a regular file with no hard links. "
+            "Choose a separate output folder."
+        )._for_display()
+    return stat
+
+
+def checked_bytes(path: Path) -> bytes:
+    """Read an independent regular file at its resolved path.
+
+    Parameters
+    ----------
+    path
+        The file.
+
+    Returns
+    -------
+    bytes
+        The file's contents.
 
     Raises
     ------
     OSError
-        If the file exists but cannot be read (for example, permission denied).
+        If there is no file, it cannot be read, or the path leads through a link.
     """
 
-    try:
-        content = publication._read_result(path=path, validate=True)
-        text = content.data.decode("utf-8")
-        model = model_type.model_validate_json(text)
-        if not publication.matches(content=content, model=model, path=path):
-            return LoadResult()
-    except FileNotFoundError:
-        return LoadResult()
-    except _DamagedFile:
-        return LoadResult(damage=f"{path.name} differs from its recorded write")
-    except UnicodeDecodeError:
-        return LoadResult(damage=f"{path.name} is not UTF-8 text")
-    except ValidationError as error:
-        return LoadResult(damage=f"{path.name} is not valid: {_describe(error)}")
-    return LoadResult(model=model)
+    if not single_file(path.lstat()) or path.resolve(strict=True) != path.absolute():
+        raise OSError("The selected path requires an independent regular file.")
+    return path.read_bytes()
 
 
-def remove_stale_temp_files(folder: Path) -> list[Path]:
-    """Delete temporary files that an interrupted write left in a folder.
-
-    At the selected root, check the exact recorded paths across the tree.
-    In a subfolder, check only that folder. Leave unrecorded files in place,
-    including any left before the index could be updated.
+def digest(data: bytes) -> str:
+    """Return the digest of a file's bytes.
 
     Parameters
     ----------
-    folder
-        The folder to clean. A folder that does not exist has nothing to clean.
+    data
+        The file's contents.
 
     Returns
     -------
-    list[Path]
-        The files removed, sorted by path.
+    str
+        The ``sha256:`` digest.
     """
 
-    return publication._clean_writes(folder)
+    return f"sha256:{hashlib.sha256(data).hexdigest()}"
+
+
+def model_bytes(model: BaseModel) -> bytes:
+    """Return a model as the JSON file that holds it.
+
+    Parameters
+    ----------
+    model
+        The model.
+
+    Returns
+    -------
+    bytes
+        Indented JSON with a final newline.
+    """
+
+    return (model.model_dump_json(indent=2) + "\n").encode("utf-8")
+
+
+def parse_model[ModelT: BaseModel](
+    data: bytes, *, model_type: type[ModelT], name: str
+) -> ModelT:
+    """Read a model from a JSON file's bytes.
+
+    Parameters
+    ----------
+    data
+        The file's contents.
+    model_type
+        The model that the file must hold.
+    name
+        The file's name, for the error.
+
+    Returns
+    -------
+    ModelT
+        The model.
+
+    Raises
+    ------
+    DamagedFileError
+        If the file is not UTF-8, not JSON, or not the expected model.
+    """
+
+    try:
+        return model_type.model_validate_json(data.decode("utf-8"))
+    except UnicodeDecodeError:
+        raise DamagedFileError(f"{name} is not UTF-8 text") from None
+    except ValidationError as error:
+        raise DamagedFileError(f"{name} is not valid: {_describe(error)}") from None
+
+
+def path_status(path: Path) -> os.stat_result | None:
+    """Check that a path holds a regular file, a folder or nothing.
+
+    Parameters
+    ----------
+    path
+        The path, whose last part is not followed if it is a link.
+
+    Returns
+    -------
+    os.stat_result | None
+        The path's status, or None when it is free.
+
+    Raises
+    ------
+    OutputError
+        If the path holds something else or cannot be checked.
+    """
+
+    try:
+        stat = path.lstat()
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise OutputError("Cannot check an output path.")._for_display() from None
+    if not (S_ISDIR(stat.st_mode) or S_ISREG(stat.st_mode)) or path.is_junction():
+        raise OutputError(
+            "An output path requires a regular file or directory."
+        )._for_display()
+    return stat
+
+
+def reject_link(path: Path) -> None:
+    """Refuse a symbolic link or a junction.
+
+    Parameters
+    ----------
+    path
+        The path to check.
+
+    Raises
+    ------
+    OutputError
+        If the path is a link.
+    """
+
+    if path.is_symlink() or path.is_junction():
+        raise OutputError(f"Unsafe symbolic link in output path {path}")._for_display(
+            "Unsafe symbolic link in an output path."
+        )
 
 
 def replace_bytes(*, data: bytes, path: Path) -> None:
-    """Flush a complete file beside the target before replacing it atomically.
+    """Write a complete file beside the target, then move it into place.
 
     Parameters
     ----------
@@ -179,10 +273,111 @@ def replace_bytes(*, data: bytes, path: Path) -> None:
         The destination in an existing folder.
     """
 
-    previous = publication._check_replacement(path=path)
-    temporary = path.with_name(f"{path.name}{_TEMP_INFIX}{secrets.token_hex(8)}")
-    publication._check_destination(temporary)
-    handle = temporary.open("xb")
+    temporary = temporary_path(path)
+    write_new(data=data, path=temporary)
+    os.replace(dst=path, src=temporary)
+
+
+def single_file(stat: os.stat_result) -> bool:
+    """Say whether a path holds a regular file that has no other name.
+
+    Parameters
+    ----------
+    stat
+        The path's status.
+
+    Returns
+    -------
+    bool
+        False for a folder, a link or a hard-linked file.
+    """
+
+    return S_ISREG(stat.st_mode) and stat.st_nlink == 1 and stat.st_ino != 0
+
+
+def target_status(path: Path) -> os.stat_result | None:
+    """Follow links to a file.
+
+    Parameters
+    ----------
+    path
+        The path to follow.
+
+    Returns
+    -------
+    os.stat_result | None
+        The file's status, or None when there is none.
+
+    Raises
+    ------
+    OutputError
+        If the path cannot be checked.
+    """
+
+    try:
+        return path.stat()
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise OutputError(
+            "Cannot check an input or output path."
+        )._for_display() from None
+
+
+def temporary_path(path: Path) -> Path:
+    """Choose a new temporary name beside a file.
+
+    Parameters
+    ----------
+    path
+        The file to replace.
+
+    Returns
+    -------
+    Path
+        A path in the same folder.
+    """
+
+    return path.with_name(f"{path.name}{_TEMP_INFIX}{secrets.token_hex(8)}")
+
+
+def temporary_paths(folder: Path) -> Generator[Path]:
+    """List the files in a folder that are named like temporary files.
+
+    Parameters
+    ----------
+    folder
+        The folder, which does not have to exist.
+
+    Yields
+    ------
+    Path
+        Each file directly in the folder.
+    """
+
+    if folder.is_dir():
+        for path in folder.iterdir():
+            if TEMPORARY_NAME.search(path.name):
+                yield path
+
+
+def write_new(*, data: bytes, path: Path) -> None:
+    """Write a file that does not exist yet and wait until it is on disk.
+
+    Parameters
+    ----------
+    data
+        The bytes to write.
+    path
+        The new file in an existing folder.
+
+    Raises
+    ------
+    OutputError
+        If only part of the file was written.
+    """
+
+    handle = path.open("xb")
     try:
         with handle:
             if handle.write(data) != len(data):
@@ -190,49 +385,20 @@ def replace_bytes(*, data: bytes, path: Path) -> None:
             handle.flush()
             os.fsync(handle.fileno())
     except BaseException:
-        # Exclusive creation succeeded and no pending write refers to this file.
-        temporary.unlink(missing_ok=True)
+        # Opening the file succeeded, so it is this call's own.
+        path.unlink(missing_ok=True)
         raise
-
-    # Once recorded, the temporary file can distinguish an interrupted
-    # rename from a completed one even when both versions have equal bytes.
-    with publication._commit_write(
-        data=data, path=path, previous=previous, temporary=temporary
-    ):
-        os.replace(dst=path, src=temporary)
-
-
-def write_bytes_atomic(*, data: bytes, path: Path) -> None:
-    """Atomically replace and publish the output in the current call."""
-
-    publication.write(data=data, path=path)
-
-
-def write_model_atomic(*, model: BaseModel, path: Path) -> None:
-    """Write a Pydantic model to a JSON file atomically.
-
-    Parameters
-    ----------
-    model
-        The model to write, as indented JSON with a final newline.
-    path
-        The file to write; its folder must exist.
-    """
-
-    write_bytes_atomic(data=_model_bytes(model), path=path)
 
 
 def write_text_atomic(*, path: Path, text: str) -> None:
-    """Write text to a file atomically, as UTF-8 with its line endings unchanged.
-
-    See `write_bytes_atomic`.
+    """Write text to a file as UTF-8, with its line endings unchanged.
 
     Parameters
     ----------
     path
-        The file to write; its folder must exist.
+        The file to write in an existing folder.
     text
         The text to write.
     """
 
-    write_bytes_atomic(data=text.encode("utf-8"), path=path)
+    replace_bytes(data=text.encode("utf-8"), path=path)

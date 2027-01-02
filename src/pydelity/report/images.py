@@ -7,8 +7,6 @@ individual JPEG bytes before reusing a page.
 # Standard Library
 import hashlib
 
-from pathlib import Path
-
 # Third Party Library
 import pymupdf
 
@@ -16,13 +14,9 @@ from loguru import logger
 
 # Package Library
 from pydelity.extracting.rendering import _render_sha256
-from pydelity.pipeline import current as publication
+from pydelity.pipeline.current import Basis, OutputFolder
 from pydelity.report.schemas import PageImage, ReportManifest
 from pydelity.schema_versions import MANIFEST_SCHEMA_VERSION
-from pydelity.utils.files import (
-    load_model,
-    write_model_atomic,
-)
 from pydelity.utils.pdf import _Snapshot, _snapshot_sha256
 
 # The JPEG quality of the page images, from 0 to 100.
@@ -31,11 +25,11 @@ _JPEG_QUALITY = 80
 # How wide each page image is, in pixels.
 _PAGE_WIDTH_PX = 1000
 
-# The manifest's file name in the report folder.
-MANIFEST_FILE_NAME = "manifest.json"
-
 # The report folder's name in the output folder.
 REPORT_FOLDER_NAME = "report"
+
+# The manifest's name in the output folder.
+MANIFEST_FILE_NAME = f"{REPORT_FOLDER_NAME}/manifest.json"
 
 
 def _image_path(index: int) -> str:
@@ -68,14 +62,14 @@ def _image_recipe(*, image: PageImage, pdf_sha256: str) -> str:
 
 
 def _known_images(
-    *, manifest_path: Path, page_count: int, pdf_sha256: str
+    folder: OutputFolder, *, page_count: int, pdf_sha256: str
 ) -> list[PageImage]:
     """Read the ordered list of images for this source, if proven.
 
     Parameters
     ----------
-    manifest_path
-        The selected report's manifest.
+    folder
+        The output folder.
     page_count
         The number of pages on the worker.
     pdf_sha256
@@ -87,23 +81,22 @@ def _known_images(
         The candidates for individual byte checks, or an empty list.
     """
 
-    saved = load_model(model_type=ReportManifest, path=manifest_path).model
+    saved = folder.saved(MANIFEST_FILE_NAME, model_type=ReportManifest)
     if (
         saved is None
-        or saved.schema_version != MANIFEST_SCHEMA_VERSION
-        or saved.pdf_sha256 != pdf_sha256
-        or saved.snapshot_sha256 != _snapshot_sha256(pdf_sha256)
-        or len(saved.pages) != page_count
+        or saved.model.pdf_sha256 != pdf_sha256
+        or saved.model.snapshot_sha256 != _snapshot_sha256(pdf_sha256)
+        or len(saved.model.pages) != page_count
     ):
         return []
-    for index, image in enumerate(saved.pages):
+    for index, image in enumerate(saved.model.pages):
         if image.index != index or image.file != _image_path(index):
             return []
-    return saved.pages
+    return saved.model.pages
 
 
 def _render_page(
-    *, document: pymupdf.Document, index: int, path: Path, pdf_sha256: str
+    *, document: pymupdf.Document, folder: OutputFolder, index: int, pdf_sha256: str
 ) -> PageImage:
     """Render one displayed page as a JPEG image and save it atomically.
 
@@ -111,10 +104,10 @@ def _render_page(
     ----------
     document
         The open PDF.
+    folder
+        The output folder.
     index
         The page's index.
-    path
-        The image file to write.
     pdf_sha256
         The digest of the verified worker document.
 
@@ -136,14 +129,16 @@ def _render_page(
         sha256=hashlib.sha256(data).hexdigest(),
         width_px=pixmap.width,
     )
-    publication._write_image(
-        data=data, path=path, recipe=_image_recipe(image=image, pdf_sha256=pdf_sha256)
+    folder.save_image(
+        image.file,
+        data=data,
+        recipe=_image_recipe(image=image, pdf_sha256=pdf_sha256),
     )
     return image
 
 
 def render_pages(
-    document: pymupdf.Document, *, output_folder: Path, snapshot: _Snapshot
+    document: pymupdf.Document, *, folder: OutputFolder, snapshot: _Snapshot
 ) -> ReportManifest:
     """Write page images and their manifest on the PDF worker.
 
@@ -151,8 +146,8 @@ def render_pages(
     ----------
     document
         The worker's verified, open PDF.
-    output_folder
-        The selected output folder.
+    folder
+        The output folder.
     snapshot
         The immutable PDF checked when opening the worker.
 
@@ -164,32 +159,23 @@ def render_pages(
 
     snapshot._check_document(document)
     pdf_sha256 = snapshot.sha256
-    folder = output_folder / REPORT_FOLDER_NAME
-    publication._check_destination(folder / "pages")
-    manifest_path = folder / MANIFEST_FILE_NAME
-    known = _known_images(
-        manifest_path=manifest_path,
-        page_count=document.page_count,
-        pdf_sha256=pdf_sha256,
-    )
+    known = _known_images(folder, page_count=document.page_count, pdf_sha256=pdf_sha256)
     pending = {
-        index: output_folder / _image_path(index)
+        index
         for index in range(document.page_count)
         if not known
-        or not publication._image_matches(
-            folder=output_folder,
-            name=known[index].file,
-            parent=f"{REPORT_FOLDER_NAME}/{MANIFEST_FILE_NAME}",
+        or not folder.holds_image(
+            known[index].file,
             recipe=_image_recipe(image=known[index], pdf_sha256=pdf_sha256),
             sha256=known[index].sha256,
         )
     }
     if pending:
-        publication._check_image_writes([manifest_path, *pending.values()])
-        publication._make_folder(folder / "pages")
+        for name in [MANIFEST_FILE_NAME, *map(_image_path, sorted(pending))]:
+            folder.plan_write(name)
     images = [
         _render_page(
-            document=document, index=index, path=pending[index], pdf_sha256=pdf_sha256
+            document=document, folder=folder, index=index, pdf_sha256=pdf_sha256
         )
         if index in pending
         else known[index]
@@ -201,12 +187,15 @@ def render_pages(
         schema_version=MANIFEST_SCHEMA_VERSION,
         snapshot_sha256=snapshot.snapshot_sha256,
     )
-    if not pending and known:
-        return manifest
-    write_model_atomic(model=manifest, path=manifest_path)
-    logger.debug(
-        "Page images: {rendered} rendered, {kept} kept",
-        kept=len(images) - len(pending),
-        rendered=len(pending),
+    basis = Basis(
+        key=manifest.snapshot_sha256,
+        links={image.file: f"sha256:{image.sha256}" for image in images},
     )
+    folder.save(MANIFEST_FILE_NAME, basis, data=manifest)
+    if pending:
+        logger.debug(
+            "Page images: {rendered} rendered, {kept} kept",
+            kept=len(images) - len(pending),
+            rendered=len(pending),
+        )
     return manifest

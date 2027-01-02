@@ -125,6 +125,10 @@ DEFAULT_SURVEY_MODEL = "anthropic:claude-opus-5-5"
 # is set.
 DEFAULT_TRANSLATION_MODEL = "anthropic:claude-opus-5-5"
 
+# Only streamed Responses requests require agreement between the deltas,
+# finished parts and completed response checked in providers/factory.py.
+OPENAI_STREAM_VERSION = 1
+
 # How hard the model thinks before answering.
 type Effort = Literal["low", "medium", "high"]
 

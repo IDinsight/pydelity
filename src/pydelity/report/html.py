@@ -68,8 +68,8 @@ from pydelity.extracting.schemas import (
     Table,
     TableCell,
 )
-from pydelity.pipeline import current as publication
-from pydelity.pipeline.schemas import RunRecord
+from pydelity.pipeline.current import Basis, OutputFolder
+from pydelity.pipeline.schemas import RUN_FILE_NAME, RunRecord
 from pydelity.projecting.schemas import (
     Citation,
     ConflictValue,
@@ -89,6 +89,7 @@ from pydelity.proposing.validators import (
     _section_exclusions,
     schema_nodes,
 )
+from pydelity.report.images import MANIFEST_FILE_NAME
 from pydelity.report.schemas import PageImage, ReportManifest
 from pydelity.review import LeftBecause, ReviewIssue
 from pydelity.surveying.schemas import (
@@ -100,7 +101,7 @@ from pydelity.surveying.schemas import (
     SurveyVerification,
 )
 from pydelity.surveying.validators import covering_range
-from pydelity.utils.files import write_text_atomic
+from pydelity.utils.files import digest
 from pydelity.verifying.schemas import (
     BreakFile,
     BreakVerdict,
@@ -3669,11 +3670,11 @@ class ReportInputs:
     facts: PdfFacts | None
     """The facts, if the run measured or reused them."""
 
+    folder: OutputFolder
+    """The output folder, where the report is written."""
+
     manifest: ReportManifest
     """The page images."""
-
-    output_folder: Path
-    """The output folder, where the report is written."""
 
     pages: list[PageFile]
     """The current page files, in page order. They can include pages the run did not
@@ -3687,6 +3688,34 @@ class ReportInputs:
 
     survey: PdfSurvey | None
     """The survey, if the run made or reused one."""
+
+
+def recovery_notice(recover_obscured: bool) -> str:
+    """Say what the recovery setting means for the PDF's covered content.
+
+    Parameters
+    ----------
+    recover_obscured
+        Whether the run may recover content that the PDF covers.
+
+    Returns
+    -------
+    str
+        The notice, for the report and the summary.
+    """
+
+    if recover_obscured:
+        choice = (
+            "Recovery of intentionally concealed content is on. Covered material, "
+            "including deliberate concealment, can reach other step providers, "
+            "caches, files and the report."
+        )
+    else:
+        choice = (
+            "Recovery of intentionally concealed content is off. Some steps "
+            "still send the original PDF to their providers."
+        )
+    return f"{choice} pydelity neither identifies redactions nor sanitizes the PDF."
 
 
 def write_report(inputs: ReportInputs) -> Path:
@@ -3723,7 +3752,7 @@ def write_report(inputs: ReportInputs) -> Path:
     parts = [
         _run_header(record, breaks=inputs.breaks, pages=inputs.pages, survey=survey),
         "<main>",
-        f"<p>{_escape(publication.notice())}</p>",
+        f"<p>{_escape(recovery_notice(inputs.folder.recover_obscured))}</p>",
         _cost_section(record),
         _warnings_section(record),
         _review_section(record.review, anchors=anchors, item_units=item_units),
@@ -3782,6 +3811,17 @@ def write_report(inputs: ReportInputs) -> Path:
         f"<title>{_escape(title)}</title>\n<style>\n{stylesheet}</style>\n</head>\n"
         f"<body>\n{''.join(parts)}\n</body>\n</html>\n"
     )
-    path = inputs.output_folder / REPORT_FILE_NAME
-    write_text_atomic(path=path, text=document)
-    return path
+    data = document.encode("utf-8")
+    folder = inputs.folder
+    folder.save(
+        REPORT_FILE_NAME,
+        Basis(
+            key=digest(data),
+            links={
+                name: folder.digest(name) or ""
+                for name in (MANIFEST_FILE_NAME, RUN_FILE_NAME)
+            },
+        ),
+        data=data,
+    )
+    return folder.folder / REPORT_FILE_NAME

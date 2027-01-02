@@ -1,28 +1,22 @@
-"""Answer files: one model answer per file, in a step's own folder.
+"""Choose which saved model answers can be used again.
 
-A step that saves its model answers one by one, such as assembly in ``assembly/``,
-names each file by what the answer is about and the first 16 hex digits of its
-fingerprint, such as ``chain-3f2a9c41d07b8e65.json``. A file is written atomically as
-soon as its answer is accepted. Reuse requires evidence for the original request
-and any review, followed by current checks on the saved answers.
-
-One rule decides what can be reused in every step. A step describes the outcomes in
-its own files and tells whether it would still send a recorded request.
+One rule decides this in every step. A step describes the outcomes in its own files and
+tells whether it would still send a recorded request. Reuse requires evidence for the
+original request and any review, followed by current checks on the saved answers.
+Nothing here reads or writes a file.
 """
 
 # Standard Library
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
 from functools import cache
-from pathlib import Path
 from typing import Any, Final, Protocol, Self
 
 # Third Party Library
-from loguru import logger
 from pydantic import BaseModel
 
 # Package Library
-from pydelity.pipeline import current as publication
+from pydelity.errors import OutputError
 from pydelity.utils.check_retries import (
     _check_results,
     _covered,
@@ -30,11 +24,12 @@ from pydelity.utils.check_retries import (
     _valid_exhaustion,
     mark_kept,
 )
-from pydelity.utils.files import remove_stale_temp_files, write_model_atomic
+from pydelity.utils.files import answer_file_name
 from pydelity.utils.fingerprints import (
     _Completed,
     _Evidence,
     _ImagePart,
+    _Origin,
     _Outcome,
     _outcome_hash,
     _Producer,
@@ -44,12 +39,6 @@ from pydelity.utils.fingerprints import (
     prompt_hash,
 )
 from pydelity.utils.pdf import _pdf_evidence, _snapshot_sha256
-
-# How many hex digits of an answer's fingerprint its file name carries.
-_NAME_DIGITS = 16
-
-# The fields every answer file has besides its answer, which these helpers read.
-_SHARED_FIELDS = {"fingerprint", "schema_version"}
 
 
 class _Attempted(Protocol):
@@ -81,6 +70,36 @@ class _Original[AnswerT](Protocol):
     @property
     def checks(self) -> Sequence[_RecordedCheck]:
         """The producer's own checks and retry decisions."""
+
+
+class _Recorded(Protocol):
+    """A saved file that can list the requests behind its answers."""
+
+    def _outcomes(self, origin: _Origin) -> list[_Outcome]:
+        """List each answer and review in the order they were requested."""
+
+    def model_dump_json(self) -> str:
+        """Write the file's JSON text."""
+
+    @classmethod
+    def model_validate_json(cls, json_data: str) -> Self:
+        """Read the file from its JSON text."""
+
+
+class _RecordedFile[FileT: _Recorded](Protocol):
+    """An intact file with its recorded requests and where it was saved."""
+
+    @property
+    def model(self) -> FileT:
+        """The file's contents."""
+
+    @property
+    def origin(self) -> _Origin:
+        """The PDF, recovery setting, name and fingerprint of the file."""
+
+    @property
+    def requests(self) -> Sequence[_Review]:
+        """The requests recorded with the file."""
 
 
 class _Reviewable[ReviewT](_Original[BaseModel], Protocol):
@@ -159,7 +178,9 @@ class _Verification[AnswerT](Protocol):
         """Keep the verdict while updating its local disposition."""
 
 
-def _compatibility(*, outcome: _Outcome, record: _Producer | _Review) -> str:
+def _compatibility(
+    *, outcome: _Outcome, record: _Producer | _Review, visibility_sha256: str | None
+) -> str:
     """Bind the immutable output independently of later review and publication."""
 
     inputs = outcome.inputs
@@ -176,11 +197,13 @@ def _compatibility(*, outcome: _Outcome, record: _Producer | _Review) -> str:
         outcome.decoder_sha256,
         _snapshot_sha256(inputs.pdf_sha256),
         _transport(evidence=record.evidence, inputs=inputs),
-        publication._visibility(inputs),
+        visibility_sha256,
     )
 
 
-def _live_record(*, completed: _Completed, outcome: _Outcome) -> _Review:
+def _live_record(
+    *, completed: _Completed, outcome: _Outcome, visibility_sha256: str | None
+) -> _Review:
     """Require evidence from the completed adapter before issuing a record."""
 
     inputs = completed.inputs
@@ -191,7 +214,6 @@ def _live_record(*, completed: _Completed, outcome: _Outcome) -> _Review:
         completed.decoder_sha256,
         completed.snapshot_sha256,
         completed.transport_sha256,
-        completed.visibility_sha256,
     )
     expected = (
         outcome.attempts,
@@ -199,7 +221,6 @@ def _live_record(*, completed: _Completed, outcome: _Outcome) -> _Review:
         outcome.decoder_sha256,
         _snapshot_sha256(inputs.pdf_sha256),
         _transport(evidence=evidence, inputs=inputs),
-        publication._visibility(inputs),
     )
     if observed != expected:
         raise ValueError("The completed request and saved outcome differ.")
@@ -218,7 +239,9 @@ def _live_record(*, completed: _Completed, outcome: _Outcome) -> _Review:
         draft = _Producer.model_construct(
             **details, exhausted_strict=completed.exhausted_strict
         )
-    digest = _compatibility(outcome=outcome, record=draft)
+    digest = _compatibility(
+        outcome=outcome, record=draft, visibility_sha256=visibility_sha256
+    )
     return type(draft).model_validate(draft.model_dump() | {"compatibility": digest})
 
 
@@ -366,7 +389,20 @@ def _ordered_records(
     return records
 
 
-def _proves(*, outcome: _Outcome, record: _Review) -> bool:
+def _planned_outcomes(file: _Recorded, *, origin: _Origin) -> list[_Outcome]:
+    """List a file's requests, if an answer has the name that its key gives."""
+
+    kind = getattr(file, "kind", None)
+    if kind is not None and not origin.name.endswith(
+        "/" + answer_file_name(fingerprint=origin.fingerprint, kind=kind)
+    ):
+        raise ValueError("Unexpected answer key.")
+    return file._outcomes(origin)
+
+
+def _proves(
+    *, outcome: _Outcome, record: _Review, visibility_sha256: str | None
+) -> bool:
     """Check the role, pages, final attempt, evidence and digest of one record."""
 
     inputs, evidence = outcome.inputs, record.evidence
@@ -392,7 +428,10 @@ def _proves(*, outcome: _Outcome, record: _Review) -> bool:
         )
     return (
         valid
-        and record.compatibility == _compatibility(outcome=outcome, record=record)
+        and record.compatibility
+        == _compatibility(
+            outcome=outcome, record=record, visibility_sha256=visibility_sha256
+        )
         and (evidence.transport is None) == (evidence.pdf_sha256 is None)
         and outcome.accepts(evidence, inputs)
     )
@@ -400,10 +439,11 @@ def _proves(*, outcome: _Outcome, record: _Review) -> bool:
 
 def _records(
     *,
-    completed: dict[_RequestInputs, _Completed] | None,
+    completed: Mapping[_RequestInputs, _Completed] | None,
     label: str | None,
     outcomes: Sequence[_Outcome],
     previous: Sequence[_Review],
+    visibility_sha256: str | None,
 ) -> list[_Review | None]:
     """Check each position independently. Only a completed call can supply new proof."""
 
@@ -415,9 +455,15 @@ def _records(
         outcome = part._labeled(label=label, record=prior)
         live = completed.get(outcome.inputs) if completed is not None else None
         record = (
-            prior if live is None else _live_record(completed=live, outcome=outcome)
+            prior
+            if live is None
+            else _live_record(
+                completed=live, outcome=outcome, visibility_sha256=visibility_sha256
+            )
         )
-        proven = record is not None and _proves(outcome=outcome, record=record)
+        proven = record is not None and _proves(
+            outcome=outcome, record=record, visibility_sha256=visibility_sha256
+        )
         saved.append(record if proven else None)
     return saved
 
@@ -585,24 +631,6 @@ def _select_file[FileT: _Reviewable](
     return original.model_copy(update=update)
 
 
-def _shared(answer_file: BaseModel) -> tuple[str, str]:
-    """Read an answer file's fingerprint and schema version.
-
-    Parameters
-    ----------
-    answer_file
-        The answer file.
-
-    Returns
-    -------
-    tuple[str, str]
-        Its ``fingerprint`` and ``schema_version``.
-    """
-
-    fields = answer_file.model_dump(include=_SHARED_FIELDS)
-    return fields["fingerprint"], fields["schema_version"]
-
-
 def _transport(*, evidence: _Evidence, inputs: _RequestInputs) -> str | None:
     """Compare the actual attachment, including its cut boundaries."""
 
@@ -616,85 +644,103 @@ def _transport(*, evidence: _Evidence, inputs: _RequestInputs) -> str | None:
     ).compatibility
 
 
-def answer_file_name(*, fingerprint: str, kind: str) -> str:
-    """Name an answer's file by its kind and fingerprint.
+def issue_requests(  # noqa: PLR0913 - a file's answers and what proves them
+    file: _Recorded,
+    *,
+    completed: MutableMapping[_RequestInputs, _Completed],
+    label: str | None = None,
+    origin: _Origin,
+    previous: Sequence[_Review] = (),
+    visibility_sha256: str | None = None,
+) -> list[_Producer | _Review]:
+    """Record the requests behind every answer in a file that is about to be saved.
 
     Parameters
     ----------
-    fingerprint
-        The answer's ``sha256:`` fingerprint.
-    kind
-        What the answer is about, such as ``chain``.
+    file
+        The file's new contents.
+    completed
+        The answers that the step received and has not saved yet. Those that this
+        file holds are taken out.
+    label
+        What the step calls the unit that it asked about.
+    origin
+        Where the file is saved.
+    previous
+        The recorded requests of the answers that the file keeps.
+    visibility_sha256
+        The rules that decided what the model could see, for a survey or a page.
 
     Returns
     -------
-    str
-        The file name, such as ``chain-3f2a9c41d07b8e65.json``.
+    list[_Producer | _Review]
+        The records, in the order of the file's answers.
 
-    Examples
-    --------
-    >>> answer_file_name(fingerprint="sha256:3f2a9c41d07b8e65aa", kind="chain")
-    'chain-3f2a9c41d07b8e65.json'
+    Raises
+    ------
+    OutputError
+        If an answer has no request to prove it.
     """
 
-    digits = fingerprint.removeprefix("sha256:")[:_NAME_DIGITS]
-    return f"{kind}-{digits}.json"
-
-
-def clear_answers(folder: Path) -> list[Path]:
-    """Remove only owned, unchanged answers for ``overwrite``.
-
-    Parameters
-    ----------
-    folder
-        The step's folder. A folder that does not exist has nothing to delete.
-
-    Returns
-    -------
-    list[Path]
-        The files deleted, sorted by path.
-    """
-
-    for leftover in remove_stale_temp_files(folder):
-        logger.debug("Removed {path}, left by an interrupted write", path=leftover)
-    answers = {
-        path: entry.sha256
-        for path, entry in publication._answers(folder).items()
-        if path.name
-        == answer_file_name(
-            fingerprint=entry.fingerprint, kind=path.name.partition("-")[0]
+    try:
+        # An answer without styles comes in a class of its own. Its file writes them
+        # as null, and the records cover the answer as a later run reads it.
+        written = type(file).model_validate_json(file.model_dump_json())
+        records = _records(
+            completed=completed,
+            label=label,
+            outcomes=_planned_outcomes(written, origin=origin),
+            previous=previous,
+            visibility_sha256=visibility_sha256,
         )
-    }
-    publication.invalidate(*(f"{folder.name}/{path.name}" for path in answers))
-    removed = []
-    for path, digest in sorted(answers.items()):
-        publication._check_destination(path)
-        if publication._owns_file(digest=digest, path=path):
-            publication._unlink(path)
-            removed.append(path)
-    return removed
+        proven = [record for record in records if record is not None]
+        if len(proven) != len(records):
+            raise ValueError("Unproven request.")
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+        raise OutputError(
+            f"Cannot verify the requests for {origin.name}."
+        )._for_display() from None
+    saved = {record.fingerprint for record in proven}
+    for inputs in [
+        inputs for inputs, item in completed.items() if item.fingerprint in saved
+    ]:
+        del completed[inputs]
+    return proven
 
 
-def save_answer(answer_file: BaseModel, *, folder: Path, kind: str) -> str:
-    """Write an answer file atomically, creating the step's folder if needed.
+def prove_requests[FileT: _Recorded](
+    saved: _RecordedFile[FileT] | None,
+    *,
+    label: str | None = None,
+    visibility_sha256: str | None = None,
+) -> _Submission[FileT] | None:
+    """Check the recorded request behind every answer in a saved file.
 
     Parameters
     ----------
-    answer_file
-        The answer file, which has a ``fingerprint`` field.
-    folder
-        The step's folder, such as ``<output folder>/assembly``.
-    kind
-        What the answer is about, such as ``chain``.
+    saved
+        The file, or None when there is none.
+    label
+        What the step would call the unit that it asked about.
+    visibility_sha256
+        The rules that decide what the model can see, for a survey or a page.
 
     Returns
     -------
-    str
-        The file's path relative to the output folder, such as
-        ``assembly/chain-3f2a9c41d07b8e65.json``.
+    _Submission[FileT] | None
+        The file with its proven records, or None when nothing about it can be used.
     """
 
-    name = answer_file_name(fingerprint=_shared(answer_file)[0], kind=kind)
-    publication._make_folder(folder)
-    write_model_atomic(model=answer_file, path=folder / name)
-    return f"{folder.name}/{name}"
+    if saved is None:
+        return None
+    try:
+        records = _records(
+            completed=None,
+            label=label,
+            outcomes=_planned_outcomes(saved.model, origin=saved.origin),
+            previous=saved.requests,
+            visibility_sha256=visibility_sha256,
+        )
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+        return None
+    return _Submission(file=saved.model, records=records)

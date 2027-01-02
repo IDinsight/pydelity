@@ -36,7 +36,6 @@ from pydelity.costs.schemas import (
     _RunAccounting,
 )
 from pydelity.errors import OutputError
-from pydelity.pipeline import current as publication
 from pydelity.utils import files
 
 if TYPE_CHECKING:
@@ -44,6 +43,8 @@ if TYPE_CHECKING:
     from pydelity.costs.ledger import _Fragment
     from pydelity.pipeline.schemas import RunRecord
 
+# The saved spending totals, beside the ledger.
+_CHECKPOINT = "cost_state.json"
 _DIGEST = r"sha256:[0-9a-f]{64}"
 # Steps whose progress messages give the cost of each page or break.
 _STEPS_BY_PAGE = ("extraction", "page_breaks")
@@ -86,8 +87,8 @@ class _Gap(BaseModel):
             size = int(length)
             return (
                 size < len(data)
-                and publication._digest(data) == expected
-                and publication._digest(data[:size]) == fragment
+                and files.digest(data) == expected
+                and files.digest(data[:size]) == fragment
             )
         return False
 
@@ -700,7 +701,10 @@ class _Journal:
         try:
             if canceled is not None:
                 raise canceled
-            # Consent or the upload can end while the write is in progress.
+            # A cancellation can reach this task a moment after the write ends. Wait
+            # for a worker, so it stops the request here instead of during sending.
+            await asyncio.to_thread(check)
+            # Consent or the upload can end during either wait.
             check()
             if self._blocked:
                 raise _uncertain()
@@ -814,11 +818,11 @@ def _priced(receipts: list[_Receipt]) -> Decimal:
 def _read(ledger_path: Path) -> _State:
     """Read an independent checkpoint without adopting a changed destination."""
 
-    path = ledger_path.with_name(publication._CHECKPOINT)
-    if publication._check_ledger(path=path, reading=True) is None:
+    path = ledger_path.with_name(_CHECKPOINT)
+    if files.check_ledger(path) is None:
         return _State(history_gaps=[], open_attempts=[], receipts=[])
     try:
-        data = files._checked_bytes(path)
+        data = files.checked_bytes(path)
         state = _State.model_validate(
             json.loads(
                 data.decode("utf-8"),
@@ -918,9 +922,9 @@ async def _wait[ResultT](
 def _write(*, ledger_path: Path, state: _State) -> None:
     """Sync the checkpoint after any ledger append and before allowing a send."""
 
-    path = ledger_path.with_name(publication._CHECKPOINT)
+    path = ledger_path.with_name(_CHECKPOINT)
     data = (state.model_dump_json() + "\n").encode("utf-8")
-    publication._check_ledger(ledger_path)
-    publication._check_ledger(path)
+    files.check_ledger(ledger_path)
+    files.check_ledger(path)
     files.replace_bytes(data=data, path=path)
     _sync_directory(path.parent)

@@ -27,7 +27,6 @@ from pydelity.costs.schemas import _PageTarget
 from pydelity.errors import PageBreakError
 from pydelity.extracting.rendering import UprightImage
 from pydelity.extracting.schemas import PageFile
-from pydelity.pipeline import current as publication
 from pydelity.providers.factory import _run_model
 from pydelity.providers.ledger_model import LedgerModel, _page_prompt, _Picture
 from pydelity.providers.profiles import ModelChoice, _AnswerFormat, parse_model
@@ -49,6 +48,7 @@ def _break_prompt(
     images: tuple[_ImagePart, _ImagePart],
     inputs: BreakInputs,
     prompts: BreakPrompts,
+    recover_obscured: bool,
 ) -> str:
     """Rebuild one independent request with the two proven visible views."""
 
@@ -61,7 +61,7 @@ def _break_prompt(
         model=inputs.model,
         page_index=inputs.earlier.page_index,
         pdf_sha256=inputs.pdf_sha256,
-        recover_obscured=publication.authorized(),
+        recover_obscured=recover_obscured,
         step="page_breaks",
         target=None,
     )

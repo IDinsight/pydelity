@@ -195,7 +195,6 @@ async def _run_with_upload[OutputT](  # noqa: PLR0913 - the run's parts and its 
             choice=step.config.survey_model,
             config=step.config,
             model=step.model,
-            output_folder=step.config.output_folder,
             pdf=pdf,
             request_timeout_seconds=step.config.advanced.survey.request_timeout_seconds,
         )
@@ -590,7 +589,6 @@ async def attach(step: SurveyStep, *, pdf: PdfInfo | PdfRange) -> PdfAttachment:
         choice=config.survey_model,
         config=config,
         model=step.model,
-        output_folder=config.output_folder,
         pdf=pdf,
         request_timeout_seconds=config.advanced.survey.request_timeout_seconds,
     )

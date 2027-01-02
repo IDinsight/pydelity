@@ -49,7 +49,7 @@ from pydelity.assembling.schemas import (
     RejectedCorrection,
     _window_review,
 )
-from pydelity.providers.profiles import Effort, parse_model
+from pydelity.providers.profiles import OPENAI_STREAM_VERSION, Effort, parse_model
 from pydelity.review import CheckFailure, ProjectionCheckName, ReviewIssue
 from pydelity.styles import StyleRun
 from pydelity.utils.fingerprints import (
@@ -90,10 +90,6 @@ type ProjectionAgent = Literal["projector", "verifier"]
 type UncitedReason = Literal[
     "left_out", "not_placed", "unknown_path", "uncited", "partly_cited"
 ]
-
-# Only streamed Responses requests require agreement between the deltas,
-# finished parts and completed response checked in providers/factory.py.
-OPENAI_STREAM_VERSION = 1
 
 # Projectors and reviewers need the complete text with unique decoded names
 # and numbers that survive the actual JSON writers and readers unchanged.

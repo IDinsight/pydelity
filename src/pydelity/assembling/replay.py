@@ -46,6 +46,7 @@ from pydelity.assembling.llm import (
     _review_chain,
     _whole_request,
     _window_request,
+    save_answer,
     save_reviewed,
 )
 from pydelity.assembling.prompts import PROMPT_VERSION, submitted_text
@@ -70,8 +71,8 @@ from pydelity.costs.budget import (
 )
 from pydelity.costs.schemas import _Growth, _Job, _JobTarget
 from pydelity.errors import ProviderError
-from pydelity.extracting.rendering import UprightImage
-from pydelity.pipeline import current as publication
+from pydelity.extracting.rendering import UprightImage, _page_visibility_sha256
+from pydelity.pipeline.current import OutputFolder
 from pydelity.proposing.schemas import MappingAnswerFile, ProposalAnswerFile
 from pydelity.providers.ledger_model import _fallback
 from pydelity.providers.profiles import PdfTransport
@@ -83,14 +84,13 @@ from pydelity.utils.answers import (
     _matching_review,
     _select_file,
     _Submission,
-    answer_file_name,
-    save_answer,
+    prove_requests,
 )
 from pydelity.utils.check_retries import mark_kept
 from pydelity.utils.coroutines import warn
+from pydelity.utils.files import answer_file_name
 from pydelity.utils.fingerprints import _ImagePart, _Review, prompt_hash
 from pydelity.utils.pdf import PdfInfo
-from pydelity.verifying.verification import _visible
 
 type _Bounds = tuple[int, int]
 type _DocumentFile = MappingAnswerFile | OutlineAnswerFile | ProposalAnswerFile
@@ -277,7 +277,7 @@ class _InWindows:
     pending: list[_Bounds]
     sources: tuple[ChainSource, ...]
     verify: bool
-    origins: dict[str, str] = field(default_factory=dict)
+    proofs: list[_Proof] = field(default_factory=list)
     units: list[ChainUnit] = field(default_factory=list)
     windows: list[ChainWindow] = field(default_factory=list)
 
@@ -297,7 +297,7 @@ class _InWindows:
             if request is None or call._progress() > request._progress():
                 selected, request = path, call
 
-        self.pending, self.origins = selected.pending, selected.origins
+        self.pending, self.proofs = selected.pending, selected.proofs
         self.units, self.windows = selected.units, selected.windows
         return request
 
@@ -351,8 +351,8 @@ class _InWindows:
 
         return replace(
             self,
-            origins=self.origins.copy(),
             pending=self.pending.copy(),
+            proofs=self.proofs.copy(),
             units=self.units.copy(),
             windows=self.windows.copy(),
         )
@@ -421,10 +421,8 @@ class _InWindows:
     def _keep(self, part: _Part, *, window: WindowContext) -> None:
         """Never offer an unchecked or unresolved join to a later window."""
 
-        # Reopen each record in its own file when publishing the aggregate.
-        for proof in (part.producer, part.reviewer):
-            if proof is not None:
-                self.origins[proof.record.compatibility] = proof.parent
+        # The combined file keeps the record of each request that it reuses.
+        self.proofs += [p for p in (part.producer, part.reviewer) if p is not None]
 
         self.pending.pop(0)
         checks = _kept_checks(part.original)
@@ -434,6 +432,11 @@ class _InWindows:
             self.units = [*window.earlier, *kept.units]
         if not kept.joined or not all(c.passed for c in checks):
             self.pending.clear()
+
+    def _records(self) -> list[_Review]:
+        """List the saved requests behind the windows that were reused."""
+
+        return [proof.record for proof in self.proofs]
 
     def _suffixes(self) -> Iterator[list[_Bounds]]:
         """Find other recorded cuts starting on the shared boundary page."""
@@ -511,11 +514,8 @@ class _InWindows:
         fingerprint: str,
         images: Sequence[UprightImage],
         model: StepModel,
-    ) -> tuple[ChainAnswerFile, bool]:
-        """Resolve a gap, replay its suffix and reprice each newly needed job.
-
-        Return the combined answer, and whether the joiner gave any part of it.
-        """
+    ) -> _Joined:
+        """Resolve a gap, replay its suffix and reprice each newly needed job."""
 
         fresh = False
         while True:
@@ -550,10 +550,27 @@ class _InWindows:
             following = self._advance()
             if following is None:
                 await model.model._end_windows(self.context.chain.unit_id)
-                publication._chain_origin(key=fingerprint, previous=self.origins)
-                return self._aggregate(fingerprint=fingerprint, fresh=fresh), fresh
+                return _Joined(
+                    asked=fresh,
+                    file=self._aggregate(fingerprint=fingerprint, fresh=fresh),
+                    previous=self._records(),
+                )
             await self._forecast(call=following, model=model, parent=parent)
             call = following
+
+
+@dataclass(frozen=True)
+class _Joined:
+    """A finished join, before it is saved.
+
+    ``asked`` tells whether the joiner gave any part of it. ``previous`` lists the
+    saved requests that it reuses, or is ``None`` when those are in the file that it
+    replaces.
+    """
+
+    asked: bool
+    file: ChainAnswerFile
+    previous: list[_Review] | None
 
 
 @dataclass(frozen=True)
@@ -791,32 +808,32 @@ async def _review(
 
 
 def _saved_assembly_answers[FileT: (ChainAnswerFile, OutlineAnswerFile)](
-    *, folder: Path, model_type: type[FileT], quiet: bool
-) -> Iterator[tuple[FileT, list[_Review | None]]]:
+    *, folder: OutputFolder, model_type: type[FileT], quiet: bool
+) -> Iterator[_Submission[FileT]]:
     """Yield compatible chain or outline answers in filename order.
 
     Keep gaps in each answer's request history. The caller checks the chain's
     window boundaries or indexes the outline by fingerprint.
     """
 
-    kind = "chain" if model_type is ChainAnswerFile else "outline"
-    for path in sorted(folder.glob(f"{kind}-*.json")):
-        candidate = publication._page_result(model_type=model_type, path=path)
-        if candidate is None:
-            if not quiet and publication.damaged(path):
+    chains = model_type is ChainAnswerFile
+    # Only the joiner's requests carry images, which depend on what a page shows.
+    visibility = _page_visibility_sha256() if chains else None
+    kind = "chain" if chains else "outline"
+    for name in folder.answers(folder="assembly", kind=kind):
+        found = prove_requests(
+            folder.saved(name, model_type=model_type), visibility_sha256=visibility
+        )
+        if found is None:
+            if not quiet and folder.damaged(name):
                 warn(
-                    f"Cannot validate {path.name}. Asking for its answer again.",
+                    f"Cannot validate {Path(name).name}. Asking for its answer again.",
                     code="damaged_output",
-                    details={"file": f"{folder.name}/{path.name}"},
+                    details={"file": name},
                 )
             continue
-        file, records = candidate
-        if (
-            file.inputs.prompt_version == PROMPT_VERSION
-            and file.schema_version.partition(".")[0]
-            == ASSEMBLY_ANSWER_SCHEMA_VERSION.partition(".")[0]
-        ):
-            yield file, records
+        if found.file.inputs.prompt_version == PROMPT_VERSION:
+            yield found
 
 
 @dataclass(frozen=True)
@@ -864,14 +881,6 @@ class PlannedChain:
     asked: bool = False
     _on_overflow: tuple[_InWindows, _Call] | None = None
 
-    def _bind(self) -> None:
-        """Identify the existing requests a local rewrite can retain."""
-
-        if self._windows is not None:
-            publication._chain_origin(
-                key=self.fingerprint, previous=self._windows.origins
-            )
-
     @cached_property
     def _estimate(self) -> _Forecast:
         """Share the checked sequence between sizing and the document preview."""
@@ -884,17 +893,9 @@ class PlannedChain:
         return self._windows._estimate(call)
 
     async def _finish(
-        self,
-        *,
-        folder: Path,
-        images: Sequence[UprightImage],
-        model: StepModel,
-        verify: bool,
-    ) -> tuple[ChainAnswerFile, bool]:
-        """Finish a full request or resume the verified prefix of a split chain.
-
-        Return the chain's answer, and whether the joiner gave any part of it.
-        """
+        self, *, images: Sequence[UprightImage], model: StepModel, verify: bool
+    ) -> _Joined:
+        """Finish a full request or resume the verified prefix of a split chain."""
 
         call = self._call
         if call is None:
@@ -938,11 +939,10 @@ class PlannedChain:
         )
         if verify and part.verification is None:
             if call.saved is None:
-                name = answer_file_name(fingerprint=self.fingerprint, kind="chain")
-                publication._hold_judgment(path=folder / name, result=file)
+                self._save(file, hold=True, model=model, previous=None)
             part = await _review(call, images=images, model=model, part=part)
             file = file.model_copy(update={"verification": part.verification})
-        return file, call.saved is None
+        return _Joined(asked=call.saved is None, file=file, previous=None)
 
     def _prefer(self, other: PlannedChain) -> PlannedChain:
         """Compare proven progress across whole and split joins."""
@@ -985,6 +985,26 @@ class PlannedChain:
             return None
         return windows._aggregate(fingerprint=self.fingerprint, fresh=False)
 
+    def _save(
+        self,
+        file: ChainAnswerFile,
+        *,
+        hold: bool,
+        model: StepModel,
+        previous: Sequence[_Review] | None,
+    ) -> str:
+        """Save the chain's answer with the requests behind it, and return its name."""
+
+        return save_answer(
+            file,
+            completed=model.model.completed,
+            folder=model.model.folder,
+            hold=hold,
+            label=self.context.chain.unit_id,
+            previous=previous,
+            step=model.step,
+        )
+
     @property
     def _work(self) -> list[AssemblyRequestSize]:
         """Pair the known work with its current sizes in dispatch order."""
@@ -997,45 +1017,55 @@ class PlannedChain:
 
         return self._call is not None and self._call.saved is None
 
-    @property
-    def current(self) -> bool:
-        """Whether the selected file already records the applied result."""
-
-        return (
-            self._source is not None
-            and self._source.file == self.saved
-            and (
-                self._windows is None
-                or all(
-                    key == self.fingerprint for key in self._windows.origins.values()
-                )
-            )
-        )
-
     async def join(
-        self,
-        *,
-        folder: Path,
-        images: Sequence[UprightImage],
-        model: StepModel,
-        verify: bool,
+        self, *, images: Sequence[UprightImage], model: StepModel, verify: bool
     ) -> PlannedChain:
         """Join the chain, and save its answer once every review is in."""
 
-        file, asked = await self._finish(
-            folder=folder, images=images, model=model, verify=verify
+        joined = await self._finish(images=images, model=model, verify=verify)
+        name = self._save(
+            joined.file, hold=False, model=model, previous=joined.previous
         )
-        name = save_answer(file, folder=folder, kind=file.kind)
         logger.info("Assembly: wrote {name}", name=name)
         return PlannedChain(
             _call=None,
             _source=None,
             _windows=None,
-            asked=asked,
+            asked=joined.asked,
             context=self.context,
             fingerprint=self.fingerprint,
             inputs=self.inputs,
-            saved=file,
+            saved=joined.file,
+        )
+
+    @property
+    def kept(self) -> ChainAnswerFile | None:
+        """The saved file, when it still holds the answer or the one under review."""
+
+        file, windows = self._preview, self._windows
+        if self._call is not None and windows is not None:
+            windows = self._estimate.windows
+        if self._source is None or self._source.file != file:
+            return None
+        # A file proves only the windows whose requests it records itself.
+        if windows is not None and any(
+            proof.parent != self.fingerprint for proof in windows.proofs
+        ):
+            return None
+        return file
+
+    def save(self, folder: OutputFolder) -> None:
+        """Save the joined answer after a change that needed no request."""
+
+        if self.saved is None:
+            raise RuntimeError("Expected a joined chain.")
+        save_answer(
+            self.saved,
+            completed={},
+            folder=folder,
+            label=self.context.chain.unit_id,
+            previous=None if self._windows is None else self._windows._records(),
+            step="assembly",
         )
 
     @property
@@ -1063,18 +1093,16 @@ class PlannedDocumentAnswer[RequestT: DocumentRequest, FileT: _DocumentFile]:
     saved: FileT | None = None
     _review_key: str | None = None
 
-    def _bind(self) -> None:
-        """Bind a kept review to its owned source before publication."""
+    def _records(self) -> list[_Review]:
+        """List the saved requests behind the answer and the review it keeps."""
 
-        if self.saved is not None and self._review_key is not None:
-            publication._review_origin(
-                key=self.saved.fingerprint, previous=self._review_key
-            )
-
-    def _plan_write(self, folder: Path) -> None:
-        """Check where the answer goes before anything is sent."""
-
-        publication._plan_write(folder / self.name)
+        records = []
+        if self.saved is not None:
+            source = self._sources.get(self.saved.fingerprint)
+            records.append(None if source is None else source._producer)
+        if self._review_key is not None:
+            records.append(self._sources[self._review_key]._reviewer)
+        return [record for record in records if record is not None]
 
     def _select(
         self, *, exhausted: list[str], original: FileT
@@ -1144,18 +1172,20 @@ class PlannedDocumentAnswer[RequestT: DocumentRequest, FileT: _DocumentFile]:
         return pending or self
 
     @property
-    def current(self) -> bool:
-        """Whether publication can reuse the selected file."""
+    def kept(self) -> FileT | None:
+        """The saved file, when it still holds the selected answer and review."""
 
         if self.saved is None:
-            return False
+            return None
         source = self._sources.get(self.saved.fingerprint)
-        return (
-            source is not None
-            and source.file == self.saved
-            and all(source.records)
-            and self._review_key in (None, self.saved.fingerprint)
-        )
+        if (
+            source is None
+            or source.file != self.saved
+            or not all(source.records)
+            or self._review_key not in (None, self.saved.fingerprint)
+        ):
+            return None
+        return self.saved
 
     @property
     def name(self) -> str:
@@ -1172,6 +1202,24 @@ class PlannedDocumentAnswer[RequestT: DocumentRequest, FileT: _DocumentFile]:
         """Tell whether the answer, or the review the step requires, is missing."""
 
         return self.saved is None or (verify and self.saved.verification is None)
+
+    def plan_write(self, folder: OutputFolder) -> None:
+        """Check where the answer goes before anything is sent."""
+
+        folder.plan_write(f"{self.request.step}/{self.name}")
+
+    def save(self, folder: OutputFolder) -> None:
+        """Save the selected answer after a change that needed no request."""
+
+        if self.saved is None:
+            raise RuntimeError("Expected an answer about the document.")
+        save_answer(
+            self.saved,
+            completed={},
+            folder=folder,
+            previous=self._records(),
+            step=self.request.step,
+        )
 
     def size(self, *, answered: bool) -> AssemblyRequestSize:
         """Measure the request with the PDF, or the review of the saved answer.
@@ -1201,12 +1249,11 @@ class PlannedDocumentAnswer[RequestT: DocumentRequest, FileT: _DocumentFile]:
             else None,
         )
 
-    async def write(  # noqa: PLR0913 - how to ask, the PDF and where the answer goes
+    async def write(  # noqa: PLR0913 - how to ask and the PDF
         self,
         *,
         ask: Callable[..., Awaitable[Accepted[Any, Any]]],
         config: Config,
-        folder: Path,
         model: StepModel,
         on_attached: Callable[[PdfTransport], None],
         pdf: PdfInfo,
@@ -1223,8 +1270,6 @@ class PlannedDocumentAnswer[RequestT: DocumentRequest, FileT: _DocumentFile]:
             Sends the request.
         config
             The run's settings.
-        folder
-            The step's folder.
         model
             The step's model and settings.
         on_attached
@@ -1280,12 +1325,11 @@ class PlannedDocumentAnswer[RequestT: DocumentRequest, FileT: _DocumentFile]:
             )
             return file.model_copy(update={"verification": verification})
 
-        planned._bind()
         file = await save_reviewed(
             file,
-            folder=folder,
             fresh=self.saved is None,
             model=model,
+            previous=planned._records(),
             review=review,
             target=_JobTarget(),
             verify=verify,
@@ -1293,19 +1337,20 @@ class PlannedDocumentAnswer[RequestT: DocumentRequest, FileT: _DocumentFile]:
         return replace(planned, saved=file)
 
 
-def chain_sources(folder: Path, *, quiet: bool) -> dict[str, ChainSource]:
+def chain_sources(folder: OutputFolder, *, quiet: bool) -> dict[str, ChainSource]:
     """Read only owned, intact aggregates, including suspended candidates."""
 
     found = {}
-    for file, records in _saved_assembly_answers(
+    for saved in _saved_assembly_answers(
         folder=folder, model_type=ChainAnswerFile, quiet=quiet
     ):
+        file = saved.file
         try:
             cuts = _cuts(file)
         except ValueError:
             continue
         found[file.fingerprint] = ChainSource(
-            cuts=cuts, file=file, parts=_parts(file, records=records)
+            cuts=cuts, file=file, parts=_parts(file, records=saved.records)
         )
     return found
 
@@ -1313,13 +1358,13 @@ def chain_sources(folder: Path, *, quiet: bool) -> dict[str, ChainSource]:
 def plan_chain(
     context: ChainContext,
     *,
+    images: tuple[_ImagePart, ...],
     inputs: ChainInputs,
     sources: dict[str, ChainSource],
     verify: bool,
 ) -> PlannedChain:
     """Prefer a proven result, then the longest usable ordered prefix."""
 
-    images = tuple(_visible(page) for page in context.pages)
     request = _whole_request(context, instructions=inputs.instructions)
     whole = _call(
         images=images,
@@ -1328,7 +1373,6 @@ def plan_chain(
         request=request,
         sources=(),
     )
-    publication._target(key=whole.fingerprint, label=context.chain.unit_id)
     current = sources.get(whole.fingerprint)
     candidates = [current] if current is not None else []
     candidates.extend(
@@ -1336,27 +1380,15 @@ def plan_chain(
         for source in sources.values()
         if source is not current and source._fits(context=context, inputs=inputs)
     )
-    plans = publication._chain_plans()
-    evidence = prompt_hash(candidates)
     best = None
     for source in candidates:
-        key = prompt_hash(
-            whole.fingerprint,
-            inputs,
-            context.shifts,
-            source.file.fingerprint,
-            evidence,
-            verify,
+        plan = _checked_chain(
+            candidates=candidates,
+            context=context,
+            source=source,
+            verify=verify,
+            whole=whole,
         )
-        if key not in plans:
-            plans[key] = _checked_chain(
-                candidates=candidates,
-                context=context,
-                source=source,
-                verify=verify,
-                whole=whole,
-            )
-        plan = plans[key]
         best = plan if best is None else best._prefer(plan)
         if best.saved is not None:
             return best

@@ -128,6 +128,8 @@ class SchemaRequest(DocumentRequest):
         What the answer depends on when its request carries the PDF.
     pack
         The document's evidence pack.
+    recover_obscured
+        Whether the document was read with its covered content.
     """
 
     about = SCHEMA_LABEL
@@ -138,6 +140,7 @@ class SchemaRequest(DocumentRequest):
     document: DocumentFile
     inputs: ProposalInputs
     pack: EvidencePack
+    recover_obscured: bool
 
     def _inputs(self, *, as_text: bool) -> ProposalInputs:
         """Leave only the PDF out of the text form, which carries the same text."""

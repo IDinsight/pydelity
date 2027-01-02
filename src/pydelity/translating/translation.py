@@ -41,7 +41,6 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib.metadata import version
-from pathlib import Path
 
 # Third Party Library
 import langcodes
@@ -53,6 +52,7 @@ from pydelity.assembling.assembly import (
     DOCUMENT_FILE_NAME,
     _held_key,
     _source_document,
+    document_basis,
 )
 from pydelity.assembling.chains import _count, map_texts, unit_texts
 from pydelity.assembling.llm import StepModel
@@ -95,7 +95,7 @@ from pydelity.assembling.wording import (
 from pydelity.config.schemas import Config, is_language_tag
 from pydelity.costs.budget import AssemblyRequestSize, estimate_translation
 from pydelity.costs.schemas import StepEstimate
-from pydelity.pipeline import current as publication
+from pydelity.pipeline.current import OutputFolder
 from pydelity.review import ReviewIssue
 from pydelity.schema_versions import (
     DOCUMENT_SCHEMA_VERSION,
@@ -112,12 +112,9 @@ from pydelity.translating.schemas import (
     TranslationAnswerFile,
     TranslationBatchInputs,
 )
-from pydelity.utils.answers import (
-    clear_answers,
-)
 from pydelity.utils.coroutines import _run_each
-from pydelity.utils.files import write_model_atomic
 from pydelity.utils.fingerprints import prompt_hash
+from pydelity.utils.pdf import request_fingerprint
 
 # What one page adds to the translation requests, in characters, besides its
 # text-layer characters, for the estimate before the page files exist: the ID,
@@ -362,11 +359,7 @@ async def _answered[FileT: (PlainAnswerFile, TranslationAnswerFile)](
     async def answer(planned: PlannedBatch[FileT]) -> CheckedBatch[FileT]:
         """Send one batch, and its review when that is due."""
 
-        return await planned.answer(
-            folder=config.output_folder / TRANSLATION_FOLDER_NAME,
-            model=model,
-            verify=config.verify_translation,
-        )
+        return await planned.answer(model=model, verify=config.verify_translation)
 
     found = await _run_each(answer, items=batches, limit=model.concurrent_requests)
     return {checked.file.fingerprint: checked for checked in found}
@@ -401,8 +394,12 @@ def _base(config: Config, *, pdf_sha256: str) -> TranslationBatchInputs:
 
 
 def _build(
-    plan: "TranslationPlan", *, config: Config, preview: bool = False
-) -> DocumentFile:
+    plan: "TranslationPlan",
+    *,
+    config: Config,
+    folder: OutputFolder,
+    preview: bool = False,
+) -> tuple[DocumentFile, dict[str, str]]:
     """Give every text its translation and the translation's plain version.
 
     Keep the selected checks and unresolved objections with the texts that
@@ -415,13 +412,16 @@ def _build(
         reuse.
     config
         The run's settings.
+    folder
+        The output folder.
     preview
-        Compare the document without logging totals or changing retained links.
+        Whether to leave out the log line, for a comparison.
 
     Returns
     -------
-    DocumentFile
-        The document with its translations.
+    tuple[DocumentFile, dict[str, str]]
+        The document with its translations, and the plain versions that it keeps
+        while ``plain_text`` is off.
     """
 
     document = plan.document
@@ -432,7 +432,7 @@ def _build(
         plain_answers=plan.plain_answers,
         plain_text=config.plain_text,
         previous=None,
-        retained=publication.previous_plain(),
+        retained=_previous_plain(folder),
         translation_answers=plan.translation_answers,
         verify=False,
     )
@@ -441,8 +441,6 @@ def _build(
     issues = [issue for issue in document.issues if issue.step != "translation"]
     issues.extend(selected.issues)
 
-    if not preview and not config.plain_text:
-        publication.retain_plain(selected.retained)
     every = [text for unit in [*units, *furniture] for text in unit_texts(unit)]
     if not preview:
         logger.info(
@@ -458,7 +456,7 @@ def _build(
                 sum(text.translation is not None for text in every), "text"
             ),
         )
-    return document.model_copy(
+    translated = document.model_copy(
         update={
             "furniture": furniture,
             "issues": issues,
@@ -474,70 +472,7 @@ def _build(
             "units": units,
         }
     )
-
-
-def _current_translation(
-    *, document: DocumentFile, folder: Path, retained: Mapping[str, str]
-) -> bool:
-    """Reconstruct the complete or held translation under its recorded settings."""
-
-    record = document.translation
-    source = _source_document(document)
-    if record is None:
-        return document == source
-    inputs = record.inputs
-    complete = record.fingerprint is not None
-    if (
-        record.language != inputs.translate_to
-        or inputs.prompt_version != PROMPT_VERSION
-        or (
-            complete
-            and (
-                record.fingerprint != _document_fingerprint(inputs)
-                or inputs.assembly_fingerprint != document.assembly.fingerprint
-                or inputs.styles != document.assembly.inputs.styles
-            )
-        )
-    ):
-        return False
-
-    used = {answer.file for answer in record.answers}
-    translations = checked_batches(
-        files=used,
-        folder=folder / TRANSLATION_FOLDER_NAME,
-        model_type=TranslationAnswerFile,
-        quiet=True,
-    )
-    plain = checked_batches(
-        files=used,
-        folder=folder / TRANSLATION_FOLDER_NAME,
-        model_type=PlainAnswerFile,
-        quiet=True,
-    )
-    selected = _wording(
-        base=_held_base(document),
-        document=document if complete else source,
-        plain_answers=plain,
-        plain_text=complete and inputs.plain_text,
-        previous=None if complete else document,
-        retained=retained,
-        translation_answers=translations,
-        verify=False,
-    )
-    return (
-        (not complete or selected.complete)
-        and selected.units == document.units
-        and selected.furniture == document.furniture
-        and selected.records == record.answers
-        and [*source.issues, *selected.issues] == document.issues
-        and _verified(enabled=record.verified, records=selected.records)
-        == record.verified
-        and batches_current(
-            answers={**translations, **plain},
-            folder=TRANSLATION_FOLDER_NAME,
-            records=record.answers,
-        )
-    )
+    return translated, {} if config.plain_text else selected.retained
 
 
 def _document_fingerprint(inputs: TranslationInputs) -> str:
@@ -554,7 +489,7 @@ def _document_fingerprint(inputs: TranslationInputs) -> str:
         The ``sha256:`` fingerprint of the inputs and the document's schema version.
     """
 
-    return publication.request(
+    return request_fingerprint(
         inputs=inputs.model_dump(mode="json")
         | {"schema_version": DOCUMENT_SCHEMA_VERSION},
         prompt=_document_rules(inputs),
@@ -985,6 +920,16 @@ def _plan_translations(
     )
 
 
+def _previous_plain(folder: OutputFolder) -> Mapping[str, str]:
+    """Return the plain versions that the intact ``document.json`` keeps."""
+
+    record = folder.record(DOCUMENT_FILE_NAME)
+    if record is None or not record.translation:
+        return {}
+    saved = folder.saved(DOCUMENT_FILE_NAME, model_type=DocumentFile)
+    return {} if saved is None else record.translation
+
+
 def _record(
     checked: CheckedBatch[TranslationAnswerFile] | CheckedBatch[PlainAnswerFile],
     *,
@@ -1037,7 +982,12 @@ def _records(
 
 
 def _saved_answers(
-    *, active: bool, config: Config, document: DocumentFile, quiet: bool
+    *,
+    active: bool,
+    config: Config,
+    document: DocumentFile,
+    folder: OutputFolder,
+    quiet: bool,
 ) -> tuple[
     dict[str, CheckedBatch[TranslationAnswerFile]],
     dict[str, CheckedBatch[PlainAnswerFile]],
@@ -1046,7 +996,6 @@ def _saved_answers(
 
     if config.overwrite:
         return {}, {}
-    folder = config.output_folder / TRANSLATION_FOLDER_NAME
     source = document.translation
     retained = (
         {answer.file for answer in source.answers} if source is not None else set()
@@ -1056,22 +1005,17 @@ def _saved_answers(
         folder=folder,
         model_type=TranslationAnswerFile,
         quiet=quiet,
+        step="translation",
     )
     plain_active = active and config.plain_text
-    if not plain_active and not retained and not publication.previous_plain():
+    if not plain_active and not retained and not _previous_plain(folder):
         return checked, {}
-    return checked, _saved_plain(config, active=plain_active, quiet=quiet)
-
-
-def _saved_plain(
-    config: Config, *, active: bool, quiet: bool
-) -> dict[str, CheckedBatch[PlainAnswerFile]]:
-    """Read held reviews under the instructions used when they were given."""
-
-    return checked_batches(
-        folder=config.output_folder / TRANSLATION_FOLDER_NAME,
+    # Held plain versions keep the instructions used when they were given.
+    return checked, checked_batches(
+        folder=folder,
         model_type=PlainAnswerFile,
-        quiet=quiet or not active,
+        quiet=quiet or not plain_active,
+        step="translation",
     )
 
 
@@ -1211,7 +1155,7 @@ async def _translate(
             found=_translation_index(answers),
         ),
     )
-    plan._plan_writes(config.output_folder)
+    plan.plan_writes(model.model.folder)
     await model.model._plan(
         estimate=plan.estimate(config),
         reason="Plain text after translation and any corrections",
@@ -1506,46 +1450,22 @@ def _wording(  # noqa: PLR0913 - checked evidence and selection
             }
 
     texts.restrict(document=source, held=held)
-    used = {
-        entry.fingerprint
-        for entry in [*texts.found.values(), *texts.plain_found.values()]
-    }
-    key = prompt_hash(
-        base,
-        source.units,
-        source.furniture,
-        source.assembly.inputs.styles,
-        held,
-        plain_text,
-        texts.found,
-        texts.plain_found,
-        {
-            name: (entry.file, entry.checks)
-            for name, entry in {**plain_answers, **translation_answers}.items()
-            if name in used
-        },
+    units = [map_texts(u, texts.changer(u, held=held)) for u in source.units]
+    furniture = [map_texts(u, texts.changer(u, held=held)) for u in source.furniture]
+    records, issues = _records(
+        plain_answers=plain_answers,
+        texts=texts,
+        translation_answers=translation_answers,
     )
-    results = publication._wording()
-    if key not in results:
-        units = [map_texts(u, texts.changer(u, held=held)) for u in source.units]
-        furniture = [
-            map_texts(u, texts.changer(u, held=held)) for u in source.furniture
-        ]
-        records, issues = _records(
-            plain_answers=plain_answers,
-            texts=texts,
-            translation_answers=translation_answers,
-        )
-        results[key] = _Wording(
-            complete=texts.complete,
-            copied=texts.copied,
-            furniture=furniture,
-            issues=issues,
-            records=records,
-            retained=texts.retained(),
-            units=units,
-        )
-    return results[key]
+    return _Wording(
+        complete=texts.complete,
+        copied=texts.copied,
+        furniture=furniture,
+        issues=issues,
+        records=records,
+        retained=texts.retained(),
+        units=units,
+    )
 
 
 @dataclass(frozen=True)
@@ -1581,22 +1501,6 @@ class TranslationPlan:
     reused: bool
     translation_answers: dict[str, CheckedBatch[TranslationAnswerFile]]
     translation_batches: list[PlannedBatch[TranslationAnswerFile]]
-
-    def _plan_writes(self, folder: Path) -> None:
-        """Check plain text paths once the translated inputs are known."""
-
-        for batch in self.translation_batches or self.plain_batches:
-            publication._plan_write(folder / TRANSLATION_FOLDER_NAME / batch.name)
-
-    def _publish(self, *, document: DocumentFile, folder: Path) -> None:
-        """Restore the answers a document uses before the document itself."""
-
-        if document.translation is not None:
-            publish_batches(
-                answers={**self.translation_answers, **self.plain_answers},
-                folder=folder / TRANSLATION_FOLDER_NAME,
-                records=document.translation.answers,
-            )
 
     @property
     def asks_model(self) -> bool:
@@ -1640,6 +1544,42 @@ class TranslationPlan:
             translations=[batch.size for batch in self.translation_batches],
         )
 
+    def plan_writes(self, folder: OutputFolder) -> None:
+        """Check where the next answers go before anything is sent.
+
+        Parameters
+        ----------
+        folder
+            The output folder.
+
+        Raises
+        ------
+        OutputError
+            If pydelity did not write a file that an answer would replace.
+        """
+
+        for batch in self.translation_batches or self.plain_batches:
+            folder.plan_write(f"{TRANSLATION_FOLDER_NAME}/{batch.name}")
+
+    def show_answers(self, document: DocumentFile, *, folder: OutputFolder) -> None:
+        """Show the answers that a document's translations use.
+
+        Parameters
+        ----------
+        document
+            The translated document.
+        folder
+            The output folder.
+        """
+
+        if document.translation is not None:
+            publish_batches(
+                answers={**self.translation_answers, **self.plain_answers},
+                folder=folder,
+                records=document.translation.answers,
+                step="translation",
+            )
+
 
 @dataclass(frozen=True)
 class TranslationResult:
@@ -1672,6 +1612,7 @@ def current_translations(
     document: DocumentFile,
     *,
     config: Config,
+    folder: OutputFolder,
     previous: DocumentFile | None,
     publish: bool,
 ) -> DocumentFile:
@@ -1679,7 +1620,7 @@ def current_translations(
 
     The earlier document identifies the requested wording. Use the checked
     answers and current units to rebuild every reference and objection.
-    Estimates leave both the answers and the publication index untouched.
+    Estimates set ``publish`` to false and leave the output folder untouched.
     """
 
     if previous is None or previous.translation is None:
@@ -1690,7 +1631,7 @@ def current_translations(
         return _source_document(document)
     inputs = _translation_inputs(document, config=config) if active else record.inputs
     translations, plain = _saved_answers(
-        active=active, config=config, document=previous, quiet=True
+        active=active, config=config, document=previous, folder=folder, quiet=True
     )
     selected = _wording(
         base=_base(config, pdf_sha256=document.pdf_sha256)
@@ -1700,15 +1641,16 @@ def current_translations(
         plain_answers=plain,
         plain_text=active and config.plain_text,
         previous=previous,
-        retained=publication.previous_plain(),
+        retained=_previous_plain(folder),
         translation_answers=translations,
         verify=active and config.verify_translation,
     )
     if publish:
         publish_batches(
             answers={**translations, **plain},
-            folder=config.output_folder / TRANSLATION_FOLDER_NAME,
+            folder=folder,
             records=selected.records,
+            step="translation",
         )
     source = _source_document(document)
     issues = [*source.issues, *selected.issues]
@@ -1746,8 +1688,85 @@ def current_translations(
     )
 
 
+def is_current_translation(document: DocumentFile, *, folder: OutputFolder) -> bool:
+    """Say whether a saved document's translations still follow from their answers.
+
+    Parameters
+    ----------
+    document
+        The document, as ``document.json`` holds it.
+    folder
+        The output folder.
+
+    Returns
+    -------
+    bool
+        Whether the recorded settings and answers give the same translations.
+    """
+
+    record = document.translation
+    source = _source_document(document)
+    if record is None:
+        return document == source
+    inputs = record.inputs
+    complete = record.fingerprint is not None
+    if (
+        record.language != inputs.translate_to
+        or inputs.prompt_version != PROMPT_VERSION
+        or (
+            complete
+            and (
+                record.fingerprint != _document_fingerprint(inputs)
+                or inputs.assembly_fingerprint != document.assembly.fingerprint
+                or inputs.styles != document.assembly.inputs.styles
+            )
+        )
+    ):
+        return False
+
+    used = {answer.file for answer in record.answers}
+    translations = checked_batches(
+        files=used,
+        folder=folder,
+        model_type=TranslationAnswerFile,
+        quiet=True,
+        step="translation",
+    )
+    plain = checked_batches(
+        files=used,
+        folder=folder,
+        model_type=PlainAnswerFile,
+        quiet=True,
+        step="translation",
+    )
+    selected = _wording(
+        base=_held_base(document),
+        document=document if complete else source,
+        plain_answers=plain,
+        plain_text=complete and inputs.plain_text,
+        previous=None if complete else document,
+        retained=_previous_plain(folder),
+        translation_answers=translations,
+        verify=False,
+    )
+    return (
+        (not complete or selected.complete)
+        and selected.units == document.units
+        and selected.furniture == document.furniture
+        and selected.records == record.answers
+        and [*source.issues, *selected.issues] == document.issues
+        and _verified(enabled=record.verified, records=selected.records)
+        == record.verified
+        and batches_current(
+            answers={**translations, **plain},
+            folder=TRANSLATION_FOLDER_NAME,
+            records=record.answers,
+        )
+    )
+
+
 def plan_translation(
-    document: DocumentFile, *, config: Config, quiet: bool = False
+    document: DocumentFile, *, config: Config, folder: OutputFolder, quiet: bool = False
 ) -> TranslationPlan:
     """Find missing translations and replay the selected batches before reuse.
 
@@ -1760,6 +1779,8 @@ def plan_translation(
         The assembled document, as ``document.json`` holds it.
     config
         The run's settings, with ``translate_to`` set.
+    folder
+        The output folder.
     quiet
         Whether to leave out the warnings and log lines and remove no file, for the
         cost estimate.
@@ -1772,7 +1793,7 @@ def plan_translation(
 
     inputs = _translation_inputs(document, config=config)
     translation_answers, plain_answers = _saved_answers(
-        active=True, config=config, document=document, quiet=quiet
+        active=True, config=config, document=document, folder=folder, quiet=quiet
     )
     found = _translation_index(translation_answers)
     batches = _plan_translations(
@@ -1800,7 +1821,7 @@ def plan_translation(
     saved = document.translation
     if saved is None or plan.asks_model or config.overwrite:
         return plan
-    rebuilt = _build(plan, config=config, preview=True)
+    rebuilt, _ = _build(plan, config=config, folder=folder, preview=True)
     if rebuilt.translation is None:
         return plan
     comparable = rebuilt.model_copy(
@@ -1823,7 +1844,11 @@ def plan_translation(
 
 
 def retained_plain_hashes(
-    document: DocumentFile, *, config: Config, previous: DocumentFile | None
+    document: DocumentFile,
+    *,
+    config: Config,
+    folder: OutputFolder,
+    previous: DocumentFile | None,
 ) -> dict[str, str]:
     """Keep the plain answer for each unchanged source through assembly.
 
@@ -1845,13 +1870,13 @@ def retained_plain_hashes(
     ):
         return {}
 
-    saved = publication.previous_plain()
+    saved = _previous_plain(folder)
     if record is not None and (record.inputs.plain_text or saved):
         if record.inputs.plain_text and config.translate_to is None:
             # The original answer records still identify the displayed pair.
             return {}
         translations, plain = _saved_answers(
-            active=False, config=config, document=previous, quiet=True
+            active=False, config=config, document=previous, folder=folder, quiet=True
         )
         held = _held_plain(
             answers=plain,
@@ -1876,7 +1901,11 @@ def retained_plain_hashes(
 
 
 async def translate_document(
-    plan: TranslationPlan, *, config: Config, model: StepModel | None
+    plan: TranslationPlan,
+    *,
+    config: Config,
+    folder: OutputFolder,
+    model: StepModel | None,
 ) -> TranslationResult:
     """Ask for the translations and plain versions not saved, then write the document.
 
@@ -1894,6 +1923,8 @@ async def translate_document(
         it is.
     config
         The run's settings.
+    folder
+        The output folder.
     model
         Translation's model and settings, or ``None`` when the plan has nothing to
         ask.
@@ -1926,8 +1957,8 @@ async def translate_document(
             raise RuntimeError("translation needs a model for the requests it plans")
         await model.model._plan()
         if config.overwrite:
-            for path in clear_answers(config.output_folder / TRANSLATION_FOLDER_NAME):
-                logger.debug("Removed {path}, for overwrite", path=path)
+            for name in folder.clear_answers(TRANSLATION_FOLDER_NAME):
+                logger.debug("Removed {path}, for overwrite", path=folder.folder / name)
     translated = plan
     if model is not None and plan.translation_batches:
         translated = await _translate(plan, config=config, model=model)
@@ -1940,9 +1971,13 @@ async def translate_document(
             plain_answers=translated.plain_answers
             | await _answered(batches, config=config, model=model),
         )
-    document = _build(finished, config=config)
-    finished._publish(document=document, folder=config.output_folder)
-    write_model_atomic(model=document, path=config.output_folder / DOCUMENT_FILE_NAME)
+    document, retained = _build(finished, config=config, folder=folder)
+    finished.show_answers(document, folder=folder)
+    folder.save(
+        DOCUMENT_FILE_NAME,
+        document_basis(document, folder=folder, retained=retained),
+        data=document,
+    )
     logger.info("Translation: wrote {name}", name=DOCUMENT_FILE_NAME)
     translate_to = plan.inputs.translate_to
     return TranslationResult(

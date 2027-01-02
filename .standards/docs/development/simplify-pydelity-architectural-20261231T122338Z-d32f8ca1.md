@@ -1012,7 +1012,7 @@ Results on 2027-01-01, run from the repository root:
 
 ### DEV-012 — Replace the folder index and the open-run session
 
-`Status`: `PENDING` `Depends On`: `DEV-011` `Acceptance`: `AC-004`, `AC-005`,
+`Status`: `DONE` `Depends On`: `DEV-011` `Acceptance`: `AC-004`, `AC-005`,
 `AC-006`, `AC-009`, `AC-011`, `AC-013`, `AC-015`, `AC-017`, `AC-018`, `AC-023`
 
 **Goal**
@@ -1049,10 +1049,107 @@ recovery. Edit saved files into valid but wrong content and swap in results of
 another PDF or permission. Check links and aliases. Confirm rewrites, bytes and
 timings don't rise. `just lint-python`.
 
+Results on 2027-01-01, run from the repository root:
+
+- `compare.py behavior --ignore current.json` on the final code covered 2,871
+  tests and cases, 18,941 public calls, 61,490 requests, 651,862 files and 3,051
+  loaded folders. Of the 2,647 differences from 0.11.0, 2,222 were accepted in
+  `DEV-007`. The other 425, in 43 cases, are new and accepted here. They are
+  listed under Implementation Notes.
+- 273 of the new cases change one saved file (missing, edited, respaced,
+  replaced by another PDF's, a folder, a link or a second name), then load,
+  estimate and run again. Others put another PDF's or another permission's
+  folder in place, link each output, and put the PDF, the settings or the schema
+  where a run writes.
+- A made-up run was stopped after every write, flush, rename and index save, and
+  again during recovery. Six kinds of run gave 3,386 distinct folder states, and
+  5,888 stops were checked. Each loaded as the old or the new result, or as the
+  same run's document before its translation, which 0.11.0 also shows. None
+  failed to continue, mixed two runs or lost a file. At every request count, the
+  same paid answers are sent again as in 0.11.0. This full check ran before the
+  last two fixes below. A quarter of it ran again after them with the same
+  outcome.
+- The costs logged before and during runs match 0.11.0 in all 2,156 cases
+  but 19. Fifteen follow from the page-break decisions in `DEV-007`. In the
+  other four, 0.11.0 was logged without the stand-in clock that lets the upload
+  expire. Their results match when both versions use it.
+- Of 27 mistakes planted in the new index code, the stopped runs caught 9, the
+  comparison 7, the existing tests 2 and direct checks 8. The last one changed
+  nothing, because every step's results already depend on the survey. The method
+  and pattern it concerned are removed.
+- `compare.py resources` shows no increase. A W-9 first run saves the index 52
+  times and 796,749 bytes (68 and 1,136,366 in 0.11.0), an unchanged rerun 11
+  times and 270,982 bytes (12 and 351,873). First runs of 5, 20 and 40 blank
+  pages save it 46, 136 and 256 times (60, 180 and 340), and 0.57, 6.28 and
+  23.39 MB (0.82, 8.86 and 32.84).
+- For 20 blank pages, first run 2.77 s, unchanged rerun 1.54 s, `load` 0.11 s.
+  In the same run 0.11.0 took 8.39 s, 1.66 s and 0.21 s.
+- `compare.py code`: 54,196 code lines against 56,553 after `DEV-011` and 57,831
+  in 0.11.0. The largest import cycle fell from 53 modules to none, private
+  attributes read across modules from 126 to 6, imports inside functions from 11
+  to none, session fields from 47 to none, and private names imported across
+  modules from 389 to 376 (340 in 0.11.0).
+- The full suite gave 728 passed, and 125 doctests passed with 1 skipped. No
+  existing test broke. Ruff, ty and interrogate passed from `.venv`, since the
+  sandbox still blocks `just lint-python`.
+
 **Implementation Notes**
 
 By far the largest step. The design allows no version that reads both layouts,
 so it can't be split into parts that each work.
+
+The user chose on 2027-01-01 to keep a saved answer listed as finished while a
+review turned on later is pending, in every step. New answers are still set
+aside until their review is in. Pages, page breaks and the survey keep what
+0.11.0 does, which is to hold the result back until its review is in. This
+assumes the choice was about the answer files, as the question was.
+
+- `pipeline/current.py` has 1,806 lines, down from 4,609. It knows file names,
+  bytes, digests and dependencies, and nothing about what a step's result means.
+  Each step decides whether its own saved work still fits, and `load`, estimates
+  and runs call the same functions.
+- Accepted differences from 0.11.0. None sends more requests.
+  - When only a translation changes, the document is kept and translated again.
+    Assembly then says `reused`, and `assembled_at` stays. If that run stops,
+    the earlier `document.json` stays on disk and `load` leaves it out.
+  - Projection says `reused` when the schema's source or notes change but
+    nothing in `domain.json` does.
+  - Running another PDF with `overwrite` also deletes the first PDF's answer
+    files in `assembly/`, `projection/` and `schema/`, as the reruns guide says.
+    0.11.0 left them there and warned about them later.
+  - Warnings about files copied from another folder name the file and say that
+    it differs from what was written.
+- After a failed rename or index save, nothing more is written until the folder
+  is opened again, as the design asks. 0.11.0 went on writing.
+- Correction to `DEV-011`. It removed a wait between recording a request and
+  sending it. A run canceled at that moment could leave the request listed as
+  unresolved, though it was never sent. It happened in 9 of 24 tries under load.
+  The wait is back in `costs/accounting.py`, and 24 of 24 tries match 0.11.0.
+- The comparison of logged costs found one more mistake, in this step's own
+  code. With a changed or missing `pdf_survey.json`, a rerun of selected pages
+  expected $4.57 instead of $0.83, and could have stopped at `max_cost` for
+  nothing. An estimate now counts an unselected page only when it fits the saved
+  survey.
+- `load` leaves out a page whose figure image is missing, and a damaged
+  `domain.json` or `domain_coverage.json`. That is what 0.11.0 does, although
+  the design and the Python reference say it raises an error.
+- Dropped because nothing reaches them: two errors in `load` about a survey or
+  recovery permission that no longer fits, and its branches for other major
+  schema versions.
+- For `DEV-013`: `build_survey` and `write_text_atomic` are kept only because
+  tests import them. `utils/check_retries.py`, `providers/ledger_model.py` and
+  `costs/accounting.py` still name a step's or the pipeline's types for type
+  checking only.
+- For Tester: the existing tests caught 2 of the 18 planted mistakes tried on
+  them. These rules could cost the user money or results and need tests: a file
+  that pydelity didn't write or that was edited is never replaced, an input is
+  never overwritten, a link is never followed, earlier spending is kept when
+  another PDF uses the folder, nothing is written after a failed save, a run
+  canceled while a request is recorded leaves no open request, and the estimate
+  after a changed survey.
+- For Documenter: `current.json` is described in `first-survey.md`,
+  `domain-schema.md`, `outputs.md`, `python.md` and `reruns.md`. The errors
+  listed for `load` in the Python reference need the correction above.
 
 ### DEV-013 — Remove what is left over and measure the result
 

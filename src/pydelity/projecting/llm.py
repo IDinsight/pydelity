@@ -29,7 +29,6 @@ from pydelity.assembling.schemas import (
     RejectedCorrection,
 )
 from pydelity.costs.schemas import _ProjectionTarget
-from pydelity.pipeline import current as publication
 from pydelity.projecting.agents import (
     PROJECTOR,
     VERIFIER,
@@ -117,6 +116,8 @@ class WindowRequest:
     prompts
         The projector's instructions, with the user's and the answer form, and the
         window's text, starting ``Projection window <window id>.``.
+    recover_obscured
+        Whether the document was read with its covered content.
     schema
         The domain schema in use.
     styles
@@ -131,6 +132,7 @@ class WindowRequest:
     pdf_sha256: str
     places: Mapping[str, Place]
     prompts: PromptPair
+    recover_obscured: bool
     schema: Mapping[str, JsonValue]
     styles: bool
     verifier_instructions: str
@@ -160,7 +162,7 @@ class WindowRequest:
             model=inputs.model,
             page_index=None,
             pdf_sha256=self.pdf_sha256,
-            recover_obscured=publication.authorized(),
+            recover_obscured=self.recover_obscured,
             step="projection",
             target=self.window.id,
         )

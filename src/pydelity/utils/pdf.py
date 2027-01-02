@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from stat import S_ISREG
 from threading import Lock
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 # Third Party Library
 import pymupdf
@@ -584,3 +584,45 @@ def open_pdf(path: Path) -> PdfInfo:
     snapshot = _read_snapshot(path)
     with snapshot._open() as document:
         return snapshot._identity(document)
+
+
+def request_fingerprint(
+    *,
+    inputs: dict[str, Any],
+    prompt: object,
+    transport: bool = False,
+    visibility_sha256: str | None = None,
+) -> str:
+    """Return the fingerprint of what a result depends on.
+
+    Parameters
+    ----------
+    inputs
+        The result's own inputs. They include ``pdf_sha256`` when
+        ``visibility_sha256`` is given.
+    prompt
+        The request that the inputs lead to, or None when a step has none.
+    transport
+        Whether the request carries the PDF itself.
+    visibility_sha256
+        The rules that decide what counts as visible, when the result uses them.
+
+    Returns
+    -------
+    str
+        The ``sha256:`` fingerprint.
+    """
+
+    key = fingerprint(inputs | {"prompt_sha256": fingerprint(prompt)})
+    if visibility_sha256 is None:
+        return key
+    pdf_sha256 = inputs["pdf_sha256"]
+    return fingerprint(
+        {
+            "prompt_sha256": key,
+            "snapshot_sha256": _transport_sha256(pdf_sha256)
+            if transport
+            else _snapshot_sha256(pdf_sha256),
+            "visibility_sha256": visibility_sha256,
+        }
+    )
